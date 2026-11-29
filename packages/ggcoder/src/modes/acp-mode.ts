@@ -82,7 +82,13 @@ import {
 } from "../core/session-history.js";
 import { findUserSessionPrompt } from "../core/session-preview.js";
 import { sessionGroupPaths } from "../core/session-storage.js";
-import type { AutopilotMarkerPayload } from "../core/session-manager.js";
+import type { AppMarkerPayload, AutopilotMarkerPayload } from "../core/session-manager.js";
+import {
+  loadTasks,
+  markTaskInProgress,
+  pruneDoneTasksSync,
+  taskRunPrompt,
+} from "../core/tasks-store.js";
 import {
   extractPlanSteps,
   findCompletedMarkers,
@@ -204,6 +210,8 @@ export interface AcpAgentSession {
     extra?: { reason?: string; body?: string },
   ): Promise<void>;
   getAutopilotMarkers?(): AutopilotMarkerPayload[];
+  /** The "task" header a resumed task session shows; optional for test doubles. */
+  persistAppMarker?(kind: AppMarkerPayload["kind"], data: Record<string, unknown>): Promise<void>;
   /** The conversation as restored, used to replay history to the client. */
   getMessages(): Message[];
   switchModel(provider: string, model: string): Promise<void>;
@@ -1513,6 +1521,7 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
   async function runBuildTurn(
     text: string,
     work: (target: AcpAgentSession) => Promise<void>,
+    options: { autopilot?: boolean } = {},
   ): Promise<unknown> {
     const target = session;
     const before = checklistStamp();
@@ -1524,7 +1533,9 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
     };
     let result = await runTurn(work);
     if (target && target === session) {
-      if (!cancelled) result = await afterBuildTurn(target, result, turn);
+      if (!cancelled && options.autopilot !== false) {
+        result = await afterBuildTurn(target, result, turn);
+      }
       offerPendingPlan();
       if (checklistStamp() !== before) {
         write({ jsonrpc: "2.0", method: "_gg/checklist_changed", params: { sessionId } });
@@ -1573,6 +1584,72 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
     }
     notifyPlanState();
     if (planFile) adoptPlan(planFile);
+  }
+
+  /** `_meta.gg.taskRun` on a `session/prompt`: run one task from the project list. */
+  function taskRunOf(params: unknown): { id: string } | null {
+    const raw = (params as { _meta?: { gg?: { taskRun?: unknown } } } | undefined)?._meta?.gg
+      ?.taskRun;
+    if (!raw || typeof raw !== "object") return null;
+    const { id } = raw as Record<string, unknown>;
+    if (typeof id !== "string" || !id) throw new InvalidParams("taskRun.id must be a string.");
+    return { id };
+  }
+
+  /**
+   * Desktop runTaskById: fresh context under the same ACP sessionId, the task
+   * marked in progress, `_gg/session_reset` tagged with it, then the task turn.
+   */
+  async function handleTaskRun(run: { id: string }): Promise<unknown> {
+    const target = session;
+    if (!target) throw new InvalidParams("No session. Call session/new first.");
+    if (goal) throw new InvalidParams("Tasks are for coding sessions.");
+    if (!target.newSession) throw new InvalidParams("This session can't start a task.");
+    const task = (await loadTasks(sessionCwd)).find((t) => t.id === run.id);
+    if (!task) throw new InvalidParams("That task no longer exists.");
+    if (task.status !== "pending") {
+      throw new InvalidParams(
+        task.status === "done" ? "That task is already done." : "That task is already running.",
+      );
+    }
+    // The old context's questions and plan die with it.
+    cancelPendingAsks();
+    clearPendingPlan();
+    const wasPlanMode = target.getPlanMode();
+    await target.newSession();
+    titleAnnounced = false;
+    planPath = undefined;
+    planSteps = [];
+    completedSteps.clear();
+    if (wasPlanMode) notifyModeChange(MODE_DEFAULT);
+    markTaskInProgress(sessionCwd, task.id);
+    void target.persistAppMarker?.("task", { title: task.title }).catch(() => {});
+    write({
+      jsonrpc: "2.0",
+      method: "_gg/session_reset",
+      params: {
+        sessionId,
+        agentSessionId: target.getState().sessionId,
+        task: { id: task.id, title: task.title },
+      },
+    });
+    notifyPlanState();
+    try {
+      // Task runs never start an autopilot cycle, as on the desktop.
+      return await runBuildTurn(
+        task.title,
+        (t) => t.prompt(taskRunPrompt(task), AUTOMATION_PROVENANCE),
+        { autopilot: false },
+      );
+    } finally {
+      pruneDoneTasksSync(sessionCwd);
+    }
+  }
+
+  async function handleTasks(params: unknown): Promise<unknown> {
+    activeSession(params, "_gg/tasks");
+    if (goal) throw new InvalidParams("Tasks are for coding sessions.");
+    return { tasks: await loadTasks(sessionCwd) };
   }
 
   /** Desktop reenterPlanModeForRevision. */
@@ -2082,7 +2159,15 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
         // GG's own extensions (custom `_gg/*` methods). Clients that don't
         // read this see standard ACP only.
         _meta: {
-          gg: { queue: 1, askUser: 1, goals: 1, planReview: 1, autopilot: 1, checklist: 1 },
+          gg: {
+            queue: 1,
+            askUser: 1,
+            goals: 1,
+            planReview: 1,
+            autopilot: 1,
+            checklist: 1,
+            tasks: 1,
+          },
         },
       },
       authMethods: [],
@@ -2480,6 +2565,8 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
     if (goalTurn) return runGoalTurn(goalTurn);
     const decision = planDecisionOf(params);
     if (decision) return handlePlanDecision(decision);
+    const taskRun = taskRunOf(params);
+    if (taskRun) return handleTaskRun(taskRun);
 
     const text = promptText(params);
     const images = acpImageAttachments((params as { prompt?: unknown })?.prompt);
@@ -2717,6 +2804,8 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
         return handleAutopilotSet(params);
       case "_gg/checklist":
         return handleChecklist(params);
+      case "_gg/tasks":
+        return handleTasks(params);
       default:
         return undefined;
     }

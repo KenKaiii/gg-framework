@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -2149,5 +2150,108 @@ describe("ACP mode GG extensions", () => {
       expect(back.returned.map((r) => r.text)).toEqual(["also this"]);
       expect(back.turnEnded).toBe(true);
     });
+  });
+});
+
+describe("ACP mode GG tasks", () => {
+  const createdAt = "2026-01-01T00:00:00.000Z";
+  const seeded = [
+    {
+      id: "aaaaaaaa-1111",
+      title: "First",
+      prompt: "Do the first thing",
+      status: "pending",
+      createdAt,
+    },
+    { id: "bbbbbbbb-2222", title: "Running", prompt: "Busy", status: "in-progress", createdAt },
+    { id: "cccccccc-3333", title: "Finished", prompt: "Old", status: "done", createdAt },
+  ];
+
+  /** GG's own layout: `~/.gg-tasks/projects/<sha256(cwd) first 16>/tasks.json`. */
+  function taskFile(): string {
+    const hash = createHash("sha256").update(tmpProject).digest("hex").slice(0, 16);
+    return path.join(tmpHome, ".gg-tasks", "projects", hash, "tasks.json");
+  }
+
+  async function seed(): Promise<void> {
+    await fs.mkdir(path.dirname(taskFile()), { recursive: true });
+    await fs.writeFile(taskFile(), JSON.stringify(seeded, null, 2) + "\n");
+  }
+
+  async function stored(): Promise<unknown> {
+    return JSON.parse(await fs.readFile(taskFile(), "utf8"));
+  }
+
+  async function open(): Promise<{ acp: AcpClient; sessionId: string; init: Frame }> {
+    const acp = new AcpClient();
+    client = acp;
+    const init = await request(acp, 1, "initialize", { protocolVersion: 1 });
+    const created = await request(acp, 2, "session/new", { cwd: tmpProject, mcpServers: [] });
+    return { acp, sessionId: created.result!.sessionId as string, init };
+  }
+
+  const runTask = (acp: AcpClient, id: number, sessionId: string, taskId: string) =>
+    acp.send({
+      jsonrpc: "2.0",
+      id,
+      method: "session/prompt",
+      params: { sessionId, prompt: [], _meta: { gg: { taskRun: { id: taskId } } } },
+    });
+
+  it("advertises tasks and lists the project's task file", async () => {
+    await seed();
+    const { acp, sessionId, init } = await open();
+    expect(init.result!.agentCapabilities).toMatchObject({ _meta: { gg: { tasks: 1 } } });
+    const listed = await request(acp, 3, "_gg/tasks", { sessionId });
+    expect(listed.result).toEqual({ tasks: seeded });
+  });
+
+  it("runs a task in a fresh context, tagged reset first, then prunes it", async () => {
+    await seed();
+    const { acp, sessionId } = await open();
+    runTask(acp, 3, sessionId, "aaaaaaaa-1111");
+    const frames = await acp.until(3);
+    const reset = frames.find((f) => f.method === "_gg/session_reset")!;
+    expect(reset.params).toEqual({
+      sessionId,
+      agentSessionId: "acp-fixture-session-fresh",
+      task: { id: "aaaaaaaa-1111", title: "First" },
+    });
+    expect(frames.indexOf(reset)).toBeLessThan(
+      frames.findIndex(
+        (f) =>
+          (f.params as { update?: { sessionUpdate?: string } })?.update?.sessionUpdate ===
+          "agent_message_chunk",
+      ),
+    );
+    const text = updatesOfKind(frames, "agent_message_chunk")
+      .map((u) => (u.content as { text: string }).text)
+      .join("");
+    // The prompt went in hidden, with the done-line, while the task was marked running.
+    expect(text).toContain("goal-turn:Do the first thing");
+    expect(text).toContain("task-done:aaaaaaaa:in-progress");
+    expect(updatesOfKind(frames, "user_message_chunk")).toHaveLength(0);
+    expect(frames.at(-1)!.result).toEqual({ stopReason: "end_turn" });
+    // Finished tasks are pruned, as the desktop does after a run.
+    expect(await stored()).toEqual([seeded[1]]);
+  });
+
+  it("refuses a done, running or missing task without touching the file", async () => {
+    await seed();
+    const { acp, sessionId } = await open();
+    const cases: Array<[string, string]> = [
+      ["cccccccc-3333", "That task is already done."],
+      ["bbbbbbbb-2222", "That task is already running."],
+      ["nope", "That task no longer exists."],
+    ];
+    let id = 3;
+    for (const [taskId, message] of cases) {
+      runTask(acp, id, sessionId, taskId);
+      const reply = (await acp.until(id)).at(-1)!;
+      expect(reply.error).toMatchObject({ code: -32602, message });
+      id += 1;
+    }
+    expect(acp.received().some((f) => f.method === "_gg/session_reset")).toBe(false);
+    expect(await stored()).toEqual(seeded);
   });
 });
