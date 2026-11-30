@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.125.0",
+    date: "2026-12-01",
+    items: [
+      "Watch your app come to life right inside GG Coder. Hit `Live` next to Commit and your running site opens beside the chat, with every page as a live thumbnail underneath. As GG saves, the page updates on the spot and its thumbnail lights up as `Updated`. Flip between desktop, tablet and phone widths, zoom with a pinch, or start the dev server with one click.",
+      "Point at it, change it. Click the `pointer` key, tap any element on your page and it lands in your message box as a neat chip, ready for you to say what to change. Picking stays on, so you can keep pointing until you are done.",
+      "Small windows feel just as good as big ones. The sidebar now glides out from the icon rail and the rail stays exactly where it is, attachment chips settle in without a hitch, and if something ever does break you get a calm `Reload` screen instead of a blank window.",
+    ],
+  },
+  {
     version: "0.124.0",
     date: "2026-11-30",
     items: [
