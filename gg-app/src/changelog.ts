@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.123.0",
+    date: "2026-11-30",
+    items: [
+      "Say hello to the brand new `Studio`. I rebuilt GG Coder around a session sidebar that shows every project, chat, goal and video at a glance, with live marks telling you what is working, what needs you and what is done. Pin your favourites, rename sessions, archive the clutter, and hide the whole thing with `Cmd/Ctrl+B` when you want room to think.",
+      "Jump between sessions without stopping anything. Click another session and the one you left keeps working in the `background`, its ring still turning, ready to pick back up right where it is. Deleted sessions go to a safe trash folder, so nothing is ever truly gone by accident.",
+      "Home got a gorgeous new look: a turning ASCII crystal over a dissolving title, your project critters pacing below it, and smart cards that pick up right where you left off. Even the installer wears the new style now.",
+      "Editors that talk to GG Coder over `ACP` can now list your project's tasks and run one with a single click, each in a fresh, focused context.",
+    ],
+  },
+  {
     version: "0.122.0",
     date: "2026-11-28",
     items: [
