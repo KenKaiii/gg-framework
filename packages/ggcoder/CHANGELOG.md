@@ -1,5 +1,14 @@
 # @kenkaiiii/ggcoder
 
+## 6.2.2
+
+### Patch Changes
+
+- Keep a session alive in the background when it still has a running app (like a dev server) after its window switches away, without listing it as working
+  - @kenkaiiii/gg-ai@6.2.2
+  - @kenkaiiii/gg-agent@6.2.2
+  - @kenkaiiii/gg-core@6.2.2
+
 ## 6.2.1
 
 ### Patch Changes
