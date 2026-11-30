@@ -1,5 +1,14 @@
 # @kenkaiiii/ggcoder
 
+## 6.2.1
+
+### Patch Changes
+
+- Prune stale Claude Code transcripts, session folders and subagent records on a daily retention pass, and stop listing OS temp folders as projects.
+  - @kenkaiiii/gg-ai@6.2.1
+  - @kenkaiiii/gg-agent@6.2.1
+  - @kenkaiiii/gg-core@6.2.1
+
 ## 6.2.0
 
 ### Minor Changes

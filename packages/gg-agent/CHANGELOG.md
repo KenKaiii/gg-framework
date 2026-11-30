@@ -1,5 +1,11 @@
 # @kenkaiiii/gg-agent
 
+## 6.2.1
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@6.2.1
+
 ## 6.2.0
 
 ### Patch Changes
