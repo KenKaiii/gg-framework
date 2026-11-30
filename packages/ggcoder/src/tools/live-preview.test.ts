@@ -19,6 +19,21 @@ describe("live_preview tool", () => {
     expect(out).toContain("http://localhost:4100/");
   });
 
+  it("opens no browser when the window shows the preview in its own panel", async () => {
+    const open = vi.fn();
+    const tool = createLivePreviewTool(
+      async () => ({
+        running: true,
+        url: "http://localhost:4100/",
+        target: "http://localhost:5173/",
+        inApp: true,
+      }),
+      open,
+    );
+    expect(await run(tool, {})).toContain("preview panel");
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("says how to recover when no dev server runs, and passes errors on", async () => {
     const open = vi.fn();
     const none = createLivePreviewTool(

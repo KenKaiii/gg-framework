@@ -174,7 +174,8 @@ export function handlePromptRoutes(
               ],
         );
         const announceLivePreview = (queued: boolean): void => {
-          if (!livePreview) return;
+          // The app's own preview panel shows its message itself; this is for the browser chat.
+          if (!livePreview || livePreview.inApp) return;
           ctx.broadcast("live_preview_prompt", {
             text: typed,
             element: livePreview.element ? livePreviewChip(livePreview.element) : null,

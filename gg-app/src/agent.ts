@@ -999,6 +999,8 @@ export interface PromptMeta {
   livePreview?: {
     url: string;
     element: { selector: string; html: string; tag: string; text: string } | null;
+    /** Picked in this window's own preview panel (no browser chat bubble rules). */
+    inApp?: boolean;
   };
 }
 
@@ -2577,13 +2579,27 @@ export interface LivePreviewStatus {
   target: string | null;
   /** No dev server was found: ask the user for its address. */
   needsUrl?: boolean;
+  /** Shown in this window's preview panel: the agent's starts open no browser tab. */
+  inApp?: boolean;
+  /** From the status check while it runs: whether the dev server still answers. */
+  up?: boolean;
   error?: string;
 }
 
-/** Start (or reuse) the live preview. `url` is a dev server address the user typed. */
-export async function startLivePreview(url?: string): Promise<LivePreviewStatus> {
+/**
+ * Start (or reuse) the live preview. `url` is a dev server address the user
+ * typed. `inApp` is true from the window's preview panel, false from the
+ * browser path, and left out to keep whatever the window last chose.
+ */
+export async function startLivePreview(
+  url?: string,
+  opts: { inApp?: boolean } = {},
+): Promise<LivePreviewStatus> {
   await waitForReady();
-  return invoke<LivePreviewStatus>("live_preview_start", { url: url ?? null });
+  return invoke<LivePreviewStatus>("live_preview_start", {
+    url: url ?? null,
+    ...(opts.inApp !== undefined ? { inApp: opts.inApp } : {}),
+  });
 }
 
 /** Stop the live preview and close its session. */
@@ -2595,6 +2611,33 @@ export async function stopLivePreview(): Promise<LivePreviewStatus> {
 export async function getLivePreviewStatus(): Promise<LivePreviewStatus> {
   await waitForReady();
   return invoke<LivePreviewStatus>("live_preview_status");
+}
+
+/** One of the project's pages, read from its framework's file-based routes. */
+export interface LivePreviewPage {
+  /** Its path on the dev server, e.g. `/checkout/payment`. */
+  route: string;
+  name: string;
+  /** The framework's route group, else the first path segment ("" for `/`). */
+  group: string;
+  /** The file that renders it, relative to the project. */
+  file: string;
+}
+
+export interface LivePreviewPages {
+  pages: LivePreviewPage[];
+  /** False when the project has no dev script and no web entry point. */
+  hasWebApp: boolean;
+  /** How the project's dev server starts, e.g. `pnpm dev`. */
+  devCommand: string | null;
+  /** Where the web app lives in the project ("" for the project itself). */
+  appDir: string;
+}
+
+/** This window project's pages for the preview strip. */
+export async function getLivePreviewPages(): Promise<LivePreviewPages> {
+  await waitForReady();
+  return invoke<LivePreviewPages>("live_preview_pages");
 }
 
 // ── Agent Steroids (local code corpus) ────────────────────────

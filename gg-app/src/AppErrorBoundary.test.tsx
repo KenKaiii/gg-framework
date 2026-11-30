@@ -31,6 +31,26 @@ describe("AppErrorBoundary", () => {
     expect(alert.textContent).toContain("render exploded");
     fireEvent.click(screen.getByRole("button", { name: "Reload window" }));
     expect(reload).toHaveBeenCalledOnce();
+    const toggle = screen.getByRole("button", { name: "Error details" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById("app-crash-details")?.hidden).toBe(true);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById("app-crash-details")?.hidden).toBe(false);
+  });
+
+  it("copies the error for a bug report", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    render(
+      <AppErrorBoundary>
+        <Boom />
+      </AppErrorBoundary>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Copy error" }));
+    expect(writeText.mock.calls[0]?.[0]).toContain("render exploded");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   });
 
   it("renders children untouched when nothing throws", () => {

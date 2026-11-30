@@ -13,6 +13,8 @@ export interface LivePreviewElement {
 export interface LivePreviewMeta {
   url: string;
   element: LivePreviewElement | null;
+  /** Picked in the app's own preview panel: the reply goes to the window's chat, so no short-reply rule. */
+  inApp?: boolean;
 }
 
 const LIMITS = { url: 2000, selector: 400, html: 4000, tag: 40, text: 120 } as const;
@@ -44,7 +46,7 @@ export function parseLivePreviewMeta(raw: unknown): LivePreviewMeta | null {
       };
     }
   }
-  return { url, element };
+  return { url, element, ...(r.inApp === true ? { inApp: true } : {}) };
 }
 
 /** The chip label for a picked element, e.g. `<h2> Iced latte`. */
@@ -61,7 +63,9 @@ export function buildLivePreviewPrompt(text: string, meta: LivePreviewMeta, cwd:
   const chip = meta.element ? ` element="${attr(livePreviewChip(meta.element))}"` : "";
   const lines = [`${OPEN} url="${attr(meta.url)}"${chip}>`];
   lines.push(
-    `Sent from the live preview chat on the running app at ${meta.url} (project: ${cwd}).`,
+    meta.inApp
+      ? `Picked in GG Coder's preview panel, on the running app at ${meta.url} (project: ${cwd}).`
+      : `Sent from the live preview chat on the running app at ${meta.url} (project: ${cwd}).`,
   );
   if (meta.element) {
     // Fence longer than any backtick run in the page's HTML, so it can't close early.
@@ -69,18 +73,19 @@ export function buildLivePreviewPrompt(text: string, meta: LivePreviewMeta, cwd:
       Math.max(3, ...[...meta.element.html.matchAll(/`+/g)].map((m) => m[0].length + 1)),
     );
     lines.push(
-      `The user right-clicked this element (CSS path: ${meta.element.selector}):`,
+      `The user ${meta.inApp ? "picked" : "right-clicked"} this element (CSS path: ${meta.element.selector}):`,
       `${fence}html`,
       meta.element.html,
       fence,
     );
   }
-  lines.push(
-    "The reply shows in a small bubble on the page. Reply in one short sentence saying what you did, " +
-      `e.g. "Done, the text now says 'logo'." No lists, headings, file paths or extra notes unless asked. ` +
-      "If this is a question, answer it in two or three sentences at most. These rules apply to this message only.",
-    CLOSE,
-  );
+  if (!meta.inApp)
+    lines.push(
+      "The reply shows in a small bubble on the page. Reply in one short sentence saying what you did, " +
+        `e.g. "Done, the text now says 'logo'." No lists, headings, file paths or extra notes unless asked. ` +
+        "If this is a question, answer it in two or three sentences at most. These rules apply to this message only.",
+    );
+  lines.push(CLOSE);
   return `${text}\n\n${lines.join("\n")}`;
 }
 

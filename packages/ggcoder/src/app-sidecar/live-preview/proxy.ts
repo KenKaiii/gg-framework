@@ -193,6 +193,8 @@ export function createPreviewProxy(opts: PreviewProxyOptions): PreviewProxy {
         delete out["content-encoding"];
         delete out["content-security-policy"];
         delete out["content-security-policy-report-only"];
+        // The app's preview panel shows the page in a frame, which this would refuse.
+        delete out["x-frame-options"];
         res.writeHead(upRes.statusCode ?? 200, out);
         injectStream(upRes, res, inject);
       },

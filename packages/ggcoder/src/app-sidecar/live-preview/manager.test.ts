@@ -394,3 +394,38 @@ describe("live preview with many windows open", () => {
     }
   });
 });
+
+describe("live preview in the app's own panel", () => {
+  it("makes no spare session, and marks the window so later starts open no browser", async () => {
+    const window = fakeCtx("w1", "/proj");
+    expect(await manager.start(window, { inApp: true })).toMatchObject({
+      running: false,
+      needsUrl: true,
+      inApp: true,
+    });
+    // The agent starts it later (the live_preview tool passes no inApp).
+    const status = await manager.start(window, { url: devUrl });
+    expect(status).toMatchObject({ running: true, inApp: true });
+    expect(created).toEqual([]);
+    expect(manager.isPreviewSession("preview-1")).toBe(false);
+    // The browser chat still gets a session when a tab opens.
+    await tabEvents(await framePortOf(status), "tab-aaaaaaaa");
+    expect(created.map((c) => c.cwd)).toEqual(["/proj"]);
+    // Opening it in the browser from the deck clears the mark.
+    expect((await manager.start(window, { inApp: false })).inApp).toBeUndefined();
+  });
+
+  it("checks whether the dev server still answers", async () => {
+    const window = fakeCtx("w1", "/proj");
+    expect(await manager.check("w1")).toEqual({ running: false, url: null, target: null });
+    await manager.start(window, { url: devUrl, inApp: true });
+    expect(await manager.check("w1")).toMatchObject({ running: true, up: true, inApp: true });
+    expect(manager.status("w1").up).toBeUndefined();
+    dev.closeAllConnections();
+    await new Promise<void>((r) => dev.close(() => r()));
+    expect(await manager.check("w1")).toMatchObject({ running: true, up: false });
+    // afterEach closes it again.
+    dev = http.createServer();
+    await new Promise<void>((r) => dev.listen(0, "127.0.0.1", r));
+  });
+});

@@ -2775,42 +2775,118 @@ select {
   line-height: 1.5;
 }
 /* Full-window fallback when the app shell throws during render
-   (AppErrorBoundary). Draggable so the window can still be moved. */
+   (AppErrorBoundary): the window's own surface (panel over glass, as with the
+   sidebar hidden), the app's keys and type, an ASCII mark. Draggable, so the
+   window can still be moved. */
 .app-crash {
   position: fixed;
   inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-12);
+  overflow-y: auto;
+  background: linear-gradient(var(--panel), var(--panel)), var(--glass-solid);
+  color: var(--text);
+  font-family: var(--sans);
+}
+.app-crash-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-6);
-  padding: var(--space-12);
-  background: var(--bg);
-  color: var(--text);
+  gap: var(--space-4);
+  width: min(100%, 440px);
   text-align: center;
+  animation: reveal-up var(--dur-pop-in) var(--ease-out) both;
+}
+.app-crash-mark {
+  margin-bottom: var(--space-4);
+  color: var(--text-dim);
+  font-family: var(--ascii);
+  font-size: var(--fs-md);
+  line-height: 1;
+  letter-spacing: 0.08em;
+  white-space: pre;
 }
 .app-crash-title {
   margin: 0;
-  font-size: var(--fs-2xl);
+  color: var(--bright);
+  font-size: var(--fs-md);
   font-weight: 600;
+  line-height: 1.3;
 }
 .app-crash-body {
   margin: 0;
   color: var(--text-muted);
-  font-size: var(--fs-md);
-  line-height: 1.5;
+  font-size: var(--fs-base);
+  line-height: 1.55;
+}
+.app-crash-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+/* Hangs below the card, outside its height, so the card stays centred and
+   still when the details open; the details scroll within what's left below. */
+.app-crash-more {
+  position: absolute;
+  top: calc(100% + var(--space-6));
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: min(100vw - var(--space-12) * 2, 560px);
+  transform: translateX(-50%);
+}
+.app-crash-toggle {
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  cursor: pointer;
+  transition: color var(--t-fast);
+}
+.app-crash-toggle:hover,
+.app-crash-toggle[aria-expanded="true"] {
+  color: var(--text);
+}
+.app-crash-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 .app-crash-details {
-  max-width: min(560px, 100%);
-  color: var(--text-muted);
+  width: 100%;
+  max-height: calc(50vh - 180px);
+  min-height: 3em;
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  overflow: auto;
+  border-radius: var(--radius-button);
+  background: var(--code-bg);
+  color: var(--text-secondary);
+  font-family: var(--mono);
   font-size: var(--fs-sm);
-}
-.app-crash-details pre {
-  margin: var(--space-4) 0 0;
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   text-align: left;
-  font-family: var(--mono);
+  animation: reveal-up var(--dur-pop-in) var(--ease-out) both;
+}
+.app-crash-details[hidden] {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-crash-card,
+  .app-crash-details {
+    animation: none;
+  }
 }
 /* A project's worktrees, below its conversations: same rows under a section
    heading like the Checklist's, set apart by space and a hairline. */
@@ -5325,12 +5401,16 @@ select {
   margin: -3px;
   animation: ggchipbarin var(--dur-strip-in) var(--ease-out);
 }
+/* --bar-pad-y is each bar's vertical padding: the enter grows to exactly
+   --pin-h plus it, so it ends on the bar's real height instead of snapping. */
 .attach-bar {
   padding: 3px;
+  --bar-pad-y: 6px;
 }
 .mention-bar {
   /* Resting 4px 2px 0, plus the 3px shadow room on every side. */
   padding: 7px 5px 3px;
+  --bar-pad-y: 10px;
 }
 .attach-bar.leaving,
 .mention-bar.leaving {
@@ -5340,7 +5420,7 @@ select {
 /* Collapsed state: no height, no padding, and a bottom margin that also soaks
    up the composer's 8px flex gap (-3 top + -5 bottom + 8 gap = 0), so the
    composer moves smoothly rather than snapping by the gap. --pin-h is measured
-   with the padding already at 0, hence the slack on the enter target. */
+   with the padding already at 0, so the enter target adds it back. */
 @keyframes ggchipbarin {
   from {
     opacity: 0;
@@ -5351,7 +5431,7 @@ select {
     margin-bottom: -5px;
   }
   to {
-    max-height: calc(var(--pin-h, 160px) + 12px);
+    max-height: calc(var(--pin-h, 160px) + var(--bar-pad-y));
   }
 }
 @keyframes ggchipbarout {

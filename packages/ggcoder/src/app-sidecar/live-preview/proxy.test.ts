@@ -118,6 +118,24 @@ describe("live preview proxy", () => {
     );
   });
 
+  it("lets documents show in a frame, and leaves other responses' headers alone", async () => {
+    const { url } = await stub((req, res) => {
+      const page = req.url === "/";
+      res.writeHead(200, {
+        "content-type": page ? "text/html" : "application/json",
+        "x-frame-options": "DENY",
+      });
+      res.end(page ? "<html><head></head><body>hi</body></html>" : "{}");
+    });
+    const { port } = await proxyTo(url);
+    expect((await get(port, "/", { "sec-fetch-dest": "iframe" })).headers["x-frame-options"]).toBe(
+      undefined,
+    );
+    expect(
+      (await get(port, "/api", { "sec-fetch-dest": "empty" })).headers["x-frame-options"],
+    ).toBe("DENY");
+  });
+
   it("streams the body without waiting for the end once the head has passed", async () => {
     let finish!: () => void;
     const { url } = await stub((_req, res) => {

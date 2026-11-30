@@ -8,6 +8,8 @@ export interface LivePreviewResult {
   url: string | null;
   target: string | null;
   needsUrl?: boolean;
+  /** The window shows it in the app's own preview panel: no browser tab. */
+  inApp?: boolean;
   error?: string;
 }
 
@@ -38,6 +40,12 @@ export function createLivePreviewTool(
     executionMode: "sequential",
     async execute({ url }) {
       const status = await start(url?.trim() || undefined);
+      if (status.running && status.url && status.inApp) {
+        return (
+          `Live preview is showing ${status.target} in the preview panel beside this chat. ` +
+          "The page reloads there as you save, so no browser tab was opened."
+        );
+      }
       if (status.running && status.url) {
         open(status.url);
         return (

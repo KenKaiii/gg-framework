@@ -2,6 +2,7 @@
 // and the frame server for the chat, with one agent session per browser tab.
 import fs from "node:fs";
 import type http from "node:http";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SessionContext, SseClient } from "../session-types.js";
@@ -17,6 +18,10 @@ export interface LivePreviewStatus {
   target: string | null;
   /** No dev server runs for this project: start one, or type its address. */
   needsUrl?: boolean;
+  /** The window shows the preview in its own panel, so nothing opens a browser for it. */
+  inApp?: boolean;
+  /** From the status check only: whether the dev server still answers. */
+  up?: boolean;
   error?: string;
 }
 
@@ -35,6 +40,8 @@ export interface LivePreviewManagerDeps {
   onChange?: (windowId: string, status: LivePreviewStatus) => void;
   /** How long a tab's session outlives its last connection (a reload reconnects well within it). */
   tabIdleMs?: number;
+  /** Whether the dev server still accepts connections; a quick TCP connect by default. */
+  isUp?: (target: URL) => Promise<boolean>;
 }
 
 interface Tab {
@@ -120,10 +127,36 @@ async function listenNear(listen: (p: number) => Promise<number>, port: number |
   return listen(0);
 }
 
+/** Whether something accepts connections at the dev server's address. */
+export function tcpAnswers(target: URL, timeoutMs = 800): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect(Number(target.port || 80), target.hostname);
+    const done = (up: boolean) => {
+      socket.destroy();
+      resolve(up);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
+}
+
+export interface LivePreviewStartOptions {
+  url?: string;
+  /**
+   * True from the window's own preview panel: no spare session is made (the
+   * browser chat makes its sessions when a tab opens), and starts that follow
+   * (the agent's) open nothing in the browser. False from the browser path.
+   */
+  inApp?: boolean;
+}
+
 export interface LivePreviewManager {
-  start: (window: SessionContext, opts?: { url?: string }) => Promise<LivePreviewStatus>;
+  start: (window: SessionContext, opts?: LivePreviewStartOptions) => Promise<LivePreviewStatus>;
   stop: (windowId: string) => Promise<LivePreviewStatus>;
   status: (windowId: string) => LivePreviewStatus;
+  /** The status, plus whether the dev server still answers while the preview runs. */
+  check: (windowId: string) => Promise<LivePreviewStatus>;
   /** A session went away: stop the preview it owned or was. */
   onSessionClosed: (id: string) => Promise<void>;
   isPreviewSession: (id: string) => boolean;
@@ -136,11 +169,16 @@ export function createLivePreviewManager(deps: LivePreviewManagerDeps): LivePrev
   const starting = new Map<string, Promise<LivePreviewStatus>>();
   // Per project for the app's lifetime: reopening keeps the same address.
   const ports = new Map<string, { proxy: number; frame: number }>();
+  // Windows showing their preview in the app's panel.
+  const inAppWindows = new Set<string>();
+  const isUp = deps.isUp ?? ((target: URL) => tcpAnswers(target));
 
-  const statusOf = (p: Preview | undefined): LivePreviewStatus =>
-    p
+  const statusOf = (p: Preview | undefined, windowId = p?.windowId): LivePreviewStatus => {
+    const base: LivePreviewStatus = p
       ? { running: true, url: linkFor(p.proxyPort, p.target), target: p.target.href }
       : { running: false, url: null, target: null };
+    return windowId && inAppWindows.has(windowId) ? { ...base, inApp: true } : base;
+  };
 
   const tabIdleMs = deps.tabIdleMs ?? TAB_IDLE_MS;
   const current = (p: Preview): boolean => previews.get(p.windowId) === p;
@@ -280,15 +318,19 @@ export function createLivePreviewManager(deps: LivePreviewManagerDeps): LivePrev
     p.spare = null;
     await Promise.all(ids.map((id) => deps.closeSession(id).catch(() => {})));
     log("live preview stopped", { window: p.windowId });
-    deps.onChange?.(p.windowId, statusOf(undefined));
+    deps.onChange?.(p.windowId, statusOf(undefined, p.windowId));
   }
 
   async function launch(window: SessionContext, target: URL): Promise<LivePreviewStatus> {
     const assetsDir = deps.assetsDir;
     if (!assetsDir) {
-      return { ...statusOf(undefined), error: "Live preview isn't included in this build." };
+      return {
+        ...statusOf(undefined, window.id),
+        error: "Live preview isn't included in this build.",
+      };
     }
-    const session = await deps.createSession(window.cwd);
+    // The panel needs no chat session: the browser makes one when a tab opens.
+    const session = inAppWindows.has(window.id) ? null : await deps.createSession(window.cwd);
     const remembered = ports.get(window.cwd);
     let proxyPort = 0;
     let preview: Preview | null = null;
@@ -319,7 +361,7 @@ export function createLivePreviewManager(deps: LivePreviewManagerDeps): LivePrev
       ports.set(window.cwd, { proxy: proxyPort, frame: framePort });
     } catch (err) {
       await Promise.all([proxy?.close(), frame.close()]);
-      await deps.closeSession(session.id).catch(() => {});
+      if (session) await deps.closeSession(session.id).catch(() => {});
       throw err;
     }
     preview = {
@@ -329,7 +371,7 @@ export function createLivePreviewManager(deps: LivePreviewManagerDeps): LivePrev
       spare: session,
       tabs: new Map(),
       ready: new Map(),
-      sessionIds: new Set([session.id]),
+      sessionIds: new Set(session ? [session.id] : []),
       proxy,
       frame,
       proxyPort,
@@ -337,7 +379,7 @@ export function createLivePreviewManager(deps: LivePreviewManagerDeps): LivePrev
     previews.set(window.id, preview);
     log("live preview started", {
       window: window.id,
-      session: session.id,
+      session: session?.id ?? "none",
       target: target.href,
       port: String(proxyPort),
     });
@@ -347,13 +389,15 @@ export function createLivePreviewManager(deps: LivePreviewManagerDeps): LivePrev
 
   async function startOnce(
     window: SessionContext,
-    opts: { url?: string },
+    opts: LivePreviewStartOptions,
   ): Promise<LivePreviewStatus> {
+    if (opts.inApp === true) inAppWindows.add(window.id);
+    else if (opts.inApp === false) inAppWindows.delete(window.id);
     let target: URL;
     if (opts.url !== undefined && opts.url.trim()) {
       const parsed = parseDevUrl(opts.url);
       if (!(parsed instanceof URL))
-        return { ...statusOf(previews.get(window.id)), error: parsed.error };
+        return { ...statusOf(previews.get(window.id), window.id), error: parsed.error };
       target = parsed;
     } else {
       const found = await detectDevUrl(window.session.listBackgroundProcesses(), undefined, {
@@ -362,11 +406,12 @@ export function createLivePreviewManager(deps: LivePreviewManagerDeps): LivePrev
         probe: deps.probe,
       });
       const current = previews.get(window.id);
-      if (found.kind === "https") return { ...statusOf(current), error: httpsError(found.url) };
+      if (found.kind === "https")
+        return { ...statusOf(current, window.id), error: httpsError(found.url) };
       if (found.kind === "none") {
         if (current) return statusOf(current);
         return {
-          ...statusOf(undefined),
+          ...statusOf(undefined, window.id),
           needsUrl: true,
           error: "No web app is running for this project.",
         };
@@ -394,10 +439,16 @@ export function createLivePreviewManager(deps: LivePreviewManagerDeps): LivePrev
       await starting.get(windowId)?.catch(() => {});
       const p = previews.get(windowId);
       if (p) await teardown(p);
-      return statusOf(undefined);
+      return statusOf(undefined, windowId);
     },
-    status: (windowId) => statusOf(previews.get(windowId)),
+    status: (windowId) => statusOf(previews.get(windowId), windowId),
+    check: async (windowId) => {
+      const p = previews.get(windowId);
+      const status = statusOf(p, windowId);
+      return p ? { ...status, up: await isUp(p.target).catch(() => false) } : status;
+    },
     onSessionClosed: async (id) => {
+      inAppWindows.delete(id);
       for (const p of [...previews.values()]) {
         if (p.windowId === id) {
           await teardown(p);

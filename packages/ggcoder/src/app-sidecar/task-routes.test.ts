@@ -220,6 +220,18 @@ describe("live preview prompts", () => {
     });
   });
 
+  it("doesn't announce a message picked in the app's own panel: the window shows it itself", async () => {
+    const { ctx, prompts } = harness([]);
+    const reply = await post(handlePromptRoutes, ctx, "/prompt", {
+      text: "Make it bigger",
+      meta: { livePreview: { ...livePreview, inApp: true } },
+    });
+    expect(reply.status).toBe(202);
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    expect(prompts[0]).toContain("Picked in GG Coder's preview panel");
+    expect(ctx.broadcast).not.toHaveBeenCalledWith("live_preview_prompt", expect.anything());
+  });
+
   it("announces a queued message as queued and queues the full context", async () => {
     const { ctx, session } = harness([]);
     ctx.running = true;

@@ -18,10 +18,12 @@ function renderTitleBar(
     goalState?: "running" | "paused" | "stopped";
     onPause?: (paused: boolean) => void;
     onCommit?: () => void;
+    liveKey?: React.ComponentProps<typeof TitleBarActions>["liveKey"];
   } = {},
 ): void {
   render(
     <TitleBarActions
+      liveKey={opts.liveKey}
       workspaceMode="code"
       isGoal={opts.isGoal ?? false}
       goalTally={opts.goalTally ?? null}
@@ -80,6 +82,37 @@ function renderMenu(
 }
 
 afterEach(cleanup);
+
+describe("TitleBarActions Live key", () => {
+  it("sits left of Commit and opens and closes the preview", () => {
+    const onToggle = vi.fn();
+    renderTitleBar({ dirtyCount: 2, liveKey: { state: "live", open: false, onToggle } });
+    const key = screen.getByRole("button", { name: /Live preview, running/ });
+    expect(key.textContent).toBe("Live");
+    expect(key.getAttribute("aria-expanded")).toBe("false");
+    expect(key.getAttribute("aria-label")).toBe("Live preview, running. Show the preview");
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.indexOf(key)).toBeLessThan(
+      buttons.indexOf(screen.getByRole("button", { name: /Commit 2 files/ })),
+    );
+    fireEvent.click(key);
+    expect(onToggle).toHaveBeenCalled();
+  });
+
+  it("names every state, and stays out of goals", () => {
+    renderTitleBar({ liveKey: { state: "stopped", open: true, onToggle: vi.fn() } });
+    expect(
+      screen.getByRole("button", { name: "Live preview, the dev server stopped. Hide the preview" })
+        .textContent,
+    ).toBe("Stopped");
+    cleanup();
+    renderTitleBar({ liveKey: { state: "none", open: false, onToggle: vi.fn() } });
+    expect(screen.getByRole("button", { name: /nothing to show/ }).textContent).toBe("Preview");
+    cleanup();
+    renderTitleBar({ isGoal: true, liveKey: { state: "live", open: false, onToggle: vi.fn() } });
+    expect(screen.queryByRole("button", { name: /Live preview/ })).toBeNull();
+  });
+});
 
 describe("TitleBarActions", () => {
   it("puts the uncommitted count inside the Commit key", () => {

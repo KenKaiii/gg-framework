@@ -1,11 +1,12 @@
 // The window's live preview controls: start (optionally with a typed dev
-// server address), stop and status. Answered for the window session in the
-// `x-gg-session` header, before the request reaches that session.
+// server address), stop, status and the project's pages. Answered for the
+// window session in the `x-gg-session` header, before the request reaches it.
 import type http from "node:http";
 import { log } from "../../core/logger.js";
 import { daemonJson, daemonReadBody } from "../http.js";
 import type { SessionContext } from "../session-types.js";
 import type { LivePreviewManager } from "./manager.js";
+import { listProjectPages, type ProjectPages } from "./pages.js";
 
 export function handleLivePreviewRoutes(
   manager: LivePreviewManager,
@@ -14,10 +15,21 @@ export function handleLivePreviewRoutes(
   res: http.ServerResponse,
   url: string,
   method: string,
+  listPages: (cwd: string) => Promise<ProjectPages> = listProjectPages,
 ): boolean {
   if (!url.startsWith("/live-preview/")) return false;
   if (method === "GET" && url === "/live-preview/status") {
-    daemonJson(res, 200, manager.status(ctx.id));
+    void manager.check(ctx.id).then(
+      (status) => daemonJson(res, 200, status),
+      (err: unknown) => daemonJson(res, 500, { error: errorText(err) }),
+    );
+    return true;
+  }
+  if (method === "GET" && url === "/live-preview/pages") {
+    void listPages(ctx.cwd).then(
+      (pages) => daemonJson(res, 200, pages),
+      (err: unknown) => daemonJson(res, 500, { error: errorText(err) }),
+    );
     return true;
   }
   if (method === "POST" && url === "/live-preview/stop") {
@@ -35,7 +47,7 @@ export function handleLivePreviewRoutes(
     }
     void daemonReadBody(req, res).then(async (raw) => {
       if (raw === null) return;
-      let body: { url?: unknown } = {};
+      let body: { url?: unknown; inApp?: unknown } = {};
       try {
         body = raw ? (JSON.parse(raw) as typeof body) : {};
       } catch {
@@ -46,9 +58,14 @@ export function handleLivePreviewRoutes(
         daemonJson(res, 400, { error: "url must be a string" });
         return;
       }
+      if (body.inApp !== undefined && typeof body.inApp !== "boolean") {
+        daemonJson(res, 400, { error: "inApp must be a boolean" });
+        return;
+      }
       try {
         const status = await manager.start(ctx, {
           ...(typeof body.url === "string" ? { url: body.url } : {}),
+          ...(typeof body.inApp === "boolean" ? { inApp: body.inApp } : {}),
         });
         daemonJson(res, 200, status);
       } catch (err) {

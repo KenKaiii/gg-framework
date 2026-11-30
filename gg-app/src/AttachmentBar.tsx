@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
-import { FileTextIcon, FilmStripIcon, XIcon } from "@phosphor-icons/react";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { CursorClickIcon, FileTextIcon, FilmStripIcon, XIcon } from "@phosphor-icons/react";
 import type { PendingAttachment } from "./attachments";
 import { pinSize, usePresenceList } from "./usePresenceList";
 
@@ -70,6 +70,71 @@ export function AttachmentBar({
             onClick={() => onRemove(a.id)}
           >
             <XIcon size={a.previewUrl ? 12 : 13} weight={a.previewUrl ? "bold" : "regular"} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** An element picked in the preview panel, staged for the next message. */
+export interface PickedChip {
+  /** Shown on the chip, e.g. `<button> Pay $48`. */
+  label: string;
+  /** Where it is, for the tooltip. */
+  title: string;
+}
+
+// One slot: a new pick replaces the chip in place rather than entering beside a leaving one.
+const pickedKey = (): string => "picked";
+
+/**
+ * The picked element as a chip above the input, with the attachment chips'
+ * look and their grow-in and fold-out.
+ */
+export function PickedElementBar({
+  picked,
+  onRemove,
+  sendCount = 0,
+}: {
+  picked: PickedChip | null;
+  onRemove: () => void;
+  sendCount?: number;
+}): React.ReactElement | null {
+  // One stable list per chip: usePresenceList diffs by identity, and a fresh array
+  // every render would set its state on every render.
+  const label = picked?.label ?? null;
+  const title = picked?.title ?? "";
+  const items = useMemo(() => (label === null ? [] : [{ label, title }]), [label, title]);
+  const shown = usePresenceList(items, pickedKey, EXIT_MS, sendCount);
+  const empty = shown.length === 0;
+  const barLeaving = !empty && shown.every((p) => p.leaving);
+  const barRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => pinSize(barRef.current), [barLeaving, empty]);
+
+  if (empty) return null;
+  return (
+    <div ref={barRef} className={`attach-bar${barLeaving ? " leaving" : ""}`}>
+      {shown.map(({ item: p, key, leaving }) => (
+        <div
+          // A new element remounts the chip, so it pops in like a new attachment.
+          key={`${key}\n${p.label}\n${p.title}`}
+          ref={leaving ? pinSize : undefined}
+          className={`attach-chip${leaving ? " leaving" : ""}`}
+          title={p.title}
+          inert={leaving}
+        >
+          <span className="attach-icon">
+            <CursorClickIcon size={16} />
+          </span>
+          <span className="attach-name">{p.label}</span>
+          <button
+            type="button"
+            className="attach-remove"
+            aria-label={`Remove ${p.label}`}
+            onClick={onRemove}
+          >
+            <XIcon size={13} />
           </button>
         </div>
       ))}

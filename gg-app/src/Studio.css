@@ -634,25 +634,69 @@
   border-left: 1px solid var(--hairline);
 }
 
-/* Narrow windows: the sidebar opens over the panel for a moment. */
+/* Narrow windows: the sidebar slides out over the panel for a moment, as part
+   of the window: its own surface, a hairline edge, nothing dimmed. The scrim
+   only catches the click outside that closes it. */
 .peek-scrim {
   position: absolute;
   inset: 0;
   z-index: 20;
   padding: 0;
   border: 0;
-  background: rgb(0 0 0 / 0.32);
+  background: transparent;
+}
+/* The sidebar comes out from behind the rail and under the title row; this
+   clips it there (with room for its shadow), so the rail and the title row
+   never move or get covered. */
+.peek-clip {
+  position: absolute;
+  top: var(--title-row);
+  bottom: 0;
+  left: 0;
+  z-index: 21;
+  width: calc(var(--icon-rail) + var(--side-w) + 48px);
+  overflow: hidden;
+  pointer-events: none;
+}
+.peek-clip[data-rail] {
+  left: var(--icon-rail);
+  width: calc(var(--side-w) + 48px);
+}
+/* While it's out, the rail stays in reach above the click-away layer. */
+.studio-win[data-peek] .rail {
+  position: relative;
+  z-index: 22;
 }
 .peek {
   position: absolute;
   inset: 0 auto 0 0;
-  z-index: 21;
   display: flex;
-  padding: var(--space-4) 0;
-  /* Solid: on macOS the glass is see-through, so the panel showed through it. */
-  background: var(--glass-solid);
+  padding-bottom: var(--space-4);
+  pointer-events: auto;
+  /* Solid, and the window's own grey (panel over glass): on macOS the glass is
+     see-through, so the chat showed through it. */
+  background: var(--panel-solid);
   color: var(--text);
-  box-shadow: var(--tag-shadow);
+  box-shadow:
+    1px 0 0 var(--hairline),
+    16px 0 32px -24px rgb(0 0 0 / 0.45);
+  /* The preview overlay's slide (.studio-aside[data-overlay]), from the left.
+     Hidden once it's out, so nothing in it takes focus or paints. */
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition:
+    transform 300ms var(--ease-out),
+    visibility 0s linear 300ms;
+}
+.peek[data-open] {
+  transform: none;
+  visibility: visible;
+  transition: transform 300ms var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .peek {
+    transition: none;
+  }
 }
 @media (prefers-reduced-transparency: reduce) {
   .studio-main {
@@ -877,6 +921,12 @@
 @container studio-head (max-width: 560px) {
   :is(.head-title, .wtitle) > .badge,
   :is(.head-trail, .wtrail) .head-long {
+    display: none;
+  }
+}
+/* Too narrow for both: the session's title wins over its project's name. */
+@container studio-head (max-width: 440px) {
+  :is(.head-title, .wtitle) > .sub {
     display: none;
   }
 }
@@ -2450,6 +2500,7 @@ textarea.modal-input {
 /* Room for the corner badge inside the bar's clip (the bar animates open). */
 .attach-bar {
   padding: var(--space-6) var(--space-6) 3px 3px;
+  --bar-pad-y: calc(var(--space-6) + 3px);
   margin: calc(-1 * var(--space-6)) calc(-1 * var(--space-6)) -3px -3px;
 }
 
@@ -3608,4 +3659,94 @@ textarea.modal-input {
 /* Settings rows while a page's list loads: the row's height and inset. */
 .cs-sec .rows-skeleton-wrap {
   padding: var(--space-3) 0;
+}
+
+/* ── The aside (the app preview), beside the main panel ──
+   The chat must reflow as it opens, so the slot's width animates; the panel
+   inside keeps its final width and slides, so the page never reflows. */
+.wbody {
+  position: relative;
+}
+.studio-aside {
+  flex: none;
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  min-width: 0;
+  width: 0;
+  overflow: hidden;
+  transition: width 280ms var(--ease-out);
+}
+.studio-aside[data-open] {
+  width: var(--aside-w, 560px);
+}
+.studio-aside-panel {
+  flex: none;
+  width: var(--aside-w, 560px);
+  height: 100%;
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 280ms var(--ease-out);
+}
+.studio-aside:not([data-open]) > .studio-aside-panel {
+  opacity: 0;
+  transform: translateX(40px);
+}
+/* Sidebar shown: the preview is a second rounded panel on the glass. */
+.studio-win[data-layout="open"] .studio-aside-panel {
+  padding-left: var(--space-4);
+}
+.studio-win[data-layout="open"] .studio-aside-panel > .pv {
+  border-radius: 12px;
+  background: var(--panel);
+}
+/* Sidebar hidden: one surface, split by the divider's hairline, under the floating title row. */
+.studio-win[data-overlay-head]:is([data-layout="rail"], [data-layout="solo"]) .studio-aside-panel {
+  padding-top: var(--title-row);
+}
+/* While dragging, frames would swallow the pointer and every width would animate behind it. */
+.studio-win[data-dragging] {
+  cursor: col-resize;
+  user-select: none;
+}
+.studio-win[data-dragging] :is(.studio-aside, .studio-aside-panel) {
+  transition: none;
+}
+.studio-win[data-dragging] iframe {
+  pointer-events: none;
+}
+
+/* Narrow windows: the preview slides over the chat. */
+.studio-aside[data-overlay] {
+  position: absolute;
+  inset: 0;
+  /* Under the floating title row (z-index 6), so the Live key stays in reach. */
+  z-index: 5;
+  width: auto;
+  background: linear-gradient(var(--panel), var(--panel)), var(--glass-solid);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition:
+    transform 300ms var(--ease-out),
+    visibility 0s linear 300ms;
+}
+.studio-aside[data-overlay][data-open] {
+  transform: none;
+  visibility: visible;
+  transition: transform 300ms var(--ease-out);
+}
+.studio-aside[data-overlay] > .studio-aside-panel {
+  flex: 1 1 auto;
+  width: auto;
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-aside,
+  .studio-aside-panel,
+  .studio-aside[data-overlay],
+  .studio-aside[data-overlay][data-open] {
+    transition: none;
+  }
 }

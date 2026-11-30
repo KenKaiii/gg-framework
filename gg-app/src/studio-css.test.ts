@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import studioCss from "./Studio.css?raw";
+import previewCss from "./AppPreview.css?raw";
+import appCss from "./App.css?raw";
 
 function ruleBody(css: string, selector: string): string | undefined {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -7,10 +9,28 @@ function ruleBody(css: string, selector: string): string | undefined {
 }
 
 describe("Studio window", () => {
+  // Regression: the chip bar's enter grew to its measured height plus 12px,
+  // but its padding is 15px here, so it snapped the last 3px as it ended.
+  it("grows a composer chip bar to exactly its own height", () => {
+    expect(appCss).toMatch(/max-height:\s*calc\(var\(--pin-h, 160px\) \+ var\(--bar-pad-y\)\)/);
+    const bar = ruleBody(studioCss, ".attach-bar") ?? "";
+    expect(bar).toMatch(/padding:\s*var\(--space-6\) var\(--space-6\) 3px 3px/);
+    expect(bar).toMatch(/--bar-pad-y:\s*calc\(var\(--space-6\) \+ 3px\)/);
+  });
+
+  // Regression: the preview's page area drew its own rounded card inside the
+  // panel's, a container within a container.
+  it("gives the preview one surface: the page area has no card of its own", () => {
+    const stage = ruleBody(previewCss, ".pv-stage") ?? "";
+    expect(stage).not.toMatch(/background|border-radius|margin/);
+    expect(previewCss.match(/^\.pv \{/gm)).toHaveLength(1);
+  });
+
   // Regression: a narrow window's sidebar sat on the see-through glass, so the
   // chat behind it showed through.
   it("opens a narrow window's sidebar on a solid surface", () => {
-    expect(ruleBody(studioCss, ".peek")).toMatch(/background:\s*var\(--glass-solid\)/);
+    // Solid, so the chat can't show through on macOS; the window's own grey, so it reads as part of it.
+    expect(ruleBody(studioCss, ".peek")).toMatch(/background:\s*var\(--panel-solid\)/);
   });
 
   // Regression: "You have a new question" sat on the Studio key, a see-through

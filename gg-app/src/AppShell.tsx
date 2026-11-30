@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ShellHeadContext } from "./shell-head";
 import { IconRail, type IconRailProps } from "./IconRail";
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
 import { StudioIcon } from "./studio-icons";
-import type { ShellLayout } from "./useShell";
+import { usePeekOpen, type ShellLayout } from "./useShell";
 import { useDust } from "./useDust";
 
 export interface AppShellProps {
   readonly layout: ShellLayout;
-  /** A narrow window's sidebar, open over the panel. */
-  readonly peek: boolean;
+  /** A narrow window's sidebar, open over the panel; the shell's own store (useShell) when left out. */
+  readonly peek?: boolean;
   readonly onToggleSidebar: () => void;
   readonly onClosePeek: () => void;
   readonly rail: IconRailProps;
@@ -29,6 +29,32 @@ export interface AppShellProps {
   readonly mainLabel: string;
   readonly className?: string;
   readonly children: ReactNode;
+  /** A panel beside the main one (the app preview). Stays mounted while closed, so it animates. */
+  readonly aside?: ReactNode;
+  readonly asideOpen?: boolean;
+  /** Narrow window: the aside lies over the main panel instead of beside it. */
+  readonly asideOverlay?: boolean;
+  /** The width the user chose for the aside; null for its default share of the room. */
+  readonly asideWidth?: number | null;
+  /** The aside's divider set a new width. */
+  readonly onAsideWidth?: (width: number) => void;
+}
+
+/** The aside never gets narrower than this, nor the chat beside it. */
+export const ASIDE_MIN = 440;
+export const MAIN_MIN = 460;
+/** With no width chosen, the aside takes this share of the room. */
+const ASIDE_SHARE = 0.55;
+
+/** Pure: the aside's width and limits in `room` px, from the user's choice (or its default share). */
+export function asideWidthFor(
+  room: number,
+  chosen: number | null,
+): { width: number; min: number; max: number } {
+  const max = Math.max(ASIDE_MIN, room - MAIN_MIN);
+  const min = Math.min(ASIDE_MIN, max);
+  const want = chosen ?? Math.round(room * ASIDE_SHARE);
+  return { width: Math.round(Math.min(max, Math.max(min, want))), min, max };
 }
 
 function SideToggle({
@@ -54,7 +80,7 @@ function SideToggle({
  */
 export function AppShell({
   layout,
-  peek,
+  peek: peekProp,
   onToggleSidebar,
   onClosePeek,
   rail,
@@ -68,8 +94,45 @@ export function AppShell({
   mainLabel,
   className,
   children,
+  aside,
+  asideOpen = false,
+  asideOverlay = false,
+  asideWidth = null,
+  onAsideWidth,
 }: AppShellProps): React.ReactElement {
   useDust();
+  const peekStore = usePeekOpen();
+  const peek = (peekProp ?? peekStore) && layout !== "open";
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const asideRef = useRef<HTMLDivElement>(null);
+  const hasAside = aside !== undefined;
+
+  // Sized here rather than in a render: a window resize only sets the numbers.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    const slot = asideRef.current;
+    if (!hasAside || !body || !slot) return;
+    const measure = (): void => {
+      const rail = body.querySelector<HTMLElement>(":scope > .rail");
+      const room = body.clientWidth - (rail?.offsetWidth ?? 0);
+      const { width, min, max } = asideWidthFor(room, asideWidth);
+      slot.style.setProperty("--aside-w", `${width}px`);
+      Object.assign(slot.dataset, { width: String(width), min: String(min), max: String(max) });
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(body);
+    return () => ro.disconnect();
+  }, [hasAside, asideWidth, layout]);
+
+  useEffect(() => {
+    const slot = asideRef.current;
+    if (!hasAside || !slot || !onAsideWidth) return;
+    const onWidth = (e: Event): void => onAsideWidth((e as CustomEvent<number>).detail);
+    slot.addEventListener("gg-aside-width", onWidth);
+    return () => slot.removeEventListener("gg-aside-width", onWidth);
+  }, [hasAside, onAsideWidth]);
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
   const [trailSlot, setTrailSlot] = useState<HTMLElement | null>(null);
   const slots = useMemo(
@@ -122,12 +185,13 @@ export function AppShell({
     <div
       className={`studio studio-win${className ? ` ${className}` : ""}`}
       data-layout={layout}
+      data-peek={peek || undefined}
       data-overlay-head={overlayHead || undefined}
     >
       {open ? left : null}
       {!open ? (
         <div className="wtop" data-tauri-drag-region>
-          {!side && <SideToggle shown={false} onClick={onToggleSidebar} />}
+          {!side && <SideToggle shown={peek} onClick={onToggleSidebar} />}
           <button
             type="button"
             className="ghost"
@@ -147,25 +211,49 @@ export function AppShell({
           )}
         </div>
       ) : null}
-      <div className="wbody">
-        {layout === "rail" ? (
-          <IconRail {...rail} projects={side ? undefined : sidebar.projects} />
-        ) : null}
+      <div className="wbody" ref={bodyRef}>
+        {layout === "rail" ? <IconRail {...rail} /> : null}
         <section className="studio-main" aria-label={mainLabel}>
           {open && !bareHead ? head : null}
           <ShellHeadContext.Provider value={slots}>{children}</ShellHeadContext.Provider>
         </section>
+        {hasAside ? (
+          <div
+            ref={asideRef}
+            id="app-preview"
+            className="studio-aside"
+            data-open={asideOpen || undefined}
+            data-overlay={asideOverlay || undefined}
+            inert={!asideOpen}
+          >
+            <div className="studio-aside-panel">{aside}</div>
+          </div>
+        ) : null}
       </div>
-      {peek && !open ? (
+      {!open ? (
         <>
           <button
             type="button"
             className="peek-scrim"
             aria-label="Close sidebar"
             tabIndex={-1}
+            hidden={!peek}
             onClick={onClosePeek}
           />
-          <div className="peek">{left}</div>
+          {/* Always mounted while there's no sidebar beside the panel: opening only
+              flips an attribute, so the slide starts on the next frame. It comes
+              out from behind the rail, under the title row, so neither moves. */}
+          <div className="peek-clip" data-rail={layout === "rail" || undefined}>
+            <div
+              className="peek"
+              data-open={peek || undefined}
+              inert={!peek}
+              aria-hidden={!peek || undefined}
+            >
+              {layout === "rail" ? null : <IconRail {...rail} />}
+              {side ?? <SessionSidebar {...sidebar} />}
+            </div>
+          </div>
         </>
       ) : null}
     </div>

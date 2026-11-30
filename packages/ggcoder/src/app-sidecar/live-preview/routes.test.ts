@@ -22,13 +22,22 @@ beforeEach(async () => {
     })),
     stop: vi.fn(async () => ({ running: false, url: null, target: null })),
     status: vi.fn(() => ({ running: false, url: null, target: null })),
+    check: vi.fn(async () => ({ running: true, url: "u", target: "t", up: false })),
     onSessionClosed: vi.fn(async () => {}),
     isPreviewSession: vi.fn((id: string) => id === "preview"),
     stopAll: vi.fn(async () => {}),
   };
   server = http.createServer((req, res) => {
     const url = req.url ?? "/";
-    if (handleLivePreviewRoutes(manager, ctx, req, res, url, req.method ?? "GET")) return;
+    if (
+      handleLivePreviewRoutes(manager, ctx, req, res, url, req.method ?? "GET", async (cwd) => ({
+        pages: [{ route: "/", name: "Home", group: "", file: `${cwd}/index.html` }],
+        hasWebApp: true,
+        devCommand: "pnpm dev",
+        appDir: "",
+      }))
+    )
+      return;
     passed.push(url);
     res.end();
   });
@@ -59,6 +68,8 @@ describe("live preview routes", () => {
     expect(manager.start).toHaveBeenLastCalledWith(ctx, { url: "localhost:3000" });
     await call("/live-preview/start", "POST", "");
     expect(manager.start).toHaveBeenLastCalledWith(ctx, {});
+    await call("/live-preview/start", "POST", JSON.stringify({ url: null, inApp: true }));
+    expect(manager.start).toHaveBeenLastCalledWith(ctx, { inApp: true });
   });
 
   it("rejects bad bodies and starts from preview or non-code sessions", async () => {
@@ -66,6 +77,9 @@ describe("live preview routes", () => {
     expect((await call("/live-preview/start", "POST", JSON.stringify({ url: 3 }))).status).toBe(
       400,
     );
+    expect(
+      (await call("/live-preview/start", "POST", JSON.stringify({ inApp: "yes" }))).status,
+    ).toBe(400);
     ctx = { ...ctx, id: "preview" } as SessionContext;
     expect((await call("/live-preview/start", "POST", "{}")).status).toBe(400);
     ctx = { ...ctx, id: "w2", mode: "chat" } as SessionContext;
@@ -83,9 +97,18 @@ describe("live preview routes", () => {
   it("stops and reports status for the window session", async () => {
     expect((await call("/live-preview/stop", "POST")).body).toMatchObject({ running: false });
     expect(manager.stop).toHaveBeenCalledWith("w1");
-    await call("/live-preview/status");
-    expect(manager.status).toHaveBeenCalledWith("w1");
+    expect((await call("/live-preview/status")).body).toMatchObject({ up: false });
+    expect(manager.check).toHaveBeenCalledWith("w1");
     expect((await call("/live-preview/nope")).status).toBe(404);
+  });
+
+  it("lists the window project's pages", async () => {
+    expect((await call("/live-preview/pages")).body).toEqual({
+      pages: [{ route: "/", name: "Home", group: "", file: "/proj/index.html" }],
+      hasWebApp: true,
+      devCommand: "pnpm dev",
+      appDir: "",
+    });
   });
 
   it("leaves every other route to the session", async () => {

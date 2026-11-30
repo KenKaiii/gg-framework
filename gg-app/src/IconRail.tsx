@@ -1,7 +1,4 @@
-import { CritterMark } from "./CritterMark";
-import { projectCritter } from "./critter-silhouette";
 import { StudioIcon, type StudioIconName } from "./studio-icons";
-import type { SidebarProject } from "./useWindowSessions";
 
 /** The kinds of session; each opens its own picker. */
 export type StartMode = "code" | "chat" | "goal" | "motion";
@@ -22,9 +19,6 @@ export interface IconRailProps {
   readonly onSearch: () => void;
   readonly onMode: (mode: StartMode) => void;
   readonly onSettings: () => void;
-  /** With the sidebar hidden, the rail lists the projects by their critters. */
-  readonly projects?: readonly SidebarProject[];
-  readonly onProject?: (project: SidebarProject) => void;
 }
 
 function RailButton({
@@ -65,8 +59,6 @@ export function IconRail({
   onSearch,
   onMode,
   onSettings,
-  projects,
-  onProject,
 }: IconRailProps): React.ReactElement {
   return (
     <nav className="rail" aria-label="Sections">
@@ -81,23 +73,6 @@ export function IconRail({
           onClick={() => onMode(mode)}
         />
       ))}
-      {projects && projects.length > 0 && (
-        <>
-          <i className="rsep" aria-hidden="true" />
-          {projects.map((p) => (
-            <button
-              key={p.path}
-              type="button"
-              className="rbtn"
-              aria-label={p.busy ? `${p.name}, working` : p.name}
-              title={p.name}
-              onClick={() => onProject?.(p)}
-            >
-              <CritterMark critter={projectCritter(p.path)} size={18} walking={p.busy} />
-            </button>
-          ))}
-        </>
-      )}
       <span className="rgrow" />
       <RailButton
         icon="gear"

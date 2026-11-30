@@ -79,3 +79,19 @@ describe("live preview prompts", () => {
     expect(livePreviewChip({ tag: "p", text: "" })).toBe("<p>");
   });
 });
+
+describe("live preview prompts from the app's own panel", () => {
+  it("names the element without the browser bubble's short-reply rule, and still restores as a chip", () => {
+    const meta = parseLivePreviewMeta({ url: "http://localhost:5173/", element, inApp: true })!;
+    expect(meta.inApp).toBe(true);
+    const prompt = buildLivePreviewPrompt("Make it bigger", meta, "/proj");
+    expect(prompt).toContain("Picked in GG Coder's preview panel");
+    expect(prompt).toContain("The user picked this element");
+    expect(prompt).not.toContain("Reply in one short sentence");
+    expect(splitLivePreviewPrompt(prompt)).toEqual({
+      text: "Make it bigger",
+      chip: "<h2> Iced latte",
+    });
+    expect(parseLivePreviewMeta({ url: "u", element, inApp: "yes" })?.inApp).toBeUndefined();
+  });
+});

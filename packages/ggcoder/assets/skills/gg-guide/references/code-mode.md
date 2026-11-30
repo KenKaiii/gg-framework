@@ -92,6 +92,17 @@ A Code-mode window is one session on one project folder. You type in the compose
 - You can also just ask GG to open the live preview.
 - The preview runs on its own port, so sign-in redirects and saved browser data from your dev server's port don't carry over.
 
+### Preview inside the window
+
+- Click **Live** (or **Preview**) left of **Commit** in the title row to open the preview panel on the right. Its dot pulses green while the app runs. Click it again to close the panel.
+- The open page shows on top, scaled to fit. Every page of the project shows underneath as a live thumbnail, read from your framework's page files (Next, SvelteKit, Astro, Nuxt, Remix, or plain `.html`). Pages with a variable in their address, like `/posts/[id]`, aren't listed. Click a thumbnail, or use the arrow keys, to open that page. The page-strip key hides the thumbnails.
+- The panel updates as GG saves. A thumbnail says **Editing** while GG changes its page, then **Updated**.
+- Click the pointer key, then click an element on the page. It shows as a chip above the message box, like an attachment; type what to change and send, and GG gets the element with your message. Picking stays on, so you can pick again (a new pick replaces the chip) until you click the pointer key again or press Esc. There's no separate chat in the panel.
+- The width keys show the page at desktop, tablet or phone width. Zoom with the − and + keys, a pinch, or ⌘/Ctrl+scroll over the page (⌘+, ⌘− and ⌘0 work too); the percentage key fits the page to the panel again. A plain scroll still scrolls your app. The globe key opens the page in your browser. Drag the panel's left edge, or focus it and use the arrow keys, to resize it; the width is remembered per project.
+- With the sidebar hidden, the page's tools sit in the title row next to **Live** and **Commit**. In a narrow window the less-used ones step aside first; the width keys and the pointer key stay.
+- If nothing is running, the panel shows the dev command it found and **Start dev server**, which asks GG in this chat to start it. If the dev server stops, click **Restart**. A project with no web app says so.
+- In a window narrower than 1280px the sidebar steps aside while the panel is open. Under 960px the panel slides over the chat; the back key or Esc returns to the chat.
+
 ## Testing in a real browser
 
 - Ask GG to test your web app in the browser (for example "check the signup flow works"). It opens pages in its own browser, clicks, fills in forms and takes screenshots, and reports console errors and failed or slow requests.

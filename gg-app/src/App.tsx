@@ -36,6 +36,7 @@ import {
   addWorkspaceFolder,
   removeWorkspaceFolder,
   cancelQueued,
+  type AttachmentChip,
   type PromptMeta,
   type QueuedMessage,
   listHistory,
@@ -146,7 +147,7 @@ import { projectCritter } from "./critter-silhouette";
 import { StudioIcon } from "./studio-icons";
 import { SettingsModal } from "./SettingsModal";
 import type { EntryView } from "./app-entry-view";
-import { useShell } from "./useShell";
+import { peekIsOpen, useShell } from "./useShell";
 import { AppShell } from "./AppShell";
 import type { IconRailProps, StartMode } from "./IconRail";
 import type { SessionSidebarProps } from "./SessionSidebar";
@@ -193,7 +194,10 @@ import { useTranscriptScroll } from "./useTranscriptScroll";
 import { useTrayIntents } from "./useTrayIntents";
 import { useAttachments } from "./useAttachments";
 import { useDragOverlay, useWindowFileDrop } from "./useFileDrop";
-import { DeckMenu, TitleBarActions } from "./WorkspaceHeaderActions";
+import { DeckMenu, TitleBarActions, type LiveKeyState } from "./WorkspaceHeaderActions";
+import { AppPreview, type PickedOnPage } from "./AppPreview";
+import { useAppPreview } from "./useAppPreview";
+import { devUrlFor, pickedLabel } from "./preview-pages";
 import { setProjectPinned } from "./session-marks";
 import { draftKey, useSessionDrafts } from "./session-drafts";
 import { dockStepped, nextDockHeight } from "./dock-height";
@@ -336,6 +340,8 @@ function App(): React.ReactElement {
   // "LEVEL 12" over the chat when a level is reached.
   const [levelNotice, setLevelNotice] = useState<{ key: string; label: string } | null>(null);
   const [input, setInput] = useState("");
+  // An element picked in the preview panel: a chip in the composer until the next send.
+  const [previewPick, setPreviewPick] = useState<PickedOnPage | null>(null);
   const [shellSuggestions, setShellSuggestions] = useState<ShellSuggestion[]>([]);
   const [shellIndex, setShellIndex] = useState(0);
   // The input the `!` picker was closed for (Esc or a pick); it reopens on edit.
@@ -2312,6 +2318,19 @@ function App(): React.ReactElement {
     dismissOpenAsks();
     // A user send always re-pins to the bottom — they want to see their message.
     stickToBottomRef.current = true;
+    // A picked element rides as meta: the agent gets its context, the bubble a chip.
+    const pick = previewPick;
+    const pickMeta: PromptMeta | undefined = pick
+      ? {
+          livePreview: {
+            url: devUrlFor(pick.url, appPreview.status?.target),
+            element: pick.element,
+            inApp: true,
+          },
+        }
+      : undefined;
+    const withPick = (chips: AttachmentChip[] | undefined): AttachmentChip[] | undefined =>
+      pick ? [...(chips ?? []), { kind: "file", name: pickedLabel(pick.element) }] : chips;
     // Referenced files are appended to the prompt as a small block so the agent
     // knows which paths to read; they aren't shown in the user's bubble text.
     const prompt =
@@ -2330,6 +2349,10 @@ function App(): React.ReactElement {
       enhancement && enhancement.plain === input
         ? (rebaseSegments(enhancement.segments, input, trimmed) ?? undefined)
         : undefined;
+    const meta: PromptMeta | undefined =
+      sentEnhancements || pickMeta
+        ? { ...(sentEnhancements ? { enhancements: sentEnhancements } : {}), ...pickMeta }
+        : undefined;
     // While a run is in flight, the message is QUEUED as steering (the sidecar
     // injects it mid-loop). Attachments queue too — they're persisted and ride
     // the same native-block path when the queue drains. Queued rows render
@@ -2343,22 +2366,19 @@ function App(): React.ReactElement {
         text: trimmed,
         command: isWorkflowCommand(trimmed),
         images: queuedImgs.length > 0 ? queuedImgs : undefined,
-        attachments: attachmentChips(attachments),
+        attachments: withPick(attachmentChips(attachments)),
         files: mentionedPaths.length > 0 ? mentionedPaths : undefined,
         enhancements: sentEnhancements,
         queued: showsQueuedBubble("queue", supersedesQuestion) ? true : undefined,
       });
       setInput("");
       clearAttachments();
+      setPreviewPick(null);
       setSlashIndex(0);
       setMention(null);
       setMentionedPaths([]);
       setEnhancement(null);
-      void sendPrompt(
-        prompt,
-        queuedWire,
-        sentEnhancements ? { enhancements: sentEnhancements } : undefined,
-      ).catch((e: unknown) => restoreFailedSend(failed, e));
+      void sendPrompt(prompt, queuedWire, meta).catch((e: unknown) => restoreFailedSend(failed, e));
       return;
     }
     const wire = attachments.map(toWire);
@@ -2369,7 +2389,7 @@ function App(): React.ReactElement {
       text: trimmed,
       command: isWorkflowCommand(trimmed),
       images: imgPreviews.length > 0 ? imgPreviews : undefined,
-      attachments: attachmentChips(attachments),
+      attachments: withPick(attachmentChips(attachments)),
       files: mentionedPaths.length > 0 ? mentionedPaths : undefined,
       enhancements: sentEnhancements,
     });
@@ -2385,16 +2405,13 @@ function App(): React.ReactElement {
     }
     setInput("");
     clearAttachments();
+    setPreviewPick(null);
     setSlashIndex(0);
     setMention(null);
     setMentionedPaths([]);
     setEnhancement(null);
     endStreamingText();
-    void sendPrompt(
-      prompt,
-      wire,
-      sentEnhancements ? { enhancements: sentEnhancements } : undefined,
-    ).catch((e: unknown) => restoreFailedSend(failed, e));
+    void sendPrompt(prompt, wire, meta).catch((e: unknown) => restoreFailedSend(failed, e));
   }
 
   // ── Plan review actions (mirror the ggcoder CLI plan overlay) ──
@@ -2635,6 +2652,47 @@ function App(): React.ReactElement {
   ]);
 
   const settingsShown = needsProject ? entryView === "settings" : settingsOpen;
+
+  // The window's own preview panel: changes go through this session, there's no chat of its own.
+  const startDevServer = useCallback(() => {
+    submitTextRef.current(START_DEV_SERVER_PROMPT, "Start the dev server", { keepInput: true });
+  }, []);
+  const appPreview = useAppPreview({
+    enabled: canLivePreview,
+    cwd: state?.cwd ?? null,
+    running,
+    onStartDevServer: startDevServer,
+  });
+  const previewShown = canLivePreview && appPreview.open && !settingsOpen && !showPicker;
+  const { setAsideOpen } = shell;
+  useEffect(() => setAsideOpen(previewShown), [previewShown, setAsideOpen]);
+  const liveKeyState: LiveKeyState =
+    appPreview.phase === "starting"
+      ? "starting"
+      : appPreview.phase === "stopped"
+        ? "stopped"
+        : appPreview.status?.running
+          ? "live"
+          : appPreview.phase === "none"
+            ? "none"
+            : "off";
+  const { setOpen: setPreviewOpen } = appPreview;
+  // The title row's slot for the preview's page tools (TitleBarActions).
+  const [previewToolsHost, setPreviewToolsHost] = useState<HTMLElement | null>(null);
+  const closePreview = useCallback(() => {
+    setPreviewOpen(false);
+    document.getElementById("live-key")?.focus({ preventScroll: true });
+  }, [setPreviewOpen]);
+  // A picked element lands in the composer as a chip (the latest pick replaces it).
+  const pickIntoComposer = useCallback(
+    (picked: PickedOnPage) => {
+      setPreviewPick(picked);
+      // Over the chat, the panel steps back so the message box shows.
+      if (shell.asideOverlay) setPreviewOpen(false);
+      requestAnimationFrame(() => focusComposer());
+    },
+    [shell.asideOverlay, setPreviewOpen, focusComposer],
+  );
   // The page Settings opened over, so leaving it goes back there.
   const settingsReturnView = useRef<EntryView>("home");
   const openSettings = (tab: SettingsTabId = "general"): void =>
@@ -2795,14 +2853,17 @@ function App(): React.ReactElement {
     onNewSession: goNewSession,
     onSearch: () => {
       setSideSearchOpen(true);
-      if (shell.layout !== "open") shell.toggleSidebar();
+      if (shell.layout !== "open" && !peekIsOpen()) shell.toggleSidebar();
     },
     onMode: (mode) => {
       shell.closePeek();
       startMode(mode);
     },
-    onSettings: () => (settingsShown ? closeSettings() : openSettings()),
-    onProject: (project) => startMode("code", project.path),
+    onSettings: () => {
+      shell.closePeek();
+      if (settingsShown) closeSettings();
+      else openSettings();
+    },
   };
   const [sessionDialog, setSessionDialog] = useState<{
     kind: "rename" | "delete" | "delete-goal";
@@ -3008,12 +3069,16 @@ function App(): React.ReactElement {
       overlayHead?: boolean;
       headSlot?: boolean;
       side?: React.ReactNode;
+      aside?: React.ReactNode;
+      asideOpen?: boolean;
+      asideOverlay?: boolean;
+      asideWidth?: number | null;
+      onAsideWidth?: (width: number) => void;
     },
     children: React.ReactNode,
   ): React.ReactElement => (
     <AppShell
       layout={view.side ? shell.widthLayout : shell.layout}
-      peek={shell.peek}
       onToggleSidebar={shell.toggleSidebar}
       onClosePeek={shell.closePeek}
       rail={railProps}
@@ -3277,10 +3342,38 @@ function App(): React.ReactElement {
                     hasCommit ? "Committing\u2026" : "Setting up commits\u2026",
                   )
                 }
+                liveKey={
+                  canLivePreview
+                    ? {
+                        state: liveKeyState,
+                        open: appPreview.open,
+                        onToggle: appPreview.toggle,
+                        onToolsHost: setPreviewToolsHost,
+                      }
+                    : undefined
+                }
               />
             ),
             mainLabel: sessionTitle,
             overlayHead: true,
+            ...(canLivePreview
+              ? {
+                  aside: (
+                    <AppPreview
+                      preview={appPreview}
+                      project={folderName ?? "This project"}
+                      overlay={shell.asideOverlay}
+                      toolsHost={shell.layout === "open" ? null : previewToolsHost}
+                      onClose={closePreview}
+                      onPick={pickIntoComposer}
+                    />
+                  ),
+                  asideOpen: previewShown,
+                  asideOverlay: shell.asideOverlay,
+                  asideWidth: appPreview.width,
+                  onAsideWidth: appPreview.setWidth,
+                }
+              : {}),
           },
           <>
             {/* Non-scrolling frame the same size as the chat viewport. The banner
@@ -3732,6 +3825,15 @@ function App(): React.ReactElement {
                     fileInputRef={fileInputRef}
                     mentionedPaths={mentionedPaths}
                     removeMentionChip={removeMentionChip}
+                    picked={
+                      previewPick
+                        ? {
+                            label: pickedLabel(previewPick.element),
+                            title: `${previewPick.page?.route ?? previewPick.url} · ${previewPick.element.selector}`,
+                          }
+                        : null
+                    }
+                    onRemovePicked={() => setPreviewPick(null)}
                     sendCount={sendCount}
                     enhanceAnim={enhanceAnim}
                     onEnhanceAnimDone={onEnhanceAnimDone}

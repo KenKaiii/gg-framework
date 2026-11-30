@@ -10,7 +10,7 @@ import {
   type SlashCommand,
   type WorkspaceMode,
 } from "./agent";
-import { AttachmentBar } from "./AttachmentBar";
+import { AttachmentBar, PickedElementBar, type PickedChip } from "./AttachmentBar";
 import type { PendingAttachment } from "./attachments";
 import { EnhanceDissolve } from "./EnhanceDissolve";
 import { FileMentionMenu } from "./FileMentionMenu";
@@ -62,6 +62,9 @@ export interface ComposerProps {
   removeMentionChip: (p: string) => void;
   /** Bumped by every send; the strips a send clears leave in that same commit. */
   sendCount: number;
+  /** An element picked in the preview panel, sent with the next message. */
+  picked?: PickedChip | null;
+  onRemovePicked?: () => void;
   enhanceAnim: { oldText: string; newText: string | null } | null;
   onEnhanceAnimDone: () => void;
   enhancement: DraftEnhancement | null;
@@ -146,6 +149,8 @@ export function Composer({
   mentionedPaths,
   removeMentionChip,
   sendCount,
+  picked = null,
+  onRemovePicked,
   enhanceAnim,
   onEnhanceAnimDone,
   enhancement,
@@ -213,6 +218,7 @@ export function Composer({
           />
         )}
       </FloatingSurface>
+      <PickedElementBar picked={picked} onRemove={() => onRemovePicked?.()} sendCount={sendCount} />
       <AttachmentBar
         attachments={attachments}
         onRemove={removeAttachment}

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { findPicked, pickedFrom, selectorFor } from "./page";
+import { createEmbeddedPicker, findPicked, isAppMessage, pickedFrom, selectorFor } from "./page";
+import type { PageToApp } from "./protocol";
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -30,5 +31,75 @@ describe("live preview picker", () => {
     expect(findPicked(picked, document, "/other")).toBeNull();
     document.body.innerHTML = `<p>gone</p>`;
     expect(findPicked(picked, document, "/")).toBeNull();
+  });
+});
+
+describe("embedded picker (the app's preview panel)", () => {
+  it("only answers GG Coder's own window framing the page", () => {
+    const parent = {} as Window;
+    expect(isAppMessage(parent, "tauri://localhost", parent)).toBe(true);
+    expect(isAppMessage(parent, "http://tauri.localhost", parent)).toBe(true);
+    expect(isAppMessage(parent, "https://evil.example", parent)).toBe(false);
+    expect(isAppMessage({} as Window, "tauri://localhost", parent)).toBe(false);
+    expect(isAppMessage(null, "tauri://localhost", parent)).toBe(false);
+  });
+
+  it("says where it is, and picks on click without the page seeing it, staying in pick mode", () => {
+    document.body.innerHTML = `<main><button class="pay">Pay $48</button></main>`;
+    const sent: PageToApp[] = [];
+    const picker = createEmbeddedPicker((m) => sent.push(m));
+    picker.receive({ type: "gg-embed:hello" });
+    expect(sent[0]).toMatchObject({ type: "gg-embed:url", url: location.href });
+
+    const button = document.querySelector("button")!;
+    let pageClicks = 0;
+    button.addEventListener("click", () => pageClicks++);
+    picker.receive({ type: "gg-embed:picking", on: true });
+    expect(document.documentElement.classList.contains("gg-live-picking")).toBe(true);
+    button.click();
+    expect(pageClicks).toBe(0);
+    expect(sent.some((m) => m.type === "gg-embed:picking" && !m.on)).toBe(false);
+    expect(sent[sent.length - 1]).toMatchObject({
+      type: "gg-embed:picked",
+      url: location.href,
+      element: { tag: "button", text: "Pay $48", selector: "main > button.pay" },
+    });
+    // Still picking: the next click picks again instead of reaching the page.
+    expect(document.documentElement.classList.contains("gg-live-picking")).toBe(true);
+    button.click();
+    expect(pageClicks).toBe(0);
+    picker.receive({ type: "gg-embed:picking", on: false });
+    button.click();
+    expect(pageClicks).toBe(1);
+  });
+
+  it("leaves pick mode on Escape and tells the app", () => {
+    const sent: PageToApp[] = [];
+    const picker = createEmbeddedPicker((m) => sent.push(m));
+    picker.receive({ type: "gg-embed:picking", on: true });
+    expect(sent).toEqual([]);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(sent).toEqual([{ type: "gg-embed:picking", on: false }]);
+  });
+});
+
+describe("embedded zoom", () => {
+  it("hands pinch and ⌘/Ctrl+scroll to the app once connected; a plain scroll stays the page's", () => {
+    const sent: PageToApp[] = [];
+    const picker = createEmbeddedPicker((m) => sent.push(m));
+    const wheel = (init: WheelEventInit) => {
+      const e = new WheelEvent("wheel", { cancelable: true, clientX: 40, clientY: 30, ...init });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    // Not connected: nothing goes to an app.
+    wheel({ deltaY: -10, ctrlKey: true });
+    expect(sent).toEqual([]);
+    picker.receive({ type: "gg-embed:hello" });
+    sent.length = 0;
+    expect(wheel({ deltaY: 10 })).toBe(false);
+    expect(sent).toEqual([]);
+    expect(wheel({ deltaY: -10, ctrlKey: true })).toBe(true);
+    expect(sent).toEqual([{ type: "gg-embed:zoom", factor: Math.exp(0.1), x: 40, y: 30 }]);
   });
 });

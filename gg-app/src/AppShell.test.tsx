@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 
 import { AppShell, type AppShellProps } from "./AppShell";
-import { shellLayoutFor, useShell } from "./useShell";
+import { shellLayoutFor, usePeekOpen, useShell } from "./useShell";
 import type { SidebarProject } from "./useWindowSessions";
 
 const project: SidebarProject = {
@@ -111,19 +111,34 @@ describe("AppShell", () => {
     expect(fresh[0]?.closest(".rail")).toBeNull();
   });
 
-  it("moves the title into a full-width row and lists projects on the rail when hidden", () => {
-    render(<AppShell {...props({ layout: "rail" })} />);
+  // Regression: the hidden sidebar's rail listed every project, and the sidebar
+  // brought a second rail of its own whose icons sat lower.
+  it("moves the title into a full-width row and keeps the same rail when hidden", () => {
+    const { rerender } = render(<AppShell {...props({ layout: "rail" })} />);
     expect(screen.queryByRole("navigation", { name: "Sessions" })).toBeNull();
-    expect(screen.getByRole("button", { name: "aurora-store, working" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "aurora-store, working" })).toBeNull();
+    const rail = screen.getByRole("navigation", { name: "Sections" });
+    rerender(<AppShell {...props({ layout: "rail", peek: true })} />);
+    // Out from behind the one rail: the list only, no second rail.
+    expect(screen.getAllByRole("navigation", { name: "Sections" })).toEqual([rail]);
+    expect(document.querySelector(".peek .rail")).toBeNull();
+    expect(document.querySelector(".peek-clip")?.hasAttribute("data-rail")).toBe(true);
     expect(document.querySelector(".wtop .wtitle")?.textContent).toBe("New session");
   });
 
   it("drops the rail in a narrow window and opens the sidebar over the panel on demand", () => {
     const { rerender } = render(<AppShell {...props({ layout: "solo" })} />);
     expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();
+    // Mounted but closed (slid out, hidden, inert) until it's asked for.
+    expect(screen.queryByRole("navigation", { name: "Sessions" })).toBeNull();
+    const peek = document.querySelector(".peek");
+    expect(peek?.hasAttribute("data-open")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: /Show sidebar/ }));
     rerender(<AppShell {...props({ layout: "solo", peek: true })} />);
     expect(screen.getByRole("navigation", { name: "Sessions" })).toBeTruthy();
+    // The same element slides in: nothing is built at click time.
+    expect(document.querySelector(".peek")).toBe(peek);
+    expect(peek?.hasAttribute("data-open")).toBe(true);
   });
 
   it("keeps the panel's contents mounted when the layout changes (no rebuild on resize)", () => {
@@ -400,7 +415,7 @@ describe("useShell", () => {
 
   it("peeks instead of unhiding in a narrow window", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
-    const { result } = renderHook(() => useShell());
+    const { result } = renderHook(() => ({ ...useShell(), peek: usePeekOpen() }));
     expect(result.current.layout).toBe("rail");
     act(() => result.current.toggleSidebar());
     expect(result.current.peek).toBe(true);
@@ -507,5 +522,58 @@ describe("deleteBlocked", () => {
     expect(deleteBlocked({ here: false, windowLabel: null, status: "run" })).toMatch(
       /still working/,
     );
+  });
+});
+
+describe("AppShell aside", () => {
+  it("sizes the aside to 55% of the room, leaving the chat room to stay usable", async () => {
+    const { asideWidthFor } = await import("./AppShell");
+    expect(asideWidthFor(1000, null)).toEqual({ width: 540, min: 440, max: 540 });
+    expect(asideWidthFor(1000, 900)).toMatchObject({ width: 540 });
+    expect(asideWidthFor(1000, 100)).toMatchObject({ width: 440 });
+    // Too narrow for both: the aside keeps its minimum (it lies over the chat there).
+    expect(asideWidthFor(600, null)).toEqual({ width: 440, min: 440, max: 440 });
+  });
+
+  it("keeps the aside mounted and inert while closed, and passes the divider's width on", () => {
+    const onAsideWidth = vi.fn();
+    const aside = <button type="button">Reload page</button>;
+    const { rerender } = render(<AppShell {...props({ aside, onAsideWidth })} />);
+    const slot = document.getElementById("app-preview")!;
+    expect(slot.hasAttribute("inert")).toBe(true);
+    expect(slot.hasAttribute("data-open")).toBe(false);
+    rerender(<AppShell {...props({ aside, asideOpen: true, asideOverlay: true, onAsideWidth })} />);
+    expect(document.getElementById("app-preview")).toBe(slot);
+    expect(slot.hasAttribute("inert")).toBe(false);
+    expect(slot.hasAttribute("data-overlay")).toBe(true);
+    expect(slot.style.getPropertyValue("--aside-w")).toMatch(/px$/);
+    slot.dispatchEvent(new CustomEvent("gg-aside-width", { detail: 512 }));
+    expect(onAsideWidth).toHaveBeenCalledWith(512);
+  });
+});
+
+describe("shellLayoutFor with the preview open", () => {
+  it("steps the sidebar aside under 1280px, and lays the preview over the chat under 960px", async () => {
+    const { asideOverlayAt } = await import("./useShell");
+    expect(shellLayoutFor(1279, false, true)).toBe("rail");
+    expect(shellLayoutFor(1280, false, true)).toBe("open");
+    expect(shellLayoutFor(1279, false, false)).toBe("open");
+    expect(shellLayoutFor(600, false, true)).toBe("solo");
+    expect(asideOverlayAt(959)).toBe(true);
+    expect(asideOverlayAt(960)).toBe(false);
+  });
+
+  it("opens the sidebar over the panel when the preview has taken its room", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1100 });
+    const { result } = renderHook(() => ({ ...useShell(), peek: usePeekOpen() }));
+    expect(result.current.layout).toBe("open");
+    act(() => result.current.setAsideOpen(true));
+    expect(result.current.layout).toBe("rail");
+    act(() => result.current.toggleSidebar());
+    expect(result.current.peek).toBe(true);
+    expect(result.current.sidebarHidden).toBe(false);
+    act(() => result.current.setAsideOpen(false));
+    expect(result.current.layout).toBe("open");
+    expect(result.current.peek).toBe(false);
   });
 });

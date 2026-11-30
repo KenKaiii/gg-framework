@@ -1,8 +1,17 @@
 // Live preview's page script. Added to the previewed app by the page proxy, it
 // runs among the app's own scripts, so it holds nothing worth stealing: it
 // picks elements, draws outlines and hosts the chat, which is a cross-origin
-// iframe (frame/main.tsx). It sends the frame element data only.
-import { parseFrameMessage, type PageToFrame, type PickedElement } from "./protocol";
+// iframe (frame/main.tsx). It sends the frame element data only. Inside a frame
+// of GG Coder's own preview panel it only picks: the app has the chat.
+import {
+  APP_ORIGINS,
+  parseAppMessage,
+  parseFrameMessage,
+  type AppToPage,
+  type PageToApp,
+  type PageToFrame,
+  type PickedElement,
+} from "./protocol";
 
 export interface Picked {
   selector: string;
@@ -486,6 +495,200 @@ function mount(frameOrigin: string): void {
   });
 }
 
+/** Only GG Coder's window, framing this page directly, may drive the embedded picker. */
+export const isAppMessage = (
+  source: MessageEventSource | null,
+  origin: string,
+  parent: Window,
+): boolean => source === parent && APP_ORIGINS.includes(origin);
+
+export interface EmbeddedPicker {
+  receive: (msg: AppToPage) => void;
+  /** Tell the app when client-side navigation moved the page. */
+  checkUrl: () => void;
+}
+
+/**
+ * The picker for a page shown in the app's preview panel: hover outlines,
+ * a click picks instead of reaching the page, and the element goes to the app.
+ */
+export function createEmbeddedPicker(post: (msg: PageToApp) => void): EmbeddedPicker {
+  const docStyle = document.createElement("style");
+  docStyle.textContent = DOC_CSS;
+  document.head.appendChild(docStyle);
+  const marksHost = document.createElement("gg-live-marks");
+  const marks = marksHost.attachShadow({ mode: "open" });
+  const marksStyle = document.createElement("style");
+  marksStyle.textContent = MARKS_CSS;
+  marks.appendChild(marksStyle);
+  document.documentElement.appendChild(marksHost);
+  const pickedOutline = outline(marks, "picked");
+  const hoverOutline = outline(marks, "hovering");
+
+  let pickedEl: Element | null = null;
+  let hovered: Element | null = null;
+  let picking = false;
+  const pickable = (t: EventTarget | null): t is Element =>
+    t instanceof Element &&
+    t !== marksHost &&
+    t !== document.body &&
+    t !== document.documentElement;
+  const showHover = (el: Element | null, snap: boolean) => {
+    hovered = el;
+    hoverOutline.show(el && el !== pickedEl ? boxOf(el) : null, {
+      snap,
+      ...(el ? { label: labelFor(el) } : {}),
+    });
+  };
+  const syncPicked = (snap: boolean) => {
+    if (pickedEl && !pickedEl.isConnected) pickedEl = null;
+    pickedOutline.show(pickedEl ? boxOf(pickedEl) : null, { snap });
+  };
+  const onMove = (e: PointerEvent) => {
+    const el = pickable(e.target) ? e.target : null;
+    if (el !== hovered) showHover(el, false);
+  };
+  // Pick mode stays on after a pick, so picking another doesn't mean pressing the key again.
+  const choose = (el: Element) => {
+    pickedEl = el;
+    syncPicked(false);
+    pickedOutline.pulse();
+    showHover(null, true);
+    const { selector, tag, text } = pickedFrom(el);
+    post({
+      type: "gg-embed:picked",
+      element: { selector, tag, text, html: el.outerHTML.slice(0, 1500) },
+      url: location.href,
+    });
+  };
+  const block = (e: Event) => {
+    if (!(e.target instanceof Element)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.type === "click" && pickable(e.target)) choose(e.target);
+  };
+  const BLOCKED = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"];
+  function setPicking(on: boolean, fromApp = false) {
+    if (on === picking) return;
+    picking = on;
+    document.documentElement.classList.toggle("gg-live-picking", on);
+    if (on) {
+      addEventListener("pointermove", onMove, true);
+      for (const k of BLOCKED) addEventListener(k, block, true);
+    } else {
+      removeEventListener("pointermove", onMove, true);
+      for (const k of BLOCKED) removeEventListener(k, block, true);
+      showHover(null, false);
+    }
+    if (!fromApp) post({ type: "gg-embed:picking", on });
+  }
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || !picking) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPicking(false);
+    },
+    true,
+  );
+  addEventListener(
+    "scroll",
+    () => {
+      syncPicked(true);
+      if (picking && hovered) showHover(hovered, true);
+    },
+    true,
+  );
+  addEventListener("resize", () => syncPicked(true));
+
+  // Pinch and ⌘/Ctrl+scroll zoom the panel, not the page; a plain scroll still scrolls it.
+  // Only once the app has said hello, so a page framed elsewhere keeps its own gestures.
+  let connected = false;
+  addEventListener(
+    "wheel",
+    (e) => {
+      if (!connected || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      post({
+        type: "gg-embed:zoom",
+        factor: Math.exp(-e.deltaY * 0.01),
+        x: e.clientX,
+        y: e.clientY,
+      });
+    },
+    { passive: false, capture: true },
+  );
+  // WebKit reports a trackpad pinch as gesture events with a running scale.
+  let gestureScale = 1;
+  const onGesture = (e: Event) => {
+    if (!connected) return;
+    const g = e as Event & { scale?: number; clientX?: number; clientY?: number };
+    e.preventDefault();
+    if (e.type === "gesturestart") {
+      gestureScale = 1;
+      return;
+    }
+    const scale = typeof g.scale === "number" && g.scale > 0 ? g.scale : 1;
+    post({
+      type: "gg-embed:zoom",
+      factor: scale / gestureScale,
+      x: g.clientX ?? innerWidth / 2,
+      y: g.clientY ?? innerHeight / 2,
+    });
+    gestureScale = scale;
+  };
+  addEventListener("gesturestart", onGesture, { passive: false });
+  addEventListener("gesturechange", onGesture, { passive: false });
+
+  const sendUrl = () =>
+    post({ type: "gg-embed:url", url: location.href, title: document.title.slice(0, 120) });
+  let lastUrl = location.href;
+  return {
+    receive(msg) {
+      switch (msg.type) {
+        case "gg-embed:hello":
+          connected = true;
+          lastUrl = location.href;
+          sendUrl();
+          break;
+        case "gg-embed:picking":
+          setPicking(msg.on, true);
+          break;
+        case "gg-embed:clear-pick":
+          pickedEl = null;
+          syncPicked(false);
+          break;
+      }
+    },
+    checkUrl() {
+      if (location.href === lastUrl) return;
+      lastUrl = location.href;
+      pickedEl = null;
+      syncPicked(false);
+      sendUrl();
+    },
+  };
+}
+
+function mountEmbedded(): void {
+  const parent = window.parent;
+  // Learned from the app's hello: nothing is sent before an allowed origin says it's there.
+  let appOrigin: string | null = null;
+  const picker = createEmbeddedPicker((msg) => {
+    if (appOrigin) parent.postMessage(msg, appOrigin);
+  });
+  addEventListener("message", (e) => {
+    if (!isAppMessage(e.source, e.origin, parent)) return;
+    const msg = parseAppMessage(e.data);
+    if (!msg) return;
+    if (msg.type === "gg-embed:hello") appOrigin = e.origin;
+    picker.receive(msg);
+  });
+  addEventListener("popstate", picker.checkUrl);
+  setInterval(picker.checkUrl, 500);
+}
+
 declare global {
   interface Window {
     __ggLivePreview?: boolean;
@@ -494,14 +697,11 @@ declare global {
 
 // Read now: currentScript is only set while this script first runs.
 const script = typeof document !== "undefined" ? document.currentScript : null;
-if (
-  script instanceof HTMLScriptElement &&
-  script.src &&
-  window.top === window &&
-  !window.__ggLivePreview
-) {
+if (script instanceof HTMLScriptElement && script.src && !window.__ggLivePreview) {
   window.__ggLivePreview = true;
   const frameOrigin = new URL(script.src).origin;
-  if (document.body) mount(frameOrigin);
-  else document.addEventListener("DOMContentLoaded", () => mount(frameOrigin), { once: true });
+  // In a frame (the app's preview panel, or a thumbnail): the picker only, never a chat.
+  const start = () => (window.top === window ? mount(frameOrigin) : mountEmbedded());
+  if (document.body) start();
+  else document.addEventListener("DOMContentLoaded", start, { once: true });
 }

@@ -1,0 +1,534 @@
+// The project's pages, for the app's preview strip: read from the file-based
+// routes of its web framework (or plain .html files), never by crawling the app.
+// Dynamic routes are skipped: they have no one address to show.
+import type { Dirent } from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
+
+export interface ProjectPage {
+  /** The page's path on the dev server, e.g. `/checkout/payment`. */
+  route: string;
+  /** A short name for the thumbnail, e.g. `Payment`. */
+  name: string;
+  /** What it sits with: the framework's route group, else the first path segment ("" for `/`). */
+  group: string;
+  /** The file that renders it, relative to the project, with `/` separators. */
+  file: string;
+}
+
+export interface ProjectPages {
+  pages: ProjectPage[];
+  /** False when the project has no dev script and no web entry point: nothing to preview. */
+  hasWebApp: boolean;
+  /** How the project's dev server is started, e.g. `pnpm dev`; null when there's no script. */
+  devCommand: string | null;
+  /** Where the web app lives, relative to the project ("" for the project itself). */
+  appDir: string;
+}
+
+export const MAX_PAGES = 40;
+const MAX_DEPTH = 8;
+// Walking stops here, so a huge folder can't stall the panel.
+const MAX_ENTRIES = 4000;
+const SKIP_DIRS = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "out",
+  "coverage",
+  "vendor",
+  "target",
+  ".git",
+  ".next",
+  ".nuxt",
+  ".output",
+  ".svelte-kit",
+  ".astro",
+  ".vercel",
+]);
+
+type Framework = "next" | "sveltekit" | "astro" | "nuxt" | "remix" | "html";
+
+// A plain site's harness, test and sample pages aren't its pages.
+const NOT_PAGES = new Set([
+  "dev",
+  "test",
+  "tests",
+  "__tests__",
+  "e2e",
+  "fixtures",
+  "__fixtures__",
+  "examples",
+  "mockups",
+  "docs",
+  "storybook-static",
+]);
+
+const WEB_DEPS: ReadonlyArray<[string, Framework | null]> = [
+  ["next", "next"],
+  ["@sveltejs/kit", "sveltekit"],
+  ["astro", "astro"],
+  ["nuxt", "nuxt"],
+  ["@remix-run/dev", "remix"],
+  ["@remix-run/react", "remix"],
+  ["@react-router/dev", "remix"],
+  ["vite", null],
+  ["react-router-dom", null],
+  ["react-router", null],
+  ["vue-router", null],
+  ["@tanstack/react-router", null],
+  ["wouter", null],
+  ["react-scripts", null],
+  ["@angular/core", null],
+  ["vue", null],
+  ["svelte", null],
+  ["solid-js", null],
+  ["preact", null],
+  ["parcel", null],
+  ["@11ty/eleventy", null],
+  ["gatsby", null],
+];
+
+interface PackageJson {
+  name?: string;
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+}
+
+async function readPackage(dir: string): Promise<PackageJson | null> {
+  try {
+    return JSON.parse(await fs.readFile(path.join(dir, "package.json"), "utf8")) as PackageJson;
+  } catch {
+    return null;
+  }
+}
+
+const exists = (p: string): Promise<boolean> =>
+  fs.access(p).then(
+    () => true,
+    () => false,
+  );
+
+async function isDir(p: string): Promise<boolean> {
+  try {
+    return (await fs.stat(p)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** The web framework a package uses: a file-routed one, `null` for another web stack, undefined for none. */
+function frameworkOf(pkg: PackageJson | null): Framework | null | undefined {
+  if (!pkg) return undefined;
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  let web: Framework | null | undefined;
+  for (const [name, fw] of WEB_DEPS) {
+    if (!(name in deps)) continue;
+    if (fw) return fw;
+    web = null;
+  }
+  return web;
+}
+
+const DEV_SCRIPTS = ["dev", "start", "serve"] as const;
+
+async function devCommandFor(
+  cwd: string,
+  appDir: string,
+  pkg: PackageJson | null,
+): Promise<string | null> {
+  const script = DEV_SCRIPTS.find((s) => typeof pkg?.scripts?.[s] === "string");
+  if (!script) return null;
+  const roots = appDir ? [path.join(cwd, appDir), cwd] : [cwd];
+  let pm = "npm";
+  for (const root of roots) {
+    if (await exists(path.join(root, "pnpm-lock.yaml"))) pm = "pnpm";
+    else if (await exists(path.join(root, "yarn.lock"))) pm = "yarn";
+    else if (
+      (await exists(path.join(root, "bun.lockb"))) ||
+      (await exists(path.join(root, "bun.lock")))
+    )
+      pm = "bun";
+    else continue;
+    break;
+  }
+  if (pm === "npm") return script === "start" ? "npm start" : `npm run ${script}`;
+  return pm === "bun" ? `bun run ${script}` : `${pm} ${script}`;
+}
+
+/** Files under `root`, as `/`-separated paths relative to it. */
+async function walk(root: string, keep: (rel: string) => boolean): Promise<string[]> {
+  const out: string[] = [];
+  let seen = 0;
+  const visit = async (dir: string, rel: string, depth: number): Promise<void> => {
+    if (depth > MAX_DEPTH || seen > MAX_ENTRIES) return;
+    let entries: Dirent[];
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const e of entries) {
+      if (++seen > MAX_ENTRIES) return;
+      const childRel = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (SKIP_DIRS.has(e.name) || e.name.startsWith(".")) continue;
+        await visit(path.join(dir, e.name), childRel, depth + 1);
+      } else if (e.isFile() && keep(childRel)) out.push(childRel);
+    }
+  };
+  await visit(root, "", 0);
+  return out;
+}
+
+const DYNAMIC = /[[\]$]|^:|\*/;
+const titleCase = (s: string): string => {
+  const words = s.replace(/[-_.]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : s;
+};
+
+interface Found {
+  segments: string[];
+  file: string;
+  /** A route group folder it sat in, e.g. `(shop)`. */
+  group?: string;
+}
+
+/** Folders as route segments: `(group)` and `@slot` add no path, private `_x` folders hide the page. */
+function folderRoute(dirs: string[]): { segments: string[]; group?: string } | null {
+  const segments: string[] = [];
+  let group: string | undefined;
+  for (const d of dirs) {
+    if (/^\(.+\)$/.test(d)) {
+      group ??= d.slice(1, -1);
+      continue;
+    }
+    if (d.startsWith("@") || d.startsWith("_")) return null;
+    segments.push(d);
+  }
+  return { segments, ...(group ? { group } : {}) };
+}
+
+function nextApp(files: string[], base: string): Found[] {
+  return files.flatMap((rel) => {
+    const parts = rel.split("/");
+    if (!/^page\.(tsx|ts|jsx|js|mdx|md)$/.test(parts[parts.length - 1])) return [];
+    const r = folderRoute(parts.slice(0, -1));
+    return r ? [{ ...r, file: `${base}/${rel}` }] : [];
+  });
+}
+
+/** Next pages/, Astro src/pages and Nuxt pages/: the file is the route, `index` is its folder. */
+function fileRouted(files: string[], base: string, exts: RegExp, skipApi: boolean): Found[] {
+  return files.flatMap((rel) => {
+    const parts = rel.split("/");
+    if (skipApi && parts[0] === "api") return [];
+    const leaf = parts[parts.length - 1];
+    const m = exts.exec(leaf);
+    if (!m) return [];
+    const stem = leaf.slice(0, m.index);
+    if (parts.some((p) => p.startsWith("_")) || stem.startsWith("_")) return [];
+    const segments = [...parts.slice(0, -1), ...(stem === "index" ? [] : [stem])];
+    return [{ segments, file: `${base}/${rel}` }];
+  });
+}
+
+function svelteKit(files: string[], base: string): Found[] {
+  return files.flatMap((rel) => {
+    const parts = rel.split("/");
+    if (!/^\+page\.(svelte|md|svx)$/.test(parts[parts.length - 1])) return [];
+    const r = folderRoute(parts.slice(0, -1));
+    return r ? [{ ...r, file: `${base}/${rel}` }] : [];
+  });
+}
+
+/** Remix and React Router flat routes: `blog.posts.tsx`, `_index.tsx`, `about/route.tsx`. */
+function remix(files: string[], base: string): Found[] {
+  return files.flatMap((rel) => {
+    const parts = rel.split("/");
+    let name: string;
+    if (parts.length === 1) {
+      const m = /\.(tsx|ts|jsx|js|mdx|md)$/.exec(parts[0]);
+      if (!m) return [];
+      name = parts[0].slice(0, m.index);
+    } else if (parts.length === 2 && /^route\.(tsx|ts|jsx|js|mdx|md)$/.test(parts[1])) {
+      name = parts[0];
+    } else return [];
+    if (/\.(server|client)$/.test(name)) return [];
+    const segments: string[] = [];
+    let group: string | undefined;
+    for (const seg of name.split(".")) {
+      if (seg === "_index" || seg === "index") continue;
+      // `_auth` is a pathless layout: it groups, it adds no path.
+      if (seg.startsWith("_")) {
+        group ??= seg.slice(1);
+        continue;
+      }
+      if (/^\(.+\)$/.test(seg)) return [];
+      segments.push(seg.endsWith("_") ? seg.slice(0, -1) : seg);
+    }
+    return [{ segments, file: `${base}/${rel}`, ...(group ? { group } : {}) }];
+  });
+}
+
+function htmlPages(files: string[], base: string): Found[] {
+  return files.flatMap((rel) => {
+    if (!rel.endsWith(".html")) return [];
+    const parts = rel.split("/");
+    if (parts[0] === "public" || parts[0] === "static") parts.shift();
+    const stem = parts[parts.length - 1].slice(0, -".html".length);
+    const segments = [...parts.slice(0, -1), ...(stem === "index" ? [] : [`${stem}.html`])];
+    return [{ segments, file: base ? `${base}/${rel}` : rel }];
+  });
+}
+
+const SOURCE = /\.(tsx|ts|jsx|js|mjs|vue|svelte)$/;
+const NOT_SOURCE =
+  /(^|\/)(__tests__|__mocks__|tests?|e2e|stories)(\/|$)|\.(test|spec|stories|d)\.[a-z]+$/;
+const ROUTER_LIB =
+  /react-router|vue-router|@tanstack\/(react-|solid-)?router|wouter|@solidjs\/router|svelte-spa-router|preact-iso|preact-router/;
+// Enough source to find a router's table without reading a whole monorepo.
+const MAX_SOURCE_FILES = 600;
+const MAX_SOURCE_BYTES = 256 * 1024;
+const RESOLVE_EXTS = [".tsx", ".ts", ".jsx", ".js", ".vue", ".svelte"];
+const PAGE_DIRS = ["pages", "views", "screens", "routes"];
+
+/** A module specifier from `file` as a project file (relative, or `@/`/`~/` for src/), if it exists. */
+async function resolveModule(
+  appRoot: string,
+  srcDir: string,
+  file: string,
+  spec: string,
+): Promise<string | null> {
+  let base: string;
+  if (spec.startsWith(".")) base = path.posix.join(path.posix.dirname(file), spec);
+  else if (/^[@~]\//.test(spec)) base = path.posix.join(srcDir, spec.slice(2));
+  else return null;
+  const tries = [
+    base,
+    ...RESOLVE_EXTS.map((e) => base + e),
+    ...RESOLVE_EXTS.map((e) => `${base}/index${e}`),
+  ];
+  for (const t of tries) {
+    try {
+      if ((await fs.stat(path.join(appRoot, t))).isFile()) return t;
+    } catch {
+      /* next */
+    }
+  }
+  return null;
+}
+
+/** Where a route's component lives: its import in the routes file, else a page file of that name. */
+async function componentFile(
+  appRoot: string,
+  srcDir: string,
+  file: string,
+  text: string,
+  name: string,
+): Promise<string | null> {
+  const n = name.replace(/[$]/g, "\\$&");
+  const specs = [
+    new RegExp(`import\\s+${n}\\s*(?:,\\s*\\{[^}]*\\})?\\s+from\\s+["'\`]([^"'\`]+)`),
+    new RegExp(
+      `import\\s*(?:\\w+\\s*,\\s*)?\\{[^}]*\\b${n}\\b[^}]*\\}\\s*from\\s+["'\`]([^"'\`]+)`,
+    ),
+    new RegExp(`\\b${n}\\s*=\\s*[\\w.]*\\(\\s*\\(\\)\\s*=>\\s*import\\(\\s*["'\`]([^"'\`]+)`),
+  ];
+  for (const re of specs) {
+    const m = re.exec(text);
+    if (m) {
+      const found = await resolveModule(appRoot, srcDir, file, m[1]);
+      if (found) return found;
+    }
+  }
+  for (const dir of PAGE_DIRS) {
+    const found = await resolveModule(appRoot, srcDir, file, `@/${dir}/${name}`);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Routes a bundler app defines in code: react-router's `<Route path>` and route
+ * objects, vue-router, wouter and TanStack's `createFileRoute`. Only absolute
+ * paths: a nested relative one has no address of its own here.
+ */
+async function codeRoutes(appRoot: string, appDir: string): Promise<Found[]> {
+  const srcDir = (await isDir(path.join(appRoot, "src"))) ? "src" : null;
+  if (!srcDir) return [];
+  const files = (
+    await walk(path.join(appRoot, srcDir), (r) => SOURCE.test(r) && !NOT_SOURCE.test(r))
+  ).slice(0, MAX_SOURCE_FILES);
+  const found: Found[] = [];
+  for (const rel of files) {
+    const file = `${srcDir}/${rel}`;
+    let text: string;
+    try {
+      const full = path.join(appRoot, file);
+      if ((await fs.stat(full)).size > MAX_SOURCE_BYTES) continue;
+      text = await fs.readFile(full, "utf8");
+    } catch {
+      continue;
+    }
+    const tanstack = [...text.matchAll(/createFileRoute\(\s*(["'`])([^"'`]+)\1/g)];
+    const router = ROUTER_LIB.test(text);
+    if (!router && tanstack.length === 0) continue;
+    const routes: Array<{ route: string; component: string | null }> = tanstack.map((m) => ({
+      route: m[2],
+      component: null,
+    }));
+    if (router) {
+      // `<Route path="/x" element={<X />} />`: the tag runs to the next route, attributes in any order.
+      for (const m of text.matchAll(
+        /<Route\b([\s\S]{0,400}?)(?=<Route\b|<\/Route|<\/Routes|<\/Switch|$)/g,
+      )) {
+        const p = /\bpath\s*=\s*\{?\s*(["'`])([^"'`]*)\1/.exec(m[1]);
+        if (!p) continue;
+        const c = /\b(?:element\s*=\s*\{\s*<\s*|component\s*=\s*\{\s*)([A-Z][\w$]*)/.exec(m[1]);
+        routes.push({ route: p[2], component: c?.[1] ?? null });
+      }
+      // `{ path: "/x", element: <X /> }` or `component: X`.
+      for (const m of text.matchAll(
+        /\bpath\s*:\s*(["'`])([^"'`]*)\1([\s\S]{0,300}?)(?=\bpath\s*:|$)/g,
+      )) {
+        const c = /\b(?:element\s*:\s*<\s*|component\s*:\s*)([A-Z][\w$]*)/.exec(m[3]);
+        routes.push({ route: m[2], component: c?.[1] ?? null });
+      }
+    }
+    for (const { route, component } of routes) {
+      if (!route.startsWith("/")) continue;
+      const segments = route.split("/").filter(Boolean);
+      const target = component ? await componentFile(appRoot, srcDir, file, text, component) : null;
+      const own = target ?? file;
+      found.push({ segments, file: appDir ? `${appDir}/${own}` : own });
+    }
+  }
+  return found;
+}
+
+/** A framework's route folders, first one present wins per kind. */
+async function routesFor(
+  appRoot: string,
+  appDir: string,
+  fw: Framework | null | undefined,
+): Promise<Found[]> {
+  const rel = (p: string): string => (appDir ? `${appDir}/${p}` : p);
+  const under = async (dirs: string[]): Promise<string | null> => {
+    for (const d of dirs) if (await isDir(path.join(appRoot, d))) return d;
+    return null;
+  };
+  const files = (dir: string, keep: (r: string) => boolean = () => true): Promise<string[]> =>
+    walk(path.join(appRoot, dir), keep);
+  switch (fw) {
+    case "next": {
+      const found: Found[] = [];
+      const app = await under(["app", "src/app"]);
+      if (app) found.push(...nextApp(await files(app), rel(app)));
+      const pages = await under(["pages", "src/pages"]);
+      if (pages)
+        found.push(
+          ...fileRouted(await files(pages), rel(pages), /\.(tsx|ts|jsx|js|mdx|md)$/, true),
+        );
+      return found;
+    }
+    case "sveltekit": {
+      const dir = await under(["src/routes"]);
+      return dir ? svelteKit(await files(dir), rel(dir)) : [];
+    }
+    case "astro": {
+      const dir = await under(["src/pages"]);
+      return dir ? fileRouted(await files(dir), rel(dir), /\.(astro|md|mdx|html)$/, false) : [];
+    }
+    case "nuxt": {
+      const dir = await under(["app/pages", "pages", "src/pages"]);
+      return dir ? fileRouted(await files(dir), rel(dir), /\.vue$/, false) : [];
+    }
+    case "remix": {
+      const dir = await under(["app/routes", "src/routes"]);
+      if (!dir) return [];
+      // Flat routes are one level deep (folders hold a route.tsx).
+      return remix(await files(dir, (r) => r.split("/").length <= 2), rel(dir));
+    }
+    case null: {
+      // A bundler app (Vite, CRA...) routes in code: its router's table, else its entry page.
+      // Its other .html files are harnesses and tools, and loading a broken one makes the
+      // dev server push its error overlay to every page it serves.
+      const routed = await codeRoutes(appRoot, appDir);
+      if (routed.length > 0) return routed;
+      for (const entry of ["index.html", "public/index.html"]) {
+        if (await exists(path.join(appRoot, entry))) return htmlPages([entry], appDir);
+      }
+      return [];
+    }
+    default:
+      return htmlPages(
+        await walk(
+          appRoot,
+          (r) => r.endsWith(".html") && !r.split("/").some((part) => NOT_PAGES.has(part)),
+        ),
+        appDir,
+      );
+  }
+}
+
+/** Where the web app is: the project itself, else the first package in it with a web stack. */
+async function findAppRoot(
+  cwd: string,
+): Promise<{ dir: string; pkg: PackageJson | null; fw: Framework | null | undefined }> {
+  const pkg = await readPackage(cwd);
+  const fw = frameworkOf(pkg);
+  if (fw !== undefined || !pkg) return { dir: "", pkg, fw };
+  // A monorepo root: look one and two folders down (apps/web, packages/site, web/).
+  const candidates: string[] = [];
+  const top = await fs.readdir(cwd, { withFileTypes: true }).catch(() => []);
+  for (const e of top) {
+    if (!e.isDirectory() || SKIP_DIRS.has(e.name) || e.name.startsWith(".")) continue;
+    candidates.push(e.name);
+    const inner = await fs.readdir(path.join(cwd, e.name), { withFileTypes: true }).catch(() => []);
+    for (const i of inner) {
+      if (i.isDirectory() && !SKIP_DIRS.has(i.name) && !i.name.startsWith("."))
+        candidates.push(`${e.name}/${i.name}`);
+    }
+  }
+  let fallback: { dir: string; pkg: PackageJson; fw: null } | null = null;
+  for (const dir of candidates.sort().slice(0, 200)) {
+    const sub = await readPackage(path.join(cwd, dir));
+    const subFw = frameworkOf(sub);
+    if (subFw) return { dir, pkg: sub, fw: subFw };
+    if (subFw === null && sub && !fallback) fallback = { dir, pkg: sub, fw: null };
+  }
+  return fallback ?? { dir: "", pkg, fw };
+}
+
+/** The project's pages for the preview strip, its dev command, and whether it has a web app at all. */
+export async function listProjectPages(cwd: string): Promise<ProjectPages> {
+  const { dir: appDir, pkg, fw } = await findAppRoot(cwd);
+  const appRoot = appDir ? path.join(cwd, appDir) : cwd;
+  const found = await routesFor(appRoot, appDir, fw);
+  const byRoute = new Map<string, ProjectPage>();
+  for (const f of found) {
+    if (f.segments.some((s) => DYNAMIC.test(s))) continue;
+    const route = `/${f.segments.join("/")}`;
+    if (byRoute.has(route)) continue;
+    const last = f.segments[f.segments.length - 1];
+    byRoute.set(route, {
+      route,
+      name: last ? titleCase(last.replace(/\.html$/, "")) : "Home",
+      group: f.group ? titleCase(f.group) : f.segments.length > 0 ? titleCase(f.segments[0]) : "",
+      file: f.file,
+    });
+  }
+  const pages = [...byRoute.values()]
+    .sort((a, b) => (a.route === "/" ? -1 : b.route === "/" ? 1 : a.route.localeCompare(b.route)))
+    .slice(0, MAX_PAGES);
+  const devCommand = await devCommandFor(cwd, appDir, pkg);
+  const hasWebApp =
+    pages.length > 0 ||
+    fw !== undefined ||
+    typeof pkg?.scripts?.dev === "string" ||
+    (await exists(path.join(appRoot, "index.html")));
+  return { pages, hasWebApp, devCommand, appDir };
+}

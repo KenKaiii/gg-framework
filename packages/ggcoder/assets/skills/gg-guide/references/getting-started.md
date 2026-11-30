@@ -44,7 +44,7 @@ The icon rail, top to bottom (point at a button for its name):
   - **Motion**: the **Motion** list of video sessions.
   - While a session is open, looking at another mode's list doesn't close it: clicking the session's own mode again (say **Code** after peeking at **Chat**) takes you straight back to it. Click that mode again from the session to see its list.
 - A divider, then **Project checklist**: the open project's Checklist. It only works in a code project.
-- With the sidebar hidden, the rail also lists each project as its critter. Click one to open that project's session list.
+- The rail looks the same whether the sidebar is shown or hidden. In a narrow window, the sidebar key slides the session sidebar out from the rail, over the chat; click outside it or press Esc to close it.
 - **Settings**, at the bottom. Pressing it again while in Settings goes back to the page you were on.
 
 The session sidebar, top to bottom:

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { WorkspaceMode } from "./agent";
 import { isSecondaryWindow } from "./agent";
 import { initialEntryView, type EntryView } from "./app-entry-view";
@@ -17,6 +17,10 @@ export type ShellLayout =
 export const RAIL_BELOW = 1000;
 /** Below this width the rail goes too, as in tiled windows. */
 export const SOLO_BELOW = 640;
+/** With the preview panel open below this width, the sidebar steps aside for it. */
+export const ASIDE_RAIL_BELOW = 1280;
+/** Below this width the preview panel lies over the chat: there's no room for both (AppShell's minimums). */
+export const ASIDE_OVERLAY_BELOW = 960;
 
 const HIDDEN_KEY = "gg-sidebar-hidden";
 
@@ -28,17 +32,53 @@ function readHidden(): boolean {
   }
 }
 
-/** Pure: the layout for a window width and the user's sidebar choice. */
-export function shellLayoutFor(width: number, hidden: boolean): ShellLayout {
+/** Pure: the layout for a window width, the user's sidebar choice and whether the preview is open. */
+export function shellLayoutFor(width: number, hidden: boolean, asideOpen = false): ShellLayout {
   if (width < SOLO_BELOW) return "solo";
   if (hidden || width < RAIL_BELOW) return "rail";
+  if (asideOpen && width < ASIDE_RAIL_BELOW) return "rail";
   return "open";
 }
 
-type WidthBand = "solo" | "rail" | "wide";
+/**
+ * Whether a narrow window's sidebar is open over the panel. A store of its own,
+ * read only by the shell (usePeekOpen), so opening it re-renders the shell and
+ * not the whole window: that render is what made the slide start late.
+ */
+const peekListeners = new Set<() => void>();
+let peekOpen = false;
+export function setPeekOpen(next: boolean): void {
+  if (next === peekOpen) return;
+  peekOpen = next;
+  for (const fn of peekListeners) fn();
+}
+const subscribePeek = (fn: () => void): (() => void) => {
+  peekListeners.add(fn);
+  return () => peekListeners.delete(fn);
+};
+const readPeek = (): boolean => peekOpen;
+export const peekIsOpen = readPeek;
+export const usePeekOpen = (): boolean => useSyncExternalStore(subscribePeek, readPeek, readPeek);
+
+/** Pure: whether the preview panel lies over the chat at this width. */
+export const asideOverlayAt = (width: number): boolean => width < ASIDE_OVERLAY_BELOW;
+
+type WidthBand = "solo" | "narrow" | "rail" | "mid" | "wide";
+
+// The lowest width in each band: what the pure rules above are asked with.
+const BAND_FLOOR: Readonly<Record<WidthBand, number>> = {
+  solo: 0,
+  narrow: SOLO_BELOW,
+  rail: ASIDE_OVERLAY_BELOW,
+  mid: RAIL_BELOW,
+  wide: ASIDE_RAIL_BELOW,
+};
 
 function bandOf(width: number): WidthBand {
-  return width < SOLO_BELOW ? "solo" : width < RAIL_BELOW ? "rail" : "wide";
+  if (width < SOLO_BELOW) return "solo";
+  if (width < ASIDE_OVERLAY_BELOW) return "narrow";
+  if (width < RAIL_BELOW) return "rail";
+  return width < ASIDE_RAIL_BELOW ? "mid" : "wide";
 }
 
 /**
@@ -54,10 +94,9 @@ function useWidthBand(): WidthBand {
       window.addEventListener("resize", onResize);
       return () => window.removeEventListener("resize", onResize);
     }
-    const queries = [
-      window.matchMedia(`(max-width: ${SOLO_BELOW - 0.02}px)`),
-      window.matchMedia(`(max-width: ${RAIL_BELOW - 0.02}px)`),
-    ];
+    const queries = [SOLO_BELOW, ASIDE_OVERLAY_BELOW, RAIL_BELOW, ASIDE_RAIL_BELOW].map((w) =>
+      window.matchMedia(`(max-width: ${w - 0.02}px)`),
+    );
     const update = (): void => setBand(bandOf(window.innerWidth));
     for (const q of queries) q.addEventListener("change", update);
     return () => {
@@ -85,18 +124,20 @@ export function useShell() {
   const [showPicker, setShowPicker] = useState(false);
 
   const [sidebarHidden, setSidebarHidden] = useState(readHidden);
-  // A narrow window's sidebar, opened over the panel for a moment.
-  const [peek, setPeek] = useState(false);
+  // A new window starts with its sidebar closed (the store outlives a remount).
+  useEffect(() => setPeekOpen(false), []);
+  // The preview panel is open: under ASIDE_RAIL_BELOW the sidebar steps aside for it.
+  const [asideOpen, setAsideOpen] = useState(false);
   const band = useWidthBand();
-  const layout: ShellLayout =
-    band === "solo" ? "solo" : band === "rail" ? "rail" : shellLayoutFor(RAIL_BELOW, sidebarHidden);
+  const layout: ShellLayout = shellLayoutFor(BAND_FLOOR[band], sidebarHidden, asideOpen);
 
   const toggleSidebar = useCallback(() => {
-    if (window.innerWidth < RAIL_BELOW) {
-      setPeek((p) => !p);
+    // No room for the sidebar beside the panel: it opens over it for a moment.
+    if (shellLayoutFor(window.innerWidth, false, asideOpen) !== "open") {
+      setPeekOpen(!readPeek());
       return;
     }
-    setPeek(false);
+    setPeekOpen(false);
     setSidebarHidden((hidden) => {
       const next = !hidden;
       try {
@@ -106,13 +147,13 @@ export function useShell() {
       }
       return next;
     });
-  }, []);
-  const closePeek = useCallback(() => setPeek(false), []);
+  }, [asideOpen]);
+  const closePeek = useCallback(() => setPeekOpen(false), []);
 
-  // Widening the window past the breakpoint ends a peek.
+  // Room for the sidebar again (a wider window, or the preview closed) ends a peek.
   useEffect(() => {
-    if (band === "wide") setPeek(false);
-  }, [band]);
+    if (shellLayoutFor(BAND_FLOOR[band], false, asideOpen) === "open") setPeekOpen(false);
+  }, [band, asideOpen]);
 
   // Cmd/Ctrl+B shows or hides the sidebar, as in most editors.
   useEffect(() => {
@@ -128,10 +169,10 @@ export function useShell() {
 
   return {
     /** The layout the width alone allows: Settings' list can't be hidden. */
-    widthLayout: shellLayoutFor(
-      band === "solo" ? 0 : band === "rail" ? SOLO_BELOW : RAIL_BELOW,
-      false,
-    ),
+    widthLayout: shellLayoutFor(BAND_FLOOR[band], false),
+    /** The preview panel lies over the chat: the window is too narrow for both. */
+    asideOverlay: asideOverlayAt(BAND_FLOOR[band]),
+    setAsideOpen,
     needsProject,
     setNeedsProject,
     workspaceMode,
@@ -143,7 +184,6 @@ export function useShell() {
     showPicker,
     setShowPicker,
     layout,
-    peek: peek && layout !== "open",
     sidebarHidden,
     toggleSidebar,
     closePeek,

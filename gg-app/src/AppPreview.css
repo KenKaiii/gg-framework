@@ -1,0 +1,497 @@
+/* The window's app preview (gg-app/mockups/single-window/preview.html): the
+   open page on top, scaled to fit, every page as a live thumbnail underneath.
+   The slot it sits in, and its open/close motion, are in Studio.css. */
+
+/* ── Live key, left of Commit ── */
+.live-key {
+  gap: var(--space-3);
+}
+.lk-dot {
+  position: relative;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+.live-key[data-pv="off"] .lk-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text-dim);
+}
+.live-key[data-pv="live"] .lk-dot {
+  background: var(--success);
+}
+.live-key[data-pv="starting"] .lk-dot {
+  background: var(--warning);
+}
+.live-key[data-pv="stopped"] .lk-dot {
+  background: var(--error);
+}
+.live-key:is([data-pv="live"], [data-pv="starting"]) .lk-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: inherit;
+  animation: lk-pulse 1.8s var(--ease-out) infinite;
+  animation-play-state: var(--loop-play-state, running);
+}
+.live-key[data-pv="starting"] .lk-dot::after {
+  animation-duration: 1s;
+}
+/* The title row's keys never shrink or clip: the title truncates first. */
+:is(.head-trail, .wtrail):has(> .live-key, > .commit-key, > .clean-mark) {
+  flex: none;
+}
+/* A narrow chat head keeps the Live key as its dot (its name stays in aria-label). */
+@container studio-head (max-width: 520px) {
+  .live-key .lk-label {
+    display: none;
+  }
+}
+@keyframes lk-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+
+/* ── The panel ── */
+.pv {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  container: pv / inline-size;
+}
+/* The page's tools. A row of their own with the sidebar shown (level with the
+   chat's header); in the title row, beside Live and Commit, when it runs across. */
+.pv-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 34px;
+  padding: 0 var(--space-4);
+}
+.pv-tools-host {
+  display: contents;
+}
+.pv-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.wtrail .pv-tools,
+.head-trail .pv-tools {
+  margin-right: var(--space-4);
+}
+.pv-tools .seg {
+  display: inline-flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-button);
+  background: var(--wash);
+}
+.pv-tools .seg .key {
+  background: transparent;
+  box-shadow: none;
+}
+.pv-tools .zoom-level {
+  min-width: 46px;
+  justify-content: center;
+  padding: 0 var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+.pv-tools .seg .key[aria-pressed="true"] {
+  background: var(--well);
+  color: var(--bright);
+  box-shadow: inset 0 1px 2px var(--well-shadow);
+}
+/* Less room, fewer tools. The page widths and picking always stay; the browser
+   key goes first, then zoom (pinch and ⌘+/− still work), then reload and the
+   strip key. */
+@container pv (max-width: 400px) {
+  .pv-tools .open-web {
+    display: none;
+  }
+}
+@container studio-head (max-width: 900px) {
+  .pv-tools .open-web {
+    display: none;
+  }
+}
+@container studio-head (max-width: 680px) {
+  .pv-tools .zoom {
+    display: none;
+  }
+}
+@container studio-head (max-width: 560px) {
+  .pv-tools :is(.reload, .strip-key) {
+    display: none;
+  }
+}
+
+/* ── The page, scaled to fit, never cropped ── */
+/* Auto margins centre the page while it fits, and fall to 0 once it's zoomed
+   past the stage, so every edge can be scrolled to. */
+.pv-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  overflow: auto;
+  /* No card of its own: the panel is the one surface, the page sits on it. */
+  padding: var(--space-8);
+}
+.pv-fit {
+  position: relative;
+  margin: auto;
+}
+.pv-device {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+}
+.pv-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  color-scheme: normal;
+  transform-origin: 0 0;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+/* Soft ring that flashes once when the agent changes the open page. */
+.pv-ring {
+  position: absolute;
+  inset: -6px;
+  z-index: 1;
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px var(--text-secondary);
+  opacity: 0;
+  pointer-events: none;
+  animation: pv-flash 900ms var(--ease-out);
+}
+@keyframes pv-flash {
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.pv-stage[data-pick] .pv-frame {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+/* ── Page strip under the page ── */
+.pv-strip {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-8);
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: var(--space-4) var(--space-8) var(--space-5);
+  overscroll-behavior-x: contain;
+  /* More pages past the edge: fade it, so the strip reads as scrollable. */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+.pv-strip[hidden] {
+  display: none;
+}
+.pv-group {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.pv-group + .pv-group {
+  padding-left: var(--space-8);
+  box-shadow: inset 1px 0 0 var(--border);
+}
+.pv-glabel {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-dim);
+}
+.pv-row {
+  display: flex;
+  gap: var(--space-4);
+}
+.pv-thumb {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: var(--tw);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+.pv-thumb .shot {
+  position: relative;
+  width: var(--tw);
+  height: var(--th);
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--wash);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  transition: box-shadow var(--t-fast);
+}
+.pv-thumb .shot iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  background: #fff;
+  color-scheme: normal;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.pv-thumb:hover .shot {
+  box-shadow: 0 0 0 1px var(--text-dim);
+}
+.pv-thumb[aria-selected="true"] .shot {
+  box-shadow: 0 0 0 2px var(--bright);
+}
+.pv-thumb[data-editing] .shot {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+.pv-thumb:focus-visible .shot {
+  box-shadow:
+    0 0 0 2px var(--glass-solid),
+    0 0 0 4px var(--primary);
+}
+.pv-thumb .nm {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+}
+.pv-thumb .nm b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.pv-thumb[aria-selected="true"] .nm b {
+  color: var(--bright);
+}
+.pv-thumb .nm em {
+  flex: none;
+  font-style: normal;
+  color: var(--text);
+}
+/* Phone thumbnails are narrow: centre them in a wider slot and stack the label. */
+.pv-thumb[data-portrait] {
+  width: max(var(--tw), 64px);
+  align-items: center;
+}
+.pv-thumb[data-portrait] .nm {
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  max-width: 100%;
+  text-align: center;
+}
+
+/* ── Nothing to show: always say why, always offer the next step ── */
+.pv-blank {
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+}
+.pv-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: min(100% - var(--space-12) * 2, 400px);
+  padding: var(--space-12) 0;
+  text-align: center;
+  animation: pv-in 220ms var(--ease-out);
+}
+@keyframes pv-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.pv-empty h3 {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+.pv-empty p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-base);
+  line-height: 1.55;
+}
+.pv-empty .pv-note {
+  color: var(--text);
+}
+.pv-log code {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+.pv-ghost {
+  display: grid;
+  gap: var(--space-2);
+  width: 88px;
+  padding: var(--space-4);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.pv-ghost i {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--wash-strong);
+}
+.pv-ghost i:nth-child(2) {
+  width: 70%;
+}
+.pv-ghost i:nth-child(3) {
+  width: 45%;
+}
+/* GG's commands while it starts the server: quiet lines, no box. */
+.pv-log {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  color: var(--text-dim);
+}
+.pv-log:empty {
+  display: none;
+}
+.pv-log code {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+/* Loading: a row of ░ with a ▓ block stepping across it a whole cell at a
+   time, the deck's bar language (Deck.css .sc-bar). */
+.pv-progress {
+  position: relative;
+  display: block;
+  width: 24ch;
+  max-width: 100%;
+  margin-top: var(--space-2);
+  overflow: hidden;
+  color: var(--text-dim);
+  font-family: var(--ascii);
+  /* A whole 7px cell (Cascadia's advance is 1200/2048 em), so blocks never split. */
+  font-size: calc(7px / 0.5859375);
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+.pv-progress::after {
+  content: "░░░░░░░░░░░░░░░░░░░░░░░░";
+  display: block;
+  opacity: 0.6;
+}
+.pv-progress::before {
+  content: "▓▓▓▓▓";
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--text);
+  transform: translateX(-5ch);
+  /* 29 cells from just off the left edge to just off the right: one cell per step. */
+  animation: pv-sweep 1.6s steps(29, end) infinite;
+  animation-play-state: var(--loop-play-state, running);
+}
+@keyframes pv-sweep {
+  to {
+    transform: translateX(24ch);
+  }
+}
+.pv-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+}
+
+/* ── Divider between chat and preview: drag or arrow keys ── */
+.pv-split {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  z-index: 3;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.pv-split::after {
+  content: "";
+  position: absolute;
+  inset: 0 4px;
+  background: var(--hairline);
+  transition: background-color var(--t-fast);
+}
+.pv-split:hover::after,
+.pv-split[data-drag]::after {
+  background: var(--border-strong);
+}
+.pv-split:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.pv-split:focus-visible::after {
+  background: var(--primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-ring,
+  .pv-empty {
+    animation: none;
+  }
+  .pv-split::after,
+  .pv-thumb .shot {
+    transition: none;
+  }
+  .lk-dot::after,
+  .pv-progress::before {
+    animation: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .pv-thumb[aria-selected="true"] .shot {
+    outline: 2px solid Highlight;
+  }
+  .pv-split::after {
+    background: CanvasText;
+  }
+}

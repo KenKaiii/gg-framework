@@ -4,6 +4,53 @@ import { WindowLayoutButton } from "./WindowLayoutButton";
 import { describeTally, tallyParts, type GoalRunState, type GoalTally } from "./goal-progress";
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
 import { PixelCheck } from "./PixelCheck";
+import { StudioIcon } from "./studio-icons";
+import "./AppPreview.css";
+
+/** What the Live key shows: the window's preview at a glance. */
+export type LiveKeyState = "live" | "starting" | "off" | "stopped" | "none";
+
+const LIVE_KEY: Readonly<Record<LiveKeyState, [label: string, aria: string]>> = {
+  live: ["Live", "Live preview, running"],
+  starting: ["Starting", "Live preview, starting"],
+  off: ["Preview", "Preview, app not running"],
+  stopped: ["Stopped", "Live preview, the dev server stopped"],
+  none: ["Preview", "Preview, nothing to show in this project"],
+};
+
+/** Opens and closes the window's preview panel; its dot pulses green while the app runs. */
+export function LiveKey({
+  state,
+  open,
+  onToggle,
+}: {
+  state: LiveKeyState;
+  open: boolean;
+  onToggle: () => void;
+}): React.ReactElement {
+  const [label, aria] = LIVE_KEY[state];
+  const action = open ? "Hide the preview" : "Show the preview";
+  return (
+    <button
+      type="button"
+      id="live-key"
+      className="key key-sm live-key"
+      data-pv={state}
+      aria-expanded={open}
+      aria-controls="app-preview"
+      aria-label={`${aria}. ${action}`}
+      title={action}
+      onClick={onToggle}
+    >
+      {state === "none" ? (
+        <StudioIcon name="panel" size={14} />
+      ) : (
+        <span className="lk-dot" aria-hidden="true" />
+      )}
+      <span className="lk-label">{label}</span>
+    </button>
+  );
+}
 
 /** What the goal's play/pause control says, by what the goal is doing. */
 const GOAL_STATE_LABEL: Readonly<Record<"running" | "paused" | "stopped", string>> = {
@@ -32,6 +79,7 @@ export function TitleBarActions({
   commitCommand,
   hasCommit,
   onCommit,
+  liveKey,
 }: {
   workspaceMode: WorkspaceMode;
   isGoal?: boolean;
@@ -49,8 +97,13 @@ export function TitleBarActions({
   commitCommand: string | null;
   hasCommit: boolean;
   onCommit: () => void;
+  /** Code windows: the preview panel's key, left of Commit, and where its page tools go. */
+  liveKey?: React.ComponentProps<typeof LiveKey> & {
+    onToolsHost?: (el: HTMLElement | null) => void;
+  };
 }): React.ReactElement {
   const showGit = workspaceMode === "code" || isGoal;
+  const { onToolsHost, ...liveKeyProps } = liveKey ?? {};
   return (
     <>
       <div className="rank-xp-chip-layer" aria-hidden="true">
@@ -62,6 +115,13 @@ export function TitleBarActions({
       </div>
       {isGoal && goalTally && (
         <GoalReadout tally={goalTally} state={goalState} onPauseChange={onGoalPauseChange} />
+      )}
+      {liveKey && !isGoal && (
+        <>
+          {/* The preview's page tools land here while the title row runs across the window. */}
+          <div className="pv-tools-host" ref={onToolsHost} />
+          <LiveKey {...(liveKeyProps as React.ComponentProps<typeof LiveKey>)} />
+        </>
       )}
       {showGit &&
         (needsGitInit && !isGoal ? (
