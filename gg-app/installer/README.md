@@ -1,27 +1,45 @@
 # Installer art
 
-Branded installer chrome for the macOS DMG and Windows NSIS setup, drawn from
-the app's own art so it always matches: the "GG CODER" ASCII banner
-(`src/AsciiLogo.tsx`), the critters (`src/critter-sprites.ts`), the meadow
-terrain (`src/critter-terrain.ts`), and the theme's dark surface, white ink and
-critter pink.
+Branded installer chrome for the macOS DMG and Windows NSIS setup. Installers
+only show still images, so the art is a still ASCII scene rather than a frozen
+frame of an animation: critters perched on floating islands of ASCII ground or
+hovering around the edges, an ASCII dither gathering in the corners, and the
+centre left clear for the icons. Every value comes from the app's own sources,
+collected in `studio-art.mjs`, so the installer can't drift from the app:
+
+- colours parsed from `src/App.css` (`--glass`, `--bright`, `--critter`,
+  `--text-secondary`, `--text-dim`, light `--glass`/`--bright`, and `--sans`);
+  a missing token fails the build;
+- the islands, `groundText()` from `src/ascii-ground.ts`, and the dither,
+  hashed with its `asciiHash()` so re-renders don't churn;
+- the critters, `silhouetteFor()` / `paintSilhouette()` from
+  `src/critter-silhouette.ts`, the marks the sidebar and parade draw;
+- Cascadia Code from `src/assets/fonts/cascadia-code/`;
+- the wordmark, "GG Coder" in the FIGlet font Delta Corps Priest 1 (by
+  CoSMiC cHiLD, from figlet.js's font collection), vendored in `fonts/` and
+  laid out by `figletText()` with the font's own horizontal fitting;
+- the NSIS tagline, "Because speed does matter".
+
+`src/installer-art.test.ts` imports `studio-art.mjs`, so deleting or renaming
+one of these sources fails CI instead of silently breaking the art.
 
 ## Files
 
-`build-pages.mjs` draws all three pages; there are no hand-edited sources.
+`build-pages.mjs` draws all three pages from `studio-art.mjs`; there are no
+hand-edited sources.
 
-| Page | Rendered PNG | Final asset (`out/`) | Used by |
-|---|---|---|---|
-| DMG window | `dmg-background.png` (1320×800) | `out/dmg-background.png` | macOS DMG window background |
-| NSIS sidebar | `nsis-sidebar.png` (328×628) | `out/nsis-sidebar.bmp` (164×314, 24-bit) | NSIS Welcome/Finish page |
-| NSIS header | `nsis-header.png` (300×114) | `out/nsis-header.bmp` (150×57, 24-bit) | NSIS page header strip |
+| Page         | Rendered PNG                    | Final asset (`out/`)                     | Used by                     |
+| ------------ | ------------------------------- | ---------------------------------------- | --------------------------- |
+| DMG window   | `dmg-background.png` (1320×800) | `out/dmg-background.png`                 | macOS DMG window background |
+| NSIS sidebar | `nsis-sidebar.png` (328×628)    | `out/nsis-sidebar.bmp` (164×314, 24-bit) | NSIS Welcome/Finish page    |
+| NSIS header  | `nsis-header.png` (300×114)     | `out/nsis-header.bmp` (150×57, 24-bit)   | NSIS page header strip      |
 
 `logo.png` is a copy of `src-tauri/icons/128x128@2x.png`, written by
 `scripts/build-icons.mjs`.
 
 The DMG is dark, but Finder always draws the icon labels in black (nothing can
-recolour them), so `build-pages.mjs` paints a light name plate where each label
-lands: Finder's 128pt icons sit centred at the `appPosition` /
+recolour them), so `build-pages.mjs` paints a `--bright` name plate (a Studio
+main key) where each label lands: Finder's 128pt icons sit centred at the `appPosition` /
 `applicationFolderPosition` points, with 16pt labels just below.
 
 The `out/` assets are committed and referenced from `src-tauri/tauri.conf.json`
@@ -38,7 +56,8 @@ them — edit + regenerate only when the branding changes.
    ```bash
    node_modules/.bin/tsx gg-app/installer/build-pages.mjs
    ```
-   (`tsx` lets the script import the app's TypeScript art modules.)
+   (`tsx` lets the script import the app's TypeScript art modules.) The NSIS
+   header uses the light palette, since NSIS draws it on a white header bar.
 2. **Convert PNG → final assets:**
    ```bash
    pnpm --filter gg-app installer:art
