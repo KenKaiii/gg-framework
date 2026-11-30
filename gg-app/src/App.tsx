@@ -206,6 +206,7 @@ import { useTranscriptExport } from "./useTranscriptExport";
 import { useWindowOrder } from "./useWindowOrder";
 import { Composer, type ShellMenu } from "./Composer";
 import { UpdateBanner } from "./UpdateBanner";
+import { SidebarUpdate } from "./SidebarUpdate";
 import { usePromptHistory } from "./usePromptHistory";
 import { usePromptEnhance } from "./usePromptEnhance";
 import { shellCommandFromInput, shellItemFromHistory, useShellRuns } from "./useShellRuns";
@@ -2618,11 +2619,23 @@ function App(): React.ReactElement {
     transcriptEpoch,
   ]);
 
+  const settingsShown = needsProject ? entryView === "settings" : settingsOpen;
+  // The page Settings opened over, so leaving it goes back there.
+  const settingsReturnView = useRef<EntryView>("home");
   const openSettings = (tab: SettingsTabId = "general"): void =>
     showScreen(() => {
       setSettingsTab(tab);
-      if (needsProject) setEntryView("settings");
-      else setSettingsOpen(true);
+      if (needsProject) {
+        if (entryView !== "settings") settingsReturnView.current = entryView;
+        setEntryView("settings");
+      } else setSettingsOpen(true);
+    });
+  const closeSettings = (): void =>
+    showScreen(() => {
+      if (needsProject) setEntryView(settingsReturnView.current);
+      else setSettingsOpen(false);
+      // Settings may have changed the folder or providers.
+      setHomeRefreshSignal((n) => n + 1);
     });
   const gateSetup = (): boolean => {
     if (setup.ready) return true;
@@ -2730,12 +2743,7 @@ function App(): React.ReactElement {
     }
   };
   const railProps: IconRailProps = {
-    current:
-      needsProject && entryView === "home"
-        ? "new"
-        : (needsProject && entryView === "settings") || (!needsProject && settingsOpen)
-          ? "settings"
-          : pickedMode,
+    current: needsProject && entryView === "home" ? "new" : settingsShown ? "settings" : pickedMode,
     onNewSession: goNewSession,
     onSearch: () => {
       setSideSearchOpen(true);
@@ -2745,7 +2753,7 @@ function App(): React.ReactElement {
       shell.closePeek();
       startMode(mode);
     },
-    onSettings: () => openSettings(),
+    onSettings: () => (settingsShown ? closeSettings() : openSettings()),
     onProject: (project) => startMode("code", project.path),
   };
   const [sessionDialog, setSessionDialog] = useState<{
@@ -2863,9 +2871,13 @@ function App(): React.ReactElement {
       setSideSearchOpen(open);
       if (!open) setSideQuery("");
     },
-    footer: usage.snapshot?.windows[0] ? (
-      <span>{`${usage.snapshot.windows[0].label.replace(/-hour$/i, "h")} usage ${Math.round(usage.snapshot.windows[0].usedPercent)}%`}</span>
-    ) : undefined,
+    // An update that's out takes the usage line's place.
+    footer:
+      appUpdate.version && (appUpdate.phase === "available" || appUpdate.phase === "installing") ? (
+        <SidebarUpdate appUpdate={appUpdate} />
+      ) : usage.snapshot?.windows[0] ? (
+        <span>{`${usage.snapshot.windows[0].label.replace(/-hour$/i, "h")} usage ${Math.round(usage.snapshot.windows[0].usedPercent)}%`}</span>
+      ) : undefined,
   };
   // Home: the parade is the projects' own critters; suggestions come from
   // what the app already knows, and are hidden when there's nothing to say.
@@ -3005,13 +3017,7 @@ function App(): React.ReactElement {
               <SettingsScreen
                 initialTab={settingsTab}
                 navSlot={shell.widthLayout === "open" ? settingsNavSlot : null}
-                onClose={() =>
-                  showScreen(() => {
-                    setEntryView("home");
-                    // Settings may have changed the folder or providers.
-                    setHomeRefreshSignal((n) => n + 1);
-                  })
-                }
+                onClose={closeSettings}
               />
             ) : entryView === "goals" ? (
               <Suspense fallback={null}>
@@ -3052,12 +3058,7 @@ function App(): React.ReactElement {
             <SettingsScreen
               initialTab={settingsTab}
               navSlot={shell.widthLayout === "open" ? settingsNavSlot : null}
-              onClose={() =>
-                showScreen(() => {
-                  setSettingsOpen(false);
-                  setHomeRefreshSignal((n) => n + 1);
-                })
-              }
+              onClose={closeSettings}
             />,
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}

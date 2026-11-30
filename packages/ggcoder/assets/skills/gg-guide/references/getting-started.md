@@ -45,7 +45,7 @@ The icon rail, top to bottom (point at a button for its name):
   - While a session is open, looking at another mode's list doesn't close it: clicking the session's own mode again (say **Code** after peeking at **Chat**) takes you straight back to it. Click that mode again from the session to see its list.
 - A divider, then **Project checklist**: the open project's Checklist. It only works in a code project.
 - With the sidebar hidden, the rail also lists each project as its critter. Click one to open that project's session list.
-- **Settings**, at the bottom.
+- **Settings**, at the bottom. Pressing it again while in Settings goes back to the page you were on.
 
 The session sidebar, top to bottom:
 
@@ -72,7 +72,7 @@ The session sidebar, top to bottom:
 - Opening a session keeps its done check until it starts working again, and a session's mark fades from one state to the next.
 - While you search, every match shows, even in folded projects.
 - Each open session is listed once, under its project. Its tooltip says "Open here" or "Open in another window".
-- At the bottom, your plan usage when the provider reports it, for example "5h usage 42%".
+- At the bottom, your plan usage when the provider reports it, for example "5h usage 42%". While an app update is out, a green "Update ready v<version>" key takes its place (see Updates).
 
 Clicking a session in the sidebar:
 
@@ -167,6 +167,7 @@ In an empty code session:
 
 - The app checks for updates in the background about once an hour.
 - When one is out, Home shows an "Update to v<version>" key next to **What's new**, and an update bar ("Update ready", your version to the new one, and an "Install and restart" button) appears at the bottom of workspaces. Clicking either installs the update and restarts the app.
+- The sidebar shows a green "Update ready v<version>" key in place of the usage line; clicking it installs the update too, and while it downloads the key fills an ASCII bar with a percentage, then reads "Restarting…".
 - While installing, the Home key reads "Updating" with a percentage. The workspace bar shows "Downloading" with an ASCII progress bar and a percentage, then reads "Updated. Restarting…" and the app restarts.
 - If the install fails, the bar shows **Update failed** with **Retry** and **Download manually** (opens the latest release page on GitHub).
 - The tray's "Update now" item does the same install.

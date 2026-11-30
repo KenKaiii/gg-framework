@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "./Skeleton";
+import { randomGlyph as randGlyph } from "./AsciiDecode";
 
 /**
  * Prompt-enhancer animation that plays over the chat input while enhancing.
@@ -21,10 +22,6 @@ import { Skeleton } from "./Skeleton";
  * decode is an RAF loop that mutates spans' textContent directly (no per-frame
  * React render). React only re-renders on phase change.
  */
-
-// The Studio's ASCII ramp, the same glyphs the loading skeletons decode from.
-const GLYPHS = ":-=+*#%@░▒▓<>[]{}";
-const randGlyph = (): string => GLYPHS[(Math.random() * GLYPHS.length) | 0];
 
 // The `.enh-diss-fade` transition: equal to `--dur-enhance-dissolve` in App.css; scripts/motion-tokens.test.mjs enforces it.
 const DISSOLVE_MS = 460;

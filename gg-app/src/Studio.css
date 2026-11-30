@@ -442,6 +442,69 @@
 .side-foot > :last-child {
   margin-left: auto;
 }
+/* An app update, in place of the usage line: the sidebar's one green fill,
+   in the ASCII face. Its label decodes in (AsciiDecode), hover sweeps dark
+   dust over it like the other filled keys, and the download fills a ▓ bar. */
+.side-update {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  height: 24px;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: 6px;
+  background: var(--update-fill);
+  color: var(--on-update-fill);
+  font: inherit;
+  font-family: var(--ascii);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--t-fast);
+}
+/* Even insets: the foot's wider left padding is for its text line. */
+.side-foot > .side-update {
+  margin-left: calc((var(--space-8) - var(--space-4)) * -1);
+}
+.side-update:hover:not(:disabled) {
+  background: var(--update-fill-hi);
+}
+.side-update:disabled {
+  cursor: default;
+}
+.side-update:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 2px;
+}
+.side-update-k {
+  flex: none;
+}
+.side-update-v {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+/* The deck's ▓ over ░ meter, inked for the green. */
+.side-update-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--on-update-fill);
+}
+.side-update-bar::after {
+  opacity: 0.3;
+}
+.side-update-bar::before {
+  color: var(--on-update-fill);
+  opacity: 0.7;
+}
+@media (forced-colors: active) {
+  .side-update {
+    border: 1px solid ButtonText;
+  }
+}
 
 /* Status glyph: one monospace column in front of every session. */
 .g {

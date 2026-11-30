@@ -86,3 +86,35 @@ describe("switching modes over an open session", () => {
     expect(await screen.findByRole("region", { name: "Choose a session" })).toBeTruthy();
   });
 });
+
+describe("the rail's Settings key", () => {
+  const settingsShown = (): boolean => screen.queryByRole("region", { name: "Settings" }) !== null;
+
+  it("closes Settings when pressed again, back to the open session", async () => {
+    openCodeSession();
+    render(<App />);
+    await screen.findByRole("button", { name: "More" });
+
+    fireEvent.click(rail("Settings"));
+    expect(await screen.findByRole("region", { name: "Settings" })).toBeTruthy();
+
+    fireEvent.click(rail("Settings"));
+    await screen.findByRole("button", { name: "More" });
+    expect(settingsShown()).toBe(false);
+  });
+
+  it("goes back to the list Settings was opened over", async () => {
+    openCodeSession();
+    render(<App />);
+    await screen.findByRole("button", { name: "More" });
+    fireEvent.click(rail("Chat"));
+    await screen.findByRole("region", { name: "Choose a session" });
+
+    fireEvent.click(rail("Settings"));
+    expect(await screen.findByRole("region", { name: "Settings" })).toBeTruthy();
+
+    fireEvent.click(rail("Settings"));
+    expect(await screen.findByRole("region", { name: "Choose a session" })).toBeTruthy();
+    expect(settingsShown()).toBe(false);
+  });
+});

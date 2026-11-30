@@ -76,6 +76,11 @@
   --stop-fill-hi: #e44c4c;
   --secondary: #dfe5eb;
   --info: #62e8d8;
+  /* The sidebar's app-update key: a requested phosphor green with black ink
+     (10:1); hover lightens, so the ink only gains contrast. */
+  --update-fill: #46d17f;
+  --update-fill-hi: #62dc94;
+  --on-update-fill: #050806;
 
   /* Ambient glow behind the window at rest: neutral slate, so red only shows
      while the agent works. */
@@ -146,6 +151,11 @@
   --stop-fill-hi: #cc2f22;
   --secondary: #14171b;
   --info: #0b6b62;
+  /* Deeper than dark's green so the key still reads on a light sidebar;
+     black ink stays 7.9:1, and 6.8:1 on the hover. */
+  --update-fill: #36b86b;
+  --update-fill-hi: #2fab61;
+  --on-update-fill: #050806;
 
   --glow: #a9b0ba;
 
