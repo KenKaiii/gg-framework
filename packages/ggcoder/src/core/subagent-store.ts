@@ -12,6 +12,22 @@ const MAX_STORE_BYTES = 5 * 1024 * 1024;
 const MAX_ID_CHARS = 256;
 const MAX_TASK_NAME_CHARS = 1_000;
 const MAX_TEXT_CHARS = 250_000;
+/**
+ * A parent's child-agent history outlives the parent's 30-day session window
+ * with room to spare: the file is rewritten whenever the parent is reopened,
+ * so only a parent nobody has opened in this long loses it.
+ */
+export const SUBAGENT_RECORD_RETENTION_DAYS = 60;
+/** An empty or leftover temp file this old was not written by a save in flight. */
+const SETTLED_MS = 60 * 60 * 1000;
+/** Retention re-runs at most this often per store, however many sessions open. */
+const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const lastPrunedAt = new Map<string, number>();
+
+export interface SubAgentStorePruneResult {
+  deletedFiles: number;
+  freedBytes: number;
+}
 const VALID_STATES = new Set([
   "starting",
   "running",
@@ -91,6 +107,15 @@ export class SubAgentStore {
   ): Promise<void> {
     const filePath = this.pathFor(cwd, parentSessionId);
     const directory = path.dirname(filePath);
+    // Nothing to remember: no file (load reads a missing one as empty), so
+    // every opened session doesn't leave an empty record behind.
+    if (records.length === 0) {
+      await fs.unlink(filePath).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      await fs.rmdir(directory).catch(() => {});
+      return;
+    }
     await fs.mkdir(directory, { recursive: true, mode: 0o700 });
     await fs.chmod(this.rootDir, 0o700);
     await fs.chmod(directory, 0o700);
@@ -114,6 +139,72 @@ export class SubAgentStore {
       await fs.chmod(filePath, 0o600);
     } finally {
       await fs.unlink(tempPath).catch(() => {});
+    }
+  }
+
+  /**
+   * Drop records nobody will read again: files untouched for `maxAgeDays`,
+   * empty ones, and temp files a crashed save left behind. Only `.json` and
+   * `.tmp` files directly inside a project folder are considered; symlinks are
+   * never followed and anything else is left alone.
+   */
+  async prune(options: { maxAgeDays: number; now?: number }): Promise<SubAgentStorePruneResult> {
+    const result: SubAgentStorePruneResult = { deletedFiles: 0, freedBytes: 0 };
+    if (options.maxAgeDays <= 0) return result;
+    const now = options.now ?? Date.now();
+    const cutoffMs = now - options.maxAgeDays * 86_400_000;
+    const projectDirectories = await fs
+      .readdir(this.rootDir, { withFileTypes: true })
+      .catch(() => [] as Dirent[]);
+    for (const projectDirectory of projectDirectories) {
+      if (!projectDirectory.isDirectory()) continue;
+      const directoryPath = path.join(this.rootDir, projectDirectory.name);
+      const files = await fs
+        .readdir(directoryPath, { withFileTypes: true })
+        .catch(() => [] as Dirent[]);
+      for (const file of files) {
+        if (!file.isFile()) continue;
+        const temp = file.name.endsWith(".tmp");
+        if (!temp && !file.name.endsWith(".json")) continue;
+        const filePath = path.join(directoryPath, file.name);
+        const stat = await fs.lstat(filePath).catch(() => null);
+        if (!stat?.isFile()) continue;
+        const settled = stat.mtimeMs < now - SETTLED_MS;
+        const drop =
+          stat.mtimeMs < cutoffMs ||
+          (settled &&
+            (temp || (stat.size <= MAX_STORE_BYTES && (await isEmptyDocument(filePath)))));
+        if (!drop) continue;
+        try {
+          await fs.unlink(filePath);
+          result.deletedFiles += 1;
+          result.freedBytes += stat.size;
+        } catch {
+          // Raced or locked (Windows): the next pass tries again.
+        }
+      }
+      await fs.rmdir(directoryPath).catch(() => {});
+    }
+    return result;
+  }
+
+  /** `prune`, at most once a day per store, so every session open doesn't walk it. Never throws. */
+  async pruneDaily(maxAgeDays: number, now = Date.now()): Promise<void> {
+    const key = path.resolve(this.rootDir);
+    const last = lastPrunedAt.get(key);
+    if (last !== undefined && now - last < PRUNE_INTERVAL_MS) return;
+    lastPrunedAt.set(key, now);
+    try {
+      const result = await this.prune({ maxAgeDays, now });
+      if (result.deletedFiles === 0) return;
+      log("INFO", "subagent", "Old subagent records removed", {
+        deletedFiles: String(result.deletedFiles),
+        freedMB: (result.freedBytes / 1024 / 1024).toFixed(1),
+      });
+    } catch (error) {
+      log("WARN", "subagent", "Subagent record retention failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 
@@ -160,6 +251,20 @@ export class SubAgentStore {
       }
     }
     return [...sessionPaths];
+  }
+}
+
+/** A record file of this version with no records: nothing to restore. */
+async function isEmptyDocument(filePath: string): Promise<boolean> {
+  try {
+    const parsed = JSON.parse(await fs.readFile(filePath, "utf-8")) as Partial<StoreDocument>;
+    return (
+      parsed.version === STORE_VERSION &&
+      Array.isArray(parsed.records) &&
+      parsed.records.length === 0
+    );
+  } catch {
+    return false;
   }
 }
 

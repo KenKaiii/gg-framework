@@ -46,6 +46,58 @@ describe("mergeSidebar", () => {
     ["/Users/me/rusty-parser", [session("r", "1", "Nested comment tokenizer\nmore")]],
   ]);
 
+  // Regression: a new session's file wasn't listed yet when its window left it
+  // mid-run, so it vanished from the sidebar until some later reload.
+  it("lists a background session its project doesn't list yet, at the top, as working", () => {
+    const fresh = "/Users/me/.gg/sessions/a/new.jsonl";
+    const out = mergeSidebar(projects, sessions, [], "main", undefined, [
+      {
+        sessionId: "s9",
+        sessionPath: fresh,
+        cwd: "/Users/me/aurora-store/",
+        mode: "code",
+        chatAgent: "general",
+        title: "Fix the sidebar",
+      },
+      // A goal's coordinator works in its own folder, not a listed project.
+      {
+        sessionId: "g1",
+        sessionPath: "/s/goal.jsonl",
+        cwd: "/Users/me/.gg/goals/x",
+        mode: "code",
+        chatAgent: "general",
+      },
+    ]);
+    expect(out).toHaveLength(2);
+    expect(out[0]?.sessions[0]).toMatchObject({
+      path: fresh,
+      title: "Fix the sidebar",
+      status: "run",
+      windowLabel: null,
+      here: false,
+    });
+    expect(out[0]?.busy).toBe(true);
+    expect(out[0]?.sessions.filter((s) => s.path === fresh)).toHaveLength(1);
+  });
+
+  it("lists a background chat its list doesn't have yet", () => {
+    const root = "/Users/me/gg-projects/.chats";
+    const rows = mergeModeSessions("chat", root, [session("c", "1")], [], "main", undefined, [
+      {
+        sessionId: "s1",
+        sessionPath: "/s/c/new.jsonl",
+        cwd: root,
+        mode: "chat",
+        chatAgent: "general",
+        title: null,
+      },
+    ]);
+    expect(rows.map((r) => [r.session.title, r.session.status])).toEqual([
+      ["Untitled session", "run"],
+      ["Session 1", "ok"],
+    ]);
+  });
+
   it("shows a session working in the background (its window switched away) as working", () => {
     const path = session("a", "2").path;
     const out = mergeSidebar(projects, sessions, [], "main", undefined, [

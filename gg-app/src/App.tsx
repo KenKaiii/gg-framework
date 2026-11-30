@@ -195,6 +195,7 @@ import { useAttachments } from "./useAttachments";
 import { useDragOverlay, useWindowFileDrop } from "./useFileDrop";
 import { DeckMenu, TitleBarActions } from "./WorkspaceHeaderActions";
 import { setProjectPinned } from "./session-marks";
+import { draftKey, useSessionDrafts } from "./session-drafts";
 import { dockStepped, nextDockHeight } from "./dock-height";
 import { captureAnchor, restoreAnchor } from "./scroll-anchor";
 import { Deck, type DeckPanelId } from "./Deck";
@@ -546,6 +547,8 @@ function App(): React.ReactElement {
     showPicker,
     setShowPicker,
   } = shell;
+  // Each session keeps its own unsent message box text.
+  useSessionDrafts(needsProject ? null : draftKey(state, windowLabel), input, setInput);
   const rawProjectHealth = state?.projectHealth;
   const projectHealth = useMemo(
     () => (workspaceMode === "code" ? parseProjectHealth(rawProjectHealth) : null),
@@ -2732,7 +2735,7 @@ function App(): React.ReactElement {
         ? "new"
         : (needsProject && entryView === "settings") || (!needsProject && settingsOpen)
           ? "settings"
-          : (pickedMode ?? (deckPanel === "checklist" ? "checklist" : null)),
+          : pickedMode,
     onNewSession: goNewSession,
     onSearch: () => {
       setSideSearchOpen(true);
@@ -2742,17 +2745,6 @@ function App(): React.ReactElement {
       shell.closePeek();
       startMode(mode);
     },
-    onChecklist:
-      !needsProject && workspaceMode === "code" && !state?.goal
-        ? () => {
-            shell.closePeek();
-            showScreen(() => {
-              setShowPicker(false);
-              setSettingsOpen(false);
-            });
-            setDeckPanel("checklist");
-          }
-        : undefined,
     onSettings: () => openSettings(),
     onProject: (project) => startMode("code", project.path),
   };

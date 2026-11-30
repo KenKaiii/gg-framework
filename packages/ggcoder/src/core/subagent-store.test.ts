@@ -120,4 +120,71 @@ describe("SubAgentStore", () => {
     );
     expect(await store.load("/project", "parent-a")).toEqual([]);
   });
+
+  // Regression: every opened session left an empty record file, and records
+  // never aged out, so ~/.gg/subagents grew for good.
+  it("writes no file for a parent with no child agents, and removes one emptied", async () => {
+    const root = await tempDir();
+    const store = new SubAgentStore(root);
+    await store.save("/project", "parent", []);
+    await expect(fs.readdir(root)).resolves.toEqual([]);
+
+    await store.save("/project", "parent", [record(1)]);
+    await store.save("/project", "parent", []);
+    await expect(fs.stat(store.pathFor("/project", "parent"))).rejects.toThrow();
+    await expect(store.load("/project", "parent")).resolves.toEqual([]);
+  });
+
+  it("prunes records past retention, settled empty files and stale temps, and keeps the rest", async () => {
+    const root = await tempDir();
+    const store = new SubAgentStore(root);
+    const day = 86_400_000;
+    const age = async (file: string, ms: number) => {
+      const at = new Date(Date.now() - ms);
+      await fs.utimes(file, at, at);
+    };
+    await store.save("/a", "old", [record(1)]);
+    await store.save("/a", "recent", [record(2)]);
+    await age(store.pathFor("/a", "old"), 61 * day);
+    await age(store.pathFor("/a", "recent"), 59 * day);
+    const dir = path.dirname(store.pathFor("/a", "old"));
+    const empty = path.join(dir, "legacy-empty.json");
+    const emptyFresh = path.join(dir, "fresh-empty.json");
+    const doc = JSON.stringify({
+      version: 1,
+      project: "/a",
+      parent_session_id: "x",
+      updated_at: 0,
+      records: [],
+    });
+    await fs.writeFile(empty, doc);
+    await fs.writeFile(emptyFresh, doc);
+    await age(empty, 2 * day);
+    const temp = path.join(dir, "crashed.json.1.abc.tmp");
+    await fs.writeFile(temp, "{");
+    await age(temp, 2 * day);
+    const unrelated = path.join(dir, "notes.txt");
+    await fs.writeFile(unrelated, "keep");
+    await age(unrelated, 400 * day);
+
+    const result = await store.prune({ maxAgeDays: 60 });
+    expect(result.deletedFiles).toBe(3);
+    await expect(store.load("/a", "old")).resolves.toEqual([]);
+    await expect(store.load("/a", "recent")).resolves.toHaveLength(1);
+    for (const kept of [emptyFresh, unrelated]) await expect(fs.stat(kept)).resolves.toBeTruthy();
+    for (const gone of [empty, temp]) await expect(fs.stat(gone)).rejects.toThrow();
+  });
+
+  it("keeps everything when retention is off", async () => {
+    const root = await tempDir();
+    const store = new SubAgentStore(root);
+    await store.save("/a", "old", [record(1)]);
+    const at = new Date(0);
+    await fs.utimes(store.pathFor("/a", "old"), at, at);
+    await expect(store.prune({ maxAgeDays: 0 })).resolves.toEqual({
+      deletedFiles: 0,
+      freedBytes: 0,
+    });
+    await expect(store.load("/a", "old")).resolves.toHaveLength(1);
+  });
 });

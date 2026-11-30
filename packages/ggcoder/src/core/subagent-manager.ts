@@ -6,7 +6,11 @@ import path from "node:path";
 import type { Message, Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
 import { getAppPaths, withoutPaidTier } from "@kenkaiiii/gg-core";
 import { mcpServersForAgent, type AgentDefinition } from "./agents.js";
-import { SubAgentStore, type PersistedSubAgentRecord } from "./subagent-store.js";
+import {
+  SUBAGENT_RECORD_RETENTION_DAYS,
+  SubAgentStore,
+  type PersistedSubAgentRecord,
+} from "./subagent-store.js";
 import { SessionManager } from "./session-manager.js";
 import { log } from "./logger.js";
 import { withContextFiles } from "./context-files.js";
@@ -286,8 +290,11 @@ export class SubAgentManager {
     // Retention is housekeeping, not restore: it walks every child session on
     // disk, so it runs after hydrate returns instead of holding up readiness
     // (hydrate is awaited by session initialize, i.e. every window open).
+    // Old records go first, so the child transcripts only they referenced are
+    // free to age out with the rest.
     this.retention = this.store
-      .listChildSessionPaths()
+      .pruneDaily(SUBAGENT_RECORD_RETENTION_DAYS)
+      .then(() => this.store.listChildSessionPaths())
       .then((referencedChildSessions) =>
         new SessionManager(this.sessionRootDir).pruneOldSessions({
           maxAgeDays: 30,

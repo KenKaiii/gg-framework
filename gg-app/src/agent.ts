@@ -589,6 +589,8 @@ export interface BackgroundSession {
   cwd: string;
   mode: "code" | "chat" | "motion";
   chatAgent: ChatAgentId;
+  /** Its first prompt; absent from older sidecars. */
+  title?: string | null;
 }
 
 /** Sessions working with no window; kept current by `background_sessions` events. */

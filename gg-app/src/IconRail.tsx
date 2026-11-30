@@ -13,7 +13,7 @@ const MODES: readonly (readonly [StartMode, StudioIconName, string])[] = [
   ["motion", "frame", "Motion"],
 ];
 
-export type RailPlace = "new" | StartMode | "checklist" | "settings" | null;
+export type RailPlace = "new" | StartMode | "settings" | null;
 
 export interface IconRailProps {
   readonly current: RailPlace;
@@ -21,8 +21,6 @@ export interface IconRailProps {
   readonly onNewSession: () => void;
   readonly onSearch: () => void;
   readonly onMode: (mode: StartMode) => void;
-  /** Absent where there's no checklist (no code project open). */
-  readonly onChecklist?: () => void;
   readonly onSettings: () => void;
   /** With the sidebar hidden, the rail lists the projects by their critters. */
   readonly projects?: readonly SidebarProject[];
@@ -59,14 +57,13 @@ function RailButton({
 
 /**
  * The 52px rail on the left: its 36px buttons sit centred under the traffic
- * lights. Search, the four kinds of session, the checklist, and Settings at
+ * lights. Search, the four kinds of session, and Settings at
  * the foot. New session lives in the sidebar (and the narrow title row).
  */
 export function IconRail({
   current,
   onSearch,
   onMode,
-  onChecklist,
   onSettings,
   projects,
   onProject,
@@ -84,14 +81,6 @@ export function IconRail({
           onClick={() => onMode(mode)}
         />
       ))}
-      <i className="rsep" aria-hidden="true" />
-      <RailButton
-        icon="check"
-        label="Project checklist"
-        current={current === "checklist"}
-        onClick={onChecklist}
-        disabled={!onChecklist}
-      />
       {projects && projects.length > 0 && (
         <>
           <i className="rsep" aria-hidden="true" />

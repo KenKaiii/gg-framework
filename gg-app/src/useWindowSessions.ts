@@ -186,10 +186,49 @@ export function mergeSidebar(
     else project.sessions.unshift(live);
   }
   for (const project of order) {
+    addBackgroundRows(project, background, "code");
     markBackground(project.sessions, background);
     project.busy = project.sessions.some((s) => s.status === "run");
   }
   return order;
+}
+
+/**
+ * Pure: a session working in the background that its project's list doesn't
+ * have yet (it was new, so its file wasn't listed when the window left it)
+ * joins the top of the list, so switching away never hides it.
+ */
+export function addBackgroundRows(
+  project: SidebarProject,
+  background: readonly BackgroundSession[],
+  mode: "code" | "chat" | "motion",
+): void {
+  const listed = new Set(project.sessions.flatMap((s) => (s.path ? [sessionKey(s.path)] : [])));
+  for (const b of background) {
+    if (b.mode !== mode || !b.sessionPath || norm(b.cwd) !== project.path) continue;
+    const key = sessionKey(b.sessionPath);
+    if (listed.has(key)) continue;
+    listed.add(key);
+    project.sessions.unshift({
+      key: b.sessionPath,
+      title: b.title?.trim() || UNTITLED,
+      path: b.sessionPath,
+      status: "run",
+      windowLabel: null,
+      here: false,
+      mode,
+      when: "now",
+      ...(mode === "chat" ? { chatAgent: b.chatAgent } : {}),
+    });
+  }
+}
+
+/** Pure: what changes when the set of background sessions changes, so the lists are read again. */
+export function backgroundKey(background: readonly BackgroundSession[]): string {
+  return background
+    .map((b) => b.sessionPath ?? b.sessionId)
+    .sort()
+    .join("\u0000");
 }
 
 /**
@@ -324,6 +363,15 @@ export function useSidebarProjects(refreshSignal = 0): {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unlisted]);
 
+  // A session went to (or finished in) the background: its file has moved on
+  // since the last read, so read the lists again to give it its saved row.
+  const backgroundSignal = backgroundKey(background);
+  useEffect(() => {
+    if (lists) reload();
+    // Only a change in the background set should trigger this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backgroundSignal]);
+
   const projects = useMemo(
     () =>
       mergeSidebar(
@@ -414,6 +462,7 @@ export function mergeModeSessions(
     if (row) Object.assign(row, live);
     else project.sessions.unshift(live);
   }
+  addBackgroundRows(project, background, mode);
   markBackground(project.sessions, background);
   project.busy = project.sessions.some((s) => s.status === "run");
   return project.sessions.map((session) => ({ session, project }));
@@ -477,8 +526,9 @@ export function useModeList(
   const [error, setError] = useState<string | null>(null);
   const marks = useSessionMarks();
   const background = useBackgroundSessions(windows);
-  // A goal's saved state moves on when its coordinator stops in the background.
-  const goalSignal = view === "goal" ? background.map((b) => b.sessionId).join("|") : "";
+  // A goal's saved state, or a chat's or video's file, moves on when its
+  // session goes to or stops in the background.
+  const backgroundSignal = view === "code" ? "" : backgroundKey(background);
 
   useEffect(() => {
     if (view === "code") return;
@@ -505,7 +555,7 @@ export function useModeList(
     return () => {
       cancelled = true;
     };
-  }, [view, refreshSignal, goalSignal]);
+  }, [view, refreshSignal, backgroundSignal]);
 
   const rows = useMemo(() => {
     if (!lists || lists.view !== view || view === "code") return [];

@@ -585,7 +585,9 @@
   z-index: 21;
   display: flex;
   padding: var(--space-4) 0;
-  background: var(--glass);
+  /* Solid: on macOS the glass is see-through, so the panel showed through it. */
+  background: var(--glass-solid);
+  color: var(--text);
   box-shadow: var(--tag-shadow);
 }
 @media (prefers-reduced-transparency: reduce) {

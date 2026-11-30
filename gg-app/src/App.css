@@ -420,6 +420,8 @@
   --panel: color-mix(in srgb, #3b3c3d 46%, transparent);
   /* The panel as it reads on the glass, for frosts that tint toward it. */
   --panel-solid: #27282b;
+  /* The glass as it reads over a dark desktop, for surfaces that must not show through. */
+  --glass-solid: #16171c;
   --field: rgb(0 0 0 / 0.2);
   /* The message box's field, solid, so the chat never shows through it. */
   --field-solid: #1f2023;
@@ -466,6 +468,7 @@
   --glass: #e9ecef;
   --panel: color-mix(in srgb, #ffffff 46%, transparent);
   --panel-solid: #f3f5f6;
+  --glass-solid: #e9ecef;
   --field: rgb(255 255 255 / 0.55);
   /* A step darker than the panel, as in dark, so the message box shows. */
   --field-solid: #eceef1;

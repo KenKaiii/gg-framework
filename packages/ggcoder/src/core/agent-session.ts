@@ -58,7 +58,7 @@ import { apiKeyStorageKeys, claudeCodeConfigDir, dualAuthProvider } from "@kenka
 import {
   claudeCodeTranscriptExists,
   holdClaudeCodeTranscript,
-  pruneClaudeCodeTranscriptsOnce,
+  pruneClaudeCodeTranscriptsDaily,
 } from "./claude-code/transcripts.js";
 import {
   runSideWebSearch,
@@ -1292,7 +1292,7 @@ export class AgentSession {
             message: error instanceof Error ? error.message : String(error),
           });
         });
-      void pruneClaudeCodeTranscriptsOnce(claudeCodeConfigDir());
+      void pruneClaudeCodeTranscriptsDaily(claudeCodeConfigDir());
     }
     // GG Coder owns its command registry. Other agents start with an isolated
     // empty registry and can register their own commands in their own file.

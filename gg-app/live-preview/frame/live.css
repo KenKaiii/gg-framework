@@ -1,5 +1,6 @@
 /* The live preview frame: a small chat window in the page's bottom-right
-   corner. Everything else comes from gg-app's own App.css and Deck.css. The
+   corner. Everything else comes from gg-app's own App.css, Deck.css and
+   Studio.css, so the chat looks like the app's. The
    frame is sized to its content by the page, so nothing here may depend on the
    frame's own viewport: vw/vh would chase the frame's size.
    --host-vw/--host-vh are the previewed page's viewport, sent by the page. */
@@ -12,8 +13,6 @@
   --win-w: min(420px, calc(var(--host-vw) - 32px));
   --win-h: max(300px, min(560px, calc(var(--host-vh) - 32px)));
   --dur-fade: 220ms;
-  --pick: #4c5bf0;
-  --pick-rgb: 76 91 240;
 }
 html,
 body,
@@ -46,10 +45,9 @@ body {
   align-items: flex-end;
 }
 
-/* The window: a small copy of the app's chat view, on the app's own shell
-   (.app: its background and ambient glow, App.css). Solid, so the page never
-   shows through; the conversation scrolls up under the app's frosted title
-   row (.lp-head) and down under the deck's frost, as in the app. */
+/* The window: a small copy of the app's chat panel, on the panel's grey.
+   Solid, so the page never shows through; the conversation scrolls up under
+   the frosted title row (.lp-head) and down under the deck's frost, as in the app. */
 .lp-window {
   position: relative;
   isolation: isolate;
@@ -58,8 +56,11 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* An edge, unlike the app's panel: it floats over any page, light or dark. */
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-card);
+  border-radius: 12px;
+  background: var(--panel-solid);
+  color: var(--text);
   /* Reaches at most 12px sideways: past .lp-root's 16px the clip would cut it. */
   box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.6);
   animation: lp-fade var(--dur-fade) ease;
@@ -73,40 +74,56 @@ body {
   padding-top: 40px;
 }
 
-/* The title row, 40px like the app's: the folder bright, the branch dim. */
+/* The title row, as the app's over a conversation: the text scrolls up under
+   a frost that fades out downward, no hard edge (Studio.css .studio-head). */
 .lp-head {
   position: absolute;
   inset: 0 0 auto;
   z-index: 2;
+  isolation: isolate;
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-6);
   height: 40px;
-  padding: 0 var(--space-4) 0 var(--space-8);
-  background: color-mix(in srgb, var(--panel-solid) 82%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  padding: 0 var(--space-6) 0 var(--space-8);
 }
-.lp-head-title {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: var(--fs-md);
-  font-weight: 500;
-  color: var(--bright);
+.lp-head::before,
+.lp-head::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -24px;
+  z-index: -1;
+  pointer-events: none;
 }
-.lp-head-title > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.lp-head::before {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--panel-solid) 86%, transparent),
+    color-mix(in srgb, var(--panel-solid) 50%, transparent) 55%,
+    transparent
+  );
+  -webkit-backdrop-filter: blur(2px) saturate(140%);
+  backdrop-filter: blur(2px) saturate(140%);
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0) 45%, transparent);
+  mask-image: linear-gradient(to bottom, rgb(0 0 0) 45%, transparent);
 }
-.lp-head-title .sub {
-  flex: 0 1 auto;
-  font-weight: 400;
-  color: var(--text-dim);
+.lp-head::after {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0) 20%, transparent 65%);
+  mask-image: linear-gradient(to bottom, rgb(0 0 0) 20%, transparent 65%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .lp-head::before {
+    background: var(--panel-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .lp-head::after {
+    display: none;
+  }
 }
 
 .thread {
@@ -161,8 +178,8 @@ body {
 .lp-dock::before {
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--bg) 82%, transparent),
-    color-mix(in srgb, var(--bg) 60%, transparent) 70%,
+    color-mix(in srgb, var(--panel-solid) 86%, transparent),
+    color-mix(in srgb, var(--panel-solid) 60%, transparent) 70%,
     transparent
   );
   -webkit-backdrop-filter: blur(2px) saturate(140%);
@@ -178,7 +195,7 @@ body {
 }
 @media (prefers-reduced-transparency: reduce) {
   .lp-dock::before {
-    background: var(--bg);
+    background: var(--panel-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     -webkit-mask-image: none;
@@ -189,8 +206,9 @@ body {
     display: none;
   }
 }
+/* The message box shares the conversation's column, as in the app (Deck.css .deck). */
 .lp-window .deck {
-  margin: 0 var(--space-4) var(--space-4);
+  margin: var(--space-2) var(--space-8) var(--space-5);
 }
 .lp-window .livetoolpanel {
   position: static;
@@ -212,19 +230,20 @@ body {
 
 /* A send that failed, just above the deck. */
 .lp-note {
-  margin: 0 var(--space-4) var(--space-3);
+  margin: 0 var(--space-8) var(--space-3);
   padding: var(--space-3) var(--space-6);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-button);
-  background: var(--surface-1);
+  background: var(--wash-strong);
   color: var(--text-secondary);
   font: 500 var(--fs-sm) / 1.35 var(--sans);
 }
 
+/* Picking is work going on right now: the brightest ink, as in the app. */
 .deck .pick-toggle[aria-pressed="true"],
 .deck .pick-toggle[aria-pressed="true"]:hover {
-  color: #8f9bff;
-  background: rgb(var(--ink-rgb) / 0.08);
+  color: var(--bright);
+  background: var(--wash-strong);
 }
 
 /* Minimised: the window tucks away and leaves a pill to bring it back. */
@@ -236,12 +255,10 @@ body {
   padding: 0 16px 0 13px;
   font: 500 13px/1.3 var(--sans);
   color: var(--text);
-  background: var(--surface-1);
-  border: 1px solid var(--border);
+  background: var(--panel-solid);
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  box-shadow:
-    inset 0 1px 0 var(--key-hi),
-    0 12px 32px -10px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.55);
   cursor: pointer;
   animation: lp-fade var(--dur-fade) ease;
   transition: background-color var(--t-out);
@@ -250,23 +267,23 @@ body {
   color: var(--text-muted);
 }
 .pill:hover {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--bright) 6%, var(--panel-solid));
 }
 .pill-live {
   width: 8px;
   height: 8px;
   margin: 0 4px;
   border-radius: 50%;
-  background: var(--pick);
+  background: var(--bright);
   animation: pill-live 1.4s ease-in-out infinite;
 }
 @keyframes pill-live {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgb(var(--pick-rgb) / 0.5);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--bright) 45%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 5px rgb(var(--pick-rgb) / 0);
+    box-shadow: 0 0 0 5px transparent;
   }
 }
 @keyframes lp-fade {

@@ -410,11 +410,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
-            if let RunEvent::ExitRequested { .. } = event {
+            // macOS Cmd+Q ends the loop with `Exit` alone (no `ExitRequested`),
+            // so the quit work runs on whichever arrives first.
+            if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit)
                 // Mark the quit BEFORE windows start tearing down, so the
                 // Destroyed handlers preserve the snapshot, then write the final
                 // snapshot (current geometry + each window's live cwd/session).
-                app.state::<AppExiting>().0.store(true, Ordering::SeqCst);
+                && app.state::<AppExiting>().begin()
+            {
                 refresh_live_sessions(app);
                 snapshot_workspace(app);
                 // Terminate the daemon's process group once — reaps every

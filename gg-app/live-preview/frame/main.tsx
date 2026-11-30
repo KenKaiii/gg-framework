@@ -5,6 +5,7 @@
 import "../../src/App.css";
 import "../../src/Deck.css";
 import "../../src/Trophies.css";
+import "../../src/Studio.css";
 import "./live.css";
 import {
   StrictMode,
@@ -17,7 +18,7 @@ import {
   useState,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { ChatCircleDotsIcon, CursorClickIcon, MinusIcon } from "@phosphor-icons/react";
+import { ChatCircleDotsIcon, CursorClickIcon } from "@phosphor-icons/react";
 import { Deck, type DeckPanelId } from "../../src/Deck";
 import { ActivityBar } from "../../src/ActivityBar";
 import { Composer } from "../../src/Composer";
@@ -31,6 +32,9 @@ import { createEntranceLifetime } from "../../src/transcript-motion";
 import { INITIAL_ACTIVITY, reduceTaskActivity, type TaskActivity } from "../../src/task-activity";
 import { usePromptEnhance } from "../../src/usePromptEnhance";
 import { glowPlacement, glowStateFor, glowVars } from "../../src/window-glow";
+import { StatusGlyph } from "../../src/StatusGlyph";
+import { StudioIcon } from "../../src/studio-icons";
+import { formatWorkspaceTitle } from "../../src/workspace-title";
 import {
   cancel,
   getState,
@@ -504,6 +508,8 @@ function LiveApp() {
   };
 
   const noop = () => {};
+  const folderName = state?.cwd?.split(/[\\/]/).filter(Boolean).pop() ?? null;
+  const headStatus = running ? "run" : hasFinishedRun ? "ok" : "idle";
   return (
     <div
       className="lp-root"
@@ -531,21 +537,36 @@ function LiveApp() {
         </button>
       )}
       <section
-        className="app lp-window"
+        className="app studio lp-window"
         aria-label="GG Coder"
         hidden={!open}
         data-glow={glowStateFor(running, hasFinishedRun)}
         style={glowStyle}
       >
-        {/* The app's title row: the project's folder and branch, over a frost. */}
+        {/* The app's title row: what's happening, the project's folder, then GG Coder. */}
         <div className="lp-head">
-          <div className="lp-head-title">
-            <span>{state?.cwd?.split(/[\\/]/).filter(Boolean).pop() ?? "GG Coder"}</span>
-            {state?.gitBranch && <span className="sub">{state.gitBranch}</span>}
+          <div className="head-title">
+            {headStatus !== "idle" && <StatusGlyph status={headStatus} label />}
+            {folderName && (
+              <span
+                className="sub trunc"
+                title={formatWorkspaceTitle(
+                  state?.cwd,
+                  state?.gitBranch,
+                  "GG Coder",
+                  state?.gitDirtyFileCount ?? 0,
+                  state?.gitHubIssues ?? null,
+                  state?.gitHubPRs ?? null,
+                )}
+              >
+                {folderName}
+              </span>
+            )}
+            <span className="trunc">GG Coder</span>
           </div>
           <button
             type="button"
-            className="btn btn-ghost btn-icon"
+            className="ghost"
             aria-label="Minimise GG Coder chat"
             title="Minimise"
             onMouseDown={(e) => e.preventDefault()}
@@ -554,7 +575,7 @@ function LiveApp() {
               setOpen(false);
             }}
           >
-            <MinusIcon size={14} weight="bold" aria-hidden />
+            <StudioIcon name="minus" />
           </button>
         </div>
         {/* Always there, so the window keeps its size from the first message on. */}

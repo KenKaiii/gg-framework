@@ -135,7 +135,7 @@ export function AppShell({
             title="New session"
             onClick={rail.onNewSession}
           >
-            <StudioIcon name="pen" />
+            <StudioIcon name="plus" />
           </button>
           <div className="wtitle" data-tauri-drag-region ref={headSlot ? setTitleSlot : undefined}>
             {title}

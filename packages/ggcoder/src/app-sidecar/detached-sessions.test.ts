@@ -28,7 +28,14 @@ describe("detached sessions", () => {
     add("a", "/s/a.jsonl", true);
     expect(reg.detach("a")).toBe(true);
     expect(reg.list()).toEqual([
-      { sessionId: "a", sessionPath: "/s/a.jsonl", cwd: "/p", mode: "code", chatAgent: "general" },
+      {
+        sessionId: "a",
+        sessionPath: "/s/a.jsonl",
+        cwd: "/p",
+        mode: "code",
+        chatAgent: "general",
+        title: null,
+      },
     ]);
     expect(announce).toHaveBeenLastCalledWith(reg.list());
   });
@@ -61,5 +68,12 @@ describe("detached sessions", () => {
     expect(close).toHaveBeenCalledWith("a");
     expect(reg.list()).toEqual([]);
     expect(announce).toHaveBeenLastCalledWith([]);
+  });
+
+  it("lists a working session with its first prompt as its title", () => {
+    const { add, reg } = setup();
+    Object.assign(add("a", "/s/a.jsonl", true), { title: () => "  Fix the sidebar\n" });
+    reg.detach("a");
+    expect(reg.list()[0]?.title).toBe("Fix the sidebar");
   });
 });

@@ -517,7 +517,13 @@ async function main(): Promise<void> {
   const detached = createDetachedSessions({
     get: (id) => {
       const ctx = sessions.get(id);
-      return ctx && { ...ctx, sessionPath: () => ctx.session.getState().sessionPath };
+      return (
+        ctx && {
+          ...ctx,
+          sessionPath: () => ctx.session.getState().sessionPath,
+          title: () => ctx.session.getSessionPreview(),
+        }
+      );
     },
     close: (id) => {
       void livePreview.onSessionClosed(id);

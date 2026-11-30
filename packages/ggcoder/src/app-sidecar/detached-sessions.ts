@@ -9,6 +9,8 @@ export interface BackgroundSession {
   cwd: string;
   mode: WorkspaceMode;
   chatAgent: ChatAgentId;
+  /** Its first prompt (or chosen title), so a sidebar can list it before its file is listed. */
+  title: string | null;
 }
 
 /** What the registry needs from a live session. */
@@ -18,6 +20,7 @@ export interface DetachableSession {
   mode: WorkspaceMode;
   chatAgent: ChatAgentId;
   sessionPath: () => string | undefined;
+  title?: () => string;
   isBusy: () => boolean;
 }
 
@@ -43,6 +46,7 @@ export function createDetachedSessions(deps: {
               cwd: s.cwd,
               mode: s.mode,
               chatAgent: s.chatAgent,
+              title: s.title?.().trim() || null,
             },
           ]
         : [];

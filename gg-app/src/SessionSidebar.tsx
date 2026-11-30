@@ -587,7 +587,7 @@ export function SessionSidebar({
           aria-current={homeCurrent ? "true" : undefined}
           onClick={onNewSession}
         >
-          <StudioIcon name="pen" />
+          <StudioIcon name="plus" />
           <span>New session</span>
         </button>
         {view !== "code" ? (
