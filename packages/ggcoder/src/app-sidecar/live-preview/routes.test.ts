@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionContext } from "../session-types.js";
 import type { LivePreviewManager } from "./manager.js";
-import { handleLivePreviewRoutes } from "./routes.js";
+import { handleLivePreviewRoutes, pathAnswers } from "./routes.js";
 
 let server: http.Server;
 let port: number;
@@ -32,6 +32,7 @@ beforeEach(async () => {
     if (
       handleLivePreviewRoutes(manager, ctx, req, res, url, req.method ?? "GET", async (cwd) => ({
         pages: [{ route: "/", name: "Home", group: "", file: `${cwd}/index.html` }],
+        stack: { kind: "web" },
         hasWebApp: true,
         devCommand: "pnpm dev",
         appDir: "",
@@ -105,6 +106,7 @@ describe("live preview routes", () => {
   it("lists the window project's pages", async () => {
     expect((await call("/live-preview/pages")).body).toEqual({
       pages: [{ route: "/", name: "Home", group: "", file: "/proj/index.html" }],
+      stack: { kind: "web" },
       hasWebApp: true,
       devCommand: "pnpm dev",
       appDir: "",
@@ -114,5 +116,25 @@ describe("live preview routes", () => {
   it("leaves every other route to the session", async () => {
     await call("/state");
     expect(passed).toEqual(["/state"]);
+  });
+
+  it("asks the dev server which paths it serves, without following redirects", async () => {
+    const dev = http.createServer((req, res) => {
+      if (req.url === "/index.html") res.writeHead(200).end("ok");
+      else if (req.url === "/moved") res.writeHead(301, { location: "/index.html" }).end();
+      else res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => dev.listen(0, "127.0.0.1", r));
+    const answers = pathAnswers(
+      new URL(`http://127.0.0.1:${(dev.address() as AddressInfo).port}/`),
+    );
+    try {
+      expect(await answers("/index.html")).toBe(true);
+      expect(await answers("/moved")).toBe(false);
+      expect(await answers("/showcase/index.html")).toBe(false);
+    } finally {
+      await new Promise<void>((r) => dev.close(() => r()));
+    }
+    expect(await answers("/index.html")).toBe(false);
   });
 });

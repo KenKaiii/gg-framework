@@ -75,6 +75,7 @@ import {
   reportWindowSession,
   type SessionStatus,
   type WindowSessionMode,
+  type PreviewStack,
 } from "./agent";
 import {
   answerAskItem,
@@ -119,7 +120,8 @@ import { parseProjectHealth } from "./project-health";
 import { NotesModal } from "./NotesModal";
 import { FoldersPanel } from "./FoldersPanel";
 import { LivePreviewPanel } from "./LivePreviewPanel";
-import { livePreviewAvailable, START_DEV_SERVER_PROMPT } from "./livePreviewAvailable";
+import { livePreviewAvailable } from "./livePreviewAvailable";
+import { previewStart } from "./preview-start";
 import { useLivePreview } from "./useLivePreview";
 import { MemoryModal } from "./MemoryModal";
 import { GoalSettingsModal } from "./GoalSettingsModal";
@@ -143,6 +145,7 @@ const GoalPicker = lazy(() =>
 import { HomeView, type HomeCard } from "./HomeView";
 import { HomeLead } from "./HomeLead";
 import { paradeOf } from "./CritterParade";
+import { planOutcomes } from "./plan-outcome";
 import { projectCritter } from "./critter-silhouette";
 import { StudioIcon } from "./studio-icons";
 import { SettingsModal } from "./SettingsModal";
@@ -194,12 +197,13 @@ import { useTranscriptScroll } from "./useTranscriptScroll";
 import { useTrayIntents } from "./useTrayIntents";
 import { useAttachments } from "./useAttachments";
 import { useDragOverlay, useWindowFileDrop } from "./useFileDrop";
-import { DeckMenu, TitleBarActions, type LiveKeyState } from "./WorkspaceHeaderActions";
+import { DeckMenu, LiveKey, TitleBarActions, type LiveKeyState } from "./WorkspaceHeaderActions";
 import { AppPreview, type PickedOnPage } from "./AppPreview";
 import { useAppPreview } from "./useAppPreview";
 import { devUrlFor, pickedLabel } from "./preview-pages";
 import { setProjectPinned } from "./session-marks";
 import { draftKey, useSessionDrafts } from "./session-drafts";
+import { useSessionAttachments } from "./session-attachments";
 import { dockStepped, nextDockHeight } from "./dock-height";
 import { captureAnchor, restoreAnchor } from "./scroll-anchor";
 import { Deck, type DeckPanelId } from "./Deck";
@@ -209,7 +213,6 @@ import { useProjectNotes } from "./useProjectNotes";
 import { useTranscriptExport } from "./useTranscriptExport";
 import { useWindowOrder } from "./useWindowOrder";
 import { Composer, type ShellMenu } from "./Composer";
-import { UpdateBanner } from "./UpdateBanner";
 import { SidebarUpdate } from "./SidebarUpdate";
 import { usePromptHistory } from "./usePromptHistory";
 import { usePromptEnhance } from "./usePromptEnhance";
@@ -221,6 +224,9 @@ import "./Deck.css";
 import "./Trophies.css";
 import "./Studio.css";
 
+/** What Accept tells GG once the plan is approved. */
+const IMPLEMENT_PLAN_PROMPT =
+  "The plan has been approved. Implement it now, following each step in order.";
 const DEFAULT_INPUT_PLACEHOLDER = "Type a message, / commands, @ files, @Ken for help";
 const INPUT_PLACEHOLDERS = [
   DEFAULT_INPUT_PLACEHOLDER,
@@ -483,6 +489,24 @@ function App(): React.ReactElement {
   // Approval-time count kept only as a compatibility fallback for an older
   // sidecar whose session_reset has no canonical live-file total.
   const pendingPlanTotalRef = useRef<number | null>(null);
+  // An Accept waiting on its session_reset, whose row then leads the fresh transcript.
+  const pendingPlanDecisionRef = useRef<PlanDecision | null>(null);
+  // Bumped each time this window switches conversation: work started before a
+  // switch must not touch the conversation now on screen.
+  const switchEpochRef = useRef(0);
+  // The decided plan, kept on screen while the crew's payoff and the dissolve play.
+  const [closingPlan, setClosingPlan] = useState<string | null>(null);
+  const closingPlanRef = useRef<string | null>(null);
+  useEffect(() => {
+    closingPlanRef.current = closingPlan;
+  });
+  // A new plan to review while the last one's payoff plays: show it fresh.
+  useEffect(() => {
+    if (planReview === null || closingPlanRef.current === null) return;
+    if (planReview === closingPlanRef.current) return;
+    setClosingPlan(null);
+    setPlanReviewAttempt((attempt) => attempt + 1);
+  }, [planReview]);
   const [isThinking, setIsThinking] = useState(false);
   const [thinkingStartTs, setThinkingStartTs] = useState<number | null>(null);
   const [thinkingAccumMs, setThinkingAccumMs] = useState(0);
@@ -556,6 +580,11 @@ function App(): React.ReactElement {
   } = shell;
   // Each session keeps its own unsent message box text.
   useSessionDrafts(needsProject ? null : draftKey(state, windowLabel), input, setInput);
+  useSessionAttachments(
+    needsProject ? null : draftKey(state, windowLabel),
+    attachments,
+    setAttachments,
+  );
   const rawProjectHealth = state?.projectHealth;
   const projectHealth = useMemo(
     () => (workspaceMode === "code" ? parseProjectHealth(rawProjectHealth) : null),
@@ -635,6 +664,8 @@ function App(): React.ReactElement {
     jumpToNew,
     jumpToAsk,
   } = useTranscriptScroll({ items, scrollRef, chatLayout });
+  // Each plan row's decision, so its PLAN MODE banner can turn into the outcome.
+  const planOutcomeById = useMemo(() => planOutcomes(items), [items]);
 
   const setDragOverActive = useDragOverlay({ isFileDragOver, setIsFileDragOver });
 
@@ -1143,6 +1174,7 @@ function App(): React.ReactElement {
     planTotalRef,
     planReviewPathRef,
     pendingPlanTotalRef,
+    pendingPlanDecisionRef,
     stickToBottomRef,
     liveText,
     onGoalNeedsResume: resumeCutOffGoal,
@@ -2431,6 +2463,12 @@ function App(): React.ReactElement {
     });
   }
 
+  // A decision runs the moment it's clicked; the box stays up for its payoff.
+  function decidePlan(run: () => void): void {
+    setClosingPlan(planReview);
+    run();
+  }
+
   function reportPlanDecisionFailure(headline: string, error: unknown): void {
     pushItem({
       kind: "error",
@@ -2448,31 +2486,40 @@ function App(): React.ReactElement {
     // fresh session on the sidecar, whose session_reset broadcast nulls
     // planReview (and clears the transcript + counters) here.
     const reviewed = planReview;
+    const epoch = switchEpochRef.current;
     const nextPlanTotal = reviewed ? countPlanSteps(reviewed) : 0;
     // Stash a fallback for older sidecars. The current sidecar puts its canonical
     // live-file count directly on session_reset, which wins over this snapshot.
     pendingPlanTotalRef.current = nextPlanTotal;
-    // Accept the plan: the sidecar wipes the planning conversation into a FRESH
-    // session (so the build doesn't carry all the plan-mode research), bakes the
-    // approved plan into the new system prompt, and broadcasts authoritative
-    // progress before this request resolves. Do not re-seed from stale modal
-    // content after the await: the plan file may already have changed.
+    pendingPlanDecisionRef.current = "accepted";
+    // Accept the plan, then "implement it now", in ONE call pinned to this
+    // session: the sidecar wipes the planning conversation into a FRESH session
+    // (so the build doesn't carry all the plan-mode research), bakes the
+    // approved plan into its system prompt, and the build starts. A separate
+    // prompt after the await reached whichever conversation was open by then.
     try {
-      await acceptPlanIPC(planReviewPathRef.current);
+      await acceptPlanIPC(planReviewPathRef.current, { text: IMPLEMENT_PLAN_PROMPT });
     } catch (error) {
-      // Refused (a run still finishing) or failed: sending "implement it now"
-      // would run in the planning session without the approved plan. Say so
-      // and re-open the box so Accept can be retried.
+      pendingPlanDecisionRef.current = null;
       pendingPlanTotalRef.current = null;
+      // The window moved on: nothing of this conversation's to show here.
+      if (switchEpochRef.current !== epoch) return;
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes("The plan was accepted")) {
+        // Accepted, but the build didn't start: the plan is gone, so no box.
+        setClosingPlan(null);
+        reportPlanDecisionFailure("The build didn't start", error);
+        return;
+      }
+      // Refused (a run still finishing) or failed: say so and re-open the box
+      // so Accept can be retried.
+      setClosingPlan(null);
       reportPlanDecisionFailure("The plan couldn't be accepted", error);
       setPlanReview(reviewed);
       setPlanReviewAttempt((attempt) => attempt + 1);
       return;
     }
-    runPlanPrompt(
-      "The plan has been approved. Implement it now, following each step in order.",
-      "accepted",
-    );
+    if (switchEpochRef.current === epoch) setPlanReview(null);
   }
 
   function sendPlanFeedback(feedback: string): void {
@@ -2542,6 +2589,9 @@ function App(): React.ReactElement {
     setTokens(0);
     setDoneStatus(null);
     setPlanReview(null);
+    setClosingPlan(null);
+    pendingPlanDecisionRef.current = null;
+    switchEpochRef.current++;
     planTotalRef.current = 0;
     planDoneRef.current = new Set();
     setPlanTotal(0);
@@ -2654,13 +2704,15 @@ function App(): React.ReactElement {
   const settingsShown = needsProject ? entryView === "settings" : settingsOpen;
 
   // The window's own preview panel: changes go through this session, there's no chat of its own.
-  const startDevServer = useCallback(() => {
-    submitTextRef.current(START_DEV_SERVER_PROMPT, "Start the dev server", { keepInput: true });
+  const startDevServer = useCallback((stack: PreviewStack | null) => {
+    const start = previewStart(stack);
+    submitTextRef.current(start.prompt, start.request, { keepInput: true });
   }, []);
   const appPreview = useAppPreview({
     enabled: canLivePreview,
     cwd: state?.cwd ?? null,
     running,
+    session: needsProject ? null : draftKey(state, windowLabel),
     onStartDevServer: startDevServer,
   });
   const previewShown = canLivePreview && appPreview.open && !settingsOpen && !showPicker;
@@ -2681,7 +2733,10 @@ function App(): React.ReactElement {
   const [previewToolsHost, setPreviewToolsHost] = useState<HTMLElement | null>(null);
   const closePreview = useCallback(() => {
     setPreviewOpen(false);
-    document.getElementById("live-key")?.focus({ preventScroll: true });
+    // The key moves from the panel's head back to the title row as it closes.
+    requestAnimationFrame(() =>
+      document.getElementById("live-key")?.focus({ preventScroll: true }),
+    );
   }, [setPreviewOpen]);
   // A picked element lands in the composer as a chip (the latest pick replaces it).
   const pickIntoComposer = useCallback(
@@ -3349,6 +3404,7 @@ function App(): React.ReactElement {
                         open: appPreview.open,
                         onToggle: appPreview.toggle,
                         onToolsHost: setPreviewToolsHost,
+                        inPanel: previewShown,
                       }
                     : undefined
                 }
@@ -3364,6 +3420,11 @@ function App(): React.ReactElement {
                       project={folderName ?? "This project"}
                       overlay={shell.asideOverlay}
                       toolsHost={shell.layout === "open" ? null : previewToolsHost}
+                      liveKey={
+                        previewShown ? (
+                          <LiveKey state={liveKeyState} open onToggle={closePreview} />
+                        ) : null
+                      }
                       onClose={closePreview}
                       onPick={pickIntoComposer}
                     />
@@ -3447,6 +3508,9 @@ function App(): React.ReactElement {
                               animateIn={it.id >= liveFromId}
                               consumeEntrance={entrances.consume}
                               kenTalking={it.id === talkingKenId}
+                              planOutcome={
+                                it.kind === "plan" ? planOutcomeById.get(it.id) : undefined
+                              }
                               errorActive={it.id === currentErrorId}
                               errorModelPicker={
                                 it.kind === "error" && it.id === currentErrorId ? (
@@ -3583,12 +3647,16 @@ function App(): React.ReactElement {
                         body: (
                           <LivePreviewPanel
                             preview={livePreview}
+                            stack={appPreview.stack}
                             onStartDevServer={() => {
+                              const start = previewStart(appPreview.stack);
                               if (
                                 submitText(
-                                  START_DEV_SERVER_PROMPT,
-                                  "Start the dev server and open the live preview",
-                                  { keepInput: true },
+                                  start.prompt,
+                                  `${start.request} and open the live preview`,
+                                  {
+                                    keepInput: true,
+                                  },
                                 )
                               )
                                 setDeckPanel(null);
@@ -3857,8 +3925,6 @@ function App(): React.ReactElement {
                   />
                 }
               />
-
-              <UpdateBanner appUpdate={appUpdate} />
             </div>
           </>,
         )}
@@ -3892,16 +3958,17 @@ function App(): React.ReactElement {
           workspace mode, and its tool call stays blocked until we answer. */}
         <McpElicitModal />
 
-        {workspaceMode === "code" && planReview !== null && (
+        {workspaceMode === "code" && (planReview ?? closingPlan) !== null && (
           <PlanReviewModal
             key={planReviewAttempt}
-            content={planReview}
+            content={planReview ?? closingPlan ?? ""}
             // Autopilot Ken reviews submitted plans himself; the indicator tells
             // the user, but manual Accept/Reject stays live and always wins.
             kenReviewing={autopilotReviewing}
-            onAccept={acceptPlan}
-            onFeedback={sendPlanFeedback}
-            onReject={rejectPlan}
+            onAccept={() => decidePlan(() => void acceptPlan())}
+            onFeedback={(feedback) => decidePlan(() => sendPlanFeedback(feedback))}
+            onReject={() => decidePlan(rejectPlan)}
+            onDone={() => setClosingPlan(null)}
           />
         )}
 

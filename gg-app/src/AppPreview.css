@@ -82,6 +82,18 @@
 .pv-tools-host {
   display: contents;
 }
+/* With the Live key at its head, the row spans the panel: Live left, tools right. */
+.pv-bar .pv-tools[data-lead] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wtrail .pv-tools[data-lead] {
+  min-width: max-content;
+}
+.pv-tools-gap {
+  flex: 1 1 auto;
+  align-self: stretch;
+}
 .pv-tools {
   flex: none;
   display: flex;
@@ -320,6 +332,9 @@
 /* ── Nothing to show: always say why, always offer the next step ── */
 .pv-blank {
   display: grid;
+  /* The pane's width, not the content's: a long logged command otherwise
+     widens the column and pushes the centred block off to the right. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   overflow-y: auto;
 }

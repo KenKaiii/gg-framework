@@ -3218,6 +3218,14 @@ async function createSession(
     dispose,
     stopBackgroundProcesses,
     isBusy,
+    // A window switching away mustn't close a session holding any of these.
+    holdsState: () =>
+      pendingPlanPath !== null ||
+      session.getPlanMode() ||
+      approvedPlanPath !== null ||
+      kenRunning ||
+      asks.openIds().length > 0 ||
+      session.getPendingUserShellRunIds().length > 0,
     gitDir: () => gitCwd,
   };
 }

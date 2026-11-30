@@ -112,16 +112,33 @@ async function openReview(emit: (event: SidecarEvent) => void): Promise<void> {
 }
 
 describe("plan review accept", () => {
-  it("accepts the plan and then sends the implement prompt", async () => {
+  // Regression: "implement it now" was a second call after the accept, so a
+  // tab switch in between sent it to whichever conversation was open by then.
+  it("accepts the plan and sends the implement prompt in the same call", async () => {
     const { accepts, prompts, emit } = harness("ok");
     render(<App />);
     await openReview(emit);
 
     fireEvent.click(screen.getByRole("button", { name: "Accept plan" }));
 
-    await waitFor(() => expect(prompts).toHaveBeenCalledTimes(1));
-    expect(accepts).toHaveBeenCalledWith(expect.objectContaining({ planPath: "/tmp/plan.md" }));
-    expect(screen.queryByRole("dialog", { name: "Review plan" })).toBeNull();
+    await waitFor(() => expect(accepts).toHaveBeenCalledTimes(1));
+    expect(accepts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        planPath: "/tmp/plan.md",
+        implement: expect.objectContaining({ text: expect.stringContaining("Implement it now") }),
+      }),
+    );
+    expect(prompts).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Review plan" })).toBeNull());
+  });
+
+  it("leads the fresh transcript with the decision when the accept resets it", async () => {
+    const { emit } = harness("ok");
+    render(<App />);
+    await openReview(emit);
+    fireEvent.click(screen.getByRole("button", { name: "Accept plan" }));
+    act(() => emit({ type: "session_reset", data: { planTotal: 2 } }));
+    expect(await screen.findByText(/Plan (accepted|locked in|approved)/)).toBeTruthy();
   });
 
   it("a refused accept explains itself, sends nothing, and re-opens the box", async () => {

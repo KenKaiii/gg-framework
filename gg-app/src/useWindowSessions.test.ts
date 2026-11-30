@@ -11,7 +11,13 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 
 import type { DiscoveredProject, RecentSession, WindowSession } from "./agent";
-import { SIDEBAR_SESSIONS, mergeGoals, mergeModeSessions, mergeSidebar } from "./useWindowSessions";
+import {
+  SIDEBAR_SESSIONS,
+  mergeGoals,
+  mergeModeSessions,
+  mergeSidebar,
+  reopened,
+} from "./useWindowSessions";
 
 const project = (name: string): DiscoveredProject => ({
   name,
@@ -45,6 +51,31 @@ describe("mergeSidebar", () => {
     ],
     ["/Users/me/rusty-parser", [session("r", "1", "Nested comment tokenizer\nmore")]],
   ]);
+
+  // Regression: reopening a session still working in the background flashed
+  // its saved ✓ until the window's first status came in.
+  it("keeps a reopened working session's spinner while its window still says idle", () => {
+    const path = session("a", "1").path;
+    const reopenedWin = win("main", { cwd: "/Users/me/aurora-store", sessionPath: path });
+    const bg = [
+      {
+        sessionId: "s1",
+        sessionPath: path,
+        cwd: "/Users/me/aurora-store",
+        mode: "code" as const,
+        chatAgent: "general" as const,
+      },
+    ];
+    const row = (bgList: typeof bg) =>
+      mergeSidebar(projects, sessions, [reopenedWin], "main", undefined, bgList)[0]!.sessions.find(
+        (s) => s.path === path,
+      );
+    expect(row(bg)?.status).toBe("run");
+    expect(row([])?.status).toBe("ok");
+    expect(reopened(bg, [], [reopenedWin])).toEqual(bg);
+    expect(reopened(bg, [reopenedWin], [reopenedWin])).toEqual([]);
+    expect(reopened(bg, [], [{ ...reopenedWin, status: "run" }])).toEqual([]);
+  });
 
   // Regression: a new session's file wasn't listed yet when its window left it
   // mid-run, so it vanished from the sidebar until some later reload.

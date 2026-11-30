@@ -18,6 +18,20 @@ describe("Studio window", () => {
     expect(bar).toMatch(/--bar-pad-y:\s*calc\(var\(--space-6\) \+ 3px\)/);
   });
 
+  // Regression: images side by side stretched to the tallest, so a short
+  // picture sat in an outline as tall as its neighbour's.
+  it("sizes each image card to its own picture", () => {
+    expect(ruleBody(appCss, ".img-grid") ?? "").toMatch(/align-items:\s*flex-start/);
+  });
+
+  // Regression: a long command in the starting log widened the empty pane's
+  // grid column, shoving the title, progress bar and log off to the right.
+  it("keeps the empty preview's column to the pane's width", () => {
+    expect(ruleBody(previewCss, ".pv-blank") ?? "").toMatch(
+      /grid-template-columns:\s*minmax\(0, 1fr\)/,
+    );
+  });
+
   // Regression: the preview's page area drew its own rounded card inside the
   // panel's, a container within a container.
   it("gives the preview one surface: the page area has no card of its own", () => {
@@ -48,5 +62,13 @@ describe("Studio window", () => {
     );
     expect(ruleBody(studioCss, ".head-trail,\n.wtrail")).toMatch(/min-width:\s*0/);
     expect(ruleBody(studioCss, ".studio-win .picker-search")).toMatch(/min-width:\s*96px/);
+  });
+});
+
+describe("plan review crew", () => {
+  // Regression: the crew sat flush under the plan, with no room above it.
+  it("leaves the chat lane's headroom above the critters", () => {
+    expect(ruleBody(studioCss, ".lane-inner")).toMatch(/padding-top:\s*var\(--space-10\)/);
+    expect(ruleBody(studioCss, ".plan-review-lane")).toMatch(/padding-top:\s*var\(--space-10\)/);
   });
 });

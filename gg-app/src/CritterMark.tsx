@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { paintSilhouette, silhouetteFor, type SilhouetteAlign } from "./critter-silhouette";
-import { ink, useThemeName } from "./studio-ink";
+import { hotInk, ink, useThemeName } from "./studio-ink";
 import { subscribeTick } from "./studio-ticker";
 
 export interface CritterMarkProps {
@@ -15,6 +15,8 @@ export interface CritterMarkProps {
   readonly label?: string;
   /** Ink strength; defaults to full while walking, dimmer at rest. */
   readonly alpha?: number;
+  /** 0 to 1: how far toward --heat the ink is warmed (beaming in or out). */
+  readonly heat?: number;
   readonly className?: string;
 }
 
@@ -26,6 +28,7 @@ export function CritterMark({
   align = "center",
   label,
   alpha,
+  heat = 0,
   className,
 }: CritterMarkProps): React.ReactElement {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -39,7 +42,8 @@ export function CritterMark({
     cv.width = size * dpr;
     cv.height = size * dpr;
     const pair = silhouetteFor(critter);
-    const color = ink(alpha ?? (walking ? 1 : 0.62));
+    const a = alpha ?? (walking ? 1 : 0.62);
+    const color = heat > 0 ? hotInk(heat, a) : ink(a);
     const paint = (frame: 0 | 1): void => {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
@@ -54,7 +58,7 @@ export function CritterMark({
       shown = frame;
       paint(frame);
     });
-  }, [critter, size, walking, align, alpha, theme]);
+  }, [critter, size, walking, align, alpha, heat, theme]);
 
   return (
     <canvas

@@ -13,12 +13,32 @@ describe("streaming word spans", () => {
     // re-wrapped the instant it finished: the flicker at the end of each one.
     const rule = css.match(/\.markdown \.md-word \{([^}]*)\}/)?.[1];
     expect(rule).toBeDefined();
-    expect(rule).toContain("animation: ink-wipe var(--dur-ink)");
+    expect(rule).toMatch(/animation:\s*ink-wipe var\(--dur-ink\)/);
     expect(rule).not.toMatch(/display\s*:/);
     expect(rule).not.toMatch(/white-space\s*:/);
     // The letter-by-letter wipe only paints: nothing in it can move a glyph.
     const frames = css.match(/@keyframes ink-wipe \{([\s\S]*?)\n\}/)?.[1];
     expect(frames).toContain("background-position");
     expect(frames).not.toMatch(/filter|transform|translate|spacing|font|padding|margin/);
+  });
+});
+
+describe("heat", () => {
+  it("lands each streamed word coral and cools it by painting colour only", () => {
+    const rule = css.match(/\.markdown \.md-word \{([^}]*)\}/)?.[1];
+    expect(rule).toContain("ink-cool var(--dur-heat)");
+    const frames = css.match(/@keyframes ink-cool \{([\s\S]*?)\n\}/)?.[1];
+    expect(frames).toContain("color: var(--heat)");
+    expect(frames).not.toMatch(/filter|transform|translate|spacing|font|padding|margin/);
+  });
+
+  it("keeps the heat on the needs-you mark", () => {
+    expect(css).toMatch(/\.g\[data-status="ask"\] > \.g-mark \{[^}]*color: var\(--heat\)/);
+  });
+
+  it("turns send coral only when there's something to send", () => {
+    expect(css).toMatch(
+      /\.deck \.icon-circle-primary:not\(:disabled\):not\(\.icon-circle-stop\),[^{]*\{[^}]*background: var\(--heat\);[^}]*color: var\(--on-heat\)/,
+    );
   });
 });

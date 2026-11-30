@@ -3,9 +3,11 @@ import {
   getLivePreviewPages,
   getLivePreviewStatus,
   startLivePreview,
+  stopLivePreview,
   subscribe,
   type LivePreviewPage,
   type LivePreviewStatus,
+  type PreviewStack,
 } from "./agent";
 import { filePathsIn, isWriteTool, pagesForFile } from "./preview-pages";
 
@@ -32,6 +34,8 @@ export interface AppPreview {
   status: LivePreviewStatus | null;
   pages: LivePreviewPage[];
   devCommand: string | null;
+  /** How the project shows its UI; null until its pages are read. */
+  stack: PreviewStack | null;
   appDir: string;
   error: string | null;
   /** What GG runs while starting the dev server, newest last. */
@@ -42,6 +46,8 @@ export interface AppPreview {
   updates: Readonly<Record<string, number>>;
   /** Ask the window's GG to start the dev server (Start and Restart). */
   start: () => void;
+  /** Stop showing the app and hide the panel; the dev server keeps running. Opening it again reconnects. */
+  disconnect: () => void;
 }
 
 export const UPDATED_MS = 4000;
@@ -81,14 +87,17 @@ export function useAppPreview({
   enabled,
   cwd,
   running,
+  session = null,
   onStartDevServer,
 }: {
   enabled: boolean;
   cwd: string | null;
   /** The window's agent is working. */
   running: boolean;
+  /** The conversation the window shows: switching it ends its session's preview. */
+  session?: string | null;
   /** Sends the start-dev-server prompt through the window's own session. */
-  onStartDevServer: () => void;
+  onStartDevServer: (stack: PreviewStack | null) => void;
 }): AppPreview {
   const project = cwd ?? "";
   const [open, setOpenState] = useState(false);
@@ -98,6 +107,8 @@ export function useAppPreview({
   const [phase, setPhase] = useState<PreviewPhase>("loading");
   const [pages, setPages] = useState<LivePreviewPage[]>([]);
   const [devCommand, setDevCommand] = useState<string | null>(null);
+  const [stack, setStack] = useState<PreviewStack | null>(null);
+  const stackRef = useRef<PreviewStack | null>(null);
   const [appDir, setAppDir] = useState("");
   const [hasWebApp, setHasWebApp] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -194,11 +205,18 @@ export function useAppPreview({
     const result = await getLivePreviewPages();
     setPages(result.pages);
     setDevCommand(result.devCommand);
+    stackRef.current = result.stack ?? null;
+    setStack(stackRef.current);
     setAppDir(result.appDir);
     setHasWebApp(result.hasWebApp);
     hasWebAppRef.current = result.hasWebApp;
     return result;
   }, []);
+
+  // The stack, before the panel opens: the Tools panel's start key says it too.
+  useEffect(() => {
+    if (enabled) void loadPages().catch(() => {});
+  }, [enabled, project, loadPages]);
 
   // Opening: the pages, then the dev server if one runs (marking the window as showing it here).
   useEffect(() => {
@@ -263,6 +281,25 @@ export function useAppPreview({
       })
       .catch(() => setPhase("off"));
   }, [phase, running, apply]);
+
+  // A switch closes the old conversation's preview with its session: open this
+  // one's at once instead of showing "isn't running" until the next check.
+  const shownSession = useRef(session);
+  useEffect(() => {
+    const was = shownSession.current;
+    shownSession.current = session;
+    if (!enabled || !open || session === null || was === session) return;
+    startLivePreview(undefined, { inApp: true })
+      .then(apply)
+      .catch(() => {});
+  }, [session, enabled, open, apply]);
+
+  // Pages are listed where the running server serves them (a plain site may
+  // serve one of its folders), so a new dev server lists them again.
+  const servedAt = status?.running ? status.target : null;
+  useEffect(() => {
+    if (servedAt && enabled && open) void loadPages().catch(() => {});
+  }, [servedAt, enabled, open, loadPages]);
 
   // A run that ends while open may have added pages.
   const wasRunning = useRef(running);
@@ -334,8 +371,15 @@ export function useAppPreview({
     sawRun.current = false;
     phaseRef.current = "starting";
     setPhase("starting");
-    onStartDevServer();
+    onStartDevServer(stackRef.current);
   }, [onStartDevServer]);
+
+  const disconnect = useCallback(() => {
+    setOpen(false);
+    stopLivePreview()
+      .then(apply)
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  }, [setOpen, apply]);
 
   return {
     open,
@@ -348,11 +392,13 @@ export function useAppPreview({
     status,
     pages,
     devCommand,
+    stack,
     appDir,
     error,
     startLog,
     marks,
     updates,
     start,
+    disconnect,
   };
 }

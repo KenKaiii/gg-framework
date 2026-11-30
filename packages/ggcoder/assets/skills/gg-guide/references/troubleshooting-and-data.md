@@ -116,8 +116,8 @@ MCP server not working (Settings, MCP):
 
 App updates:
 
-- An update bar offers the new version. Installing it downloads the update, then restarts the app.
-- If the install fails, the bar shows **Update failed** with **Retry** and **Download manually**. **Download manually** opens the latest release on GitHub.
+- The sidebar's "Update ready" key offers the new version. Installing it downloads the update, then restarts the app.
+- If the install fails, the sidebar shows **Update failed** with **Retry**, and a **Download** key that opens the latest release on GitHub.
 
 Quit and relaunch:
 
@@ -162,7 +162,7 @@ Q: My MCP server won't connect.
 A: Open Settings, MCP and read the error under the server's row. Click **Sign in** if it needs a login, and for project servers make sure the project is trusted by adding the server for that project.
 
 Q: The update failed.
-A: Click **Retry** in the update bar. If it still fails, click **Download manually** to get the latest release from GitHub.
+A: Click **Retry** at the foot of the sidebar. If it still fails, click **Download** next to it to get the latest release from GitHub.
 
 Q: Will my windows come back after I quit?
 A: Yes. The app reopens each window with its project, chat and position on the next launch, including after an update.

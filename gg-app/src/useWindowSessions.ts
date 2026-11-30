@@ -107,8 +107,18 @@ function rowTitle(s: RecentSession): string {
  * session's own mark (done) until it starts something, so opening it doesn't
  * wipe its ✓.
  */
-function keptStatus(w: WindowSession, row: SidebarSession | null | undefined): SessionStatus {
-  return w.status === "idle" && row ? row.status : w.status;
+function keptStatus(
+  w: WindowSession,
+  row: SidebarSession | null | undefined,
+  background: readonly BackgroundSession[] = [],
+): SessionStatus {
+  if (w.status !== "idle") return w.status;
+  // Just reopened while still working in the background: its first status is
+  // on the way, so it stays working instead of flashing its saved ✓.
+  const path = w.sessionPath ? sessionKey(w.sessionPath) : null;
+  if (path && background.some((b) => b.sessionPath && sessionKey(b.sessionPath) === path))
+    return "run";
+  return row ? row.status : w.status;
 }
 
 /** A listed session keeps its saved title (it may be renamed); a new one shows the window's. */
@@ -177,7 +187,7 @@ export function mergeSidebar(
       key: w.sessionPath ?? `window:${w.label}`,
       title: liveTitle(w, row, "New session"),
       path: w.sessionPath,
-      status: keptStatus(w, row),
+      status: keptStatus(w, row, background),
       windowLabel: w.label,
       here: w.label === self,
       mode: w.mode,
@@ -285,6 +295,35 @@ export function handedOff(
   );
 }
 
+/** How long a reopened working session may show as working before its window says. */
+export const RESUME_GRACE_MS = 4000;
+
+/**
+ * Pure: background sessions a window has just opened (it reports "idle" until
+ * its first status comes in). They count as working until it does.
+ */
+export function reopened(
+  background: readonly BackgroundSession[],
+  prev: readonly WindowSession[],
+  next: readonly WindowSession[],
+): BackgroundSession[] {
+  const was = new Set(prev.flatMap((w) => (w.sessionPath ? [sessionKey(w.sessionPath)] : [])));
+  const idleNow = idlePaths(next);
+  return background.filter((b) => {
+    if (!b.sessionPath) return false;
+    const k = sessionKey(b.sessionPath);
+    return idleNow.has(k) && !was.has(k);
+  });
+}
+
+function idlePaths(windows: readonly WindowSession[]): Set<string> {
+  return new Set(
+    windows.flatMap((w) =>
+      w.sessionPath && w.status === "idle" ? [sessionKey(w.sessionPath)] : [],
+    ),
+  );
+}
+
 /**
  * Sessions working with no window, kept current by the daemon's broadcast.
  * The window that switched away misses that broadcast (it's between sessions
@@ -295,12 +334,24 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
   // A session a window left mid-run counts as working until the list is read
   // again; without this its row flashes its saved ✓ for that round trip.
   const [pending, setPending] = useState<BackgroundSession[]>([]);
+  // Sessions a window just reopened mid-run: working until it reports (or the grace ends).
+  const [resuming, setResuming] = useState<BackgroundSession[]>([]);
   const [prevWindows, setPrevWindows] = useState(windows);
   if (prevWindows !== windows) {
     setPrevWindows(windows);
     const gone = handedOff(prevWindows, windows);
     if (gone.length > 0) setPending((p) => [...p, ...gone]);
+    const back = reopened([...list, ...pending], prevWindows, windows);
+    // Kept only while its window still says "idle".
+    const idleNow = idlePaths(windows);
+    const still = resuming.filter((b) => b.sessionPath && idleNow.has(sessionKey(b.sessionPath)));
+    if (back.length > 0 || still.length !== resuming.length) setResuming([...still, ...back]);
   }
+  useEffect(() => {
+    if (resuming.length === 0) return;
+    const timer = setTimeout(() => setResuming([]), RESUME_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [resuming]);
   useEffect(
     () =>
       subscribe((e) => {
@@ -325,16 +376,16 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
     };
   }, [key]);
   return useMemo(() => {
-    if (pending.length === 0) return list;
+    if (pending.length === 0 && resuming.length === 0) return list;
     const have = new Set(list.flatMap((b) => (b.sessionPath ? [sessionKey(b.sessionPath)] : [])));
-    const extra = pending.filter((b) => {
+    const extra = [...pending, ...resuming].filter((b) => {
       const k = sessionKey(b.sessionPath ?? b.sessionId);
       if (have.has(k)) return false;
       have.add(k);
       return true;
     });
     return extra.length > 0 ? [...list, ...extra] : list;
-  }, [list, pending]);
+  }, [list, pending, resuming]);
 }
 
 /** Every window's live entry, kept current by the `window-sessions` broadcast. */
@@ -506,7 +557,7 @@ export function mergeModeSessions(
       key: w.sessionPath ?? `window:${w.label}`,
       title: liveTitle(w, row, mode === "chat" ? "New chat" : "New video"),
       path: w.sessionPath,
-      status: keptStatus(w, row),
+      status: keptStatus(w, row, background),
       windowLabel: w.label,
       here: w.label === self,
       mode,

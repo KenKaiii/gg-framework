@@ -1,6 +1,7 @@
 import { asciiStyle } from "./ascii-metrics";
 import { groundText } from "./ascii-ground";
 import { CritterMark } from "./CritterMark";
+import { GROUND_CW } from "./useGroundFit";
 
 /** One walker: critter, track start and end (fractions of the walkable width), lap seconds, offset. */
 export type ParadeWalker = readonly [
@@ -60,7 +61,7 @@ export function CritterParade({
           </span>
         ))}
       </div>
-      <pre className="ascii ground" style={asciiStyle(4)}>
+      <pre className="ascii ground" style={asciiStyle(GROUND_CW)}>
         {groundText(cols)}
       </pre>
     </div>

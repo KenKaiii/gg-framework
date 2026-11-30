@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { asciiStyle } from "./ascii-metrics";
+import { createHeat, paintHeat } from "./ascii-heat";
 import { useHomeBackgroundEnabled } from "./home-background";
 import { studioMotionAllowed } from "./studio-ticker";
 import { readMotionLevel, subscribeMotion } from "./window-motion";
@@ -17,12 +18,14 @@ export const HERO_PHRASES = [
 
 /**
  * Plays an ascii.rest piece in a <pre> at its own frame rate, while the
- * window is in front. With reduced motion it shows one still frame.
+ * window is in front. With reduced motion it shows one still frame. With
+ * `heat`, cells that are forming or falling burn coral and cool (ascii-heat).
  */
 export function usePiece(
   frame: Frame,
   fps: number,
   still = false,
+  heat = false,
 ): React.RefObject<HTMLPreElement | null> {
   const ref = useRef<HTMLPreElement>(null);
   useEffect(() => {
@@ -34,12 +37,17 @@ export function usePiece(
     let last = -1;
     let origin = performance.now();
     let pausedAt: number | null = null;
+    const warmth = createHeat();
+    let paintedAt = 0;
     const step = (now: number): void => {
       const t = (now - origin) / 1000;
       const f = Math.floor(t * fps);
       if (f !== last) {
         last = f;
-        el.textContent = frame(t);
+        if (heat) {
+          paintHeat(el, frame(t), warmth, Math.min(0.1, t - paintedAt));
+          paintedAt = t;
+        } else el.textContent = frame(t);
       }
       raf = requestAnimationFrame(step);
     };
@@ -61,7 +69,7 @@ export function usePiece(
       unsubscribe();
       cancelAnimationFrame(raf);
     };
-  }, [frame, fps, still]);
+  }, [frame, fps, still, heat]);
   return ref;
 }
 
@@ -88,7 +96,7 @@ export function AsciiHero({
   // Settings → Effects can hold the hero still.
   const still = !useHomeBackgroundEnabled();
   const icosaRef = usePiece(icosa, icosaMeta.fps, still);
-  const wordsRef = usePiece(words, dissolveMeta.fps, still);
+  const wordsRef = usePiece(words, dissolveMeta.fps, still, true);
   return (
     <div className="hero" data-fonts={fontsReady || undefined}>
       <pre ref={icosaRef} className="ascii icosa" aria-hidden="true" style={asciiStyle(3.5)} />

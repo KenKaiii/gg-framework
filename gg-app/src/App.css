@@ -452,6 +452,11 @@
   --primary-fill-hi: #e3e6ea;
   --on-primary-fill: #14161a;
   --critter: #dfe5eb;
+  /* The one hue: fresh ink lands coral and cools to grey (Studio.css). Only a
+     session that needs you keeps it. */
+  --heat: #ff7a59;
+  --heat-bloom: rgb(255 122 89 / 0.45);
+  --on-heat: #14161a;
   /* The older surfaces, retuned from navy to the Studio's neutral greys so
      every screen and modal follows; keys lose their raised edges. */
   --bg: #16171c;
@@ -494,6 +499,10 @@
   --primary-fill-hi: #22252a;
   --on-primary-fill: #f6f7f9;
   --critter: #14171b;
+  /* Darker on paper, so it holds 4.5:1 on the glass and the panel. */
+  --heat: #b23a1c;
+  --heat-bloom: transparent;
+  --on-heat: #ffffff;
   --bg: #e9ecef;
   --bg-wash: none;
   --surface-1: #f1f3f5;
@@ -4992,6 +5001,8 @@ select {
 .img-grid {
   display: flex;
   flex-wrap: wrap;
+  /* Each card hugs its own picture; stretching drew a short one's ring at its neighbour's height. */
+  align-items: flex-start;
   gap: var(--space-5);
   padding: var(--space-3) 0;
 }

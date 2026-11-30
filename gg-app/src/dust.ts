@@ -5,7 +5,7 @@
 // Home's cards rest on a grain. With reduced motion the fill appears and goes
 // at once.
 
-import { inkRgb } from "./studio-ink";
+import { heatRgb, inkRgb, mixRgb } from "./studio-ink";
 import { prefersReducedMotion } from "./transcript-motion";
 
 /** Everything that takes dust, inside the Studio shell. */
@@ -27,6 +27,8 @@ interface DustState {
   W: number;
   H: number;
   dpr: number;
+  /** 0 to 1: dense cells burn toward --heat while the fill moves, then cool. */
+  heat: number;
 }
 
 const states = new WeakMap<HTMLElement, DustState>();
@@ -64,6 +66,7 @@ function stateOf(el: HTMLElement): DustState {
       p: o?.p ?? 0,
       target: o?.target ?? 0,
       seed: o?.seed ?? Math.random() * 97,
+      heat: o?.heat ?? 0,
       W: 0,
       H: 0,
       dpr: 1,
@@ -101,6 +104,8 @@ function draw(o: DustState, t: number): void {
   g.clearRect(0, 0, W, H);
   if (o.p < 0.002 && !grain) return;
   const rgb = primary ? inkRgbOn() : inkRgb();
+  const hot = o.heat > 0 ? heatRgb() : null;
+  const base = primary ? 0.17 : soft ? 0.15 : 0.2;
   const full = Math.min(1, Math.max(0, o.p - 1) * 2.5);
   const tick = Math.floor(t * 8);
   for (let y = 0; y < rows; y++) {
@@ -114,7 +119,9 @@ function draw(o: DustState, t: number): void {
       if (grain) lvl = Math.max(lvl * 0.8, 0.12 + hash(x * 7 + 3, y * 13 + 1) * 0.5);
       if (lvl <= 0) continue;
       const q = Math.ceil(lvl * 4) / 4;
-      g.fillStyle = `rgba(${rgb},${q * (primary ? 0.17 : soft ? 0.15 : 0.2)})`;
+      const w = hot ? o.heat * q * q : 0;
+      const fill = hot && w > 0 ? mixRgb(rgb, hot, w) : rgb;
+      g.fillStyle = `rgba(${fill},${q * (base + (primary ? 0.5 : 0.45) * w)})`;
       g.fillRect(x * cw, y * ch, cw - 1, ch - 1);
     }
   }
@@ -136,10 +143,13 @@ function frame(now: number): void {
       continue;
     }
     o.p += (o.target - o.p) * Math.min(1, dt * 9);
+    const moving = Math.abs(o.target - o.p) > 0.03;
+    o.heat = moving ? Math.min(1, o.heat + dt * 6) : Math.max(0, o.heat - dt * 1.4);
     draw(o, now / 1000);
-    if (Math.abs(o.target - o.p) < 0.002 && o.target === 0) active.delete(o);
+    const settled = Math.abs(o.target - o.p) < 0.002 && o.heat === 0;
+    if (settled && o.target === 0) active.delete(o);
     // Held controls rest once filled.
-    else if (Math.abs(o.target - o.p) < 0.002 && o.target > 1) active.delete(o);
+    else if (settled && o.target > 1) active.delete(o);
   }
   running = active.size > 0;
   if (running) requestAnimationFrame(frame);
@@ -151,9 +161,11 @@ export function wakeDust(el: HTMLElement, to: number): void {
   o.target = to;
   if (prefersReducedMotion()) {
     o.p = to;
+    o.heat = 0;
     draw(o, 0);
     return;
   }
+  o.heat = Math.max(o.heat, 0.6);
   active.add(o);
   if (!running) {
     running = true;

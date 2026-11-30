@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { createDetachedSessions, type DetachableSession } from "./detached-sessions.js";
 
 function setup() {
-  const live = new Map<string, DetachableSession & { busy: boolean; apps: boolean }>();
+  const live = new Map<
+    string,
+    DetachableSession & { busy: boolean; apps: boolean; plan: boolean }
+  >();
   const add = (id: string, file: string, busy: boolean, mode: "code" | "chat" = "code") => {
     const s = {
       id,
@@ -11,9 +14,11 @@ function setup() {
       chatAgent: "general" as const,
       busy,
       apps: false,
+      plan: false,
       sessionPath: () => file,
       isBusy: () => s.busy,
       hasLiveProcesses: () => s.apps,
+      holdsState: () => s.plan,
     };
     live.set(id, s);
     return s;
@@ -106,5 +111,28 @@ describe("detached sessions", () => {
     expect(reg.size).toBe(0);
     // Nothing the sidebar lists changed.
     expect(announce).not.toHaveBeenCalled();
+  });
+
+  // Regression: a session switched away from mid-plan finished in the
+  // background with its plan pending, was closed as idle, and the plan (held
+  // only in memory) was lost, so reopening it never showed the review box.
+  it("keeps a session holding state (a plan awaiting review) after its run ends, unlisted, until it clears", () => {
+    const { add, reg, close, announce } = setup();
+    const a = add("a", "/s/a.jsonl", true);
+    reg.detach("a");
+    a.busy = false;
+    a.plan = true;
+    reg.sweep();
+    expect(close).not.toHaveBeenCalled();
+    expect(reg.list()).toEqual([]);
+    expect(announce).toHaveBeenLastCalledWith([]);
+    expect(reg.reattach("/s/a.jsonl", "code", "general")).toBe("a");
+
+    // Switched away again from the open review box, then the plan is decided.
+    expect(reg.detach("a")).toBe(true);
+    a.plan = false;
+    reg.sweep();
+    expect(close).toHaveBeenCalledWith("a");
+    expect(reg.size).toBe(0);
   });
 });

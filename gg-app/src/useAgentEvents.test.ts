@@ -116,6 +116,7 @@ function setup(
     planTotalRef: { current: 0 },
     planReviewPathRef: { current: null },
     pendingPlanTotalRef: { current: null },
+    pendingPlanDecisionRef: { current: null },
     stickToBottomRef: { current: true },
     liveText: createLiveTextStore(),
   };

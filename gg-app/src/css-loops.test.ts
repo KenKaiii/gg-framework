@@ -121,23 +121,6 @@ describe("looping CSS animations", () => {
   });
 });
 
-// Guard: Home's update key is disabled while it installs, and a dimming
-// :disabled rule once faded it so the progress was hard to see. No rule for
-// either update key itself (as opposed to its effects) may lower its opacity.
-describe("update keys", () => {
-  it.each([["./UpdateBanner.css", /\.(?:update-banner|ub-row|ub-key)/]])(
-    "%s never fades, including while it installs or is pressed",
-    (sheet, names) => {
-      const css = SHEETS[sheet] ?? "";
-      const rules = (css.match(/[^{}]*\{[^}]*\}/g) ?? []).filter((rule) =>
-        names.test(rule.slice(0, rule.indexOf("{"))),
-      );
-      expect(rules.length).toBeGreaterThan(3);
-      for (const rule of rules) expect(rule).not.toMatch(/\bopacity:\s*0?\.\d/);
-    },
-  );
-});
-
 // Guard: the What's new window follows the Studio: the app's sans and the
 // theme's tokens, so it reads right in light and dark alike.
 describe("What's new window", () => {

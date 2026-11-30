@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listProjectPages, MAX_PAGES } from "./pages.js";
+import { listProjectPages, MAX_PAGES, MAX_ROOT_PROBES } from "./pages.js";
 
 let dir: string;
 
@@ -142,6 +142,7 @@ describe("listProjectPages", () => {
     });
     expect(await listProjectPages(dir)).toEqual({
       pages: [{ route: "/", name: "Home", group: "", file: "apps/web/index.html" }],
+      stack: { kind: "web" },
       hasWebApp: true,
       devCommand: "pnpm dev",
       appDir: "apps/web",
@@ -235,5 +236,74 @@ export const router = createBrowserRouter([
       hasWebApp: false,
       devCommand: null,
     });
+  });
+
+  // Regression: a plain site served from its `showcase/` folder listed every
+  // page as `/showcase/...`, which the server 404s, so the strip was all blank.
+  it("re-roots a plain site's pages at the folder its running server serves", async () => {
+    await project({
+      "showcase/index.html": "",
+      "showcase/panel/index.html": "",
+      "showcase/lab/zoom.html": "",
+      "notes.html": "",
+    });
+    const asked: string[] = [];
+    const served = new Set(["/index.html", "/panel/index.html", "/lab/zoom.html"]);
+    const result = await listProjectPages(dir, {
+      answers: async (p) => {
+        asked.push(p);
+        return served.has(p);
+      },
+    });
+    expect(asked.length).toBeLessThanOrEqual(MAX_ROOT_PROBES);
+    expect(result.pages.map((p) => [p.route, p.file])).toEqual([
+      ["/", "showcase/index.html"],
+      ["/lab/zoom.html", "showcase/lab/zoom.html"],
+      ["/panel", "showcase/panel/index.html"],
+    ]);
+  });
+
+  it("keeps a plain site's routes when its server serves the project itself, or nothing answers", async () => {
+    await project({ "index.html": "", "site/about.html": "" });
+    const atRoot = await listProjectPages(dir, { answers: async (p) => p === "/index.html" });
+    expect(atRoot.pages.map((p) => p.route)).toEqual(["/", "/site/about.html"]);
+    const down = await listProjectPages(dir, { answers: async () => false });
+    expect(down.pages.map((p) => p.route)).toEqual(["/", "/site/about.html"]);
+  });
+
+  it("tells a desktop app's shell, a plain site and a web app apart", async () => {
+    const stackOf = async () => (await listProjectPages(dir)).stack;
+    await project({ "index.html": "", "about.html": "" });
+    expect(await stackOf()).toEqual({ kind: "site" });
+    await project({ "package.json": { scripts: { dev: "vite" }, devDependencies: { vite: "8" } } });
+    expect(await stackOf()).toEqual({ kind: "web" });
+    // Bitties: an Electrobun config at the root, no electrobun dependency.
+    await project({ "electrobun.config.ts": "" });
+    expect(await stackOf()).toEqual({ kind: "desktop", shell: "Electrobun" });
+  });
+
+  it("finds a Tauri app two folders down, and counts it as something to preview", async () => {
+    await project({ "showcase/tauri/src-tauri/tauri.conf.json": "{}" });
+    const result = await listProjectPages(dir);
+    expect(result.stack).toEqual({ kind: "desktop", shell: "Tauri" });
+    expect(result.hasWebApp).toBe(true);
+  });
+
+  it("knows an Electron app by its dependency", async () => {
+    await project({ "package.json": { devDependencies: { electron: "40" } } });
+    expect((await listProjectPages(dir)).stack).toEqual({ kind: "desktop", shell: "Electron" });
+  });
+
+  // Regression: bitties' preview served a copy of src/mainview (just index.html),
+  // and design/ui-variations won because every folder has an index.html.
+  it("tells folders apart by their other pages, not just an index", async () => {
+    await project({
+      "design/ui-variations/index.html": "",
+      "design/ui-variations/1-dock.html": "",
+      "design/ui-variations/2-stickers.html": "",
+      "src/mainview/index.html": "",
+    });
+    const result = await listProjectPages(dir, { answers: async (p) => p === "/index.html" });
+    expect(result.pages.map((p) => [p.route, p.file])).toEqual([["/", "src/mainview/index.html"]]);
   });
 });

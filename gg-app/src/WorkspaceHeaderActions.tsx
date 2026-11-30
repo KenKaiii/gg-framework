@@ -100,10 +100,12 @@ export function TitleBarActions({
   /** Code windows: the preview panel's key, left of Commit, and where its page tools go. */
   liveKey?: React.ComponentProps<typeof LiveKey> & {
     onToolsHost?: (el: HTMLElement | null) => void;
+    /** The panel shows, and its head carries the key: none here. */
+    inPanel?: boolean;
   };
 }): React.ReactElement {
   const showGit = workspaceMode === "code" || isGoal;
-  const { onToolsHost, ...liveKeyProps } = liveKey ?? {};
+  const { onToolsHost, inPanel = false, ...liveKeyProps } = liveKey ?? {};
   return (
     <>
       <div className="rank-xp-chip-layer" aria-hidden="true">
@@ -120,7 +122,7 @@ export function TitleBarActions({
         <>
           {/* The preview's page tools land here while the title row runs across the window. */}
           <div className="pv-tools-host" ref={onToolsHost} />
-          <LiveKey {...(liveKeyProps as React.ComponentProps<typeof LiveKey>)} />
+          {!inPanel && <LiveKey {...(liveKeyProps as React.ComponentProps<typeof LiveKey>)} />}
         </>
       )}
       {showGit &&

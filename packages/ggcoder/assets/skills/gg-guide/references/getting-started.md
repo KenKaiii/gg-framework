@@ -166,10 +166,9 @@ In an empty code session:
 ## Updates
 
 - The app checks for updates in the background about once an hour.
-- When one is out, Home shows an "Update to v<version>" key next to **What's new**, and an update bar ("Update ready", your version to the new one, and an "Install and restart" button) appears at the bottom of workspaces. Clicking either installs the update and restarts the app.
-- The sidebar shows a green "Update ready v<version>" key in place of the usage line; clicking it installs the update too, and while it downloads the key fills an ASCII bar with a percentage, then reads "Restarting…".
-- While installing, the Home key reads "Updating" with a percentage. The workspace bar shows "Downloading" with an ASCII progress bar and a percentage, then reads "Updated. Restarting…" and the app restarts.
-- If the install fails, the bar shows **Update failed** with **Retry** and **Download manually** (opens the latest release page on GitHub).
+- When one is out, Home shows an "Update to v<version>" key next to **What's new**. In a workspace, the sidebar shows a green "Update ready v<version>" key in place of the usage line. Clicking either installs the update and restarts the app. There's no update bar under the message box.
+- While installing, the Home key reads "Updating" with a percentage, and the sidebar key fills an ASCII bar with a percentage, then reads "Restarting…" and the app restarts.
+- If the install fails, the sidebar shows **Update failed** with **Retry**, and a **Download** key that opens the latest release page on GitHub.
 - The tray's "Update now" item does the same install.
 
 ## What's new
@@ -255,10 +254,10 @@ Q: Where do new projects get created?
 A: In your projects folder, set under **Settings** › **General** › **Project folder**. The **New project** dialog shows the exact path before you create it.
 
 Q: How do I update the app?
-A: Click the "Update to v<version>" key on Home, the update bar in a workspace, or "Update now" in the menu-bar menu. It installs and restarts.
+A: Click the "Update to v<version>" key on Home, the "Update ready" key at the foot of the sidebar, or "Update now" in the menu-bar menu. It installs and restarts.
 
 Q: The update failed. What now?
-A: Click **Retry** on the **Update failed** bar, or **Download manually** to get the latest release from GitHub.
+A: Click **Retry** next to **Update failed** at the foot of the sidebar, or **Download** to get the latest release from GitHub.
 
 Q: How do I see what changed in the latest version?
 A: Click **What's new** on Home. It also opens once by itself after an update.

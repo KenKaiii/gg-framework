@@ -468,8 +468,25 @@
   transition: background-color var(--t-fast);
 }
 /* Even insets: the foot's wider left padding is for its text line. */
-.side-foot > .side-update {
+.side-foot > :is(.side-update, .side-update-failed) {
   margin-left: calc((var(--space-8) - var(--space-4)) * -1);
+}
+/* A failed install: Retry and the manual download, in the sidebar's greys. */
+.side-update-failed {
+  flex: 1 1 auto;
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.side-update[data-failed] {
+  background: rgb(var(--ink-rgb) / 0.08);
+  color: var(--text);
+}
+.side-update[data-failed]:hover {
+  background: rgb(var(--ink-rgb) / 0.14);
+}
+.side-update-manual {
+  flex: none;
 }
 .side-update:hover:not(:disabled) {
   background: var(--update-fill-hi);
@@ -546,6 +563,11 @@
 }
 .srow[data-state="bad"]:not([data-unread]) .g {
   color: var(--text-secondary);
+}
+/* Needs you: the one mark that keeps the heat, wherever the glyph sits. */
+.g[data-status="ask"] > .g-mark {
+  color: var(--heat);
+  text-shadow: 0 0 8px var(--heat-bloom);
 }
 
 /* The panel: a see-through grey a step lighter than the glass. */
@@ -1045,6 +1067,12 @@
   background: var(--wash);
   color: var(--text-dim);
 }
+/* Something to send: the key goes coral. A Stop, or an empty box, stays grey. */
+.deck .icon-circle-primary:not(:disabled):not(.icon-circle-stop),
+.deck .icon-circle-primary:not(:disabled):not(.icon-circle-stop):hover {
+  background: var(--heat);
+  color: var(--on-heat);
+}
 
 /* ── Plan steps done in a reply: the status column's pixel check and a quiet
    label in the UI's own type, on the reply's left edge. ── */
@@ -1438,7 +1466,7 @@
   left: 50%;
   bottom: 0;
   transform: translateX(-50%);
-  color: var(--bright);
+  color: var(--heat);
   pointer-events: none;
 }
 .walker .tag {
@@ -1542,12 +1570,28 @@
    break the same before and after. ── */
 :root {
   --dur-ink: 420ms;
+  /* A word lands coral and cools to the text colour. */
+  --dur-heat: 900ms;
 }
 /* The glyph clip lives only inside the wipe: a word that has landed paints as
    plain text, so dropping the word spans when the reply ends changes nothing
    on screen (WebKit draws clipped text slightly differently). */
 .markdown .md-word {
-  animation: ink-wipe var(--dur-ink) cubic-bezier(0.25, 0.6, 0.3, 1) backwards;
+  animation:
+    ink-wipe var(--dur-ink) cubic-bezier(0.25, 0.6, 0.3, 1) backwards,
+    ink-cool var(--dur-heat) var(--ease-out) backwards;
+}
+@keyframes ink-cool {
+  from {
+    color: var(--heat);
+  }
+}
+/* ASCII pieces painted with heat (ascii-heat.ts): fresh cells, cooling. */
+.ascii .ah-hot {
+  color: var(--heat);
+}
+.ascii .ah-warm {
+  color: color-mix(in srgb, var(--heat) 55%, currentColor);
 }
 @keyframes ink-wipe {
   from {
@@ -1741,28 +1785,28 @@
 /* The plan review's crew, pacing over its message box. */
 .plan-review-lane {
   margin: 0 var(--space-6) var(--space-2);
+  /* The chat lane's headroom (.lane-inner), so the plan's text stops short of the crew. */
+  padding-top: var(--space-10);
 }
-.plan-review-lane .parade {
+.plan-crew {
+  display: block;
   width: 100%;
-  margin: 0;
-}
-.plan-review-lane .parade .track {
-  height: 18px;
+  height: 72px;
 }
 
-/* ── The chat's plan-mode line ── */
+/* ── The chat's plan-mode line: PLAN MODE in the hero's lettering, the reason
+   under it on the reply's own left edge ── */
 .plan-logo-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
   margin: 0;
-  font-family: var(--sans);
-  font-size: var(--fs-base);
-  font-weight: 500;
+}
+.plan-logo-banner {
+  margin: 0;
   color: var(--bright);
+  /* Neighbouring █ glyphs can leave hairline seams at fractional advances. */
+  text-shadow: 0.4px 0 currentColor;
 }
 .plan-logo-reason {
-  margin: var(--space-2) 0 0 calc(14px + var(--space-4));
+  margin: var(--space-4) 0 0;
   font-family: var(--sans);
   font-size: var(--fs-md);
   line-height: 1.5;

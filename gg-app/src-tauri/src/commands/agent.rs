@@ -840,13 +840,16 @@ pub(crate) async fn agent_delete_task(
 }
 
 /// Proxy: accept the pending plan — bakes its `## Steps` into the system prompt
-/// so the agent emits `[DONE:n]` progress markers while implementing. Call
-/// before sending the "implement it now" prompt.
+/// so the agent emits `[DONE:n]` progress markers while implementing — then,
+/// with `implement` (`{ text, meta }`), send the "implement it now" prompt to
+/// the SAME session. Both go to the session the window had when Accept was
+/// clicked: a separate prompt call after a tab switch reached the new one.
 #[tauri::command]
 pub(crate) async fn agent_accept_plan(
     webview: WebviewWindow,
     client: State<'_, reqwest::Client>,
     plan_path: Option<String>,
+    implement: Option<serde_json::Value>,
 ) -> Result<(), String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
     let gg_sid = session_for(&webview).ok_or("session not ready")?;
@@ -861,11 +864,36 @@ pub(crate) async fn agent_accept_plan(
     // can't be activated) must reach the webview; swallowing it made the app
     // send "implement it now" into the planning session as if it had worked.
     let status = res.status();
-    if status.is_success() {
-        return Ok(());
+    if !status.is_success() {
+        let body = res.text().await.unwrap_or_default();
+        return Err(accept_plan_error(status, &body));
     }
-    let body = res.text().await.unwrap_or_default();
-    Err(accept_plan_error(status, &body))
+    let Some(implement) = implement else {
+        return Ok(());
+    };
+    let res = client
+        .post(format!("{}/prompt", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({
+            "text": implement.get("text").cloned().unwrap_or(serde_json::Value::Null),
+            "attachments": [],
+            "meta": implement.get("meta").cloned().unwrap_or(serde_json::Value::Null),
+        }))
+        .send()
+        .await
+        .map_err(|e| implement_error(&e.to_string()))?;
+    let status = res.status();
+    let body = if status.is_success() {
+        None
+    } else {
+        res.json::<serde_json::Value>().await.ok()
+    };
+    prompt_result(status, body.as_ref()).map_err(|e| implement_error(&e))
+}
+
+/// The plan was accepted but its "implement it now" prompt didn't go through.
+pub(crate) fn implement_error(reason: &str) -> String {
+    format!("The plan was accepted, but GG couldn't start building it: {reason}")
 }
 
 /// Human-readable failure for a refused `/plan/accept`: the sidecar's
@@ -1288,6 +1316,14 @@ mod tests {
         assert!(error.contains("cancel_failed"));
         assert!(error.contains("runState"));
         assert!(error.contains("running"));
+    }
+
+    #[test]
+    fn implement_error_says_the_plan_was_accepted() {
+        assert_eq!(
+            implement_error("run_cancelling"),
+            "The plan was accepted, but GG couldn't start building it: run_cancelling"
+        );
     }
 
     #[test]

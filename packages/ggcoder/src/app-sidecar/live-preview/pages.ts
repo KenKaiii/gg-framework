@@ -16,8 +16,16 @@ export interface ProjectPage {
   file: string;
 }
 
+/**
+ * How the project shows its UI, so the app can say how GG will start it: a web
+ * dev server, plain pages a static server can serve, or a desktop app whose
+ * windows are web pages (Electron, Electrobun, Tauri...).
+ */
+export type PreviewStack = { kind: "web" } | { kind: "site" } | { kind: "desktop"; shell: string };
+
 export interface ProjectPages {
   pages: ProjectPage[];
+  stack: PreviewStack;
   /** False when the project has no dev script and no web entry point: nothing to preview. */
   hasWebApp: boolean;
   /** How the project's dev server is started, e.g. `pnpm dev`; null when there's no script. */
@@ -27,6 +35,13 @@ export interface ProjectPages {
 }
 
 export const MAX_PAGES = 40;
+/** Folders tried as a plain site's served root, so a deep tree can't flood its server. */
+export const MAX_ROOT_PROBES = 12;
+/** Pages asked for per candidate folder: any folder has an index.html, so one isn't proof. */
+const SAMPLES_PER_ROOT = 3;
+
+/** Whether the running dev server serves this path (2xx). */
+export type PathAnswers = (urlPath: string) => Promise<boolean>;
 const MAX_DEPTH = 8;
 // Walking stops here, so a huge folder can't stall the panel.
 const MAX_ENTRIES = 4000;
@@ -116,6 +131,59 @@ async function isDir(p: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// Desktop shells whose windows are web pages, by package and by config file.
+const SHELL_DEPS: readonly (readonly [string, string])[] = [
+  ["electrobun", "Electrobun"],
+  ["electron", "Electron"],
+  ["@tauri-apps/cli", "Tauri"],
+  ["@tauri-apps/api", "Tauri"],
+  ["@neutralinojs/lib", "Neutralino"],
+  ["@wailsio/runtime", "Wails"],
+];
+const SHELL_FILES: readonly (readonly [string, string])[] = [
+  ["electrobun.config.ts", "Electrobun"],
+  ["electrobun.config.js", "Electrobun"],
+  ["src-tauri/tauri.conf.json", "Tauri"],
+  ["src-tauri/tauri.conf.json5", "Tauri"],
+  ["src-tauri/Tauri.toml", "Tauri"],
+  ["wails.json", "Wails"],
+  ["neutralino.config.json", "Neutralino"],
+  ["forge.config.js", "Electron"],
+  ["forge.config.ts", "Electron"],
+  ["electron-builder.yml", "Electron"],
+  ["electron-builder.json", "Electron"],
+];
+// Folders searched for a desktop shell, so a huge project can't stall the panel.
+const MAX_SHELL_DIRS = 200;
+
+/** The desktop shell the project (or a folder up to two down) is built with, if any. */
+async function desktopShell(cwd: string, pkg: PackageJson | null): Promise<string | null> {
+  const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
+  for (const [name, shell] of SHELL_DEPS) if (name in deps) return shell;
+  const dirs = [""];
+  const subdirs = async (dir: string): Promise<string[]> =>
+    (await fs.readdir(path.join(cwd, dir), { withFileTypes: true }).catch(() => []))
+      .filter((e) => e.isDirectory() && !SKIP_DIRS.has(e.name) && !e.name.startsWith("."))
+      .map((e) => (dir ? `${dir}/${e.name}` : e.name))
+      .sort();
+  for (const top of await subdirs("")) {
+    dirs.push(top);
+    dirs.push(...(await subdirs(top)));
+    if (dirs.length >= MAX_SHELL_DIRS) break;
+  }
+  for (const dir of dirs.slice(0, MAX_SHELL_DIRS)) {
+    for (const [file, shell] of SHELL_FILES) {
+      if (await exists(path.join(cwd, dir, file))) return shell;
+    }
+    if (dir) {
+      const sub = await readPackage(path.join(cwd, dir));
+      const subDeps = { ...sub?.dependencies, ...sub?.devDependencies };
+      for (const [name, shell] of SHELL_DEPS) if (name in subDeps) return shell;
+    }
+  }
+  return null;
 }
 
 /** The web framework a package uses: a file-routed one, `null` for another web stack, undefined for none. */
@@ -503,11 +571,80 @@ async function findAppRoot(
   return fallback ?? { dir: "", pkg, fw };
 }
 
+/** A plain page's path on a server rooted at the app: its file, minus a `public/` or `static/` folder. */
+function servedPath(rel: string): string {
+  const parts = rel.split("/");
+  if (parts[0] === "public" || parts[0] === "static") parts.shift();
+  return `/${parts.join("/")}`;
+}
+
+/**
+ * A plain site is often served from one of its folders (`python -m http.server`
+ * in `site/`), so its pages answer at `/page.html`, not `/site/page.html`. Find
+ * the folder the running server serves by asking it for that folder's pages:
+ * the app itself first, else the folder whose pages all answer, the most of
+ * them winning. "" when it's the app, or nothing answers.
+ */
+async function servedFolder(rels: string[], answers: PathAnswers): Promise<string> {
+  if (rels.length === 0) return "";
+  const folders = new Set<string>();
+  for (const rel of rels) {
+    const parts = rel.split("/");
+    for (let i = 1; i < parts.length; i++) folders.add(parts.slice(0, i).join("/"));
+  }
+  const depth = (d: string): number => d.split("/").length;
+  const candidates = [
+    "",
+    ...[...folders].sort((a, b) => depth(a) - depth(b) || a.localeCompare(b)),
+  ].slice(0, MAX_ROOT_PROBES);
+  const ask = (urlPath: string): Promise<boolean> => answers(urlPath).catch(() => false);
+  // One folder at a time: a simple static server (Python's) resets a burst of connections.
+  const scoreOf = async (dir: string): Promise<number> => {
+    if (!dir) {
+      // The app itself: its index, the page most likely to be there.
+      return (await ask(servedPath(rels.find((r) => r === "index.html") ?? rels[0]))) ? 1 : 0;
+    }
+    const index = `${dir}/index.html`;
+    const under = rels.filter((r) => r.startsWith(`${dir}/`));
+    // Its other pages first: they tell one folder from another, an index doesn't.
+    const samples = [...under.filter((r) => r !== index), ...under.filter((r) => r === index)]
+      .slice(0, SAMPLES_PER_ROOT)
+      .map((r) => `/${r.slice(dir.length + 1)}`);
+    const hits = await Promise.all(samples.map(ask));
+    return hits.every(Boolean) ? hits.length : 0;
+  };
+  const scores: number[] = [];
+  for (const dir of candidates) {
+    scores.push(await scoreOf(dir));
+    if (scores[0] > 0) return "";
+  }
+  let best = 0;
+  for (let i = 1; i < candidates.length; i++) if (scores[i] > scores[best]) best = i;
+  return best > 0 ? candidates[best] : "";
+}
+
 /** The project's pages for the preview strip, its dev command, and whether it has a web app at all. */
-export async function listProjectPages(cwd: string): Promise<ProjectPages> {
+export async function listProjectPages(
+  cwd: string,
+  opts: { answers?: PathAnswers } = {},
+): Promise<ProjectPages> {
   const { dir: appDir, pkg, fw } = await findAppRoot(cwd);
   const appRoot = appDir ? path.join(cwd, appDir) : cwd;
-  const found = await routesFor(appRoot, appDir, fw);
+  let found = await routesFor(appRoot, appDir, fw);
+  // A plain site's routes are its file paths: re-root them where the running server serves.
+  if (opts.answers && (fw === undefined || fw === "html")) {
+    const rels = found.map((f) => (appDir ? f.file.slice(appDir.length + 1) : f.file));
+    const served = await servedFolder(rels, opts.answers);
+    if (served) {
+      const base = appDir ? `${appDir}/${served}` : served;
+      found = htmlPages(
+        rels
+          .filter((rel) => rel.startsWith(`${served}/`))
+          .map((rel) => rel.slice(served.length + 1)),
+        base,
+      );
+    }
+  }
   const byRoute = new Map<string, ProjectPage>();
   for (const f of found) {
     if (f.segments.some((s) => DYNAMIC.test(s))) continue;
@@ -525,10 +662,17 @@ export async function listProjectPages(cwd: string): Promise<ProjectPages> {
     .sort((a, b) => (a.route === "/" ? -1 : b.route === "/" ? 1 : a.route.localeCompare(b.route)))
     .slice(0, MAX_PAGES);
   const devCommand = await devCommandFor(cwd, appDir, pkg);
+  const shell = await desktopShell(cwd, pkg);
+  const stack: PreviewStack = shell
+    ? { kind: "desktop", shell }
+    : devCommand === null && (fw === undefined || fw === "html") && pages.length > 0
+      ? { kind: "site" }
+      : { kind: "web" };
   const hasWebApp =
+    shell !== null ||
     pages.length > 0 ||
     fw !== undefined ||
     typeof pkg?.scripts?.dev === "string" ||
     (await exists(path.join(appRoot, "index.html")));
-  return { pages, hasWebApp, devCommand, appDir };
+  return { pages, stack, hasWebApp, devCommand, appDir };
 }

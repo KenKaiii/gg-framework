@@ -38,6 +38,12 @@ export interface SessionContext {
   /** Working right now: a run in progress, or a worker still on a task. */
   isBusy: () => boolean;
   /**
+   * Holds state only in memory that closing it would lose: a plan awaiting
+   * review, plan mode, an accepted plan in progress, Ken replying, an open
+   * question, or `!` output waiting for the next message.
+   */
+  holdsState: () => boolean;
+  /**
    * The folder this window reads git state from (a Goal window: its project
    * folder, not the goal folder). Absent for contexts without git state.
    */

@@ -24,11 +24,18 @@ export interface DetachableSession {
   isBusy: () => boolean;
   /** Something it started is still running (a dev server): kept alive, but not listed as working. */
   hasLiveProcesses?: () => boolean;
+  /**
+   * It holds state only its memory has (a plan awaiting review, plan mode, an
+   * open question...), which closing it would lose: kept alive, not listed.
+   */
+  holdsState?: () => boolean;
 }
 
-/** Worth keeping with no window: working, or owning a running app that would otherwise be lost. */
+/** Worth keeping with no window: working, or owning something (a running app, state only in memory) that closing it would lose. */
 function keep(s: DetachableSession): boolean {
-  return s.isBusy() || (s.hasLiveProcesses?.() === true && s.sessionPath() !== undefined);
+  if (s.isBusy()) return true;
+  if (s.sessionPath() === undefined) return false;
+  return s.hasLiveProcesses?.() === true || s.holdsState?.() === true;
 }
 
 /**

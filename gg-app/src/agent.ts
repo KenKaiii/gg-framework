@@ -1141,9 +1141,20 @@ export async function setAutopilot(enabled: boolean): Promise<boolean> {
 /** Accept the pending plan. Rejects when the sidecar refused it (a run still
  *  finishing, or the plan couldn't be activated) — the caller must NOT send
  *  the "implement it now" prompt then. */
-export async function acceptPlan(planPath: string | null): Promise<void> {
+/**
+ * Accept the pending plan, then (with `implement`) send its "implement it now"
+ * prompt in the same call, so both reach the session Accept was clicked in even
+ * if the window switches conversation meanwhile.
+ */
+export async function acceptPlan(
+  planPath: string | null,
+  implement?: { text: string; meta?: PromptMeta },
+): Promise<void> {
   try {
-    await invoke("agent_accept_plan", { planPath });
+    await invoke("agent_accept_plan", {
+      planPath,
+      implement: implement ? { text: implement.text, meta: implement.meta ?? null } : null,
+    });
   } catch (e) {
     await logError(`agent_accept_plan failed: ${String(e)}`);
     throw e;
@@ -2624,8 +2635,13 @@ export interface LivePreviewPage {
   file: string;
 }
 
+/** How a project shows its UI: a web dev server, plain pages, or a desktop app's web windows. */
+export type PreviewStack = { kind: "web" } | { kind: "site" } | { kind: "desktop"; shell: string };
+
 export interface LivePreviewPages {
   pages: LivePreviewPage[];
+  /** Absent from an older sidecar. */
+  stack?: PreviewStack;
   /** False when the project has no dev script and no web entry point. */
   hasWebApp: boolean;
   /** How the project's dev server starts, e.g. `pnpm dev`. */

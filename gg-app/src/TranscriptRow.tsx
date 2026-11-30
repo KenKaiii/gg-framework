@@ -12,7 +12,7 @@ import { CompactionNotice } from "./CompactionNotice";
 import { PlanModeLogo } from "./PlanModeLogo";
 import { CritterMark } from "./CritterMark";
 import { KEN_CRITTER } from "./KenPowerBanner";
-import { PlanDecisionNotice } from "./PlanDecisionNotice";
+import { PlanDecisionNotice, type PlanDecision } from "./PlanDecisionNotice";
 import { SecurityNotice } from "./SecurityNotice";
 import { AskBand } from "./AskBand";
 import { ShellBlock } from "./ShellBlock";
@@ -165,6 +165,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   onAskAnswer,
   onAskType,
   shellActions,
+  planOutcome,
 }: {
   item: Item;
   view: { readonly visible: boolean };
@@ -185,6 +186,8 @@ export const TranscriptRow = memo(function TranscriptRow({
   ) => void;
   onAskType?: (itemId: number, promptId: string, questionId: string, seed?: string) => void;
   shellActions?: ShellActions;
+  /** For a plan row: what the user did with that plan, once decided. */
+  planOutcome?: PlanDecision;
 }): React.ReactElement | null {
   const entranceRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -212,6 +215,8 @@ export const TranscriptRow = memo(function TranscriptRow({
       onAskAnswer={onAskAnswer}
       onAskType={onAskType}
       shellActions={shellActions}
+      animateIn={animateIn}
+      planOutcome={planOutcome}
     />
   );
   if (!animateIn) return row;
@@ -234,6 +239,8 @@ function TranscriptRowBody({
   onAskAnswer,
   onAskType,
   shellActions,
+  animateIn = false,
+  planOutcome,
 }: {
   item: Item;
   /** This is the Ken reply currently streaming in, so his face talks. */
@@ -254,6 +261,9 @@ function TranscriptRowBody({
   onAskType?: (itemId: number, promptId: string, questionId: string, seed?: string) => void;
   /** Run, cancel or stop the user's own `!` commands. */
   shellActions?: ShellActions;
+  /** A row that just arrived (plays its entrance). */
+  animateIn?: boolean;
+  planOutcome?: PlanDecision;
 }): React.ReactElement | null {
   switch (item.kind) {
     case "user": {
@@ -454,7 +464,7 @@ function TranscriptRowBody({
         </div>
       );
     case "plan":
-      return <PlanModeLogo reason={item.reason} />;
+      return <PlanModeLogo reason={item.reason} fresh={animateIn} outcome={planOutcome} />;
     case "plan_decision":
       return <PlanDecisionNotice decision={item.decision} variantKey={String(item.id)} />;
     case "ask":

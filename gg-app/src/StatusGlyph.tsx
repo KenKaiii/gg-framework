@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ink, useThemeName } from "./studio-ink";
+import { hotInk, useThemeName } from "./studio-ink";
 import { subscribeTick } from "./studio-ticker";
 import type { SessionStatus } from "./agent";
 import { PixelCheck } from "./PixelCheck";
@@ -24,7 +24,7 @@ const CHAR: Readonly<Record<Exclude<SessionStatus, "run" | "ok">, string>> = {
 /** How long one mark crossfades into the next (`.g-in` / `.g-out` in Studio.css). */
 const FADE_MS = 260;
 
-/** The working mark: a ring of dashes that turns, brightest at its head. */
+/** The working mark: a ring of dashes that turns, brightest at its head, and the head is warm. */
 function paintRing(g: CanvasRenderingContext2D, size: number, t: number, seed: number): void {
   const n = 11;
   const r = size * 0.36;
@@ -33,7 +33,8 @@ function paintRing(g: CanvasRenderingContext2D, size: number, t: number, seed: n
   g.lineWidth = Math.max(1, size * 0.085);
   for (let i = 0; i < n; i++) {
     const a0 = rot + (i / n) * Math.PI * 2;
-    g.strokeStyle = ink(0.2 + 0.8 * (i / (n - 1)));
+    const k = i / (n - 1);
+    g.strokeStyle = hotInk(Math.max(0, (k - 0.45) / 0.55), 0.2 + 0.8 * k);
     g.beginPath();
     g.arc(size / 2, size / 2, r, a0, a0 + ((Math.PI * 2) / n) * 0.45);
     g.stroke();

@@ -99,6 +99,11 @@ describe("TitleBarActions Live key", () => {
     expect(onToggle).toHaveBeenCalled();
   });
 
+  it("leaves the title row while the preview panel shows: the panel's head carries it", () => {
+    renderTitleBar({ liveKey: { state: "live", open: true, onToggle: vi.fn(), inPanel: true } });
+    expect(screen.queryByRole("button", { name: /Live preview/ })).toBeNull();
+  });
+
   it("names every state, and stays out of goals", () => {
     renderTitleBar({ liveKey: { state: "stopped", open: true, onToggle: vi.fn() } });
     expect(

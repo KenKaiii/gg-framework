@@ -94,13 +94,14 @@ A Code-mode window is one session on one project folder. You type in the compose
 
 ### Preview inside the window
 
-- Click **Live** (or **Preview**) left of **Commit** in the title row to open the preview panel on the right. Its dot pulses green while the app runs. Click it again to close the panel.
-- The open page shows on top, scaled to fit. Every page of the project shows underneath as a live thumbnail, read from your framework's page files (Next, SvelteKit, Astro, Nuxt, Remix, or plain `.html`). Pages with a variable in their address, like `/posts/[id]`, aren't listed. Click a thumbnail, or use the arrow keys, to open that page. The page-strip key hides the thumbnails.
+- Click **Live** (or **Preview**) left of **Commit** in the title row to open the preview panel on the right. Its dot pulses green while the app runs. While the panel is open, the key moves to the panel's top-left corner, at the head of its tools; click it there to close the panel.
+- The open page shows on top, scaled to fit. Every page of the project shows underneath as a live thumbnail, read from your framework's page files (Next, SvelteKit, Astro, Nuxt, Remix, or plain `.html`). Pages with a variable in their address, like `/posts/[id]`, aren't listed. Click a thumbnail, or use the arrow keys, to open that page. The page-strip key hides the thumbnails. A project with a single page shows no thumbnails. For a site served from one of its folders, the pages are listed as that server serves them.
 - The panel updates as GG saves. A thumbnail says **Editing** while GG changes its page, then **Updated**.
 - Click the pointer key, then click an element on the page. It shows as a chip above the message box, like an attachment; type what to change and send, and GG gets the element with your message. Picking stays on, so you can pick again (a new pick replaces the chip) until you click the pointer key again or press Esc. There's no separate chat in the panel.
-- The width keys show the page at desktop, tablet or phone width. Zoom with the − and + keys, a pinch, or ⌘/Ctrl+scroll over the page (⌘+, ⌘− and ⌘0 work too); the percentage key fits the page to the panel again. A plain scroll still scrolls your app. The globe key opens the page in your browser. Drag the panel's left edge, or focus it and use the arrow keys, to resize it; the width is remembered per project.
+- The width keys show the page at desktop, tablet or phone width. Zoom with the − and + keys, a pinch, or ⌘/Ctrl+scroll over the page (⌘+, ⌘− and ⌘0 work too); the percentage key fits the page to the panel again. A plain scroll still scrolls your app. The globe key opens the page in your browser. The × key disconnects the preview and hides the panel; your dev server keeps running, and clicking **Live** again reconnects. Drag the panel's left edge, or focus it and use the arrow keys, to resize it; the width is remembered per project.
 - With the sidebar hidden, the page's tools sit in the title row next to **Live** and **Commit**. In a narrow window the less-used ones step aside first; the width keys and the pointer key stay.
-- If nothing is running, the panel shows the dev command it found and **Start dev server**, which asks GG in this chat to start it. If the dev server stops, click **Restart**. A project with no web app says so.
+- You can move the window by dragging the panel's empty space around the page.
+- If nothing is running, the panel shows the dev command it found and **Start dev server**, which asks GG in this chat to start it. The key follows the project: **Serve its pages** for plain HTML files, and **Preview its UI** for a desktop app built with Electron, Electrobun, Tauri, Wails or Neutralino. That shows the app's windows as web pages; anything that needs the desktop app itself won't work there. If the dev server stops, click **Restart**. A project with no web app says so.
 - In a window narrower than 1280px the sidebar steps aside while the panel is open. Under 960px the panel slides over the chat; the back key or Esc returns to the chat.
 
 ## Testing in a real browser
@@ -142,13 +143,14 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 ## Plan mode and plan review
 
-- In plan mode GG reads and plans but edits nothing. A **Plan mode** line appears in the chat with GG's reason for planning under it.
+- In plan mode GG reads and plans but edits nothing. A **Plan mode** line appears in the chat with GG's reason for planning under it. Once you decide, the line reads APPROVED, REVISED or SHELVED.
 - There is no plan-mode switch for the user. GG enters plan mode itself for larger or riskier changes, and you can ask it to plan first.
 - When GG finishes a plan, the **Plan review** screen opens with the plan and the status **Your call on the plan**.
   - **Accept plan**: GG leaves plan mode and carries the plan out.
   - **Reject**: turns the plan down. GG doesn't start the work.
   - Type in the **Tell GG what to change in the plan…** box and press Enter (or click send) to ask for a revision. GG revises and shows the plan again.
-  - A few critters pace over the plan's message box while it waits for you. They're decoration.
+  - A few critters walk a floor marked with one numbered stake per step. One keeps pace as you scroll, they react when you point at Accept or Reject, and they play out your decision before the screen closes. They're decoration.
+  - Switching to another conversation doesn't lose the plan. Open that conversation again and the Plan review screen comes back.
 - While Autopilot is on, Ken may review the plan as well. The status then reads **Ken is reviewing it. Your call still wins**.
 - During a run, the activity bar shows plan progress as "Plan: step X of Y". Each finished step leaves a line in the chat such as "✓ Step 2 completed".
 

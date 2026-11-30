@@ -18,6 +18,7 @@ import {
 import { StudioIcon, type StudioIconName } from "./studio-icons";
 import type { AppPreview as Preview } from "./useAppPreview";
 import "./AppPreview.css";
+import { previewStart } from "./preview-start";
 
 export interface PickedOnPage {
   element: PickedElement;
@@ -83,6 +84,7 @@ export function AppPreview({
   project,
   overlay,
   toolsHost = null,
+  liveKey = null,
   onClose,
   onPick,
 }: {
@@ -96,10 +98,13 @@ export function AppPreview({
    * page's tools go there, beside Live and Commit. Without it they get a row here.
    */
   toolsHost?: HTMLElement | null;
+  /** The Live key while the panel shows: it heads the panel's tools, at its left edge. */
+  liveKey?: React.ReactNode;
   onClose: () => void;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
   const { phase, open } = preview;
+  const headTarget: HeadTarget = toolsHost ? (open ? toolsHost : null) : "inline";
   const live = phase === "live" && Boolean(preview.status?.url);
   const [short, setShort] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
@@ -138,14 +143,104 @@ export function AppPreview({
           key={preview.status?.url ?? ""}
           preview={preview}
           short={short}
-          toolsTarget={toolsHost ? (open ? toolsHost : null) : "inline"}
+          toolsTarget={headTarget}
+          lead={liveKey}
+          pane={sectionRef}
           onPick={onPick}
         />
       ) : (
-        <EmptyState preview={preview} project={project} onClose={onClose} />
+        <>
+          {liveKey && <PaneHead target={headTarget} lead={liveKey} pane={sectionRef} />}
+          <EmptyState preview={preview} project={project} onClose={onClose} />
+        </>
       )}
     </section>
   );
+}
+
+/** Where the panel's head goes: a row of its own, the title row, or nowhere (panel closed). */
+type HeadTarget = "inline" | HTMLElement | null;
+
+// The title row keeps this much of its title before the head may reach over it.
+const TITLE_ROOM = 160;
+// The head's own inset from the panel's edge (`.pv-bar`'s padding).
+const HEAD_INSET = 8;
+
+/**
+ * In the title row, the head runs from the panel's left edge to the row's end,
+ * so its first key (Live) lines up with the panel under it, whatever the
+ * window's layout. Measured: the panel's edge moves with every resize.
+ */
+function useAlignToPane(
+  ref: React.RefObject<HTMLElement | null>,
+  pane: React.RefObject<HTMLElement | null>,
+  on: boolean,
+): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const panel = pane.current;
+    if (!el) return;
+    if (!on || !panel || typeof ResizeObserver === "undefined") {
+      el.style.width = "";
+      return;
+    }
+    const fit = (): void => {
+      const box = el.getBoundingClientRect();
+      const title = el.closest(".wtop")?.querySelector(".wtitle");
+      const floor = title ? title.getBoundingClientRect().left + TITLE_ROOM : -Infinity;
+      const left = Math.max(panel.getBoundingClientRect().left + HEAD_INSET, floor);
+      const width = Math.max(0, Math.round(box.right - left));
+      if (Math.abs(box.width - width) > 0.5) el.style.width = `${width}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(panel);
+    const row = el.closest(".wtop");
+    if (row) ro.observe(row);
+    window.addEventListener("resize", fit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", fit);
+      el.style.width = "";
+    };
+  }, [ref, pane, on]);
+}
+
+/** The panel's head: the Live key at its left, the page's tools at its right. */
+function PaneHead({
+  target,
+  lead,
+  pane,
+  children,
+}: {
+  target: HeadTarget;
+  lead: React.ReactNode;
+  pane: React.RefObject<HTMLElement | null>;
+  children?: React.ReactNode;
+}): React.ReactElement | null {
+  const ref = useRef<HTMLDivElement>(null);
+  useAlignToPane(ref, pane, target instanceof HTMLElement && Boolean(lead));
+  const head = (
+    <div
+      ref={ref}
+      className="pv-tools"
+      role="toolbar"
+      aria-label="Preview"
+      data-lead={lead ? "" : undefined}
+      data-tauri-drag-region
+    >
+      {lead}
+      {lead && <span className="pv-tools-gap" data-tauri-drag-region />}
+      {children}
+    </div>
+  );
+  if (target === "inline")
+    return (
+      <div className="pv-bar" data-tauri-drag-region>
+        {head}
+      </div>
+    );
+  return target ? createPortal(head, target) : null;
 }
 
 /** Every "nothing to show" case names its cause and offers one next step. */
@@ -206,17 +301,20 @@ function EmptyState({
       text = error ?? "The preview didn't start.";
       actions = close;
       break;
-    default:
+    default: {
+      const start = previewStart(preview.stack);
       title = `${project} isn't running`;
+      text = start.note;
       actions = (
         <button type="button" className="key primary" onClick={preview.start}>
-          Start dev server
+          {start.label}
         </button>
       );
+    }
   }
   return (
-    <div className="pv-stage pv-blank" role="region" aria-label="Preview">
-      <div className="pv-empty" key={phase}>
+    <div className="pv-stage pv-blank" role="region" aria-label="Preview" data-tauri-drag-region>
+      <div className="pv-empty" key={phase} data-tauri-drag-region>
         <div className="pv-ghost" aria-hidden="true">
           <i />
           <i />
@@ -240,12 +338,17 @@ function LiveView({
   preview,
   short,
   toolsTarget,
+  lead,
+  pane,
   onPick,
 }: {
   preview: Preview;
   short: boolean;
   /** Where the tools go: a row of their own, the title row, or nowhere (panel closed). */
-  toolsTarget: "inline" | HTMLElement | null;
+  toolsTarget: HeadTarget;
+  /** The Live key, ahead of the tools. */
+  lead: React.ReactNode;
+  pane: React.RefObject<HTMLElement | null>;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
   const { pages, status, marks, updates } = preview;
@@ -441,7 +544,7 @@ function LiveView({
 
   const route = routeOf(shownUrl);
   const tools = (
-    <div className="pv-tools" role="toolbar" aria-label="Preview">
+    <>
       <button
         type="button"
         className="key key-sm key-icon reload"
@@ -512,7 +615,7 @@ function LiveView({
       >
         <StudioIcon name="cursor" size={14} />
       </button>
-      {pages.length > 0 && (
+      {pages.length > 1 && (
         <button
           type="button"
           className="key key-sm key-icon strip-key"
@@ -534,15 +637,22 @@ function LiveView({
       >
         <StudioIcon name="globe" size={14} />
       </button>
-    </div>
+      <button
+        type="button"
+        className="key key-sm key-icon disconnect"
+        aria-label="Disconnect the preview"
+        title="Disconnect and hide the preview. Your dev server keeps running."
+        onClick={preview.disconnect}
+      >
+        <StudioIcon name="x" size={14} />
+      </button>
+    </>
   );
   return (
     <>
-      {toolsTarget === "inline" ? (
-        <div className="pv-bar">{tools}</div>
-      ) : toolsTarget ? (
-        createPortal(tools, toolsTarget)
-      ) : null}
+      <PaneHead target={toolsTarget} lead={lead} pane={pane}>
+        {tools}
+      </PaneHead>
       <div
         ref={stageRef}
         id="pv-stage"
@@ -551,6 +661,9 @@ function LiveView({
         aria-label={`${current?.name ?? route} page`}
         data-pick={picking || undefined}
         data-zoomed={zoom !== null || undefined}
+        // Its empty space moves the window, except once zoomed: then it scrolls,
+        // and a press on its scrollbar must not start a window drag.
+        data-tauri-drag-region={zoom === null || undefined}
       >
         <div
           ref={fitRef}
@@ -576,7 +689,8 @@ function LiveView({
           </div>
         </div>
       </div>
-      {pages.length > 0 && (
+      {/* One page needs no strip: it's already on show. */}
+      {pages.length > 1 && (
         <PageStrip
           hidden={!strip}
           pages={pages}
@@ -765,9 +879,12 @@ function PageStrip({
       onKeyDown={onKeyDown}
     >
       {groups.map((g) => (
-        <div className="pv-group" role="presentation" key={g.label}>
-          <span className="pv-glabel">{g.label}</span>
-          <div className="pv-row" role="presentation">
+        // The strip itself scrolls (its scrollbar must not drag), so its groups carry the drag.
+        <div className="pv-group" role="presentation" key={g.label} data-tauri-drag-region>
+          <span className="pv-glabel" data-tauri-drag-region>
+            {g.label}
+          </span>
+          <div className="pv-row" role="presentation" data-tauri-drag-region>
             {g.pages.map((p) => {
               const mark = marks[p.route];
               const portrait = size.height > size.width;

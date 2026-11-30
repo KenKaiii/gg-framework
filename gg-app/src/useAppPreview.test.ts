@@ -8,6 +8,7 @@ const agent = vi.hoisted(() => ({
   getLivePreviewStatus: vi.fn(),
   getLivePreviewPages: vi.fn(),
   startLivePreview: vi.fn(),
+  stopLivePreview: vi.fn(),
 }));
 vi.mock("./agent", () => ({
   ...agent,
@@ -145,5 +146,59 @@ describe("useAppPreview", () => {
     act(() => result.current.setWidth(612.4));
     expect(result.current.width).toBe(612);
     expect(localStorage.getItem("gg-preview-width:/work/shop")).toBe("612");
+  });
+
+  // Regression: pages were listed before the dev server was known, so a plain
+  // site served from a sub-folder kept addresses its server 404s.
+  it("lists the pages again once a dev server is running", async () => {
+    agent.startLivePreview.mockResolvedValue(LIVE);
+    const { result } = setup();
+    await waitFor(() => expect(agent.getLivePreviewPages).toHaveBeenCalledTimes(1));
+    act(() => result.current.setOpen(true));
+    await waitFor(() => expect(result.current.phase).toBe("live"));
+    // Opening reads them, and the running server reads them again.
+    await waitFor(() => expect(agent.getLivePreviewPages).toHaveBeenCalledTimes(3));
+  });
+
+  it("knows the stack before the panel opens, and starts GG with it", async () => {
+    agent.getLivePreviewPages.mockResolvedValue({
+      ...PAGES,
+      stack: { kind: "desktop", shell: "Tauri" },
+    });
+    const { result, onStartDevServer } = setup();
+    await waitFor(() => expect(result.current.stack).toEqual({ kind: "desktop", shell: "Tauri" }));
+    act(() => result.current.start());
+    expect(onStartDevServer).toHaveBeenCalledWith({ kind: "desktop", shell: "Tauri" });
+  });
+
+  it("disconnects: stops the preview and hides the panel", async () => {
+    agent.startLivePreview.mockResolvedValue(LIVE);
+    agent.stopLivePreview.mockResolvedValue({ running: false, url: null, target: null });
+    const { result } = setup();
+    act(() => result.current.setOpen(true));
+    await waitFor(() => expect(result.current.phase).toBe("live"));
+    act(() => result.current.disconnect());
+    expect(result.current.open).toBe(false);
+    await waitFor(() => expect(result.current.status?.running).toBe(false));
+    expect(agent.stopLivePreview).toHaveBeenCalledOnce();
+    expect(localStorage.getItem("gg-preview-open:/work/shop")).toBe("0");
+  });
+
+  // Regression: switching conversation closed the old session's preview, and
+  // the panel said "isn't running" until its next check reconnected.
+  it("reconnects at once when the window switches conversation", async () => {
+    agent.startLivePreview.mockResolvedValue(LIVE);
+    const { result, rerender, onStartDevServer } = setup({ session: "/s/a.jsonl" });
+    act(() => result.current.setOpen(true));
+    await waitFor(() => expect(result.current.phase).toBe("live"));
+    const before = agent.startLivePreview.mock.calls.length;
+    rerender({
+      enabled: true,
+      cwd: "/work/shop",
+      running: false,
+      onStartDevServer,
+      session: "/s/b.jsonl",
+    });
+    await waitFor(() => expect(agent.startLivePreview.mock.calls.length).toBe(before + 1));
   });
 });

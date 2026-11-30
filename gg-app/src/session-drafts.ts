@@ -9,7 +9,9 @@ export const DRAFTS_KEY = "gg-composer-drafts";
 /** The most drafts kept; the oldest go first. */
 export const MAX_DRAFTS = 50;
 const SAVE_DELAY_MS = 250;
-const NEW_PREFIX = "new:";
+/** Keys for a session with no file yet. */
+export const NEW_DRAFT_PREFIX = "new:";
+const NEW_PREFIX = NEW_DRAFT_PREFIX;
 
 /**
  * Pure: whose draft the composer holds. A saved session is its file; a new one

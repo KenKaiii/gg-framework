@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { asciiStyle } from "./ascii-metrics";
 import { BEAM_FRAMES, beamFrame, groundText, risingGround } from "./ascii-ground";
 import { CritterMark } from "./CritterMark";
 import { pickCritter, hashKey } from "./critter-sprites";
 import { collectFloorAgents, isOut, type CritterGroup, type FloorAgent } from "./floor-agents";
 import { prefersReducedMotion } from "./transcript-motion";
+import { GROUND_CW, GROUND_PROBE, useGroundFit } from "./useGroundFit";
+
+export { laneSize } from "./useGroundFit";
 
 /** One frame of the lane's ASCII animations (the beam, the ground rising). */
 export const LANE_FRAME_MS = 45;
@@ -14,18 +17,6 @@ const RISE_FRAMES = 16;
 const STAGGER_FRAMES = 13;
 /** The beam frame at which the critter appears inside it. */
 const APPEAR_AT = 6;
-/** Character width of the ground, in px. */
-const GROUND_CW = 4;
-/** Critter size: grows with the lane, from a narrow tile to a wide window. */
-const MIN_SIZE = 18;
-const MAX_SIZE = 28;
-/** Cells in the hidden probe the ground's real cell width is measured from. */
-const PROBE = 20;
-
-/** Pure: the critters' size for a lane this many px wide. */
-export function laneSize(width: number): number {
-  return Math.max(MIN_SIZE, Math.min(MAX_SIZE, Math.round(width / 48)));
-}
 
 type Phase = "in" | "on" | "out";
 
@@ -105,6 +96,18 @@ export function stepWalkers(walkers: readonly LaneWalker[]): LaneWalker[] {
   });
 }
 
+/**
+ * Pure: how warm a critter's ink is. It appears inside the beam at full heat,
+ * cools to plain ink by the time the beam has gone, and warms again leaving.
+ */
+export function walkerHeat(w: Pick<LaneWalker, "phase" | "frame">): number {
+  if (w.phase === "in") {
+    return Math.max(0, Math.min(1, 1 - (w.frame - APPEAR_AT) / (BEAM_FRAMES - APPEAR_AT)));
+  }
+  if (w.phase === "out") return Math.max(0, Math.min(1, w.frame / APPEAR_AT));
+  return 0;
+}
+
 function Tag({ agent, side }: { readonly agent: FloorAgent; readonly side: "l" | "r" }) {
   return (
     <span className="tag" data-side={side}>
@@ -131,10 +134,9 @@ export function AsciiLane({
   const instant = prefersReducedMotion();
   const [walkers, setWalkers] = useState<LaneWalker[]>(() => syncWalkers([], agents, true));
   const [rise, setRise] = useState(RISE_FRAMES + 8);
-  const [cols, setCols] = useState(0);
-  const [size, setSize] = useState(MIN_SIZE);
   const trackRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLPreElement>(null);
+  const { cols, size } = useGroundFit(trackRef, probeRef);
   const open = walkers.length > 0;
   const wasOpen = useRef(open);
 
@@ -159,32 +161,6 @@ export function AsciiLane({
     return () => window.clearInterval(id);
   }, [moving]);
 
-  // The ground spans the lane, so it's drawn once the lane has a width. The
-  // cell is measured off a probe in the same box, so the window's zoom (or a
-  // late font) can't leave the ground covering only part of the lane.
-  useLayoutEffect(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    let alive = true;
-    const measure = (): void => {
-      if (!alive) return;
-      const lane = el.getBoundingClientRect().width;
-      const probe = probeRef.current?.getBoundingClientRect().width ?? 0;
-      const cell = probe > 0 ? probe / PROBE : GROUND_CW;
-      setCols(Math.max(0, Math.floor(lane / cell)));
-      setSize(laneSize(el.clientWidth));
-    };
-    measure();
-    void document.fonts?.ready.then(measure);
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => {
-      alive = false;
-      ro.disconnect();
-    };
-  }, []);
-
   const ground = groundText(cols);
   return (
     <div
@@ -194,7 +170,7 @@ export function AsciiLane({
     >
       <div className="lane-inner">
         <pre ref={probeRef} className="ascii cw-probe" style={asciiStyle(GROUND_CW)}>
-          {"█".repeat(PROBE)}
+          {"█".repeat(GROUND_PROBE)}
         </pre>
         <div className="track" ref={trackRef}>
           {walkers.map((w) => {
@@ -223,6 +199,7 @@ export function AsciiLane({
                   size={size}
                   walking={w.phase === "on"}
                   align="bottom"
+                  heat={walkerHeat(w)}
                 />
                 {beaming && (
                   <pre className="ascii beam" style={asciiStyle(3)}>

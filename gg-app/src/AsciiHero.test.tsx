@@ -30,3 +30,29 @@ describe("AsciiHero", () => {
     expect(raf).not.toHaveBeenCalled();
   });
 });
+
+describe("AsciiHero heat", () => {
+  it("paints the phrase with coral cells while it changes, and the icosahedron plain", () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: false,
+      media,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const { container } = render(<AsciiHero />);
+    // Run the clock into the first change between phrases.
+    for (let ms = 0; ms <= 2600; ms += 50) frames.shift()?.(ms);
+    const [icosa, words] = [...container.querySelectorAll("pre")];
+    expect(words?.querySelector(".ah-hot, .ah-warm")).toBeTruthy();
+    expect(icosa?.querySelector("span")).toBeNull();
+  });
+});

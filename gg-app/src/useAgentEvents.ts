@@ -72,6 +72,7 @@ import type { PendingAttachment } from "./attachments";
 import type { Item } from "./App";
 import { readChatError } from "./chat-error";
 import type { LiveTextStore } from "./live-text";
+import type { PlanDecision } from "./PlanDecisionNotice";
 import { lastIssuedId } from "./transcript-item";
 
 /**
@@ -165,6 +166,8 @@ export interface AgentEventsDeps {
   planTotalRef: MutableRefObject<number>;
   planReviewPathRef: MutableRefObject<string | null>;
   pendingPlanTotalRef: MutableRefObject<number | null>;
+  /** A plan decision whose session_reset is due: its row leads the fresh transcript. */
+  pendingPlanDecisionRef: MutableRefObject<PlanDecision | null>;
   stickToBottomRef: MutableRefObject<boolean>;
   /** Where the streaming reply's text grows until it ends (live-text.ts). */
   liveText: LiveTextStore;
@@ -216,6 +219,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     planTotalRef,
     planReviewPathRef,
     pendingPlanTotalRef,
+    pendingPlanDecisionRef,
     stickToBottomRef,
     liveText,
     onGoalNeedsResume,
@@ -1511,7 +1515,13 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // Its row is going away with the transcript; nothing left to show.
           if (streamingIdRef.current !== null) liveText.release(streamingIdRef.current);
           stickToBottomRef.current = true;
-          setItems([]);
+          {
+            // An Accept's reset: its decision row leads the fresh transcript,
+            // ahead of the implementation run that starts right behind it.
+            const decision = pendingPlanDecisionRef.current;
+            pendingPlanDecisionRef.current = null;
+            setItems(decision ? [{ kind: "plan_decision", id: nextId(), decision }] : []);
+          }
           // The empty transcript must show the welcome screen, not the previous
           // run's status (for example "cancelled").
           setStatus("ready");
@@ -1639,6 +1649,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       planTotalRef,
       planReviewPathRef,
       pendingPlanTotalRef,
+      pendingPlanDecisionRef,
       stickToBottomRef,
       liveText,
       openPlanReview,

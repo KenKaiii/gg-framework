@@ -7,6 +7,7 @@ vi.mock("./agent", () => ({ openUrl: vi.fn(async () => {}) }));
 import { AppPreview, type PickedOnPage } from "./AppPreview";
 import { openUrl } from "./agent";
 import type { AppPreview as Preview } from "./useAppPreview";
+import { isDragRegion } from "./title-bar";
 
 afterEach(cleanup);
 
@@ -33,12 +34,14 @@ function preview(over: Partial<Preview> = {}): Preview {
     status: null,
     pages: [],
     devCommand: "pnpm dev",
+    stack: null,
     appDir: "",
     error: null,
     startLog: [],
     marks: {},
     updates: {},
     start: vi.fn(),
+    disconnect: vi.fn(),
     ...over,
   };
 }
@@ -282,6 +285,20 @@ describe("AppPreview live", () => {
     expect(level()).toBe("5%");
   });
 
+  it("moves the window from its empty space, but not from its pages or a zoomed stage", () => {
+    show(live());
+    const stage = document.getElementById("pv-stage")!;
+    expect(isDragRegion([stage, document.body])).toBe(true);
+    expect(isDragRegion([screen.getByTitle("Home, your app's page"), stage])).toBe(false);
+    expect(isDragRegion([screen.getByRole("toolbar", { name: "Preview" })])).toBe(true);
+    const row = document.querySelector(".pv-row")!;
+    expect(isDragRegion([row])).toBe(true);
+    expect(isDragRegion([document.getElementById("pv-strip")!])).toBe(false);
+    expect(isDragRegion([row.querySelector(".pv-thumb")!, row])).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(isDragRegion([stage])).toBe(false);
+  });
+
   it("resizes from the keyboard", () => {
     const slot = document.createElement("div");
     slot.className = "studio-aside";
@@ -307,5 +324,60 @@ describe("AppPreview live", () => {
     fireEvent.keyDown(split, { key: "Home" });
     expect(widths).toEqual([624, 440, 700]);
     slot.remove();
+  });
+
+  it("offers to preview a desktop app's windows, and says what won't work", () => {
+    const p = preview({ stack: { kind: "desktop", shell: "Electrobun" } });
+    show(p);
+    expect(screen.getByText(/Its Electrobun windows show here/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Preview its UI" }));
+    expect(p.start).toHaveBeenCalled();
+  });
+
+  it("disconnects and hides from its tools", () => {
+    const p = live();
+    show(p);
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect the preview" }));
+    expect(p.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("shows no page strip for a single page", () => {
+    show(live({ pages: [PAGES[0]] }));
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("button", { name: /page strip/ })).toBeNull();
+  });
+
+  it("heads the panel's tools with the Live key, in its own row or the title row", () => {
+    const key = <button type="button">Live key</button>;
+    render(
+      <AppPreview
+        preview={live()}
+        project="shop"
+        overlay={false}
+        liveKey={key}
+        onClose={vi.fn()}
+        onPick={vi.fn()}
+      />,
+    );
+    const bar = screen.getByRole("toolbar", { name: "Preview" });
+    expect(bar.closest(".pv-bar")).toBeTruthy();
+    expect(bar.firstElementChild?.textContent).toBe("Live key");
+    cleanup();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    render(
+      <AppPreview
+        preview={preview({ open: true })}
+        project="shop"
+        overlay={false}
+        toolsHost={host}
+        liveKey={key}
+        onClose={vi.fn()}
+        onPick={vi.fn()}
+      />,
+    );
+    // Not running yet: the head still carries the key, with no page tools.
+    expect(host.querySelector("[role=toolbar]")?.textContent).toBe("Live key");
+    host.remove();
   });
 });

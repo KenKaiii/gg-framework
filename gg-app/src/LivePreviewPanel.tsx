@@ -1,4 +1,6 @@
 import { useState } from "react";
+import type { PreviewStack } from "./agent";
+import { previewStart } from "./preview-start";
 import type { LivePreview } from "./useLivePreview";
 
 /**
@@ -8,9 +10,12 @@ import type { LivePreview } from "./useLivePreview";
  */
 export function LivePreviewPanel({
   preview,
+  stack = null,
   onStartDevServer,
 }: {
   preview: LivePreview;
+  /** How the project shows its UI, so the start key says what GG will do. */
+  stack?: PreviewStack | null;
   /** Asks this window's GG to start the project's dev server and open the preview. */
   onStartDevServer?: () => void;
 }): React.ReactElement {
@@ -19,6 +24,7 @@ export function LivePreviewPanel({
   const [typing, setTyping] = useState(false);
   const running = Boolean(status?.running && status.url);
   const shown = bare(status?.target ?? "") || "your dev server";
+  const start = previewStart(stack);
   const note = busy
     ? "Looking for this project's dev server…"
     : running
@@ -60,7 +66,7 @@ export function LivePreviewPanel({
                 disabled={busy}
                 onClick={onStartDevServer}
               >
-                Start dev server
+                {start.label}
               </button>
             ) : (
               <button

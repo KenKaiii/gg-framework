@@ -1,12 +1,42 @@
 // The window's live preview controls: start (optionally with a typed dev
 // server address), stop, status and the project's pages. Answered for the
 // window session in the `x-gg-session` header, before the request reaches it.
-import type http from "node:http";
+import http from "node:http";
 import { log } from "../../core/logger.js";
 import { daemonJson, daemonReadBody } from "../http.js";
 import type { SessionContext } from "../session-types.js";
 import type { LivePreviewManager } from "./manager.js";
-import { listProjectPages, type ProjectPages } from "./pages.js";
+import { listProjectPages, type PathAnswers, type ProjectPages } from "./pages.js";
+
+const PROBE_TIMEOUT_MS = 1500;
+
+/** Asks the dev server for a path: whether it serves it (2xx). Never follows redirects. */
+export function pathAnswers(target: URL): PathAnswers {
+  return (urlPath) =>
+    new Promise((resolve) => {
+      const req = http.request(
+        {
+          hostname: target.hostname,
+          port: target.port || 80,
+          path: urlPath,
+          method: "GET",
+          timeout: PROBE_TIMEOUT_MS,
+        },
+        (res) => {
+          const code = res.statusCode ?? 0;
+          res.resume();
+          req.destroy();
+          resolve(code >= 200 && code < 300);
+        },
+      );
+      req.on("error", () => resolve(false));
+      req.on("timeout", () => {
+        req.destroy();
+        resolve(false);
+      });
+      req.end();
+    });
+}
 
 export function handleLivePreviewRoutes(
   manager: LivePreviewManager,
@@ -15,7 +45,10 @@ export function handleLivePreviewRoutes(
   res: http.ServerResponse,
   url: string,
   method: string,
-  listPages: (cwd: string) => Promise<ProjectPages> = listProjectPages,
+  listPages: (
+    cwd: string,
+    opts?: { answers?: PathAnswers },
+  ) => Promise<ProjectPages> = listProjectPages,
 ): boolean {
   if (!url.startsWith("/live-preview/")) return false;
   if (method === "GET" && url === "/live-preview/status") {
@@ -26,7 +59,9 @@ export function handleLivePreviewRoutes(
     return true;
   }
   if (method === "GET" && url === "/live-preview/pages") {
-    void listPages(ctx.cwd).then(
+    // With a server running, its pages are where it actually serves them.
+    const target = manager.status(ctx.id).target;
+    void listPages(ctx.cwd, target ? { answers: pathAnswers(new URL(target)) } : {}).then(
       (pages) => daemonJson(res, 200, pages),
       (err: unknown) => daemonJson(res, 500, { error: errorText(err) }),
     );

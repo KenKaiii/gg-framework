@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AsciiLane, LANE_FRAME_MS, laneSize, stepWalkers, syncWalkers } from "./AsciiLane";
+import {
+  AsciiLane,
+  LANE_FRAME_MS,
+  laneSize,
+  stepWalkers,
+  syncWalkers,
+  walkerHeat,
+} from "./AsciiLane";
 import type { CritterGroup, FloorAgent } from "./floor-agents";
 import type { SubAgentLine } from "./SubAgentFeed";
 
@@ -104,5 +111,18 @@ describe("laneSize", () => {
     expect(laneSize(300)).toBe(18);
     expect(laneSize(1100)).toBeGreaterThan(18);
     expect(laneSize(4000)).toBe(28);
+  });
+});
+
+describe("walkerHeat", () => {
+  it("lands a critter hot, cools it as the beam goes, and warms it leaving", () => {
+    expect(walkerHeat({ phase: "in", frame: 0 })).toBe(1);
+    const mid = walkerHeat({ phase: "in", frame: 12 });
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(1);
+    expect(walkerHeat({ phase: "in", frame: 18 })).toBe(0);
+    expect(walkerHeat({ phase: "on", frame: 0 })).toBe(0);
+    expect(walkerHeat({ phase: "out", frame: 0 })).toBe(0);
+    expect(walkerHeat({ phase: "out", frame: 6 })).toBe(1);
   });
 });
