@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.124.0",
+    date: "2026-11-30",
+    items: [
+      "Never miss a finished task again. Sessions that wrap up while you are busy elsewhere now light up as `Unread` in the sidebar, in every window, and stay bright until you open them.",
+      "Switch away from a session that is running your app and it keeps going. Your `dev server` stays up in the background, waiting quietly until you come back.",
+      "Updates are one click from anywhere. A green `Update ready` key now sits at the bottom of the sidebar and fills a slick ASCII progress bar while it installs.",
+      "Smoother getting around. Pressing `Settings` again takes you right back to where you were, and switching sessions no longer flashes a stale checkmark.",
+    ],
+  },
+  {
     version: "0.123.1",
     date: "2026-11-30",
     items: [
