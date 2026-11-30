@@ -1,10 +1,10 @@
 import type { Dispatch, MutableRefObject, ReactNode, RefObject, SetStateAction } from "react";
-import { ArrowUpIcon, PaperclipIcon, SquareIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, SquareIcon } from "@phosphor-icons/react";
 import { ShellCommandMenu } from "./ShellCommandMenu";
 import type { ShellSuggestion } from "./agent";
+import { openImage } from "./ImageViewer";
 import {
   cancelKen,
-  openImageDataUrl,
   prewarmCache,
   type FileHit,
   type SlashCommand,
@@ -216,7 +216,7 @@ export function Composer({
       <AttachmentBar
         attachments={attachments}
         onRemove={removeAttachment}
-        onOpenImage={(src) => void openImageDataUrl(src)}
+        onOpenImage={(src, from) => openImage(src, from)}
         sendCount={sendCount}
       />
       <ReferencedFiles paths={mentionedPaths} onRemove={removeMentionChip} sendCount={sendCount} />
@@ -231,13 +231,6 @@ export function Composer({
             e.target.value = "";
           }}
         />
-        <button
-          className="icon-circle"
-          title="Attach files"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <PaperclipIcon size={15} />
-        </button>
         {leadAction}
         <div className="input-stack">
           {enhanceAnim && (

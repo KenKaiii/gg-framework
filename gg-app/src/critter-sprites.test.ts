@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CRITTER_CELLS, CRITTERS, pickCritter, renderCritterFrame } from "./critter-sprites";
+import { CRITTER_CELLS, CRITTERS, pickCritter } from "./critter-sprites";
 
 describe("critter roster", () => {
   it("has 19 critters with unique ids", () => {
@@ -8,42 +8,14 @@ describe("critter roster", () => {
   });
 
   it.each(CRITTERS.map((c) => [c.id, c] as const))(
-    "%s is a full 18×18 grid with every colour defined in both frames",
+    "%s is a full 18×18 grid in both frames",
     (_id, critter) => {
       expect(critter.rows).toHaveLength(CRITTER_CELLS);
-      const rows = [...critter.rows, ...Object.values(critter.alt)];
-      for (const row of rows) {
+      for (const row of [...critter.rows, ...Object.values(critter.alt)]) {
         expect(row).toHaveLength(CRITTER_CELLS);
-        for (const ch of row) {
-          if (ch !== ".") expect(critter.palette[ch], `${critter.id} "${ch}"`).toBeDefined();
-        }
       }
-      expect(critter.palette.B).toBeDefined();
     },
   );
-});
-
-describe("renderCritterFrame", () => {
-  const bee = CRITTERS.find((c) => c.id === "bee");
-  if (!bee) throw new Error("bee missing");
-
-  it("renders an SVG data URL using the critter's colours", () => {
-    const svg = decodeURIComponent(renderCritterFrame(bee, 0));
-    expect(svg.startsWith('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
-    expect(svg).toContain('viewBox="0 0 18 18"');
-    expect(svg).toContain(bee.palette.B);
-  });
-
-  it("is deterministic, and the second walk frame differs", () => {
-    expect(renderCritterFrame(bee, 0)).toBe(renderCritterFrame(bee, 0));
-    expect(renderCritterFrame(bee, 1)).not.toBe(renderCritterFrame(bee, 0));
-  });
-
-  it("paints every opaque cell the fill colour for the summon silhouette", () => {
-    const svg = decodeURIComponent(renderCritterFrame(bee, 0, "#ffffff"));
-    const fills = new Set([...svg.matchAll(/fill="([^"]+)"/g)].map((m) => m[1]));
-    expect([...fills]).toEqual(["#ffffff"]);
-  });
 });
 
 describe("pickCritter", () => {

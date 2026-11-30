@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { theme } from "./theme";
+import { useId, useState } from "react";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
 import { createProject, selectProject } from "./agent";
+import { Field, FormActions, FormField, Pill, SetNote } from "./settings-ui";
 
 interface Props {
   /** Where new projects are created — shown so the user knows the destination. */
@@ -24,6 +24,8 @@ export function NewProjectModal({ projectsRoot, onClose, onCreated }: Props): Re
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const nameId = useId();
+  const hintId = useId();
 
   const slug = slugify(name);
   const canCreate = slug.length > 0 && !busy;
@@ -44,34 +46,39 @@ export function NewProjectModal({ projectsRoot, onClose, onCreated }: Props): Re
 
   return (
     <Modal title="New project" onClose={onClose}>
-      <input
-        className="modal-input"
-        style={{ color: theme.text, background: theme.inputBackground }}
-        value={name}
-        placeholder="my-project"
-        autoFocus
-        onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") void create();
-        }}
-      />
-      <div className="modal-hint" style={{ color: theme.textDim }}>
-        Creates{" "}
-        <span style={{ color: theme.textMuted }}>
-          {projectsRoot}/{slug || "\u2026"}
-        </span>
-      </div>
-      {error && (
-        <div className="modal-error" style={{ color: theme.error }}>
-          {error}
-        </div>
-      )}
-      <div className="modal-actions">
+      <FormField
+        label="Name"
+        htmlFor={nameId}
+        hintId={hintId}
+        hint={
+          <>
+            Creates{" "}
+            <span className="cs-form-path">
+              {projectsRoot}/{slug || "…"}
+            </span>
+          </>
+        }
+      >
+        <Field
+          id={nameId}
+          wide
+          value={name}
+          placeholder="my-project"
+          aria-describedby={hintId}
+          autoFocus
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void create();
+          }}
+        />
+      </FormField>
+      {error && <SetNote tone="bad">{error}</SetNote>}
+      <FormActions>
         <ModalDismissButton onClick={onClose}>Cancel</ModalDismissButton>
-        <button className="modal-btn primary" disabled={!canCreate} onClick={() => void create()}>
-          {busy ? "Creating\u2026" : "Create"}
-        </button>
-      </div>
+        <Pill primary disabled={!canCreate} onClick={() => void create()}>
+          {busy ? "Creating…" : "Create"}
+        </Pill>
+      </FormActions>
     </Modal>
   );
 }

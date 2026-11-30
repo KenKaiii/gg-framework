@@ -1,6 +1,7 @@
 # Checklist, project health and safety
 
 ## Contents
+
 - The Checklist screen
 - Every group and item
 - Agent setup and `/init`
@@ -21,9 +22,9 @@ This page covers two things: checking the user's own project (the Checklist and 
 
 ## The Checklist screen
 
-- **Checklist** in a Code-mode window opens the full-page **Project checklist**: GG Coder's built-in project health checks, grouped and listed in recommended run order.
+- **Checklist** in a Code-mode window's **More** panel, or **Project checklist** on the icon rail, opens the full-page **Project checklist**: GG Coder's built-in project health checks, grouped and listed in recommended run order.
 - Three views sit at the top: **All checks**, **Needs review** (anything not passed or not applicable) and **Findings** (checks whose recorded result reported issues).
-- Each item shows its title, a short purpose tooltip and its current state, such as **Not reviewed**, **Not applicable**, a "Checked" date, or "Review due".
+- Each item shows its title, a short purpose tooltip and its current state, such as **Not reviewed**, **Not applicable**, a "Checked" date, or "Review due". A mark beside it sums this up: a small pixel check when passed, ? findings or a review due, – not applicable, and a turning ring while it checks.
 - Some items also show what GG detected automatically, for example that a CI workflow or a README exists. Detected setup is only a hint. It is never a pass on its own; an item passes only after a recorded review.
 - If part of the setup couldn't be looked at, the screen says **Some setup could not be inspected**.
 
@@ -64,8 +65,8 @@ Several items load a bundled skill first: Secrets kept out, Dependencies and Sec
 
 ## Project health badge and panel
 
-- The workspace header shows a **Project health** score from 0 to 100. It rescans automatically ("Rescans every 2 min"); while it runs you see "Scanning the project…", and a project it can't score shows **Not scored**.
-- Click the badge for the **Health breakdown**. **Project Health** in the deck opens the same scores in a panel.
+- **Project Health** in the **More** panel shows a **Project health** score from 0 to 100. It rescans automatically ("Rescans every 2 min"); while it runs you see shimmering ASCII placeholder rows, and a project it can't score shows **Not scored**.
+- The panel shows the **Health breakdown** for each category.
 - The score combines four categories: File size (files that are very long, weighted more when they change often), Repo hygiene (secret files that are committed or not ignored, large files, a missing .gitignore or lockfile), Safety net (checks such as tests and CI) and Debt markers (TODO-style markers).
 - Some problems hold the score down whatever the rest looks like. A committed secret holds it at 40, and a failed latest CI run holds it at 70. The breakdown says which ("Held at …").
 - The scan reports where a suspected secret is and what kind it is, never its value.
@@ -114,7 +115,7 @@ Several items load a bundled skill first: Secrets kept out, Dependencies and Sec
 
 ## macOS Full Disk Access
 
-- On macOS, Settings > General > Permissions shows whether GG Coder has Full Disk Access. **Grant Permissions…** opens System Settings. It is optional and only needed if you want GG to reach protected folders.
+- On macOS, the **Full Disk Access** row in **Settings** › **General** (under **Files**) shows **Granted** with a ✓, or a **Grant access…** button that opens System Settings. It is optional and only needed if you want GG to reach protected folders.
 
 ## What the agent does without asking
 

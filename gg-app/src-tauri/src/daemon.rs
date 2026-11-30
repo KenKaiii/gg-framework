@@ -407,10 +407,22 @@ pub(crate) fn json_session_path(value: &serde_json::Value) -> Option<String> {
 
 /// DELETE /session/:id on the daemon (best-effort, fire-and-forget).
 pub(crate) async fn daemon_delete_session(app: &tauri::AppHandle, port: u16, id: &str) {
+    daemon_release_session(app, port, id, false).await;
+}
+
+/// Let go of a session: closed, or with `detach` (a window switching to
+/// another session) left running in the background if it's still working.
+pub(crate) async fn daemon_release_session(
+    app: &tauri::AppHandle,
+    port: u16,
+    id: &str,
+    detach: bool,
+) {
     let client = app.state::<reqwest::Client>().inner().clone();
+    let query = if detach { "?detach=1" } else { "" };
     let _ = client
         .delete(format!(
-            "{}/session/{}",
+            "{}/session/{}{query}",
             sidecar_base(port),
             urlencoding(id)
         ))

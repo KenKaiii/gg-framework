@@ -19,10 +19,8 @@ import {
 import { Badge } from "./Badge";
 import { sourceStyle } from "./source-style";
 import { ListSkeleton } from "./Skeleton";
+import { ScreenHead } from "./shell-head";
 import { useCachedList } from "./useCachedList";
-import { BackButton } from "./BackButton";
-import { WindowLayoutButton } from "./WindowLayoutButton";
-import { RadioButton } from "./RadioButton";
 import { NewProjectModal } from "./NewProjectModal";
 import { toast } from "./toast";
 
@@ -43,8 +41,6 @@ interface Props {
    * project list if the path isn't among the discovered projects.
    */
   initialProjectPath?: string | null;
-  /** Shown when the picker is reachable from an open project (enables "back"). */
-  onClose?: () => void;
 }
 
 /** A stand-in for a project not yet discovered: its folder name and path. */
@@ -59,11 +55,7 @@ function projectFromPath(path: string): DiscoveredProject {
  * latest sessions; picking "New session" or an existing session re-points this
  * window's agent at that project cwd.
  */
-export function ProjectPicker({
-  onChosen,
-  initialProjectPath,
-  onClose,
-}: Props): React.ReactElement {
+export function ProjectPicker({ onChosen, initialProjectPath }: Props): React.ReactElement {
   // Both lists are shown at once on a return visit and refreshed quietly
   // (see useCachedList). Discovery failing shows "Couldn't load" instead of
   // "No projects yet", but only when there's no earlier list to show.
@@ -234,59 +226,63 @@ export function ProjectPicker({
       title: "Open existing project",
     })
       .then((picked) => {
-        if (typeof picked === "string") choose(picked);
+        if (typeof picked !== "string") return;
+        // Removed from the sidebar earlier? Opening it again brings it back.
+        void setProjectHidden(picked, false).catch(() => {});
+        choose(picked);
       })
       .catch((e: unknown) => toast(`Couldn't open the folder picker: ${String(e)}`, "error"));
   }
 
   return (
     <div className="picker">
-      <div className="picker-head" data-tauri-drag-region>
-        {selected ? (
-          <BackButton label="All projects" onClick={() => setSelected(null)} />
-        ) : onClose ? (
-          <BackButton label="Back" onClick={onClose} />
-        ) : null}
-        <span className="picker-title">{selected ? selected.name : "Choose a project"}</span>
-        {!selected && !loading && !loadError && <Badge>{projects.length}</Badge>}
-        {!selected && !loading && projects.length > 0 && (
-          <input
-            className="picker-search"
-            type="text"
-            placeholder={"Search projects\u2026"}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="Search projects"
-          />
-        )}
-        <span className="picker-head-actions">
-          {selected ? (
-            <button
-              className="btn btn-primary btn-sm"
-              disabled={busy}
-              onClick={() => choose(selected.path)}
-            >
-              {"+ New session"}
-            </button>
-          ) : (
-            <>
-              <button
-                className="btn btn-ghost btn-sm"
-                disabled={busy}
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={openExisting}
-              >
-                {"Open existing"}
-              </button>
-              <button className="btn btn-primary btn-sm" onClick={() => setShowNew(true)}>
-                {"+ New project"}
-              </button>
-            </>
-          )}
-          <RadioButton />
-          <WindowLayoutButton />
-        </span>
-      </div>
+      <ScreenHead
+        title={
+          <>
+            <span className="picker-title">{selected ? selected.name : "Choose a project"}</span>
+            {!selected && !loading && !loadError && <Badge>{projects.length}</Badge>}
+          </>
+        }
+        trail={
+          <>
+            {!selected && !loading && projects.length > 0 && (
+              <input
+                className="picker-search"
+                type="text"
+                placeholder={"Search projects\u2026"}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search projects"
+              />
+            )}
+            <span className="picker-head-actions">
+              {selected ? (
+                <button
+                  className="btn btn-primary btn-sm"
+                  disabled={busy}
+                  onClick={() => choose(selected.path)}
+                >
+                  {"+ New session"}
+                </button>
+              ) : (
+                <>
+                  <button
+                    className="btn btn-ghost btn-sm"
+                    disabled={busy}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={openExisting}
+                  >
+                    {"Open existing"}
+                  </button>
+                  <button className="btn btn-primary btn-sm" onClick={() => setShowNew(true)}>
+                    {"+ New project"}
+                  </button>
+                </>
+              )}
+            </span>
+          </>
+        }
+      />
 
       {!selected ? (
         <div className="picker-list">
@@ -336,12 +332,8 @@ export function ProjectPicker({
                     {/* Where the project comes from, as tinted glass pills. */}
                     <span className="picker-sources">
                       {p.sources.map((s) => {
-                        const { label, color } = sourceStyle(s);
-                        return (
-                          <Badge key={s} color={color}>
-                            {label}
-                          </Badge>
-                        );
+                        const { label } = sourceStyle(s);
+                        return <Badge key={s}>{label}</Badge>;
                       })}
                     </span>
                   </button>
@@ -410,10 +402,7 @@ export function ProjectPicker({
                   </span>
                   <span className="picker-meta" style={{ color: theme.textMuted }}>
                     {isForeignSession(s) && (
-                      <Badge
-                        className="picker-source-tag"
-                        color={sourceStyle(s.source ?? "").color}
-                      >
+                      <Badge className="picker-source-tag">
                         {sourceStyle(s.source ?? "").label}
                       </Badge>
                     )}

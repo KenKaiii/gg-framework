@@ -93,38 +93,6 @@
   white-space: nowrap;
 }
 
-.led {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--led-off);
-  box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.25);
-}
-.led[data-state="on"] {
-  background: var(--primary-fill);
-  box-shadow: 0 0 5px var(--primary);
-}
-.led[data-state="ok"] {
-  background: var(--success);
-}
-.led[data-state="bad"] {
-  background: var(--error);
-}
-.led[data-state="warn"] {
-  background: var(--warning);
-}
-.led[data-state="run"] {
-  background: var(--warning);
-  animation: led-blink 0.9s steps(2, jump-none) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes led-blink {
-  50% {
-    opacity: 0.35;
-  }
-}
-
 /* Thinking: one dot per level the model supports, lit up to the current one. */
 .tdots {
   display: inline-flex;
@@ -150,62 +118,13 @@
   background: var(--critter);
 }
 
-/* ── Title bar: one row, frosted ──
-   The title bar floats over the conversation: text scrolls up beneath it and
-   stays faintly readable through a frost that fades out downward, with no
-   hard line at its edge. (The same frost the Goal farm already used.) */
-.chat-head {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 4;
-  border-bottom: 0;
-  background: transparent;
-}
-.chat-head::before,
-.chat-head::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 -28px;
-  z-index: -1;
-  pointer-events: none;
-}
-.chat-head::before {
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--bg) 82%, transparent),
-    color-mix(in srgb, var(--bg) 45%, transparent) 55%,
-    transparent
-  );
-  -webkit-backdrop-filter: blur(2px) saturate(140%);
-  backdrop-filter: blur(2px) saturate(140%);
-  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0) 45%, transparent);
-  mask-image: linear-gradient(to bottom, rgb(0 0 0) 45%, transparent);
-}
-.chat-head::after {
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0) 20%, transparent 65%);
-  mask-image: linear-gradient(to bottom, rgb(0 0 0) 20%, transparent 65%);
-}
-/* The conversation starts below the title bar and scrolls up under it. */
-.app:has(> .chat-head) .transcript {
-  padding-top: calc(40px + var(--space-4));
-  scroll-padding-top: 48px;
-  /* The dock floats over the bottom edge (below): reserve its height, so the
-     newest message rests just above it when scrolled to the end. */
-  padding-bottom: calc(var(--dock-h, 0px) + var(--space-4));
-  scroll-padding-bottom: var(--dock-h, 0px);
-}
-
 /* ── The dock: everything below the conversation, floating over it ──
    The live region, sub-agent lane, deck and update banner sit over the
    conversation's bottom edge. Messages scroll on behind them through the
    title bar's frost, mirrored: rising from the window's bottom, starting a
    little above the deck so text softens before it reaches it, with no hard
    edge anywhere. --dock-h (set in App.tsx) is its live height. */
-.app > .dock {
+.studio-main > .dock {
   position: absolute;
   left: 0;
   right: 0;
@@ -216,35 +135,15 @@
   isolation: isolate;
   pointer-events: none;
 }
-.app > .dock > * {
+.studio-main > .dock > * {
   pointer-events: auto;
 }
-/* The sub-agent lane walks the same column as the deck below it, with the
-   terrain's ends rounded off to match, rather than the window's full width. */
 /* The sub-agent lane walks the conversation's width (the chat's gutters,
    a touch wider than the deck below), and its terrain fades out at both
    ends instead of stopping on a hard edge. */
-.app > .dock > .critter-lane {
-  margin: 0 var(--gutter-chat);
-}
-.app > .dock > .critter-lane > .critter-terrain {
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent,
-    rgb(0 0 0) var(--space-12),
-    rgb(0 0 0) calc(100% - var(--space-12)),
-    transparent
-  );
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    rgb(0 0 0) var(--space-12),
-    rgb(0 0 0) calc(100% - var(--space-12)),
-    transparent
-  );
-}
-.app > .dock::before,
-.app > .dock::after {
+
+.studio-main > .dock::before,
+.studio-main > .dock::after {
   content: "";
   position: absolute;
   left: 0;
@@ -254,10 +153,10 @@
   z-index: -1;
   pointer-events: none;
 }
-.app > .dock {
+.studio-main > .dock {
   --dock-rise: var(--space-12);
 }
-.app > .dock::before {
+.studio-main > .dock::before {
   background: linear-gradient(
     to top,
     color-mix(in srgb, var(--bg) 82%, transparent),
@@ -269,14 +168,14 @@
   -webkit-mask-image: linear-gradient(to top, rgb(0 0 0) 75%, transparent);
   mask-image: linear-gradient(to top, rgb(0 0 0) 75%, transparent);
 }
-.app > .dock::after {
+.studio-main > .dock::after {
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   -webkit-mask-image: linear-gradient(to top, rgb(0 0 0) 60%, transparent 95%);
   mask-image: linear-gradient(to top, rgb(0 0 0) 60%, transparent 95%);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .app > .dock::before {
+  .studio-main > .dock::before {
     background: var(--bg);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -284,138 +183,112 @@
     mask-image: none;
     top: 0;
   }
-  .app > .dock::after {
+  .studio-main > .dock::after {
     display: none;
   }
 }
 
-.app:has(> .chat-head) .transcript-frame {
-  margin-top: 0;
-}
-@media (prefers-reduced-transparency: reduce) {
-  .chat-head::before {
-    background: var(--bg);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    -webkit-mask-image: none;
-    mask-image: none;
-    inset: 0;
-  }
-  .chat-head::after {
-    display: none;
-  }
-}
-.chat-head-strip {
-  display: grid;
-  /* Two equal sides around the title, so it sits on the window's own centre
-     line, not between whatever the sides hold. Each side is at least as wide
-     as its controls (a Goal's tally, view switch, pause and Commit); when the
-     row is too tight for both, the title gives way and ends in "…". */
-  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
-  align-items: center;
-  gap: var(--space-5);
-  height: 40px;
-  padding: 0 var(--space-4) 0 var(--space-4);
-}
-/* The traffic lights sit in the left side; matching room on the right keeps
-   the two sides equal, so the title still lands on the window's centre. */
-.platform-macos .chat-head-strip {
-  height: 38px;
-  padding: 0 var(--space-4) 1.5px var(--space-4);
-}
-/* The traffic lights end at about 68px; the back key starts a clear gap past
-   them, so it never reads as a fourth light. */
-.platform-macos .chat-head-lead {
-  padding-left: 80px;
-}
-.chat-head-lead {
-  justify-self: start;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.chat-head-lead > .btn-icon {
-  width: 26px;
-  height: 24px;
-}
-.chat-head-title {
-  justify-self: center;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-  max-width: 100%;
-  container: none;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.chat-head-accent-dot {
-  width: 12px;
-  height: 6px;
-  margin: 0;
-  border-radius: 1.5px;
-  transform: none;
-}
-.chat-head-title .chat-head-cwd,
-.chat-head-title .chat-head-link {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
-.chat-head-title .chat-head-link:hover:not(:disabled) {
-  color: var(--text);
-}
-.chat-head-sub {
-  flex: none;
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-}
-.chat-head-trail {
-  justify-self: end;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  position: relative;
-  white-space: nowrap;
-}
 .commit-key {
   padding: 0 3px 0 var(--space-5);
   gap: var(--space-4);
 }
+/* Nothing to commit: a quiet pixel check and the word, in sentence case. */
 .clean-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
   padding: 0 var(--space-2);
-  color: var(--text-muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-weight: 500;
   white-space: nowrap;
 }
-/* The tally is plain text beside a row of keys: the keys' 6px gap glued it to
-   the Chat / Workers switch. Extra room on both sides sets it apart from the
-   title and the controls (18px to the switch, 22px from the title at its
-   tightest). */
-.chat-head-trail .goal-tally {
-  margin: 0 var(--space-6);
-  font-size: var(--fs-xs);
+
+/* A started goal's readout: one quiet pill with its state mark (turning while
+   it works, a check once its tasks are done), the counts that aren't zero, and
+   its pause key. Numbers in ink, words dimmer; live work gets the brightest. */
+.goal-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 26px;
+  margin-right: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--key);
+  white-space: nowrap;
 }
-.chat-head-trail .rank-xp-chip-layer {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  pointer-events: none;
+.goal-readout:not(:has(.goal-readout-key)) {
+  padding-right: var(--space-5);
 }
-.goal-view-option[data-attention="true"]::after {
-  content: "";
-  width: 6px;
-  height: 6px;
+.goal-tally {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0;
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  line-height: 1;
+  color: var(--text-dim);
+}
+.goal-tally .g {
+  width: 12px;
+  height: 12px;
+  color: var(--text-secondary);
+}
+.goal-tally .g[data-status="paused"] {
+  font-size: var(--fs-sm);
+}
+.goal-tally-lead {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.goal-readout[data-state="running"] .goal-tally-lead {
+  color: var(--bright);
+}
+.goal-tally-part + .goal-tally-part::before,
+.goal-tally-lead + .goal-tally-part::before {
+  content: "\00b7";
+  margin-right: var(--space-4);
+  color: var(--text-dim);
+}
+.goal-tally-n {
+  margin-right: var(--space-1);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text);
+}
+.goal-readout[data-state="running"] .goal-tally-part[data-tone="working"] .goal-tally-n,
+.goal-tally-part[data-tone="failed"] .goal-tally-n {
+  color: var(--bright);
+}
+.goal-readout-key {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: var(--space-2);
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  background: var(--warning);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast),
+    color var(--t-fast);
+}
+/* Solid at this size: outlined bars read as "00". */
+.goal-readout-key .icon path {
+  fill: currentColor;
+}
+.goal-readout-key:hover {
+  background: var(--wash-strong);
+  color: var(--bright);
+}
+.goal-readout-key:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 1px;
 }
 
 /* ── The deck ── */
@@ -424,7 +297,6 @@
      and one 8px column for each row's marker (status light, notice dot), so
      their left edges line up down the deck. */
   --deck-gutter: var(--space-6);
-  --deck-mark: 8px;
   position: relative;
   z-index: 3;
   flex: 0 0 auto;
@@ -491,37 +363,6 @@
 .deck .activity-meta {
   font-size: var(--fs-xs);
 }
-/* Stop: a key like the deck's others, with its words in the error colour.
-   No underline; the raised key is the affordance. */
-/* `.statusrow-right` matches the older rule that zeroed the left padding
-   (`.statusrow.running .statusrow-right .cancel`), which pushed "Stop" against
-   the key's left edge. */
-.deck .statusrow .statusrow-right .cancel {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 24px;
-  /* Even on all sides. The line box sits a touch high in a 24px key (Sora's
-     ascent), so it is set to the key's own height and the word centres in it. */
-  padding: 0 var(--space-5);
-  line-height: 24px;
-  border-radius: var(--radius-button);
-  background: var(--key);
-  box-shadow:
-    inset 0 1px 0 var(--key-hi),
-    0 1px 0 var(--key-edge),
-    0 2px 4px -2px var(--key-shadow);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  text-decoration: none;
-  transition:
-    background-color var(--t-fast),
-    color var(--t-fast);
-}
-.deck .statusrow .statusrow-right .cancel:hover:not(:disabled) {
-  background: var(--surface-3);
-  text-decoration: none;
-}
 .deck-flag {
   flex: none;
   margin-right: var(--space-6);
@@ -539,10 +380,8 @@
 }
 .plan-steps-word {
   color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
+  font-weight: 500;
 }
 .plan-steps-bar,
 .cbar {
@@ -644,18 +483,6 @@
   padding: 0;
 }
 
-.deck .queued-bar-row {
-  flex-wrap: nowrap;
-  gap: var(--space-4);
-}
-.deck .queued-bar-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-sm);
-}
-
 /* Enhance: a key beside send, only while there's a draft to improve. */
 .enhance-key {
   align-self: center;
@@ -678,6 +505,10 @@
   min-width: 0;
   padding: var(--space-3) var(--space-4) var(--space-4);
 }
+/* The paperclip's glyph (centred in its 28px key) lands on the panels' 12px gutter. */
+.deck-rail:has(> .attach-key:first-child) {
+  padding-left: var(--space-3);
+}
 .rail-key {
   flex: none;
 }
@@ -691,10 +522,10 @@
   color: var(--text);
 }
 .ctx-key[data-hot] .cbar::before {
-  background: var(--warning);
+  background: var(--bright);
 }
 .ctx-key[data-hot] .well {
-  color: var(--warning);
+  color: var(--bright);
 }
 .ctx-key .cbar {
   width: 22px;
@@ -816,7 +647,6 @@
   padding: 0 var(--space-3) var(--space-3);
   margin: 0;
   list-style: none;
-  scrollbar-width: thin;
 }
 .deck-group {
   position: sticky;
@@ -843,7 +673,8 @@
   align-items: center;
   gap: var(--space-4);
   min-height: 28px;
-  padding: 0 var(--space-4);
+  /* With the list's 6px inset, the text sits on the panel's 12px gutter. */
+  padding: 0 var(--space-3);
   border-radius: 6px;
   color: var(--text-secondary);
   font-size: var(--fs-base);
@@ -936,7 +767,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: var(--space-3);
-  padding: var(--space-5);
+  padding: var(--space-5) var(--space-6);
 }
 .deck-pad > .key,
 .deck-pad .winlayout .btn {
@@ -1040,39 +871,6 @@
 .meter-link:hover {
   background: rgb(var(--ink-rgb) / 0.05);
 }
-.meter[data-tier="healthy"] .cbar::before {
-  background: var(--success);
-}
-.meter[data-tier="fair"] .cbar::before {
-  background: var(--caution);
-}
-.meter[data-tier="poor"] .cbar::before {
-  background: var(--error);
-}
-
-/* The Project Health tool: summary meter, categories, Review all. Category
-   bars are the same well-and-fill as every other meter, in the tier colour. */
-.health-panel [data-tier="healthy"],
-.health-panel .health-meter-fill[data-tier="healthy"] {
-  color: var(--success);
-}
-.health-panel .health-meter-fill[data-tier="fair"] {
-  color: var(--caution);
-}
-.health-panel .health-meter-fill[data-tier="poor"] {
-  color: var(--error);
-}
-.health-panel .health-meter {
-  height: 8px;
-  padding: var(--space-1);
-  border-radius: 2px;
-  background: var(--well);
-  box-shadow: inset 0 1px 1px var(--well-shadow);
-}
-.health-panel .health-meter-fill {
-  border-radius: 1px;
-  box-shadow: none;
-}
 .health-panel {
   display: flex;
   flex-direction: column;
@@ -1083,8 +881,12 @@
   padding: 0;
 }
 .health-panel .health-category {
-  padding: var(--space-4) 0;
-  border-top: 1px dashed var(--border);
+  padding: var(--space-6) 0;
+  border-top: 1px solid var(--hairline);
+}
+/* The summary's bar: a fixed run of cells between "Score" and the number. */
+.health-summary-bar {
+  width: 112px;
 }
 .health-foot {
   position: sticky;
@@ -1094,7 +896,7 @@
   gap: var(--space-4);
   margin: 0 calc(-1 * var(--space-6)) calc(-1 * var(--space-5));
   padding: var(--space-4) var(--space-6);
-  border-top: 1px dashed var(--border);
+  border-top: 1px solid var(--hairline);
   background: var(--surface-1);
 }
 .level-key {
@@ -1103,11 +905,12 @@
 .level-name {
   font-weight: 600;
 }
+/* Nearly full reads in the brightest ink, not amber. */
 .meter[data-hot] .meter-v {
-  color: var(--warning);
+  color: var(--bright);
 }
 .meter[data-hot] .cbar::before {
-  background: var(--warning);
+  background: var(--bright);
 }
 
 /* Radio player. */
@@ -1147,34 +950,48 @@
   flex: none;
   color: var(--text-muted);
 }
+/* A thin grey track, the level in a step brighter grey, and a small bright
+   knob that's easy to find. */
 .vol input {
   width: 88px;
-  height: 8px;
+  height: 4px;
   appearance: none;
-  border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--primary) var(--v), var(--well) var(--v));
-  box-shadow: inset 0 1px 1px var(--well-shadow);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    90deg,
+    var(--text-secondary) var(--v),
+    rgb(var(--ink-rgb) / 0.14) var(--v)
+  );
+  cursor: pointer;
 }
 .vol input::-webkit-slider-thumb {
   appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  background: var(--key);
-  box-shadow:
-    inset 0 1px 0 var(--key-hi),
-    0 1px 2px var(--key-shadow);
+  background: var(--bright);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  transition: transform var(--t-fast);
+}
+.vol input:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+.vol input:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 4px;
 }
 .vol-v {
   width: 4ch;
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 /* ── Tools (Notes, Tasks, Brain): in the message box's place, taller ── */
+/* Title and close key on the panel's 12px gutter, the same as its body. */
 .tool-head {
   flex-wrap: nowrap;
-  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--space-6);
   border-bottom: 1px dashed var(--border);
 }
 .tool-title {
@@ -1197,7 +1014,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--tool-pad-top) var(--tool-pad-x);
-  scrollbar-width: thin;
 }
 .tool-body.fit {
   height: auto;
@@ -1208,11 +1024,9 @@
   display: flex;
   flex-direction: column;
 }
-/* Goal settings reuses the dialog's form, which is sized for a floating card:
-   520px wide, its own inner scroller, and a fixed 128px context box. In the
-   deck it takes the panel's full width, scrolls with the tool body, and the
-   context box fits what it holds (one line when empty, up to the dialog's
-   height when full, then scrolls). */
+/* Goal settings reuses the dialog's form, sized for a floating card (520px,
+   its own inner scroller). In the deck it takes the panel's width and
+   scrolls with the tool body. */
 .tool-body > .goal-modal {
   width: auto;
   max-height: none;
@@ -1221,15 +1035,6 @@
   overflow: visible;
   margin: 0;
   padding: 0;
-}
-.tool-body > .goal-modal .goal-context-box {
-  height: auto;
-  max-height: 128px;
-}
-.tool-body > .goal-modal .goal-context-empty {
-  justify-content: flex-start;
-  padding: 0 var(--space-2);
-  text-align: left;
 }
 /* The notes dialog's 900px width would overflow the panel, so long lines ran
    off sideways instead of wrapping. */
@@ -1303,32 +1108,7 @@
     0 1px 0 var(--key-edge);
 }
 
-/* Settings → General: cards in an even grid, two side by side from 760px, so
-   short cards pair up instead of one long column beside an empty one. The
-   two column wrappers dissolve into the grid (display: contents). Each card
-   fills its cell, so a row's cards share a height and their keys line up. */
-.settings-page .settings-cols.settings-grid {
-  grid-auto-flow: row dense;
-  align-items: stretch;
-  row-gap: var(--space-8);
-}
-.settings-page .settings-grid > .settings-col {
-  display: contents;
-}
-.settings-page .settings-grid .settings-card {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-.settings-page .settings-grid .settings-card > .modal-row:last-child {
-  margin-top: auto;
-}
-/* The folder path wants the width: it takes the whole last row. */
-.settings-page .settings-grid .settings-card[aria-label="Project folder"] {
-  grid-column: 1 / -1;
-}
-
-/* Badges: a well, never a glossy pill. A source's colour is the dot. */
+/* Badges: a well, never a glossy pill. */
 .badge {
   gap: var(--space-3);
   padding: var(--space-1) var(--space-4);
@@ -1337,12 +1117,6 @@
   background: var(--well);
   box-shadow: inset 0 1px 1.5px var(--well-shadow);
   color: var(--text-secondary);
-}
-.badge-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
 }
 .picker-row > .badge {
   box-shadow: none;
@@ -1421,11 +1195,6 @@
 .modal-close {
   border-radius: var(--radius-button);
 }
-.home-update {
-  border-radius: var(--radius-button);
-  background: var(--primary-fill);
-  color: var(--on-primary-fill);
-}
 
 /* Dialogs and menus: the deck's surface and edge. */
 .modal,
@@ -1463,15 +1232,10 @@
     display: none;
   }
 }
-/* The tally is the first thing to go when the row gets tight: the Workers
-   view shows the same counts. */
+/* When the row gets tight the counts go first; the mark still says what the
+   goal is doing, and the pause key stays. */
 @media (max-width: 760px) {
-  .chat-head-trail .goal-tally {
-    display: none;
-  }
-}
-@media (max-width: 520px) {
-  .chat-head-sub {
+  .goal-tally > :not(.g) {
     display: none;
   }
 }
@@ -1482,7 +1246,6 @@
     animation: none;
     transition: none;
   }
-  .led[data-state="run"],
   .onair-key .eq i {
     animation: none;
   }
@@ -1493,38 +1256,6 @@
   background: rgb(var(--ink-rgb) / 0.32);
 }
 
-/* ── Night scenes keep their palette ──
-   Home's moonlit forest and a Goal's farm are art, painted dark whatever the
-   theme. Inside them the dark tokens stay in force, so their text, links and
-   buttons read on the scene (the light theme turned them dark on dark). */
-/* The title bar floats over the farm while Workers is open, so it takes the
-   farm's night palette too (its frost already does, see App.css). */
-:root[data-theme="light"] :is(.home, .goal-world, .app.goal-world-open > .chat-head) {
-  --bg: var(--night-bg);
-  --surface-1: var(--night-surface-1);
-  --surface-2: var(--night-surface-2);
-  --surface-3: var(--night-surface-3);
-  --border: var(--night-border);
-  --border-strong: var(--night-border-strong);
-  --ink-rgb: var(--night-ink-rgb);
-  --text: var(--night-text);
-  --text-secondary: var(--night-text-secondary);
-  --text-muted: var(--night-text-muted);
-  --text-dim: var(--night-text-dim);
-  --primary: var(--night-primary);
-  --primary-hi: var(--night-primary-hi);
-  --on-primary: var(--night-on-primary);
-  --success: var(--night-success);
-  --warning: var(--night-warning);
-  --error: var(--night-error);
-  --key: var(--night-key);
-  --key-hi: var(--night-key-hi);
-  --key-edge: var(--night-key-edge);
-  --key-shadow: var(--night-key-shadow);
-  --well: var(--night-well);
-  --well-shadow: var(--night-well-shadow);
-  color: var(--text);
-}
 /* ── Git panel (the branch key) ── */
 .git-tabs {
   flex-wrap: wrap;
@@ -1580,19 +1311,25 @@
 .git-link:hover {
   background: rgb(var(--ink-rgb) / 0.05);
 }
+/* The status letter is a mark in the Studio's greys (its tooltip names it);
+   a deleted file's reads a step brighter. */
 .git-st,
 .git-num {
   min-width: 2.2em;
-  color: var(--text-muted);
+  color: var(--text-dim);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.git-st[data-st="A"] {
-  color: var(--success);
+.git-st {
+  font-family: var(--ascii);
+}
+/* Loading rows keep the status column's width, so names line up with paths. */
+.git-body .skeleton-row {
+  grid-template-columns: calc(2.2 * var(--fs-xs)) minmax(0, 1fr) auto;
 }
 .git-st[data-st="D"] {
-  color: var(--error);
+  color: var(--text-secondary);
 }
 .git-dir {
   color: var(--text-muted);
@@ -1603,11 +1340,13 @@
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
+/* Line counts keep the diff's green and red, softened toward the ink so they
+   read as data, not alarms. */
 .git-add {
-  color: var(--success);
+  color: color-mix(in srgb, var(--success) 70%, var(--text-secondary));
 }
 .git-del {
-  color: var(--error);
+  color: color-mix(in srgb, var(--error) 70%, var(--text-secondary));
 }
 .git-bin,
 .git-meta {
@@ -1616,7 +1355,9 @@
 }
 .git-more {
   grid-template-columns: 1fr;
-  color: var(--primary);
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 /* Branch picker: the filter doubles as the new-branch name, so it sits above
    the list in the list's own type size. */
@@ -1648,10 +1389,6 @@
   padding: 0;
   margin-bottom: var(--space-2);
 }
-.branch-placement .modal-radio {
-  font-size: var(--fs-sm);
-  line-height: 1.3;
-}
 .branch-placement .branch-setup {
   margin: var(--space-2) 0 0;
 }
@@ -1669,122 +1406,41 @@
   color: var(--text-secondary);
 }
 
-/* White provider marks (OpenAI, xAI, Moonshot) turn near-black on the light
-   theme; coloured marks are left as their brands draw them. */
-:root[data-theme="light"] .login-logo[data-mono] {
-  filter: invert(1) brightness(0.2);
-}
-
-/* ── Scorecard: a character card ──
-   The level sits in a recessed well beside the rank name, both lit in the
-   rank's own colours (--rank-a / --rank-b, set per effect below), so a
-   Supernova card glows ember and a Platinum one goes silver. Then the XP bar
-   to the next level, and a tile per stat with its milestone bar. */
+/* ── Scorecard ──
+   The Studio's character card: the level as a big number beside the rank
+   name, in the window's own ink, then the XP to the next level and a column
+   per stat, each with an ASCII bar toward its next milestone. */
 .scorecard {
-  --rank-a: var(--primary);
-  --rank-b: var(--primary-hi);
   display: flex;
   flex-direction: column;
-  gap: var(--space-7);
+  gap: var(--space-9);
 }
-.scorecard[data-effect="blue"],
-.scorecard[data-effect="gradient"],
-.scorecard[data-effect="gradient-glow"],
-.scorecard[data-effect="animated"] {
-  --rank-a: #6ea8ff;
-  --rank-b: #b88cff;
-}
-.scorecard[data-effect="green"] {
-  --rank-a: #5fd38f;
-  --rank-b: #8ee6b0;
-}
-.scorecard[data-effect="gold"],
-.scorecard[data-effect="gold-shimmer"],
-.scorecard[data-effect="eternal"] {
-  --rank-a: #d9a441;
-  --rank-b: #ffe38a;
-}
-.scorecard[data-effect="ember"] {
-  --rank-a: #ff7a3d;
-  --rank-b: #ffd48a;
-}
-.scorecard[data-effect="nebula"],
-.scorecard[data-effect="prism"] {
-  --rank-a: #c77dff;
-  --rank-b: #ff8fd0;
-}
-.scorecard[data-effect="rift"],
-.scorecard[data-effect="aether"] {
-  --rank-a: #6ef2ff;
-  --rank-b: #8f7bff;
-}
-.scorecard[data-effect="iridescent"],
-.scorecard[data-effect="void"],
-.scorecard[data-effect="origin"] {
-  --rank-a: #a99cff;
-  --rank-b: #7df9ff;
-}
-.scorecard[data-effect="platinum"],
-.scorecard[data-effect="radiant"],
-.scorecard[data-effect="omega"] {
-  --rank-a: #a9b8cc;
-  --rank-b: #eaf6ff;
-}
-
-/* Hero: level well, name and tier, then the XP bar across the full width. */
 .sc-hero {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-areas:
     "level id"
     "xp xp";
-  align-items: center;
-  column-gap: var(--space-7);
-  row-gap: var(--space-6);
-  padding: var(--space-7);
-  border-radius: var(--radius-card);
-  background:
-    radial-gradient(
-      120% 140% at 0% 0%,
-      color-mix(in srgb, var(--rank-a) 16%, transparent),
-      transparent 60%
-    ),
-    var(--surface-2);
-  box-shadow:
-    inset 0 1px 0 var(--key-hi),
-    0 1px 0 var(--key-edge);
+  align-items: end;
+  column-gap: var(--space-8);
+  row-gap: var(--space-7);
 }
 .sc-level {
   grid-area: level;
   display: grid;
-  justify-items: center;
-  align-content: center;
-  min-width: 84px;
-  padding: var(--space-4) var(--space-6) var(--space-5);
-  border-radius: var(--radius-card);
-  background: var(--well);
-  box-shadow:
-    inset 0 1px 2px var(--well-shadow),
-    inset 0 0 0 1px color-mix(in srgb, var(--rank-a) 35%, transparent);
+  gap: var(--space-2);
 }
 .sc-level-k {
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
 }
 .sc-level-n {
-  font-size: 40px;
-  font-weight: 750;
-  line-height: 1.05;
+  color: var(--bright);
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  color: transparent;
-  background: linear-gradient(180deg, var(--rank-b), var(--rank-a));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
 }
 .sc-id {
   grid-area: id;
@@ -1793,10 +1449,11 @@
 .sc-rank {
   display: block;
   margin: 0;
-  font-size: 30px;
-  font-weight: 750;
-  line-height: 1.1;
-  letter-spacing: -0.015em;
+  color: var(--text);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1805,14 +1462,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  margin: var(--space-3) 0 0;
+  margin: var(--space-2) 0 0;
   color: var(--text-secondary);
   font-size: var(--fs-sm);
-  font-weight: 500;
 }
 .sc-glyph {
-  color: var(--rank-b);
-  font-size: var(--fs-lg);
+  color: var(--text-secondary);
   line-height: 1;
 }
 .sc-xp {
@@ -1827,97 +1482,86 @@
   gap: var(--space-5);
 }
 .sc-xp-k {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
 }
 .sc-xp-v {
   color: var(--text);
   font-size: var(--fs-sm);
-  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 .sc-of {
-  color: var(--text-muted);
-  font-weight: 500;
+  color: var(--text-dim);
 }
 .sc-xp-note {
   margin: 0;
   color: var(--text-secondary);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
 }
 .sc-next {
-  font-weight: 700;
+  color: var(--text);
+  font-weight: 500;
 }
 
-/* Bars: a recessed track, the fill in the rank's colours. */
+/* Bars: a row of ░ with the done part printed over it in ▓ (the dust's
+   grain), cut to whole cells (1ch) so no cell is ever split. */
 .sc-bar {
   position: relative;
   display: block;
-  height: 10px;
-  border-radius: 3px;
   overflow: hidden;
-  background: var(--well);
-  box-shadow: inset 0 1px 1.5px var(--well-shadow);
+  color: var(--text-dim);
+  font-family: var(--ascii);
+  /* A whole 7px cell (Cascadia's advance is 1200/2048 em): fractional cells
+     leave seams between the blocks. */
+  font-size: calc(7px / 0.5859375);
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+.sc-bar::after {
+  content: "░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░";
+  display: block;
+  opacity: 0.6;
 }
 .sc-bar::before {
-  content: "";
+  content: "▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓";
   position: absolute;
-  inset: 2px auto 2px 2px;
-  width: calc((100% - 4px) * var(--p, 0) / 100);
-  border-radius: 2px;
-  /* The rank's colour, a step quieter than the XP bar's. */
-  background: color-mix(in srgb, var(--rank-a) 80%, var(--rank-b));
+  inset: 0 auto 0 0;
+  overflow: hidden;
+  color: var(--text);
+  width: calc(100% * var(--p, 0) / 100);
+  width: round(down, calc(100% * var(--p, 0) / 100), 1ch);
   transition: width var(--t-out);
 }
-.sc-bar-xp {
-  height: 14px;
-  border-radius: var(--radius-sm);
-}
 .sc-bar-xp::before {
-  inset: 3px auto 3px 3px;
-  width: calc((100% - 6px) * var(--p, 0) / 100);
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--rank-a), var(--rank-b));
-  box-shadow: 0 0 10px color-mix(in srgb, var(--rank-a) 45%, transparent);
+  color: var(--bright);
 }
 
-/* Stat tiles: as many across as fit at ~140px each (four in a normal deck,
-   two in a small window), so the card rarely needs scrolling. */
+/* Stats: as many columns as fit at ~140px each (four in a normal deck, two
+   in a small window), under a hairline, no cards. */
 .sc-tiles {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: var(--space-8) 0 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: var(--space-4);
+  gap: var(--space-8);
+  border-top: 1px solid var(--hairline);
 }
 .sc-tile {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-5) var(--space-6);
-  border-radius: var(--radius-card);
-  background: var(--key);
-  box-shadow:
-    inset 0 1px 0 var(--key-hi),
-    0 1px 0 var(--key-edge),
-    0 2px 4px -2px var(--key-shadow);
 }
 .sc-tile-k {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
 }
 .sc-tile-v {
-  color: var(--text);
+  color: var(--bright);
   font-size: 22px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
@@ -1935,7 +1579,7 @@
   white-space: nowrap;
 }
 .sc-tile-note {
-  color: var(--text-muted);
+  color: var(--text-dim);
   font-size: var(--fs-xs);
 }
 
@@ -1943,8 +1587,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-8);
-  padding-top: var(--space-5);
-  border-top: 1px dashed var(--border);
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
 }

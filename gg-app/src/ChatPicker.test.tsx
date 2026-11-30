@@ -18,10 +18,6 @@ vi.mock("./agent", () => ({
   selectWorkspace: vi.fn(),
   waitForReady: vi.fn(),
 }));
-vi.mock("./RadioButton", () => ({ RadioButton: () => <button>Radio</button> }));
-vi.mock("./WindowLayoutButton", () => ({
-  WindowLayoutButton: () => <button>Windows</button>,
-}));
 
 const getSettingsMock = vi.mocked(getSettings);
 const listSessionsMock = vi.mocked(listSessions);

@@ -172,6 +172,22 @@ pub(crate) async fn agent_trophies(
     sidecar_json(res).await
 }
 
+/// Proxy: sessions still working after their window switched away
+/// (`GET /sessions/background`). Daemon-level, so no session header.
+#[tauri::command]
+pub(crate) async fn agent_background_sessions(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .get(format!("{}/sessions/background", sidecar_base(port)))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
 /// Proxy: the app-wide "keep computer awake while the agent works" setting.
 /// Daemon-level (one OS assertion for every window), so no session header.
 #[tauri::command]
@@ -199,6 +215,43 @@ pub(crate) async fn agent_keep_awake_set(
     let res = client
         .post(format!("{}/keep-awake", sidecar_base(port)))
         .json(&serde_json::json!({ "enabled": enabled }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: retitle a listed session (open in a window or not). Daemon-level:
+/// the sidecar checks the path is a session file under `~/.gg`.
+#[tauri::command]
+pub(crate) async fn agent_session_rename(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    path: String,
+    title: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .post(format!("{}/sessions/rename", sidecar_base(port)))
+        .json(&serde_json::json!({ "path": path, "title": title }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: move a listed session's conversation to `~/.gg/trash`. The sidecar
+/// refuses one that is open in a window.
+#[tauri::command]
+pub(crate) async fn agent_session_trash(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    path: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .post(format!("{}/sessions/trash", sidecar_base(port)))
+        .json(&serde_json::json!({ "path": path }))
         .send()
         .await
         .map_err(|e| e.to_string())?;

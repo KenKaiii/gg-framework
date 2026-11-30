@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { FileTextIcon } from "@phosphor-icons/react";
-import { theme } from "./theme";
 import type { FileHit } from "./agent";
 import { useScrollEdges } from "./popover";
 
@@ -42,10 +41,8 @@ export function FileMentionMenu({
   }, [activeIndex]);
 
   return (
-    <div className="slash-menu" style={{ background: theme.surface2, borderColor: theme.border }}>
-      <div className="slash-menu-title" style={{ color: theme.textMuted }}>
-        {isRecent ? "recent files" : "files"}
-      </div>
+    <div className="slash-menu">
+      <div className="slash-menu-title">{isRecent ? "Recent files" : "Files"}</div>
       <div ref={scrollRef} className="pop-scroll slash-scroll" onScroll={onScroll}>
         {files.map((file, i) => {
           const active = i === activeIndex;
@@ -58,17 +55,11 @@ export function FileMentionMenu({
               onMouseEnter={() => onHover(i)}
               onClick={() => onSelect(file)}
             >
-              <span className="mention-icon" style={{ color: theme.textMuted }}>
+              <span className="mention-icon">
                 <FileTextIcon size={14} />
               </span>
-              <span className="mention-name" style={{ color: theme.text }}>
-                {file.name}
-              </span>
-              {dir && (
-                <span className="mention-dir" style={{ color: theme.textMuted }}>
-                  {dir}
-                </span>
-              )}
+              <span className="mention-name">{file.name}</span>
+              {dir && <span className="mention-dir">{dir}</span>}
             </button>
           );
         })}

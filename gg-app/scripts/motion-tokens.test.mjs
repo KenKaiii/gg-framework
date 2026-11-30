@@ -109,10 +109,10 @@ const MIRRORS = [
   ["chat-layout-motion.ts", "EASING", "--ease-out", "equal"],
   ["transcript-motion.ts", "EASE_OUT", "--ease-out", "equal"],
   ["transcript-motion.ts", "EASE_IN", "--ease-in", "equal"],
-  ["critter-fx.ts", "POP", "--ease-pop", "equal"],
   ["TrophyUnlock.tsx", "EASE_OUT", "--ease-out", "equal"],
   ["TrophyUnlock.tsx", "EASE_EXPO", "--ease-expo", "equal"],
   ["TrophyUnlock.tsx", "EASE_IN", "--ease-in", "equal"],
+  ["ImageViewer.tsx", "EASE_EXPO", "--ease-expo", "equal"],
 ];
 
 describe("motion tokens", () => {

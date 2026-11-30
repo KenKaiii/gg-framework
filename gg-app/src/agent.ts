@@ -181,6 +181,8 @@ export interface AgentState {
   chatAgent?: ChatAgentId;
   /** The session's first user prompt; a chat window's title. Absent until there is one. */
   sessionTitle?: string;
+  /** The open session's file; empty until its first message is saved. */
+  sessionPath?: string;
   running: boolean;
   runState?: "idle" | "running" | "cancelling";
   /** Current reasoning level, or null when thinking is off. May be absent on
@@ -580,40 +582,25 @@ export interface TrophySnapshot {
 }
 
 /** Every trophy, earned or not (initial paint; live updates ride `trophies` frames). */
+/** A session still working after its window switched to another one. */
+export interface BackgroundSession {
+  sessionId: string;
+  sessionPath: string | null;
+  cwd: string;
+  mode: "code" | "chat" | "motion";
+  chatAgent: ChatAgentId;
+}
+
+/** Sessions working with no window; kept current by `background_sessions` events. */
+export async function listBackgroundSessions(): Promise<BackgroundSession[]> {
+  await waitForReady();
+  const result = await invoke<{ sessions?: unknown }>("agent_background_sessions");
+  return Array.isArray(result.sessions) ? (result.sessions as BackgroundSession[]) : [];
+}
+
 export async function getTrophies(): Promise<TrophySnapshot> {
   await waitForReady();
   return invoke<TrophySnapshot>("agent_trophies");
-}
-
-// ── Weekly poll (Home) ───────────────────────────────────────────────────
-
-export interface Poll {
-  id: string;
-  question: string;
-  options: string[];
-  closesAt: number;
-}
-
-/** The open poll as the sidecar sees it. `status` is the poll server's HTTP status (0 = unreachable);
- *  `poll` is null when none is open; `myChoice` is this install's pick. */
-export interface PollState {
-  status: number;
-  poll: Poll | null;
-  counts: number[];
-  total: number;
-  myChoice: number | null;
-  error?: string;
-}
-
-export async function getPoll(): Promise<PollState> {
-  await waitForReady();
-  return invoke<PollState>("agent_poll_get");
-}
-
-/** Vote, or move this install's vote, in the open poll. */
-export async function votePoll(pollId: string, choice: number): Promise<PollState> {
-  await waitForReady();
-  return invoke<PollState>("agent_poll_vote", { pollId, choice });
 }
 
 /** Non-2xx sidecar errors throw from the proxy; also reject a malformed body. */
@@ -632,6 +619,26 @@ export async function getKeepAwake(): Promise<boolean> {
 export async function setKeepAwake(enabled: boolean): Promise<boolean> {
   await waitForReady();
   return keepAwakeEnabled(await invoke<{ enabled?: unknown }>("agent_keep_awake_set", { enabled }));
+}
+
+/** Retitle a listed session, open in a window or not. Resolves to the saved title. */
+export async function renameSession(path: string, title: string): Promise<string> {
+  await waitForReady();
+  const res = await invoke<{ title?: unknown }>("agent_session_rename", { path, title });
+  if (typeof res.title !== "string") throw new Error("rename failed");
+  return res.title;
+}
+
+/**
+ * Move a listed session's conversation (every checkpoint and its images) to
+ * `~/.gg/trash`. Refused while it is open in a window. Resolves to the folder
+ * it went to, where it can be restored from.
+ */
+export async function trashSession(path: string): Promise<string> {
+  await waitForReady();
+  const res = await invoke<{ trashedTo?: unknown }>("agent_session_trash", { path });
+  if (typeof res.trashedTo !== "string") throw new Error("delete failed");
+  return res.trashedTo;
 }
 
 // ChatGPT has no meter: plan usage is managed at chatgpt.com/settings/usage.
@@ -877,24 +884,6 @@ export async function readChatImage(path: string): Promise<string | null> {
   } catch (e) {
     await logError(`read_chat_image failed for ${decoded}: ${String(e)}`);
     return null;
-  }
-}
-
-/**
- * Open an in-memory chat image (a `data:<type>;base64,...` URL from a paste or
- * attachment) in the default image viewer. It has no file of its own, so the
- * app writes a copy into its cache folder and opens that.
- */
-export async function openImageDataUrl(src: string): Promise<void> {
-  const match = /^data:([^;,]+);base64,(.+)$/s.exec(src);
-  if (!match) {
-    await logError("open_image_data skipped: not a base64 data URL");
-    return;
-  }
-  try {
-    await invoke("open_image_data", { mediaType: match[1], data: match[2] });
-  } catch (e) {
-    await logError(`open_image_data failed: ${String(e)}`);
   }
 }
 
@@ -2269,6 +2258,86 @@ export interface WindowOrderEvent {
 export async function onWindowOrder(cb: (e: WindowOrderEvent) => void): Promise<() => void> {
   const un = await appWindow.listen<WindowOrderEvent>("window-order", (e) => cb(e.payload));
   return un;
+}
+
+// ── Live sessions across windows (Rust's window_sessions.rs) ───────────────
+
+/** A session's state as the sidebar shows it. */
+export type SessionStatus = "run" | "ask" | "bad" | "ok" | "idle";
+
+/** The kind of session a window holds; a Goal is a code window with a goal. */
+export type WindowSessionMode = "code" | "chat" | "goal" | "motion";
+
+/** What one workspace window is working on right now. */
+export interface WindowSession {
+  label: string;
+  mode: WindowSessionMode;
+  cwd: string | null;
+  sessionPath: string | null;
+  title: string | null;
+  status: SessionStatus;
+}
+
+/** Tell every window what THIS window is working on. Native: no sidecar. */
+export async function reportWindowSession(
+  report: Omit<WindowSession, "label"> & { open: boolean },
+): Promise<void> {
+  try {
+    await invoke("report_window_session", { report });
+  } catch (e) {
+    await logError(`report_window_session failed: ${String(e)}`);
+  }
+}
+
+/** Every window's current entry. Empty when the registry can't be read. */
+export async function listWindowSessions(): Promise<WindowSession[]> {
+  try {
+    return await invoke<WindowSession[]>("list_window_sessions");
+  } catch (e) {
+    await logError(`list_window_sessions failed: ${String(e)}`);
+    return [];
+  }
+}
+
+/**
+ * Show this window if it was built hidden (new and tiled windows wait for
+ * their first frame, so they never appear blank or mid-layout). A no-op for
+ * a window already showing. Native: no sidecar.
+ */
+export async function revealWindow(): Promise<void> {
+  try {
+    await invoke("reveal_window");
+  } catch (e) {
+    await logError(`reveal_window failed: ${String(e)}`);
+  }
+}
+
+/** Bring another workspace window to the front. */
+export async function focusWindow(label: string): Promise<void> {
+  await invoke("focus_window", { label });
+}
+
+/**
+ * Open a session in a new window, leaving this one (and its running agent)
+ * alone. The new window opens straight into the session.
+ */
+export async function openSessionWindow(target: {
+  mode: WorkspaceMode;
+  chatAgent?: ChatAgentId;
+  cwd: string;
+  sessionPath: string | null;
+}): Promise<void> {
+  await invoke("open_session_window", {
+    mode: target.mode,
+    chatAgent: target.chatAgent ?? "general",
+    cwd: target.cwd,
+    sessionPath: target.sessionPath,
+  });
+}
+
+/** Subscribe THIS window to the live list. Returns an unlisten fn. */
+export async function onWindowSessions(cb: (list: WindowSession[]) => void): Promise<() => void> {
+  return await appWindow.listen<WindowSession[]>("window-sessions", (e) => cb(e.payload));
 }
 
 // ── Local models (Ollama + user-added endpoints) ───────────

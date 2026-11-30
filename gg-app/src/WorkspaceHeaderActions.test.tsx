@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DeckMenu, TitleBarActions, type GoalView } from "./WorkspaceHeaderActions";
+import { DeckMenu, TitleBarActions } from "./WorkspaceHeaderActions";
 import { EMPTY_TALLY, tallyGoal, type GoalTally } from "./goal-progress";
 import type { WorkspaceMode } from "./agent";
 
@@ -14,9 +14,6 @@ function renderTitleBar(
     needsGitInit?: boolean;
     commitCommand?: string | null;
     running?: boolean;
-    goalView?: GoalView | null;
-    onGoalViewChange?: (view: GoalView) => void;
-    goalNeedsAnswer?: boolean;
     goalTally?: GoalTally | null;
     goalState?: "running" | "paused" | "stopped";
     onPause?: (paused: boolean) => void;
@@ -27,9 +24,6 @@ function renderTitleBar(
     <TitleBarActions
       workspaceMode="code"
       isGoal={opts.isGoal ?? false}
-      goalView={opts.goalView ?? null}
-      onGoalViewChange={opts.onGoalViewChange ?? vi.fn()}
-      goalNeedsAnswer={opts.goalNeedsAnswer ?? false}
       goalTally={opts.goalTally ?? null}
       goalState={opts.goalState}
       onGoalPauseChange={opts.onPause}
@@ -79,7 +73,6 @@ function renderMenu(
       onRemoveFolder={extra.onRemoveFolder}
       hasHealth={extra.hasHealth}
       onOpenHealth={vi.fn()}
-      onArrange={vi.fn()}
       onBack={vi.fn()}
       backLabel="Back"
     />,
@@ -116,58 +109,50 @@ describe("TitleBarActions", () => {
     expect(screen.getByRole("button", { name: "Initialize Git" })).toBeDefined();
   });
 
-  it("has no view switch before the goal starts", () => {
+  it("shows no goal readout before the goal starts", () => {
     renderTitleBar({ isGoal: true });
-    expect(screen.queryByRole("group", { name: "Goal view" })).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("button", { name: /the goal/ })).toBeNull();
   });
 
-  it("switches a started goal between Chat and Workers", () => {
-    const onGoalViewChange = vi.fn();
-    renderTitleBar({ isGoal: true, goalView: "chat", onGoalViewChange });
-    const workers = screen.getByRole("button", { name: "Workers" });
-    expect(screen.getByRole("button", { name: "Chat" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(workers);
-    expect(onGoalViewChange).toHaveBeenCalledWith("workers");
+  it("has no Chat / Workers switch: a goal window is its chat", () => {
+    renderTitleBar({ isGoal: true, goalTally: EMPTY_TALLY, onPause: vi.fn() });
+    expect(screen.queryByRole("button", { name: "Workers" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
   });
 
-  it("flags Chat while a question waits there, but not when Chat is open", () => {
-    renderTitleBar({ isGoal: true, goalView: "workers", goalNeedsAnswer: true });
-    expect(
-      screen.getByRole("button", { name: "Chat, a question is waiting for you" }),
-    ).toBeDefined();
-    cleanup();
-    renderTitleBar({ isGoal: true, goalView: "chat", goalNeedsAnswer: true });
-    expect(screen.getByRole("button", { name: "Chat" }).dataset.attention).toBeUndefined();
-  });
-
-  it("shows how many workers are working, and the tasks done and failed", () => {
+  it("reads out only the counts that aren't zero, with a mark for the goal's state", () => {
     const tally = tallyGoal(EMPTY_TALLY, [
       { key: "a", phase: "working" },
       { key: "b", phase: "working" },
       { key: "c", phase: "done" },
     ]);
-    renderTitleBar({ isGoal: true, goalView: "workers", goalTally: tally });
-    expect(screen.getByRole("status", { name: "2 working · 1 done" }).textContent).toBe(
-      "2 working1 done",
-    );
+    renderTitleBar({ isGoal: true, goalTally: tally, goalState: "running" });
+    const status = screen.getByRole("status", { name: "2 working · 1 done" });
+    expect(status.textContent).toBe("2 working1 done");
+    expect(status.querySelector("canvas.ring")).not.toBeNull();
     cleanup();
-    // Failed tasks only show once there are any.
+    // Nothing working: no "0 working"; failed tasks show once there are any.
     const failed = tallyGoal(tally, [
       { key: "a", phase: "failed" },
       { key: "b", phase: "done" },
       { key: "c", phase: "done" },
     ]);
-    renderTitleBar({ isGoal: true, goalView: "chat", goalTally: failed });
-    expect(screen.getByRole("status", { name: "0 working · 2 done · 1 failed" })).toBeTruthy();
+    renderTitleBar({ isGoal: true, goalTally: failed, goalState: "stopped" });
+    expect(screen.getByRole("status", { name: "2 done · 1 failed" })).toBeTruthy();
+    cleanup();
+    const finished = tallyGoal(EMPTY_TALLY, [{ key: "a", phase: "done" }]);
+    renderTitleBar({ isGoal: true, goalTally: finished, goalState: "paused" });
+    expect(screen.getByRole("status", { name: "Paused · 1 done" })).toBeTruthy();
   });
 
-  it("pauses a running goal and resumes a paused one", () => {
+  it("pauses a running goal and resumes a paused one, from the readout", () => {
     const onPause = vi.fn();
-    renderTitleBar({ isGoal: true, goalView: "chat", goalState: "running", onPause });
+    renderTitleBar({ isGoal: true, goalTally: EMPTY_TALLY, goalState: "running", onPause });
     fireEvent.click(screen.getByRole("button", { name: "Pause the goal" }));
     expect(onPause).toHaveBeenCalledWith(true);
     cleanup();
-    renderTitleBar({ isGoal: true, goalView: "chat", goalState: "paused", onPause });
+    renderTitleBar({ isGoal: true, goalTally: EMPTY_TALLY, goalState: "paused", onPause });
     fireEvent.click(screen.getByRole("button", { name: "Resume the goal" }));
     expect(onPause).toHaveBeenLastCalledWith(false);
   });
@@ -197,7 +182,7 @@ describe("DeckMenu", () => {
     const onOpenLivePreview = vi.fn();
     renderMenu("code", false, { onOpenLivePreview, livePreviewRunning: true });
     const key = screen.getByRole("button", { name: "Live preview, running" });
-    expect(key.querySelector(".led")?.getAttribute("data-state")).toBe("on");
+    expect(key.querySelector(".key-state")?.textContent).toBe("On");
     fireEvent.click(key);
     expect(onOpenLivePreview).toHaveBeenCalledOnce();
     cleanup();

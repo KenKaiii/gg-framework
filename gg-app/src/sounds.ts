@@ -1,57 +1,26 @@
-// UI sound effects. Each event maps to a short mp3 bundled by Vite (imported as
-// a URL). Sounds are preloaded once and cloned per play so rapid repeats (and
-// overlapping sounds) never cut each other off.
-import clickUrl from "./assets/ui-click.mp3";
-import warningUrl from "./assets/ui-warning.mp3";
-import hoverUrl from "./assets/ui-hover.mp3";
-import doneUrl from "./assets/ui-done.mp3";
+// UI sound effects. Every cue but fugu is synthesized (ascii-sounds.ts) in the
+// Studio's terminal palette; fugu stays a bundled mp3, cloned per play so
+// overlapping plays never cut each other off.
 import fuguUrl from "./assets/fugu.mp3";
-import levelUpUrl from "./assets/levelup.mp3";
-import expUrl from "./assets/exp-new.mp3";
-import updateReadyUrl from "./assets/update-ready.mp3";
-import errorUrl from "./assets/ui-error.mp3";
+import { playSynth } from "./ascii-sounds";
 
 export type UiSound =
   "click" | "warning" | "hover" | "done" | "fugu" | "levelUp" | "xp" | "updateReady" | "error";
 
-const SOURCES: Record<UiSound, string> = {
-  click: clickUrl,
-  warning: warningUrl,
-  hover: hoverUrl,
-  done: doneUrl,
-  fugu: fuguUrl,
-  levelUp: levelUpUrl,
-  xp: expUrl,
-  updateReady: updateReadyUrl,
-  error: errorUrl,
-};
-
-// Per-sound master volume — clicks are frequent so they sit quieter than the
-// rarer, more deliberate cues.
+// Per-sound master volume: clicks are frequent so they sit quietest.
 const VOLUME: Record<UiSound, number> = {
-  click: 0.25,
-  warning: 0.5,
-  hover: 0.45,
-  done: 0.5,
+  click: 0.18,
+  warning: 0.4,
+  hover: 0.12,
+  done: 0.45,
   fugu: 0.6,
-  levelUp: 0.6,
-  xp: 0.42,
-  updateReady: 0.5,
-  error: 0.5,
+  levelUp: 0.45,
+  xp: 0.4,
+  updateReady: 0.42,
+  error: 0.42,
 };
 
-// Preloaded base elements (one per sound) cloned on each play.
-const base: Partial<Record<UiSound, HTMLAudioElement>> = {};
-
-function getBase(sound: UiSound): HTMLAudioElement {
-  let el = base[sound];
-  if (!el) {
-    el = new Audio(SOURCES[sound]);
-    el.preload = "auto";
-    base[sound] = el;
-  }
-  return el;
-}
+let fugu: HTMLAudioElement | null = null;
 
 const STORAGE_KEY = "gg-sound-enabled";
 
@@ -85,8 +54,13 @@ export function setSoundEnabled(on: boolean): void {
 export function playSound(sound: UiSound): void {
   if (!enabled) return;
   try {
-    const node = getBase(sound).cloneNode(true) as HTMLAudioElement;
-    node.volume = VOLUME[sound];
+    if (sound !== "fugu") {
+      playSynth(sound, VOLUME[sound]);
+      return;
+    }
+    fugu ??= Object.assign(new Audio(fuguUrl), { preload: "auto" });
+    const node = fugu.cloneNode(true) as HTMLAudioElement;
+    node.volume = VOLUME.fugu;
     void node.play().catch(() => {});
   } catch {
     // Audio unavailable — ignore.

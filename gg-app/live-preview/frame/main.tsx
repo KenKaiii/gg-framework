@@ -21,7 +21,7 @@ import { ChatCircleDotsIcon, CursorClickIcon, MinusIcon } from "@phosphor-icons/
 import { Deck, type DeckPanelId } from "../../src/Deck";
 import { ActivityBar } from "../../src/ActivityBar";
 import { Composer } from "../../src/Composer";
-import type { LiveToolEntry } from "../../src/LiveToolPanel";
+import type { LiveToolEntry } from "../../src/transcript-item";
 import { PromptSendProvider } from "../../src/Markdown";
 import { TranscriptRow } from "../../src/TranscriptRow";
 import type { Item } from "../../src/transcript-item";
@@ -30,7 +30,6 @@ import { createLiveTextStore, LiveTextContext } from "../../src/live-text";
 import { createEntranceLifetime } from "../../src/transcript-motion";
 import { INITIAL_ACTIVITY, reduceTaskActivity, type TaskActivity } from "../../src/task-activity";
 import { usePromptEnhance } from "../../src/usePromptEnhance";
-import { WorkspaceHeader } from "../../src/WorkspaceHeader";
 import { glowPlacement, glowStateFor, glowVars } from "../../src/window-glow";
 import {
   cancel,
@@ -87,10 +86,9 @@ function LiveApp() {
   const [isThinking, setIsThinking] = useState(false);
   const [thinkingStartTs, setThinkingStartTs] = useState<number | null>(null);
   const [thinkingAccumMs, setThinkingAccumMs] = useState(0);
-  const [liveToolFeed, setLiveToolFeed] = useState<LiveToolEntry[]>([]);
+  const [, setLiveToolFeed] = useState<LiveToolEntry[]>([]);
   const [contextTokens, setContextTokens] = useState(0);
   const [activity, setActivity] = useState<TaskActivity>(INITIAL_ACTIVITY);
-  const [toolsHidden, setToolsHidden] = useState(false);
   const stateRef = useRef(state);
   useLayoutEffect(() => {
     stateRef.current = state;
@@ -474,7 +472,7 @@ function LiveApp() {
     const t = threadRef.current;
     if (t) t.scrollTop = t.scrollHeight;
   }, []);
-  useEffect(scrollToBottom, [items, toolsHidden, scrollToBottom]);
+  useEffect(scrollToBottom, [items, scrollToBottom]);
   const chatView = useMemo(() => ({ visible: true }), []);
   const entrances = useMemo(() => createEntranceLifetime(0), []);
   const row = (it: Item) => (
@@ -539,37 +537,33 @@ function LiveApp() {
         data-glow={glowStateFor(running, hasFinishedRun)}
         style={glowStyle}
       >
-        {/* The app's own title bar: the project's name and colour, centred, over a frost. */}
-        <WorkspaceHeader
-          workspaceMode="code"
-          cwd={state?.cwd}
-          gitBranch={state?.gitBranch}
-          openable={false}
-          trailing={
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              aria-label="Minimise GG Coder chat"
-              title="Minimise"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                if (picking) togglePicking();
-                setOpen(false);
-              }}
-            >
-              <MinusIcon size={14} weight="bold" aria-hidden />
-            </button>
-          }
-        />
-        {/* Always there, so the window keeps its size from the first message on. */}
-        {!toolsHidden && (
-          <div className="thread" ref={threadRef} aria-live="polite">
-            {items.length === 0 && <p className="lp-empty">Pick an element, or just ask.</p>}
-            <PromptSendProvider value={sendFromReply}>
-              <LiveTextContext.Provider value={liveText}>{items.map(row)}</LiveTextContext.Provider>
-            </PromptSendProvider>
+        {/* The app's title row: the project's folder and branch, over a frost. */}
+        <div className="lp-head">
+          <div className="lp-head-title">
+            <span>{state?.cwd?.split(/[\\/]/).filter(Boolean).pop() ?? "GG Coder"}</span>
+            {state?.gitBranch && <span className="sub">{state.gitBranch}</span>}
           </div>
-        )}
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            aria-label="Minimise GG Coder chat"
+            title="Minimise"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (picking) togglePicking();
+              setOpen(false);
+            }}
+          >
+            <MinusIcon size={14} weight="bold" aria-hidden />
+          </button>
+        </div>
+        {/* Always there, so the window keeps its size from the first message on. */}
+        <div className="thread" ref={threadRef} aria-live="polite">
+          {items.length === 0 && <p className="lp-empty">Pick an element, or just ask.</p>}
+          <PromptSendProvider value={sendFromReply}>
+            <LiveTextContext.Provider value={liveText}>{items.map(row)}</LiveTextContext.Provider>
+          </PromptSendProvider>
+        </div>
         <div className="lp-dock">
           {sendError && (
             <p className="lp-note" role="alert">
@@ -593,9 +587,6 @@ function LiveApp() {
                 isThinking={isThinking}
                 thinkingStartTs={thinkingStartTs}
                 thinkingAccumMs={thinkingAccumMs}
-                toolsHidden={toolsHidden}
-                hasToolFeed={liveToolFeed.length > 0 || items.length > 0}
-                onToggleTools={() => setToolsHidden((h) => !h)}
               />
             }
             composer={

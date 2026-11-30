@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
 import { FileTextIcon, FilmStripIcon, XIcon } from "@phosphor-icons/react";
-import { theme } from "./theme";
 import type { PendingAttachment } from "./attachments";
 import { pinSize, usePresenceList } from "./usePresenceList";
 
@@ -24,7 +23,7 @@ export function AttachmentBar({
   attachments: PendingAttachment[];
   onRemove: (id: number) => void;
   /** Open an image chip's preview (a data URL) in the default image viewer. */
-  onOpenImage: (previewUrl: string) => void;
+  onOpenImage: (previewUrl: string, from: HTMLElement) => void;
   /** Composer sends so far. A change drops chips the send cleared without an exit (see usePresenceList). */
   sendCount?: number;
 }): React.ReactElement | null {
@@ -43,7 +42,7 @@ export function AttachmentBar({
         <div
           key={key}
           ref={leaving ? pinSize : undefined}
-          className={`attach-chip${leaving ? " leaving" : ""}`}
+          className={`attach-chip${a.previewUrl ? " tile" : ""}${leaving ? " leaving" : ""}`}
           title={a.name}
           inert={leaving}
         >
@@ -52,22 +51,25 @@ export function AttachmentBar({
               type="button"
               className="attach-thumb-open"
               aria-label={`Open ${a.name}`}
-              onClick={() => a.previewUrl && onOpenImage(a.previewUrl)}
+              onClick={(e) => a.previewUrl && onOpenImage(a.previewUrl, e.currentTarget)}
             >
               <img className="attach-thumb" src={a.previewUrl} alt="" />
             </button>
           ) : (
-            <span className="attach-icon" style={{ color: theme.textMuted }}>
-              {a.kind === "video" ? <FilmStripIcon size={16} /> : <FileTextIcon size={16} />}
-            </span>
+            <>
+              <span className="attach-icon">
+                {a.kind === "video" ? <FilmStripIcon size={16} /> : <FileTextIcon size={16} />}
+              </span>
+              <span className="attach-name">{a.name}</span>
+            </>
           )}
-          <span className="attach-name">{a.name}</span>
           <button
+            type="button"
             className="attach-remove"
             aria-label={`Remove ${a.name}`}
             onClick={() => onRemove(a.id)}
           >
-            <XIcon size={13} />
+            <XIcon size={a.previewUrl ? 12 : 13} weight={a.previewUrl ? "bold" : "regular"} />
           </button>
         </div>
       ))}

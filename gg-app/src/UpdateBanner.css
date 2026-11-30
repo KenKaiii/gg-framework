@@ -1,10 +1,7 @@
 /* ── The workspace's update bar (UpdateBanner.tsx) ──
-   Its own row under the footer, in the same arcade art as Home's update key
-   (UpdateKeyParts.css): a deep indigo strip with a pixel rim along the top
-   (outline, gold, then a lit edge), the words in gold pixels, and a little
-   INSTALL key. Art, not theme: the bar looks the same in both themes. The
-   whole row is the click target; pressing it pushes the INSTALL key down, and
-   nothing on it ever fades. */
+   Its own row under the footer, in the Studio's greys: what's ready, your
+   version to the new one, and an Install pill in the brightest ink. The whole
+   row is the click target. Installing shows an ASCII bar (Deck.css .sc-bar). */
 
 /* The slot the bar arrives in. It opens to the bar's height while the bar
    dissolves in (the shared blur-to-sharp entrance), so the composer above
@@ -29,32 +26,28 @@
 }
 
 .update-banner {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 44px;
-  /* The rim takes the top 6px; the contents centre in what's left. */
-  padding: var(--space-3) var(--rail) 0;
+  height: 40px;
+  padding: 0 var(--rail);
   border: 0;
-  background: linear-gradient(180deg, #4c1c2c 0%, #3a1622 100%);
-  box-shadow:
-    inset 0 2px 0 #1e0c1f,
-    inset 0 4px 0 #e9af54,
-    inset 0 6px 0 #6e3446;
-  color: #f6d0a8;
+  border-top: 1px solid var(--hairline);
+  background: var(--wash);
+  color: var(--text-secondary);
   font: inherit;
+  font-size: var(--fs-sm);
   cursor: pointer;
-  overflow: hidden;
-  transition: filter var(--t-fast);
+  transition: background-color var(--t-fast);
 }
 .update-banner:hover:not(.update-banner-busy) {
-  filter: brightness(1.12);
+  background: var(--wash-strong);
+  color: var(--text);
 }
 .update-banner:focus-visible {
-  outline: 2px solid #f5bd63;
-  outline-offset: -6px;
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
 }
 .update-banner-busy {
   cursor: default;
@@ -64,76 +57,55 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-5);
+  gap: var(--space-6);
   width: 100%;
   max-width: 640px;
+  min-width: 0;
 }
-/* The versions, in m5x7 at 2px a pixel, like Home's key. */
+.ub-title {
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+}
 .ub-versions {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  font-family: "m5x7", monospace;
-  font-size: 32px;
-  line-height: 22px;
-  -webkit-font-smoothing: none;
+  gap: var(--space-3);
   white-space: nowrap;
-  color: #c9a08c;
-  text-shadow: 0 2px 0 #1e0c1f;
-  /* m5x7's line box centres its glyphs 3px lower than the pixel words, whose
-     descender rows sit below their capitals; lift so the cap tops line up. */
-  position: relative;
-  top: -3px;
+  font-variant-numeric: tabular-nums;
 }
 .ub-versions-to {
-  color: #f5bd63;
+  color: var(--text-dim);
 }
 .ub-versions-new {
-  color: #fff0e0;
+  color: var(--bright);
 }
-
-/* The INSTALL key: Home's plate and side at the same 2px per cell, small. */
 .ub-key {
-  position: relative;
-  isolation: isolate;
-  display: inline-grid;
-  margin-left: var(--space-4);
-}
-.ub-key-face {
   display: inline-flex;
   align-items: center;
-  height: 34px;
-  margin-bottom: 3px;
-  padding: 0 var(--space-3);
-  border: 8px solid transparent;
-  border-image: var(--lvl-plate) 4 fill / 8px stretch;
-  transition: transform 70ms var(--ease-out);
+  height: 24px;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--bright);
+  color: var(--on-bright);
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
 }
-.ub-key-base {
-  position: absolute;
-  inset: 3px 0 0;
-  z-index: -1;
-  border: 8px solid transparent;
-  border-image: var(--lvl-base) 4 fill / 8px stretch;
+.ub-meter {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 360px;
 }
-.update-banner:hover:not(.update-banner-busy) .lvl-arrow {
-  transform: translateY(-2px);
-}
-/* Pressed: the INSTALL key goes down onto its side. */
-.update-banner:active:not(.update-banner-busy) .ub-key-face {
-  transform: translateY(3px);
-  transition-duration: 40ms;
-}
-
-/* Done: a flash over the bar while the pixels burst. */
-.update-banner.is-done .ub-row {
-  animation: lvl-flash 700ms var(--ease-out) both;
+.ub-pct {
+  min-width: 4ch;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .update-banner.is-done .ub-row {
-    animation: none;
-  }
   /* No growing or blur: the bar just fades in at its full height. */
   .update-banner-slot {
     animation-name: fade-in;
@@ -143,43 +115,41 @@
   .update-banner {
     border-top: 2px solid ButtonText;
     background: ButtonFace;
-    box-shadow: none;
   }
-  .ub-key-base {
-    display: none;
-  }
-  .ub-key-face {
-    border: 2px solid ButtonText;
-    border-image: none;
+  .ub-key {
+    border: 1px solid ButtonText;
   }
 }
 
-/* Failed install: same strip and rim, plain text so the error stays readable. */
+/* Failed install: the same row, with plain text and two pills. */
 .update-banner-error {
   gap: var(--space-4);
   cursor: default;
-  font-size: var(--fs-sm);
 }
 .ub-error-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--text);
 }
 .ub-error-btn {
   flex: 0 0 auto;
-  padding: var(--space-1) var(--space-4);
-  border: 1px solid #e9af54;
-  border-radius: var(--radius-sm);
+  height: 24px;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: #f6d0a8;
+  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
+  color: var(--text);
   font: inherit;
+  line-height: 1.25;
   cursor: pointer;
 }
 .ub-error-btn:hover {
-  background: rgba(233, 175, 84, 0.18);
+  background: var(--wash-strong);
 }
 .ub-error-btn:focus-visible {
-  outline: 2px solid #f5bd63;
+  outline: 2px solid var(--bright);
   outline-offset: 2px;
 }

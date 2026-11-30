@@ -2,24 +2,11 @@
    property is just a string: swapping it re-rasterises the gradient instantly,
    which is why the idle -> working -> done changes snapped. Declaring the type
    makes it a real animatable colour. */
-/* GG Royale's pixel fonts, shared so the app and the game look of a piece:
-   m5x7 (Daniel Linssen, CC0) for body text, Alagard (Hewett Tsoi, free with
-   credit) for titles and plate buttons. Both are drawn on a 16px grid, so use
-   them at 16px or a whole multiple of it. */
+/* Cascadia Code (Microsoft, SIL OFL 1.1): the Studio's mono, for the ASCII art,
+   status glyphs and anything that must line up in columns. */
 @font-face {
-  font-family: "m5x7";
-  src: url("./assets/fonts/m5x7/m5x7.ttf") format("truetype");
-  font-display: block;
-}
-@font-face {
-  font-family: "Alagard";
-  src: url("./assets/fonts/alagard/alagard.ttf") format("truetype");
-  font-display: block;
-}
-@font-face {
-  font-family: "Sora";
-  src: url("./assets/fonts/sora/sora-latin.woff2") format("woff2");
-  font-weight: 100 800;
+  font-family: "Cascadia Code";
+  src: url("./assets/fonts/cascadia-code/CascadiaCode-Regular.woff2") format("woff2");
   font-display: block;
 }
 
@@ -70,7 +57,6 @@
      exact red is only 3.7:1 as text on --surface-2 (this is 4.5:1+ on every
      surface). */
   --primary: #ff5d6e;
-  --primary-hi: #ff7c89;
   --on-primary: #14060a;
   /* Filled accent controls (send, Commit, the home buttons): Racing Red
      itself with white ink, a requested look (4.08:1, under the 4.5:1 a small
@@ -82,17 +68,12 @@
   --on-primary-fill: #fffafa;
 
   --success: #7fdc95;
-  --on-success: #04180b;
   --warning: #f0c75e;
-  --on-warning: #1c1405;
   --error: #ff7d70;
   /* The composer's Stop key: a deeper red than --error so its white square
      clears 3:1 (--error is tuned for red text, not a fill under white). */
   --stop-fill: #d93a3a;
   --stop-fill-hi: #e44c4c;
-  /* Between warning and error: "improving, not there yet" (Project Health). */
-  --caution: #ff9f5c;
-  --on-error: #240704;
   --secondary: #dfe5eb;
   --info: #62e8d8;
 
@@ -114,7 +95,6 @@
   --critter: #ff8fd0;
 
   --steroids: #ff4d5e;
-  --steroids-deep: #c8283a;
   --steroids-glow: rgba(255, 77, 94, 0.45);
 
   /* Keys: the raised controls of the deck and title bar. A lit top edge, a
@@ -153,23 +133,17 @@
   /* Racing Red, as in dark. Accent text deepens the red to 4.75:1 on every
      light surface; hover deepens it further (5.77:1). */
   --primary: #c0122c;
-  --primary-hi: #a8102a;
   --on-primary: #ffffff;
   /* Filled accent controls: the same Racing Red and ink as dark. */
   --primary-fill: #ef233c;
   --primary-fill-hi: #d61f36;
   --on-primary-fill: #fffafa;
-  --link: #c0122c;
 
   --success: #1a6c33;
-  --on-success: #ffffff;
   --warning: #855400;
-  --on-warning: #ffffff;
   --error: #b8241a;
   --stop-fill: #b8241a;
   --stop-fill-hi: #cc2f22;
-  --caution: #9c4700;
-  --on-error: #ffffff;
   --secondary: #14171b;
   --info: #0b6b62;
 
@@ -183,7 +157,6 @@
   --code-bg: #e6e9ed;
 
   --steroids: #c8283a;
-  --steroids-deep: #9e1c2c;
   --steroids-glow: rgba(200, 40, 58, 0.3);
 
   --key: #f5f7f9;
@@ -237,7 +210,6 @@
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-hover: cubic-bezier(0.32, 0, 0.24, 1);
-  --ease-pop: cubic-bezier(0.3, 1.6, 0.6, 1);
   --ease-glow: cubic-bezier(0.33, 0, 0.15, 1);
   --t-fast: 0.15s ease;
   --t-in: 0.12s var(--ease-hover);
@@ -331,25 +303,20 @@
   --z-toast: 200;
   --z-system: 400;
 
-  /* Button fills. Flat and luminous rather than glossy gradients: the
-     reference gets its depth from the ambient glow behind the surface, not
-     from sheen on each control. Names kept so every consumer still resolves. */
-  --gloss-primary: var(--primary);
   --gloss-neutral: var(--surface-2);
-  --gloss-success: var(--success);
-  --gloss-shadow-primary: none;
   --gloss-shadow-neutral: none;
-  --gloss-shadow-success: none;
 
   /* System UI stacks, matching the reference app: SF Pro on macOS, Segoe on
      Windows. Text renders in the same face the OS uses everywhere else. */
   /* Sora everywhere. Monospace survives only where text must align in columns
      (ASCII art, multi-line code blocks). Tabular figures keep counts, clocks
      and percentages from jittering as they change. */
-  --sans: "Sora", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   /* Fixed-width only where characters must line up as a picture: ASCII
      banners and pixel faces. Code, paths and commands are set in Sora. */
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+  /* The Studio's text art (hero, lanes, boards, status glyphs). */
+  --ascii: "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   /* Type scale. Every font-size on a step uses these; odd one-off sizes
      (10px, 13.5px, display sizes) and relative/computed sizes stay literal.
      Named --fs-* because --text-* are ink colours. */
@@ -363,8 +330,7 @@
      1100px wide, 17px at 1550, 18px from 1850). Bigger windows get bigger
      text rather than longer lines, so a line holds the same ~72 characters. */
   --fs-read: clamp(15.5px, 11.8px + 0.335vw, 18px);
-  /* m5x7 in chat rows: 1.5x its 16px grid (3 device px per art px on Retina),
-     where its letters match --fs-read's size. */
+  /* Critter rows and the plan title's reason line. */
   --fs-pixel: 24px;
   /* A reply step's number well. */
   --step-well: 28px;
@@ -372,7 +338,6 @@
   --fs-xl: 16px;
   --fs-2xl: 18px;
   --fs-3xl: 20px;
-  --fs-4xl: 24px;
   /* Spacing scale for padding, margin and gap: --space-N is N x 2px. Odd px
      values, values above 24px and computed values stay literal. */
   --space-1: 2px;
@@ -393,6 +358,12 @@
   /* Shared horizontal rail: transcript, composer, header and footer all align
      to this inset, so nothing steps in or out down the right edge. */
   --rail: var(--space-8);
+  /* The Studio's icon rail (not the gutter above): 52px, its 36px buttons
+     centred under the traffic lights. */
+  --icon-rail: 52px;
+  --icon-rail-btn: 36px;
+  --title-row: 50px;
+  --side-w: 248px;
   /* The conversation column: the transcript and the deck share it, centred.
      It scales with the window: 60% of it, never narrower than 44em of the
      reading text nor wider than 52em (about 940px at full screen). Below
@@ -406,8 +377,8 @@
      window has no room to spare, both share the rail. */
   --column-bleed: calc(var(--fs-read) * 2);
   --gutter-chat: max(var(--rail), var(--gutter) - var(--column-bleed));
-  /* Width of the transcript's scrollbar, subtracted from its right padding so
-     the scrolling column still aligns with the fixed surfaces above/below. */
+  /* Width of every scrollbar (styled once, globally); the transcript subtracts
+     it from its right padding so its column aligns with the surfaces around it. */
   --scrollbar: 8px;
   /* Vertical padding of the bars hugging the composer (status row, footer).
      Each bar owns its whole band, so this value alone centres its text. */
@@ -422,12 +393,6 @@
   --radius-bubble: 18px;
   --radius-input: 22px;
 
-  /* Critter speech bubble — the white bubble critters talk in, and the ink
-     drawn on it (text and the typing cursor). Fixed dark ink: --bg is light
-     in the light theme, which left the words white on white. */
-  --speech-bg: #ffffff;
-  --on-speech: #111217;
-
   /* Shimmer highlight — the default moving bright spot of ShimmerText, a step
      brighter than --text so the sweep reads. */
   --shimmer-peak: #ffffff;
@@ -438,50 +403,100 @@
      one feature gets a token; single-use gradient stops stay literal. */
   --fx-volume-from: #00f260;
   --fx-volume-to: #0575e6;
-  --fx-update-from: #36c489;
-  --fx-update-to: #2dd4bf;
-  --on-fx-update: #04130d;
-  --fx-rank-violet: #b88cff;
-  --fx-rank-blue: #6ea8ff;
-  --fx-rank-cyan: #7df9ff;
-  --fx-rank-pink: #ff8bd2;
-  --fx-rank-gold: #ffe38a;
-  --fx-rank-gold-deep: #d9a441;
-  --fx-rank-iris: #a99cff;
-  --fx-rank-radiant: #eaf6ff;
   /* Meter track (radio volume, title-bar usage meter). */
   --fx-meter-edge: #313131;
   --fx-meter-from: #1b2735;
   --fx-meter-to: #090a0f;
 }
 
-:root {
-  /* The dark palette by name, for night scenes (Home's forest, a Goal's
-     farm) that stay dark in the light theme: see the end of Deck.css. Same
-     values as the dark theme above. */
-  --night-bg: #111217;
-  --night-surface-1: #181a21;
-  --night-surface-2: #20232b;
-  --night-surface-3: #2a2d37;
-  --night-border: rgba(223, 229, 235, 0.08);
-  --night-border-strong: rgba(223, 229, 235, 0.17);
-  --night-ink-rgb: 223 229 235;
-  --night-text: #dfe5eb;
-  --night-text-secondary: #bcc3cc;
-  --night-text-muted: #9da5af;
-  --night-text-dim: #8e96a1;
-  --night-primary: #ff5d6e;
-  --night-primary-hi: #ff7c89;
-  --night-on-primary: #14060a;
-  --night-success: #7fdc95;
-  --night-warning: #f0c75e;
-  --night-error: #ff7d70;
-  --night-key: #262932;
-  --night-key-hi: rgba(223, 229, 235, 0.09);
-  --night-key-edge: #08090c;
-  --night-key-shadow: rgba(0, 0, 0, 0.6);
-  --night-well: #1b1d24;
-  --night-well-shadow: rgba(0, 0, 0, 0.55);
+/* ── Studio palette ──
+   One quiet grey palette with no hard borders: the window is the glass, panels
+   are a see-through grey a step lighter, and the brightest ink is kept for work
+   that's going on right now. The window isn't transparent, so the glass is
+   resolved to the colour it reads as over a dark desktop. */
+:root,
+:root[data-theme="dark"] {
+  --glass: #16171c;
+  --panel: color-mix(in srgb, #3b3c3d 46%, transparent);
+  /* The panel as it reads on the glass, for frosts that tint toward it. */
+  --panel-solid: #27282b;
+  --field: rgb(0 0 0 / 0.2);
+  /* The message box's field, solid, so the chat never shows through it. */
+  --field-solid: #1f2023;
+  --wash: rgb(223 229 235 / 0.06);
+  --wash-strong: rgb(223 229 235 / 0.1);
+  --hairline: rgb(223 229 235 / 0.08);
+  --bright: #fbfcfd;
+  --on-bright: #14161a;
+  --tag-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+  /* No red keys: the accent is the brightest ink, and a main key is that ink
+     as a fill. Ken is grey ink too: his mark and name say who's talking. */
+  --ken: #b9c0c8;
+  --ken-fill: rgb(223 229 235 / 0.1);
+  --on-ken-fill: var(--text);
+  --primary: #fbfcfd;
+  --on-primary: #14161a;
+  --primary-fill: #fbfcfd;
+  --primary-fill-hi: #e3e6ea;
+  --on-primary-fill: #14161a;
+  --critter: #dfe5eb;
+  /* The older surfaces, retuned from navy to the Studio's neutral greys so
+     every screen and modal follows; keys lose their raised edges. */
+  --bg: #16171c;
+  --bg-wash: none;
+  --surface-1: #1e1f23;
+  --surface-2: #2a2b2f;
+  --surface-3: #34363a;
+  --border: rgb(223 229 235 / 0.08);
+  --border-strong: rgb(223 229 235 / 0.14);
+  --key: rgb(223 229 235 / 0.06);
+  --key-hi: transparent;
+  --key-edge: transparent;
+  --key-shadow: transparent;
+  --well: rgb(0 0 0 / 0.2);
+  --well-shadow: transparent;
+  --user-bg: rgb(223 229 235 / 0.08);
+  --code-bg: rgb(0 0 0 / 0.22);
+  --deck-shadow: none;
+}
+:root[data-theme="light"] {
+  --ken: #4a525c;
+  --ken-fill: rgb(10 20 40 / 0.08);
+  --on-ken-fill: var(--text);
+  --glass: #e9ecef;
+  --panel: color-mix(in srgb, #ffffff 46%, transparent);
+  --panel-solid: #f3f5f6;
+  --field: rgb(255 255 255 / 0.55);
+  /* A step darker than the panel, as in dark, so the message box shows. */
+  --field-solid: #eceef1;
+  --wash: rgb(10 20 40 / 0.05);
+  --wash-strong: rgb(10 20 40 / 0.09);
+  --hairline: rgb(10 20 40 / 0.1);
+  --bright: #07090b;
+  --on-bright: #f6f7f9;
+  --tag-shadow: 0 8px 24px -8px rgb(30 45 70 / 0.35);
+  --primary: #07090b;
+  --on-primary: #f6f7f9;
+  --primary-fill: #07090b;
+  --primary-fill-hi: #22252a;
+  --on-primary-fill: #f6f7f9;
+  --critter: #14171b;
+  --bg: #e9ecef;
+  --bg-wash: none;
+  --surface-1: #f1f3f5;
+  --surface-2: #f8f9fa;
+  --surface-3: #ffffff;
+  --border: rgb(10 20 40 / 0.08);
+  --border-strong: rgb(10 20 40 / 0.14);
+  --key: rgb(10 20 40 / 0.05);
+  --key-hi: transparent;
+  --key-edge: transparent;
+  --key-shadow: transparent;
+  --well: rgb(10 20 40 / 0.05);
+  --well-shadow: transparent;
+  --user-bg: rgb(10 20 40 / 0.06);
+  --code-bg: rgb(10 20 40 / 0.05);
+  --deck-shadow: none;
 }
 
 /* ── Button system (shared) ───────────────────────────────────────────────
@@ -542,16 +557,7 @@
    transform a control already has and never touches their transition lists.
    Instant on purpose: press-down should feel physical, not animated. Wide
    rows dip less than compact buttons, or their edges visibly lurch. */
-:is(
-    .btn,
-    .modal-btn,
-    .nav-toggle,
-    .modal-close,
-    .toast-close,
-    .attach-remove,
-    .mcp-delete,
-    .tasks-delete
-  ):active:not(:disabled) {
+:is(.btn, .nav-toggle, .modal-close, .toast-close, .attach-remove):active:not(:disabled) {
   scale: 0.96;
 }
 :is(.picker-item, .slash-item, .dropdown-option:not([aria-disabled="true"])):active {
@@ -567,13 +573,10 @@
 @media (prefers-reduced-motion: reduce) {
   :is(
     .btn,
-    .modal-btn,
     .nav-toggle,
     .modal-close,
     .toast-close,
     .attach-remove,
-    .mcp-delete,
-    .tasks-delete,
     .picker-item,
     .slash-item,
     .dropdown-option
@@ -621,10 +624,7 @@
   padding: 3.4px var(--space-6) 4.6px;
   gap: var(--space-3);
 }
-.btn-lg {
-  font-size: var(--fs-lg);
-  padding: 13px var(--space-11);
-}
+
 /* Icon-only — a square key, fixed size, no rectangular padding. */
 .btn-icon {
   width: 28px;
@@ -756,44 +756,35 @@
    UI snapping in at once. Opacity and blur only, on the region's own box, so
    nothing shifts; `backwards`, so no filter is left on anything at rest.
    Plays once per mount (window open or reload), never on re-renders. */
-.app > .chat-head > .chat-head-strip,
-.app > .transcript-frame,
-.app > .dock > .liveregion,
-.app > .dock > .deck {
+.studio-head,
+.studio-main > .transcript-frame,
+.studio-main > .dock > .liveregion,
+.studio-main > .dock > .deck {
   animation: dissolve-in var(--dur-dissolve) var(--ease-out) backwards;
 }
-.app > .picker > .picker-head,
-.app > .picker > .picker-list {
+.studio-main > .picker > .picker-head,
+.studio-main > .picker > .picker-list {
   animation: dissolve-in var(--dur-dissolve) var(--ease-out) backwards;
 }
-.app > .picker > .picker-list {
+.studio-main > .picker > .picker-list {
   animation-delay: 40ms;
 }
-.app > .transcript-frame {
+.studio-main > .transcript-frame {
   animation-delay: 80ms;
 }
-.app > .dock > .liveregion {
+.studio-main > .dock > .liveregion {
   animation-delay: 120ms;
 }
-.app > .dock > .deck {
+.studio-main > .dock > .deck {
   animation-delay: 150ms;
 }
-/* Title-bar segments that arrive after load (project name, health, branch,
-   counts, CI, usage meter) resolve in where they land instead of popping.
-   Keyed by presence, so a changing number doesn't replay it. Inline, so a
-   fade: a blur would need inline-block and break the strip's truncation. */
-.chat-head-title
-  > :is(.chat-head-accent-dot, .chat-head-cwd, .chat-head-health, .chat-head-github, .chat-head-ci),
-.chat-head-strip > .title-usage-meter {
-  animation: fade-in var(--dur-dissolve) var(--ease-out) backwards;
-}
 @media (prefers-reduced-motion: reduce) {
-  .app > .chat-head > .chat-head-strip,
-  .app > .transcript-frame,
-  .app > .dock > .liveregion,
-  .app > .dock > .deck,
-  .app > .picker > .picker-head,
-  .app > .picker > .picker-list {
+  .studio-head,
+  .studio-main > .transcript-frame,
+  .studio-main > .dock > .liveregion,
+  .studio-main > .dock > .deck,
+  .studio-main > .picker > .picker-head,
+  .studio-main > .picker > .picker-list {
     animation-name: fade-in;
   }
 }
@@ -924,6 +915,23 @@ body {
      default serif. */
   font-family: var(--sans);
   color: var(--text);
+}
+
+/* Every scrollbar in the app looks like the chat's: a thin rounded thumb in
+   the border grey on a clear track. Containers that hide theirs (`display:
+   none`, `scrollbar-width: none`) still win; none sets `scrollbar-width:
+   thin`, which would swap this for the system's own bar. */
+::-webkit-scrollbar {
+  width: var(--scrollbar);
+  height: var(--scrollbar);
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: var(--radius-sm);
 }
 
 /* Form controls do NOT inherit typography by default — the UA stylesheet gives
@@ -1175,138 +1183,6 @@ select {
   font-weight: 600;
 }
 
-/* ── Home screen (app entry) ── */
-.home {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  gap: 28px;
-  padding: var(--space-12);
-  text-align: center;
-  overflow: hidden;
-}
-/* The campfire scenery (HomeScenery.tsx): the critters' clearing in the
-   pines, in GG Royale's pixel style at 2 screen px per art px. Pinned to the
-   bottom edge so the field always meets the critters' ground. */
-.home-scenery {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-.home-scenery-canvas {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  image-rendering: pixelated;
-}
-/* The critters' ground takes the scenery's light (set on .home by the clock). */
-.home-critters .critter-terrain {
-  filter: var(--scene-ground, none);
-}
-/* Home content sits above the backdrop. The scenery keeps the sky dark
-   behind the text, so the text goes without a halo. */
-.home > .home-title,
-.home > .home-version-row,
-.home > .home-tagline,
-.home > .home-actions,
-.home > .home-poll {
-  position: relative;
-  z-index: 1;
-}
-/* Entry: each block fades + rises in sequence so the page assembles smoothly
-   on load instead of snapping in all at once. The title is still after that:
-   no looping motion. */
-.home > .home-version-row,
-.home > .home-tagline,
-.home > .home-actions,
-.home > .home-poll,
-.home > .home-settings,
-.home > .home-version-corner {
-  animation: reveal-up 460ms var(--ease-out) both;
-}
-.home > .home-version-row {
-  animation-delay: 40ms;
-}
-.home > .home-title {
-  animation: reveal-up 460ms var(--ease-out) 120ms both;
-}
-.home > .home-tagline {
-  animation-delay: 240ms;
-}
-.home > .home-actions {
-  animation-delay: 340ms;
-}
-.home > .home-settings,
-.home > .home-version-corner {
-  animation-delay: 460ms;
-}
-@media (prefers-reduced-motion: reduce) {
-  .home > .home-version-row,
-  .home > .home-tagline,
-  .home > .home-actions,
-  .home > .home-poll,
-  .home > .home-settings,
-  .home > .home-version-corner {
-    animation: none;
-  }
-  .home > .home-title {
-    animation: none;
-  }
-}
-/* Edges: the version or update button top-centre, Settings top-right, and the
-   critters and their terrain along the bottom. The critter lane sits on the
-   window's bottom edge with its terrain inside (.critter-lane.with-terrain),
-   so the ground rises out of the edge just like it does in chat. --home-critter-floor is the ground's depth, the
-   height the critters' feet stand at; --home-above-critters clears the
-   lane's full open height (sprite + headroom for bubbles, see
-   .critter-lane.open). */
-.home {
-  --home-terrain-px: 2px;
-  --home-critter-floor: calc(var(--home-terrain-px) * 8);
-  /* 36px: the critter sprite, 18 cells at 2px. */
-  --home-above-critters: calc(var(--home-critter-floor) + 36px + 48px + 6px);
-}
-.home > .home-critters {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: var(--home-above-critters);
-  z-index: 1;
-  pointer-events: none;
-}
-.home-critters > .critter-lane {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-}
-/* Top centre, level with the Settings button (top 16px, 44px tall): the
-   update button, only while an update is out. Spans the width and centres its
-   content, rather than translate(-50%), since reveal-up owns transform; only
-   the button takes clicks,
-   so the strip around it stays a window drag area. */
-.home > .home-version-corner {
-  position: absolute;
-  z-index: 1;
-  left: 0;
-  right: 0;
-  top: 16px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-.home > .home-version-corner > * {
-  pointer-events: auto;
-}
-
 /* ── Ken power banner (Autopilot on/off) ──────────────────────────────────
    Takeover of the chat BODY only — lives inside `.transcript-frame`, the
    non-scrolling sibling wrapping `.transcript` (see that rule below), so it
@@ -1351,419 +1227,12 @@ select {
 .ken-power-overlay ~ .transcript {
   opacity: 0;
 }
-/* One line in the empty chat body, in GG Royale's Alagard. It flashes in
-   and dissolves. */
-.ken-power-banner {
-  /* GG Royale's title face, unsmoothed, with its two-step ink drop. */
-  font-family: "Alagard", serif;
-  font-size: var(--fs-4xl);
-  line-height: 1.2;
-  -webkit-font-smoothing: none;
-  color: #f6d0a8;
-  text-shadow: 0 2px 0 #1e0c1f;
-  /* On its own Royale panel, so it reads the same on either theme. */
-  padding: var(--space-3) var(--space-8) var(--space-4) var(--space-4);
-  background: #3a2433;
-  box-shadow:
-    0 0 0 2px #1e0c1f,
-    inset 0 2px 0 #5a3a4a,
-    inset 0 -3px 0 #24141f,
-    0 4px 0 2px #1e0c1f;
+/* The words themselves, in the hero's ASCII lettering: no card behind them. */
+.ken-power-words {
+  margin: 0;
+  color: var(--bright);
   white-space: pre;
-  text-align: center;
-  /* Ken's face (KenFace mood on/off) leads the words. */
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  animation: ken-power-flash 1150ms var(--ease-out) both;
-}
-.ken-power-banner .ken-face {
-  width: 36px;
-  height: 36px;
-}
-/* Scale-and-fade "power flash": pops in slightly undersized (like the zoom
-   HUD), rests at full size while held, then grows a touch further as it
-   dissolves out — a gentle energize/derez feel with zero lateral motion. */
-@keyframes ken-power-flash {
-  0% {
-    transform: scale(0.92);
-    opacity: 0;
-  }
-  16% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  82% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1.05);
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ken-power-banner {
-    animation: ken-power-fade 900ms ease both;
-  }
-}
-@keyframes ken-power-fade {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  15%,
-  80% {
-    opacity: 1;
-  }
-}
-/* Like the game's subtitle under "Royale": Alagard in warm cream with an ink
-   drop, on the same pixel grid as the title. */
-.home-tagline {
-  margin-top: calc(-4 * var(--home-px));
-  font-family: "Alagard", serif;
-  font-size: calc(16 * var(--home-px));
-  line-height: calc(16 * var(--home-px));
-  -webkit-font-smoothing: none;
-  color: #f6d0a8;
-  text-shadow: 0 var(--home-px) 0 #1e0c1f;
-  text-align: center;
-}
-.home-link {
-  /* Links read as links: the accent, never plain white (which vanished on
-     the light theme's cards). On Home's night scene the scene's own palette
-     makes it the light periwinkle. */
-  color: var(--primary);
-  /* The underline is always drawn but clear at rest, so hover fades it in and
-     out (as .markdown a does); switching the line on would snap. */
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  cursor: pointer;
-  transition:
-    color var(--t-fast),
-    text-decoration-color var(--t-fast);
-}
-.home-link:hover {
-  text-decoration-color: currentColor;
-}
-/* ── Home title ──
-   "GG Coder" in GG Royale's title lettering: a pixel image at a whole number
-   of screen pixels per art pixel (2×, 1× in very small windows). */
-.home-title {
-  --title-scale: 2;
-  margin: 0;
-  line-height: 0;
-}
-.home-title-art {
-  display: block;
-  width: calc(201px * var(--title-scale));
-  height: calc(39px * var(--title-scale));
-  image-rendering: pixelated;
   user-select: none;
-  -webkit-user-drag: none;
-}
-@media (max-width: 479px), (max-height: 420px) {
-  .home-title {
-    --title-scale: 1;
-  }
-}
-
-/* ── Plate buttons (PlateButton.tsx) ──
-   GG Royale's buttons: three 100×46 pixel canvases (socket, plate, lip) at
-   --plate-scale, the word in Alagard on its 16px grid. Dark lettering, cream
-   while pointed at, as in the game. */
-.plate-button {
-  --plate-scale: 2;
-  position: relative;
-  flex: none;
-  width: calc(100px * var(--plate-scale));
-  height: calc(46px * var(--plate-scale));
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-.plate-layer {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-  pointer-events: none;
-}
-.plate-face {
-  position: absolute;
-  inset: 0;
-  translate: 0 calc(var(--plate-y, 0) * 1px * var(--plate-scale));
-  pointer-events: none;
-}
-.plate-word {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(7px * var(--plate-scale));
-  font-family: "Alagard", serif;
-  font-size: calc(16px * var(--plate-scale));
-  line-height: calc(16px * var(--plate-scale));
-  font-weight: 400;
-  -webkit-font-smoothing: none;
-  color: #1e2a33;
-  text-align: center;
-  white-space: nowrap;
-}
-.plate-button:hover:not(.is-dimmed) .plate-word {
-  color: #f2ead2;
-}
-/* Wine plate (Cancel): the game's dark wine lettering, pale rose on hover. */
-.plate-button.is-wine .plate-word {
-  color: #2a0612;
-}
-.plate-button.is-wine:hover:not(.is-dimmed) .plate-word {
-  color: #f2d8c8;
-}
-.plate-button:focus-visible {
-  outline: calc(1px * var(--plate-scale)) solid #f5bd63;
-  outline-offset: calc(1px * var(--plate-scale));
-}
-/* Prerequisites unmet: sunk in its socket and dull (the game's disabled
-   plate), but still clickable so it can say what's missing. */
-.plate-button.is-dimmed,
-.plate-button.is-dimmed:hover {
-  opacity: 1;
-  filter: none;
-}
-.plate-button.is-dimmed .plate-layer {
-  filter: saturate(0.6) brightness(0.8);
-}
-
-/* ── Home actions ──
-   The ways in (Code, Goals, Chat, Motion, GG Royale) as GG Royale plates under
-   the title, and Settings as a gear pinned to the top-right corner. */
-.home-actions {
-  /* The plates follow Home's size step, except 0.8× in the narrowest windows
-     so all five still fit on one row at the 480px minimum width. */
-  --plate-step: var(--home-step);
-  display: flex;
-  flex-wrap: nowrap;
-  justify-content: center;
-  gap: calc(var(--space-4) * var(--plate-step));
-}
-@media (max-width: 599px) {
-  .home-actions {
-    --plate-step: 0.8;
-  }
-}
-.home-actions .plate-button {
-  --plate-scale: var(--plate-step);
-}
-/* ── Weekly poll (HomePoll.tsx) ──
-   The What's new board on Home's art-pixel grid (--home-px): the dark board
-   with its ink outline, ring and drop, the title in Alagard, the question and
-   answers in m5x7. Answers are the board's rows; once voted each fills to its
-   share in the plates' felt green, and your pick gets the gold tag and ring.
-   m5x7 sits on a tight 11/16 line with the slack in split padding (3 above,
-   5 below), as the What's new rows do. Hidden in short windows, where it
-   would run into the critters. */
-.home-poll {
-  /* Type follows What's new (2px art pixels, 1px was too small to read), not
-     --home-step; the board's width still follows the plates row. */
-  --poll-px: 2px;
-  --poll-ink: #1e0c1f;
-  --poll-gold: #f5bd63;
-  box-sizing: border-box;
-  /* At least the plates row (four 100-art-px plates, three 8px gaps), and
-     wide enough for two columns of answers at the board's own type size. */
-  width: min(max(calc(424 * var(--home-px)), calc(320 * var(--poll-px))), 100%);
-  padding: calc(6 * var(--poll-px)) calc(9 * var(--poll-px)) calc(7 * var(--poll-px));
-  background: #251c22;
-  color: #e6dcd0;
-  border-radius: calc(3 * var(--poll-px));
-  box-shadow:
-    0 0 0 var(--poll-px) var(--poll-ink),
-    inset 0 0 0 var(--poll-px) #4e343f,
-    0 calc(3 * var(--poll-px)) 0 var(--poll-px) var(--poll-ink);
-  font-family: "m5x7", monospace;
-  font-size: calc(16 * var(--poll-px));
-  line-height: calc(11 * var(--poll-px));
-  -webkit-font-smoothing: none;
-  text-align: left;
-}
-.home-poll-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: calc(6 * var(--poll-px));
-}
-.home-poll-title {
-  margin: 0;
-  font-family: "Alagard", serif;
-  font-size: calc(16 * var(--poll-px));
-  font-weight: 400;
-  line-height: calc(16 * var(--poll-px));
-  color: #f6d0a8;
-  text-shadow: 0 var(--poll-px) 0 var(--poll-ink);
-}
-.home-poll-closes {
-  flex: none;
-  color: #c9a08c;
-}
-.home-poll-question {
-  margin: calc(3 * var(--poll-px)) 0 calc(5 * var(--poll-px));
-  color: #e6dcd0;
-}
-.home-poll-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: calc(3 * var(--poll-px));
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-/* Three answers: the last one takes the full row. */
-.home-poll.is-3 .home-poll-options > li:last-child {
-  grid-column: 1 / -1;
-}
-.home-poll-option {
-  position: relative;
-  display: flex;
-  align-items: baseline;
-  gap: calc(4 * var(--poll-px));
-  width: 100%;
-  min-height: calc(19 * var(--poll-px));
-  padding: calc(3 * var(--poll-px)) calc(5 * var(--poll-px)) calc(5 * var(--poll-px));
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: #2e2029;
-  color: #e6dcd0;
-  box-shadow: inset 0 calc(-1 * var(--poll-px)) 0 #221820;
-  font: inherit;
-  text-align: left;
-  overflow: hidden;
-  cursor: pointer;
-  transition:
-    background-color var(--t-fast),
-    color var(--t-fast),
-    translate var(--dur-press) var(--ease-out),
-    box-shadow var(--dur-press) var(--ease-out);
-}
-.home-poll-option:hover:not(:disabled) {
-  background: #3a2934;
-  color: #f2ead2;
-}
-.home-poll-option:active:not(:disabled) {
-  translate: 0 var(--poll-px);
-  box-shadow: none;
-}
-.home-poll-option:focus-visible {
-  outline: var(--poll-px) solid var(--poll-gold);
-  outline-offset: var(--poll-px);
-}
-/* While a vote is saving, the other answers are inert (disabled), not dimmed. */
-.home-poll-option:disabled {
-  cursor: default;
-}
-.home-poll-option[aria-busy="true"] {
-  cursor: progress;
-  background: #3a2934;
-}
-.home-poll-option.is-mine .home-poll-pct {
-  color: var(--poll-gold);
-}
-.home-poll-option.is-mine {
-  box-shadow:
-    inset 0 0 0 var(--poll-px) var(--poll-gold),
-    inset 0 calc(-1 * var(--poll-px)) 0 #221820;
-}
-.home-poll-bar {
-  position: absolute;
-  inset: 0;
-  background: #395653;
-  transform-origin: left center;
-  pointer-events: none;
-  transition: transform 420ms var(--ease-out);
-}
-.home-poll-label,
-.home-poll-pick,
-.home-poll-pct {
-  position: relative;
-}
-/* One line per answer, so rows stay even; the full text is the row's title. */
-.home-poll-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-/* Your pick: a gold pixel check beside its share (the row also gets the ring). */
-.home-poll-pick {
-  flex: none;
-  align-self: center;
-  width: calc(7 * var(--poll-px));
-  height: calc(6 * var(--poll-px));
-  fill: var(--poll-gold);
-}
-.home-poll-pct {
-  flex: none;
-  min-width: calc(17 * var(--poll-px));
-  color: #f6d0a8;
-  text-align: right;
-}
-.home-poll-foot {
-  margin: calc(5 * var(--poll-px)) 0 0;
-  color: #c9a08c;
-}
-/* Big windows, where Home's plates go 2x: a step up, matching their row. */
-@media (min-width: 1600px) and (min-height: 1000px) {
-  .home-poll {
-    --poll-px: 2.5px;
-  }
-}
-/* Narrow or short windows: a step smaller type, and in narrow ones the
-   answers stack so each keeps its line. */
-@media (max-width: 699px), (max-height: 699px) {
-  .home-poll {
-    --poll-px: 1.5px;
-  }
-}
-@media (max-width: 599px) {
-  .home-poll-options {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-/* With the board, Home centres its stack over the space above the critters'
-   lane (sprites and their speech bubbles), not over the whole window. */
-.home:has(> .home-poll) {
-  padding-bottom: max(var(--space-12), var(--home-above-critters));
-}
-/* Short windows: Home's blocks pull closer together to make room for it. */
-@media (max-height: 699px) {
-  .home:has(> .home-poll) {
-    gap: var(--space-7);
-  }
-}
-/* Too short to clear the critters (the stacked list needs more height). */
-@media (max-height: 519px), (max-width: 599px) and (max-height: 579px) {
-  .home-poll {
-    display: none;
-  }
-  .home:has(> .home-poll) {
-    padding-bottom: var(--space-12);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .home-poll-bar,
-  .home-poll-option {
-    transition: none;
-  }
-}
-
-/* The padding is hit area: the gear itself sits 16px down, 20px in. */
-.home-settings {
-  position: absolute;
-  top: calc(16px - 3 * var(--icon-px));
-  right: calc(20px - 3 * var(--icon-px));
-  z-index: 1;
 }
 
 /* ── Settings screen ──
@@ -1801,27 +1270,7 @@ select {
   border-radius: var(--radius-card);
   background: var(--surface-1);
 }
-.settings-section-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.settings-section-title {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--fs-lg);
-  font-weight: 600;
-}
-.settings-desc {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-base);
-  line-height: 1.45;
-}
-/* Inside a card the card's own gap spaces fields, so the dialog margins go. */
-.settings-card :is(.modal-row, .mcp-scope-toggle, .modal-hint, .modal-error, .mcp-list) {
-  margin: 0;
-}
+
 .settings-card .modal-input {
   width: 100%;
 }
@@ -1839,10 +1288,7 @@ select {
 }
 /* A page that fills the window instead of scrolling (AI Providers): its own
    regions scroll, and it keeps clear of the tab capsule itself. */
-.settings-page.is-fill {
-  height: 100%;
-  padding-bottom: 0;
-}
+
 .settings-panel.providers-page {
   flex: 1 1 auto;
   min-height: 0;
@@ -1856,9 +1302,7 @@ select {
 /* A page still on its first load (settings-ready.tsx) stays hidden, along with
    the header items it puts up, and its entrance waits: lifting the hold
    restarts the animation, so the page arrives once, already loaded. */
-.settings-screen.is-waiting :is(.settings-page, .settings-head-status, .settings-head-actions) {
-  visibility: hidden;
-}
+
 .settings-screen.is-waiting .settings-page {
   animation: none;
 }
@@ -1867,47 +1311,6 @@ select {
   .settings-page.is-switching {
     animation: none;
   }
-}
-/* Two columns where a page has two independent halves (General: effects |
-   project folder; Remote: serving | bot setup; MCP: servers | add one). In a
-   dialog the wrappers are transparent, so the same markup stays one column
-   there. On the page they sit side by side from 760px and stack below. */
-.settings-cols,
-.settings-col {
-  display: contents;
-}
-.settings-page .settings-cols {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 28px;
-  align-items: start;
-}
-.settings-page .settings-col {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  min-width: 0;
-}
-@media (min-width: 760px) {
-  .settings-page .settings-cols {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 40px;
-  }
-}
-/* The page's status (e.g. "3 connected") beside its name in the header. */
-.settings-head-status {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-.settings-head-status:empty {
-  display: none;
-}
-/* The open page's buttons sit in the shared .picker-head-actions group (the
-   same one "+ New project" uses), so they match it exactly; hidden when the
-   page has none. */
-.settings-head-actions:empty {
-  display: none;
 }
 
 /* The tab capsule. Sizes are yaatuber's (Glance's SettingsMetrics): bar 54
@@ -2024,26 +1427,6 @@ select {
   background: var(--steroids);
   box-shadow: 0 0 6px var(--steroids-glow);
 }
-.home-settings {
-  flex: 0 0 auto;
-}
-.btn.home-settings {
-  width: 36px;
-  height: 36px;
-}
-/* Dimmed (prerequisites unmet): muted but still clickable so it can toast.
-   Hold brightness flat on hover so it reads as inactive, not interactive. */
-.btn-primary.is-dimmed,
-.btn-primary.is-dimmed:hover {
-  filter: grayscale(0.4);
-}
-.is-dimmed {
-  opacity: 0.45;
-  filter: grayscale(0.4);
-}
-.is-dimmed:hover {
-  opacity: 0.55;
-}
 
 /* ── Login screen ──
    The provider brain bay lives in ProvidersBay.css. On its own screen it
@@ -2056,9 +1439,7 @@ select {
   min-height: 0;
   padding: 0 var(--page-pad);
 }
-.login-logo {
-  object-fit: contain;
-}
+
 /* Retired Claude sign-in still on disk: one row above the brain bay. */
 .login-reauth {
   display: flex;
@@ -2085,71 +1466,6 @@ select {
   font-size: var(--fs-base);
   color: var(--text-muted);
   margin-bottom: var(--space-7);
-}
-.login-method-row {
-  display: flex;
-  gap: var(--space-4);
-  margin-bottom: var(--space-5);
-}
-.login-status {
-  font-size: var(--fs-base);
-  margin-top: var(--space-6);
-  word-break: break-word;
-}
-.login-status a {
-  color: var(--primary);
-}
-/* Method comparison for providers offering OAuth *and* an API key: one card per
-   method so billing and prerequisites are readable before committing, plus its
-   own state badge and disconnect (both can be connected at once). */
-.login-method-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  /* Two explained methods can outgrow a short app window — scroll the list
-     rather than pushing Connect/Close off screen. */
-  max-height: min(46vh, 420px);
-  overflow-y: auto;
-}
-.login-method-card {
-  border: 1px solid rgb(var(--ink-rgb) / 0.1);
-  border-radius: var(--radius-card);
-  background: rgb(var(--ink-rgb) / 0.03);
-  padding: var(--space-6) var(--space-7);
-}
-.login-method-card-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin-bottom: var(--space-3);
-}
-.login-method-card-title {
-  font-size: var(--fs-base);
-  font-weight: 600;
-  color: var(--text);
-}
-.login-method-card-line {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  line-height: 1.5;
-}
-.login-method-card-note {
-  font-size: var(--fs-sm);
-  color: var(--text-dim);
-  line-height: 1.5;
-  margin-top: var(--space-2);
-}
-.login-method-card-actions {
-  display: flex;
-  gap: var(--space-4);
-  margin-top: var(--space-5);
-}
-/* How the two methods interact once both are connected. */
-.login-method-note {
-  font-size: var(--fs-sm);
-  color: var(--text-dim);
-  line-height: 1.5;
-  margin-top: var(--space-6);
 }
 
 /* ── Project picker (new-window / app-load project chooser) ── */
@@ -2197,110 +1513,18 @@ select {
   text-overflow: ellipsis;
 }
 
-/* ── Main chat-view header (.chat-head) ──
-   Two stacked rows under one bottom border:
-   1) .chat-head-strip — the macOS traffic-light row: window title (left, where
-      the native title sat) + the show/hide toggle (right). ALWAYS present.
-   2) .chat-head-nav — the action-button row; collapsed away by the toggle.
-   When collapsed only the strip remains, so the title never moves up into the
-   traffic lights. */
-.chat-head {
-  position: relative;
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  border-bottom: 1px solid var(--border);
-}
-/* Per-project accent identity. `--project-accent` is set inline per window by
-   WorkspaceHeader (derived from the project folder name, see projectAccent.ts).
-   Deliberately restrained: a single dot by the project name, nothing more. The
-   header keeps the standard `--border` hairline so the chrome stays neutral. */
-.chat-head-accent-dot {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  margin-right: 7px;
-  border-radius: 50%;
-  background: var(--project-accent);
-  /* The title row is baseline-aligned, so nudge the dot onto the text's optical
-     (cap-height) centre instead of letting it sit on the baseline. */
-  transform: translateY(-1.5px);
-}
-.chat-head-strip {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  /* Height matches the macOS traffic-light zone so align-items:center lines the
-     title + toggle up with the lights' centerline (~19px from the window top). */
-  height: 38px;
-  /* Native chrome (Windows/Linux): no traffic lights, so no left gutter. */
-  padding: 0 var(--rail);
-}
-/* macOS: left padding clears the traffic lights so the title sits right of them.
-   At the plain 19px midpoint the text read ~2px low beside the lights. Trading
-   1.5px of height for bottom padding keeps the row 38px tall but lifts its
-   centre to 18.25px, where the text's cap-height middle meets the lights'
-   centre (measured on a Retina screenshot, 2 device px per CSS px). */
-.platform-macos .chat-head-strip {
-  height: 36.5px;
-  padding: 0 var(--rail) 1.5px 82px;
-}
-/* The visible window title shows project context: cwd, current branch, then the
-   uncommitted-file count and GitHub issue/PR chips. It grows into available
-   space; on narrow windows the segments truncate in priority order (folder
-   name first, then branch) so the compact counts stay visible and the usage
-   meter and controls remain reachable. */
-.chat-head-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  display: flex;
-  align-items: baseline;
-  /* Queried by the uncommitted-count steps below, which need the room the
-     title actually has: the window width minus the macOS traffic-light gutter,
-     the usage meter and the window pill. (Its width never depended on its
-     content anyway: it is the strip's only growing item, so it always fills
-     what's left.) */
-  container: chat-head-title / inline-size;
-  font-family: var(--sans);
-  font-size: var(--fs-base);
-  font-weight: 500;
-  color: var(--text);
-}
-.chat-head-cwd {
-  color: var(--text-dim);
-  /* Project identity — outlasts the branch, truncates before the counts. */
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .chat-head-sep {
   flex: none;
   margin: 0 var(--space-4);
   color: var(--border);
 }
-/* Narrow-window cascade (media = window width; halves ≈ 750px, quads ≈ 375px).
-   Segments drop WHOLE, highest-context-cost first, so every surviving count
-   stays complete and readable instead of all ellipsizing into uselessness.
-   The full string always remains in the strip's hover tooltip. */
+/* Quad-tile widths: the health badge gives its room to the counts. */
 @media (max-width: 440px) {
-  /* Quad-tile widths: the folder had already shrunk to nothing, leaving the
-     accent dot and a leading separator. Drop it and that separator explicitly
-     so the whole counts get the room. (The separator to drop is the one not
-     preceded by a count chip.) */
-  /* Direct children only: the CI indicator keeps its own separator. */
-  .chat-head-cwd,
-  .chat-head-health,
-  .chat-head-title > .chat-head-sep:not(.chat-head-github + .chat-head-sep) {
+  .chat-head-health {
     display: none;
   }
 }
-/* Folder name + branch double as click targets: folder opens its location in the
-   OS file manager, branch opens the linked GitHub repo. Button reset only — the
-   base .chat-head-cwd / .chat-head-branch classes keep the color, flex, and
-   truncation. Hover brightens to signal the affordance. */
+/* Title-row links: a button reset only; hover brightens to show they click. */
 .chat-head-link {
   appearance: none;
   background: none;
@@ -2345,24 +1569,12 @@ select {
 .chat-head-github:disabled {
   cursor: default;
 }
-/* Project Health percentage beside the folder name. Colour is the only
-   status signal here; the tier also reads out in the label and tooltip. */
+/* Project Health percentage beside the folder name, in the title's ink; the
+   tier reads out in the label and tooltip. */
 .chat-head-health {
   flex: none;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-.chat-head-health[data-tier="poor"],
-.health-popover [data-tier="poor"] {
-  color: var(--error);
-}
-.chat-head-health[data-tier="fair"],
-.health-popover [data-tier="fair"] {
-  color: var(--caution);
-}
-.chat-head-health[data-tier="healthy"],
-.health-popover [data-tier="healthy"] {
-  color: var(--success);
 }
 .chat-head-health {
   border-radius: var(--radius-sm);
@@ -2611,10 +1823,7 @@ select {
   font-size: var(--fs-base);
   color: var(--text);
 }
-.pop-item-main.is-code {
-  font-family: var(--sans);
-  font-size: var(--fs-sm);
-}
+
 .pop-item-meta {
   display: flex;
   gap: var(--space-4);
@@ -2651,8 +1860,8 @@ select {
     background-color var(--t-out);
 }
 .pop-item-action:hover {
-  border-color: var(--error);
-  color: var(--error);
+  border-color: var(--border-strong);
+  color: var(--bright);
   transition-duration: var(--dur-press);
 }
 .pop-item-action:active {
@@ -2663,7 +1872,6 @@ select {
     animation-name: fade-in;
   }
   .pop-row,
-  .health-meter-fill,
   .pop-critter img {
     animation: none;
   }
@@ -2677,11 +1885,6 @@ select {
   width: min(360px, calc(100vw - 16px));
   min-width: 0;
   max-height: min(72vh, 540px, var(--pop-room, 100vh));
-}
-@keyframes health-meter-in {
-  from {
-    transform: scaleX(0);
-  }
 }
 /* Header follows the rank Scorecard's level block: a big plain number, then a
    labelled meter whose bar sits flush with the number's baseline. The tier
@@ -2717,8 +1920,9 @@ select {
   gap: var(--space-4);
 }
 .health-score-tier {
+  color: var(--text-secondary);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 .health-popover .pop-body {
@@ -2740,13 +1944,13 @@ select {
 .health-stat-label {
   color: var(--text);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 .health-stat-value {
   color: var(--text);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -2763,30 +1967,6 @@ select {
   font-size: var(--fs-xs);
   text-align: right;
   white-space: nowrap;
-}
-/* Recessed track, as in the Scorecard. */
-.health-meter {
-  display: block;
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: rgba(0, 0, 0, 0.38);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
-}
-.health-meter.is-lead {
-  height: 7px;
-}
-/* Fill length is a scale, not a width: it animates on the compositor. */
-.health-meter-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: currentColor;
-  box-shadow: 0 0 8px color-mix(in srgb, currentColor 45%, transparent);
-  transform: scaleX(var(--fill, 0));
-  transform-origin: left center;
-  animation: health-meter-in var(--dur-dissolve) var(--ease-expo) backwards;
-  animation-delay: calc(100ms + var(--i, 0) * 35ms);
 }
 .health-category-sub {
   display: flex;
@@ -2822,14 +2002,9 @@ select {
   margin: 0;
   padding: var(--space-4) var(--space-8);
   border-top: 1px solid var(--border);
+  color: var(--text-secondary);
   font-size: var(--fs-sm);
   font-weight: 500;
-}
-.health-capped[data-tier="poor"] {
-  color: var(--error);
-}
-.health-capped[data-tier="fair"] {
-  color: var(--caution);
 }
 .health-category-summary {
   margin: 0;
@@ -2843,7 +2018,7 @@ select {
   gap: var(--space-2);
   margin: var(--space-4) 0 0;
   padding: 0 0 0 var(--space-5);
-  border-left: 1px solid var(--border-strong);
+  border-left: 1px solid var(--hairline);
   list-style: none;
   font-size: var(--fs-sm);
 }
@@ -2882,10 +2057,10 @@ select {
   line-height: 1.25;
 }
 .chat-head-ci[data-status="failed"] .chat-head-ci-link {
-  color: var(--error);
+  color: var(--bright);
 }
 .chat-head-ci[data-status="passed"] .chat-head-ci-link {
-  color: var(--success);
+  color: var(--text-secondary);
 }
 /* Hover matches the sibling chips (brighten, no underline) — the status color
    itself wins on equal specificity, so red stays red and green stays green. */
@@ -2908,14 +2083,7 @@ select {
   outline: 2px solid var(--text);
   outline-offset: -2px;
 }
-@media (max-width: 600px) {
-  /* Live CI takes precedence over static counts/quota so failure controls remain reachable. */
-  .chat-head-strip:has(.chat-head-ci) > .title-usage-meter,
-  .chat-head-title:has(.chat-head-ci) > .chat-head-github,
-  .chat-head-title:has(.chat-head-ci) > .chat-head-sep:has(+ .chat-head-github) {
-    display: none;
-  }
-}
+
 .picker-head-actions {
   margin-left: auto;
   display: flex;
@@ -3019,9 +2187,22 @@ select {
 .winlayout-menu {
   transform-origin: right top;
 }
+/* The command menus are as wide as the message box, so they rise and sink
+   straight, without scaling: a scale pulls their far corners in on a diagonal. */
+@keyframes menu-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-3));
+  }
+}
+@keyframes menu-sink {
+  to {
+    opacity: 0;
+    transform: translateY(var(--space-3));
+  }
+}
 .slash-menu {
-  --pop-enter-y: 6px;
-  transform-origin: 32px bottom;
+  animation-name: menu-rise;
 }
 .model-menu {
   --pop-enter-y: 6px;
@@ -3098,8 +2279,19 @@ select {
 .floating-surface[data-exiting] > :is(.pop-panel, .dropdown-menu, .winlayout-menu) {
   view-transition-class: gg-floating gg-pop-down;
 }
-.floating-surface[data-exiting] > :is(.pop-panel[data-side="above"], .slash-menu, .model-menu) {
+.floating-surface[data-exiting] > :is(.pop-panel[data-side="above"], .model-menu) {
   view-transition-class: gg-floating gg-pop-up;
+}
+.floating-surface[data-exiting] > .slash-menu {
+  view-transition-class: gg-floating gg-menu-sink;
+}
+/* An even fade that eases at both ends: an ease-out curve spends the fade in
+   its first beat and the faint remainder then blinks away. */
+::view-transition-old(*.gg-menu-sink) {
+  animation: menu-sink var(--dur-row) var(--ease-in-out) both;
+}
+::view-transition-group(*.gg-menu-sink) {
+  animation-duration: var(--dur-row);
 }
 ::view-transition-old(*.gg-pop-down) {
   transform-origin: center top;
@@ -3116,21 +2308,12 @@ select {
 }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(*.gg-pop-down),
-  ::view-transition-old(*.gg-pop-up) {
+  ::view-transition-old(*.gg-pop-up),
+  ::view-transition-old(*.gg-menu-sink) {
     animation-name: fade-out;
   }
 }
 
-/* Any scroll container inside a modal gets a thin, non-overlapping scrollbar so
-   the thumb never sits on top of the row content. */
-.modal ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-.modal ::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--radius-sm);
-}
 .modal-head {
   display: flex;
   align-items: center;
@@ -3170,17 +2353,7 @@ select {
   border-color: rgb(var(--ink-rgb) / 0.1);
   color: var(--text);
 }
-.modal-label {
-  display: block;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  margin-top: var(--space-11);
-  margin-bottom: var(--space-5);
-}
-/* The first label shouldn't double up the title row's bottom margin. */
-.modal-head + .modal-label {
-  margin-top: var(--space-2);
-}
+
 .modal-input {
   width: 100%;
   /* An Alloy well: sunk into whatever surface holds it, with a visible edge,
@@ -3211,33 +2384,6 @@ select {
     inset 0 1px 1.5px var(--well-shadow),
     0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
 }
-.modal-row {
-  display: flex;
-  gap: var(--space-5);
-  align-items: center;
-  margin-top: var(--space-7);
-}
-.modal-row .modal-input {
-  flex: 1 1 auto;
-  /* Allow the input to shrink below its content/attribute width so a long path
-     value or a sibling button never forces horizontal overflow. */
-  min-width: 0;
-}
-.modal-hint {
-  font-size: var(--fs-sm);
-  line-height: 1.55;
-  margin-top: var(--space-4);
-  /* `break-all` breaks EVERY word at the box edge, so ordinary prose came out
-     hyphen-less and mid-word ("conversat / ion"). Most hints are prose; only a
-     few carry a URL or path. `anywhere` keeps word boundaries and breaks only
-     a run that genuinely cannot fit, which serves both. */
-  overflow-wrap: anywhere;
-}
-/* A hint sitting directly above an input needs breathing room below it,
-   otherwise the field is flush against the description text. */
-.modal-hint + .modal-input {
-  margin-top: var(--space-5);
-}
 
 /* ── New goal modal ── */
 .goal-modal {
@@ -3258,65 +2404,18 @@ select {
   margin: 0 calc(-1 * var(--space-3));
   padding: 0 var(--space-3) var(--space-1);
 }
-.goal-modal .modal-head,
-.goal-modal .modal-actions,
-.goal-modal .modal-error {
+.goal-modal .modal-head {
   flex: 0 0 auto;
-}
-/* Short windows: smaller boxes, so less of the form needs scrolling. */
-@media (max-height: 760px) {
-  .goal-modal .goal-textarea {
-    min-height: 56px;
-  }
-  .goal-modal .goal-context-box {
-    height: 92px;
-  }
-  .goal-modal .modal-actions {
-    margin-top: var(--space-8);
-  }
-}
-.goal-textarea {
-  display: block;
-  resize: vertical;
-  min-height: 84px;
-  max-height: 40vh;
-  line-height: 1.45;
-}
-.goal-context-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-6);
-  margin-top: var(--space-11);
-  margin-bottom: var(--space-5);
-}
-.goal-context-head .goal-context-label {
-  margin: 0;
-}
-.goal-optional {
-  font-weight: 400;
 }
 .goal-add {
   position: relative;
 }
-.goal-add > .btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  line-height: 1.3;
-}
-/* The goal's attached folders and files: one fixed-height box whether it's
-   empty or holds twenty, so the modal never grows as things are added. Chips
-   wrap and the box scrolls. */
+/* The goal's attached folders and files, once there are any: chips that
+   wrap, scrolling in place past three rows. */
 .goal-context-box {
-  box-sizing: border-box;
-  /* Three rows of chips and a peek of a fourth, so a longer list reads as scrollable. */
-  height: 128px;
+  max-height: 128px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
 }
 .goal-context-list {
   list-style: none;
@@ -3334,14 +2433,15 @@ select {
   min-width: 0;
   /* The remove button carries its own 24px target, so the chip's end is tight. */
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
-  border: 1px solid var(--border-strong);
   border-radius: var(--radius-button);
-  background: var(--surface-2);
+  background: var(--wash);
+  color: var(--text);
   font-size: var(--fs-sm);
   line-height: 1.3;
 }
 .goal-context-icon {
   flex: 0 0 auto;
+  color: var(--text-dim);
 }
 .goal-context-name {
   min-width: 0;
@@ -3368,42 +2468,15 @@ select {
     background-color var(--t-fast);
 }
 .goal-context-remove:hover:not(:disabled) {
-  background: var(--surface-3);
+  background: var(--wash-strong);
   color: var(--text);
 }
 .goal-context-remove:disabled {
   cursor: default;
   opacity: 0.5;
 }
-.goal-context-empty {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 var(--space-8);
-  text-align: center;
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
 .goal-preview {
   color: var(--text-muted);
-}
-.goal-name-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-6);
-}
-/* Same tight first-label spacing as `.modal-head + .modal-label`, for the
-   first field inside a goal modal's scrolling body. */
-.modal-head + .goal-name-head > .modal-label,
-.goal-modal-body > .modal-label:first-child,
-.goal-modal-body > .goal-name-head:first-child > .modal-label {
-  margin-top: var(--space-2);
-}
-.goal-name-count {
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
 }
 /* Let the row shrink inside its flex wrapper so the goal text truncates to
    one line instead of widening the row. */
@@ -3429,51 +2502,7 @@ select {
   min-width: 0;
   padding-right: 38px;
 }
-.modal-radio-group {
-  display: flex;
-  gap: var(--space-9);
-  align-items: center;
-}
-.modal-radio {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  font-size: var(--fs-md);
-  cursor: pointer;
-}
-/* Multi-select elicitation fields stack their checkboxes rather than sitting on
-   one row — an MCP server can ask for a dozen options with long labels. */
-.mcp-elicit-choices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  margin-top: var(--space-5);
-}
-/* A boolean field has no heading above it (the checkbox is its own label), so
-   it needs the vertical rhythm .modal-label would have provided. */
-.mcp-elicit-boolean {
-  margin-top: var(--space-11);
-}
-.modal-radio input {
-  cursor: pointer;
-  accent-color: var(--primary);
-}
-.modal-error {
-  font-size: var(--fs-sm);
-  margin-top: var(--space-4);
-}
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-5);
-  margin-top: 26px;
-}
 
-/* Internet radio reuses the modal system, with a larger version of the title
-   usage meter as its volume control. */
-.radio-modal {
-  width: min(480px, 90vw);
-}
 /* The station list is a custom listbox (see Dropdown.tsx): a native select
    popup is drawn by the OS, ignores the theme, and can't carry the per-station
    description line. */
@@ -3600,135 +2629,6 @@ select {
   flex: 0 0 auto;
   color: var(--primary);
 }
-.radio-station-description {
-  min-height: 19px;
-  word-break: normal;
-}
-.radio-player-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  margin-top: var(--space-11);
-}
-.radio-play-button {
-  min-width: 104px;
-}
-.radio-volume-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: var(--space-12);
-  font-family: var(--sans);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-}
-.radio-volume-heading .modal-label {
-  margin: 0;
-}
-.radio-volume-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  margin-top: var(--space-5);
-}
-.radio-volume-slider {
-  position: relative;
-  height: 22px;
-  flex: 1 1 auto;
-}
-.radio-volume-track {
-  position: absolute;
-  inset: 2px 0;
-  overflow: hidden;
-  border: 1px solid var(--fx-meter-edge);
-  border-radius: var(--radius-pill);
-  background: radial-gradient(circle, var(--fx-meter-from), var(--fx-meter-to));
-  box-shadow: var(--shadow-sm);
-}
-.radio-volume-fill {
-  height: 100%;
-  min-width: 1px;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--fx-volume-from), var(--fx-volume-to));
-  box-shadow:
-    0 0 5px var(--fx-volume-from),
-    0 0 9px var(--fx-volume-to);
-}
-.radio-volume-input {
-  appearance: none;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.radio-volume-input::-webkit-slider-runnable-track {
-  height: 18px;
-  background: transparent;
-}
-.radio-volume-input::-webkit-slider-thumb {
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.85);
-  border-radius: 50%;
-  background: #111820;
-  box-shadow:
-    0 0 0 2px rgba(5, 117, 230, 0.4),
-    0 2px 7px rgba(0, 0, 0, 0.65);
-  transition:
-    transform var(--dur-press) var(--ease-out),
-    box-shadow var(--dur-press) var(--ease-out);
-}
-
-.radio-volume-input:active::-webkit-slider-thumb {
-  transform: scale(1.08);
-  box-shadow:
-    0 0 0 3px rgba(5, 117, 230, 0.5),
-    0 2px 9px rgba(0, 0, 0, 0.72);
-}
-/* Modal actions are Alloy keys: neutral by default, .primary = accent. */
-.modal-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  background: var(--key);
-  color: var(--text-secondary);
-  border: 0;
-  border-radius: var(--radius-button);
-  box-shadow:
-    inset 0 1px 0 var(--key-hi),
-    0 1px 0 var(--key-edge),
-    0 2px 4px -2px var(--key-shadow);
-  font-family: var(--sans);
-  font-size: var(--fs-base);
-  font-weight: 600;
-  line-height: 1.25;
-  padding: var(--space-4) var(--space-8);
-  cursor: pointer;
-  transition:
-    background-color var(--t-fast),
-    color var(--t-fast);
-}
-.modal-btn:hover:not(:disabled) {
-  background: var(--surface-3);
-  color: var(--text);
-}
-.modal-btn.primary {
-  background: var(--primary-fill);
-  color: var(--on-primary-fill);
-}
-.modal-btn.primary:hover:not(:disabled) {
-  background: var(--primary-fill-hi);
-  color: var(--on-primary-fill);
-}
-.modal-btn:disabled {
-  cursor: default;
-  opacity: 0.4;
-}
 
 /* ── Notes modal (free-form per-project notebook) ── */
 .notes-input {
@@ -3776,142 +2676,14 @@ select {
   width: 100vw;
   height: 100vh;
   border-radius: var(--radius-card);
-  /* Clip the confetti canvas to the rounded corners. */
+  /* Clip the content to the rounded corners. */
   overflow: hidden;
   /* The window root sets the base font so the heading + body inherit our sans
      stack (the `.modal-title` class only sizes/weights, it never sets family,
      and this window has no `.modal` ancestor to inherit from). */
   font-family: var(--sans);
-  /* Match the in-app modal's scrollbar treatment (those rules are scoped to
-     `.modal`, which this window doesn't use). */
 }
 
-/* One-shot confetti overlay — covers the whole modal, never intercepts clicks,
-   sits above the content while the burst plays then clears itself. */
-.confetti-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 5;
-}
-.whatsnew-window ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-.whatsnew-window ::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--radius-sm);
-}
-/* ── Tasks modal (project task list → run one / run all) ── */
-.tasks-empty {
-  font-size: var(--fs-base);
-  line-height: 1.5;
-  padding: var(--space-4) var(--space-1);
-}
-.tasks-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  /* Cap height so a long list scrolls inside the modal instead of growing it
-     past the viewport; the actions row stays pinned below. */
-  max-height: min(48vh, 360px);
-  overflow-y: auto;
-  /* Reserve room for the scrollbar so the thumb never overlaps the row content
-     (run button / delete ×). `stable` keeps layout steady whether or not the
-     list overflows. */
-  scrollbar-gutter: stable;
-  padding-right: var(--space-2);
-  margin: var(--space-1) 0 var(--space-7);
-}
-.tasks-list::-webkit-scrollbar {
-  width: 8px;
-}
-.tasks-list::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--radius-sm);
-}
-.tasks-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-3);
-  border-radius: var(--radius-button);
-  transition: background-color var(--t-fast);
-}
-.tasks-item:hover {
-  background: var(--surface-1);
-}
-.tasks-dot {
-  flex: 0 0 auto;
-  font-size: var(--fs-xs);
-  width: 14px;
-  text-align: center;
-}
-.tasks-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--fs-base);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tasks-status {
-  flex: 0 0 auto;
-  font-family: var(--sans);
-  font-size: var(--fs-xs);
-}
-.tasks-run-one {
-  flex: 0 0 auto;
-}
-.tasks-delete {
-  flex: 0 0 auto;
-  background: transparent;
-  border: none;
-  font-size: var(--fs-xl);
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 var(--space-2);
-  transition: color var(--t-fast);
-}
-.tasks-delete:hover {
-  color: var(--error) !important;
-}
-.tasks-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-4);
-}
-/* ── MCP server management modal (mirrors .tasks-*) ─────────────────── */
-.mcp-empty {
-  font-size: var(--fs-base);
-  line-height: 1.5;
-  padding: var(--space-4) var(--space-1);
-}
-/* One local model per row: elastic name, right-aligned figure. Informational
-   only — models are selected in the footer picker. Capabilities live in the
-   row's tooltip; a chip per capability overflowed the modal on real names. */
-.local-model-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-4);
-  width: 100%;
-  padding: 3px var(--space-3) 3px var(--space-10);
-  font-size: var(--fs-sm);
-  text-align: left;
-}
-.local-model-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.local-model-meta {
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 /* Hugging Face pull modal: search dropdown + progress. Same density as the
    local-model rows; the progress bar is the modal's one focal element. */
 .hf-modal {
@@ -3924,44 +2696,7 @@ select {
   max-height: 240px;
   overflow-y: auto;
 }
-.hf-result {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  margin-bottom: var(--space-1);
-  border: 1px solid transparent;
-  border-radius: var(--radius-button);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  /* HfPullModal sets the highlighted row's border colour inline. */
-  transition: border-color var(--t-fast);
-}
-.hf-result-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hf-result-meta {
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.hf-empty {
-  padding: var(--space-7) var(--space-2);
-  font-size: var(--fs-sm);
-}
-.hf-install-name {
-  margin-top: var(--space-5);
-  font-size: var(--fs-base);
-  font-weight: 600;
-  word-break: break-all;
-}
-.hf-install-sub {
-  margin-top: var(--space-1);
-  font-size: var(--fs-xs);
-}
+
 .hf-progress {
   height: 8px;
   border-radius: var(--radius-sm);
@@ -3984,68 +2719,6 @@ select {
     background: Highlight;
   }
 }
-.hf-progress-line {
-  margin-top: var(--space-3);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  word-break: break-all;
-}
-.mcp-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  max-height: min(44vh, 320px);
-  overflow-y: auto;
-  /* No rubber-band bounce at the ends, and no scroll chaining to whatever sits
-     behind the modal. */
-  overscroll-behavior: none;
-  scrollbar-gutter: stable;
-  padding-right: var(--space-2);
-  margin: var(--space-1) 0 var(--space-7);
-}
-.mcp-list::-webkit-scrollbar {
-  width: 8px;
-}
-.mcp-list::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--radius-sm);
-}
-.mcp-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-3);
-  border-radius: var(--radius-button);
-  transition:
-    background-color var(--t-fast),
-    box-shadow var(--t-fast);
-}
-.mcp-item:hover {
-  background: var(--surface-1);
-}
-.mcp-dot {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-}
-.mcp-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--fs-base);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mcp-meta {
-  flex: 0 0 auto;
-  font-family: var(--sans);
-  font-size: var(--fs-sm);
-  line-height: 1.4;
-}
 /* Why a server isn't fully usable (blocked, failed, tools hidden for
    safety): under its row, aligned with the name (row padding + dot + gap). */
 .mcp-notes {
@@ -4060,37 +2733,7 @@ select {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-/* Steroids' status line uses the list row's anatomy, but it is one fact, not
-   a pickable entry: it lines up with the card's title and text and has no
-   hover. */
-.mcp-item.steroids-status {
-  padding-inline: 0;
-}
-.mcp-item.steroids-status:hover {
-  background: none;
-}
-.steroids-status .mcp-meta {
-  font-variant-numeric: tabular-nums;
-}
-.mcp-delete {
-  flex: 0 0 auto;
-  background: transparent;
-  border: none;
-  font-size: var(--fs-xl);
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 var(--space-2);
-  transition: color var(--t-fast);
-}
-.mcp-delete:hover {
-  color: var(--error) !important;
-}
-/* Scope toggle on its own row (Global / Project). */
-.mcp-scope-toggle {
-  display: flex;
-  gap: var(--space-5);
-  margin-top: var(--space-5);
-}
+
 /* In-transcript task header row (shown at the top of a task's session). */
 .task-row {
   margin: var(--space-1) 0 var(--space-3);
@@ -4156,19 +2799,22 @@ select {
   text-align: left;
   font-family: var(--mono);
 }
-/* A project's worktrees, below its conversations: same rows, one quiet heading. */
+/* A project's worktrees, below its conversations: same rows under a section
+   heading like the Checklist's, set apart by space and a hairline. */
 .picker-worktrees {
-  margin-top: var(--space-6);
+  margin-top: var(--space-10);
+  padding-top: var(--space-9);
+  border-top: 1px solid var(--hairline);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 .picker-section-title {
-  margin: 0 0 var(--space-2);
+  margin: 0 0 var(--space-4);
   padding: 0 var(--space-6);
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-  font-weight: 600;
+  color: var(--bright);
+  font-size: var(--fs-md);
+  font-weight: 500;
   line-height: 1.3;
 }
 .picker-error {
@@ -4220,7 +2866,7 @@ select {
 }
 /* Small dismiss buttons holding the drawn X icon (hide, delete, cancel):
    centre the icon exactly, whatever padding each button carries. */
-:is(.picker-hide, .mcp-delete, .tasks-delete, .queued-cancel) {
+:is(.picker-hide, .queued-cancel) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4468,169 +3114,6 @@ select {
   overflow: hidden;
 }
 
-/* ── Goal world ──────────────────────────────────────────────────────────
-   A started goal's Workers view: the pixel workshop fills everything below
-   the header, edge to edge. The canvas covers the stage at a whole-number
-   scale and may overhang it by under one cell, which the stage clips. */
-.goal-world {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-}
-.goal-world-stage {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-/* The farm's pokeable things as buttons, for keyboard and screen-reader users:
-   hidden until focused, then a small chip bottom-right naming what's poked. */
-.goal-world-pokes {
-  position: absolute;
-  right: var(--space-4);
-  bottom: var(--space-4);
-  z-index: 1;
-}
-.goal-world-poke {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.goal-world-poke:focus-visible {
-  position: static;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  clip-path: none;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-button);
-  line-height: 1.25;
-  font: inherit;
-  font-size: var(--fs-sm);
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-.goal-world-canvas {
-  /* Sized and centred by GoalWorld so the whole farmstead fits the window. */
-  position: absolute;
-  left: 0;
-  top: 0;
-  display: block;
-  image-rendering: pixelated;
-  /* Blank until the farm's first frame is drawn, then it fades up instead of
-     popping in (see GoalWorld's `data-ready`). */
-  opacity: 0;
-  transition: opacity var(--dur-dissolve) var(--ease-out);
-}
-.goal-world-canvas[data-ready] {
-  opacity: 1;
-}
-@media (prefers-reduced-motion: reduce) {
-  .goal-world-canvas {
-    transition: none;
-  }
-}
-
-/* The Workers view runs under the window chrome: the title bar and nav turn
-   to glass so the sky shows through, and the world fills the whole window.
-   The glass tokens go solid under reduced transparency / more contrast. */
-.app.goal-world-open .goal-world {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-}
-/* Opening the Workers view: the farm and the header's frost fade in as one
-   (the animation restarts each time the view is shown). Not a view
-   transition: WebKit leaves backdrop blur out of its snapshots, so the frost
-   used to pop in late after a crossfade. */
-.app.goal-world-open .goal-world,
-.app.goal-world-open .chat-head::before,
-.app.goal-world-open .chat-head::after {
-  animation: fade-in var(--dur-dissolve) var(--ease-out) backwards;
-}
-@media (prefers-reduced-motion: reduce) {
-  .app.goal-world-open .goal-world,
-  .app.goal-world-open .chat-head::before,
-  .app.goal-world-open .chat-head::after {
-    animation: none;
-  }
-}
-.app.goal-world-open .chat-head {
-  position: relative;
-  z-index: 1;
-  background: transparent;
-  /* No hairline: a hard edge across the sky is exactly what the fade avoids.
-     Transparent rather than removed, so the header keeps its height. */
-  border-bottom-color: transparent;
-}
-/* A gradual frost, so the world reads through and the header has no edge.
-   Two blur layers sit behind the header's content and run a little past its
-   bottom; each fades out lower down than the last, so the blur ramps from
-   strongest under the title to none over the world. Kept light: a heavier
-   blur smears the sky's one-cell stars and weather into a flat band. */
-.app.goal-world-open .chat-head::before,
-.app.goal-world-open .chat-head::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 -32px;
-  z-index: -1;
-  pointer-events: none;
-}
-.app.goal-world-open .chat-head::before {
-  /* The tint that keeps the title and controls readable, fading with the blur. */
-  background: linear-gradient(to bottom, rgb(6 8 14 / 0.55), rgb(6 8 14 / 0.22) 55%, transparent);
-  -webkit-backdrop-filter: blur(1.5px) saturate(140%);
-  backdrop-filter: blur(1.5px) saturate(140%);
-  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0) 40%, transparent);
-  mask-image: linear-gradient(to bottom, rgb(0 0 0) 40%, transparent);
-}
-.app.goal-world-open .chat-head::after {
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
-  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0) 10%, transparent 60%);
-  mask-image: linear-gradient(to bottom, rgb(0 0 0) 10%, transparent 60%);
-}
-/* Legible over a bright farm: the header's dimmer text (the title, the
-   level, the usage meter, the counts, the toggle chevron) goes to full ink,
-   with a soft dark halo that holds it off the grass and sky behind. */
-.app.goal-world-open .chat-head {
-  text-shadow:
-    0 1px 2px rgb(0 0 0 / 0.7),
-    0 0 8px rgb(0 0 0 / 0.45);
-}
-.app.goal-world-open .chat-head-title,
-.app.goal-world-open .chat-head-cwd,
-.app.goal-world-open .chat-head-sep,
-.app.goal-world-open .title-usage-window,
-.app.goal-world-open .title-usage-reset,
-.app.goal-world-open .goal-tally,
-.app.goal-world-open .nav-toggle {
-  color: var(--text);
-}
-.app.goal-world-open .nav-toggle,
-.app.goal-world-open .title-usage-track {
-  /* Icons and pills: a drop shadow follows their shape, unlike a box shadow. */
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.55));
-}
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .app.goal-world-open .chat-head {
-    background: var(--surface-1);
-    border-bottom-color: var(--border);
-  }
-  .app.goal-world-open .chat-head::before,
-  .app.goal-world-open .chat-head::after {
-    display: none;
-  }
-}
-
 /* Chat | Workers, in the header of a started goal. */
 .goal-view-switch {
   display: inline-flex;
@@ -4641,78 +3124,7 @@ select {
   border-radius: var(--radius-pill);
   background: var(--surface-1);
 }
-.goal-view-option {
-  position: relative;
-  height: 26px;
-  padding: 0 var(--space-6);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--sans);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  line-height: 1.3;
-  cursor: pointer;
-  transition:
-    background-color var(--t-fast),
-    color var(--t-fast);
-}
-.goal-view-option:hover:not([aria-pressed="true"]) {
-  color: var(--text);
-}
-.goal-view-option[aria-pressed="true"] {
-  background: var(--surface-3);
-  color: var(--text);
-}
-.goal-view-option:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-/* A question is waiting in the conversation while you watch the workers. */
-.goal-view-option[data-attention="true"]::after {
-  content: "";
-  position: absolute;
-  top: 4px;
-  right: 6px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--warning);
-}
 
-/* A started goal's workers, just right of the level badge: how many are
-   working now, and the tasks done (and failed) so far. Plain words, counts in
-   the text colour, so it reads at a glance without being one more badge. */
-.goal-tally {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin: 0;
-  font-family: var(--sans);
-  font-size: var(--fs-sm);
-  line-height: 1.3;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-.goal-tally-part + .goal-tally-part::before {
-  content: "\00b7";
-  margin-right: var(--space-4);
-  color: var(--text-dim);
-}
-.goal-tally-n {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  color: var(--text);
-}
-.goal-tally-part[data-tone="failed"] .goal-tally-n {
-  color: var(--error);
-}
-/* While anyone's working, the count breathes with them. */
-.goal-tally-part[data-live] .goal-tally-n {
-  animation: live-breathe var(--dur-breathe) var(--ease-in-out) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
 /* Something live and working, breathing gently (see --dur-breathe). */
 @keyframes live-breathe {
   0%,
@@ -4721,971 +3133,6 @@ select {
   }
   50% {
     opacity: 0.6;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .goal-tally-part[data-live] .goal-tally-n {
-    animation: none;
-  }
-}
-
-/* ── Ken needs you (GoalAskNotice.tsx) ───────────────────────────────────
-   Ken (GG Goals) is blocked on a question: a card just under the header, in
-   GG Royale's style of his dialogue box (the panel, plate and keys shared
-   below), with his thinking face beside the question. It drops in and settles when it appears, then stays still until
-   the user goes to the chat. */
-.goal-ask {
-  position: absolute;
-  top: var(--goal-head, 0px);
-  left: 0;
-  right: 0;
-  z-index: 2;
-  display: flex;
-  justify-content: center;
-  padding: 0 var(--space-6);
-  pointer-events: none;
-}
-.goal-ask-sign {
-  position: relative;
-  max-width: min(680px, 100%);
-  padding-top: 34px; /* room for the name plate, clear of the header */
-  animation: goal-ask-drop 520ms var(--ease-out) both;
-  pointer-events: auto;
-}
-/* The board: Ken's parchment box (cut corners, double frame, swirls), with
-   his name plate on its top edge, as in KenDialogue. */
-.goal-ask-board {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  padding: var(--space-4) var(--space-3) var(--space-1);
-  border: 0;
-  padding: var(--space-12) var(--space-8) var(--space-7);
-  background: var(--ken-panel);
-  box-shadow: var(--ken-panel-shadow);
-  color: var(--ken-text);
-}
-.goal-ask-title {
-  position: absolute;
-  left: 10px;
-  top: -17px;
-  margin: 0;
-  text-align: center;
-  white-space: nowrap;
-}
-/* Ken's thinking face, head and shoulders, at a whole 2x so the pixels
-   stay even (the crop trims his empty left edge and his chest). */
-.goal-ask-ken {
-  flex: 0 0 auto;
-  width: 64px;
-  height: 58px;
-  overflow: hidden;
-  background: #251c22;
-  box-shadow:
-    0 0 0 2px #1e0c1f,
-    inset 0 0 0 2px var(--ken-rule);
-}
-.goal-ask-ken canvas {
-  display: block;
-  width: 72px;
-  height: 88px;
-  margin-left: -4px;
-  image-rendering: pixelated;
-}
-.goal-ask-text {
-  min-width: 0;
-  flex: 1 1 auto;
-  padding-top: var(--space-2);
-}
-.goal-ask-question {
-  margin: 0;
-  font-size: 32px;
-  line-height: 22px;
-  color: var(--ken-text);
-  /* Two lines at most; the whole question is in the chat. */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-.goal-ask-more {
-  margin: var(--space-2) 0 0;
-  font-size: 32px;
-  line-height: 20px;
-  color: var(--ken-dim);
-}
-/* The button: see the shared Royale keys above. */
-.goal-ask-answer {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-/* Drops in from under the header and settles with a little give. */
-@keyframes goal-ask-drop {
-  0% {
-    opacity: 0;
-    transform: translateY(-24px);
-  }
-  50% {
-    opacity: 1;
-  }
-  75% {
-    transform: translateY(3px);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .goal-ask-sign {
-    animation: goal-ask-fade var(--dur-enter) linear both;
-  }
-}
-
-/* ── Job done (GoalFinishCard.tsx) ─────────────────────────────────────
-   A stretch of goal work finished: the end-of-level card, centred over the
-   farm, on the same board, plate and button as "Ken needs you". Ken's face
-   and the line he ended on, then the score in a row, then the way out. The
-   farm carries on behind it; nothing is blocked. */
-.goal-finish {
-  position: absolute;
-  inset: var(--goal-head, 0px) 0 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-6);
-  pointer-events: none;
-}
-.goal-finish-sign {
-  width: min(560px, 100%);
-  padding-top: 26px; /* room for the name plate */
-  animation: goal-ask-drop 520ms var(--ease-out) both;
-  pointer-events: auto;
-}
-@media (prefers-reduced-motion: reduce) {
-  .goal-finish-sign {
-    animation: goal-ask-fade var(--dur-enter) linear both;
-  }
-}
-.goal-finish-board {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-4);
-  padding-bottom: var(--space-3);
-}
-.goal-finish-board .goal-ask-title {
-  margin: 0;
-}
-/* The outcome tints the plate: gold done, ochre unchecked, red stuck. */
-.goal-finish-board[data-outcome="unverified"] .goal-ask-title {
-  background: #d19d50;
-}
-.goal-finish-board[data-outcome="failed"] .goal-ask-title {
-  background: #c2444d;
-  color: #fff0e0;
-  text-shadow: 0 1px 0 #1e0c1f;
-  box-shadow:
-    0 0 0 2px #1e0c1f,
-    inset 0 -3px 0 #921f25,
-    inset 0 2px 0 #e06a6a,
-    0 4px 0 2px #1e0c1f;
-}
-.goal-finish-said {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-}
-.goal-finish-line {
-  min-width: 0;
-  margin: 0;
-  font-size: 32px;
-  line-height: 22px;
-  color: var(--ken-text);
-}
-/* The score: four cells in a recessed tray, like the game's leaderboard. */
-.goal-finish-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 0;
-  padding: var(--space-5) 0 var(--space-7);
-  background: #251c22;
-  box-shadow:
-    0 0 0 2px #1e0c1f,
-    inset 0 0 0 2px var(--ken-rule);
-}
-.goal-finish-stat {
-  min-width: 0;
-  padding: 0 var(--space-2);
-  text-align: center;
-}
-.goal-finish-stat + .goal-finish-stat {
-  border-inline-start: 1px dashed #3a2a33;
-}
-.goal-finish-stat dt {
-  font-size: 32px;
-  line-height: 18px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: #8a6a74;
-}
-.goal-finish-stat dd {
-  margin: var(--space-5) 0 0;
-  font-size: 28px;
-  line-height: 26px;
-  color: var(--ken-gold);
-  font-variant-numeric: tabular-nums;
-  text-shadow:
-    0 2px 0 #1e0c1f,
-    0 3px 0 rgb(30 12 31 / 0.5);
-}
-.goal-finish-note {
-  display: block;
-  margin-top: var(--space-1);
-  font-size: 32px;
-  line-height: 18px;
-  color: #ff8a7a;
-  text-shadow: none;
-}
-.goal-finish-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-7);
-  padding-bottom: var(--space-2);
-}
-@media (max-width: 520px) {
-  .goal-finish-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: var(--space-3);
-  }
-  .goal-finish-stat:nth-child(3) {
-    border-inline-start: none;
-  }
-}
-
-/* ── Ken's dialogue box (KenDialogue) ──
-   Little Ken, bottom left of the Workers view, now and then saying a line
-   like a game's dialogue box: his portrait stands behind a parchment box
-   (cut corners, a fine double frame, faint swirls), his name plate (dark,
-   angled ends, gold caps) on its top edge, a purple ▼ once the line is out.
-   Art, not theme: the parchment and gold are literal like the farm's own
-   sign above. Frames are 9-slice SVGs, so corners stay crisp at any size.
-   Hidden most of the time; data-phase drives the entrance ("entering",
-   "talking" are up; "hidden", "leaving" down). Transitions, not keyframes,
-   so an interrupted line reverses from where it is. In: the box lifts and
-   opens, the name plate slides in, Ken rises from behind the box and
-   settles. Out, quicker: Ken sinks, then the box drops away. ENTER_MS /
-   EXIT_MS in KenDialogue.tsx match these timings. */
-/* Ken's signs, in GG Royale's look: square panels with a 1px ink outline,
-   a lighter top lip and a shaded bottom lip, a drop of ink under them; text in
-   m5x7 (body) and Alagard (names, titles, buttons), unsmoothed, sized on the
-   fonts' own pixel grid (16px = one m5x7 cap height at 2x). Art, not theme. */
-:is(.ken-dialogue, .goal-ask, .goal-finish, .ken-status) {
-  --ken-ink: #1e0c1f;
-  /* The panel: the game's dusky wine card. */
-  --ken-panel: #3a2433;
-  --ken-panel-hi: #5a3a4a;
-  --ken-panel-lo: #24141f;
-  --ken-text: #f0d2c4;
-  --ken-dim: #c9a08c;
-  --ken-gold: #f5bd63;
-  --ken-rule: #4e343f;
-  /* The name plate: the game's gold tooltip head. */
-  --ken-plate-bg: #e9af54;
-  --ken-plate-lo: #c47a3a;
-  --ken-panel-shadow:
-    0 0 0 2px #1e0c1f, inset 0 2px 0 var(--ken-panel-hi), inset 0 -3px 0 var(--ken-panel-lo),
-    0 4px 0 2px #1e0c1f, 0 10px 18px rgb(0 0 0 / 0.35);
-  -webkit-font-smoothing: none;
-  font-smooth: never;
-}
-/* Young Serif: still the About page's display face (AboutPage.css). */
-@font-face {
-  font-family: "Young Serif";
-  src: url("./assets/fonts/young-serif/young-serif-normal.woff2") format("woff2");
-  font-display: swap;
-}
-/* One pixel-grid body font, one title font. */
-:is(
-  .ken-dialogue-box,
-  .goal-ask-question,
-  .goal-ask-more,
-  .goal-finish-line,
-  .goal-finish-stat dt,
-  .goal-finish-note,
-  .ken-status-card,
-  .ken-status-detail,
-  .ken-status-note,
-  .ken-status-time
-) {
-  font-family: "m5x7", monospace;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-:is(
-  .ken-dialogue-name,
-  .goal-ask-title,
-  .goal-ask-answer,
-  .goal-finish-close,
-  .goal-finish-stat dd
-) {
-  font-family: "Alagard", serif;
-  font-weight: 400;
-}
-/* The name plate on a panel's top edge: a gold tab with an ink outline and
-   the game's two-step drop, the name in Alagard ink. */
-:is(.ken-dialogue-name, .goal-ask-title) {
-  height: 30px;
-  padding: 0 var(--space-6);
-  border: 0;
-  border-image: none;
-  border-radius: 0;
-  background: var(--ken-plate-bg);
-  box-shadow:
-    0 0 0 2px #1e0c1f,
-    inset 0 -3px 0 var(--ken-plate-lo),
-    inset 0 2px 0 #f8d488,
-    0 4px 0 2px #1e0c1f;
-  color: #1e0c1f;
-  font-size: var(--fs-4xl);
-  line-height: 26px;
-  letter-spacing: 0;
-  text-shadow: 0 2px 0 #f8d488;
-}
-/* The buttons: the game's raised slate key (Answer, Read summary) and a quiet
-   wine one beside it (Close). Pressing sinks them a pixel. */
-:is(.goal-ask-answer, .goal-finish-close) {
-  height: 32px;
-  padding: 0 var(--space-7) 3px;
-  border: 0;
-  border-radius: 0;
-  font-size: var(--fs-4xl);
-  line-height: 29px;
-  letter-spacing: 0;
-  filter: none;
-  cursor: pointer;
-  transition:
-    background-color var(--dur-press) var(--ease-hover),
-    translate var(--dur-press) var(--ease-hover);
-}
-.goal-ask-answer {
-  background: #688e50;
-  color: #1e2a33;
-  box-shadow:
-    0 0 0 2px #1e0c1f,
-    inset 0 2px 0 #8ab070,
-    inset 0 -3px 0 #4c7b53,
-    0 4px 0 2px #1e0c1f;
-}
-.goal-ask-answer:hover {
-  background: #7aa25e;
-  color: #f2ead2;
-  border-color: transparent;
-  filter: none;
-}
-.goal-finish-close {
-  background: #593139;
-  color: #f2d8c8;
-  box-shadow:
-    0 0 0 2px #1e0c1f,
-    inset 0 2px 0 #7a4650,
-    inset 0 -3px 0 #4c0b2f,
-    0 4px 0 2px #1e0c1f;
-}
-.goal-finish-close:hover {
-  background: #6a3a44;
-  border-color: transparent;
-}
-:is(.goal-ask-answer, .goal-finish-close):active {
-  translate: 0 2px;
-  box-shadow:
-    0 0 0 2px #1e0c1f,
-    inset 0 2px 0 rgb(0 0 0 / 0.2),
-    0 2px 0 2px #1e0c1f;
-  filter: none;
-}
-:is(.goal-ask-answer, .goal-finish-close):focus-visible {
-  outline: 2px solid var(--ken-gold);
-  outline-offset: 4px;
-}
-@media (prefers-reduced-motion: reduce) {
-  :is(.goal-ask-answer, .goal-finish-close) {
-    transition: none;
-  }
-}
-.ken-dialogue {
-  position: absolute;
-  left: var(--space-8);
-  bottom: var(--space-8);
-  z-index: 2;
-  width: min(400px, calc(100% - 2 * var(--space-8)));
-  padding-top: 118px;
-}
-.ken-dialogue-portrait {
-  position: absolute;
-  left: 104px;
-  top: 0;
-  height: 120px;
-  overflow: hidden; /* Ken rises from behind the box's top edge */
-}
-.ken-dialogue-portrait canvas {
-  display: block;
-  width: 108px;
-  height: 132px;
-  image-rendering: pixelated;
-}
-.ken-dialogue-box {
-  position: relative;
-  z-index: 1;
-  isolation: isolate;
-  display: block;
-  width: 100%;
-  margin: 0;
-  padding: 26px 34px var(--space-7) var(--space-9);
-  border: 0;
-  background: var(--ken-panel);
-  box-shadow: var(--ken-panel-shadow);
-  color: var(--ken-text);
-  font-size: 32px;
-  line-height: 22px;
-  text-align: start;
-  cursor: pointer;
-  transform-origin: 50% 100%;
-}
-.ken-dialogue-box:focus-visible {
-  outline: 2px solid var(--ken-gold);
-  outline-offset: 4px;
-}
-.ken-dialogue-name {
-  position: absolute;
-  left: 14px;
-  top: -17px;
-  z-index: 2;
-  min-width: 70px;
-  text-align: center;
-}
-.ken-dialogue-text {
-  display: block;
-  /* Room for three lines, so the box never grows as a line types out. */
-  min-height: calc(3 * 22px);
-}
-/* The game's "more" mark: a gold pixel arrow with an ink drop. */
-.ken-dialogue-more {
-  position: absolute;
-  right: 10px;
-  bottom: 8px;
-  width: 10px;
-  height: 6px;
-  background: var(--ken-gold);
-  clip-path: polygon(
-    0 0,
-    100% 0,
-    100% 34%,
-    80% 34%,
-    80% 67%,
-    60% 67%,
-    60% 100%,
-    40% 100%,
-    40% 67%,
-    20% 67%,
-    20% 34%,
-    0 34%
-  );
-  filter: drop-shadow(0 2px 0 #1e0c1f);
-  opacity: 0;
-}
-.ken-dialogue-more[data-on] {
-  opacity: 1;
-  animation: ken-more-bob 900ms steps(2, jump-none) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes ken-more-bob {
-  50% {
-    transform: translateY(2px);
-  }
-}
-
-/* Down: nothing shows or takes a click; each part waits where it comes from. */
-.ken-dialogue:is([data-phase="hidden"], [data-phase="leaving"]) {
-  pointer-events: none;
-}
-.ken-dialogue[data-phase="hidden"] :is(.ken-dialogue-portrait, .ken-dialogue-box) {
-  visibility: hidden;
-}
-.ken-dialogue:is([data-phase="hidden"], [data-phase="leaving"]) .ken-dialogue-box {
-  opacity: 0;
-  transform: translateY(12px) scaleY(0.9);
-  transition:
-    opacity 180ms var(--ease-in) 100ms,
-    transform 200ms var(--ease-in) 100ms;
-}
-.ken-dialogue:is([data-phase="entering"], [data-phase="talking"]) .ken-dialogue-box {
-  transition:
-    opacity 200ms var(--ease-out),
-    transform 300ms var(--ease-out);
-}
-.ken-dialogue:is([data-phase="hidden"], [data-phase="leaving"]) .ken-dialogue-name {
-  opacity: 0;
-  transform: translateX(-14px);
-  transition:
-    opacity 120ms var(--ease-in),
-    transform 140ms var(--ease-in);
-}
-.ken-dialogue:is([data-phase="entering"], [data-phase="talking"]) .ken-dialogue-name {
-  transition:
-    opacity 200ms var(--ease-out) 90ms,
-    transform 260ms var(--ease-out) 90ms;
-}
-.ken-dialogue:is([data-phase="hidden"], [data-phase="leaving"]) .ken-dialogue-portrait canvas {
-  transform: translateY(100%);
-  transition: transform 160ms var(--ease-in);
-}
-.ken-dialogue:is([data-phase="entering"], [data-phase="talking"]) .ken-dialogue-portrait canvas {
-  transition: transform var(--duration-spring) var(--ease-spring) 130ms;
-}
-/* Less motion: a short fade, nothing moves. */
-@media (prefers-reduced-motion: reduce) {
-  .ken-dialogue :is(.ken-dialogue-box, .ken-dialogue-name, .ken-dialogue-portrait canvas) {
-    transform: none !important;
-    transition: opacity 120ms linear !important;
-  }
-  .ken-dialogue:is([data-phase="hidden"], [data-phase="leaving"]) .ken-dialogue-portrait canvas {
-    opacity: 0;
-  }
-  .ken-dialogue-more[data-on] {
-    animation: none;
-  }
-}
-@keyframes goal-ask-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-/* ── What Ken is doing (KenStatus.tsx) ──────────────────────────────────
-   Bottom right of the Workers view: a panel in GG Royale's style, his
-   face in a recessed square with the kind of work as a badge, one line, and how
-   long he's been at it. It grows on hover to show one more line, and steps
-   aside (a dissolve) while Ken talks or a sign is up: one thing at a time.
-   Royale's square panel; the tone shows on the badge and the sweep, in the
-   game's own badge colours (white glyphs on each meet 3:1 or better). */
-.ken-status {
-  --status-ink: #3f8a7a;
-  position: absolute;
-  right: var(--space-8);
-  bottom: var(--space-8);
-  z-index: 2;
-  display: flex;
-  justify-content: flex-end;
-  max-width: calc(100% - 2 * var(--space-8));
-  pointer-events: none;
-  transition:
-    opacity 220ms var(--ease-out),
-    filter 220ms var(--ease-out),
-    transform 260ms var(--ease-out);
-}
-.ken-status[data-tone="ask"] {
-  --status-ink: #c88a3c;
-}
-.ken-status[data-tone="error"] {
-  --status-ink: #c2444d;
-}
-.ken-status[data-tone="done"] {
-  --status-ink: #4c7b53;
-}
-.ken-status:is([data-tone="paused"], [data-tone="idle"]) {
-  --status-ink: #6a5a74;
-}
-.ken-status[data-away] {
-  opacity: 0;
-  filter: blur(3px);
-  transform: translateY(6px);
-  transition:
-    opacity 160ms var(--ease-in),
-    filter 160ms var(--ease-in),
-    transform 180ms var(--ease-in);
-}
-.ken-status-card {
-  position: relative;
-  overflow: hidden;
-  max-width: min(320px, 100%);
-  padding: var(--space-3) var(--space-7) var(--space-4) var(--space-3);
-  border: 0;
-  /* The game's panels are square; a pixel cut at each corner. */
-  border-radius: 0;
-  background: var(--ken-panel);
-  box-shadow: var(--ken-panel-shadow);
-  color: var(--ken-text);
-  font-size: 32px;
-  line-height: 20px;
-  pointer-events: auto;
-  cursor: default;
-}
-.ken-status[data-away] .ken-status-card {
-  pointer-events: none;
-}
-.ken-status[data-open] .ken-status-card {
-  width: 312px;
-}
-/* Size changes are driven from KenStatus (MORPH_MS there): width, height and
-   corners ease together on one curve. */
-.ken-status-card.is-sizing {
-  transition:
-    width 400ms var(--ease-expo),
-    height 400ms var(--ease-expo);
-}
-.ken-status-head {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  /* Room for the badge, which hangs off the face's lower right. */
-  column-gap: var(--space-9);
-  align-items: start;
-}
-/* His face at one CSS pixel per art pixel, centred (the head is 26 of the
-   circle's 32px), the brass ring just outside so all of it is his. */
-/* His face in a recessed square, like the game's character card. */
-.ken-status-face {
-  grid-area: 1 / 1;
-  display: block;
-  width: 32px;
-  height: 32px;
-  overflow: hidden;
-  border-radius: 0;
-  background: #251c22;
-  box-shadow:
-    0 0 0 2px #1e0c1f,
-    inset 0 0 0 2px var(--ken-rule);
-}
-/* His whole head, ear to ear, in the square: the portrait's head is 32 of
-   its 36 cells, drawn at 1px per cell and pulled up so his crown meets the
-   top. The badge sits outside, at the square's lower right. */
-.ken-status-face canvas {
-  display: block;
-  width: 36px;
-  height: 44px;
-  margin: calc(-1 * var(--space-1)) 0 0 0;
-  image-rendering: pixelated;
-}
-.ken-status-face.is-hopping canvas {
-  animation: ken-status-hop 380ms var(--ease-pop);
-}
-@keyframes ken-status-hop {
-  35% {
-    transform: translateY(-3px);
-  }
-}
-/* The kind of work, pinned to the medallion's lower right. */
-.ken-status-badge {
-  position: relative;
-  z-index: 1;
-  grid-area: 1 / 1;
-  align-self: start;
-  justify-self: end;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  margin: var(--space-10) -17px 0 0;
-  border-radius: 0;
-  background: var(--status-ink);
-  color: #fff8e8;
-  box-shadow:
-    0 0 0 2px #1e0c1f,
-    inset 0 -2px 0 rgb(0 0 0 / 0.3);
-  transition: background-color 420ms var(--ease-in-out);
-}
-.ken-status-badge-icon {
-  display: grid;
-  animation: ken-status-icon-in 440ms var(--ease-pop) 60ms both;
-}
-@keyframes ken-status-icon-in {
-  from {
-    opacity: 0;
-    transform: scale(0.4) rotate(-25deg);
-  }
-}
-/* Each kind of work has its own small motion. */
-.ken-status-badge::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-}
-.ken-status[data-icon="think"] .ken-status-badge::after {
-  animation: ken-status-breathe var(--dur-breathe) var(--ease-in-out) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes ken-status-breathe {
-  50% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-ink) 30%, transparent);
-  }
-}
-.ken-status[data-icon="edit"] .ken-status-badge svg {
-  transform-origin: 20% 80%;
-  animation: ken-status-scribble 0.9s var(--ease-in-out) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes ken-status-scribble {
-  30% {
-    transform: translate(-0.5px, 0) rotate(-9deg);
-  }
-  70% {
-    transform: translate(0.5px, -0.5px) rotate(6deg);
-  }
-}
-.ken-status[data-icon="search"] .ken-status-badge svg {
-  animation: ken-status-scan 1.6s var(--ease-in-out) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes ken-status-scan {
-  25% {
-    transform: translate(1px, -0.5px);
-  }
-  50% {
-    transform: translate(0, -1px);
-  }
-  75% {
-    transform: translate(-1px, -0.5px);
-  }
-}
-.ken-status[data-icon="wait"] .ken-status-badge svg {
-  animation: ken-status-turn 2.6s var(--ease-in-out) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes ken-status-turn {
-  0%,
-  70% {
-    transform: rotate(0);
-  }
-  88%,
-  100% {
-    transform: rotate(180deg);
-  }
-}
-/* The text, which dissolves out and back in between moments. */
-.ken-status-main {
-  grid-area: 1 / 2;
-  min-width: 0;
-  transition:
-    opacity 200ms var(--ease-out),
-    filter 200ms var(--ease-out);
-}
-.ken-status[data-fading] .ken-status-main {
-  opacity: 0;
-  filter: blur(2px);
-  transition:
-    opacity 90ms var(--ease-in),
-    filter 90ms var(--ease-in);
-}
-.ken-status[data-open] .ken-status-main {
-  padding-bottom: var(--space-2);
-}
-.ken-status-top {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-  min-height: 32px;
-}
-.ken-status-headline {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ken-status-time {
-  flex: none;
-  margin-left: auto;
-  padding-left: var(--space-4);
-  font-size: 32px;
-  line-height: 20px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ken-dim);
-}
-/* Three dots after "Thinking", one lit at a time. */
-.ken-status-dots {
-  display: inline-flex;
-  flex: none;
-  gap: var(--space-1);
-  margin-left: -2px;
-  color: var(--status-ink);
-}
-.ken-status-dots i {
-  width: 2px;
-  height: 2px;
-  border-radius: 0;
-  background: currentColor;
-  opacity: 0.3;
-  animation: ken-status-dot 1.2s var(--ease-in-out) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-.ken-status-dots i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.ken-status-dots i:nth-child(3) {
-  animation-delay: 0.4s;
-}
-@keyframes ken-status-dot {
-  30% {
-    opacity: 1;
-    transform: translateY(-1px);
-  }
-  60%,
-  100% {
-    opacity: 0.3;
-    transform: none;
-  }
-}
-/* The extra lines: laid out only when shown, so the pill's size is exact. */
-.ken-status-row {
-  display: none;
-}
-.ken-status[data-open] .ken-status-detail-row {
-  display: block;
-  animation: ken-status-row-in 240ms var(--ease-out) 60ms both;
-}
-.ken-status[data-collapsing] .ken-status-detail-row {
-  animation: ken-status-row-out 160ms var(--ease-in) forwards;
-}
-.ken-status[data-slow] .ken-status-note-row {
-  display: block;
-  animation: ken-status-row-in 240ms var(--ease-out) 60ms both;
-}
-@keyframes ken-status-row-in {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes ken-status-row-out {
-  to {
-    opacity: 0;
-  }
-}
-.ken-status-detail {
-  display: -webkit-box;
-  margin: var(--space-2) 0 0;
-  overflow: hidden;
-  font-size: 32px;
-  line-height: 20px;
-  color: var(--ken-dim);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow-wrap: anywhere;
-}
-.ken-status-note {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-3) 0 0;
-  font-size: 32px;
-  line-height: 20px;
-  color: var(--ken-dim);
-}
-.ken-status-note svg {
-  flex: none;
-}
-/* A thin sweep along the bottom edge while a command or the critters run. */
-.ken-status-bar {
-  position: absolute;
-  left: 20px;
-  right: 20px;
-  bottom: 3px;
-  height: 2px;
-  overflow: hidden;
-  opacity: 0;
-  transition: opacity 260ms var(--ease-out);
-  pointer-events: none;
-}
-.ken-status-bar::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -40%;
-  width: 40%;
-  background: linear-gradient(90deg, transparent, var(--status-ink), transparent);
-  animation: ken-status-sweep 1.3s var(--ease-in-out) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-.ken-status[data-bar="run"] .ken-status-bar {
-  opacity: 1;
-}
-.ken-status[data-bar="wait"] .ken-status-bar {
-  opacity: 0.55;
-}
-.ken-status[data-bar="wait"] .ken-status-bar::before {
-  animation-duration: 2.8s;
-}
-@keyframes ken-status-sweep {
-  to {
-    left: 100%;
-  }
-}
-/* Less motion: changes still happen, as short fades; nothing loops or moves. */
-@media (prefers-reduced-motion: reduce) {
-  .ken-status,
-  .ken-status[data-away] {
-    transform: none;
-    filter: none;
-    transition: opacity 120ms linear;
-  }
-  .ken-status-main,
-  .ken-status[data-fading] .ken-status-main {
-    filter: none;
-    transition: none;
-  }
-  .ken-status-card.is-sizing,
-  .ken-status-badge {
-    transition: none;
-  }
-  .ken-status-face.is-hopping canvas,
-  .ken-status-badge-icon,
-  .ken-status-badge::after,
-  .ken-status-badge svg,
-  .ken-status-dots i,
-  .ken-status-row,
-  .ken-status[data-open] .ken-status-detail-row,
-  .ken-status[data-slow] .ken-status-note-row {
-    animation: none !important;
-  }
-  .ken-status-dots i {
-    opacity: 0.8;
-  }
-  .ken-status-bar::before {
-    left: 0;
-    width: 100%;
-    opacity: 0.5;
-    animation: none;
-  }
-}
-/* High contrast drops the frame art: a plain system outline instead. */
-@media (forced-colors: active) {
-  .ken-status-card {
-    border: 2px solid CanvasText;
-    background: Canvas;
-    color: CanvasText;
-  }
-  .goal-ask-board,
-  .ken-dialogue-box {
-    border-image: none;
-    border: 2px solid CanvasText;
-    background: Canvas;
-  }
-  .goal-ask-title,
-  .ken-dialogue-name {
-    border-image: none;
-  }
-  .goal-ask-answer,
-  .goal-finish-close {
-    border: 2px solid ButtonText;
   }
 }
 
@@ -5745,16 +3192,14 @@ select {
   left: 50%;
   --float-x: -50%;
 }
-/* "You have a new question": same pill and spot, in the amber the activity
-   bar uses for "Need your call", since the agent is waiting on it. The text
-   stays the pill's own light ink (amber text on the light fill measured under
-   3:1); the arrow and a warm rim carry the colour. */
+/* "You have a new question": same pill and spot, in the brightest ink, since
+   the agent is waiting on it. */
 .transcript-ask-pill {
-  color: var(--warning);
-  font-weight: 600;
+  color: var(--bright);
+  font-weight: 500;
 }
 .transcript-ask-pill svg {
-  color: var(--warning);
+  color: var(--bright);
 }
 .transcript-to-bottom {
   right: 16px;
@@ -5854,14 +3299,6 @@ select {
 /* Live entrances are consumed and owned by transcript-motion.ts.
    Opacity only: Activity reactivation never replays a permanent CSS class. */
 
-.transcript::-webkit-scrollbar {
-  width: var(--scrollbar);
-}
-.transcript::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--radius-sm);
-}
-
 .line {
   min-height: 1.55em;
 }
@@ -5884,26 +3321,6 @@ select {
   flex-direction: column;
   background: var(--bg);
   isolation: isolate;
-}
-/* Plan-mode amber ambient wash, built like `.app::before` (gradient falloff,
-   no filter) so it costs one shade pass. */
-.plan-review::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(
-      46% 40% at 100% 100%,
-      color-mix(in srgb, var(--warning) 14%, transparent),
-      transparent 78%
-    ),
-    radial-gradient(
-      50% 42% at 0% 0%,
-      color-mix(in srgb, var(--warning) 7%, transparent),
-      transparent 80%
-    );
 }
 .plan-review-head {
   flex: 0 0 auto;
@@ -5968,9 +3385,7 @@ select {
   display: flex;
   flex-direction: column;
 }
-.plan-review-dock > .critter-lane {
-  margin: 0 var(--gutter-chat);
-}
+
 /* Reject reads in the error colour, like the deck's Stop key. */
 .plan-review-reject,
 .plan-review-reject:hover:not(:disabled) {
@@ -5979,13 +3394,6 @@ select {
 .plan-review-reject,
 .plan-review-accept {
   align-self: center;
-}
-/* The crew's lane is decorative: it never takes clicks meant for the plan. */
-.plan-review-critters {
-  pointer-events: none;
-}
-.plan-review-critters .critter-floor {
-  pointer-events: auto;
 }
 
 /* ── Plan review motion: dissolve in, dissolve out ──
@@ -6026,9 +3434,7 @@ select {
 .plan-review-body {
   animation: plan-band-in 420ms var(--ease-out) 120ms backwards;
 }
-.plan-review-critters {
-  animation: plan-band-in 360ms var(--ease-out) 220ms backwards;
-}
+
 .plan-review-deck {
   --band-y: 12px;
   animation: plan-band-in 360ms var(--ease-out) 300ms backwards;
@@ -6037,16 +3443,13 @@ select {
   .plan-review,
   .plan-review.leaving,
   .plan-review-body,
-  .plan-review-critters,
   .plan-review-deck {
     animation-name: fade-in;
     animation-duration: var(--dur-enter);
   }
 }
 
-/* ── Plan mode title ──
-   Home's pixel type: the Alagard title art at one screen pixel per art pixel,
-   and the reason in m5x7 at the chat's text size (--fs-pixel). */
+/* ── Plan mode title ── */
 .plan-logo {
   margin: var(--space-5) 0;
 }
@@ -6058,7 +3461,7 @@ select {
 }
 .plan-logo-reason {
   margin: var(--space-4) 0 0;
-  font-family: "m5x7", monospace;
+  font-family: var(--ascii);
   font-size: var(--fs-pixel);
   line-height: var(--fs-pixel);
   -webkit-font-smoothing: none;
@@ -6111,7 +3514,6 @@ select {
    whole bubble on every frame for as long as the message sits in the queue. ── */
 .user-msg.queued {
   opacity: 0.5;
-  border-style: dashed;
   border-color: var(--border);
 }
 /* Queued → sent. The agent taking a message off the queue used to swap three
@@ -6122,7 +3524,6 @@ select {
    color fades out under it, so the discrete style flip lands on an already
    invisible border. */
 .user-msg.promoted {
-  border-style: dashed;
   animation: ggqueuedpromote 300ms var(--ease-out);
 }
 /* The dissolve language of the rest of the transcript: the dimmed draft comes
@@ -6209,6 +3610,9 @@ select {
     var(--shimmer-base) 100%
   );
   background-size: 220% 100%;
+  /* At rest (the sweep paused or finished) the bright spot is off the text,
+     so no word is left lit. */
+  background-position: 180% 0;
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -6297,26 +3701,7 @@ select {
    they did: no break inside "newest-first", a break allowed between "ms" and
    ";", so every paragraph re-wrapped the instant it finished. That jump was
    the flicker. */
-.markdown .md-word {
-  animation: md-word-fade var(--dur-row) var(--ease-out) both;
-}
-@keyframes md-word-fade {
-  from {
-    opacity: 0;
-  }
-}
-/* The unrelated local activity-label dissolve retains its existing treatment. */
-@keyframes md-word-in {
-  from {
-    opacity: 0;
-    filter: blur(5px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .markdown .md-word {
-    animation: none;
-  }
-}
+/* The reveal itself (a letter-by-letter wipe) lives in Studio.css. */
 
 .markdown > :first-child {
   margin-top: 0;
@@ -6490,9 +3875,9 @@ select {
   align-items: center;
   gap: var(--space-3);
 }
-/* m5x7 at the chat's pixel size, like the plan and critter lines. */
+/* At --fs-pixel, like the plan and critter lines. */
 .ken-byline-name {
-  font-family: "m5x7", monospace;
+  font-family: var(--ascii);
   font-size: var(--fs-pixel);
   line-height: var(--fs-pixel);
   -webkit-font-smoothing: none;
@@ -6504,193 +3889,6 @@ select {
 .ken-msg .assistant-text .markdown a {
   color: var(--ken);
   text-decoration-color: color-mix(in srgb, var(--ken) 50%, transparent);
-}
-
-/* ── Ken's face (ken-face.ts, KenFace.tsx) ──
-   A 14×14 pixel portrait. Each expression is its own image stacked on the
-   first; the upper layers sit hidden and keyframes flick them on, so blinking,
-   talking and the banner's wake-up / nod-off are pure CSS. */
-.ken-face {
-  position: relative;
-  display: inline-block;
-  flex: 0 0 auto;
-  /* One cell per CSS px (18×18), kept crisp. */
-  width: 18px;
-  height: 18px;
-  transform-origin: 50% 100%;
-}
-.ken-face-layer {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  image-rendering: pixelated;
-  user-select: none;
-}
-.ken-face-layer + .ken-face-layer {
-  opacity: 0;
-}
-
-/* In the reply gutter: one cell per CSS px, centred on the first text line
-   (assistant text is 15px at line-height 1.55), where the dot used to sit. */
-.ken-face-slot {
-  display: inline-flex;
-  align-items: center;
-  height: calc(15px * 1.55);
-}
-.ken-face-chat .ken-face-blink {
-  animation: ken-face-blink 4.6s steps(1, end) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-.ken-face-chat .ken-face-talk {
-  animation: ken-face-flap 0.34s steps(1, end) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-.ken-face-chat.ken-face-talking {
-  animation: ken-face-chatter 0.68s var(--ease-in-out) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes ken-face-blink {
-  0% {
-    opacity: 0;
-  }
-  94% {
-    opacity: 1;
-  }
-  97% {
-    opacity: 0;
-  }
-}
-@keyframes ken-face-flap {
-  0% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0;
-  }
-}
-@keyframes ken-face-chatter {
-  0%,
-  100% {
-    transform: none;
-  }
-  50% {
-    transform: translateY(-1px);
-  }
-}
-/* "Ken is on.": eyes shut, then they pop open happy and he hops. Timed
-   against the banner's 1150ms flash (it is fully in by 16%). */
-.ken-face-on {
-  animation: ken-face-hop 1150ms var(--ease-out) both;
-}
-.ken-face-on .ken-face-happy {
-  animation: ken-face-wake 1150ms steps(1, end) both;
-}
-@keyframes ken-face-wake {
-  0% {
-    opacity: 0;
-  }
-  30%,
-  100% {
-    opacity: 1;
-  }
-}
-@keyframes ken-face-hop {
-  0%,
-  30% {
-    transform: none;
-  }
-  40% {
-    transform: translateY(-5px) scale(0.94, 1.06);
-  }
-  52% {
-    transform: none;
-  }
-  58% {
-    transform: translateY(-2px);
-  }
-  64%,
-  100% {
-    transform: none;
-  }
-}
-/* "Ken is off.": a drowsy blink, eyes shut, he sinks and tilts, a "z" rises. */
-.ken-face-off {
-  animation: ken-face-sink 1150ms var(--ease-in-out) both;
-}
-.ken-face-off .ken-face-sleepy {
-  animation: ken-face-doze 1150ms steps(1, end) both;
-}
-.ken-face-z {
-  position: absolute;
-  top: -8px;
-  right: -9px;
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: 1;
-  color: var(--ken);
-  text-shadow: none;
-  opacity: 0;
-  animation: ken-face-z 1150ms var(--ease-out) both;
-}
-@keyframes ken-face-doze {
-  0% {
-    opacity: 0;
-  }
-  22% {
-    opacity: 1;
-  }
-  30% {
-    opacity: 0;
-  }
-  40%,
-  100% {
-    opacity: 1;
-  }
-}
-@keyframes ken-face-sink {
-  0%,
-  40% {
-    transform: none;
-  }
-  70%,
-  100% {
-    transform: translateY(3px) rotate(-8deg);
-  }
-}
-@keyframes ken-face-z {
-  0%,
-  45% {
-    opacity: 0;
-    transform: translate(0, 4px) scale(0.7);
-  }
-  60% {
-    opacity: 1;
-  }
-  90% {
-    opacity: 0.9;
-    transform: translate(6px, -8px) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(7px, -10px) scale(1);
-  }
-}
-/* Reduced motion: no blinking, talking or hopping; the banner just shows
-   where each beat ends (awake and happy, or asleep). */
-@media (prefers-reduced-motion: reduce) {
-  .ken-face,
-  .ken-face.ken-face-talking,
-  .ken-face .ken-face-layer,
-  .ken-face .ken-face-z {
-    animation: none;
-  }
-  .ken-face-on .ken-face-happy,
-  .ken-face-off .ken-face-sleepy {
-    opacity: 1;
-  }
 }
 
 /* Ken's runnable-prompt block: Ken-tinted, with a Send-to-GG-Coder button. */
@@ -6855,13 +4053,13 @@ select {
   margin-top: 0.5em;
 }
 /* Numbered steps become rows: the number in a well on the left, the text
-   flowing beside it, a dashed rule between, so a reader can't lose their
+   flowing beside it, a hairline between, so a reader can't lose their
    place mid-instruction. The counter starts at the list's own start number
    (see StepList in Markdown.tsx). */
 .assistant-text .markdown > ol {
   list-style: none;
   padding: 0;
-  border-top: 1px dashed var(--border-strong);
+  border-top: 1px solid var(--hairline);
 }
 .assistant-text .markdown > ol > li {
   --step-line: 1.7em;
@@ -6869,7 +4067,7 @@ select {
   position: relative;
   margin: 0;
   padding: var(--space-5) 0 var(--space-5) calc(var(--step-well) + var(--space-7));
-  border-bottom: 1px dashed var(--border-strong);
+  border-bottom: 1px solid var(--hairline);
   color: var(--text);
 }
 /* The well centres on the step's first line. --step-line is a registered
@@ -6894,20 +4092,6 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
-/* ── Tool rows (styled verb/detail/summary, no lead marker) ── */
-.tool-line {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-family: var(--sans);
-  /* Keep each tool row to a SINGLE line, truncated with an ellipsis, so a long
-     command/path/summary can't wrap into many lines and eat vertical space
-     (the panel only shows a few rows). min-width:0 lets the flex item shrink
-     below its content so the ellipsis actually engages. */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* ── Sub-agent in-chat line: the agents themselves walk on the critter floor,
    so the transcript keeps one short summary row. ── */
 .subagents {
@@ -6922,21 +4106,7 @@ select {
   min-width: 0;
   font-family: var(--sans);
 }
-.subagents-critter {
-  flex: 0 0 auto;
-  width: 20px;
-  display: inline-flex;
-  align-items: center;
-}
-/* One sprite cell per CSS px (18×18), kept crisp. */
-.subagents-critter-img {
-  width: 18px;
-  height: 18px;
-  display: block;
-  image-rendering: pixelated;
-  user-select: none;
-  transform-origin: 50% 100%;
-}
+
 .subagents-critter-working {
   animation: subagents-critter-hop 0.9s var(--ease-in-out) infinite;
   animation-play-state: var(--loop-play-state, running);
@@ -6964,9 +4134,7 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* Home's pixel body face at the chat's text size. A pixel font has one
-     weight: faux bold would smear its strokes. */
-  font-family: "m5x7", monospace;
+  font-family: var(--ascii);
   font-size: var(--fs-pixel);
   font-weight: 400;
   line-height: var(--fs-pixel);
@@ -6974,10 +4142,6 @@ select {
 }
 .subagents-compact-text .shimmer-text {
   font-weight: 400;
-}
-.spinner {
-  /* Brand-blue glow ties the working indicator to the wake-screen aesthetic. */
-  text-shadow: 0 0 8px rgba(77, 157, 255, 0.55);
 }
 
 @keyframes ggblink {
@@ -7000,1550 +4164,9 @@ select {
   }
 }
 
-/* ── Pinned live region (tool panel + activity bar) ── */
+/* ── Pinned live region (Motion's starters, above the deck) ── */
 .liveregion {
   flex: 0 0 auto;
-}
-
-/* ── Critter floor: sub-agents walk on top of the pinned live region ──
-   The lane's bottom edge is the tool panel's (or activity bar's) top border,
-   so that border is the floor. 0px tall while nobody is out; eases open when
-   the first critter is summoned, which steals height from the flexible
-   transcript so the chat slides up instead of being covered (the transcript's
-   resize observer keeps the newest message pinned through the transition).
-   Open height = sprite (18 cells × --critter-px) + room for a hovering bee and
-   the bubble/badge above it, so nothing a critter shows overlaps the chat. */
-.critter-lane {
-  --critter-px: 2px;
-  --critter-size: calc(var(--critter-px) * 18);
-  flex: 0 0 auto;
-  position: relative;
-  /* Above the transcript so summon beams and bubbles may glow over it. */
-  z-index: 2;
-  height: 0;
-  transition: height var(--dur-dissolve) var(--ease-out);
-}
-.critter-lane.open {
-  height: calc(var(--critter-size) + 48px);
-}
-/* Critters coming back into view (the chat shown again after a goal's
-   Workers view): the lane and its scenery are simply there, nothing replays. */
-.critter-lane.instant,
-.critter-lane.instant * {
-  transition: none !important;
-}
-.critter-floor {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-/* ── Critter terrain (critter-terrain.ts, CritterTerrain.tsx) ──
-   A little pixel world inside the critter lane, drawn at the critters' pixel
-   size. It fills the lane and is clipped to it, so the land rises out of the
-   floor line rather than sliding over whatever sits below. Paint order:
-     sky   weather particles and passing travelers (gull, tumbleweed…)
-     land  the repeating ground strip, plus props sunk into it (craters)
-     props everything standing on the ground or floating in the sky
-
-   Choreography, keyed off the lane's classes (critter-floor.ts):
-   .open (scenery comes out, ground up):
-        0ms  the land starts rising (440ms)
-      220ms  ground props sprout, a wave sweeping left to right (~650ms)
-      360ms  the first critter beams in (TERRAIN_LAND_MS)
-      420ms  sky props drift down into place, same wave
-      700ms  weather fades in; travelers start passing a little later
-   .closing (the last critter has left; the exact reverse, top down):
-        0ms  weather and travelers fade out
-       60ms  sky props lift away, right to left
-      140ms  ground props shrink back into the ground, right to left
-      520ms  the land sinks (240ms)
-      780ms  the lane collapses (TERRAIN_CLOSE_MS) and the terrain hides,
-             so the next one can be swapped in unseen
-   Entrances and exits are transitions, so a critter arriving mid-close just
-   turns everything around. Idle motion (sway, twinkle, bob…) and weather
-   only run while the lane is open. */
-.critter-terrain {
-  --terrain-px: 2px;
-  /* Ground depth: the floor the critters stand on. */
-  --terrain-floor: calc(var(--terrain-px) * 8);
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  visibility: hidden;
-}
-.critter-lane.open > .critter-terrain {
-  visibility: visible;
-}
-.terrain-sky,
-.terrain-props,
-.terrain-weather {
-  position: absolute;
-  inset: 0;
-}
-.terrain-land {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: calc(var(--terrain-px) * 20);
-}
-.terrain-ground {
-  position: absolute;
-  inset: 0;
-  background-repeat: repeat-x;
-  background-position: left bottom;
-  background-size: calc(var(--terrain-px) * 64) 100%;
-  image-rendering: pixelated;
-}
-.terrain-prop {
-  position: absolute;
-  transform-origin: 50% 100%;
-}
-.terrain-prop-art {
-  position: absolute;
-  inset: 0;
-  background: var(--img) no-repeat 0 0 / 100% 100%;
-  image-rendering: pixelated;
-  transform-origin: 50% 100%;
-}
-
-/* With a terrain the lane opens taller by the ground's depth, and the
-   critters stand on top of it. */
-.critter-lane.with-terrain {
-  --critter-ground: calc(var(--critter-px) * 8);
-}
-.critter-lane.with-terrain.open {
-  height: calc(var(--critter-size) + 48px + var(--critter-ground));
-}
-.critter-lane.with-terrain > .critter-floor {
-  bottom: var(--critter-ground);
-}
-
-/* A horizon behind the chat lane's ground (CritterBackdrop.tsx): it comes up
-   after the ground has risen and goes before the ground sinks. */
-.critter-backdrop {
-  position: absolute;
-  left: 0;
-  bottom: var(--critter-ground, 0px);
-  height: calc(var(--critter-px) * 42);
-  image-rendering: pixelated;
-  pointer-events: none;
-  opacity: 0;
-  transform: translateY(10px);
-  transition:
-    opacity 260ms var(--ease-in),
-    transform 260ms var(--ease-in);
-}
-.critter-lane.open:not(.closing) > .critter-backdrop {
-  opacity: 1;
-  transform: none;
-  transition:
-    opacity 420ms var(--ease-out) 240ms,
-    transform 420ms var(--ease-out) 240ms;
-}
-@media (prefers-reduced-motion: reduce) {
-  .critter-backdrop {
-    transform: none;
-  }
-}
-
-/* Packed away (shut or .closing), with the exit timings; then out (.open)
-   with the entrance timings. --wave is a prop's 0–1 place left to right. */
-.terrain-land {
-  transform: translateY(100%);
-  transition: transform 240ms var(--ease-in) 520ms;
-}
-.terrain-prop.on-ground {
-  opacity: 0;
-  transform: scale(0.4, 0);
-  transition:
-    transform 200ms var(--ease-in) calc(140ms + (1 - var(--wave)) * 280ms),
-    opacity 120ms linear calc(220ms + (1 - var(--wave)) * 280ms);
-}
-.terrain-prop.on-sky {
-  opacity: 0;
-  transform: translateY(-10px);
-  transition:
-    transform 200ms var(--ease-in) calc(60ms + (1 - var(--wave)) * 160ms),
-    opacity 200ms var(--ease-in) calc(60ms + (1 - var(--wave)) * 160ms);
-}
-.terrain-weather,
-.terrain-traveler {
-  opacity: 0;
-  transition: opacity 180ms var(--ease-in);
-}
-.critter-lane.open:not(.closing) .terrain-land {
-  transform: none;
-  transition: transform 440ms var(--ease-out);
-}
-.critter-lane.open:not(.closing) .terrain-prop.on-ground {
-  opacity: 1;
-  transform: none;
-  transition:
-    transform 420ms var(--ease-pop) calc(220ms + var(--wave) * 360ms),
-    opacity 80ms linear calc(220ms + var(--wave) * 360ms);
-}
-.critter-lane.open:not(.closing) .terrain-prop.on-sky {
-  opacity: 1;
-  transform: none;
-  transition:
-    transform 520ms var(--ease-out) calc(420ms + var(--wave) * 360ms),
-    opacity 520ms var(--ease-out) calc(420ms + var(--wave) * 360ms);
-}
-.critter-lane.open:not(.closing) .terrain-weather,
-.critter-lane.open:not(.closing) .terrain-traveler {
-  opacity: 1;
-  transition: opacity 600ms var(--ease-out) 700ms;
-}
-
-/* Idle motion while the lane is open; each prop starts at a different point
-   (from --wave) so a row of flowers doesn't sway in lockstep. */
-.critter-lane.open .terrain-prop-art {
-  animation-delay: calc(var(--wave) * -7s);
-}
-.critter-lane.open .m-sway > .terrain-prop-art {
-  animation-name: terrain-sway;
-  animation-duration: 3.4s;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-  animation-direction: alternate;
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter-lane.open .m-twinkle > .terrain-prop-art {
-  animation: terrain-twinkle 1.9s ease-in-out infinite alternate;
-  animation-delay: calc(var(--wave) * -5s);
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter-lane.open .m-bob > .terrain-prop-art {
-  animation: terrain-bob 2.6s ease-in-out infinite alternate;
-  animation-delay: calc(var(--wave) * -5s);
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter-lane.open .m-glow > .terrain-prop-art {
-  animation: terrain-glow 2.2s ease-in-out infinite alternate;
-  animation-delay: calc(var(--wave) * -4s);
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter-lane.open .m-scuttle > .terrain-prop-art {
-  animation: terrain-scuttle 6s ease-in-out infinite;
-  animation-delay: calc(var(--wave) * -6s);
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter-lane.open .m-wave > .terrain-prop-art {
-  transform-origin: 0 30%;
-  animation: terrain-flag 1.3s ease-in-out infinite alternate;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes terrain-sway {
-  from {
-    rotate: -3deg;
-  }
-  to {
-    rotate: 3deg;
-  }
-}
-@keyframes terrain-twinkle {
-  from {
-    opacity: 1;
-    scale: 1;
-  }
-  to {
-    opacity: 0.25;
-    scale: 0.7;
-  }
-}
-@keyframes terrain-bob {
-  from {
-    translate: 0 0;
-  }
-  to {
-    translate: 0 -4px;
-  }
-}
-@keyframes terrain-glow {
-  from {
-    filter: brightness(1);
-  }
-  to {
-    filter: brightness(1.45);
-  }
-}
-/* A crab: shuffle right, pause, shuffle back. */
-@keyframes terrain-scuttle {
-  0%,
-  15%,
-  100% {
-    translate: 0 0;
-  }
-  30%,
-  50% {
-    translate: 8px 0;
-  }
-  65%,
-  85% {
-    translate: -6px 0;
-  }
-}
-@keyframes terrain-flag {
-  from {
-    transform: skewY(-5deg);
-  }
-  to {
-    transform: skewY(5deg);
-  }
-}
-
-/* Weather: one dot per particle, placed and timed by weatherParticles().
-   --fall is how far snow drops: from the top of the open lane down to the
-   ground's surface (the lane is critter-size + 48px of air over the ground). */
-.terrain-weather {
-  --fall: calc(var(--critter-size) + 48px - 2px);
-}
-.wx {
-  position: absolute;
-  top: 0;
-  opacity: 0;
-}
-.critter-lane.open .wx {
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-/* Snow falls the lane's full height and melts into the ground, wobbling. */
-.critter-lane.open .wx-snow .wx {
-  animation-name: wx-fall;
-}
-@keyframes wx-fall {
-  0% {
-    opacity: 0;
-    translate: 0 -4px;
-  }
-  8% {
-    opacity: 1;
-  }
-  35% {
-    translate: calc(var(--drift) * 0.6) calc(var(--fall) * 0.35);
-  }
-  70% {
-    translate: calc(var(--drift) * -0.3) calc(var(--fall) * 0.7);
-  }
-  92% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    translate: var(--drift) var(--fall);
-  }
-}
-/* Pollen drifts lazily through the air above the flowers. */
-.wx-pollen .wx {
-  top: calc(25% + var(--y) * 55%);
-}
-.critter-lane.open .wx-pollen .wx {
-  animation-name: wx-float;
-  animation-timing-function: ease-in-out;
-}
-@keyframes wx-float {
-  0% {
-    opacity: 0;
-    translate: 0 0;
-  }
-  25% {
-    opacity: 0.9;
-  }
-  50% {
-    translate: calc(var(--drift) * 0.5) -6px;
-  }
-  75% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0;
-    translate: var(--drift) 2px;
-  }
-}
-/* Dust skims along just above the sand on the wind. */
-.wx-dust .wx {
-  top: calc(62% + var(--y) * 22%);
-}
-.critter-lane.open .wx-dust .wx {
-  animation-name: wx-blow;
-}
-@keyframes wx-blow {
-  0% {
-    opacity: 0;
-    translate: 0 0;
-  }
-  15% {
-    opacity: 0.7;
-  }
-  80% {
-    opacity: 0.5;
-  }
-  100% {
-    opacity: 0;
-    translate: var(--drift) -5px;
-  }
-}
-/* Space: far-off stars glinting on and off. */
-.wx-sparkle .wx {
-  top: calc(var(--y) * 70%);
-}
-.critter-lane.open .wx-sparkle .wx {
-  animation-name: wx-twinkle;
-  animation-timing-function: ease-in-out;
-}
-@keyframes wx-twinkle {
-  0%,
-  100% {
-    opacity: 0;
-    scale: 0.4;
-  }
-  50% {
-    opacity: 1;
-    scale: 1;
-  }
-}
-
-/* Travelers cross the lane now and then, then wait off-stage for the rest of
-   their loop (--period), starting --start after the scenery is out. */
-.terrain-traveler {
-  position: absolute;
-  left: 0;
-  right: 0;
-}
-.terrain-traveler-art {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--from);
-  background: no-repeat 0 0 / 100% 100%;
-  image-rendering: pixelated;
-}
-.critter-lane.open .terrain-traveler-art {
-  animation:
-    terrain-cross var(--period) linear calc(var(--start) + 900ms) infinite both,
-    var(--hop) var(--hop-time) ease-in-out infinite alternate;
-  animation-play-state: var(--loop-play-state, running), var(--loop-play-state, running);
-}
-.tr-flutter {
-  --hop: terrain-flutter;
-  --hop-time: 0.45s;
-}
-.tr-glide {
-  --hop: terrain-glide;
-  --hop-time: 1.6s;
-}
-.tr-roll {
-  --hop: terrain-roll;
-  --hop-time: 0.32s;
-}
-.critter-lane.open .tr-roll > .terrain-traveler-art {
-  animation:
-    terrain-cross var(--period) linear calc(var(--start) + 900ms) infinite both,
-    terrain-roll 0.32s ease-out infinite alternate,
-    terrain-spin 0.9s linear infinite;
-  animation-play-state:
-    var(--loop-play-state, running), var(--loop-play-state, running),
-    var(--loop-play-state, running);
-}
-.critter-lane.open .tr-streak > .terrain-traveler-art {
-  animation: terrain-streak var(--period) var(--ease-in) calc(var(--start) + 900ms) infinite both;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes terrain-cross {
-  0% {
-    left: var(--from, -20px);
-  }
-  55%,
-  100% {
-    left: 100%;
-  }
-}
-@keyframes terrain-flutter {
-  from {
-    translate: 0 0;
-    scale: 1 1;
-  }
-  to {
-    translate: 0 -7px;
-    scale: 1 0.55;
-  }
-}
-@keyframes terrain-glide {
-  from {
-    translate: 0 0;
-  }
-  to {
-    translate: 0 4px;
-  }
-}
-@keyframes terrain-roll {
-  from {
-    translate: 0 0;
-  }
-  to {
-    translate: 0 -5px;
-  }
-}
-@keyframes terrain-spin {
-  to {
-    rotate: 360deg;
-  }
-}
-/* A shooting star: a quick dash down-right, then a long wait. */
-@keyframes terrain-streak {
-  0% {
-    left: var(--from, -20px);
-    translate: 0 0;
-    opacity: 0;
-  }
-  2% {
-    opacity: 1;
-  }
-  12% {
-    opacity: 1;
-  }
-  16%,
-  100% {
-    left: 100%;
-    translate: 0 26px;
-    opacity: 0;
-  }
-}
-
-/* Reduced motion: the scenery just appears and disappears, standing still,
-   with no weather or travelers. */
-@media (prefers-reduced-motion: reduce) {
-  .terrain-land,
-  .terrain-prop,
-  .critter-lane.open:not(.closing) .terrain-land,
-  .critter-lane.open:not(.closing) .terrain-prop.on-ground,
-  .critter-lane.open:not(.closing) .terrain-prop.on-sky {
-    transition: none;
-  }
-  .critter-lane.open .terrain-prop-art {
-    animation: none;
-  }
-  .terrain-weather,
-  .terrain-traveler {
-    display: none;
-  }
-}
-.critter {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: var(--critter-size);
-  height: var(--critter-size);
-  pointer-events: auto;
-  cursor: pointer;
-  will-change: transform;
-}
-.critter.summoning,
-.critter.leaving {
-  pointer-events: none;
-}
-.critter-body,
-.critter-flip {
-  position: absolute;
-  inset: 0;
-}
-.critter-body {
-  transform-origin: 50% 100%;
-}
-.critter-flip img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  image-rendering: pixelated;
-  user-select: none;
-}
-.critter-f1,
-.critter.frame1 .critter-f0 {
-  visibility: hidden;
-}
-.critter.frame1 .critter-f1 {
-  visibility: visible;
-}
-.critter.left .critter-flip {
-  transform: scaleX(-1);
-}
-/* White silhouette over the sprite: lit during summon/teleport, else hidden. */
-.critter-flip .critter-sil {
-  opacity: 0;
-  filter: drop-shadow(0 0 3px var(--critter-color)) drop-shadow(0 0 6px var(--critter-color));
-}
-.critter-shadow {
-  position: absolute;
-  left: 18%;
-  right: 18%;
-  bottom: -2px;
-  height: 3px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  filter: blur(1px);
-}
-/* The tip-over itself is keyframed (critter-looks.ts: fall): one clean drop. */
-.critter.fallen .critter-body {
-  filter: saturate(0.4) brightness(0.8);
-}
-.critter.fading {
-  opacity: 0;
-  transition: opacity 600ms var(--ease-in);
-}
-
-/* Summon / teleport light. */
-.critter-beam,
-.critter-beam-core {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  height: 120px;
-  pointer-events: none;
-}
-.critter-beam {
-  width: calc(var(--critter-px) * 10);
-  margin-left: calc(var(--critter-px) * -5);
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--critter-color) 85%, white) 0%,
-    color-mix(in srgb, var(--critter-color) 45%, transparent) 45%,
-    transparent 100%
-  );
-  border-radius: 50% 50% 2px 2px / 12% 12% 2px 2px;
-  filter: blur(1.5px);
-  mix-blend-mode: screen;
-}
-.critter-beam-core {
-  width: 2px;
-  margin-left: -1px;
-  background: linear-gradient(to top, white, transparent);
-}
-.critter-ring {
-  position: absolute;
-  bottom: -3px;
-  left: 50%;
-  width: var(--critter-size);
-  height: 7px;
-  margin-left: calc(var(--critter-size) / -2);
-  border: 2px solid var(--critter-color);
-  border-radius: 50%;
-  box-shadow: 0 0 8px var(--critter-color);
-  pointer-events: none;
-}
-/* Speech bubble (latest tool) and status badges (✓, ✗, !). */
-.critter-bubble,
-.critter-badge {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  pointer-events: none;
-  animation: critter-pop 180ms var(--ease-pop) both;
-}
-/* GG Royale's speech bubble, on the critters' pixel grid (--critter-px per
-   art pixel): m5x7 on blue-white paper, a 1-pixel ink outline, a shaded
-   bottom and a thick ink lip (the game's .t-say). Fixed art colours, the same
-   in both themes. Clipping lives on the inner text so the tail can sit
-   outside the box. */
-.critter-bubble {
-  --bp: var(--critter-px);
-  bottom: calc(100% + 7 * var(--bp));
-  font-family: "m5x7", monospace;
-  font-size: calc(16 * var(--bp));
-  font-weight: 400;
-  line-height: calc(11 * var(--bp));
-  -webkit-font-smoothing: none;
-  padding: var(--bp) calc(5 * var(--bp)) calc(4 * var(--bp));
-  border-radius: calc(3 * var(--bp));
-  background: #cedbf9;
-  color: #1e0c1f;
-  box-shadow:
-    0 0 0 var(--bp) #1e0c1f,
-    inset 0 calc(-2 * var(--bp)) 0 #a9b8e4,
-    0 calc(2 * var(--bp)) 0 var(--bp) #1e0c1f;
-}
-.critter-bubble-text {
-  display: block;
-  max-width: calc(144 * var(--bp));
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* The tail: a stepped ink point (7×5 art pixels) with the shade running down
-   its middle, like the Goal world's bubbles. */
-.critter-bubble::before,
-.critter-bubble::after,
-.wake-bubble::before,
-.wake-bubble::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  width: calc(7 * var(--bp));
-  height: calc(5 * var(--bp));
-  transform: translateX(-50%);
-}
-.critter-bubble::before,
-.wake-bubble::before {
-  background: #1e0c1f;
-  clip-path: polygon(
-    0% 0%,
-    100% 0%,
-    100% 20%,
-    85.71% 20%,
-    85.71% 60%,
-    71.43% 60%,
-    71.43% 80%,
-    57.14% 80%,
-    57.14% 100%,
-    42.86% 100%,
-    42.86% 80%,
-    28.57% 80%,
-    28.57% 60%,
-    14.29% 60%,
-    14.29% 20%,
-    0% 20%
-  );
-}
-.critter-bubble::after,
-.wake-bubble::after {
-  background: #a9b8e4;
-  clip-path: polygon(
-    14.29% 0%,
-    85.71% 0%,
-    85.71% 20%,
-    71.43% 20%,
-    71.43% 40%,
-    57.14% 40%,
-    57.14% 80%,
-    42.86% 80%,
-    42.86% 40%,
-    28.57% 40%,
-    28.57% 20%,
-    14.29% 20%
-  );
-}
-.critter-badge {
-  bottom: calc(100% + 2px);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  line-height: 1;
-}
-.critter-badge-ok {
-  color: var(--success);
-}
-.critter-badge-err {
-  color: var(--error);
-}
-.critter-badge-zz {
-  color: var(--text-muted);
-  font-size: 10px;
-}
-.critter-badge-yikes {
-  color: var(--warning);
-  font-size: var(--fs-base);
-}
-@keyframes critter-pop {
-  from {
-    transform: translateX(-50%) scale(0.4);
-    opacity: 0;
-  }
-}
-
-/* ── Alive critters: reaction wrapper, props, particles, overlays ── */
-/* Jolts, props and overlays live on .critter-react; .critter-body inside it is
-   what the behaviour scripts squash and tilt. */
-.critter-react {
-  position: absolute;
-  inset: 0;
-  transform-origin: 50% 100%;
-  transition:
-    opacity var(--t-out),
-    filter var(--t-out);
-}
-.critter {
-  z-index: 2;
-}
-/* Passing behind a busy critter instead of through it reads as depth. */
-.critter.behind {
-  z-index: 1;
-}
-.critter.behind .critter-react {
-  opacity: 0.72;
-  filter: brightness(0.75);
-}
-.critter.phasing .critter-react {
-  opacity: 0.3;
-}
-.critter.sooty .critter-flip img {
-  filter: brightness(0.35) saturate(0.3);
-}
-.critter.sitting .critter-body {
-  transform: translateY(var(--critter-px)) scale(1.08, 0.86);
-}
-
-.critter-prop {
-  position: absolute;
-  z-index: 2;
-  pointer-events: none;
-}
-.critter-prop img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-}
-
-/* Particles are positioned by their centre; scripts animate `transform`. */
-.critter-pt {
-  position: absolute;
-  z-index: 3;
-  translate: -50% 50%;
-  pointer-events: none;
-}
-.critter-pt-dot {
-  width: var(--critter-px);
-  height: var(--critter-px);
-  background: var(--critter-pc, #fff);
-}
-.critter-pt-txt {
-  font-family: var(--mono);
-  font-weight: 700;
-  font-size: calc(var(--critter-px) * 5);
-  line-height: 1;
-  white-space: nowrap;
-  color: var(--critter-pc, #fff);
-  text-shadow: 0 0 4px color-mix(in srgb, var(--critter-pc, #fff) 55%, transparent);
-}
-.critter-pt-small {
-  font-size: calc(var(--critter-px) * 4);
-}
-.critter-pt-puff {
-  width: calc(var(--critter-px) * 2);
-  height: calc(var(--critter-px) * 2);
-  background: #f3efe6;
-}
-.critter-pt-steam {
-  background: rgba(225, 232, 245, 0.5);
-  filter: blur(0.5px);
-}
-.critter-pt-drop {
-  width: 3px;
-  height: 4px;
-  border-radius: 50% 50% 50% 50% / 30% 30% 70% 70%;
-  background: #7fd8ff;
-}
-.critter-pt-blub {
-  width: calc(var(--critter-px) * 2);
-  height: calc(var(--critter-px) * 2);
-  border-radius: 50%;
-  border: 1px solid #a8e9ff;
-  background: rgba(168, 233, 255, 0.15);
-}
-
-/* Thought cloud: "…" dots bobbing in a bubble, with two trail puffs. */
-.critter-thought {
-  position: absolute;
-  bottom: calc(100% + 7px);
-  left: 62%;
-  display: flex;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
-  pointer-events: none;
-  animation: critter-pop-plain 200ms var(--ease-pop) both;
-}
-.critter-thought::before,
-.critter-thought::after {
-  content: "";
-  position: absolute;
-  border-radius: 50%;
-  background: var(--surface-2);
-  border: 1px solid var(--border-strong);
-}
-.critter-thought::before {
-  width: 5px;
-  height: 5px;
-  left: 2px;
-  bottom: -6px;
-}
-.critter-thought::after {
-  width: 3px;
-  height: 3px;
-  left: -2px;
-  bottom: -10px;
-}
-.critter-thought span {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  animation: critter-think-dot 1.1s ease-in-out infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter-thought span:nth-child(2) {
-  animation-delay: 0.18s;
-}
-.critter-thought span:nth-child(3) {
-  animation-delay: 0.36s;
-}
-@keyframes critter-think-dot {
-  0%,
-  60%,
-  100% {
-    transform: none;
-    opacity: 0.45;
-  }
-  30% {
-    transform: translateY(-2px);
-    opacity: 1;
-  }
-}
-@keyframes critter-pop-plain {
-  from {
-    transform: scale(0.3);
-    opacity: 0;
-  }
-}
-
-/* Dizzy stars circling the head. */
-.critter-dizzy {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% - var(--critter-px) * 3);
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
-.critter-dizzy i {
-  position: absolute;
-  font-style: normal;
-  font-family: var(--mono);
-  font-weight: 700;
-  font-size: calc(var(--critter-px) * 4.5);
-  line-height: 1;
-  translate: -50% 50%;
-  color: #ffe14d;
-  text-shadow: 0 0 4px rgba(255, 225, 77, 0.6);
-  animation: critter-circle-head 0.9s linear infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter-dizzy i:nth-child(2) {
-  animation-delay: -0.3s;
-}
-.critter-dizzy i:nth-child(3) {
-  animation-delay: -0.6s;
-}
-@keyframes critter-circle-head {
-  0% {
-    transform: translate(calc(var(--critter-px) * -7), 0) scale(0.8);
-    opacity: 0.7;
-  }
-  25% {
-    transform: translate(0, calc(var(--critter-px) * 1.5)) scale(1.1);
-    opacity: 1;
-  }
-  50% {
-    transform: translate(calc(var(--critter-px) * 7), 0) scale(0.8);
-    opacity: 0.7;
-  }
-  75% {
-    transform: translate(0, calc(var(--critter-px) * -1.5)) scale(0.6);
-    opacity: 0.4;
-  }
-  100% {
-    transform: translate(calc(var(--critter-px) * -7), 0) scale(0.8);
-    opacity: 0.7;
-  }
-}
-
-/* Signal arcs radiating from the head (web tools). */
-.critter-arcs,
-.critter-arcs::before,
-.critter-arcs::after {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% - var(--critter-px) * 2);
-  width: calc(var(--critter-px) * 8);
-  height: calc(var(--critter-px) * 8);
-  margin-left: calc(var(--critter-px) * -4);
-  border-radius: 50%;
-  border: 2px solid transparent;
-  border-top-color: #8fdcff;
-  pointer-events: none;
-  animation: critter-arc-out 1.2s ease-out infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter-arcs::before,
-.critter-arcs::after {
-  content: "";
-  bottom: auto;
-  top: -2px;
-  margin-left: calc(var(--critter-px) * -4 - 2px);
-}
-.critter-arcs::before {
-  animation-delay: 0.4s;
-}
-.critter-arcs::after {
-  animation-delay: 0.8s;
-}
-@keyframes critter-arc-out {
-  from {
-    transform: scale(0.4);
-    opacity: 1;
-  }
-  to {
-    transform: scale(2);
-    opacity: 0;
-  }
-}
-
-/* Hamster wheel behind the critter (run tools). */
-.critter-wheel {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--critter-px) * -1);
-  width: calc(var(--critter-px) * 20);
-  height: calc(var(--critter-px) * 20);
-  margin-left: calc(var(--critter-px) * -10);
-  border-radius: 50%;
-  border: var(--critter-px) solid #8c93ab;
-  background: repeating-conic-gradient(rgba(140, 147, 171, 0.35) 0 5deg, transparent 5deg 45deg);
-  pointer-events: none;
-  animation: critter-wheel-spin 0.7s linear infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes critter-wheel-spin {
-  to {
-    rotate: -360deg;
-  }
-}
-
-/* Robot scan beam: a red fan from the eye down to the floor, sweeping. */
-.critter-scan {
-  position: absolute;
-  left: calc(var(--critter-px) * 10);
-  bottom: 0;
-  width: calc(var(--critter-px) * 9);
-  height: calc(var(--critter-px) * 9);
-  background: linear-gradient(to right, rgba(255, 90, 80, 0.55), rgba(255, 90, 80, 0.1));
-  clip-path: polygon(0 0, 100% 75%, 100% 100%, 0 12%);
-  transform-origin: 0 0;
-  pointer-events: none;
-  animation: critter-scan-sweep 0.7s ease-in-out infinite alternate;
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter-scan.left {
-  left: auto;
-  right: calc(var(--critter-px) * 10);
-  transform-origin: 100% 0;
-  scale: -1 1;
-}
-@keyframes critter-scan-sweep {
-  from {
-    transform: rotate(-6deg);
-  }
-  to {
-    transform: rotate(10deg);
-  }
-}
-
-/* Frog tongue: scripts stretch it with scaleX from the mouth. */
-.critter-tongue {
-  position: absolute;
-  left: calc(var(--critter-px) * 12);
-  bottom: calc(var(--critter-px) * 6.5);
-  width: calc(var(--critter-px) * 9);
-  height: var(--critter-px);
-  border-radius: 0 var(--critter-px) var(--critter-px) 0;
-  background: #ff7aa8;
-  transform-origin: 0 50%;
-  transform: scaleX(0);
-  pointer-events: none;
-}
-.critter-tongue.left {
-  left: auto;
-  right: calc(var(--critter-px) * 12);
-  transform-origin: 100% 50%;
-  border-radius: var(--critter-px) 0 0 var(--critter-px);
-}
-
-/* Knight sword swoosh. */
-.critter-slash {
-  position: absolute;
-  left: calc(var(--critter-px) * 6);
-  bottom: var(--critter-px);
-  width: calc(var(--critter-px) * 18);
-  height: calc(var(--critter-px) * 18);
-  border-radius: 50%;
-  border: 2px solid transparent;
-  border-top-color: rgba(255, 255, 255, 0.9);
-  border-right-color: rgba(255, 255, 255, 0.5);
-  opacity: 0;
-  pointer-events: none;
-}
-.critter-slash.left {
-  left: auto;
-  right: calc(var(--critter-px) * 6);
-  scale: -1 1;
-}
-
-/* ── The critter stage (critter-stage.ts): looks, emotes, the name tag and
-   the things that come and go. Everything sits on the critters' pixel grid
-   (--critter-px per art pixel) in GG Royale's paper, ink and gold: fixed art
-   colours, the same in both themes. ── */
-
-/* A pixel shadow that stays on the ground: critter-looks.ts slides it down
-   and narrows it as the critter rises. */
-.critter > .critter-shadow {
-  left: calc(var(--critter-px) * 2.5);
-  right: calc(var(--critter-px) * 2.5);
-  bottom: calc(var(--critter-px) * -1.5);
-  height: calc(var(--critter-px) * 3);
-  border-radius: 0;
-  filter: none;
-  opacity: 0.42;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 3' shape-rendering='crispEdges'%3E%3Cpath fill='%231e0c1f' d='M2 0h9v1H2zM0 1h13v1H0zM2 2h9v1H2z'/%3E%3C/svg%3E")
-    center / 100% 100% no-repeat;
-  image-rendering: pixelated;
-  transform-origin: 50% 50%;
-}
-/* Breathing: one art pixel taller, in a step, each critter on its own beat. */
-.critter .critter-flip {
-  transform-origin: 50% 100%;
-  animation: critter-breathe 2.8s steps(1) infinite;
-  animation-delay: var(--critter-breath, 0s);
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter.frame1 .critter-flip,
-.critter.leaving .critter-flip,
-.critter.summoning .critter-flip {
-  animation: none;
-}
-@keyframes critter-breathe {
-  0%,
-  58% {
-    scale: 1 1;
-  }
-  59%,
-  100% {
-    scale: 1 1.03;
-  }
-}
-/* The eyes-shut frames sit over the sprite and show for a blink. */
-.critter-flip img.critter-blink {
-  visibility: hidden;
-}
-.critter.blinking:not(.frame1) .critter-b0,
-.critter.blinking.frame1 .critter-b1 {
-  visibility: visible;
-}
-.critter-flip img.critter-hat {
-  inset: auto;
-  z-index: 1;
-}
-.critter-chute,
-.critter-balloon {
-  position: absolute;
-  image-rendering: pixelated;
-  pointer-events: none;
-}
-.critter-balloon {
-  transform-origin: 50% 100%;
-}
-.critter.shiver .critter-react {
-  animation: critter-shiver 90ms steps(2) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes critter-shiver {
-  50% {
-    translate: 1px 0;
-  }
-}
-
-/* Emotes: a pixel icon on a slip of bubble paper, where text badges were. */
-.critter-badge.critter-emote {
-  --bp: var(--critter-px);
-  bottom: calc(100% + 4 * var(--bp));
-  padding: calc(2 * var(--bp)) calc(3 * var(--bp)) calc(3 * var(--bp));
-  background: #cedbf9;
-  border-radius: calc(2 * var(--bp));
-  box-shadow:
-    0 0 0 var(--bp) #1e0c1f,
-    inset 0 calc(-1 * var(--bp)) 0 #a9b8e4,
-    0 var(--bp) 0 var(--bp) #1e0c1f;
-}
-.critter-emote img,
-.critter-thing-emote {
-  display: block;
-  image-rendering: pixelated;
-}
-.critter-emote::after {
-  content: "";
-  position: absolute;
-  top: calc(100% + 2 * var(--bp));
-  left: 50%;
-  width: calc(3 * var(--bp));
-  height: calc(2 * var(--bp));
-  margin-left: calc(-1.5 * var(--bp));
-  background: #1e0c1f;
-  clip-path: polygon(0 0, 100% 0, 100% 50%, 66% 50%, 66% 100%, 33% 100%, 33% 50%, 0 50%);
-}
-
-/* The name tag (critter-tag.ts): a gold name tab on a slip of bubble paper
-   saying what the critter is doing. In the bubble's type and on its grid. */
-.critter-tag {
-  --bp: var(--critter-px);
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 7 * var(--bp));
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  transform: translateX(calc(-50% + var(--critter-tag-shift, 0px)));
-  pointer-events: none;
-  font-family: "m5x7", monospace;
-  font-size: calc(16 * var(--bp));
-  font-weight: 400;
-  line-height: calc(11 * var(--bp));
-  -webkit-font-smoothing: none;
-  white-space: nowrap;
-  animation: critter-tag-in 140ms var(--ease-pop) both;
-}
-@keyframes critter-tag-in {
-  from {
-    opacity: 0;
-    scale: 0.6;
-  }
-}
-.critter-tag-name {
-  position: relative;
-  z-index: 1;
-  margin: 0 0 0 calc(4 * var(--bp));
-  padding: 0 calc(4 * var(--bp)) calc(2 * var(--bp));
-  text-transform: uppercase;
-  background: #e9af54;
-  color: #1e0c1f;
-  box-shadow:
-    0 0 0 var(--bp) #1e0c1f,
-    inset 0 var(--bp) 0 #f8d488,
-    inset 0 calc(-1 * var(--bp)) 0 #c47a3a;
-}
-.critter-tag-do {
-  display: flex;
-  align-items: center;
-  gap: calc(4 * var(--bp));
-  max-width: calc(160 * var(--bp));
-  margin-top: var(--bp);
-  padding: var(--bp) calc(5 * var(--bp)) calc(4 * var(--bp));
-  background: #cedbf9;
-  color: #1e0c1f;
-  border-radius: calc(3 * var(--bp));
-  box-shadow:
-    0 0 0 var(--bp) #1e0c1f,
-    inset 0 calc(-2 * var(--bp)) 0 #a9b8e4,
-    0 calc(2 * var(--bp)) 0 var(--bp) #1e0c1f;
-}
-.critter-tag-icon {
-  flex: none;
-  image-rendering: pixelated;
-}
-.critter-tag-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Its tail stays over the critter where the tag is pushed in from the lane's edge. */
-.critter-tag::after {
-  content: "";
-  position: absolute;
-  top: calc(100% + 3 * var(--bp));
-  left: calc(50% - var(--critter-tag-shift, 0px));
-  width: calc(5 * var(--bp));
-  height: calc(3 * var(--bp));
-  margin-left: calc(-2.5 * var(--bp));
-  background: #1e0c1f;
-  clip-path: polygon(
-    0 0,
-    100% 0,
-    100% 33%,
-    80% 33%,
-    80% 66%,
-    60% 66%,
-    60% 100%,
-    40% 100%,
-    40% 66%,
-    20% 66%,
-    20% 33%,
-    0 33%
-  );
-}
-/* One thing over a critter's head at a time: the tag stands in for its bubble. */
-.critter.tagged {
-  z-index: 5;
-}
-.critter.tagged > .critter-bubble,
-.critter.tagged > .critter-badge {
-  display: none;
-}
-
-/* Things on the floor (critter-stage-kit.ts): the lane is a window, so they
-   leave through its sides (clipped there) or shrink away upward. */
-.critter-things {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  clip-path: inset(-900px 0 -60px 0);
-}
-.critter-things-front {
-  z-index: 3;
-}
-.critter-thing {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  z-index: 2;
-  pointer-events: none;
-  will-change: transform;
-}
-.critter-thing-art {
-  position: absolute;
-  inset: 0;
-  background-size: 100% 100%;
-  background-repeat: no-repeat;
-  image-rendering: pixelated;
-}
-.critter-thing.critter-clip {
-  overflow: hidden;
-}
-.critter-ufo,
-.critter-ken {
-  z-index: 4;
-}
-.critter-ufo .critter-thing-art {
-  animation: critter-ufo-hover 700ms steps(2) infinite alternate;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes critter-ufo-hover {
-  to {
-    translate: 0 -2px;
-  }
-}
-.critter-ufo-beam {
-  position: absolute;
-  left: 50%;
-  top: calc(100% - 6px);
-  z-index: -1;
-  width: 56px;
-  margin-left: -28px;
-  clip-path: polygon(36% 0, 64% 0, 100% 100%, 0 100%);
-  background: repeating-linear-gradient(
-    to bottom,
-    rgb(125 249 255 / 0.6) 0 4px,
-    rgb(125 249 255 / 0.34) 4px 8px
-  );
-  opacity: 0;
-  transition: opacity 140ms steps(2);
-}
-.critter-ufo-beam.on {
-  opacity: 1;
-}
-.critter-ufo-beam.scan {
-  animation: critter-ufo-scan 200ms steps(2) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes critter-ufo-scan {
-  50% {
-    opacity: 0.35;
-  }
-}
-.critter-monster,
-.critter-ball {
-  z-index: 3;
-}
-.critter-ken.charging .critter-thing-art {
-  animation: critter-shiver 70ms steps(2) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-.critter-carried {
-  position: absolute;
-  left: 50%;
-  top: 100%;
-  margin: -8px 0 0 -11px;
-  image-rendering: pixelated;
-}
-.critter-thing-emote {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 4px);
-  translate: -50% 0;
-  animation: critter-pop-plain 180ms var(--ease-pop) both;
-}
-.critter-soul {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  z-index: 4;
-  width: var(--critter-size);
-  height: var(--critter-size);
-  transform-origin: 50% 100%;
-  pointer-events: none;
-}
-.critter-soul img {
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-}
-.critter-halo {
-  position: absolute;
-  left: 8px;
-  top: -8px;
-  box-sizing: border-box;
-  width: 20px;
-  height: 6px;
-  border: 2px solid #ffe14d;
-}
-.critter-rain {
-  position: absolute;
-  z-index: 3;
-  width: 2px;
-  height: 6px;
-  background: #7ec8ff;
-  pointer-events: none;
-}
-.critter-bolt {
-  position: absolute;
-  z-index: 4;
-  width: 8px;
-  margin-left: -4px;
-  background: #fff7a8;
-  clip-path: polygon(50% 0, 100% 0, 50% 45%, 100% 45%, 25% 100%, 50% 55%, 0 55%);
-  pointer-events: none;
-}
-.critter-star {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  z-index: 1;
-  width: 52px;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, white);
-  pointer-events: none;
-}
-.critter-star::after {
-  content: "";
-  position: absolute;
-  right: -2px;
-  top: -2px;
-  width: 6px;
-  height: 6px;
-  background: #fff7a8;
-}
-.critter-twinkle {
-  position: absolute;
-  z-index: 4;
-  width: 14px;
-  height: 14px;
-  margin: 0 0 -7px -7px;
-  background: white;
-  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
-  pointer-events: none;
-}
-.critter-pow {
-  position: absolute;
-  z-index: 5;
-  background: radial-gradient(white 0 34%, #ffe14d 34%);
-  clip-path: polygon(
-    50% 0%,
-    59% 28%,
-    85% 15%,
-    72% 41%,
-    100% 50%,
-    72% 59%,
-    85% 85%,
-    59% 72%,
-    50% 100%,
-    41% 72%,
-    15% 85%,
-    28% 59%,
-    0% 50%,
-    28% 41%,
-    15% 15%,
-    41% 28%
-  );
-  pointer-events: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .critter .critter-flip,
-  .critter.shiver .critter-react,
-  .critter-tag,
-  .critter-ufo .critter-thing-art,
-  .critter-ufo-beam.scan,
-  .critter-ken.charging .critter-thing-art,
-  .critter-thing-emote {
-    animation: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .critter-lane {
-    transition: none;
-  }
-  .critter-bubble,
-  .critter-badge {
-    animation: none;
-  }
-  .critter-react {
-    transition: none;
-  }
-  .critter-thought,
-  .critter-thought span,
-  .critter-dizzy i,
-  .critter-arcs,
-  .critter-arcs::before,
-  .critter-arcs::after,
-  .critter-wheel,
-  .critter-scan {
-    animation: none;
-  }
-}
-
-/* The current tool: one floating key-shaped pill, centred over the deck. Its
-   words fade across as calls change (.fade-swap); the pill itself only
-   appears once per run and stays put. */
-.livetoolpanel {
-  display: flex;
-  justify-content: center;
-  /* Clear space above as well as below: under the critters' terrain the pill
-     sat right against the ground. */
-  padding: var(--space-4) var(--gutter) var(--space-4);
-  pointer-events: none;
-}
-.tool-pill {
-  display: inline-flex;
-  align-items: center;
-  max-width: min(100%, 36em);
-  height: 30px;
-  padding: 0 var(--space-6);
-  border-radius: var(--radius-button);
-  background: var(--surface-1);
-  box-shadow:
-    inset 0 1px 0 var(--key-hi),
-    0 1px 0 var(--key-edge),
-    var(--shadow-sm);
-  font-size: var(--fs-sm);
-  pointer-events: auto;
-  animation: fade-in var(--dur-pop-in) var(--ease-out) backwards;
-}
-.tool-pill .tool-line {
-  flex: 1 1 auto;
 }
 
 /* ── Plan step completion row (from [DONE:n] markers): a pixel tick in the
@@ -8563,7 +4186,7 @@ select {
   user-select: none;
 }
 .plan-step-label {
-  font-family: "m5x7", monospace;
+  font-family: var(--ascii);
   font-size: var(--fs-pixel);
   line-height: var(--fs-pixel);
   -webkit-font-smoothing: none;
@@ -8607,29 +4230,6 @@ select {
   font-style: italic;
 }
 
-/* Running state: left cluster grows/shrinks freely; cancel stays pinned right
-   so a widening timer/thinking label never nudges it. */
-.statusrow.running .cancel {
-  margin-left: auto;
-  padding-left: var(--space-6);
-  flex: 0 0 auto;
-}
-/* Right-side cluster (tool-panel toggle + cancel) in the running state. Pinned
-   right as a group; the inner cancel no longer needs its own auto margin. */
-.statusrow-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  flex: 0 0 auto;
-}
-.statusrow.running .statusrow-right .cancel {
-  margin-left: 0;
-  padding-left: 0;
-}
-.tools-toggle {
-  flex: 0 0 auto;
-}
 .statusrow-left {
   min-width: 0;
   display: flex;
@@ -8665,58 +4265,12 @@ select {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  animation: md-word-in var(--dur-row) var(--ease-out) both;
-}
-@media (prefers-reduced-motion: reduce) {
-  .activity-label-reveal {
-    animation: none;
-  }
 }
 .activity-workspace-warning {
   flex: 0 0 auto;
   white-space: nowrap;
 }
-/* Lead: the step's pixel glyph in a sunk well (.well, Deck.css). While work
-   runs, one pixel marches along the well's floor. */
-.well.activity-glyph {
-  position: relative;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  overflow: hidden;
-}
-.activity-glyph-art {
-  display: block;
-  animation: fade-in var(--dur-row) var(--ease-out) backwards;
-}
-.activity-glyph[data-live]::after {
-  content: "";
-  position: absolute;
-  left: 3px;
-  bottom: 2px;
-  width: 2px;
-  height: 2px;
-  background: currentColor;
-  opacity: 0.8;
-  animation: activity-glyph-march 1.6s steps(8) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes activity-glyph-march {
-  to {
-    transform: translateX(16px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .activity-glyph-art {
-    animation: none;
-  }
-  .activity-glyph[data-live]::after {
-    display: none;
-  }
-}
+
 /* Pinned right. Each well grows (never shrinks) to its widest value this
    run, set inline by ActivityMeta, with the value kept to its right edge. */
 .activity-meta {
@@ -9042,13 +4596,6 @@ select {
   word-break: normal;
   color: var(--user-text);
 }
-.enh-diss::-webkit-scrollbar {
-  width: 8px;
-}
-.enh-diss::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--radius-sm);
-}
 /* Smooth dissolve: the whole old draft fades + drifts up while its height (set
    inline by JS) collapses to one line. One CSS tween, no character deletion — it
    just "vanishes" softly.
@@ -9082,52 +4629,11 @@ select {
   display: flex;
   align-items: center;
 }
-/* The enhancer skeleton stands in for a full line of prompt text: full width,
-   clearly visible, with a seamless single-pass sheen. A flat surface-2 base with
-   a translating ::after band (clipped by overflow:hidden) loops without the
-   abrupt re-entry the shared background-position sweep shows at high contrast. */
-.enh-diss-skeleton .skeleton {
-  width: 100%;
-  height: 14px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  /* Override the shared background-position sweep — we sweep via ::after below. */
-  animation: none;
-  overflow: hidden;
-}
-.enh-diss-skeleton .skeleton::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    100deg,
-    transparent 0%,
-    transparent 30%,
-    color-mix(in srgb, var(--secondary) 38%, var(--surface-2)) 50%,
-    transparent 70%,
-    transparent 100%
-  );
-  transform: translateX(-100%);
-  animation: enh-skeleton-sweep 1.5s ease-in-out infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-@keyframes enh-skeleton-sweep {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .enh-diss-skeleton .skeleton::after {
-    animation: none;
-  }
-}
 /* The bright resolving "lead" glyph at the active edge (decode front / dissolve
-   tail) — brand periwinkle, mirroring the Matrix decode head. */
+   tail), in the ASCII face like the skeleton it decodes from. */
 .enh-diss-lead {
-  color: #c4b5fd;
+  color: var(--bright);
+  font-family: var(--ascii);
 }
 
 /* A corrected technical term — highlighted, with a teaching tooltip on hover.
@@ -9479,7 +4985,7 @@ select {
   cursor: progress;
   opacity: 0.55;
 }
-.img-card:not(.has-cap) .img-save {
+.img-card .img-save {
   inset-inline-end: var(--space-3);
   bottom: var(--space-3);
   width: 28px;
@@ -9491,7 +4997,7 @@ select {
   backdrop-filter: blur(8px);
   color: var(--text-secondary);
 }
-.img-card:not(.has-cap) .img-save:hover {
+.img-card .img-save:hover {
   background: var(--surface-3);
   color: var(--text);
 }
@@ -9967,197 +5473,10 @@ select {
       filter var(--t-fast);
   }
 }
-.input::-webkit-scrollbar {
-  width: 8px;
-}
-.input::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--radius-sm);
-}
 
 .input::placeholder {
   /* Reference: --cursor-input-placeholder-foreground = base ink at 36%. */
   color: color-mix(in srgb, var(--text) 36%, transparent);
-}
-
-.cancel {
-  background: transparent;
-  border: none;
-  font-family: var(--sans);
-  font-size: var(--fs-base);
-  cursor: pointer;
-  padding: 0;
-  /* Underline drawn clear at rest so hover fades it (see .home-link). */
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  transition:
-    color var(--t-fast),
-    text-decoration-color var(--t-fast);
-}
-.cancel:hover:not(:disabled) {
-  text-decoration-color: currentColor;
-}
-.cancel:disabled {
-  cursor: wait;
-}
-
-/* Above the banner: the running version, then a "What's new" button for
-   what changed in it. Hidden until the version is read, so the row never
-   shifts sideways when the number arrives. */
-.home-version-row {
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  gap: calc(5 * var(--home-px));
-}
-.home-version-row.is-pending {
-  visibility: hidden;
-}
-/* The version and What's new stay at 2px art pixels until the title drops to
-   1× (max-width 479px / max-height 420px, see .home-title), so they always
-   match it; at 1px they were too small to read in small windows. */
-.home > .home-version-row {
-  --home-px: 2px;
-}
-@media (max-width: 479px), (max-height: 420px) {
-  .home > .home-version-row {
-    --home-px: 1px;
-  }
-}
-/* GG Royale's pixel type on Home: m5x7 / Alagard on their 16px grid at
-   --home-px screen pixels per art pixel, fixed art colours that read on the
-   night scene in both themes. --home-step sizes the tagline, plates and tag
-   together and only grows once the window is roomy: 1×, then 1.5× (3 device
-   px per art px on Retina), then 2× in big windows. */
-.home {
-  --home-step: 1;
-  --home-px: calc(var(--home-step) * 1px);
-}
-@media (min-width: 900px) and (min-height: 600px) {
-  .home {
-    --home-step: 1.5;
-  }
-}
-@media (min-width: 1600px) and (min-height: 1000px) {
-  .home {
-    --home-step: 2;
-  }
-}
-/* The version is a label, not a control: m5x7 in the game's muted cream. */
-.home-version {
-  font-family: "m5x7", monospace;
-  font-size: calc(16 * var(--home-px));
-  line-height: calc(11 * var(--home-px));
-  -webkit-font-smoothing: none;
-  color: #c9a08c;
-  text-shadow: 0 var(--home-px) 0 #1e0c1f;
-}
-.home-version-sep {
-  display: none;
-}
-/* What's new: a little GG Royale paper tag (the speech bubble's paper, ink
-   outline, shaded foot). Pointing at it lifts it a pixel; pressing sinks it. */
-.home-whatsnew {
-  padding: 0 calc(4 * var(--home-px)) calc(2 * var(--home-px));
-  border: 0;
-  border-radius: calc(2 * var(--home-px));
-  background: #cedbf9;
-  color: #1e0c1f;
-  box-shadow:
-    0 0 0 var(--home-px) #1e0c1f,
-    inset 0 calc(-1 * var(--home-px)) 0 #a9b8e4,
-    0 var(--home-px) 0 var(--home-px) #1e0c1f;
-  font-family: "m5x7", monospace;
-  font-size: calc(16 * var(--home-px));
-  font-weight: 400;
-  line-height: calc(11 * var(--home-px));
-  -webkit-font-smoothing: none;
-  cursor: pointer;
-  /* Eased like the plates: a springy lift in, a slower settle out, a short dip. */
-  transition:
-    translate var(--t-out),
-    background-color var(--t-out),
-    box-shadow var(--t-out);
-}
-.home-whatsnew:hover {
-  transition:
-    translate 220ms var(--ease-pop),
-    background-color var(--t-in),
-    box-shadow 220ms var(--ease-pop);
-  translate: 0 calc(-1 * var(--home-px));
-  background: #e4ecff;
-  box-shadow:
-    0 0 0 var(--home-px) #1e0c1f,
-    inset 0 calc(-1 * var(--home-px)) 0 #a9b8e4,
-    0 calc(2 * var(--home-px)) 0 var(--home-px) #1e0c1f;
-}
-.home-whatsnew:active {
-  transition-duration: var(--dur-press);
-  transition-timing-function: var(--ease-out);
-  translate: 0 var(--home-px);
-  box-shadow:
-    0 0 0 var(--home-px) #1e0c1f,
-    inset 0 calc(-1 * var(--home-px)) 0 #a9b8e4;
-}
-.home-whatsnew:focus-visible {
-  outline: var(--home-px) solid #f5bd63;
-  outline-offset: calc(2 * var(--home-px));
-}
-
-/* ── Pixel icon buttons (PixelIconButton.tsx) ──
-   A GG Royale sprite icon at --icon-px per art pixel. The padding keeps the
-   hit area at 24px or more when the sprite drops to 1px art pixels. Pointing
-   at it lifts it a pixel and rings it in the game's hover colour; pressing
-   sinks it. */
-.pixel-icon-button {
-  --icon-px: 2px;
-  box-sizing: content-box;
-  width: calc(var(--icon-w) * var(--icon-px));
-  height: calc(var(--icon-h) * var(--icon-px));
-  padding: calc(3 * var(--icon-px));
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-.pixel-icon-button > canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-  transition:
-    translate var(--t-out),
-    filter var(--t-out);
-}
-.pixel-icon-button:hover > canvas {
-  transition:
-    translate 220ms var(--ease-pop),
-    filter var(--t-in);
-  translate: 0 calc(-1 * var(--icon-px));
-  filter: drop-shadow(var(--icon-px) 0 0 #d0cbb1) drop-shadow(calc(-1 * var(--icon-px)) 0 0 #d0cbb1)
-    drop-shadow(0 var(--icon-px) 0 #d0cbb1) drop-shadow(0 calc(-1 * var(--icon-px)) 0 #d0cbb1);
-}
-.pixel-icon-button:active > canvas {
-  transition-duration: var(--dur-press);
-  transition-timing-function: var(--ease-out);
-  translate: 0 var(--icon-px);
-}
-.pixel-icon-button:focus-visible {
-  outline: var(--icon-px) solid #f5bd63;
-  outline-offset: calc(-1 * var(--icon-px));
-}
-@media (max-width: 679px), (max-height: 560px) {
-  .pixel-icon-button {
-    --icon-px: 1px;
-  }
-}
-/* Less motion: the tag and icons still change colour, they just don't travel. */
-@media (prefers-reduced-motion: reduce) {
-  .home-whatsnew,
-  .home-whatsnew:hover,
-  .pixel-icon-button > canvas,
-  .pixel-icon-button:hover > canvas {
-    transition: none;
-  }
 }
 
 .footer {
@@ -10234,268 +5553,6 @@ select {
   -webkit-mask-image: linear-gradient(to bottom, #000 60%, rgba(0, 0, 0, 0.25) 100%);
 }
 
-/* ── Wake screen: the empty state, a critter saying hello ──
-   Fills the transcript area: the terrain's weather drifts faintly across it,
-   and in the middle a critter stands on a little patch of terrain (a real
-   terrain lane, drawn at 2x) typing a greeting into its speech bubble. */
-.wake-screen {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100%;
-  width: 100%;
-  overflow: hidden;
-  user-select: none;
-}
-.wake-scene {
-  /* The critter sprite's edge at 2px a cell (set from CRITTER_CELLS). */
-  --wake-critter: 36px;
-  /* The art's height: a terrain lane's open height (sprite, headroom, ground). */
-  --wake-art-h: calc(var(--wake-critter) + 48px + 16px);
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  /* Sit a little above centre, clear of the composer below. */
-  margin-bottom: 40px;
-}
-
-/* The pixel art: terrain and critter at their native size (2px a cell),
-   scaled up 2x. Its layout box is collapsed to the drawn size via margins. */
-.wake-art {
-  position: relative;
-  height: var(--wake-art-h);
-  transform: scale(2);
-  transform-origin: 50% 100%;
-  /* Reserve the scaled-up space: half again the width each side, and the
-     extra height above (the art grows up and out from its bottom centre). */
-  margin: var(--wake-art-h) 0 0;
-}
-.wake-patch {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  /* Fade the patch's ends so it reads as a little island, not a cut strip. */
-  mask-image: linear-gradient(to right, transparent, #000 22%, #000 78%, transparent);
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 22%, #000 78%, transparent);
-}
-.critter-lane.wake-lane {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  height: auto;
-  transition: none;
-}
-/* The screen-wide weather stands in for the lane's own. */
-.wake-lane .terrain-weather {
-  display: none;
-}
-
-/* The critter stands on the ground (8 cells), in the middle of the patch. */
-.wake-critter {
-  all: unset;
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--terrain-px, 2px) * 8);
-  width: var(--wake-critter);
-  height: var(--wake-critter);
-  margin-left: calc(var(--wake-critter) / -2);
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  /* Pops in once the ground has risen (TERRAIN_LAND_MS). */
-  animation: wake-critter-in 420ms var(--ease-pop) 360ms backwards;
-}
-.wake-critter:focus-visible {
-  outline: 1px solid var(--critter);
-  outline-offset: 2px;
-}
-.wake-critter-body {
-  display: block;
-  width: 100%;
-  height: 100%;
-  transform-origin: 50% 100%;
-  animation: wake-breathe 2.8s ease-in-out infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-.wake-critter-body.wake-hop {
-  animation:
-    wake-hop 520ms var(--ease-pop),
-    wake-breathe 2.8s ease-in-out 520ms infinite;
-  animation-play-state: running, var(--loop-play-state, running);
-}
-.wake-critter-body img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-}
-@keyframes wake-critter-in {
-  from {
-    opacity: 0;
-    transform: translateY(-10px) scale(0.6);
-  }
-}
-@keyframes wake-breathe {
-  0%,
-  100% {
-    transform: none;
-  }
-  50% {
-    transform: scale(1.04, 0.96);
-  }
-}
-@keyframes wake-hop {
-  0% {
-    transform: scale(1.1, 0.88);
-  }
-  40% {
-    transform: translateY(-9px) scale(0.94, 1.08);
-  }
-  75% {
-    transform: none;
-  }
-  88% {
-    transform: scale(1.06, 0.94);
-  }
-  100% {
-    transform: none;
-  }
-}
-
-/* The critter's speech bubble: GG Royale's bubble, as the floor's critters
-   talk in (.critter-bubble, which also draws its stepped tail), at reading
-   size: m5x7 at 2 screen pixels per art pixel, like Home's pixel tips. Sits
-   just above the critter's head (its top is twice the ground plus sprite up,
-   the art being scaled 2x). Wraps, unlike the floor's one-line bubble. */
-.wake-bubble {
-  --bp: 2px;
-  position: absolute;
-  left: 50%;
-  bottom: calc((16px + var(--wake-critter)) * 2 + 7 * var(--bp));
-  transform: translateX(-50%);
-  z-index: 2;
-  margin: 0;
-  width: max-content;
-  max-width: min(440px, 86vw);
-  min-width: calc(22 * var(--bp));
-  padding: calc(2 * var(--bp)) calc(6 * var(--bp)) calc(5 * var(--bp));
-  border-radius: calc(3 * var(--bp));
-  background: #cedbf9;
-  color: #1e0c1f;
-  box-shadow:
-    0 0 0 var(--bp) #1e0c1f,
-    inset 0 calc(-2 * var(--bp)) 0 #a9b8e4,
-    0 calc(2 * var(--bp)) 0 var(--bp) #1e0c1f;
-  font-family: "m5x7", monospace;
-  font-size: calc(16 * var(--bp));
-  font-weight: 400;
-  line-height: calc(11 * var(--bp));
-  -webkit-font-smoothing: none;
-  text-align: center;
-}
-.wake-bubble-text {
-  white-space: pre-wrap;
-}
-/* A block of ink as tall as a capital, standing on the baseline. */
-.wake-cursor {
-  display: inline-block;
-  width: calc(3 * var(--bp));
-  height: calc(7 * var(--bp));
-  margin-left: var(--bp);
-  background: #1e0c1f;
-  animation: ggblink 1s step-end infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-
-/* The terrain's weather across the whole screen: few particles, slow, faint,
-   fading out towards the edges. */
-.wake-weather {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  mask-image: radial-gradient(ellipse 80% 85% at 50% 50%, #000 40%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 80% 85% at 50% 50%, #000 40%, transparent 100%);
-}
-.wake-weather i {
-  position: absolute;
-  opacity: 0;
-  animation-iteration-count: infinite;
-  animation-timing-function: linear;
-  animation-play-state: var(--loop-play-state, running);
-}
-.wake-wx-snow i {
-  top: -2% !important;
-  animation-name: wake-wx-fall;
-}
-.wake-wx-pollen i {
-  animation-name: wake-wx-float;
-  animation-timing-function: ease-in-out;
-}
-.wake-wx-dust i {
-  animation-name: wake-wx-blow;
-}
-.wake-wx-sparkle i {
-  animation-name: wake-wx-twinkle;
-  animation-timing-function: ease-in-out;
-}
-@keyframes wake-wx-fall {
-  0% {
-    opacity: 0;
-    translate: 0 0;
-  }
-  10%,
-  90% {
-    opacity: 0.55;
-  }
-  50% {
-    translate: calc(var(--drift) * 0.8) 50vh;
-  }
-  100% {
-    opacity: 0;
-    translate: var(--drift) 100vh;
-  }
-}
-@keyframes wake-wx-float {
-  0%,
-  100% {
-    opacity: 0;
-    translate: 0 0;
-  }
-  30%,
-  70% {
-    opacity: 0.85;
-  }
-  50% {
-    translate: var(--drift) -18px;
-  }
-}
-@keyframes wake-wx-blow {
-  0% {
-    opacity: 0;
-    translate: -60px 0;
-  }
-  20%,
-  80% {
-    opacity: 0.4;
-  }
-  100% {
-    opacity: 0;
-    translate: calc(var(--drift) * 2) 6px;
-  }
-}
-@keyframes wake-wx-twinkle {
-  0%,
-  100% {
-    opacity: 0;
-    scale: 0.6;
-  }
-  50% {
-    opacity: 0.8;
-    scale: 1;
-  }
-}
 /* Motion's one-click starting points: a wrapping row just above the activity
    bar, aligned to the same rail as the rest of the live region. */
 .motion-starters {
@@ -10508,86 +5565,6 @@ select {
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--bg) 70%, transparent);
-}
-@media (prefers-reduced-motion: reduce) {
-  .wake-cursor,
-  .wake-critter,
-  .wake-critter-body,
-  .wake-critter-body.wake-hop {
-    animation: none;
-  }
-}
-
-/* ── Skeletons: shape-preserving placeholders that crossfade to real content ──
-   A soft sheen sweeps across a neutral surface block. Pure background-position
-   animation, GPU-cheap, paused for reduced-motion users. */
-.skeleton {
-  display: inline-block;
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(
-    100deg,
-    var(--surface-1) 0%,
-    var(--surface-1) 38%,
-    var(--surface-2) 50%,
-    var(--surface-1) 62%,
-    var(--surface-1) 100%
-  );
-  background-size: 220% 100%;
-  /* Same sweep as the shimmer text, just slower and over a fill instead of a
-     text clip — both scroll a 220%-wide gradient by the same distance, so they
-     share one keyframe rather than defining it twice. */
-  animation: ggshimmer 1.4s linear infinite;
-  animation-play-state: var(--loop-play-state, running);
-  /* Each skeleton group fades in so the placeholders themselves don't pop. */
-  vertical-align: middle;
-}
-
-/* Transcript history placeholder: message-shaped rows. */
-.transcript-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-7);
-  padding: var(--space-2) 0;
-}
-.skeleton-msg {
-  display: flex;
-  gap: var(--space-4);
-  align-items: flex-start;
-  animation: reveal-up var(--dur-row) var(--ease-out) both;
-}
-.skeleton-dot {
-  flex: 0 0 auto;
-  margin-top: 3px;
-}
-.skeleton-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.skeleton-lines .skeleton {
-  border-radius: var(--radius-sm);
-}
-
-/* Project / session list placeholder rows. */
-.list-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.skeleton-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-7) var(--space-8);
-  border-radius: var(--radius-card);
-  animation: reveal-up var(--dur-row) var(--ease-out) both;
-}
-.skeleton-item .skeleton {
-  border-radius: var(--radius-sm);
 }
 
 /* Picker list reveal: the loaded rows fade up once when discovery finishes
@@ -10602,15 +5579,9 @@ select {
 
 @media (prefers-reduced-motion: reduce) {
   .transcript-reveal,
-  .skeleton-msg,
-  .skeleton-item,
   .picker-reveal > .picker-item,
   .picker-reveal > .picker-item-wrap {
     animation-name: none;
-  }
-  .skeleton {
-    animation: none;
-    background: var(--surface-1);
   }
 }
 
@@ -10807,10 +5778,9 @@ select {
   padding: 3px var(--space-4);
   border: 0;
   border-radius: var(--radius-pill);
-  /* Neutral raised chip; the success green lives only in the ink. A green
-     wash under green text read as a generic library badge. */
+  /* Neutral raised chip in the Studio's ink, like the other readouts. */
   background: var(--surface-2);
-  color: var(--success);
+  color: var(--bright);
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -10820,126 +5790,6 @@ select {
   line-height: 1.25;
   white-space: nowrap;
   animation: rankXpChip 1.7s ease-out both;
-}
-.rank-fx-dim {
-  color: var(--text-dim);
-}
-.rank-fx-plain {
-  color: var(--text);
-}
-.rank-fx-blue {
-  color: #8fb7ff;
-}
-.rank-fx-green {
-  color: #8ee6b0;
-}
-.rank-fx-gradient,
-.rank-fx-gradient-glow,
-.rank-fx-gold,
-.rank-fx-ember,
-.rank-fx-nebula,
-.rank-fx-rift,
-.rank-fx-prism,
-.rank-fx-eternal,
-.rank-fx-platinum,
-.rank-fx-omega {
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  -webkit-background-clip: text;
-}
-.rank-fx-gradient {
-  background-image: linear-gradient(90deg, var(--fx-rank-violet), var(--fx-rank-blue));
-}
-.rank-fx-gradient-glow {
-  background-image: linear-gradient(
-    90deg,
-    var(--fx-rank-violet),
-    var(--fx-rank-blue),
-    var(--fx-rank-cyan)
-  );
-  text-shadow: 0 0 14px rgba(126, 170, 255, 0.25);
-}
-.rank-fx-animated {
-  color: #7ca8ff;
-  text-shadow: 0 0 12px rgba(96, 165, 250, 0.2);
-}
-.rank-fx-gold {
-  background-image: linear-gradient(90deg, #b78b2d, var(--fx-rank-gold), var(--fx-rank-gold-deep));
-}
-.rank-fx-gold-shimmer {
-  color: var(--fx-rank-gold);
-  text-shadow: 0 0 12px rgba(255, 227, 138, 0.2);
-}
-.rank-fx-iridescent {
-  color: var(--fx-rank-iris);
-  text-shadow: 0 0 12px rgba(125, 249, 255, 0.2);
-}
-/* Past the Singularity (levels 51+): one look per two tiers, ending on Origin. */
-.rank-fx-ember {
-  background-image: linear-gradient(90deg, #ff9d4d, #ffd48a, #ff7a3d);
-}
-.rank-fx-nebula {
-  background-image: linear-gradient(90deg, #c77dff, #7ad7ff, #ff8fd0);
-}
-.rank-fx-rift {
-  background-image: linear-gradient(90deg, #6ef2ff, #8f7bff);
-}
-.rank-fx-void {
-  color: #b39dff;
-  text-shadow: 0 0 14px rgba(122, 90, 255, 0.32);
-}
-.rank-fx-aether {
-  color: #b8fff0;
-  text-shadow: 0 0 12px rgba(125, 249, 255, 0.22);
-}
-.rank-fx-prism {
-  background-image: linear-gradient(
-    90deg,
-    var(--fx-rank-pink),
-    var(--fx-rank-gold),
-    var(--fx-rank-cyan),
-    var(--fx-rank-violet)
-  );
-}
-.rank-fx-eternal {
-  background-image: linear-gradient(90deg, #ffd77a, #fff8e6, #ffc861);
-}
-.rank-fx-platinum {
-  background-image: linear-gradient(90deg, #c9d6e6, #ffffff, #a9b8cc);
-}
-.rank-fx-radiant {
-  color: var(--fx-rank-radiant);
-  text-shadow: 0 0 14px rgba(165, 243, 255, 0.34);
-}
-.rank-fx-omega {
-  background-image: linear-gradient(90deg, #ff6b6b, #ffd166, #ff8fab);
-}
-.rank-fx-origin {
-  color: #d7ccff;
-  text-shadow: 0 0 16px rgba(125, 249, 255, 0.3);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .rank-fx-animated {
-    animation: rankArcaneShift 8s ease-in-out infinite;
-    animation-play-state: var(--loop-play-state, running);
-  }
-  .rank-fx-gold-shimmer {
-    animation: rankGoldShift 7s ease-in-out infinite;
-    animation-play-state: var(--loop-play-state, running);
-  }
-  .rank-fx-iridescent {
-    animation: rankIridescentShift 12s ease-in-out infinite;
-    animation-play-state: var(--loop-play-state, running);
-  }
-  .rank-fx-radiant {
-    animation: rankRadiantShift 9s ease-in-out infinite;
-    animation-play-state: var(--loop-play-state, running);
-  }
-  .rank-fx-origin {
-    animation: rankOriginShift 10s ease-in-out infinite;
-    animation-play-state: var(--loop-play-state, running);
-  }
 }
 /* Reduced motion: the chip fades in place over the same lifetime. */
 @keyframes rankXpChipStill {
@@ -10974,61 +5824,6 @@ select {
     transform: translateY(-10px) scale(0.98);
   }
 }
-@keyframes rankArcaneShift {
-  0%,
-  100% {
-    color: #9b8cf7;
-  }
-  50% {
-    color: #34d399;
-  }
-}
-@keyframes rankGoldShift {
-  0%,
-  100% {
-    color: var(--fx-rank-gold-deep);
-  }
-  50% {
-    color: #fff3bf;
-  }
-}
-@keyframes rankIridescentShift {
-  0%,
-  100% {
-    color: var(--fx-rank-iris);
-  }
-  33% {
-    color: var(--fx-rank-cyan);
-  }
-  66% {
-    color: var(--fx-rank-pink);
-  }
-}
-@keyframes rankRadiantShift {
-  0%,
-  100% {
-    color: var(--fx-rank-radiant);
-  }
-  50% {
-    color: #a5f3ff;
-  }
-}
-@keyframes rankOriginShift {
-  0%,
-  100% {
-    color: #d7ccff;
-  }
-  25% {
-    color: var(--fx-rank-cyan);
-  }
-  50% {
-    color: #ffe9b0;
-  }
-  75% {
-    color: #ff9ede;
-  }
-}
-
 /* Compact subscription quota in the title strip. The track is the primary
    signal; labels stay terse so the session title keeps most of the width. */
 .title-usage-meter {
@@ -11256,11 +6051,9 @@ select {
   border-bottom: 1px solid var(--border);
   background: var(--surface-1);
   color: var(--text-dim);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: var(--fs-sm);
+  font-weight: 500;
   text-align: left;
-  text-transform: uppercase;
 }
 .memory-table td {
   padding: var(--space-5);
@@ -11292,38 +6085,6 @@ select {
 .memory-delete-cell {
   width: 30px;
   text-align: right;
-}
-.memory-delete {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-button);
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-  transition:
-    color var(--t-fast),
-    background-color var(--t-fast),
-    border-color var(--t-fast);
-}
-.memory-delete:hover:not(:disabled) {
-  border-color: var(--border);
-  background: var(--surface-1);
-  color: var(--error);
-}
-.memory-delete:disabled {
-  cursor: wait;
-  opacity: 0.35;
-}
-.memory-modal-state {
-  padding: 44px var(--space-10);
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-  text-align: center;
 }
 /* Visually hidden, still read by screen readers. */
 .sr-only {
@@ -11557,21 +6318,7 @@ select {
     border-width: 0;
   }
 }
-.queued-bar-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.queued-bar-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-family: var(--sans);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.queued-toggle,
+
 .queued-cancel {
   flex: 0 0 auto;
   background: transparent;
@@ -11585,18 +6332,15 @@ select {
   line-height: 1;
   transition: color var(--t-fast);
 }
-.queued-toggle {
-  font-size: var(--fs-xs);
-}
+
 /* Generous hit target: this is a destructive control on a small glyph. */
 .queued-cancel {
   font-size: var(--fs-lg);
   line-height: 1;
   padding: var(--space-1) var(--space-3);
 }
-.queued-toggle:hover,
 .queued-cancel:hover {
-  color: var(--error);
+  color: var(--bright);
 }
 /* Respect reduced-motion: keep the state changes, drop the movement. */
 @media (prefers-reduced-motion: reduce) {
@@ -12000,47 +6744,6 @@ select {
   }
 }
 
-/* ── Pixel tooltip (PixelTip.tsx) ── */
-.pixel-tip-anchor {
-  display: contents;
-}
-/*
-   GG Royale's text tooltip (blackjack.css .tip-body), at 2 screen pixels per
-   art pixel: m5x7 on the game's orange-gold card, ink text, a 1px darker
-   foot and a soft drop, the "Name:" in the game's blue. */
-.pixel-tip {
-  --tip-px: 2px;
-  position: fixed;
-  z-index: var(--z-overlay);
-  max-width: min(calc(120 * var(--tip-px)), calc(100vw - 16px));
-  padding: calc(3 * var(--tip-px)) calc(5 * var(--tip-px)) calc(5 * var(--tip-px));
-  translate: -50% 0;
-  background: #de9b57;
-  color: #1e0c1f;
-  box-shadow:
-    0 var(--tip-px) 0 #c47a3a,
-    0 calc(2 * var(--tip-px)) 0 #1e0c1f66;
-  font-family: "m5x7", monospace;
-  font-size: calc(16 * var(--tip-px));
-  line-height: calc(11 * var(--tip-px));
-  -webkit-font-smoothing: none;
-  text-align: left;
-  pointer-events: none;
-  white-space: normal;
-  width: max-content;
-}
-.pixel-tip.is-above {
-  translate: -50% -100%;
-}
-.pixel-tip-key {
-  color: #34347e;
-}
-@media (max-width: 679px), (max-height: 560px) {
-  .pixel-tip {
-    --tip-px: 1px;
-  }
-}
-
 /* ── The user's own commands (`!cmd`) ──
    A command and its output, run with no agent turn. Built from the code-block
    vocabulary (code background, mono, neutral keyline): it is terminal output,
@@ -12131,10 +6834,10 @@ select {
   font-weight: 600;
 }
 .shell-run-status.is-ok {
-  color: var(--success);
+  color: var(--text-secondary);
 }
 .shell-run-status.is-bad {
-  color: var(--warning);
+  color: var(--bright);
 }
 .shell-run-share {
   margin-inline-start: auto;

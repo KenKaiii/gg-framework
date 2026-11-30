@@ -1,7 +1,7 @@
-import { theme } from "./theme";
-import { CheckCircleIcon, CircleIcon, RecordIcon, XIcon } from "@phosphor-icons/react";
+import { XIcon } from "@phosphor-icons/react";
 import { Modal } from "./Modal";
 import type { ProjectTask } from "./agent";
+import { FormActions, Pill, SetNote, SetRow, Val } from "./settings-ui";
 
 /**
  * Task list modal. Mirrors the CLI's task pane: shows every project task with
@@ -20,10 +20,13 @@ interface Props {
   onClose: () => void;
 }
 
-const STATUS_STYLE: Record<ProjectTask["status"], { label: string; color: string }> = {
-  pending: { label: "Pending", color: theme.textMuted },
-  "in-progress": { label: "Running", color: theme.warning },
-  done: { label: "Done", color: theme.success },
+const STATUS: Record<
+  ProjectTask["status"],
+  { label: string; glyph?: string; tone?: "ok" | "ask" | "bad" }
+> = {
+  pending: { label: "Pending" },
+  "in-progress": { label: "Running", glyph: "?", tone: "ask" },
+  done: { label: "Done", glyph: "✓", tone: "ok" },
 };
 
 export function TasksModal({
@@ -40,65 +43,45 @@ export function TasksModal({
   return (
     <Modal title="Tasks" onClose={onClose}>
       {tasks.length === 0 ? (
-        <div className="tasks-empty" style={{ color: theme.textMuted }}>
-          No tasks yet. Ask the agent to add tasks, then run them here.
-        </div>
+        <SetNote>No tasks yet. Ask the agent to add tasks, then run them here.</SetNote>
       ) : (
         <>
-          <div className="tasks-list">
-            {tasks.map((task) => {
-              const status = STATUS_STYLE[task.status];
-              const isDone = task.status === "done";
-              return (
-                <div className="tasks-item" key={task.id}>
-                  <span className="tasks-dot" style={{ color: status.color }} title={status.label}>
-                    {isDone ? (
-                      <CheckCircleIcon size={14} aria-hidden="true" />
-                    ) : task.status === "in-progress" ? (
-                      <RecordIcon size={14} aria-hidden="true" />
-                    ) : (
-                      <CircleIcon size={14} aria-hidden="true" />
-                    )}
-                  </span>
-                  <span
-                    className="tasks-title"
-                    style={{ color: isDone ? theme.textMuted : theme.text }}
-                    title={task.prompt}
-                  >
-                    {task.title}
-                  </span>
-                  <span className="tasks-status" style={{ color: status.color }}>
+          {tasks.map((task) => {
+            const status = STATUS[task.status];
+            return (
+              <SetRow
+                key={task.id}
+                name={<span title={task.prompt}>{task.title}</span>}
+                desc={
+                  <Val glyph={status.glyph} tone={status.tone}>
                     {status.label}
-                  </span>
-                  {!isDone && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost tasks-run-one"
-                      disabled={running}
-                      title="Run this task in a fresh session"
-                      onClick={() => onRun(task.id)}
-                    >
-                      Run
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="tasks-delete"
-                    style={{ color: theme.textDim }}
-                    aria-label={`Delete ${task.title}`}
-                    title="Delete task"
-                    onClick={() => onDelete(task.id)}
+                  </Val>
+                }
+                on={task.status === "in-progress"}
+              >
+                {task.status !== "done" && (
+                  <Pill
+                    disabled={running}
+                    title="Run this task in a fresh session"
+                    onClick={() => onRun(task.id)}
                   >
-                    <XIcon size={12} weight="bold" aria-hidden="true" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-          <div className="tasks-actions">
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
+                    Run
+                  </Pill>
+                )}
+                <Pill
+                  className="icon"
+                  aria-label={`Delete ${task.title}`}
+                  title="Delete task"
+                  onClick={() => onDelete(task.id)}
+                >
+                  <XIcon size={12} weight="bold" aria-hidden="true" />
+                </Pill>
+              </SetRow>
+            );
+          })}
+          <FormActions>
+            <Pill
+              primary
               disabled={running || !hasPending}
               title={
                 hasPending
@@ -108,8 +91,8 @@ export function TasksModal({
               onClick={onRunAll}
             >
               {`Run all (${pending.length})`}
-            </button>
-          </div>
+            </Pill>
+          </FormActions>
         </>
       )}
     </Modal>

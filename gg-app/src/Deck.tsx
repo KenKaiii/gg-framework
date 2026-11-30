@@ -21,6 +21,7 @@ import { PanelHead } from "./DeckPanelHead";
 import { useDeckEscape } from "./deck-escape";
 import { EmbeddedModal } from "./modal-embed";
 import { Icon } from "./icons";
+import { PaperclipIcon } from "@phosphor-icons/react";
 import { modelDisplayName } from "./model-name";
 import { ModelPanel, type SecondAgent } from "./ModelPanel";
 import {
@@ -35,6 +36,7 @@ import { toast } from "./toast";
 import { TrophiesPanel } from "./TrophiesPanel";
 import { useRadio, type Radio } from "./useRadio";
 import { pluralize } from "./workspace-title";
+import { RowsSkeleton } from "./Skeleton";
 
 /** Matches the sidecar's fetch limit (utils/git-overview.ts). */
 const GITHUB_ITEM_LIMIT = 20;
@@ -118,6 +120,8 @@ export interface DeckProps {
    * resuming its conversation. Undefined where a window can't move (Goals).
    */
   onMoveToWorktree?: (path: string, sessionPath: string | null) => Promise<void>;
+  /** Attach files to the next message: the footer's first key. */
+  onAttach?: () => void;
 }
 
 /**
@@ -250,6 +254,7 @@ function Rail({
   radio,
   toggle,
   menu,
+  onAttach,
 }: DeckProps & {
   radio: Radio;
   toggle: (id: DeckPanelId, event: React.MouseEvent<HTMLElement>) => void;
@@ -271,6 +276,17 @@ function Rail({
 
   return (
     <div className="deck-rail" aria-label="Readouts">
+      {onAttach && (
+        <button
+          type="button"
+          className="key rail-key key-icon attach-key"
+          title="Attach files"
+          aria-label="Attach files"
+          onClick={onAttach}
+        >
+          <PaperclipIcon size={15} />
+        </button>
+      )}
       {showGit && branch && (
         <button
           type="button"
@@ -577,7 +593,7 @@ function GitPanel({
         ) : failed ? (
           <p className="deck-note">Couldn&apos;t read this project&apos;s git status.</p>
         ) : !data ? (
-          <p className="deck-note">Loading&hellip;</p>
+          <RowsSkeleton label="Reading git status…" />
         ) : tab === "changes" ? (
           <ChangesList files={data.changes} />
         ) : (
@@ -821,7 +837,7 @@ function UsagePanel({
             onClick={onOpenScorecard}
           >
             <span className="well">{progress.level}</span>
-            <span className={`level-name rank-fx-${progress.effectId}`}>{progress.rankName}</span>
+            <span className="level-name">{progress.rankName}</span>
           </button>
           <Meter
             label="Next level"
@@ -944,7 +960,9 @@ function RadioPanel({ radio, onClose }: { radio: Radio; onClose: () => void }): 
     <div className="deck-panel">
       <PanelHead title="Radio" meta={current !== null ? "Playing" : undefined} onClose={onClose} />
       <div className="deck-list radio-list" role="listbox" aria-label="Stations">
-        {stations.length === 0 && <p className="deck-note">Loading stations{"\u2026"}</p>}
+        {stations.length === 0 && (
+          <RowsSkeleton rows={6} lead={false} trail={false} label="Loading stations…" />
+        )}
         {stations.map((station) => (
           <div
             key={station.id}

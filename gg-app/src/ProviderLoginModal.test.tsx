@@ -311,3 +311,56 @@ describe("ProviderLoginModal — first ChatGPT sign-in", () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe("ProviderLoginModal — choosing a method", () => {
+  const ANTHROPIC: AuthProvider = {
+    value: "anthropic",
+    label: "Anthropic",
+    description: "Claude Opus 5.5",
+    methods: ["oauth", "apikey"],
+    apiKeyLabel: "Anthropic",
+    methodGuidance: [
+      {
+        method: "oauth",
+        label: "Sign in with Claude",
+        billing: "Your Claude Pro or Max plan.",
+        when: "Downloads Claude Code once (about 140 MB).",
+        requires: "A Claude Pro or Max subscription.",
+      },
+      {
+        method: "apikey",
+        label: "Anthropic API key",
+        billing: "Pay per token.",
+        when: "Used when you're not signed in.",
+      },
+    ],
+    connected: true,
+    connectedMethods: ["oauth"],
+    activeMethod: "oauth",
+  };
+
+  it("gives each option one short line, and keeps the rest for after it's picked", () => {
+    render(<ProviderLoginModal provider={ANTHROPIC} onClose={vi.fn()} onChanged={vi.fn()} />);
+    expect(screen.getByText("Your Claude Pro or Max plan.")).toBeDefined();
+    expect(screen.queryByText(/140 MB/)).toBeNull();
+    expect(screen.queryByText(/Needs:/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    expect(screen.getByText(/Downloads Claude Code once/)).toBeDefined();
+  });
+
+  it("doesn't repeat a row's Disconnect in the footer with one method connected", () => {
+    render(<ProviderLoginModal provider={ANTHROPIC} onClose={vi.fn()} onChanged={vi.fn()} />);
+    expect(screen.getAllByRole("button", { name: "Disconnect" })).toHaveLength(1);
+  });
+
+  it("still offers Disconnect both when both are connected", () => {
+    render(
+      <ProviderLoginModal
+        provider={{ ...ANTHROPIC, connectedMethods: ["oauth", "apikey"] }}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Disconnect both" })).toBeDefined();
+  });
+});

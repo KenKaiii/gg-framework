@@ -13,11 +13,12 @@ import {
 // The .toast-out duration: equal to `--dur-toast-out` in App.css; scripts/motion-tokens.test.mjs enforces it.
 const EXIT_MS = 260;
 
+// The Studio's greys: the icon's shape says the kind; problems read brighter.
 const TONE_COLOR: Record<ToastTone, string> = {
-  info: theme.primary,
-  success: theme.success,
-  warning: theme.warning,
-  error: theme.error,
+  info: theme.textSecondary,
+  success: theme.textSecondary,
+  warning: theme.text,
+  error: theme.text,
 };
 
 const TONE_ICON: Record<ToastTone, React.ComponentType<{ size?: number }>> = {

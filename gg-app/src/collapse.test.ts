@@ -4,7 +4,6 @@ import {
   ROW_COLLAPSE_CHARS,
   collapsedCode,
   shouldCollapseCode,
-  shouldCollapseRow,
   visibleBlockCount,
 } from "./collapse";
 
@@ -43,12 +42,10 @@ describe("oversized-row collapse", () => {
   it("renders every block when the content fits the budget", () => {
     const blocks = ["a".repeat(100), "b".repeat(100)];
     expect(visibleBlockCount(blocks)).toBe(2);
-    expect(shouldCollapseRow(blocks)).toBe(false);
   });
 
   it("holds blocks back once the content exceeds the budget", () => {
     const blocks = Array.from({ length: 40 }, () => "x".repeat(1024));
-    expect(shouldCollapseRow(blocks)).toBe(true);
     // 8 KB budget over 1 KB blocks: the ninth crosses it, so eight stay.
     expect(visibleBlockCount(blocks)).toBe(ROW_COLLAPSE_CHARS / 1024);
   });

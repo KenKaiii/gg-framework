@@ -4125,6 +4125,23 @@ export class AgentSession {
     return this.sessionPreview;
   }
 
+  /**
+   * Give the session a title of the user's choosing. Saved as a label entry
+   * (the newest wins over the first prompt) and kept for any checkpoint this
+   * session writes later.
+   */
+  async renameSession(title: string): Promise<void> {
+    this.sessionPreview = title;
+    if (!this.sessionPath) return;
+    await this.sessionManager.appendEntry(this.sessionPath, {
+      type: "label",
+      id: crypto.randomUUID(),
+      parentId: null,
+      timestamp: new Date().toISOString(),
+      label: title,
+    });
+  }
+
   /** Skills the safety scan kept out of this session, for the app/CLI to show. */
   getBlockedSkills(): readonly BlockedSkill[] {
     return this.blockedSkills;

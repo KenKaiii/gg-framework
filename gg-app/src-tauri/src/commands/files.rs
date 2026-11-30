@@ -182,9 +182,9 @@ pub(crate) fn read_chat_image(
     Ok(serde_json::json!({ "mediaType": media_type, "data": data }))
 }
 
-/// Image types `open_image_data` will write, mapped to the extension it uses.
-/// The extension comes from this fixed list (never from the caller), so the
-/// webview cannot drop an executable or script into the temp folder.
+/// Image types the app will write, mapped to the extension it uses. The
+/// extension comes from this fixed list (never from the caller), so the
+/// webview cannot pick what kind of file gets written.
 pub(crate) fn image_extension_for(media_type: &str) -> Option<&'static str> {
     match media_type {
         "image/png" => Some("png"),
@@ -194,45 +194,6 @@ pub(crate) fn image_extension_for(media_type: &str) -> Option<&'static str> {
         "image/bmp" => Some("bmp"),
         _ => None,
     }
-}
-
-/// Temp file for a chat image that has no file of its own. Named by a hash of
-/// the bytes so clicking the same image again reuses one file.
-pub(crate) fn image_temp_path(dir: &Path, extension: &str, bytes: &[u8]) -> PathBuf {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    dir.join(format!("image-{:016x}.{}", hasher.finish(), extension))
-}
-
-/// Open a pasted/attached chat image in the default image viewer. These images
-/// live only in memory (base64), so write a copy into the app's per-user cache
-/// folder (not the shared system temp dir) and open that.
-#[tauri::command]
-pub(crate) fn open_image_data(
-    webview: WebviewWindow,
-    media_type: String,
-    data: String,
-) -> Result<(), String> {
-    let extension =
-        image_extension_for(&media_type).ok_or_else(|| format!("not an image: {media_type}"))?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(data.as_bytes())
-        .map_err(|e| format!("invalid image data: {e}"))?;
-    if bytes.is_empty() || bytes.len() as u64 > MAX_DROPPED_FILE_BYTES {
-        return Err("image is empty or too large to open".into());
-    }
-    let dir = webview
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("chat-images");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = image_temp_path(&dir, extension, &bytes);
-    if !file.is_file() {
-        std::fs::write(&file, &bytes).map_err(|e| e.to_string())?;
-    }
-    open_with_default(&file.to_string_lossy())
 }
 
 /// The bytes of a chat image and the name it was shown with: a file the chat
@@ -379,7 +340,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn open_image_data_only_writes_known_image_extensions() {
+    fn only_known_image_types_get_an_extension() {
         assert_eq!(image_extension_for("image/png"), Some("png"));
         assert_eq!(image_extension_for("image/jpeg"), Some("jpg"));
         assert_eq!(image_extension_for("application/x-sh"), None);
@@ -471,15 +432,5 @@ mod tests {
         assert!(resolve_chat_path(&dir, "https://example.com/a.png").is_err());
         assert!(resolve_chat_path(&dir, "missing.png").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn image_temp_path_is_stable_per_image() {
-        let dir = Path::new("/tmp/gg");
-        let a = image_temp_path(dir, "png", b"one");
-        assert_eq!(a, image_temp_path(dir, "png", b"one"));
-        assert_ne!(a, image_temp_path(dir, "png", b"two"));
-        assert_eq!(a.extension().and_then(|e| e.to_str()), Some("png"));
-        assert_eq!(a.parent(), Some(dir));
     }
 }

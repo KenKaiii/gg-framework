@@ -29,7 +29,7 @@ export interface ApiKeyVariant {
   label: string;
   /** `plan` bills the user's subscription; `payg` bills per token. */
   kind: "plan" | "payg";
-  /** What the user spends with this key, e.g. "Uses your Kimi Code plan." */
+  /** What the user spends with this key, e.g. "Your Kimi Code plan." */
   billing: string;
   /** Base URL stored alongside this variant's credential. */
   baseUrl?: string;
@@ -100,15 +100,15 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
       oauth: {
         method: "oauth",
         label: "Sign in with Claude",
-        billing: "Uses your Claude Pro or Max plan.",
-        when: "Runs through Anthropic's Claude Code, which GG Coder downloads once (about 140 MB) the first time you pick this.",
+        billing: "Your Claude Pro or Max plan.",
+        when: "Downloads Claude Code once (about 140 MB).",
         requires: "A Claude Pro or Max subscription.",
       },
       apikey: {
         method: "apikey",
         label: "Anthropic API key",
-        billing: "Pay-per-token from an Anthropic Console key.",
-        when: "No subscription needed. Used only while you are not signed in with Claude.",
+        billing: "Pay per token.",
+        when: "Used when you're not signed in.",
       },
     },
   },
@@ -123,15 +123,15 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
       oauth: {
         method: "oauth",
         label: "Continue with ChatGPT",
-        billing: "Uses your ChatGPT plan.",
-        when: "Signs in through OpenAI. Manage what GG Coder may use at chatgpt.com/settings/usage.",
+        billing: "Your ChatGPT plan.",
+        when: "Set limits at chatgpt.com/settings/usage.",
         requires: "A ChatGPT plan.",
       },
       apikey: {
         method: "apikey",
         label: "OpenAI API key",
-        billing: "Pay-per-token from an OpenAI Platform key.",
-        when: "No subscription needed. Covers you while your ChatGPT plan's usage is out.",
+        billing: "Pay per token.",
+        when: "Covers you when plan usage runs out.",
       },
     },
   },
@@ -149,11 +149,11 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
         key: GEMINI_API_KEY,
         label: "Google AI Studio",
         kind: "payg",
-        billing: "Pay-per-token from a Google AI Studio key.",
+        billing: "Pay per token, from Google AI Studio.",
         baseUrl: GEMINI_API_KEY_BASE_URL,
       },
     ],
-    methodDetails: apiKeyDetails("Gemini API key", "Pay-per-token from a Google AI Studio key."),
+    methodDetails: apiKeyDetails("Gemini API key", "Pay per token, from Google AI Studio."),
   },
   {
     value: "xai",
@@ -161,11 +161,7 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
     description: "Grok 4.7",
     methods: ["apikey"],
     apiKeyLabel: "xAI",
-    methodDetails: apiKeyDetails(
-      "xAI API key",
-      "Pay-per-token from console.x.ai credits.",
-      "SuperGrok and X Premium usage is only offered in apps xAI partners with.",
-    ),
+    methodDetails: apiKeyDetails("xAI API key", "Pay per token, from console.x.ai.", ""),
   },
   {
     value: "moonshot",
@@ -178,18 +174,18 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
         key: KIMI_CODE_KEY,
         label: "Kimi Code plan",
         kind: "plan",
-        billing: "Uses your Kimi Code plan. Create the key in the Kimi Code Console.",
+        billing: "Your Kimi Code plan. Get the key in its console.",
       },
       {
         key: "moonshot",
         label: "Moonshot API",
         kind: "payg",
-        billing: "Pay-per-token from platform.moonshot.ai.",
+        billing: "Pay per token, from platform.moonshot.ai.",
       },
     ],
     methodDetails: apiKeyDetails(
       "Kimi API key",
-      "A Kimi Code plan key uses your plan; a Moonshot key is pay-per-token.",
+      "A Kimi Code plan key, or a pay-per-token Moonshot key.",
     ),
   },
   {
@@ -203,19 +199,19 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
         key: GLM_CODING_PLAN_KEY,
         label: "GLM Coding Plan",
         kind: "plan",
-        billing: "Uses your GLM Coding Plan.",
+        billing: "Your GLM Coding Plan.",
         baseUrl: GLM_CODING_PLAN_BASE_URL,
       },
       {
         key: "glm",
         label: "Z.AI API",
         kind: "payg",
-        billing: "Pay-per-token from your Z.AI account balance.",
+        billing: "Pay per token, from your Z.AI balance.",
       },
     ],
     methodDetails: apiKeyDetails(
       "Z.AI API key",
-      "A GLM Coding Plan key uses your plan; a Z.AI API key is pay-per-token.",
+      "A GLM Coding Plan key, or a pay-per-token Z.AI key.",
     ),
   },
   {
@@ -224,11 +220,7 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
     description: "MiniMax M3.1 Flash, M3",
     methods: ["apikey"],
     apiKeyLabel: "MiniMax",
-    methodDetails: apiKeyDetails(
-      "MiniMax API key",
-      "An M Plan key uses your plan; a pay-as-you-go key is pay-per-token.",
-      "The key you paste decides which one is billed.",
-    ),
+    methodDetails: apiKeyDetails("MiniMax API key", "An M Plan key, or a pay-per-token key.", ""),
   },
   {
     value: "xiaomi",
@@ -243,20 +235,20 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
         key: "xiaomi",
         label: "Token Plan",
         kind: "plan",
-        billing: "Uses your MiMo Token Plan.",
+        billing: "Your MiMo Token Plan.",
         baseUrl: "https://token-plan-sgp.xiaomimimo.com/v1",
       },
       {
         key: XIAOMI_CREDITS_KEY,
         label: "API Credits",
         kind: "payg",
-        billing: "Pay-per-token from MiMo API Credits.",
+        billing: "Pay per token, from MiMo API Credits.",
         baseUrl: "https://api.xiaomimimo.com/v1",
       },
     ],
     methodDetails: apiKeyDetails(
       "Xiaomi MiMo API key",
-      "A Token Plan key uses your plan; an API Credits key is pay-per-token.",
+      "A Token Plan key, or a pay-per-token API Credits key.",
     ),
   },
   {
@@ -265,7 +257,7 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
     description: "DeepSeek V4 Pro, V4.1 Flash",
     methods: ["apikey"],
     apiKeyLabel: "DeepSeek",
-    methodDetails: apiKeyDetails("DeepSeek API key", "Pay-per-token from platform.deepseek.com."),
+    methodDetails: apiKeyDetails("DeepSeek API key", "Pay per token, from platform.deepseek.com."),
   },
   {
     value: "sakana",
@@ -273,7 +265,7 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
     description: "Fugu, Fugu Max, Fugu Ultra",
     methods: ["apikey"],
     apiKeyLabel: "Sakana",
-    methodDetails: apiKeyDetails("Sakana API key", "Pay-per-token from your Sakana API account."),
+    methodDetails: apiKeyDetails("Sakana API key", "Pay per token, from your Sakana account."),
   },
   {
     value: "opencode-go",
@@ -283,8 +275,8 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
     apiKeyLabel: "OpenCode",
     methodDetails: apiKeyDetails(
       "OpenCode API key",
-      "Uses your OpenCode Go subscription.",
-      "Create a personal API key in the OpenCode Console, in a workspace subscribed to Go.",
+      "Your OpenCode Go subscription.",
+      "Use a key from a Go workspace.",
     ),
   },
   {
@@ -295,8 +287,8 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
     apiKeyLabel: "OpenCode",
     methodDetails: apiKeyDetails(
       "OpenCode API key",
-      "Pay-per-token from your OpenCode Console credits.",
-      "Free-tier models only run inside OpenCode, so they are not listed here.",
+      "Pay per token, from OpenCode credits.",
+      "Free models only run inside OpenCode.",
     ),
   },
   {
@@ -305,7 +297,7 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
     description: "Qwen3.8 Max · multi-provider gateway",
     methods: ["apikey"],
     apiKeyLabel: "OpenRouter",
-    methodDetails: apiKeyDetails("OpenRouter API key", "Pay-per-token from OpenRouter credits."),
+    methodDetails: apiKeyDetails("OpenRouter API key", "Pay per token, from OpenRouter credits."),
   },
   {
     value: "huggingface",
@@ -313,10 +305,7 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
     description: "Kimi K2.7 Code, DeepSeek V4.1 Flash, GPT-OSS 120B",
     methods: ["apikey"],
     apiKeyLabel: "Hugging Face",
-    methodDetails: apiKeyDetails(
-      "Hugging Face token",
-      "Pay-per-token from Hugging Face Inference Providers credits.",
-    ),
+    methodDetails: apiKeyDetails("Hugging Face token", "Pay per token, from Hugging Face credits."),
   },
 ];
 
@@ -359,13 +348,13 @@ export function describeAuthMethods(provider: string): AuthMethodMeta[] {
       ? {
           method,
           label: `Sign in with ${meta.label}`,
-          billing: "Uses your existing plan with this provider.",
+          billing: "Your plan with this provider.",
           when: "",
         }
       : {
           method,
           label: `${meta.apiKeyLabel ?? meta.label} API key`,
-          billing: "Pay-per-token on this provider's API credits.",
+          billing: "Pay per token.",
           when: "",
         };
   });
@@ -381,17 +370,17 @@ export function describeAuthMethods(provider: string): AuthMethodMeta[] {
  */
 export function authPriorityNote(provider: string): string | undefined {
   if (provider === "anthropic") {
-    return "Uses Sign in with Claude while you are signed in; otherwise the Anthropic API key.";
+    return "Sign in with Claude comes first; the API key covers you when signed out.";
   }
   const dual = dualAuthProvider(provider);
   if (dual) {
-    return `Uses your ${dual.oauthLabel} first; the ${dual.apiKeyLabel} takes over while its usage is out, then switches back.`;
+    return `Uses your ${dual.oauthLabel} first, then the ${dual.apiKeyLabel} when its usage runs out.`;
   }
   const variants = getAuthProvider(provider)?.apiKeyVariants;
   const plan = variants?.find((v) => v.kind === "plan");
   const payg = variants?.find((v) => v.kind === "payg");
   if (plan && payg) {
-    return `Uses the ${plan.label} key first when both are set; the ${payg.label} key covers models the plan doesn't include.`;
+    return `Uses the ${plan.label} key first; the ${payg.label} key covers other models.`;
   }
   return undefined;
 }

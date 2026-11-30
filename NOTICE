@@ -49,3 +49,11 @@ Bundled third-party code, fonts and media keep their own licenses, listed in:
   packages/ggcoder/assets/motion/THIRD-PARTY.md
 and in the LICENSE / OFL.txt files beside each component. npm and Cargo
 dependencies are installed under their own licenses.
+
+The desktop app bundles Cascadia Code, Copyright (c) 2019 - Present, Microsoft
+Corporation, with Reserved Font Name Cascadia Code, under the SIL Open Font
+License 1.1 (gg-app/src/assets/fonts/cascadia-code/LICENSE.txt).
+
+The desktop app's Home hero runs the icosahedron and dissolve pieces of
+ascii.rest 0.4.0, Copyright (c) 2026 bas3line, under the MIT License
+(gg-app/src/vendor/ascii-rest/LICENSE).

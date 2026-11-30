@@ -58,6 +58,9 @@ mod process;
 mod settings;
 mod state;
 mod tray;
+mod window_drag;
+mod window_sessions;
+mod window_zoom;
 mod windows;
 
 use commands::agent_admin::*;
@@ -145,9 +148,12 @@ pub fn run() {
             ..Default::default()
         })
         .manage(Windows::default())
+        .manage(windows::PendingReveals::default())
         .manage(RestoreTargets::default())
         .manage(AppExiting::default())
         .manage(FocusedWindow::default())
+        .manage(window_sessions::WindowSessions::default())
+        .manage(window_zoom::ZoomState::default())
         .manage(MoveDebounce::default())
         .manage(TrayState::default())
         .manage(TrayIntents::default())
@@ -163,7 +169,6 @@ pub fn run() {
             paths::open_permissions_settings,
             commands::files::read_dropped_file_attachment,
             commands::files::open_project_path,
-            commands::files::open_image_data,
             commands::files::read_chat_image,
             commands::files::save_chat_image,
             commands::files::open_url,
@@ -174,10 +179,11 @@ pub fn run() {
             commands::agent::agent_delete_jiwa,
             commands::agent::agent_progress,
             commands::agent::agent_trophies,
-            commands::poll::agent_poll_get,
-            commands::poll::agent_poll_vote,
+            commands::agent::agent_background_sessions,
             commands::agent::agent_keep_awake_get,
             commands::agent::agent_keep_awake_set,
+            commands::agent::agent_session_rename,
+            commands::agent::agent_session_trash,
             commands::agent::agent_usage,
             commands::agent::agent_prompt,
             commands::agent::agent_cancel,
@@ -222,8 +228,10 @@ pub fn run() {
             commands::agent::agent_commands,
             windows::setup_windows,
             windows::new_window,
+            windows::open_session_window,
             windows::open_whatsnew_window,
             windows::reveal_whatsnew_window,
+            windows::reveal_window,
             windows::select_project,
             commands::agent_admin::agent_projects,
             commands::agent_admin::agent_goals,
@@ -270,6 +278,11 @@ pub fn run() {
             commands::agent_admin::agent_mcp_login,
             windows::focus_window_by_offset,
             windows::arrange_all,
+            window_sessions::report_window_session,
+            window_sessions::list_window_sessions,
+            window_sessions::focus_window,
+            window_zoom::zoom_window,
+            window_drag::begin_window_drag,
             settings::window_restore_target,
             tray::window_tray_intent,
             tray::set_update_available,
@@ -335,8 +348,10 @@ pub fn run() {
                         });
                     }
                 }
-                // Update peers: the closed window is gone from the reading order.
+                // Update peers: the closed window is gone from the reading order
+                // and from every sidebar's live status.
                 broadcast_window_order(app);
+                window_sessions::remove_window_session(app, window.label());
                 // The last workspace window closed: transient windows (the
                 // whatsnew) must not keep the app alive
                 // on their own, so close them and let the normal quit run.

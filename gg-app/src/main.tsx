@@ -1,15 +1,19 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import ReactDOM from "react-dom/client";
 import { error as logError, attachConsole } from "@tauri-apps/plugin-log";
 import App from "./App";
+import { revealWindow } from "./agent";
 import { AppErrorBoundary } from "./AppErrorBoundary";
 import { ZoomController } from "./ZoomController";
 import { TooltipLayer } from "./TooltipLayer";
+import { ImageViewerHost } from "./ImageViewer";
 import { WhatsNewModal } from "./WhatsNewModal";
 import { tagPlatform } from "./platform";
 import { installColorScheme } from "./color-scheme";
 import { parseMode } from "./whatsnew-content";
 import { installMotionAttribute } from "./window-motion";
+import { installResizeQuiet } from "./resize-quiet";
+import { installTitleBar } from "./title-bar";
 
 // Release history belongs to the notes window, not every workspace's startup.
 const WhatsNewWindow = lazy(() =>
@@ -33,6 +37,12 @@ tagPlatform();
 // before the first paint: a window restored in the background starts still.
 installMotionAttribute();
 
+// A resizing window drops its blurs and loops for the drag (resize-quiet.ts).
+installResizeQuiet();
+
+// macOS: title-bar drags and double-click zooms run by the app (title-bar.ts).
+if (document.documentElement.classList.contains("platform-macos")) installTitleBar();
+
 // <html data-theme> picks the light or dark token set (App.css); set it before
 // the first paint so a light window never flashes dark.
 installColorScheme();
@@ -40,6 +50,15 @@ installColorScheme();
 // React render/effect failures land in the shared log file like window errors do.
 function captureReactError(culprit: string, error: unknown, componentStack?: string): void {
   void logError(`${culprit}: ${String(error)}${componentStack ? `\n${componentStack}` : ""}`);
+}
+
+/** Shows a window built hidden once React has committed its first frame. No
+ * timer: a hidden window's timers can be throttled. */
+function RevealOnFirstFrame(): null {
+  useEffect(() => {
+    void revealWindow();
+  }, []);
+  return null;
 }
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement, {
@@ -74,7 +93,9 @@ if (params.get("whatsnew") === "1") {
       </AppErrorBoundary>
       <ZoomController />
       <TooltipLayer />
+      <ImageViewerHost />
       <WhatsNewModal />
+      <RevealOnFirstFrame />
     </>,
   );
 }

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { theme } from "./theme";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
 import { withViewTransition } from "./view-transition";
 import { Dropdown } from "./Dropdown";
 import { mcpElicit, subscribe, type McpElicitAction, type SidecarEvent } from "./agent";
+import { Field, FormActions, FormField, Pill, SetNote, SetRow, Switch } from "./settings-ui";
 
 /** One `mcp_elicit` SSE frame: a server asking for input mid tool call. */
 interface ElicitRequest {
@@ -203,9 +203,7 @@ export function McpElicitModal(): React.ReactElement | null {
       <div className="login-modal-desc">{current.message}</div>
 
       {fields.length === 0 && (
-        <div className="modal-hint" style={{ color: theme.textMuted }}>
-          This server asked for confirmation without any fields.
-        </div>
+        <SetNote>This server asked for confirmation without any fields.</SetNote>
       )}
 
       {fields.map(([name, field]) => {
@@ -214,87 +212,82 @@ export function McpElicitModal(): React.ReactElement | null {
         const value = values[name];
         const fieldId = `mcp-elicit-${current.id}-${name}`;
         const describedBy = field.description ? `${fieldId}-desc` : undefined;
-        const suffix = required.has(name) ? " *" : "";
-        const isBoolean = field.type === "boolean";
-        return (
-          <div key={name}>
-            {/* A checkbox carries its own label text, so a heading above it
-                would just say the same thing twice. */}
-            {!isBoolean && (
-              <label className="modal-label" style={{ color: theme.textMuted }} htmlFor={fieldId}>
-                {label}
-                {suffix}
-              </label>
-            )}
-            {field.description && (
-              <div id={describedBy} className="modal-hint" style={{ color: theme.textMuted }}>
-                {field.description}
-              </div>
-            )}
+        const named = `${label}${required.has(name) ? " *" : ""}`;
 
-            {isBoolean && (
-              <label className="modal-radio mcp-elicit-boolean">
-                <input
-                  id={fieldId}
-                  type="checkbox"
-                  checked={value === true}
-                  disabled={busy}
-                  aria-describedby={describedBy}
-                  onChange={(e) => setValue(name, e.target.checked)}
-                />
-                <span style={{ color: theme.text }}>
-                  {label}
-                  {suffix}
-                </span>
-              </label>
-            )}
+        // A switch carries its own name in its row, so a heading above it
+        // would just say the same thing twice.
+        if (field.type === "boolean") {
+          return (
+            <SetRow key={name} name={named} desc={field.description} on={value === true}>
+              <Switch
+                checked={value === true}
+                label={named}
+                disabled={busy}
+                onChange={(next) => setValue(name, next)}
+              />
+            </SetRow>
+          );
+        }
 
-            {choices && !isBoolean && isMultiSelect(field) && (
-              <div className="mcp-elicit-choices" role="group" aria-labelledby={fieldId}>
+        if (choices && isMultiSelect(field)) {
+          const labelId = `${fieldId}-label`;
+          return (
+            <FormField
+              key={name}
+              label={named}
+              labelId={labelId}
+              hint={field.description}
+              hintId={describedBy}
+            >
+              <div role="group" aria-labelledby={labelId} aria-describedby={describedBy}>
                 {choices.map((choice) => {
                   const selected = Array.isArray(value) && value.includes(choice.value);
                   return (
-                    <label key={choice.value} className="modal-radio">
-                      <input
-                        type="checkbox"
+                    <SetRow key={choice.value} name={choice.label} on={selected}>
+                      <Switch
                         checked={selected}
+                        label={choice.label}
                         disabled={busy}
-                        onChange={(e) => {
+                        onChange={(next) => {
                           const list = Array.isArray(value) ? value : [];
                           setValue(
                             name,
-                            e.target.checked
-                              ? [...list, choice.value]
-                              : list.filter((v) => v !== choice.value),
+                            next ? [...list, choice.value] : list.filter((v) => v !== choice.value),
                           );
                         }}
                       />
-                      <span style={{ color: theme.text }}>{choice.label}</span>
-                    </label>
+                    </SetRow>
                   );
                 })}
               </div>
-            )}
+            </FormField>
+          );
+        }
 
-            {choices && !isBoolean && !isMultiSelect(field) && (
+        return (
+          <FormField
+            key={name}
+            label={named}
+            htmlFor={fieldId}
+            hint={field.description}
+            hintId={describedBy}
+          >
+            {choices ? (
               // Not a native <select>: on Windows/Linux the webview's popup can
               // open but not commit a choice (see supportsNativeSelectPopup).
               <Dropdown
                 id={fieldId}
                 describedBy={describedBy}
-                label={`${label}${suffix}`}
+                label={named}
                 options={[{ value: "", label: "Select…" }, ...choices]}
                 value={typeof value === "string" ? value : ""}
                 disabled={busy}
                 onChange={(next) => setValue(name, next)}
               />
-            )}
-
-            {!choices && !isBoolean && (
-              <input
+            ) : (
+              <Field
                 id={fieldId}
-                className="modal-input"
-                style={{ color: theme.text, background: theme.inputBackground }}
+                wide
                 aria-describedby={describedBy}
                 type={
                   field.type === "number" || field.type === "integer"
@@ -316,20 +309,16 @@ export function McpElicitModal(): React.ReactElement | null {
                 }}
               />
             )}
-          </div>
+          </FormField>
         );
       })}
 
-      {error && (
-        <div className="login-status" style={{ color: theme.error }}>
-          {error}
-        </div>
-      )}
+      {error && <SetNote tone="bad">{error}</SetNote>}
 
-      <div className="modal-actions">
-        <button className="modal-btn" disabled={busy} onClick={() => void answer("decline")}>
+      <FormActions>
+        <Pill disabled={busy} onClick={() => void answer("decline")}>
           Decline
-        </button>
+        </Pill>
         <ModalDismissButton
           disabled={busy}
           animateDismiss={false}
@@ -337,14 +326,14 @@ export function McpElicitModal(): React.ReactElement | null {
         >
           Cancel
         </ModalDismissButton>
-        <button
-          className="modal-btn primary"
+        <Pill
+          primary
           disabled={busy || !complete}
           onClick={() => void answer("accept", toContent(current.requestedSchema, values))}
         >
           {busy ? "Sending…" : "Send"}
-        </button>
-      </div>
+        </Pill>
+      </FormActions>
     </Modal>
   );
 }

@@ -88,7 +88,7 @@ describe("MemoryModal", () => {
     expect(await screen.findByText("Ken prefers concise, scannable answers.")).toBeDefined();
     const title = document.querySelector(".memory-modal-title");
     expect(title?.textContent).toContain("Brain");
-    expect(title?.querySelector(".badge")?.textContent).toBe("1");
+    expect(title?.querySelector("small")?.textContent).toBe("1");
     expect(screen.getByRole("tab", { name: "Memories" }).getAttribute("aria-selected")).toBe(
       "true",
     );
@@ -97,7 +97,7 @@ describe("MemoryModal", () => {
     expect(screen.getByLabelText("Importance 5 of 5")).toBeDefined();
   });
 
-  it("switches the table and total badge to Jiwa by click or arrow key", async () => {
+  it("switches the table and total count to Jiwa by click or arrow key", async () => {
     render(<MemoryModal onClose={vi.fn()} />);
     await screen.findByText("Ken prefers concise, scannable answers.");
     const memoriesTab = screen.getByRole("tab", { name: "Memories" });
@@ -107,7 +107,7 @@ describe("MemoryModal", () => {
     expect(await screen.findByText("Call yourself Blargo in chat.")).toBeDefined();
     expect(screen.getByRole("columnheader", { name: "Instruction" })).toBeDefined();
     expect(screen.getByRole("tab", { name: "Jiwa" }).getAttribute("aria-selected")).toBe("true");
-    expect(document.querySelector(".memory-modal .badge")?.textContent).toBe("1");
+    expect(document.querySelector(".memory-modal-title small")?.textContent).toBe("1");
   });
 
   it("deletes exactly one entry from the active table", async () => {
@@ -123,7 +123,7 @@ describe("MemoryModal", () => {
     await waitFor(() => expect(deleteJiwaMock).toHaveBeenCalledWith("jiwa-1"));
     expect(deleteMemoryMock).not.toHaveBeenCalled();
     expect(await screen.findByText("No Jiwa instructions yet.")).toBeDefined();
-    expect(document.querySelector(".memory-modal .badge")?.textContent).toBe("0");
+    expect(document.querySelector(".memory-modal-title small")?.textContent).toBe("0");
   });
 
   it("renders a load error for the active table", async () => {
@@ -168,12 +168,12 @@ describe("MemoryModal", () => {
 
     eventHandler?.({ type: "memory_change", data: { count: 2 } });
     expect(await screen.findByText("Ken is building durable chat memory.")).toBeDefined();
-    expect(document.querySelector(".memory-modal .badge")?.textContent).toBe("2");
+    expect(document.querySelector(".memory-modal-title small")?.textContent).toBe("2");
 
     eventHandler?.({ type: "jiwa_change", data: { count: 2 } });
     fireEvent.click(screen.getByRole("tab", { name: "Jiwa" }));
     expect(await screen.findByText("Never end with a generic offer to help.")).toBeDefined();
-    expect(document.querySelector(".memory-modal .badge")?.textContent).toBe("2");
+    expect(document.querySelector(".memory-modal-title small")?.textContent).toBe("2");
     expect(isMemoryChangeEventMock).toHaveBeenCalled();
     expect(isJiwaChangeEventMock).toHaveBeenCalled();
     expect(subscribeMock).toHaveBeenCalledOnce();

@@ -8,10 +8,10 @@ import type { SettingsScreen as SettingsScreenType } from "./SettingsScreen";
 // from a screen that has never loaded it (a fresh module graph), and the chunk
 // arrives only when the test says so.
 const about = { requested: false, arrive: () => {} };
-vi.mock("./SettingsModal", () => ({ SettingsModal: () => <p>general page</p> }));
-vi.mock("./McpModal", () => ({ McpModal: () => <p>mcp page</p> }));
-vi.mock("./SteroidsModal", () => ({ SteroidsModal: () => <p>steroids page</p> }));
-vi.mock("./TelegramSettingsModal", () => ({ TelegramSettingsModal: () => <p>telegram setup</p> }));
+vi.mock("./GeneralPage", () => ({ GeneralPage: () => <p>general page</p> }));
+vi.mock("./McpPage", () => ({ McpPage: () => <p>mcp page</p> }));
+vi.mock("./SteroidsPage", () => ({ SteroidsPage: () => <p>steroids page</p> }));
+
 vi.mock("./LoginScreen", () => ({ LoginScreen: () => <p>providers page</p> }));
 vi.mock("./agent", () => ({
   waitForReady: () => Promise.resolve(),

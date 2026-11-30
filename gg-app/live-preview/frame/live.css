@@ -49,7 +49,7 @@ body {
 /* The window: a small copy of the app's chat view, on the app's own shell
    (.app: its background and ambient glow, App.css). Solid, so the page never
    shows through; the conversation scrolls up under the app's frosted title
-   bar (.chat-head, Deck.css) and down under the deck's frost, as in the app. */
+   row (.lp-head) and down under the deck's frost, as in the app. */
 .lp-window {
   position: relative;
   isolation: isolate;
@@ -73,6 +73,42 @@ body {
   padding-top: 40px;
 }
 
+/* The title row, 40px like the app's: the folder bright, the branch dim. */
+.lp-head {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 40px;
+  padding: 0 var(--space-4) 0 var(--space-8);
+  background: color-mix(in srgb, var(--panel-solid) 82%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.lp-head-title {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--bright);
+}
+.lp-head-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-head-title .sub {
+  flex: 0 1 auto;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+
 .thread {
   /* Positioned, so it paints above the glow (.app::before), like .transcript-frame. */
   position: relative;
@@ -80,7 +116,7 @@ body {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* Clear of the title bar at rest, like .transcript under .chat-head. */
+  /* Clear of the title row at rest. */
   padding: calc(40px + var(--space-4)) var(--space-8) var(--space-4);
   scroll-padding-top: 48px;
   scrollbar-width: thin;

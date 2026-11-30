@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { Trophy, TrophySnapshot, TrophyTier } from "./agent";
 import { PanelHead } from "./DeckPanelHead";
+import { PixelMark } from "./PixelMark";
+import { ListSkeleton } from "./Skeleton";
 
 type TrophyTab = "earned" | "locked";
 
@@ -17,39 +19,23 @@ const DATE = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
 });
 
-/** The cup, filled, for medals (the rail key uses the outlined Iconoir glyph). */
-export function TrophyMedal({
-  tier,
+/** A trophy's mark: the pixel cup, lit when earned, dim while still to earn. */
+export function TrophyMark({
   locked = false,
-  shine = false,
-  className = "trophy-medal",
+  cw = 3,
+  className = "",
 }: {
-  tier: TrophyTier;
   locked?: boolean;
-  /** A light sweep layer the unlock card animates across the medal. */
-  shine?: boolean;
+  cw?: number;
   className?: string;
 }): React.ReactElement {
   return (
     <span
-      className={className}
-      data-tier={tier}
+      className={`trophy-mark${className ? ` ${className}` : ""}`}
       data-locked={locked || undefined}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 24 24" focusable="false">
-        <path d="M7 4h10v4.5a5 5 0 0 1-10 0V4z" fill="currentColor" />
-        <path
-          d="M7 6H4.6a2.6 2.6 0 0 0 2.9 4.1M17 6h2.4a2.6 2.6 0 0 1-2.9 4.1"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-        <path d="M12 13.5V17" stroke="currentColor" strokeWidth="2" />
-        <rect x="8" y="17" width="8" height="3.2" rx="1" fill="currentColor" />
-      </svg>
-      {shine && <span className="tu-shine" />}
+      <PixelMark name="trophy" cw={cw} />
     </span>
   );
 }
@@ -117,7 +103,7 @@ export function TrophiesPanel({
         tabIndex={-1}
       >
         {!snapshot ? (
-          <p className="deck-note">Loading&hellip;</p>
+          <ListSkeleton rows={4} />
         ) : list.length === 0 ? (
           <p className="deck-note">
             {tab === "earned"
@@ -156,14 +142,11 @@ function TrophyRow({ trophy: t }: { trophy: Trophy }): React.ReactElement {
   const pct = t.goal > 0 ? Math.round((t.current / t.goal) * 100) : 0;
   return (
     <li className="trophy-row" data-earned={earned || undefined}>
-      <TrophyMedal tier={t.tier} locked={!earned} />
+      <TrophyMark locked={!earned} />
       <div className="trophy-main">
         <div className="trophy-head">
           <span className="trophy-title">{t.title}</span>
-          <span className="trophy-tier">
-            <span className="tier-dot" data-tier={t.tier} aria-hidden="true" />
-            {TIER_NAME[t.tier]}
-          </span>
+          <span className="trophy-tier">{TIER_NAME[t.tier]}</span>
         </div>
         {t.description && <p className="trophy-desc">{t.description}</p>}
         {earned ? (
@@ -177,7 +160,6 @@ function TrophyRow({ trophy: t }: { trophy: Trophy }): React.ReactElement {
               <div className="trophy-progress">
                 <span
                   className="sc-bar"
-                  data-tier={t.tier}
                   role="progressbar"
                   aria-label={`${t.title} progress`}
                   aria-valuemin={0}

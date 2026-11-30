@@ -1,5 +1,4 @@
 import {
-  Activity,
   Suspense,
   lazy,
   useState,
@@ -53,7 +52,6 @@ import {
   restoreTarget,
   acceptPlan as acceptPlanIPC,
   subscribe,
-  isSecondaryWindow,
   windowLabel,
   setWindowTitle,
   workspaceProductName,
@@ -67,6 +65,15 @@ import {
   searchFiles,
   type PromptSegment,
   answerAskUser,
+  selectWorkspace,
+  importTranscript,
+  openProjectPath,
+  focusWindow,
+  openSessionWindow,
+  setProjectHidden,
+  reportWindowSession,
+  type SessionStatus,
+  type WindowSessionMode,
 } from "./agent";
 import {
   answerAskItem,
@@ -85,34 +92,17 @@ import { KenActivityBar } from "./KenActivityBar";
 import { useTaskActivity } from "./useTaskActivity";
 import { useKenMentor } from "./useKenMentor";
 import { useAutopilot } from "./useAutopilot";
-import { useAgentEvents, type RunEnd } from "./useAgentEvents";
-import { LiveToolPanel, type LiveToolEntry } from "./LiveToolPanel";
-import { CritterFloor, collectFloorAgents, type CritterGroup } from "./CritterFloor";
-import { COORDINATOR_KEY, goalViewFor } from "./goal-world-agents";
+import { useAgentEvents } from "./useAgentEvents";
+import { collectFloorAgents, type CritterGroup } from "./floor-agents";
+import { AsciiLane } from "./AsciiLane";
 import {
+  COORDINATOR_KEY,
   EMPTY_TALLY,
-  blockingAsk,
   coordinatorAtWork,
   floorPhase,
   tallyGoal,
   type GoalTally,
 } from "./goal-progress";
-import { latestKenLine } from "./goal-ken-talk";
-import { kenStatusOf, lastRunOf } from "./goal-ken-status";
-import {
-  FINISH_SETTLE_MS,
-  goalFinishOf,
-  goalIsQuiet,
-  openStretch,
-  recordRun,
-  type GoalFinish,
-  type GoalRun,
-} from "./goal-finish";
-// The farm (its art, map and simulation) loads on demand, so it adds nothing
-// to the app's start-up bundle; it is only needed once a goal has started.
-const GoalWorld = lazy(() =>
-  import("./GoalWorld").then((module) => ({ default: module.GoalWorld })),
-);
 import { ModelSelect, loadModelsInto } from "./ModelSelect";
 import {
   describeSchedule,
@@ -134,12 +124,11 @@ import { MemoryModal } from "./MemoryModal";
 import { GoalSettingsModal } from "./GoalSettingsModal";
 import { isHiddenScroller } from "./transcript-pin";
 import { emptyTranscriptStatus } from "./transcript-status";
-import { WakeScreen } from "./WakeScreen";
 import { MotionStarters } from "./MotionStarters";
 import { ConfirmModal } from "./ConfirmModal";
 import { InitGitModal } from "./InitGitModal";
 import type { PlanDecision } from "./PlanDecisionNotice";
-import { KenPowerBanner } from "./KenPowerBanner";
+import { AsciiNotice, KenPowerBanner } from "./KenPowerBanner";
 import { PlanReviewModal } from "./PlanReviewModal";
 import { McpElicitModal } from "./McpElicitModal";
 import { ProjectPicker } from "./ProjectPicker";
@@ -150,24 +139,41 @@ import { ChatPicker } from "./ChatPicker";
 const GoalPicker = lazy(() =>
   import("./GoalPicker").then((module) => ({ default: module.GoalPicker })),
 );
-import { BackButton } from "./BackButton";
-import { HomeScreen } from "./HomeScreen";
+import { HomeView, type HomeCard } from "./HomeView";
+import { HomeLead } from "./HomeLead";
+import { paradeOf } from "./CritterParade";
+import { projectCritter } from "./critter-silhouette";
+import { StudioIcon } from "./studio-icons";
 import { SettingsModal } from "./SettingsModal";
-import { initialEntryView, type EntryView } from "./app-entry-view";
+import type { EntryView } from "./app-entry-view";
+import { useShell } from "./useShell";
+import { AppShell } from "./AppShell";
+import type { IconRailProps, StartMode } from "./IconRail";
+import type { SessionSidebarProps } from "./SessionSidebar";
+import { StatusGlyph } from "./StatusGlyph";
+import {
+  useModeList,
+  useSidebarProjects,
+  type SidebarProject,
+  type SidebarSession,
+  type SidebarView,
+} from "./useWindowSessions";
+import { routeSessionClick, sessionView, sidebarViewFor } from "./sidebar-routing";
+import { useSetupReady } from "./useSetupReady";
+import { useSubscriptionUsage } from "./TitleUsageMeter";
 import { showsQueuedBubble, submitDisposition } from "./submit-disposition";
 import { Toaster } from "./Toaster";
-import { Confetti } from "./Confetti";
 import { ScorecardPanel } from "./Scorecard";
 import { useWindowFocused } from "./useWindowFocused";
-import { WorkspaceHeader } from "./WorkspaceHeader";
 import { formatWorkspaceTitle } from "./workspace-title";
-import { chatTitle, firstUserPrompt } from "./chat-title";
+import { chatTitle, firstPromptTitle, firstUserPrompt } from "./chat-title";
 import { useProgress } from "./useProgress";
 import { useTrophies } from "./useTrophies";
 import { TrophyUnlock } from "./TrophyUnlock";
 import { SettingsScreen, type SettingsTabId } from "./SettingsScreen";
 import { PromptSendProvider } from "./Markdown";
 import { TranscriptSkeleton } from "./Skeleton";
+import { DeleteGoalModal, DeleteSessionModal, RenameSessionModal } from "./SessionDialogs";
 import { recoverPromptLabel } from "./prompt-labels";
 import { playSound } from "./sounds";
 import { countPlanSteps } from "./plan-steps";
@@ -182,22 +188,21 @@ import {
   type PendingAttachment,
 } from "./attachments";
 import { TranscriptRow } from "./TranscriptRow";
-import { nextId, lastIssuedId, type Item } from "./transcript-item";
+import { nextId, lastIssuedId, type Item, type LiveToolEntry } from "./transcript-item";
 import { useTranscriptScroll } from "./useTranscriptScroll";
 import { useTrayIntents } from "./useTrayIntents";
 import { useAttachments } from "./useAttachments";
 import { useDragOverlay, useWindowFileDrop } from "./useFileDrop";
 import { DeckMenu, TitleBarActions } from "./WorkspaceHeaderActions";
+import { setProjectPinned } from "./session-marks";
 import { dockStepped, nextDockHeight } from "./dock-height";
-import { finishEntrances } from "./finish-entrances";
+import { captureAnchor, restoreAnchor } from "./scroll-anchor";
 import { Deck, type DeckPanelId } from "./Deck";
 import { ProjectHealthPanel } from "./ProjectHealthBadge";
 import { useChecklist } from "./useChecklist";
 import { useProjectNotes } from "./useProjectNotes";
-import { useChromeToggles } from "./useChromeToggles";
 import { useTranscriptExport } from "./useTranscriptExport";
 import { useWindowOrder } from "./useWindowOrder";
-import { dropHiddenFocus } from "./hidden-focus";
 import { Composer, type ShellMenu } from "./Composer";
 import { UpdateBanner } from "./UpdateBanner";
 import { usePromptHistory } from "./usePromptHistory";
@@ -208,6 +213,7 @@ import "./App.css";
 import { queueIdsForBubbles } from "./queued-bubble";
 import "./Deck.css";
 import "./Trophies.css";
+import "./Studio.css";
 
 const DEFAULT_INPUT_PLACEHOLDER = "Type a message, / commands, @ files, @Ken for help";
 const INPUT_PLACEHOLDERS = [
@@ -263,6 +269,20 @@ const SCHEDULE_COMMAND: SlashCommand = {
 
 export type { Item, TranscriptImage } from "./transcript-item";
 
+/** A session's title for the sidebar and title row: its first prompt, one line. */
+function sessionTitleOf(prompt: string | null | undefined): string {
+  const text = prompt?.replace(/\s+/g, " ").trim() ?? "";
+  if (!text) return "New session";
+  const chars = Array.from(text);
+  return chars.length <= 60 ? text : `${chars.slice(0, 60).join("").trimEnd()}\u2026`;
+}
+
+/** " in <folder>" for a suggestion's wording, or nothing. */
+function folderNameOf(cwd: string | undefined): string {
+  const name = cwd?.split(/[\\/]/).filter(Boolean).pop();
+  return name ? ` in ${name}` : "";
+}
+
 function App(): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const liveRegionRef = useRef<HTMLDivElement>(null);
@@ -311,7 +331,8 @@ function App(): React.ReactElement {
   const [, setRankCelebrateNonce] = useState<string | null>(null);
   const [xpChips, setXpChips] = useState<Array<{ id: string; label: string }>>([]);
   const lastProgressXpRef = useRef<number | null>(null);
-  const [confettiNonce, setConfettiNonce] = useState<string | null>(null);
+  // "LEVEL 12" over the chat when a level is reached.
+  const [levelNotice, setLevelNotice] = useState<{ key: string; label: string } | null>(null);
   const [input, setInput] = useState("");
   const [shellSuggestions, setShellSuggestions] = useState<ShellSuggestion[]>([]);
   const [shellIndex, setShellIndex] = useState(0);
@@ -370,6 +391,8 @@ function App(): React.ReactElement {
   // alongside the count because the sidecar is the source of truth for both.
   const [queuedMessages, updateQueuedMessages] = useState<QueuedMessage[]>([]);
   const [state, setState] = useState<AgentState | null>(null);
+  // The sidebar list to keep while a switched-to workspace loads (sidebarViewFor).
+  const [loadingView, setLoadingView] = useState<SidebarView | null>(null);
   // Transient "KEN IS ON"/"KEN IS OFF" takeover banner shown when Autopilot
   // is toggled. Null = not showing; the banner clears itself via `onDone`
   // once its slide-out animation finishes.
@@ -508,10 +531,21 @@ function App(): React.ReactElement {
   }, []);
   // The chat never leaves the screen for the checklist any more.
   const chatView = useMemo(() => ({ visible: true }), []);
-  // Every window chooses a code or chat workspace before connecting. Mode stays
-  // separate from picker visibility so restore and reopened pickers are explicit.
-  const [needsProject, setNeedsProject] = useState(true);
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("code");
+  // The window shell: which screen shows before a session is chosen, the
+  // reopened picker, the workspace mode, and the sidebar (useShell.ts).
+  const shell = useShell();
+  const {
+    needsProject,
+    setNeedsProject,
+    workspaceMode,
+    setWorkspaceMode,
+    entryView,
+    setEntryView,
+    settingsTab,
+    setSettingsTab,
+    showPicker,
+    setShowPicker,
+  } = shell;
   const rawProjectHealth = state?.projectHealth;
   const projectHealth = useMemo(
     () => (workspaceMode === "code" ? parseProjectHealth(rawProjectHealth) : null),
@@ -519,11 +553,6 @@ function App(): React.ReactElement {
   );
   // False until the boot-time workspace-restore check resolves.
   const [restoreChecked, setRestoreChecked] = useState(false);
-  // Every window starts from the mode-neutral home screen before choosing Code or Chat.
-  const [entryView, setEntryView] = useState<EntryView>(initialEntryView(isSecondaryWindow));
-  const [settingsTab, setSettingsTab] = useState<SettingsTabId>("general");
-  // Re-open the matching session picker over an already-open workspace.
-  const [showPicker, setShowPicker] = useState(false);
   // Bumped on each workspace/session choice to force re-hydration.
   const [hydrateNonce, setHydrateNonce] = useState(0);
   const { activity, handleActivityEvent } = useTaskActivity(hydrateNonce);
@@ -531,7 +560,6 @@ function App(): React.ReactElement {
   const [confirmNewSession, setConfirmNewSession] = useState(false);
   /** The added folder being removed right now (Remove folder panel). */
   const [removingFolder, setRemovingFolder] = useState<string | null>(null);
-  const { toolsHidden, setToolsHiddenPersisted, toggleTools } = useChromeToggles(chatLayout);
   const [newSessionBusy, setNewSessionBusy] = useState(false);
   const { exporting, exportTranscript } = useTranscriptExport();
   const {
@@ -554,8 +582,8 @@ function App(): React.ReactElement {
   // Infinity while hydrating: nothing animates until the history is settled.
   const [liveFromId, setLiveFromId] = useState(Number.POSITIVE_INFINITY);
   const entrances = useMemo(() => createEntranceLifetime(liveFromId), [liveFromId]);
-  // Children consume before playback. This parent effect also settles messages
-  // received while Activity is hidden, when their own effects cannot run.
+  // Children consume before playback; this parent effect settles the newest
+  // message too, in case its row's own effect never ran.
   useLayoutEffect(() => {
     const last = items[items.length - 1];
     if (last) entrances.settle(last.id);
@@ -638,22 +666,15 @@ function App(): React.ReactElement {
 
   useEffect(() => {
     if (!levelUp || !levelUpNonce) return;
-    toast(`Rank up! → ${levelUp.rankName}`, "success", 5200);
+    toast(`Level ${levelUp.to}: ${levelUp.rankName}`, "success", 5200);
     // Rank-up visuals show everywhere; the sound only plays in the earning window.
     if (levelUpOrigin) playSound("levelUp");
     setRankCelebrateNonce(levelUpNonce);
     const clearRank = window.setTimeout(() => setRankCelebrateNonce(null), 2400);
-
-    const crossedTier = Math.floor((levelUp.from - 1) / 5) !== Math.floor((levelUp.to - 1) / 5);
-    let clearConfetti = 0;
-    if (crossedTier) {
-      setConfettiNonce(levelUpNonce);
-      clearConfetti = window.setTimeout(() => setConfettiNonce(null), 1900);
-    }
+    setLevelNotice({ key: levelUpNonce, label: `LEVEL ${levelUp.to}` });
 
     return () => {
       window.clearTimeout(clearRank);
-      if (clearConfetti) window.clearTimeout(clearConfetti);
     };
   }, [levelUp, levelUpNonce, levelUpOrigin]);
 
@@ -690,6 +711,7 @@ function App(): React.ReactElement {
   // transcript unmounts whenever a picker/home view takes over the window, and a
   // mount-time effect would observe a stale (or null) node after it comes back.
   const transcriptRoRef = useRef<ResizeObserver | null>(null);
+  const transcriptAnchorOffRef = useRef<(() => void) | null>(null);
   const attachTranscript = useCallback(
     (el: HTMLDivElement | null) => {
       scrollRef.current = el;
@@ -699,17 +721,30 @@ function App(): React.ReactElement {
       }
       transcriptRoRef.current?.disconnect();
       transcriptRoRef.current = null;
+      transcriptAnchorOffRef.current?.();
+      transcriptAnchorOffRef.current = null;
       if (!el || typeof ResizeObserver === "undefined") return;
+      // Where the reader is, so a resize that reflows the text keeps it there
+      // (WebKit has no CSS scroll anchoring).
+      let anchor = captureAnchor(el);
+      const remember = (): void => {
+        anchor = captureAnchor(el);
+      };
+      el.addEventListener("scroll", remember, { passive: true });
       const ro = new ResizeObserver(() => {
+        if (!stickToBottomRef.current && restoreAnchor(el, anchor))
+          lastScrollTopRef.current = el.scrollTop;
         // Record the new size here too: a resize with no scroll event would
         // otherwise make the reader's next scroll read as layout.
         noteTranscriptViewport(el);
         if (chatLayout.resized()) maybeScrollToBottom();
+        remember();
       });
       ro.observe(el);
       transcriptRoRef.current = ro;
+      transcriptAnchorOffRef.current = () => el.removeEventListener("scroll", remember);
     },
-    [maybeScrollToBottom, chatLayout, lastScrollTopRef, noteTranscriptViewport],
+    [maybeScrollToBottom, chatLayout, lastScrollTopRef, noteTranscriptViewport, stickToBottomRef],
   );
 
   // The dock floats over the conversation's bottom edge, so the transcript
@@ -747,7 +782,12 @@ function App(): React.ReactElement {
         // A step nobody captured (a panel opening, a draft wrapping or being
         // deleted). The transcript has not heard yet, so its rows are still
         // where they were: capture them here and glide, instead of following.
-        const glide = dockStepped(current, next) && !chatLayout.capturing();
+        // Mid-resize the box just follows: gliding rows on every frame of a
+        // drag made the whole chat jitter.
+        const glide =
+          dockStepped(current, next) &&
+          !chatLayout.capturing() &&
+          !document.documentElement.hasAttribute("data-resizing");
         if (glide) chatLayout.capture();
         frame.style.setProperty("--dock-h", next);
         if (!glide) maybeScrollToBottom();
@@ -1041,15 +1081,6 @@ function App(): React.ReactElement {
     );
   }, []);
 
-  // Every run of a started goal, for its finish card (see goal-finish). The
-  // event hook reports each run as it ends; only a started goal's are kept.
-  const [goalRuns, setGoalRuns] = useState<readonly GoalRun[]>([]);
-  const goalRunTargetRef = useRef<string | null>(null);
-  const recordGoalRun = useCallback((run: RunEnd) => {
-    const goalId = goalRunTargetRef.current;
-    if (goalId) setGoalRuns((runs) => recordRun(runs, { ...run, goalId }));
-  }, []);
-
   // Build-session SSE handling + assistant-streaming helpers live in the
   // useAgentEvents hook (mirrors useKenMentor). It owns the event machine's
   // private refs + the streaming helpers; App keeps owning the build-session
@@ -1105,7 +1136,6 @@ function App(): React.ReactElement {
     stickToBottomRef,
     liveText,
     onGoalNeedsResume: resumeCutOffGoal,
-    onRunEnd: recordGoalRun,
   });
 
   // Run the connect/ready flow against the current sidecar and hydrate state,
@@ -1980,11 +2010,7 @@ function App(): React.ReactElement {
     [],
   );
 
-  // ── Goal world ──
-  // A started goal opens on its Workers view: the critters at work, edge to
-  // edge, in place of the chat, input and footer. The header's Chat | Workers
-  // switch flips between that and the full conversation (with its input).
-  const [goalChatFor, setGoalChatFor] = useState<string | null>(null);
+  // ── Goal ──
   // Pause stops the current run and its workers (the same cancel as Stop) and
   // keeps the goal put, even across restarts; resume carries it on.
   const setGoalPaused = useCallback(
@@ -2010,14 +2036,9 @@ function App(): React.ReactElement {
     },
     [running, requestCancel, state?.goal?.paused],
   );
-  // The Workers view runs under the (see-through) header; it keeps the
-  // workshop clear of whatever height the header has.
-  const workspaceHeaderRef = useRef<HTMLDivElement>(null);
-  const { activeGoalId, view: goalView } = goalViewFor(state?.goal, goalChatFor);
-  const goalWorldOpen = goalView === "workers";
-  // When the current run began, for the activity bar's timer. Kept here, not
-  // in the bar: the bar lives in the chat, which the Workers view hides, and
-  // its own clock would restart from zero each time the chat came back.
+  // A started goal: the header counts its workers' tasks and offers pause.
+  const activeGoalId = state?.goal?.phase === "active" ? state.goal.id : null;
+  // When the current run began, for the activity bar's timer.
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
   // A question waiting in the transcript means the run is waiting on the user,
   // even when the window reopened after it was asked (the activity reducer
@@ -2044,135 +2065,9 @@ function App(): React.ReactElement {
   useEffect(() => {
     setRunStartedAt((prev) => (running ? (prev ?? Date.now()) : null));
   }, [running]);
-  // The chat stays mounted but hidden behind the Workers view, and a hidden
-  // scroller loses its offset. Remember where the reader was when it hid, and
-  // put them back on return: at the bottom if they were following, else at
-  // the same spot (it otherwise came back pushed up the page).
-  const chatScrollOnHideRef = useRef<{ pinned: boolean; top: number } | null>(null);
-  useLayoutEffect(() => {
-    if (goalWorldOpen) {
-      chatScrollOnHideRef.current = {
-        pinned: stickToBottomRef.current,
-        top: lastScrollTopRef.current,
-      };
-      dropHiddenFocus();
-      return;
-    }
-    const saved = chatScrollOnHideRef.current;
-    chatScrollOnHideRef.current = null;
-    // Shown again, not opened: every entrance inside lands at its end at once
-    // (see finish-entrances.ts), so the deck and its notices don't replay.
-    if (saved) finishEntrances([transcriptFrameRef.current, dockElRef.current]);
-    const el = scrollRef.current;
-    if (!saved || !el) return;
-    stickToBottomRef.current = saved.pinned;
-    if (saved.pinned) scrollToBottom();
-    else {
-      el.scrollTop = saved.top;
-      lastScrollTopRef.current = el.scrollTop;
-    }
-  }, [goalWorldOpen, stickToBottomRef, lastScrollTopRef, scrollToBottom]);
-  // And for as long as the farm is up, not just as it opens: the composer can
-  // take focus while still visible (its autoFocus on a reload) and be hidden
-  // right after.
-  useEffect(() => {
-    if (!goalWorldOpen) return;
-    document.addEventListener("focusin", dropHiddenFocus);
-    return () => document.removeEventListener("focusin", dropHiddenFocus);
-  }, [goalWorldOpen]);
   const goalWorkers = useMemo(
     () => (activeGoalId ? collectFloorAgents(critterGroups) : []),
     [activeGoalId, critterGroups],
-  );
-  // GG Goals heads for the mailbox while a question waits on the user.
-  const goalWaitingOnUser = useMemo(
-    () =>
-      activeGoalId !== null &&
-      items.some((item) => item.kind === "ask" && !item.sent && !item.cancelled),
-    [activeGoalId, items],
-  );
-  // GG Goals blocked on a question: a sign over the Workers view until the
-  // user has gone to the chat while it was waiting (seen), then just the
-  // Chat tab's dot until it's answered.
-  const goalAsk = useMemo(() => (activeGoalId ? blockingAsk(items) : null), [activeGoalId, items]);
-  const [seenGoalAsks, setSeenGoalAsks] = useState<ReadonlySet<string>>(() => new Set());
-  useEffect(() => {
-    if (!goalAsk || goalView !== "chat") return;
-    setSeenGoalAsks((seen) => (seen.has(goalAsk.id) ? seen : new Set([...seen, goalAsk.id])));
-  }, [goalAsk, goalView]);
-  const goalAskNotice = useMemo(
-    () =>
-      goalAsk && !seenGoalAsks.has(goalAsk.id)
-        ? { question: goalAsk.question, more: goalAsk.more }
-        : null,
-    [goalAsk, seenGoalAsks],
-  );
-  // Ken's newest spoken line (the `[ken:face]` line GG Goals ends a message
-  // with), for the Workers view's dialogue box. Finished messages only: the
-  // streaming one lives in the live-text store, not `items`.
-  const kenSaid = useMemo(
-    () => (activeGoalId ? latestKenLine(items, (id) => liveText.get(id) !== undefined) : null),
-    [activeGoalId, items, liveText],
-  );
-  // A stretch of goal work finished (nothing left going, and it stayed that
-  // way a moment): the Workers view's end-of-level card, with its score. It
-  // comes down when closed, when the user goes to the chat, or when work
-  // starts again. Only runs seen live count, so a reopened window shows none.
-  useEffect(() => {
-    goalRunTargetRef.current = activeGoalId;
-  }, [activeGoalId]);
-  const [goalClosedAt, setGoalClosedAt] = useState(0);
-  const [goalFinish, setGoalFinish] = useState<GoalFinish | null>(null);
-  const goalStretch = useMemo(
-    () => (activeGoalId ? openStretch(goalRuns, activeGoalId, goalClosedAt) : []),
-    [activeGoalId, goalRuns, goalClosedAt],
-  );
-  const goalQuiet =
-    goalStretch.length > 0 &&
-    goalIsQuiet({
-      paused: state?.goal?.paused === true,
-      running,
-      waitingOnUser: goalWaitingOnUser,
-      workers: goalWorkers,
-    });
-  const finishInputsRef = useRef({ groups: critterGroups, said: kenSaid });
-  useEffect(() => {
-    finishInputsRef.current = { groups: critterGroups, said: kenSaid };
-  }, [critterGroups, kenSaid]);
-  useEffect(() => {
-    if (!goalQuiet) return;
-    const timer = window.setTimeout(() => {
-      const { groups, said } = finishInputsRef.current;
-      const last = goalStretch[goalStretch.length - 1];
-      if (last) setGoalClosedAt(last.endedAt);
-      setGoalFinish(goalFinishOf(goalStretch, groups, said));
-    }, FINISH_SETTLE_MS);
-    return () => window.clearTimeout(timer);
-  }, [goalQuiet, goalStretch]);
-  useEffect(() => {
-    if (goalFinish && (running || goalView === "chat")) setGoalFinish(null);
-  }, [goalFinish, running, goalView]);
-  const shownGoalFinish = goalFinish?.goalId === activeGoalId ? goalFinish : null;
-  // What Ken is doing right now, for the Workers view's status pill and the
-  // thought mark over his head (see goal-ken-status).
-  const goalPaused = state?.goal?.paused === true;
-  const goalLastRun = useMemo(
-    () => (activeGoalId ? lastRunOf(goalRuns, activeGoalId, items) : null),
-    [activeGoalId, goalRuns, items],
-  );
-  const kenStatus = useMemo(
-    () =>
-      activeGoalId
-        ? kenStatusOf({
-            running,
-            paused: goalPaused,
-            waitingOnUser: goalWaitingOnUser,
-            liveTools: liveToolFeed,
-            workers: goalWorkers,
-            lastRun: goalLastRun,
-          })
-        : null,
-    [activeGoalId, running, goalPaused, goalWaitingOnUser, liveToolFeed, goalWorkers, goalLastRun],
   );
   // The header's counts: workers working now, tasks done and failed so far
   // (see goal-progress). Counting starts afresh for each goal.
@@ -2602,6 +2497,7 @@ function App(): React.ReactElement {
     // A new project has no previous layout to carry into a transaction.
     updateLiveToolFeed([]);
     setState(null);
+    setLoadingView(sidebarView);
     setTasks([]);
     setContextTokens(0);
     // The done line + token tail belong to the run we're navigating away from;
@@ -2625,12 +2521,463 @@ function App(): React.ReactElement {
     setHydrateNonce((n) => n + 1);
   }
 
+  // ── The Studio shell: sidebar, rail, and this window's live status ──
+  const setup = useSetupReady(homeRefreshSignal);
+  const sidebarData = useSidebarProjects(homeRefreshSignal);
+  const [sideQuery, setSideQuery] = useState("");
+  const [sideSearchOpen, setSideSearchOpen] = useState(false);
+  // Settings and a picker can open over a live workspace and close back to it.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pickerFor, setPickerFor] = useState<StartMode | null>(null);
+  const [pickerProject, setPickerProject] = useState<string | null>(null);
+  // Bumped on every rail/sidebar pick, so a picker always opens at its top
+  // list (it has no Back of its own).
+  const [pickerNonce, setPickerNonce] = useState(0);
+  // What the sidebar lists: the mode picked on the rail, else the open
+  // session's own mode; Code (projects) on Home and Settings.
+  const pickedMode: SidebarView | null = needsProject
+    ? entryView === "projects"
+      ? "code"
+      : entryView === "chats"
+        ? "chat"
+        : entryView === "goals"
+          ? "goal"
+          : entryView === "motion"
+            ? "motion"
+            : null
+    : showPicker
+      ? pickerFor
+      : null;
+  const sidebarView = sidebarViewFor({
+    picked: pickedMode,
+    needsProject,
+    loaded: state !== null,
+    loadingView,
+    goal: Boolean(state?.goal),
+    mode: workspaceMode === "chat" || workspaceMode === "motion" ? workspaceMode : "code",
+  });
+  const modeList = useModeList(sidebarView, sidebarData.windows, homeRefreshSignal);
+  // Settings puts its pages' list in the window's left column, in place of
+  // the rail and the sessions.
+  const [settingsNavSlot, setSettingsNavSlot] = useState<HTMLDivElement | null>(null);
+  const settingsSide = <div className="settings-side" ref={setSettingsNavSlot} />;
+  const usage = useSubscriptionUsage(state?.provider ?? "");
+  const selfBusy = running || kenRunning || autopilotReviewing;
+  const selfStatus: SessionStatus = running
+    ? "run"
+    : openQuestion || planReview !== null
+      ? "ask"
+      : currentErrorId !== null
+        ? "bad"
+        : hasFinishedRun
+          ? "ok"
+          : "idle";
+  const firstPrompt = firstPromptTitle(items);
+  const sessionTitle = state?.goal
+    ? state.goal.name
+    : workspaceMode === "chat"
+      ? (chatHeaderTitle ?? "New chat")
+      : // The conversation's own first prompt wins: the saved title can lag a
+        // new session.
+        sessionTitleOf(firstPrompt ?? state?.sessionTitle);
+  // The sidebar gets the whole title and truncates it to the row itself: the
+  // header's short forms (a chat's 10 characters) cut it off well before the
+  // row's end.
+  const reportTitle = state?.goal
+    ? state.goal.name
+    : (workspaceMode === "chat"
+        ? (state?.sessionTitle ?? firstUserPrompt(items))
+        : (firstPrompt ?? state?.sessionTitle)
+      )
+        ?.replace(/\s+/g, " ")
+        .trim() || sessionTitle;
+  const reportMode: WindowSessionMode = state?.goal ? "goal" : workspaceMode;
+  const sessionOpen = !needsProject && restoreChecked && hydrated;
+  useEffect(() => {
+    void reportWindowSession({
+      mode: reportMode,
+      cwd: sessionOpen ? (state?.cwd ?? null) : null,
+      // Without it the sidebar can't match this window to its listed session:
+      // it showed the session twice, and clicking the copy reopened it.
+      sessionPath: sessionOpen ? state?.sessionPath || null : null,
+      title: sessionOpen ? reportTitle : null,
+      status: sessionOpen ? selfStatus : "idle",
+      open: sessionOpen,
+    });
+  }, [
+    reportMode,
+    sessionOpen,
+    state?.cwd,
+    state?.sessionPath,
+    reportTitle,
+    selfStatus,
+    hydrateNonce,
+    transcriptEpoch,
+  ]);
+
+  const openSettings = (tab: SettingsTabId = "general"): void =>
+    showScreen(() => {
+      setSettingsTab(tab);
+      if (needsProject) setEntryView("settings");
+      else setSettingsOpen(true);
+    });
+  const gateSetup = (): boolean => {
+    if (setup.ready) return true;
+    // Take the user to the missing prerequisite: the folder first, then a provider.
+    if (!setup.folderSet) {
+      toast("Set a workspace folder first.", "warning");
+      openSettings("general");
+    } else {
+      toast("Connect an AI provider first.", "warning");
+      openSettings("providers");
+    }
+    return false;
+  };
+  const startMode = (mode: StartMode, project: string | null = null): void => {
+    // Browsing another mode's list over an open session, its own mode goes
+    // back to that session instead of opening its list.
+    const ownMode: StartMode = state?.goal ? "goal" : workspaceMode;
+    if (!needsProject && project === null && mode === ownMode && (showPicker || settingsOpen)) {
+      showScreen(() => {
+        setShowPicker(false);
+        setPickerFor(null);
+        setSettingsOpen(false);
+      });
+      return;
+    }
+    if (!gateSetup()) return;
+    const view: EntryView =
+      mode === "code"
+        ? "projects"
+        : mode === "chat"
+          ? "chats"
+          : mode === "goal"
+            ? "goals"
+            : "motion";
+    showScreen(() => {
+      setPickerProject(project);
+      setPickerNonce((n) => n + 1);
+      setSettingsOpen(false);
+      if (needsProject) {
+        setWorkspaceMode(mode === "chat" ? "chat" : mode === "motion" ? "motion" : "code");
+        setEntryView(view);
+      } else {
+        setPickerFor(mode);
+        setShowPicker(true);
+      }
+    });
+  };
+  const goNewSession = (): void => {
+    if (needsProject) {
+      showScreen(() => setEntryView("home"));
+      return;
+    }
+    showScreen(() => {
+      setShowPicker(false);
+      setSettingsOpen(false);
+    });
+    if (selfBusy && state?.cwd) {
+      // A fresh session in the same folder; the running one keeps going in
+      // the background (switching detaches it), so nothing waits on it.
+      const cwd = state.cwd;
+      void selectWorkspace(workspaceMode, cwd, undefined, state.chatAgent ?? "general")
+        .then(onProjectChosen)
+        .catch((e: unknown) =>
+          toast(
+            `Couldn't start a new session: ${e instanceof Error ? e.message : String(e)}`,
+            "error",
+          ),
+        );
+      return;
+    }
+    if (items.length > 0) void startNewSession();
+  };
+  const openHere = async (session: SidebarSession, project: SidebarProject): Promise<void> => {
+    let sessionPath = session.path ?? undefined;
+    if (sessionPath && session.source && session.source !== "ggcoder") {
+      const imported = await importTranscript(sessionPath, project.path);
+      if (!imported.ok) throw new Error(imported.error);
+      sessionPath = imported.sessionPath;
+    }
+    const mode: WorkspaceMode =
+      session.mode === "chat" ? "chat" : session.mode === "motion" ? "motion" : "code";
+    await selectWorkspace(mode, project.path, sessionPath, session.chatAgent ?? "general");
+    showScreen(() => {
+      setWorkspaceMode(mode);
+      setShowPicker(false);
+      setSettingsOpen(false);
+      resetForChosenProject();
+      setLoadingView(sessionView(session));
+    });
+  };
+  const onSidebarSession = (session: SidebarSession, project: SidebarProject): void => {
+    shell.closePeek();
+    const route = routeSessionClick(session, windowLabel);
+    const fail = (verb: string) => (e: unknown) =>
+      toast(`Couldn't ${verb}: ${e instanceof Error ? e.message : String(e)}`, "error");
+    if (route.kind === "focus") {
+      void focusWindow(route.label).catch(fail("switch to that window"));
+    } else if (route.kind === "stay") {
+      showScreen(() => {
+        setShowPicker(false);
+        setSettingsOpen(false);
+      });
+    } else {
+      void openHere(session, project).catch(fail("open that session"));
+    }
+  };
+  const railProps: IconRailProps = {
+    current:
+      needsProject && entryView === "home"
+        ? "new"
+        : (needsProject && entryView === "settings") || (!needsProject && settingsOpen)
+          ? "settings"
+          : (pickedMode ?? (deckPanel === "checklist" ? "checklist" : null)),
+    onNewSession: goNewSession,
+    onSearch: () => {
+      setSideSearchOpen(true);
+      if (shell.layout !== "open") shell.toggleSidebar();
+    },
+    onMode: (mode) => {
+      shell.closePeek();
+      startMode(mode);
+    },
+    onChecklist:
+      !needsProject && workspaceMode === "code" && !state?.goal
+        ? () => {
+            shell.closePeek();
+            showScreen(() => {
+              setShowPicker(false);
+              setSettingsOpen(false);
+            });
+            setDeckPanel("checklist");
+          }
+        : undefined,
+    onSettings: () => openSettings(),
+    onProject: (project) => startMode("code", project.path),
+  };
+  const [sessionDialog, setSessionDialog] = useState<{
+    kind: "rename" | "delete" | "delete-goal";
+    /** The session file, or the goal's id. */
+    path: string;
+    title: string;
+    /** It's this window's own session or goal. */
+    here?: boolean;
+  } | null>(null);
+  // Deleting this window's own session: a fresh one in the same folder first.
+  const leaveSession = async (): Promise<void> => {
+    if (!state?.cwd) return;
+    await selectWorkspace(workspaceMode, state.cwd, undefined, state.chatAgent ?? "general");
+    onProjectChosen();
+  };
+  // This window's own goal is gone: back to the goals list, with no session open.
+  const leaveDeletedGoal = (): void =>
+    showScreen(() => {
+      resetForChosenProject();
+      setShowPicker(false);
+      setSettingsOpen(false);
+      setWorkspaceMode("code");
+      setEntryView("goals");
+      setNeedsProject(true);
+    });
+  const sessionDialogEl =
+    sessionDialog === null ? null : sessionDialog.kind === "delete-goal" ? (
+      <DeleteGoalModal
+        id={sessionDialog.path}
+        name={sessionDialog.title}
+        onClose={() => setSessionDialog(null)}
+        onDone={() => {
+          if (sessionDialog.here) leaveDeletedGoal();
+          setHomeRefreshSignal((n) => n + 1);
+        }}
+      />
+    ) : sessionDialog.kind === "rename" ? (
+      <RenameSessionModal
+        path={sessionDialog.path}
+        title={sessionDialog.title}
+        onClose={() => setSessionDialog(null)}
+        onDone={() => setHomeRefreshSignal((n) => n + 1)}
+      />
+    ) : (
+      <DeleteSessionModal
+        path={sessionDialog.path}
+        title={sessionDialog.title}
+        onClose={() => setSessionDialog(null)}
+        onDone={() => setHomeRefreshSignal((n) => n + 1)}
+        beforeDelete={sessionDialog.here ? leaveSession : undefined}
+      />
+    );
+  const sidebarProps: SessionSidebarProps = {
+    view: sidebarView,
+    modeList,
+    projects: sidebarData.projects,
+    loading: sidebarData.loading,
+    homeCurrent: needsProject && entryView === "home",
+    onNewSession: () => {
+      shell.closePeek();
+      goNewSession();
+    },
+    onSession: onSidebarSession,
+    onProject: (project) => {
+      shell.closePeek();
+      startMode("code", project.path);
+    },
+    onAddProject: () => {
+      shell.closePeek();
+      startMode("code");
+    },
+    onSessionNewWindow: (session, project) => {
+      void openSessionWindow({
+        mode: session.mode === "chat" ? "chat" : session.mode === "motion" ? "motion" : "code",
+        chatAgent: session.chatAgent,
+        cwd: project.path,
+        sessionPath: session.path,
+      }).catch((e: unknown) =>
+        toast(`Couldn't open a new window: ${e instanceof Error ? e.message : String(e)}`, "error"),
+      );
+    },
+    onRenameSession: (session) => {
+      if (session.path)
+        setSessionDialog({ kind: "rename", path: session.path, title: session.title });
+    },
+    onDeleteSession: (session) => {
+      const here = session.here;
+      if (session.goal)
+        setSessionDialog({ kind: "delete-goal", path: session.key, title: session.title, here });
+      else if (session.path)
+        setSessionDialog({ kind: "delete", path: session.path, title: session.title, here });
+    },
+    onRevealProject: (project) => void openProjectPath(project.path),
+    onHideProject: (project) => {
+      void setProjectHidden(project.path, true)
+        .then(() => {
+          setProjectPinned(project.path, false);
+          sidebarData.reload();
+          toast(
+            `Removed ${project.name} from the list. Its files are untouched; use Open existing to bring it back.`,
+          );
+        })
+        .catch((e: unknown) =>
+          toast(
+            `Couldn't hide ${project.name}: ${e instanceof Error ? e.message : String(e)}`,
+            "error",
+          ),
+        );
+    },
+    query: sideQuery,
+    onQuery: setSideQuery,
+    searchOpen: sideSearchOpen,
+    onSearchOpen: (open) => {
+      setSideSearchOpen(open);
+      if (!open) setSideQuery("");
+    },
+    footer: usage.snapshot?.windows[0] ? (
+      <span>{`${usage.snapshot.windows[0].label.replace(/-hour$/i, "h")} usage ${Math.round(usage.snapshot.windows[0].usedPercent)}%`}</span>
+    ) : undefined,
+  };
+  // Home: the parade is the projects' own critters; suggestions come from
+  // what the app already knows, and are hidden when there's nothing to say.
+  const homeWalkers = paradeOf(
+    sidebarData.projects.length > 0
+      ? sidebarData.projects.slice(0, 4).map((p) => projectCritter(p.path))
+      : ["fox", "owl", "crab", "bunny"],
+  );
+  const startCards: HomeCard[] = !setup.checked
+    ? []
+    : !setup.folderSet
+      ? [
+          {
+            id: "folder",
+            icon: "folder",
+            text: "Choose the folder where your projects live.",
+            onPick: () => openSettings("general"),
+          },
+        ]
+      : !setup.providerConnected
+        ? [
+            {
+              id: "provider",
+              icon: "key",
+              text: "Connect an AI provider to start working.",
+              onPick: () => openSettings("providers"),
+            },
+          ]
+        : sidebarData.projects.slice(0, 3).map((p): HomeCard => ({
+            id: p.path,
+            icon: "folder",
+            text: `Pick up where you left off in ${p.name}.`,
+            onPick: () => startMode("code", p.path),
+          }));
+  const sessionCards: HomeCard[] = [];
+  if (workspaceMode === "code" && !state?.goal) {
+    const failing =
+      checklistLoad.kind === "ready"
+        ? checklistLoad.snapshot.items.filter((i) => i.status === "needs-work")
+        : [];
+    const first = failing[0];
+    if (first)
+      sessionCards.push({
+        id: "check",
+        icon: "shield",
+        text: `Fix the failing ${first.title} check${folderNameOf(state?.cwd)}.`,
+        onPick: () =>
+          fillComposer(`Fix the failing ${first.title} check${folderNameOf(state?.cwd)}.`),
+      });
+    const dirty = state?.gitDirtyFileCount ?? 0;
+    if (dirty > 0)
+      sessionCards.push({
+        id: "commit",
+        icon: "diff",
+        text: `Review and commit the ${dirty} changed file${dirty === 1 ? "" : "s"}.`,
+        onPick: () =>
+          commitCommand
+            ? void submitText(
+                `/${commitCommand}`,
+                hasCommit ? "Committing\u2026" : "Setting up commits\u2026",
+              )
+            : fillComposer(`Review and commit the ${dirty} changed files.`),
+      });
+    const issues = state?.gitHubIssues ?? 0;
+    if (issues > 0)
+      sessionCards.push({
+        id: "issues",
+        icon: "issue",
+        text: `Triage the ${issues} open GitHub issue${issues === 1 ? "" : "s"} by size.`,
+        onPick: () => fillComposer(`Triage the ${issues} open GitHub issues by size.`),
+      });
+  }
+
+  const shellView = (
+    view: {
+      title: React.ReactNode;
+      trail?: React.ReactNode;
+      mainLabel: string;
+      bareHead?: boolean;
+      overlayHead?: boolean;
+      headSlot?: boolean;
+      side?: React.ReactNode;
+    },
+    children: React.ReactNode,
+  ): React.ReactElement => (
+    <AppShell
+      layout={view.side ? shell.widthLayout : shell.layout}
+      peek={shell.peek}
+      onToggleSidebar={shell.toggleSidebar}
+      onClosePeek={shell.closePeek}
+      rail={railProps}
+      sidebar={sidebarProps}
+      {...view}
+    >
+      {children}
+    </AppShell>
+  );
+
   // Show explicit recovery feedback while Rust resolves this window's durable
   // target. This branch used to paint only the dark background, which looked
   // indistinguishable from a dead/black webview during a slow recovery.
   if (needsProject && !restoreChecked) {
     return (
-      <div className="app app-restoring" style={{ background: theme.background }}>
+      <div className="app app-restoring">
         <div className="app-restoring-status" role="status" aria-live="polite">
           <span className="app-restoring-dot" aria-hidden="true" />
           Restoring workspace…
@@ -2642,81 +2989,59 @@ function App(): React.ReactElement {
   if (needsProject) {
     return (
       <>
-        <div
-          className={`app${windowFocused ? " window-focused" : ""}`}
-          style={{ background: theme.background }}
-        >
-          {entryView === "home" ? (
-            <HomeScreen
-              onProjects={() =>
-                showScreen(() => {
-                  setWorkspaceMode("code");
-                  setEntryView("projects");
-                })
-              }
-              onGoals={() =>
-                showScreen(() => {
-                  setWorkspaceMode("code");
-                  setEntryView("goals");
-                })
-              }
-              onChat={() =>
-                showScreen(() => {
-                  setWorkspaceMode("chat");
-                  setEntryView("chats");
-                })
-              }
-              onMotion={() =>
-                showScreen(() => {
-                  setWorkspaceMode("motion");
-                  setEntryView("motion");
-                })
-              }
-              onSettings={(tab) =>
-                showScreen(() => {
-                  setSettingsTab(tab ?? "general");
-                  setEntryView("settings");
-                })
-              }
-              refreshSignal={homeRefreshSignal}
-            />
-          ) : entryView === "settings" ? (
-            <SettingsScreen
-              initialTab={settingsTab}
-              onClose={() =>
-                showScreen(() => {
-                  setEntryView("home");
-                  // Settings may have changed the folder or providers.
-                  setHomeRefreshSignal((n) => n + 1);
-                })
-              }
-            />
-          ) : entryView === "goals" ? (
-            <Suspense fallback={null}>
-              <GoalPicker
-                onChosen={onProjectChosen}
-                onClose={() => showScreen(() => setEntryView("home"))}
+        <div className={`app${windowFocused ? " window-focused" : ""}`}>
+          {shellView(
+            entryView === "home"
+              ? { title: <span>New session</span>, mainLabel: "New session" }
+              : entryView === "settings"
+                ? { title: null, mainLabel: "Settings", bareHead: true, side: settingsSide }
+                : { title: null, mainLabel: "Choose a session", overlayHead: true, headSlot: true },
+            entryView === "home" ? (
+              <HomeView
+                walkers={homeWalkers}
+                cards={startCards}
+                lead={<HomeLead appUpdate={appUpdate} />}
+              >
+                <button type="button" className="start-deck" onClick={() => startMode("code")}>
+                  <span className="ph">Open a project to start a session</span>
+                  <span className="send" aria-hidden="true">
+                    <StudioIcon name="up" size={14} />
+                  </span>
+                </button>
+              </HomeView>
+            ) : entryView === "settings" ? (
+              <SettingsScreen
+                initialTab={settingsTab}
+                navSlot={shell.widthLayout === "open" ? settingsNavSlot : null}
+                onClose={() =>
+                  showScreen(() => {
+                    setEntryView("home");
+                    // Settings may have changed the folder or providers.
+                    setHomeRefreshSignal((n) => n + 1);
+                  })
+                }
               />
-            </Suspense>
-          ) : entryView === "chats" ? (
-            <ChatPicker
-              onChosen={onProjectChosen}
-              onClose={() => showScreen(() => setEntryView("home"))}
-            />
-          ) : entryView === "motion" ? (
-            <ChatPicker
-              mode="motion"
-              onChosen={onProjectChosen}
-              onClose={() => showScreen(() => setEntryView("home"))}
-            />
-          ) : (
-            <ProjectPicker
-              onChosen={onProjectChosen}
-              // Every window can return to the mode-neutral home screen.
-              onClose={() => showScreen(() => setEntryView("home"))}
-            />
+            ) : entryView === "goals" ? (
+              <Suspense fallback={null}>
+                <GoalPicker onChosen={onProjectChosen} />
+              </Suspense>
+            ) : entryView === "chats" ? (
+              <ChatPicker onChosen={onProjectChosen} />
+            ) : entryView === "motion" ? (
+              <ChatPicker mode="motion" onChosen={onProjectChosen} />
+            ) : (
+              <ProjectPicker
+                // A new start (no project asked for) is the project list,
+                // never the last project's sessions.
+                key={`${pickerProject ?? "projects"}:${pickerNonce}`}
+                initialProjectPath={pickerProject}
+                onChosen={onProjectChosen}
+                // Every window can return to the mode-neutral home screen.
+              />
+            ),
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
+          {sessionDialogEl}
           <Toaster />
         </div>
       </>
@@ -2725,47 +3050,129 @@ function App(): React.ReactElement {
 
   // Picker reopened over an already-open workspace. Back from the picker returns
   // to the home screen; choosing a session resets and re-hydrates this window.
+  // Settings opened over a live workspace: closing it goes back to the session.
+  if (settingsOpen) {
+    return (
+      <>
+        <div className={`app${windowFocused ? " window-focused" : ""}`}>
+          {shellView(
+            { title: null, mainLabel: "Settings", bareHead: true, side: settingsSide },
+            <SettingsScreen
+              initialTab={settingsTab}
+              navSlot={shell.widthLayout === "open" ? settingsNavSlot : null}
+              onClose={() =>
+                showScreen(() => {
+                  setSettingsOpen(false);
+                  setHomeRefreshSignal((n) => n + 1);
+                })
+              }
+            />,
+          )}
+          {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
+          {sessionDialogEl}
+          <Toaster />
+        </div>
+      </>
+    );
+  }
+
+  // Picker reopened over an already-open workspace (Back, or a sidebar mode).
+  // Choosing a session resets and re-hydrates this window; closing it goes
+  // back to the session.
   if (showPicker) {
+    const picking: StartMode =
+      pickerFor ??
+      (workspaceMode === "chat"
+        ? "chat"
+        : workspaceMode === "motion"
+          ? "motion"
+          : state?.goal
+            ? "goal"
+            : "code");
+    // The open session keeps its mode until another is actually chosen here.
     const pickerProps = {
       onChosen: () =>
         showScreen(() => {
+          setWorkspaceMode(picking === "chat" ? "chat" : picking === "motion" ? "motion" : "code");
           setShowPicker(false);
+          setPickerFor(null);
           resetForChosenProject();
-        }),
-      onClose: () =>
-        showScreen(() => {
-          setShowPicker(false);
-          setNeedsProject(true);
-          setEntryView("home" as const);
         }),
     };
     return (
       <>
-        <div
-          className={`app${windowFocused ? " window-focused" : ""}`}
-          style={{ background: theme.background }}
-        >
-          {workspaceMode === "chat" ? (
-            <ChatPicker initialAgent={state?.chatAgent ?? "general"} {...pickerProps} />
-          ) : workspaceMode === "motion" ? (
-            <ChatPicker mode="motion" {...pickerProps} />
-          ) : state?.goal ? (
-            <Suspense fallback={null}>
-              <GoalPicker {...pickerProps} />
-            </Suspense>
-          ) : (
-            <ProjectPicker
-              initialProjectPath={state?.worktreeOf ?? state?.cwd ?? null}
-              {...pickerProps}
-            />
+        <div className={`app${windowFocused ? " window-focused" : ""}`}>
+          {shellView(
+            { title: null, mainLabel: "Choose a session", overlayHead: true, headSlot: true },
+            picking === "chat" ? (
+              <ChatPicker initialAgent={state?.chatAgent ?? "general"} {...pickerProps} />
+            ) : picking === "motion" ? (
+              <ChatPicker mode="motion" {...pickerProps} />
+            ) : picking === "goal" ? (
+              <Suspense fallback={null}>
+                <GoalPicker {...pickerProps} />
+              </Suspense>
+            ) : (
+              <ProjectPicker
+                key={`${pickerProject ?? "projects"}:${pickerNonce}`}
+                initialProjectPath={pickerProject}
+                {...pickerProps}
+              />
+            ),
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
+          {sessionDialogEl}
           {/* Tray Settings can toast a save failure over the picker. */}
           <Toaster />
         </div>
       </>
     );
   }
+
+  // The title row: this window's status glyph, the session, and where it lives.
+  const folderName = state?.cwd?.split(/[\\/]/).filter(Boolean).pop() ?? null;
+  const titleSub =
+    workspaceMode === "chat"
+      ? state?.chatAgent === "therapist"
+        ? "Therapist"
+        : state?.chatAgent === "research"
+          ? "Research"
+          : "General"
+      : workspaceMode === "motion"
+        ? "Motion"
+        : state?.goal
+          ? "Goal"
+          : folderName;
+  const workspaceTitle = (
+    <>
+      {/* Idle says nothing worth a mark; working, needs you, failed and done do. */}
+      {selfStatus !== "idle" && <StatusGlyph status={selfStatus} label />}
+      {/* Where it lives first, then the session. */}
+      {titleSub &&
+        (workspaceMode === "code" && !state?.goal && state?.cwd ? (
+          <button
+            type="button"
+            className="sub trunc head-link"
+            title={formatWorkspaceTitle(
+              state.cwd,
+              state.gitBranch,
+              workspaceProductName(workspaceMode, false),
+              state.gitDirtyFileCount ?? 0,
+              state.gitHubIssues ?? null,
+              state.gitHubPRs ?? null,
+              state.additionalRoots ?? [],
+            )}
+            aria-label={`${titleSub}. Open the folder`}
+            onClick={() => state?.cwd && void openProjectPath(state.cwd)}
+          >
+            {titleSub}
+          </button>
+        ) : (
+          <span className="sub trunc">{titleSub}</span>
+        ))}
+      <span className="trunc">{sessionTitle}</span>
+    </>
+  );
 
   const backLabel =
     workspaceMode === "chat"
@@ -2774,7 +3181,12 @@ function App(): React.ReactElement {
         ? "Back to motion sessions"
         : "Back to this project's sessions";
   const goBack = (): void => {
-    const back = (): void => setShowPicker(true);
+    const back = (): void => {
+      // This project's sessions, by name: a picker opened without one is the
+      // project list.
+      setPickerProject(state?.worktreeOf ?? state?.cwd ?? null);
+      setShowPicker(true);
+    };
     showScreen(back);
   };
   const closeDeckThen =
@@ -2787,575 +3199,526 @@ function App(): React.ReactElement {
   return (
     <>
       <div
-        className={`app${isFileDragOver ? " app-file-dragover" : ""}${windowFocused ? " window-focused" : ""}${goalWorldOpen ? " goal-world-open" : ""}`}
+        className={`app${isFileDragOver ? " app-file-dragover" : ""}${windowFocused ? " window-focused" : ""}`}
         data-glow={glowState}
-        style={{ background: theme.background, ...glowStyle }}
+        style={glowStyle}
         onDragEnter={handleWindowDragEnter}
         onDragOver={handleWindowDragOver}
         onDragLeave={handleWindowDragLeave}
         onDrop={handleWindowDrop}
       >
-        {confettiNonce && <Confetti key={confettiNonce} />}
-
-        <WorkspaceHeader
-          ref={workspaceHeaderRef}
-          workspaceMode={workspaceMode}
-          cwd={state?.cwd}
-          goalName={state?.goal?.name ?? null}
-          title={chatHeaderTitle}
-          gitBranch={state?.gitBranch}
-          gitDirtyFileCount={state?.gitDirtyFileCount}
-          gitHubIssues={state?.gitHubIssues}
-          gitHubPRs={state?.gitHubPRs}
-          additionalRoots={state?.additionalRoots}
-          subtitle={
-            workspaceMode === "chat"
-              ? state?.chatAgent === "therapist"
-                ? "Therapist"
-                : state?.chatAgent === "research"
-                  ? "Research"
-                  : "General"
-              : null
-          }
-          leading={<BackButton label={backLabel} onClick={goBack} />}
-          trailing={
-            <TitleBarActions
-              workspaceMode={workspaceMode}
-              isGoal={Boolean(state?.goal)}
-              goalView={goalView}
-              // No view transition: WebKit leaves the header's frost (backdrop
-              // blur) out of its snapshots, so it popped in after the crossfade.
-              onGoalViewChange={(view) => setGoalChatFor(view === "chat" ? activeGoalId : null)}
-              goalNeedsAnswer={goalWaitingOnUser}
-              goalTally={goalTally}
-              goalState={
-                state?.goal?.paused
-                  ? "paused"
-                  : running || (goalTally?.working ?? 0) > 0
-                    ? "running"
-                    : "stopped"
-              }
-              onGoalPauseChange={state?.goal?.phase === "active" ? setGoalPaused : undefined}
-              xpChips={xpChips}
-              running={running}
-              dirtyCount={state?.gitDirtyFileCount ?? 0}
-              needsGitInit={needsGitInit}
-              onInitGit={() => setShowInitGit(true)}
-              commitCommand={commitCommand}
-              hasCommit={hasCommit}
-              onCommit={() =>
-                submitText(
-                  `/${commitCommand}`,
-                  hasCommit ? "Committing\u2026" : "Setting up commits\u2026",
-                )
-              }
-            />
-          }
-        />
-
-        {/* Kept alive while hidden (Chat view), so switching back doesn't rebuild the farm. */}
-        {activeGoalId && (
-          <Activity mode={goalWorldOpen ? "visible" : "hidden"}>
-            <Suspense fallback={null}>
-              <GoalWorld
-                key={activeGoalId}
-                headerRef={workspaceHeaderRef}
-                goalId={activeGoalId}
+        {shellView(
+          {
+            title: workspaceTitle,
+            trail: (
+              <TitleBarActions
+                workspaceMode={workspaceMode}
+                isGoal={Boolean(state?.goal)}
+                goalTally={goalTally}
+                goalState={
+                  state?.goal?.paused
+                    ? "paused"
+                    : running || (goalTally?.working ?? 0) > 0
+                      ? "running"
+                      : "stopped"
+                }
+                onGoalPauseChange={state?.goal?.phase === "active" ? setGoalPaused : undefined}
+                xpChips={xpChips}
                 running={running}
-                liveTools={liveToolFeed}
-                waitingOnUser={goalWaitingOnUser}
-                workers={goalWorkers}
-                ask={goalAskNotice}
-                kenSaid={kenSaid}
-                onShowChat={() => setGoalChatFor(activeGoalId)}
-                finish={shownGoalFinish}
-                onCloseFinish={() => setGoalFinish(null)}
-                kenStatus={kenStatus}
+                dirtyCount={state?.gitDirtyFileCount ?? 0}
+                needsGitInit={needsGitInit}
+                onInitGit={() => setShowInitGit(true)}
+                commitCommand={commitCommand}
+                hasCommit={hasCommit}
+                onCommit={() =>
+                  submitText(
+                    `/${commitCommand}`,
+                    hasCommit ? "Committing\u2026" : "Setting up commits\u2026",
+                  )
+                }
               />
-            </Suspense>
-          </Activity>
-        )}
-
-        {/* React owns chat visibility rather than a stylesheet override. Activity
-          keeps the draft and transcript state, and suspends hidden child effects. */}
-        <Activity mode={goalWorldOpen ? "hidden" : "visible"}>
-          {/* Non-scrolling frame the same size as the chat viewport. The banner
+            ),
+            mainLabel: sessionTitle,
+            overlayHead: true,
+          },
+          <>
+            {/* Non-scrolling frame the same size as the chat viewport. The banner
           lives HERE, not inside `.transcript` — `.transcript` scrolls, and an
           absolutely positioned child of a scrolling container is pinned to the
           top of the scrolled CONTENT, not the visible viewport, so in an
           existing session scrolled down it rendered far above what's on
           screen. Anchoring to this non-scrolling sibling keeps it pinned to
           what the user is actually looking at, at any scroll position. */}
-          <div ref={transcriptFrameRef} className="transcript-frame">
-            {workspaceMode === "code" && kenPowerBanner && (
-              <KenPowerBanner mode={kenPowerBanner} onDone={() => setKenPowerBanner(null)} />
-            )}
-            <div
-              className="transcript"
-              ref={attachTranscript}
-              onScroll={onTranscriptScroll}
-              onWheel={onTranscriptWheel}
-            >
-              {!hydrated && items.length === 0 ? (
-                <TranscriptSkeleton />
+            <div ref={transcriptFrameRef} className="transcript-frame">
+              {workspaceMode === "code" && kenPowerBanner ? (
+                <KenPowerBanner mode={kenPowerBanner} onDone={() => setKenPowerBanner(null)} />
               ) : (
-                <>
-                  {items.length === 0 &&
-                    (connectError !== null ? (
-                      <div className="picker-empty transcript-reveal" role="alert">
-                        <span>Couldn't connect to the agent.</span>
-                        <span style={{ color: theme.textDim }}>{connectError}</span>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-ghost"
-                          onClick={() => {
-                            // Restart the failed start first so the re-hydrate
-                            // waits on a fresh attempt, not the recorded failure.
-                            void retryWindowSession()
-                              .catch((e: unknown) =>
-                                toast(
-                                  `Couldn't restart the agent: ${e instanceof Error ? e.message : String(e)}`,
-                                  "error",
-                                ),
-                              )
-                              .finally(() => setHydrateNonce((n) => n + 1));
-                          }}
-                        >
-                          Try again
-                        </button>
-                      </div>
-                    ) : status === "ready" ? (
-                      <WakeScreen
-                        chat={workspaceMode === "chat"}
-                        motion={workspaceMode === "motion"}
-                        goals={Boolean(state?.goal)}
-                      />
-                    ) : emptyTranscriptStatus(status) ? (
-                      <div className="line transcript-reveal" style={{ color: theme.textDim }}>
-                        {`\u273b ${emptyTranscriptStatus(status)}`}
-                      </div>
-                    ) : null)}
-                  <PromptSendProvider value={sendKenRecommendedPrompt}>
-                    <LiveTextContext.Provider value={liveText}>
-                      {visibleItems.flatMap((it) => {
-                        const row = (
-                          <TranscriptRow
-                            key={it.id}
-                            item={it}
-                            view={chatView}
-                            animateIn={it.id >= liveFromId}
-                            consumeEntrance={entrances.consume}
-                            kenTalking={it.id === talkingKenId}
-                            errorActive={it.id === currentErrorId}
-                            errorModelPicker={
-                              it.kind === "error" && it.id === currentErrorId ? (
-                                <ModelSelect
-                                  models={models}
-                                  currentModel={
-                                    it.scope === "ken_error" || it.scope === "autopilot_error"
-                                      ? (state?.kenModel ?? state?.model ?? "")
-                                      : (state?.model ?? "")
-                                  }
-                                  onSelect={
-                                    it.scope === "ken_error" || it.scope === "autopilot_error"
-                                      ? onSelectKenModel
-                                      : onSelectModel
-                                  }
-                                  disabled={running || kenRunning || autopilotReviewing}
-                                  title={
-                                    it.scope === "ken_error" || it.scope === "autopilot_error"
-                                      ? "Switch Ken's model"
-                                      : "Switch model"
-                                  }
-                                  label={
-                                    it.reason === "usage_limit" ? "Switch provider" : "Choose model"
-                                  }
-                                  color={theme.primary}
-                                />
-                              ) : undefined
-                            }
-                            onContentGrow={maybeScrollToBottom}
-                            queueId={queuedBubbleIds.get(it.id)}
-                            onCancelQueued={cancelQueuedMessage}
-                            onAskAnswer={answerAsk}
-                            onAskType={typeAskInstead}
-                            shellActions={shellActions}
-                          />
-                        );
-                        // Zero-height landing spot for "You have new chats". A flat
-                        // keyed list, so rows never remount when it comes and goes.
-                        return it.id === firstNewId
-                          ? [
-                              <div
-                                key="new-marker"
-                                ref={newMarkerRef}
-                                className="transcript-new-marker"
-                                aria-hidden="true"
-                              />,
-                              row,
-                            ]
-                          : [row];
-                      })}
-                    </LiveTextContext.Provider>
-                  </PromptSendProvider>
-                </>
+                levelNotice && (
+                  <AsciiNotice
+                    key={levelNotice.key}
+                    label={levelNotice.label}
+                    onDone={() => setLevelNotice(null)}
+                  />
+                )
+              )}
+              <div
+                className="transcript"
+                ref={attachTranscript}
+                onScroll={onTranscriptScroll}
+                onWheel={onTranscriptWheel}
+              >
+                {!hydrated && items.length === 0 ? (
+                  <TranscriptSkeleton />
+                ) : (
+                  <>
+                    {items.length === 0 &&
+                      (connectError !== null ? (
+                        <div className="picker-empty transcript-reveal" role="alert">
+                          <span>Couldn't connect to the agent.</span>
+                          <span style={{ color: theme.textDim }}>{connectError}</span>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            onClick={() => {
+                              // Restart the failed start first so the re-hydrate
+                              // waits on a fresh attempt, not the recorded failure.
+                              void retryWindowSession()
+                                .catch((e: unknown) =>
+                                  toast(
+                                    `Couldn't restart the agent: ${e instanceof Error ? e.message : String(e)}`,
+                                    "error",
+                                  ),
+                                )
+                                .finally(() => setHydrateNonce((n) => n + 1));
+                            }}
+                          >
+                            Try again
+                          </button>
+                        </div>
+                      ) : status === "ready" ? (
+                        <HomeView walkers={homeWalkers} cards={sessionCards} />
+                      ) : emptyTranscriptStatus(status) ? (
+                        <div className="line transcript-reveal" style={{ color: theme.textDim }}>
+                          {`\u273b ${emptyTranscriptStatus(status)}`}
+                        </div>
+                      ) : null)}
+                    <PromptSendProvider value={sendKenRecommendedPrompt}>
+                      <LiveTextContext.Provider value={liveText}>
+                        {visibleItems.flatMap((it) => {
+                          const row = (
+                            <TranscriptRow
+                              key={it.id}
+                              item={it}
+                              view={chatView}
+                              animateIn={it.id >= liveFromId}
+                              consumeEntrance={entrances.consume}
+                              kenTalking={it.id === talkingKenId}
+                              errorActive={it.id === currentErrorId}
+                              errorModelPicker={
+                                it.kind === "error" && it.id === currentErrorId ? (
+                                  <ModelSelect
+                                    models={models}
+                                    currentModel={
+                                      it.scope === "ken_error" || it.scope === "autopilot_error"
+                                        ? (state?.kenModel ?? state?.model ?? "")
+                                        : (state?.model ?? "")
+                                    }
+                                    onSelect={
+                                      it.scope === "ken_error" || it.scope === "autopilot_error"
+                                        ? onSelectKenModel
+                                        : onSelectModel
+                                    }
+                                    disabled={running || kenRunning || autopilotReviewing}
+                                    title={
+                                      it.scope === "ken_error" || it.scope === "autopilot_error"
+                                        ? "Switch Ken's model"
+                                        : "Switch model"
+                                    }
+                                    label={
+                                      it.reason === "usage_limit"
+                                        ? "Switch provider"
+                                        : "Choose model"
+                                    }
+                                    color={theme.primary}
+                                  />
+                                ) : undefined
+                              }
+                              onContentGrow={maybeScrollToBottom}
+                              queueId={queuedBubbleIds.get(it.id)}
+                              onCancelQueued={cancelQueuedMessage}
+                              onAskAnswer={answerAsk}
+                              onAskType={typeAskInstead}
+                              shellActions={shellActions}
+                            />
+                          );
+                          // Zero-height landing spot for "You have new chats". A flat
+                          // keyed list, so rows never remount when it comes and goes.
+                          return it.id === firstNewId
+                            ? [
+                                <div
+                                  key="new-marker"
+                                  ref={newMarkerRef}
+                                  className="transcript-new-marker"
+                                  aria-hidden="true"
+                                />,
+                                row,
+                              ]
+                            : [row];
+                        })}
+                      </LiveTextContext.Provider>
+                    </PromptSendProvider>
+                  </>
+                )}
+              </div>
+              {items.length > 0 && (
+                <TranscriptJumpControls
+                  away={!following}
+                  hasNew={firstNewId !== null}
+                  askAt={askPlace === "above" || askPlace === "below" ? askPlace : null}
+                  onScrollToBottom={jumpToLatest}
+                  onJumpToNew={jumpToNew}
+                  onJumpToAsk={jumpToAsk}
+                />
               )}
             </div>
-            {items.length > 0 && (
-              <TranscriptJumpControls
-                away={!following}
-                hasNew={firstNewId !== null}
-                askAt={askPlace === "above" || askPlace === "below" ? askPlace : null}
-                onScrollToBottom={jumpToLatest}
-                onJumpToNew={jumpToNew}
-                onJumpToAsk={jumpToAsk}
-              />
-            )}
-          </div>
 
-          {/* The dock: everything below the conversation, floating over its
+            {/* The dock: everything below the conversation, floating over its
           bottom edge so messages scroll on behind it through a frost (the
           title bar's, mirrored). The transcript reserves the dock's height as
           padding (--dock-h, kept current by a ResizeObserver). */}
-          <div ref={dockRef} className="dock">
-            {/* Sub-agents walk on top of the pinned region as critters; the lane
+            <div ref={dockRef} className="dock">
+              {/* Sub-agents walk on top of the pinned region as critters; the lane
           opens (pushing the chat up) only while one is out. */}
-            <CritterFloor groups={critterGroups} />
-            <div ref={liveRegionRef} className="liveregion">
-              {/* Motion's starting points sit just above the deck and go away once
+              <AsciiLane groups={critterGroups} />
+              <div ref={liveRegionRef} className="liveregion">
+                {/* Motion's starting points sit just above the deck and go away once
             the conversation has its first message. */}
-              {workspaceMode === "motion" && hydrated && items.length === 0 && !running && (
-                <MotionStarters onPick={fillComposer} />
-              )}
-              {!toolsHidden && <LiveToolPanel entries={liveToolFeed} />}
-            </div>
+                {workspaceMode === "motion" && hydrated && items.length === 0 && !running && (
+                  <MotionStarters onPick={fillComposer} />
+                )}
+              </div>
 
-            <Deck
-              state={state}
-              hydrated={hydrated}
-              // A Goal works in a git repo too: its branch key opens the Git panel.
-              showGit={workspaceMode === "code"}
-              onMoveToWorktree={
-                workspaceMode === "code" && !state?.goal ? moveToWorktree : undefined
-              }
-              panel={deckPanel}
-              onPanelChange={setDeckPanel}
-              running={running}
-              contextPct={contextPct}
-              models={models}
-              modelsFailed={modelsFailed}
-              onSelectModel={onSelectModel}
-              second={
-                state?.goal
-                  ? {
-                      name: "Critters",
-                      followLabel: "GG Goals",
-                      model: state.goal.critterModel ?? state.model,
-                      following: !state.goal.critterModel,
-                      disabled: false,
-                      onSelect: onSelectCritterModel,
-                    }
-                  : workspaceMode === "code" && state
+              <Deck
+                state={state}
+                hydrated={hydrated}
+                // A Goal works in a git repo too: its branch key opens the Git panel.
+                showGit={workspaceMode === "code"}
+                onMoveToWorktree={
+                  workspaceMode === "code" && !state?.goal ? moveToWorktree : undefined
+                }
+                panel={deckPanel}
+                onPanelChange={setDeckPanel}
+                running={running}
+                contextPct={contextPct}
+                models={models}
+                modelsFailed={modelsFailed}
+                onSelectModel={onSelectModel}
+                onAttach={() => fileInputRef.current?.click()}
+                second={
+                  state?.goal
                     ? {
-                        name: "Ken",
-                        followLabel: "GG",
-                        model: state.kenModel ?? state.model,
-                        following: !state.kenModelOverride,
-                        disabled: running || kenRunning || autopilotReviewing,
-                        onSelect: onSelectKenModel,
+                        name: "Critters",
+                        followLabel: "GG Goals",
+                        model: state.goal.critterModel ?? state.model,
+                        following: !state.goal.critterModel,
+                        disabled: false,
+                        onSelect: onSelectCritterModel,
                       }
-                    : null
-              }
-              tasks={tasks}
-              schedules={schedules}
-              onStopSchedule={stopSchedule}
-              projectHealth={projectHealth}
-              onReviewHealth={reviewProjectHealth}
-              tools={{
-                preview: canLivePreview
-                  ? {
-                      title: "Live preview",
-                      meta: livePreview.status?.running ? "Running" : undefined,
-                      fit: true,
-                      body: (
-                        <LivePreviewPanel
-                          preview={livePreview}
-                          onStartDevServer={() => {
-                            if (
-                              submitText(
-                                START_DEV_SERVER_PROMPT,
-                                "Start the dev server and open the live preview",
-                                { keepInput: true },
+                    : workspaceMode === "code" && state
+                      ? {
+                          name: "Ken",
+                          followLabel: "GG",
+                          model: state.kenModel ?? state.model,
+                          following: !state.kenModelOverride,
+                          disabled: running || kenRunning || autopilotReviewing,
+                          onSelect: onSelectKenModel,
+                        }
+                      : null
+                }
+                tasks={tasks}
+                schedules={schedules}
+                onStopSchedule={stopSchedule}
+                projectHealth={projectHealth}
+                onReviewHealth={reviewProjectHealth}
+                tools={{
+                  preview: canLivePreview
+                    ? {
+                        title: "Live preview",
+                        meta: livePreview.status?.running ? "Running" : undefined,
+                        fit: true,
+                        body: (
+                          <LivePreviewPanel
+                            preview={livePreview}
+                            onStartDevServer={() => {
+                              if (
+                                submitText(
+                                  START_DEV_SERVER_PROMPT,
+                                  "Start the dev server and open the live preview",
+                                  { keepInput: true },
+                                )
                               )
-                            )
-                              setDeckPanel(null);
-                          }}
-                        />
-                      ),
-                    }
-                  : undefined,
-                folders:
-                  (state?.additionalRoots?.length ?? 0) > 0
-                    ? {
-                        title: "Added folders",
-                        meta: `${state?.additionalRoots?.length ?? 0} added`,
-                        body: (
-                          <FoldersPanel
-                            roots={state?.additionalRoots ?? []}
-                            busy={removingFolder}
-                            onRemove={(root) => void removeFolder(root)}
-                          />
-                        ),
-                      }
-                    : undefined,
-                notes: {
-                  title: "Notes",
-                  meta: "Saved on this Mac",
-                  body: (
-                    <NotesModal
-                      value={notes}
-                      onChange={handleNotesChange}
-                      onClose={() => closeDeckPanel("notes")}
-                    />
-                  ),
-                },
-                todo:
-                  workspaceMode === "code"
-                    ? {
-                        title: "Tasks",
-                        meta: `${projectTasks.filter((t) => t.status !== "done").length} pending`,
-                        body: (
-                          <TasksModal
-                            tasks={projectTasks}
-                            running={running}
-                            onRun={handleRunTask}
-                            onRunAll={handleRunAllTasks}
-                            onDelete={handleDeleteTask}
-                            onClose={() => closeDeckPanel("todo")}
-                          />
-                        ),
-                      }
-                    : undefined,
-                checklist:
-                  workspaceMode === "code" && !state?.goal
-                    ? {
-                        title: "Checklist",
-                        meta:
-                          checklistLoad.kind === "ready"
-                            ? `${checklistLoad.snapshot.items.filter((i) => i.status === "passed").length} of ${checklistLoad.snapshot.items.length} passing`
-                            : undefined,
-                        body: (
-                          <ChecklistScreen
-                            load={checklistLoad}
-                            running={running || checklistRunId !== null}
-                            activeId={checklistRunId}
-                            notice={checklistNotice}
-                            onRun={handleRunChecklistItem}
-                            onRetry={() => {
-                              setChecklistLoad({ kind: "loading" });
-                              void refreshChecklist();
+                                setDeckPanel(null);
                             }}
                           />
                         ),
                       }
                     : undefined,
-                // Goal windows show the attached project's score too (Usage →
-                // Project Health), so the breakdown must open there as well.
-                health:
-                  workspaceMode === "code"
+                  folders:
+                    (state?.additionalRoots?.length ?? 0) > 0
+                      ? {
+                          title: "Added folders",
+                          meta: `${state?.additionalRoots?.length ?? 0} added`,
+                          body: (
+                            <FoldersPanel
+                              roots={state?.additionalRoots ?? []}
+                              busy={removingFolder}
+                              onRemove={(root) => void removeFolder(root)}
+                            />
+                          ),
+                        }
+                      : undefined,
+                  notes: {
+                    title: "Notes",
+                    meta: "Saved on this Mac",
+                    body: (
+                      <NotesModal
+                        value={notes}
+                        onChange={handleNotesChange}
+                        onClose={() => closeDeckPanel("notes")}
+                      />
+                    ),
+                  },
+                  todo:
+                    workspaceMode === "code"
+                      ? {
+                          title: "Tasks",
+                          meta: `${projectTasks.filter((t) => t.status !== "done").length} pending`,
+                          body: (
+                            <TasksModal
+                              tasks={projectTasks}
+                              running={running}
+                              onRun={handleRunTask}
+                              onRunAll={handleRunAllTasks}
+                              onDelete={handleDeleteTask}
+                              onClose={() => closeDeckPanel("todo")}
+                            />
+                          ),
+                        }
+                      : undefined,
+                  checklist:
+                    workspaceMode === "code" && !state?.goal
+                      ? {
+                          title: "Checklist",
+                          meta:
+                            checklistLoad.kind === "ready"
+                              ? `${checklistLoad.snapshot.items.filter((i) => i.status === "passed").length} of ${checklistLoad.snapshot.items.length} passing`
+                              : undefined,
+                          body: (
+                            <ChecklistScreen
+                              load={checklistLoad}
+                              running={running || checklistRunId !== null}
+                              activeId={checklistRunId}
+                              notice={checklistNotice}
+                              onRun={handleRunChecklistItem}
+                              onRetry={() => {
+                                setChecklistLoad({ kind: "loading" });
+                                void refreshChecklist();
+                              }}
+                            />
+                          ),
+                        }
+                      : undefined,
+                  // Goal windows show the attached project's score too (Usage →
+                  // Project Health), so the breakdown must open there as well.
+                  health:
+                    workspaceMode === "code"
+                      ? {
+                          title: "Project Health",
+                          body: (
+                            <ProjectHealthPanel
+                              health={projectHealth}
+                              onReview={reviewProjectHealth}
+                              onDone={() => closeDeckPanel("health")}
+                            />
+                          ),
+                        }
+                      : undefined,
+                  goal: state?.goal
                     ? {
-                        title: "Project Health",
+                        title: "Goal settings",
                         body: (
-                          <ProjectHealthPanel
-                            health={projectHealth}
-                            onReview={reviewProjectHealth}
-                            onDone={() => closeDeckPanel("health")}
+                          <GoalSettingsModal
+                            context={state.goal.context ?? []}
+                            instructions={state.goal.instructions ?? ""}
+                            busy={running}
+                            onClose={() => closeDeckPanel("goal")}
+                            onSaved={(next) => {
+                              setState((s) =>
+                                s?.goal ? { ...s, goal: { ...s.goal, ...next } } : s,
+                              );
+                              // Newly attached repos bring their own slash commands.
+                              refreshCommands();
+                            }}
                           />
                         ),
                       }
                     : undefined,
-                goal: state?.goal
-                  ? {
-                      title: "Goal settings",
-                      body: (
-                        <GoalSettingsModal
-                          context={state.goal.context ?? []}
-                          instructions={state.goal.instructions ?? ""}
-                          busy={running}
-                          onClose={() => closeDeckPanel("goal")}
-                          onSaved={(next) => {
-                            setState((s) => (s?.goal ? { ...s, goal: { ...s.goal, ...next } } : s));
-                            // Newly attached repos bring their own slash commands.
-                            refreshCommands();
-                          }}
-                        />
-                      ),
-                    }
-                  : undefined,
-                scorecard: progress
-                  ? { title: "Scorecard", body: <ScorecardPanel snapshot={progress} /> }
-                  : undefined,
-                brain:
-                  workspaceMode === "chat"
-                    ? {
-                        title: "Brain",
-                        body: <MemoryModal onClose={() => closeDeckPanel("brain")} />,
-                      }
+                  scorecard: progress
+                    ? { title: "Scorecard", body: <ScorecardPanel snapshot={progress} /> }
                     : undefined,
-              }}
-              progress={progress}
-              trophies={trophies.snapshot}
-              usageExtras={
-                windowTotal > 1 &&
-                windowIndex !== null && (
-                  <span
-                    className="deck-pm"
-                    title={`Window ${windowIndex} of ${windowTotal} · ⌘\` to cycle`}
-                  >
-                    Window {windowIndex} of {windowTotal}
-                  </span>
-                )
-              }
-              menu={
-                <DeckMenu
-                  workspaceMode={workspaceMode}
-                  isGoal={Boolean(state?.goal)}
-                  running={running}
-                  autopilot={state?.autopilot ?? false}
-                  autopilotReviewing={autopilotReviewing}
-                  onAutopilotChange={(next) => {
-                    setState((s) => (s ? { ...s, autopilot: next } : s));
-                    void setAutopilot(next);
-                    setKenPowerBanner(next ? "on" : "off");
-                  }}
-                  onNewSession={closeDeckThen(() => setConfirmNewSession(true))}
-                  onOpenNotes={() => setDeckPanel("notes")}
-                  onOpenMemories={() => setDeckPanel("brain")}
-                  projectTasks={projectTasks}
-                  onOpenTasks={openTasks}
-                  showChecklist={showChecklist}
-                  onOpenChecklist={openChecklist}
-                  onOpenLivePreview={
-                    canLivePreview
-                      ? () => {
-                          setDeckPanel("preview");
-                          void livePreview.start();
+                  brain:
+                    workspaceMode === "chat"
+                      ? {
+                          title: "Brain",
+                          body: <MemoryModal onClose={() => closeDeckPanel("brain")} />,
                         }
-                      : undefined
-                  }
-                  livePreviewRunning={livePreview.status?.running ?? false}
-                  hasHealth={projectHealth !== null}
-                  onOpenHealth={() => setDeckPanel("health")}
-                  onOpenRadio={() => setDeckPanel("radio")}
-                  onOpenGoalSettings={state?.goal ? () => setDeckPanel("goal") : undefined}
-                  onAddFolder={closeDeckThen(() => void addFolder())}
-                  onRemoveFolder={
-                    (state?.additionalRoots?.length ?? 0) > 0
-                      ? () => setDeckPanel("folders")
-                      : undefined
-                  }
-                  canExport={items.length > 0}
-                  exporting={exporting}
-                  onExport={closeDeckThen(() => void exportTranscript())}
-                  onArrange={() => setToolsHiddenPersisted(true)}
-                  onBack={closeDeckThen(goBack)}
-                  backLabel={backLabel}
-                />
-              }
-              status={
-                /* The deck's status line is whoever is working: a manual @Ken
+                      : undefined,
+                }}
+                progress={progress}
+                trophies={trophies.snapshot}
+                usageExtras={
+                  windowTotal > 1 &&
+                  windowIndex !== null && (
+                    <span
+                      className="deck-pm"
+                      title={`Window ${windowIndex} of ${windowTotal} · ⌘\` to cycle`}
+                    >
+                      Window {windowIndex} of {windowTotal}
+                    </span>
+                  )
+                }
+                menu={
+                  <DeckMenu
+                    workspaceMode={workspaceMode}
+                    isGoal={Boolean(state?.goal)}
+                    running={running}
+                    autopilot={state?.autopilot ?? false}
+                    autopilotReviewing={autopilotReviewing}
+                    onAutopilotChange={(next) => {
+                      setState((s) => (s ? { ...s, autopilot: next } : s));
+                      void setAutopilot(next);
+                      setKenPowerBanner(next ? "on" : "off");
+                    }}
+                    onNewSession={closeDeckThen(() => setConfirmNewSession(true))}
+                    onOpenNotes={() => setDeckPanel("notes")}
+                    onOpenMemories={() => setDeckPanel("brain")}
+                    projectTasks={projectTasks}
+                    onOpenTasks={openTasks}
+                    showChecklist={showChecklist}
+                    onOpenChecklist={openChecklist}
+                    onOpenLivePreview={
+                      canLivePreview
+                        ? () => {
+                            setDeckPanel("preview");
+                            void livePreview.start();
+                          }
+                        : undefined
+                    }
+                    livePreviewRunning={livePreview.status?.running ?? false}
+                    hasHealth={projectHealth !== null}
+                    onOpenHealth={() => setDeckPanel("health")}
+                    onOpenRadio={() => setDeckPanel("radio")}
+                    onOpenGoalSettings={state?.goal ? () => setDeckPanel("goal") : undefined}
+                    onAddFolder={closeDeckThen(() => void addFolder())}
+                    onRemoveFolder={
+                      (state?.additionalRoots?.length ?? 0) > 0
+                        ? () => setDeckPanel("folders")
+                        : undefined
+                    }
+                    canExport={items.length > 0}
+                    exporting={exporting}
+                    onExport={closeDeckThen(() => void exportTranscript())}
+                    onBack={closeDeckThen(goBack)}
+                    backLabel={backLabel}
+                  />
+                }
+                status={
+                  /* The deck's status line is whoever is working: a manual @Ken
                  reply shows Ken's bar there in place of GG's (an automatic
                  review stays in GG's task row). */
-                workspaceMode === "code" && kenRunning && !running && !autopilotReviewing ? (
-                  <KenActivityBar
-                    runStartTs={kenRunStartTs}
-                    tokens={kenTokens}
-                    toolsHidden={toolsHidden}
-                    onToggleTools={toggleTools}
-                  />
-                ) : (
-                  <ActivityBar
+                  workspaceMode === "code" && kenRunning && !running && !autopilotReviewing ? (
+                    <KenActivityBar runStartTs={kenRunStartTs} tokens={kenTokens} />
+                  ) : (
+                    <ActivityBar
+                      running={running}
+                      runStartedAt={runStartedAt}
+                      activity={barActivity}
+                      cancelling={cancelling}
+                      tokens={tokens}
+                      doneStatus={doneStatus}
+                      isThinking={isThinking}
+                      thinkingStartTs={thinkingStartTs}
+                      thinkingAccumMs={thinkingAccumMs}
+                      planTotal={workspaceMode !== "code" ? 0 : planTotal}
+                      planDone={workspaceMode !== "code" ? 0 : Math.min(planDone.size, planTotal)}
+                    />
+                  )
+                }
+                composer={
+                  <Composer
+                    workspaceMode={workspaceMode}
+                    composerRef={composerRef}
+                    isFileDragOver={isFileDragOver}
+                    scheduleInvalid={scheduleInvalid}
+                    scheduleDraft={scheduleDraft}
                     running={running}
-                    runStartedAt={runStartedAt}
-                    activity={barActivity}
+                    kenRunning={kenRunning}
+                    autopilotReviewing={autopilotReviewing}
                     cancelling={cancelling}
-                    tokens={tokens}
-                    doneStatus={doneStatus}
-                    isThinking={isThinking}
-                    thinkingStartTs={thinkingStartTs}
-                    thinkingAccumMs={thinkingAccumMs}
-                    planTotal={workspaceMode !== "code" ? 0 : planTotal}
-                    planDone={workspaceMode !== "code" ? 0 : Math.min(planDone.size, planTotal)}
-                    toolsHidden={toolsHidden}
-                    hasToolFeed={liveToolFeed.length > 0}
-                    onToggleTools={toggleTools}
+                    sendDisabled={sendDisabled}
+                    input={input}
+                    setInput={setInput}
+                    caret={caret}
+                    setCaret={setCaret}
+                    fillScheduleInterval={fillScheduleInterval}
+                    slashOpen={slashOpen}
+                    slashMatches={slashMatches}
+                    clampedSlashIndex={clampedSlashIndex}
+                    pickSlashCommand={pickSlashCommand}
+                    setSlashIndex={setSlashIndex}
+                    mentionOpen={mentionOpen}
+                    fileMatches={fileMatches}
+                    clampedFileIndex={clampedFileIndex}
+                    mention={mention}
+                    setMention={setMention}
+                    pickMentionFile={pickMentionFile}
+                    setFileIndex={setFileIndex}
+                    updateMention={updateMention}
+                    attachments={attachments}
+                    attachmentsLoading={attachmentsLoading}
+                    removeAttachment={removeAttachment}
+                    addFiles={addFiles}
+                    fileInputRef={fileInputRef}
+                    mentionedPaths={mentionedPaths}
+                    removeMentionChip={removeMentionChip}
+                    sendCount={sendCount}
+                    enhanceAnim={enhanceAnim}
+                    onEnhanceAnimDone={onEnhanceAnimDone}
+                    enhancement={enhancement}
+                    setEnhancement={setEnhancement}
+                    enhancing={enhancing}
+                    enhanceHintVisible={enhanceHintVisible && !shellMode}
+                    shellMode={shellMode}
+                    shellMenu={shellMenu}
+                    runEnhance={runEnhance}
+                    kenActive={kenActive}
+                    kenInputParts={kenInputParts}
+                    attachInput={attachInput}
+                    displayPlaceholder={displayPlaceholder}
+                    lastKeystrokeAtRef={lastKeystrokeAtRef}
+                    historyIndex={historyIndex}
+                    setHistoryIndex={setHistoryIndex}
+                    navigateHistory={navigateHistory}
+                    submit={submit}
+                    requestCancel={requestCancel}
                   />
-                )
-              }
-              composer={
-                <Composer
-                  workspaceMode={workspaceMode}
-                  composerRef={composerRef}
-                  isFileDragOver={isFileDragOver}
-                  scheduleInvalid={scheduleInvalid}
-                  scheduleDraft={scheduleDraft}
-                  running={running}
-                  kenRunning={kenRunning}
-                  autopilotReviewing={autopilotReviewing}
-                  cancelling={cancelling}
-                  sendDisabled={sendDisabled}
-                  input={input}
-                  setInput={setInput}
-                  caret={caret}
-                  setCaret={setCaret}
-                  fillScheduleInterval={fillScheduleInterval}
-                  slashOpen={slashOpen}
-                  slashMatches={slashMatches}
-                  clampedSlashIndex={clampedSlashIndex}
-                  pickSlashCommand={pickSlashCommand}
-                  setSlashIndex={setSlashIndex}
-                  mentionOpen={mentionOpen}
-                  fileMatches={fileMatches}
-                  clampedFileIndex={clampedFileIndex}
-                  mention={mention}
-                  setMention={setMention}
-                  pickMentionFile={pickMentionFile}
-                  setFileIndex={setFileIndex}
-                  updateMention={updateMention}
-                  attachments={attachments}
-                  attachmentsLoading={attachmentsLoading}
-                  removeAttachment={removeAttachment}
-                  addFiles={addFiles}
-                  fileInputRef={fileInputRef}
-                  mentionedPaths={mentionedPaths}
-                  removeMentionChip={removeMentionChip}
-                  sendCount={sendCount}
-                  enhanceAnim={enhanceAnim}
-                  onEnhanceAnimDone={onEnhanceAnimDone}
-                  enhancement={enhancement}
-                  setEnhancement={setEnhancement}
-                  enhancing={enhancing}
-                  enhanceHintVisible={enhanceHintVisible && !shellMode}
-                  shellMode={shellMode}
-                  shellMenu={shellMenu}
-                  runEnhance={runEnhance}
-                  kenActive={kenActive}
-                  kenInputParts={kenInputParts}
-                  attachInput={attachInput}
-                  displayPlaceholder={displayPlaceholder}
-                  lastKeystrokeAtRef={lastKeystrokeAtRef}
-                  historyIndex={historyIndex}
-                  setHistoryIndex={setHistoryIndex}
-                  navigateHistory={navigateHistory}
-                  submit={submit}
-                  requestCancel={requestCancel}
-                />
-              }
-            />
+                }
+              />
 
-            <UpdateBanner appUpdate={appUpdate} />
-          </div>
-        </Activity>
+              <UpdateBanner appUpdate={appUpdate} />
+            </div>
+          </>,
+        )}
 
         {workspaceMode === "code" && showInitGit && (
           <InitGitModal
@@ -3370,12 +3733,12 @@ function App(): React.ReactElement {
 
         {confirmNewSession && (
           <ConfirmModal
-            title={workspaceMode === "chat" ? "New Chat" : "New Session"}
+            title={workspaceMode === "chat" ? "Start a new chat?" : "Start a new session?"}
             // Nothing is cleared: `newSession()` writes a NEW session file and
             // leaves the old one on disk, still listed and re-openable. Saying
             // "will be cleared" made a safe action read as destructive.
             message="Start fresh? This conversation stays saved."
-            confirmLabel={workspaceMode === "chat" ? "New Chat" : "New Session"}
+            confirmLabel={workspaceMode === "chat" ? "New chat" : "New session"}
             busy={newSessionBusy}
             onConfirm={() => void startNewSession()}
             onClose={() => setConfirmNewSession(false)}
@@ -3403,6 +3766,7 @@ function App(): React.ReactElement {
           (Home, picker, workspace) because the tray targets a WINDOW and can't
           know which of the three it is showing. */}
         {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
+        {sessionDialogEl}
 
         {/* Workspace toasts (saved transcript, Remote on/off, rank-up) need their
           own host: the one in the Home/Settings branch isn't mounted here. */}

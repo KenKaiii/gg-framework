@@ -2,11 +2,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { openUrl, openProjectPath } = vi.hoisted(() => ({
+const { openUrl, openProjectPath, readChatImage, openImage } = vi.hoisted(() => ({
   openUrl: vi.fn(),
   openProjectPath: vi.fn(),
+  readChatImage: vi.fn(),
+  openImage: vi.fn(),
 }));
-vi.mock("./agent", () => ({ openProjectPath, openUrl, sendPrompt: vi.fn() }));
+vi.mock("./agent", () => ({ openProjectPath, openUrl, readChatImage, sendPrompt: vi.fn() }));
+vi.mock("./ImageViewer", () => ({ openImage }));
 
 import { Markdown } from "./Markdown";
 import { displayStreamingMarkdown } from "./streaming-markdown";
@@ -33,5 +36,15 @@ describe("markdown links", () => {
     render(<Markdown>{"see [docs](https://example.com/loader)"}</Markdown>);
     fireEvent.click(screen.getByText("docs"));
     expect(openUrl).toHaveBeenCalledWith("https://example.com/loader");
+  });
+
+  it("opens a linked picture in the app's viewer, not the OS", async () => {
+    readChatImage.mockResolvedValue("data:image/png;base64,AAAA");
+    render(<Markdown>{"here is [the dog](/p/.gg/generated/dog.png)"}</Markdown>);
+    const link = screen.getByText("the dog");
+    fireEvent.click(link);
+    await vi.waitFor(() => expect(openImage).toHaveBeenCalled());
+    expect(openImage).toHaveBeenCalledWith("data:image/png;base64,AAAA", link.closest("a"));
+    expect(openProjectPath).not.toHaveBeenCalled();
   });
 });

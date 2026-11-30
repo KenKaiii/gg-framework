@@ -29,7 +29,7 @@ export function StreamingMarkdown({
     // Keep word elements stable, but consume their CSS effects after a hidden
     // screen returns. Later words mount normally and retain their own feedback.
     for (const word of contentRef.current?.querySelectorAll(".md-word") ?? []) {
-      for (const animation of word.getAnimations?.() ?? []) animation.cancel();
+      for (const animation of word.getAnimations?.({ subtree: true }) ?? []) animation.cancel();
     }
   }, [revealed, settledLength]);
   useLayoutEffect(() => {

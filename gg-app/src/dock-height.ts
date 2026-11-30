@@ -9,8 +9,8 @@
  * also don't change with the zoom level, so the value stays right even when a
  * zoom step resizes nothing the dock's observer would notice.
  *
- * A dock hidden behind a Goal's Workers view measures 0; that isn't its height,
- * and writing it would collapse the conversation's bottom padding while hidden,
+ * A dock that isn't laid out (hidden) measures 0; that isn't its height, and
+ * writing it would collapse the conversation's bottom padding while hidden,
  * then spring it back on return, shifting every message.
  */
 export function nextDockHeight(

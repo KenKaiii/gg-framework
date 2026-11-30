@@ -166,7 +166,7 @@ const isWorking = (agent: SubAgentLine): boolean =>
 
 /**
  * Plain-words summary of a sub-agent group. The agents themselves live on the
- * activity bar as walking critters (see CritterFloor), so the transcript only
+ * message box as walking critters (see AsciiLane), so the transcript only
  * keeps a short note of what was launched and whether it worked. The wording
  * is picked from the group's first call id, so a given row keeps the same
  * phrasing on every render and after a reload, while different groups vary.

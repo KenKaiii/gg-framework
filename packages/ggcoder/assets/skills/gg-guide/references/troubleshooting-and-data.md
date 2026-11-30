@@ -1,6 +1,7 @@
 # Troubleshooting and where GG Coder keeps data
 
 ## Contents
+
 - What lives in `~/.gg/`
 - Files inside a project
 - Which log to read
@@ -14,6 +15,7 @@ GG Coder keeps its data in one folder in the user's home directory, `~/.gg/`. Th
 ## What lives in `~/.gg/`
 
 Settings and sign-ins:
+
 - `~/.gg/settings.json`: agent settings such as the chosen model, thinking level, keep-awake and the trust choices for project MCP servers. Shared with the CLI.
 - `~/.gg/gg-app.json`: desktop-app settings, such as the projects folder and per-project app options like autopilot.
 - `~/.gg/gg-app-workspace.json`: a record of which windows were open, with their project, chat and position. The app uses it to reopen windows after a restart.
@@ -23,11 +25,13 @@ Settings and sign-ins:
 - `~/.gg/telegram.json`: Telegram bot settings, including the bot token. Never share it.
 
 MCP:
+
 - `~/.gg/mcp.json`: global MCP servers, used in every project.
 - `~/.gg/mcp-auth.json`: sign-ins for MCP servers. This is a credential file. Never share it.
 - `~/.gg/mcp-catalog.json`: a cached list of MCP tools. It is safe to delete and gets rebuilt.
 
 Work and history:
+
 - `~/.gg/sessions`: saved chats (session transcripts). Deleting them removes chat history. Old sessions are pruned at startup based on a retention setting.
 - `~/.gg/subagent-sessions`: transcripts of helper agents.
 - `~/.gg/goals`: one folder per Goal.
@@ -38,6 +42,7 @@ Work and history:
 - `~/.gg/progress.json` and `~/.gg/trophies.json`: progress and earned trophies.
 
 Logs and housekeeping:
+
 - `~/.gg/gg-app-sidecar.log`: the desktop app's agent log. Read this first for app problems.
 - `~/.gg/debug.log`: the CLI's log. The desktop app does not write to it.
 - `~/.gg/gg-app-sidecars`: a list of the app's running agent processes. Don't edit it while the app is open.
@@ -48,6 +53,7 @@ Never paste or upload: `~/.gg/auth.json`, `~/.gg/mcp-auth.json`, `~/.gg/telegram
 ## Files inside a project
 
 Each project can have its own `.gg/` folder:
+
 - `.gg/mcp.json`: MCP servers for this project only.
 - `.gg/skills`: skills for this project. Each skill is a folder with a `SKILL.md`.
 - `.gg/commands`: custom slash commands, one `.md` file each. They appear in the `/` menu. A Goal's attached repos and folders added with **Add folder** contribute their commands too.
@@ -63,12 +69,14 @@ Each project can have its own `.gg/` folder:
 ## Common problems
 
 Not signed in, or a sign-in stopped working:
+
 - When a chat starts with no provider connected, the app shows "Connect an AI provider first." Connect a provider from the providers screen with **Connect** or **Sign in**.
 - If an old sign-in has been retired, the providers screen shows a notice with **Reconnect** and **Dismiss**. **Reconnect** opens that provider's login. **Dismiss** removes only the retired sign-in.
 - If the providers list fails to load, the screen shows "Couldn't read your AI providers." with **Try again**.
 - Sign-ins are shared, so connecting or disconnecting in one window updates every window.
 
 Model errors in a chat:
+
 - An error appears in the chat as a short headline, a line of guidance, and a **Details** button. **Details** shows the provider's original message, the provider name, the HTTP status, the request ID and the time of the report.
 - Errors fall into these kinds: usage limit, billing, quota, rate limit, model access, auth, network, capability, context, update, provider or unknown.
 - For usage-limit, model-access, capability and update errors, a model picker appears next to the notice so the user can switch models.
@@ -77,6 +85,7 @@ Model errors in a chat:
 - If a subscription runs out and the provider also has an API key saved, the provider screen says requests are using the API key until the subscription resets.
 
 Common error headlines and what to do:
+
 - "<provider> usage limit reached": wait for the reset shown in **Details**, or switch to another provider or model with the picker next to the notice. If the provider also has an API key saved, GG uses the key until the subscription resets.
 - "<provider> is limiting requests": wait a moment, then try again.
 - "<provider> sign-in needs attention": reconnect the account in the AI Providers settings.
@@ -88,25 +97,30 @@ Common error headlines and what to do:
 Small pop-up messages (toasts) appear at the edge of the window for things like saved settings or failed actions. Normal ones fade after a few seconds. Error toasts stay until you close them with the x (**Dismiss**).
 
 A window stuck loading or showing an error:
+
 - The window waits for the background agent to start. If the agent doesn't start in time, or keeps crashing on startup, the window shows that reason. A crash message names the cause, for example a permissions error on `~/.gg/settings.json`.
 - If the window itself crashes, it shows **This window hit a problem** with an **Error details** section and a **Reload window** button. Chats are saved, so reloading continues where the user left off.
 - If the problem continues, check `~/.gg/gg-app-sidecar.log`.
 
 MCP server not working (Settings, MCP):
-- A green tick with a tool count means the server is connected.
-- A lock with **Requires login** means the server needs a sign-in. Click **Sign in**.
-- A red cross shows the connection error under the server's row. Errors that start with "blocked" are safety blocks. Tools hidden by the safety guard are listed under the row.
+
+- **Ready** with a ✓ and a tool count means the server is connected.
+- **Needs you** with **Requires login** means the server needs a sign-in. Click **Sign in**.
+- **Failed** with a × shows the connection error under the server's row. Errors that start with "blocked" are safety blocks. Tools hidden by the safety guard are listed under the row.
 - A server from a project's `.gg/mcp.json` stays disconnected until that project is trusted, because the file can run commands chosen by the repo. Adding or re-adding the server for that project in the MCP screen trusts that project.
 - If the list says "Couldn't reach the agent to list servers.", use **Try again**.
 
 `!` commands ask for confirmation:
+
 - In a project that hasn't been trusted, a shell command typed with `!` shows **Run this command?** along with the command and the folder it will run in. The choices are **Run once**, **Always allow in this project** and **Cancel**. Enter runs the command and Esc cancels it.
 
 App updates:
+
 - An update bar offers the new version. Installing it downloads the update, then restarts the app.
 - If the install fails, the bar shows **Update failed** with **Retry** and **Download manually**. **Download manually** opens the latest release on GitHub.
 
 Quit and relaunch:
+
 - The app records each open window's project, chat and position when the user picks a project, closes a window or quits. On the next launch, including the restart after an update, it reopens those windows where they were.
 
 ## Reporting a bug

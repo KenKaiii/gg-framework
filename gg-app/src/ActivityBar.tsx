@@ -1,29 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TaskActivity } from "./task-activity";
 import { theme } from "./theme";
-import { ActivityGlyph } from "./ActivityGlyph";
-import { activityGlyph } from "./activity-glyphs";
-import type { ActivityGlyphName } from "./pixel-glyphs";
+import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
 import { ShimmerText } from "./ShimmerText";
 import { outcomePhrase } from "./activity-copy";
 import { useMotionLevel } from "./window-motion";
-
-// Braille rotation spinner — the native language of CLI coding tools (ora,
-// npm, cargo). Smooth, monospace, and unmistakably "ours" rather than the
-// Matrix-flavored sparkle it replaces. Exported so Ken's activity row spins
-// with the exact same frames (aligned, not a separate visual language).
-export const SPINNER_FRAMES = [
-  "\u280b",
-  "\u2819",
-  "\u2839",
-  "\u2838",
-  "\u283c",
-  "\u2834",
-  "\u2826",
-  "\u2827",
-  "\u2807",
-  "\u280f",
-];
 
 /**
  * Idle-line variations for the ready state — rotated so the quiet line under
@@ -184,10 +165,8 @@ interface Props {
   /** Cancellation was requested and is awaiting provider settlement. */
   cancelling?: boolean;
   /**
-   * When the current run began, kept by the caller (which is never hidden).
-   * The bar sits inside the chat, which a goal's Workers view hides; its own
-   * effects re-run when the chat comes back, so a start it took itself would
-   * restart from zero every time.
+   * When the current run began, kept by the caller, so the timer survives the
+   * bar remounting instead of restarting from zero.
    */
   runStartedAt?: number | null;
   /** Accumulated output tokens for the current/just-finished run. */
@@ -204,46 +183,6 @@ interface Props {
   planTotal?: number;
   /** Completed plan steps so far. */
   planDone?: number;
-  /** Whether the live tool panel is currently collapsed. */
-  toolsHidden?: boolean;
-  /** True when there are tool entries to show (gates the toggle's visibility). */
-  hasToolFeed?: boolean;
-  /** Toggle the live tool panel's collapsed state. */
-  onToggleTools?: () => void;
-}
-
-// Chevron toggle for the live tool panel — mirrors the nav-toggle chevron up
-// top. Down chevron = panel shown (click to hide), up chevron = panel hidden
-// (click to show). Rendered in the activity bar so it's always reachable.
-export function ToolsToggle({
-  hidden,
-  onToggle,
-}: {
-  hidden: boolean;
-  onToggle: () => void;
-}): React.ReactElement {
-  return (
-    <button
-      className="nav-toggle tools-toggle dissolve-in"
-      title={hidden ? "Show tool panel" : "Hide tool panel"}
-      aria-label={hidden ? "Show tool panel" : "Hide tool panel"}
-      onClick={onToggle}
-    >
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        style={{ display: "block" }}
-      >
-        <polyline points={hidden ? "6 15 12 9 18 15" : "6 9 12 15 18 9"} />
-      </svg>
-    </button>
-  );
 }
 
 // Keep the visible rail terse without discarding the event model's richer context.
@@ -298,9 +237,6 @@ export function ActivityBar({
   doneStatus,
   planTotal = 0,
   planDone = 0,
-  toolsHidden = false,
-  hasToolFeed = false,
-  onToggleTools,
 }: Props): React.ReactElement {
   const [now, setNow] = useState(0);
   const [fallbackStart, setFallbackStart] = useState(0);
@@ -330,24 +266,35 @@ export function ActivityBar({
     return () => clearInterval(timer);
   }, [clockLive]);
 
-  const showToolsToggle =
-    Boolean(onToggleTools) && (hasToolFeed || toolsHidden || hasActivity || Boolean(doneStatus));
+  // The status column, as in the sidebar: working, needs you, failed, done.
+  const leadStatus: SessionStatus = active
+    ? "run"
+    : activity?.phase === "attention" || activity?.phase === "unverified"
+      ? "ask"
+      : activity?.phase === "failed"
+        ? "bad"
+        : activity?.phase === "done" || doneStatus
+          ? "ok"
+          : "idle";
+
   const totalTokens = hasActivity ? activity.tokens : tokens;
   const elapsed =
     hasActivity && activity.startedAt !== null
       ? Math.max(0, (activity.endedAt ?? now) - activity.startedAt)
       : Math.max(0, now - fallbackStart);
+  // The Studio's greys: the lead mark (ring, check, ?, ×) says how it went;
+  // anything that needs a look reads a step brighter, never in colour.
   const tone = starting
     ? theme.textMuted
-    : activity?.phase === "failed" || activity?.label === "Cancellation failed · task still running"
-      ? theme.error
-      : activity?.connectionLost ||
-          activity?.label === "Retrying…" ||
-          ["attention", "unverified", "stopped"].includes(activity?.phase ?? "")
-        ? theme.warning
-        : activity?.phase === "done"
-          ? theme.success
-          : theme.textMuted;
+    : activity?.phase === "failed" ||
+        activity?.label === "Cancellation failed · task still running" ||
+        activity?.connectionLost ||
+        activity?.label === "Retrying…" ||
+        ["attention", "unverified", "stopped"].includes(activity?.phase ?? "")
+      ? theme.text
+      : activity?.phase === "done"
+        ? theme.textSecondary
+        : theme.textMuted;
   const fullLabel = cancelling
     ? "Stopping the task…"
     : starting
@@ -363,17 +310,6 @@ export function ActivityBar({
     (!active && outcomePhrase(fullLabel, activity?.startedAt ?? 0, activity?.verifiedChecks)) ||
     SHORT_LABELS[fullLabel] ||
     fullLabel;
-  const glyph: ActivityGlyphName = cancelling
-    ? "stop"
-    : starting
-      ? "start"
-      : hasActivity
-        ? activityGlyph(activity.label, activity.phase)
-        : active
-          ? "work"
-          : doneStatus
-            ? "write"
-            : "idle";
 
   return (
     <div className="task-activity" data-phase={activity?.phase ?? (running ? "working" : "idle")}>
@@ -386,8 +322,9 @@ export function ActivityBar({
             aria-atomic="true"
             title={activity?.detail || undefined}
           >
-            {/* Every state leads with its step's glyph, in the status colour. */}
-            <ActivityGlyph glyph={glyph} color={tone} live={active && motion === "full"} />
+            {/* The status column: the working ring, or ✓ once a reply is in. */}
+            {/* Idle has no mark, so its words start at the bar's edge. */}
+            {leadStatus !== "idle" && <StatusGlyph status={leadStatus} />}
             {/* Remount only the label when its meaning changes. Timer/token
                 updates must not restart the reveal or the running orb. */}
             <span key={`${active}:${label}`} className="activity-label-reveal" title={label}>
@@ -400,7 +337,7 @@ export function ActivityBar({
               )}
             </span>
             {!active && activity?.workspaceWarning && (
-              <span className="activity-workspace-warning" style={{ color: theme.warning }}>
+              <span className="activity-workspace-warning" style={{ color: theme.text }}>
                 {activity.workspaceWarning}
               </span>
             )}
@@ -429,11 +366,6 @@ export function ActivityBar({
             </span>
           </span>
         )}
-        <span className="statusrow-right">
-          {showToolsToggle && onToggleTools && (
-            <ToolsToggle hidden={toolsHidden} onToggle={onToggleTools} />
-          )}
-        </span>
       </div>
     </div>
   );

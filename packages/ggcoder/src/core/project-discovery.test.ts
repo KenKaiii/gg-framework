@@ -420,6 +420,43 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(sessions[0]?.preview).toBe("Keep the original project title");
   });
 
+  it("orders sessions by their last message, so opening one doesn't lift it", async () => {
+    const projectPath = path.join(tmp, "projects", "open-order");
+    await fs.mkdir(projectPath, { recursive: true });
+    const earlier = new Date(Date.now() - 120_000).toISOString();
+    const later = new Date(Date.now() - 60_000).toISOString();
+    const older = await writeSessionRecords(projectPath, "older.jsonl", {
+      id: "older",
+      timestamp: earlier,
+      records: [
+        { type: "message", timestamp: earlier, message: { role: "user", content: "First" } },
+      ],
+    });
+    await writeSessionRecords(projectPath, "newer.jsonl", {
+      id: "newer",
+      timestamp: later,
+      records: [
+        { type: "message", timestamp: later, message: { role: "user", content: "Second" } },
+      ],
+    });
+    // Opening the older session writes to it (its branch record): its file is
+    // now the newest, but nobody talked in it.
+    await fs.appendFile(
+      older,
+      JSON.stringify({
+        type: "custom",
+        kind: "checkout_record",
+        timestamp: new Date().toISOString(),
+      }) + "\n",
+    );
+    const future = new Date(Date.now() + 5_000);
+    await fs.utimes(older, future, future);
+
+    const sessions = await listRecentSessions(projectPath);
+
+    expect(sessions.map((s) => s.preview)).toEqual(["Second", "First"]);
+  });
+
   it("collapses compaction checkpoints and keeps a legacy saved label", async () => {
     const projectPath = path.join(tmp, "projects", "checkpoint-title");
     await fs.mkdir(projectPath, { recursive: true });

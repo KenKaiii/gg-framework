@@ -154,6 +154,13 @@ function harness(
  * picked. `findTool` waits for the window to be ready; `clickTool` opens the
  * keypad (when it isn't already) and presses the named key.
  */
+/** Queries inside the conversation, not the title row that names it. */
+function transcriptView(): ReturnType<typeof within> {
+  const transcript = document.querySelector<HTMLElement>(".transcript");
+  if (!transcript) throw new Error("no transcript");
+  return within(transcript);
+}
+
 async function findTool(name: string): Promise<string> {
   await screen.findByRole("button", { name: "More" });
   return name;
@@ -286,7 +293,7 @@ describe("checklist workspace navigation", () => {
     await waitFor(() => expect(sends).toHaveBeenCalledOnce());
     expect(sends.mock.calls[0]?.[0]).toMatchObject({ text: "/init", attachments: [] });
     expect(screen.queryByRole("region", { name: "Project checklist" })).toBeNull();
-    expect(screen.getByText("/init").classList.contains("command-shimmer")).toBe(true);
+    expect(transcriptView().getByText("/init").classList.contains("command-shimmer")).toBe(true);
     expect(screen.queryByText("Checking Agent setup")).toBeNull();
     expect(draft.value).toBe("Keep this draft");
   });
@@ -305,7 +312,8 @@ describe("checklist workspace navigation", () => {
       expect(label.classList.contains("command-shimmer")).toBe(true);
       expect(label.closest(".user-msg")?.textContent).toBe("Checking Git & GitHub");
       expect(screen.queryByText(/Check this project for one item/)).toBeNull();
-      expect(screen.getByText("Keep this real user prompt")).toBeTruthy();
+      // The title row names the session by its first prompt too; this is the bubble.
+      expect(transcriptView().getByText("Keep this real user prompt")).toBeTruthy();
       expect(screen.getByText("The check is complete.")).toBeTruthy();
       const input = screen.getByRole<HTMLTextAreaElement>("textbox");
       fireEvent.keyDown(input, { key: "ArrowUp" });
@@ -362,9 +370,9 @@ describe("checklist workspace navigation", () => {
     });
     expect(screen.queryByRole("region", { name: "Project checklist" })).toBeNull();
     expect(screen.queryByText("Repository setup")).toBeNull();
-    expect(screen.getByText("Checking Git & GitHub").classList.contains("command-shimmer")).toBe(
-      true,
-    );
+    expect(
+      transcriptView().getByText("Checking Git & GitHub").classList.contains("command-shimmer"),
+    ).toBe(true);
     expect(screen.getByRole("textbox")).toBe(draft);
     expect(draft.value).toBe("A draft before checking");
     clickTool(open);

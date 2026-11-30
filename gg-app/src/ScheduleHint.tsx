@@ -57,30 +57,18 @@ export function ScheduleHint({ input, caret, onPickInterval }: Props): React.Rea
       };
 
   return (
-    <div
-      className="slash-menu schedule-hint"
-      style={{ background: theme.surface2, borderColor: theme.border }}
-    >
-      <div className="slash-menu-title" style={{ color: theme.textMuted }}>
-        schedule
-      </div>
+    <div className="slash-menu schedule-hint">
+      <div className="slash-menu-title">Schedule</div>
 
       <div className="schedule-sig">
-        <span className="schedule-sig-cmd" style={{ color: theme.commandColor }}>
-          /schedule
-        </span>
+        <span className="schedule-sig-cmd">/schedule</span>
         {SLOTS.map(({ slot, label, hint }, i) => {
           const active = slot === activeSlot;
           return (
             <span key={slot} className="schedule-sig-slot">
-              {i > 0 && (
-                <span className="schedule-sig-bar" style={{ color: theme.textDim }}>
-                  |
-                </span>
-              )}
+              {i > 0 && <span className="schedule-sig-bar">|</span>}
               <span
                 className={`schedule-slot${active ? " active" : ""}`}
-                style={{ color: active ? theme.text : theme.textDim }}
                 data-slot={slot}
                 data-active={active ? "true" : "false"}
                 title={hint}
@@ -99,11 +87,11 @@ export function ScheduleHint({ input, caret, onPickInterval }: Props): React.Rea
               having to map an abstract complaint back onto their input. */}
           {marked && marked.bad.length > 0 && (
             <div className="schedule-echo" aria-hidden="true">
-              <span style={{ color: theme.textDim }}>{marked.before}</span>
+              <span>{marked.before}</span>
               <span className="schedule-echo-bad" style={{ color: theme.error }}>
                 {marked.bad}
               </span>
-              <span style={{ color: theme.textDim }}>{marked.after}</span>
+              <span>{marked.after}</span>
             </div>
           )}
           <div className="schedule-msg" style={{ color: theme.error }} role="status">
@@ -112,7 +100,7 @@ export function ScheduleHint({ input, caret, onPickInterval }: Props): React.Rea
         </div>
       ) : (
         <div className="schedule-status">
-          <div className="schedule-msg" style={{ color: theme.success }} role="status">
+          <div className="schedule-msg" style={{ color: theme.textSecondary }} role="status">
             {describeSchedule(result.value)}
           </div>
         </div>
@@ -123,16 +111,9 @@ export function ScheduleHint({ input, caret, onPickInterval }: Props): React.Rea
           closed set of sensible values — and it is exactly where `15s` and
           `15 minutes` come from. */}
       <div className="schedule-presets">
-        <span className="schedule-presets-label" style={{ color: theme.textMuted }}>
-          every
-        </span>
+        <span className="schedule-presets-label">every</span>
         {INTERVAL_PRESETS.map((preset) => (
-          <button
-            key={preset}
-            className="schedule-preset"
-            style={{ color: theme.text, borderColor: theme.border }}
-            onClick={() => onPickInterval(preset)}
-          >
+          <button key={preset} className="schedule-preset" onClick={() => onPickInterval(preset)}>
             {preset}
           </button>
         ))}

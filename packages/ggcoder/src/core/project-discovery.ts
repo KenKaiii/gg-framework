@@ -775,18 +775,28 @@ export async function listRecentSessions(
   if (files.length === 0) return [];
   files.sort((a, b) => b.mtime - a.mtime);
 
-  const out: RecentSession[] = [];
+  // Ordered by the last message, not the file's mtime: opening a session
+  // writes to it (its branch record, an archive thaw) without anyone talking
+  // in it, and that must not lift it to the top. A message is never newer than
+  // its file, so once a file's mtime falls below the limit-th newest message
+  // seen, no later file can rank higher.
+  const kept: ParsedRecentSession[] = [];
   const seenConversationIds = new Set<string>();
   for (const f of files) {
-    if (out.length >= limit) break;
+    if (kept.length >= limit) {
+      const cutoff = kept.map((s) => s.lastActiveMs).sort((x, y) => y - x)[limit - 1] ?? 0;
+      if (f.mtime < cutoff) break;
+    }
     const parsed = await readSessionSummary(f.path);
     if (!parsed || parsed.messageCount === 0) continue;
     if (seenConversationIds.has(parsed.conversationId)) continue;
     seenConversationIds.add(parsed.conversationId);
-    const { conversationId: _conversationId, ...session } = parsed;
-    out.push(session);
+    kept.push(parsed);
   }
-  return out;
+  return kept
+    .sort((x, y) => y.lastActiveMs - x.lastActiveMs)
+    .slice(0, limit)
+    .map(({ conversationId: _conversationId, lastActiveMs: _lastActiveMs, ...session }) => session);
 }
 
 /**
@@ -912,6 +922,8 @@ async function readForeignSessionSummary(
 
 interface ParsedRecentSession extends RecentSession {
   conversationId: string;
+  /** The last message's time (else the header's), for ordering. */
+  lastActiveMs: number;
 }
 
 /** Single-pass parse of one session file: identity + count + activity + preview. */
@@ -978,6 +990,7 @@ async function readSessionSummary(file: string): Promise<ParsedRecentSession | n
           path: resolvedPath,
           preview: label || headerPreview || preview,
           lastActiveDisplay: rel(lastActivity),
+          lastActiveMs: Date.parse(lastActivity) || 0,
           messageCount,
         }
       : null;

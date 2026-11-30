@@ -134,6 +134,7 @@ import { createAskUserTool } from "./tools/ask-user.js";
 import { createUsageService } from "./app-sidecar/usage.js";
 import { daemonReadBody, daemonJson, json } from "./app-sidecar/http.js";
 import { runJsonModeIfRequested } from "./app-sidecar/json-mode.js";
+import { createDetachedSessions } from "./app-sidecar/detached-sessions.js";
 import {
   type SseClient,
   type WorkspaceMode,
@@ -148,10 +149,10 @@ import {
 } from "./app-sidecar/app-settings.js";
 import { KEN_ALLOWED_TOOLS } from "./app-sidecar/ken-context.js";
 import { type ProgressManager, createProgressManager } from "./app-sidecar/progress-manager.js";
-import { createPollClient } from "./app-sidecar/poll.js";
 import { type TrophyManager, createTrophyManager } from "./app-sidecar/trophy-manager.js";
 import { localTrophyDate } from "./core/trophies/engine.js";
 import { handleSessionRoutes } from "./app-sidecar/session-routes.js";
+import { handleSessionFileRoutes } from "./app-sidecar/session-file-routes.js";
 import { handleGoalRoutes } from "./app-sidecar/goal-routes.js";
 import { readGitState, resolveGitCwd } from "./app-sidecar/git-target.js";
 import {
@@ -201,6 +202,8 @@ import { createAutopilotRunner } from "./app-sidecar/autopilot-runner.js";
 
 /** Limit for re-reading git state in the background when git missed the usual 2 s. */
 const SLOW_GIT_READ_TIMEOUT_MS = 15_000;
+/** How often a detached session is checked for having gone idle. */
+const DETACHED_SWEEP_MS = 1000;
 
 async function main(): Promise<void> {
   // Hidden persistent-worker dispatch must win before strict JSON/server parsing.
@@ -424,8 +427,6 @@ async function main(): Promise<void> {
   // XP/rank progress — loaded once per daemon; awards fan out to every window.
   // Each frame is tagged `origin: true` only for the session that earned the
   // XP, so that window alone plays sounds/chips while the rest just re-render.
-  // Home's weekly poll (daemon-level; one random voter id in ~/.gg/poll.json).
-  const poll = createPollClient({ agentDir: paths.agentDir });
   const progress = await createProgressManager(paths.agentDir, (snapshot, originId) => {
     for (const ctx of sessions.values())
       ctx.broadcast("progress", { ...snapshot, origin: ctx.id === originId });
@@ -512,6 +513,27 @@ async function main(): Promise<void> {
     await ctx.dispose().catch(() => {});
   };
 
+  // Sessions a window switched away from mid-run keep working (detached-sessions.ts).
+  const detached = createDetachedSessions({
+    get: (id) => {
+      const ctx = sessions.get(id);
+      return ctx && { ...ctx, sessionPath: () => ctx.session.getState().sessionPath };
+    },
+    close: (id) => {
+      void livePreview.onSessionClosed(id);
+      void closeSession(id);
+    },
+    announce: (list) => broadcastAll("background_sessions", { sessions: list }),
+  });
+  let detachedSweep: NodeJS.Timeout | undefined;
+  const sweepDetached = (): void => {
+    detached.sweep();
+    if (detached.size === 0 && detachedSweep) {
+      clearInterval(detachedSweep);
+      detachedSweep = undefined;
+    }
+  };
+
   // Live preview: one per window, each with its own session in the window's project.
   const livePreview = createLivePreviewManager({
     assetsDir: findLivePreviewAssets(),
@@ -595,6 +617,18 @@ async function main(): Promise<void> {
             : (process.env.GG_APP_CWD ?? process.cwd());
         const sessionPath =
           typeof body.sessionPath === "string" && body.sessionPath ? body.sessionPath : undefined;
+        // Still working in the background since a window left it: take it back.
+        const liveId = sessionPath ? detached.reattach(sessionPath, mode, chatAgent) : null;
+        const live = liveId ? sessions.get(liveId) : undefined;
+        if (live) {
+          log("INFO", "app-sidecar", "detached session reattached", { id: live.id });
+          daemonJson(res, 200, {
+            sessionId: live.id,
+            sessionPath: live.session.getState().sessionPath ?? null,
+            cwd: live.cwd,
+          });
+          return;
+        }
         try {
           // A resumed conversation comes back where its branch is checked out,
           // even if the project's folder has moved to another branch since. It
@@ -642,9 +676,20 @@ async function main(): Promise<void> {
       return;
     }
 
-    // Dispose a session: DELETE /session/:id.
+    // Dispose a session: DELETE /session/:id. `?detach=1` (a window switching
+    // to another session) keeps a working one running in the background.
     if (method === "DELETE" && url.startsWith("/session/")) {
-      const id = decodeURIComponent(url.slice("/session/".length));
+      const [rawId, query = ""] = url.slice("/session/".length).split("?");
+      const id = decodeURIComponent(rawId ?? "");
+      if (new URLSearchParams(query).get("detach") === "1" && detached.detach(id)) {
+        log("INFO", "app-sidecar", "session detached while working", { id });
+        if (!detachedSweep) {
+          detachedSweep = setInterval(sweepDetached, DETACHED_SWEEP_MS);
+          detachedSweep.unref?.();
+        }
+        daemonJson(res, 200, { ok: true, detached: true });
+        return;
+      }
       // A closing window takes its live preview (and the preview's session) with it.
       void livePreview.onSessionClosed(id);
       void closeSession(id);
@@ -652,6 +697,24 @@ async function main(): Promise<void> {
       return;
     }
 
+    // Sessions still working with no window (see `detached`).
+    if (method === "GET" && url === "/sessions/background") {
+      daemonJson(res, 200, { sessions: detached.list() });
+      return;
+    }
+
+    // A listed session's file (rename, move to trash), open in a window or not.
+    if (
+      handleSessionFileRoutes(req, res, url, method, {
+        agentDir: paths.agentDir,
+        liveSessions: () =>
+          Array.from(sessions.values(), (ctx) => ({
+            path: ctx.session.getState().sessionPath ?? undefined,
+            rename: (title: string) => ctx.session.renameSession(title),
+          })),
+      })
+    )
+      return;
     // Keep-awake is app-wide (one OS assertion for every window), so its
     // setting lives at the daemon level and applies live to in-flight runs.
     if (method === "GET" && url === "/keep-awake") {
@@ -694,31 +757,6 @@ async function main(): Promise<void> {
     // Trophies are app-wide too: earned anywhere, shown in every window.
     if (method === "GET" && url === "/trophies") {
       daemonJson(res, 200, trophies.snapshot());
-      return;
-    }
-
-    // The weekly poll is app-wide, so no session header. Always 200 with the poll state; its
-    // `status` tells the app the poll server's answer (0 = unreachable).
-    if (method === "GET" && url === "/poll") {
-      void poll.current().then((state) => daemonJson(res, 200, state));
-      return;
-    }
-    if (method === "POST" && url === "/poll/vote") {
-      void daemonReadBody(req, res).then(async (raw) => {
-        if (raw === null) return;
-        let parsed: { pollId?: unknown; choice?: unknown };
-        try {
-          parsed = JSON.parse(raw || "{}") as { pollId?: unknown; choice?: unknown };
-        } catch {
-          daemonJson(res, 400, { error: "invalid JSON" });
-          return;
-        }
-        if (typeof parsed.pollId !== "string" || typeof parsed.choice !== "number") {
-          daemonJson(res, 400, { error: "pollId and choice are required" });
-          return;
-        }
-        daemonJson(res, 200, await poll.vote(parsed.pollId, parsed.choice));
-      });
       return;
     }
 
@@ -1567,6 +1605,7 @@ async function createSession(
     tasks: ReturnType<typeof session.listBackgroundProcesses>;
     additionalRoots: string[];
     worktreeOf: string | null;
+    sessionPath: string;
   } {
     return {
       contextWindow: currentContextWindow(),
@@ -1582,6 +1621,9 @@ async function createSession(
       // Roots added with /add-dir — the header shows a badge when non-empty.
       additionalRoots: session.getAdditionalRoots(),
       worktreeOf,
+      // A new session's file appears with its first message; the app's sidebar
+      // matches its window to the listed session by it.
+      sessionPath: session.getState().sessionPath,
     };
   }
 

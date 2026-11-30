@@ -1,6 +1,7 @@
 # Working in a Code-mode window
 
 ## Contents
+
 - The composer
 - Mentioning files with @
 - Attaching images and files
@@ -18,7 +19,7 @@
 - Tasks
 - Notes
 - Checklist and project health
-- Git in the title bar
+- Git in the title row
 - CI indicator
 - Activity bar and working beam
 - Sub-agents
@@ -43,8 +44,8 @@ A Code-mode window is one session on one project folder. You type in the compose
 
 ## Attaching images and files
 
-- Click **Attach files** (the paperclip) to choose files. You can also drag files onto the composer or paste them from the clipboard.
-- Attachments show in a bar above the input, and each one can be removed. Click an image to open it.
+- Click **Attach files** (the paperclip, the first key in the bar under the message box) to choose files. You can also drag files onto the composer or paste them from the clipboard.
+- Attachments show above the input: images as square previews, other files as a named pill. Each has an x in its corner to remove it. Click an image to see it full size inside the app.
 - Images and videos are recognised by type. Anything else, such as a PDF or a text file, is sent as a file.
 - All attachments in one message can add up to 100 MB. Above that you get "Attachments are too big to send" and nothing is sent.
 - If the current model can't watch video, the transcript notes that GG can still pull frames or audio out of it, and suggests switching to a video-capable model.
@@ -76,14 +77,14 @@ A Code-mode window is one session on one project folder. You type in the compose
 ## Working across more than one folder
 
 - Click **Add folder** in the **More** panel (the ⋯ key on the bottom bar) and pick a folder. GG can then read and edit it as well as the project, and it's told about the folder before its next step.
-- It works in Code and Chat windows. The header shows how many extra folders are attached, and the title tooltip lists them.
+- It works in Code and Chat windows. In a code project, the folder name's tooltip in the title row lists them.
 - You can add a folder while GG is working. A folder already inside the workspace can't be added twice, and the message says why.
 - Commands in the added folder's `.gg/commands` show up in the `/` menu.
 - To drop one again, click **Remove folder** (it appears right after **Add folder** once a folder is added). The **Added folders** panel lists each folder with its own **Remove** key.
 
 ## Live preview
 
-- Click **Live preview** in the **More** panel (the ⋯ key on the bottom bar). GG finds this project's running dev server, whether GG started it or you ran it in your own terminal, opens the app in your normal browser and puts its chat at the bottom of the page. Nothing to install. The key's light is on while the preview runs.
+- Click **Live preview** in the **More** panel (the ⋯ key on the bottom bar). GG finds this project's running dev server, whether GG started it or you ran it in your own terminal, opens the app in your normal browser and puts its chat at the bottom of the page. Nothing to install. The key says **On** while the preview runs.
 - If no dev server is running for the project, click **Start dev server**: GG starts it in the background and opens the preview. **Other address** lets you type one instead, for example `localhost:3000`. https dev servers aren't supported yet.
 - Each window previews only its own project, so several projects can each have a preview open at once. When a project runs more than one server, such as a site and its API, GG picks the one that serves a web page.
 - On the page, click the pointer key next to the message box, then click any element, or just right-click it (Shift+right-click keeps the browser's menu). Your message goes to GG with that element. Esc drops the picked element and lets you pick another; Esc again leaves pick mode. The minus key tucks the chat away.
@@ -120,7 +121,7 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 - To enhance a prompt, type a draft and click **Enhance**, the small key to the left of send. Its tooltip reads **Rewrite your prompt with clearer wording and the right terms**.
 - The key only shows when there is text in the composer. It hides while the slash or @ menu is open, while you're typing a `/schedule`, and once the current text is already enhanced.
-- While it works, the key reads **Enhancing…**. Your draft fades out, a shimmer holds its place, and the new text types itself in. You can't type during the animation. With reduced motion turned on in your system, the text is simply replaced.
+- While it works, the key reads **Enhancing…**. Your draft fades out, a line of faint ASCII characters holds its place, and the new text types itself in. You can't type during the animation. With reduced motion turned on in your system, the text is simply replaced.
 - What it does: it rewrites your draft into a clear request for GG. It keeps your intent (a question stays a question), keeps every path, name and number, and doesn't add scope. A clear draft can come back almost unchanged.
 - Technical terms it swaps in are highlighted. Hover one to see **you said:** with your original words and a short note. The highlight also stays on the sent message in the transcript.
 - It uses the model currently selected for this window, so it bills like any other request to that model.
@@ -130,14 +131,15 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 ## Plan mode and plan review
 
-- In plan mode GG reads and plans but edits nothing. The deck shows a **Plan mode** flag.
+- In plan mode GG reads and plans but edits nothing. A **Plan mode** line appears in the chat with GG's reason for planning under it.
 - There is no plan-mode switch for the user. GG enters plan mode itself for larger or riskier changes, and you can ask it to plan first.
 - When GG finishes a plan, the **Plan review** screen opens with the plan and the status **Your call on the plan**.
   - **Accept plan**: GG leaves plan mode and carries the plan out.
   - **Reject**: turns the plan down. GG doesn't start the work.
   - Type in the **Tell GG what to change in the plan…** box and press Enter (or click send) to ask for a revision. GG revises and shows the plan again.
+  - A few critters pace over the plan's message box while it waits for you. They're decoration.
 - While Autopilot is on, Ken may review the plan as well. The status then reads **Ken is reviewing it. Your call still wins**.
-- During a run, the activity bar shows plan progress as "Plan: step X of Y".
+- During a run, the activity bar shows plan progress as "Plan: step X of Y". Each finished step leaves a line in the chat such as "✓ Step 2 completed".
 
 ## Autopilot
 
@@ -157,23 +159,23 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 ## Checklist and project health
 
-- **Checklist** opens the project checklist: tests, CI, security, design and more. It shows how many items pass, and you can run a check on any item.
+- **Checklist** in the **More** panel, or **Project checklist** on the icon rail, opens the project checklist: tests, CI, security, design and more. It shows how many items pass, and you can run a check on any item.
 - The project health badge shows a score and **Rescans every 2 min**. Click it for a breakdown and an option to have GG review project health. **Project Health** in the deck opens the full scores for file size, hygiene, safety and debt.
 
-## Git in the title bar
+## Git in the title row
 
-- In a folder that isn't a git repository yet, the title bar shows **Initialize Git**. It opens a dialog that sets up git, creates a GitHub repository and configures CI for the stack.
+- In a folder that isn't a git repository yet, the title row shows **Initialize Git** on the right. It opens a dialog that sets up git, creates a GitHub repository and configures CI for the stack.
   - **Repository name** defaults to the folder name. If it needs cleaning up, the dialog shows the name it will use.
   - Visibility: Private or Public.
   - **Also set up**: **CI workflow + Dependabot**, **Branch protection** and **AGENTS.md**, each a checkbox.
   - Click **Initialize** (or press Enter in the name field), and GG does the setup as a normal run. **Cancel** closes the dialog.
-- In a repository with uncommitted changes, the title bar shows **Commit** with the number of changed files. Clicking it runs `/commit`.
+- In a repository with uncommitted changes, the title row shows **Commit** with the number of changed files. Clicking it runs `/commit`.
 - When there is nothing to commit it shows **Clean** (tooltip **Nothing to commit**).
 - These buttons are disabled while GG is running.
 - The deck's **Git** panel shows the branch, uncommitted files, and pull requests and issues for GitHub projects.
 - Each window can be on its own branch. The Git panel's Branches tab filters, creates and picks branches. If no other window uses the folder, picking a branch switches it there. If other windows share the folder, this window moves to its own git worktree for that branch (under `~/.gg/worktrees`, with ignored `.env` files copied over) and keeps its conversation; the project's setup (for example its install) runs there once as a background task.
 - A reopened conversation comes back where its branch is checked out. If the branch isn't checked out anywhere, the chat says so; pick the branch in the Branches tab to continue on it.
-- Home lists a project's worktrees with their branch and status. You can open one, or remove one GG made (the branch stays). GG asks first when removing would lose uncommitted changes or commits no branch has, and waits for a setup that is still running.
+- A project's session list (the + next to the project in the sidebar, or **Code** on the icon rail) lists its worktrees with their branch and status. You can open one, or remove one GG made (the branch stays). GG asks first when removing would lose uncommitted changes or commits no branch has, and waits for a setup that is still running.
 
 ## CI indicator
 
@@ -184,18 +186,18 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 ## Activity bar and working beam
 
 - The activity bar above the composer shows what GG is doing. Idle, it shows lines like **Ready for work** or **Your move**. During a run it shows lines like **Working…** and a timer, then a short summary when it finishes.
-- A small pixel icon at the start of the bar shows the kind of step: thinking, writing, reading code, editing, running a command, running checks, agents and so on. A tick appears only when checks passed; a finished answer, edit or tool run shows its own icon instead.
+- The bar starts with the same status mark as the sidebar: a turning ring while GG works, a pixel check when a reply is ready, ? when it needs you, and × when the run failed.
 - On the right, the bar shows the elapsed time and the exact number of output tokens. The count rolls up each time the model reports a new total.
 - While GG, Ken or an Autopilot review is running, a light beam moves around the composer. It is decorative only.
 
 ## Sub-agents
 
-- When GG sends out helpers, a "critter" feed tracks them: launched, still working, finished, failed or called back. Ken and Autopilot are covered in ken-and-autopilot.md.
+- When GG sends out helpers, a lane of ASCII ground opens above the message box and each helper appears on it as a critter. A line in the chat tracks them: launched, still working, finished, failed or called back. See ken-and-autopilot.md, which also covers Ken and Autopilot.
 
 ## Notices in the transcript
 
-- Compaction: when the context is compacted, a critter line shows it working and then done.
-- Hooks: when a project hook steps in, a shimmering pink critter line says what it's doing, for example "A critter is running the project's checks…". Others cover reviewing the work, re-checking new edits, checking that tests weren't weakened, breaking out of a loop, or re-reading the request after compaction. They are informational; no action is needed.
+- Compaction: when the context is compacted, a line led by a critter silhouette shows it working and then done.
+- Hooks: when a project hook steps in, a shimmering line led by a critter says what it's doing, for example "A critter is running the project's checks…". Others cover reviewing the work, re-checking new edits, checking that tests weren't weakened, breaking out of a loop, or re-reading the request after compaction. They are informational; no action is needed.
 
 ## Moving around the transcript
 
@@ -212,8 +214,8 @@ A: There is no undo button. Edit or retype the text; any change removes the enha
 Q: What are the highlighted words after enhancing?
 A: They are technical terms swapped in for your wording. Hover one to see what you originally said.
 Q: How do I commit my changes?
-A: Click **Commit** in the title bar, or type `/commit`. GG runs the checks, reviews the diff, commits and pushes.
-Q: Why does the title bar say Clean?
+A: Click **Commit** in the title row, or type `/commit`. GG runs the checks, reviews the diff, commits and pushes.
+Q: Why does the title row say Clean?
 A: There are no uncommitted changes in the project, so there is nothing to commit.
 Q: How do I put my project on GitHub?
 A: In a folder without git, click **Initialize Git**, pick a name and visibility, choose extras, and click **Initialize**.

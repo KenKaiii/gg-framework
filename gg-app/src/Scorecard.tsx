@@ -118,9 +118,8 @@ export function nextRank(
 
 /**
  * Your scorecard as a deck tool (it takes the message box's place, like
- * Notes). A character card: the level in a well beside the rank name in its
- * rank's colours, the XP bar to the next level and the next rank to chase,
- * then a tile per stat, each with its milestone bar and what's left to it.
+ * Notes): the level beside the rank name, the XP bar to the next level and
+ * the next rank to chase, then a column per stat with its milestone bar.
  */
 export function ScorecardPanel({ snapshot }: { snapshot: ProgressSnapshot }): React.ReactElement {
   const tiles: StatTile[] = [
@@ -140,7 +139,7 @@ export function ScorecardPanel({ snapshot }: { snapshot: ProgressSnapshot }): Re
   const upcoming = nextRank(snapshot);
   const toNext = snapshot.xpForLevel - snapshot.xpIntoLevel;
   return (
-    <div className="scorecard" data-effect={snapshot.effectId}>
+    <div className="scorecard">
       <section className="sc-hero" aria-label="Rank">
         <div className="sc-level" aria-label={`Level ${snapshot.level}`}>
           <span className="sc-level-k" aria-hidden="true">
@@ -149,7 +148,7 @@ export function ScorecardPanel({ snapshot }: { snapshot: ProgressSnapshot }): Re
           <span className="sc-level-n">{snapshot.level}</span>
         </div>
         <div className="sc-id">
-          <h3 className={`sc-rank rank-fx-${snapshot.effectId}`}>{snapshot.rankName}</h3>
+          <h3 className="sc-rank">{snapshot.rankName}</h3>
           <p className="sc-tier">
             <span className="sc-glyph" aria-hidden="true">
               {snapshot.tierGlyph}
@@ -180,7 +179,7 @@ export function ScorecardPanel({ snapshot }: { snapshot: ProgressSnapshot }): Re
             {upcoming && (
               <>
                 {" \u00b7 next rank "}
-                <span className={`sc-next rank-fx-${upcoming.effectId}`}>{upcoming.name}</span>
+                <span className="sc-next">{upcoming.name}</span>
                 {` at level ${upcoming.level}`}
               </>
             )}

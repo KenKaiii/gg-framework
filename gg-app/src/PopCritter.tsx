@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { CRITTERS, renderCritterFrame, type CritterDef } from "./critter-sprites";
+import { CritterMark } from "./CritterMark";
+import { CRITTERS, type CritterDef } from "./critter-sprites";
 
 /**
  * How a popover critter carries itself: hops while busy, stands when idle or
@@ -16,7 +16,7 @@ export function critterById(id: string): CritterDef {
   return found;
 }
 
-/** The little pixel critter that leads a popover row or header. Decorative. */
+/** The critter that leads a popover row or header, as a silhouette. Decorative. */
 export function PopCritter({
   critter,
   pose,
@@ -26,15 +26,14 @@ export function PopCritter({
   pose: PopCritterPose;
   size?: number;
 }): React.ReactElement {
-  const sprite = useMemo(() => renderCritterFrame(critter, 0), [critter]);
   return (
-    <span
-      className="pop-critter"
-      data-pose={pose}
-      aria-hidden="true"
-      style={{ "--critter-size": `${size}px` } as React.CSSProperties}
-    >
-      <img src={sprite} alt="" draggable={false} />
+    <span className="pop-critter" data-pose={pose} aria-hidden="true">
+      <CritterMark
+        critter={critter.id}
+        size={size}
+        walking={pose === "busy"}
+        alpha={pose === "down" ? 0.42 : pose === "waiting" ? 0.62 : 1}
+      />
     </span>
   );
 }

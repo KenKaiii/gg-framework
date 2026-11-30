@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { CritterLine } from "./CritterLine";
 import { hashKey, pickCritter } from "./critter-sprites";
-import { theme } from "./theme";
 
 /** What the user did with a reviewed plan. */
 export type PlanDecision = "accepted" | "feedback" | "rejected";
@@ -29,9 +28,9 @@ export function describePlanDecision(decision: PlanDecision, variantKey: string)
 
 /**
  * The transcript row a plan decision leaves behind, in the critter-line style
- * shared with hooks and compaction: a random critter in the assistant-dot
- * gutter beside bold plan-mode amber text. Accepting or revising shimmers
- * (the agent is off doing it); a rejection stands still in muted ink.
+ * shared with hooks and compaction: a random critter in the gutter beside the
+ * line in the Studio's greys. Accepting or revising shimmers (the agent is off
+ * doing it); a rejection stands still, quieter.
  */
 export function PlanDecisionNotice({
   decision,
@@ -49,7 +48,6 @@ export function PlanDecisionNotice({
     <CritterLine
       critter={critter}
       tone={rejected ? "stopped" : "working"}
-      color={rejected ? theme.textMuted : theme.warning}
       text={describePlanDecision(decision, variantKey)}
     />
   );

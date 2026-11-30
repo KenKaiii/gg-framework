@@ -4,12 +4,15 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 
 vi.mock("./agent", () => ({ saveChatImage: vi.fn() }));
 vi.mock("./toast", () => ({ toast: vi.fn() }));
+vi.mock("./ImageViewer", () => ({ openImage: vi.fn() }));
 
 import { saveChatImage } from "./agent";
 import { toast } from "./toast";
 import { ImageCard } from "./ImageCard";
+import { openImage } from "./ImageViewer";
 
 const save = vi.mocked(saveChatImage);
+const onOpen = vi.mocked(openImage);
 
 afterEach(() => {
   cleanup();
@@ -18,16 +21,14 @@ afterEach(() => {
 });
 
 describe("ImageCard", () => {
-  it("opens the file from the image and saves the original file from its own button", async () => {
+  it("opens the image in the app and saves the original file from its own button", async () => {
     save.mockResolvedValue("/Users/me/Pictures/loop.gif");
-    const onOpen = vi.fn();
     render(
       <ImageCard
         src="data:image/gif;base64,R0lGODlh"
         alt="loop"
         path="/p/.gg/generated/loop.gif"
         caption="loop.gif"
-        onOpen={onOpen}
       />,
     );
 
@@ -43,14 +44,19 @@ describe("ImageCard", () => {
     // The next save starts in the folder this one went to.
     expect(localStorage.getItem("gg-image-dir")).toBe("/Users/me/Pictures");
 
-    fireEvent.click(screen.getByRole("button", { name: "Open loop.gif" }));
-    expect(onOpen).toHaveBeenCalledOnce();
+    const open = screen.getByRole("button", { name: "Open loop.gif" });
+    fireEvent.click(open);
+    expect(onOpen).toHaveBeenCalledWith("data:image/gif;base64,R0lGODlh", open, "loop", undefined);
+    // Just the picture: the name is its tooltip, not a caption bar.
+    expect(document.querySelector(".img-cap")).toBeNull();
+    expect(open.getAttribute("title")).toBe("loop.gif");
   });
 
   it("saves an image with no file from its data, quietly when cancelled", async () => {
     save.mockResolvedValue(null);
     render(<ImageCard src="data:image/png;base64,iVBORw0K" alt="pasted" />);
-    expect(screen.queryByRole("button", { name: /^Open/ })).toBeNull();
+    // A pasted image with no file still opens in the app.
+    expect(screen.getByRole("button", { name: "Open image" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save image" }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(toast).not.toHaveBeenCalled();
@@ -58,7 +64,6 @@ describe("ImageCard", () => {
 
   it("opens and saves an image inside a link without following the link", async () => {
     save.mockResolvedValue(null);
-    const onOpen = vi.fn();
     const followed = vi.fn((e: React.MouseEvent) => {
       if (!e.defaultPrevented) e.preventDefault();
       return !e.defaultPrevented;
@@ -71,7 +76,6 @@ describe("ImageCard", () => {
           alt="x"
           path="x.png"
           caption="x.png"
-          onOpen={onOpen}
         />
       </a>,
     );

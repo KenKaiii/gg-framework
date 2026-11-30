@@ -76,9 +76,7 @@ describe("session navigation notes", () => {
       const openNotes = async (): Promise<void> => {
         fireEvent.click(await screen.findByRole("button", { name: "More" }));
         expect(
-          screen.getByRole("button", {
-            name: mode === "chat" ? "Back to chats" : "Back to motion sessions",
-          }),
+          screen.getByTitle(mode === "chat" ? "Back to chats" : "Back to motion sessions"),
         ).toBeTruthy();
         fireEvent.click(screen.getByRole("button", { name: "Notes" }));
         expect(screen.getByRole("region", { name: "Notes" })).toBeTruthy();

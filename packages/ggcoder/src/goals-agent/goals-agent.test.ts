@@ -20,7 +20,6 @@ import {
   GOALS_START_TOOLS,
   GOALS_WITHOUT_TOOLS,
   GOALS_SYSTEM_PROMPT,
-  KEN_FACES,
   GOAL_STARTED_NOTE,
   GREET_FIRST_ERROR,
 } from "./goals-agent.js";
@@ -363,13 +362,8 @@ describe("GG Goals agent", () => {
     ).toBeUndefined();
   });
 
-  it("asks for one hidden spoken line per message once the goal runs, with a known face", () => {
-    expect(GOALS_SYSTEM_PROMPT).toContain("[ken:face] what you'd say out loud");
-    for (const face of KEN_FACES) expect(GOALS_SYSTEM_PROMPT).toContain(face);
-    expect(GOALS_SYSTEM_PROMPT).toMatch(/Skip it before the start/);
-    expect(GOALS_SYSTEM_PROMPT).toMatch(
-      /the message that ends your turn \(your summary, a blocker, a question\) always ends/,
-    );
+  it("asks for no hidden spoken line: there's no farm to say it", () => {
+    expect(GOALS_SYSTEM_PROMPT).not.toContain("[ken:");
     // Live runs: a check behind ; or || was rejected and re-run, a wasted turn each time.
     expect(GOALS_SYSTEM_PROMPT).toMatch(/chain checks only with &&/);
     // Live run: a brief raised "at least 1,200 words" to "aim for 1,800-2,500" and

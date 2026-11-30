@@ -5,8 +5,8 @@ import { theme } from "./theme";
 import { Markdown } from "./Markdown";
 import { ShimmerText } from "./ShimmerText";
 import { CritterLine } from "./CritterLine";
-import { PlanCritters } from "./PlanCritters";
-import { hashKey, pickCritter } from "./critter-sprites";
+import { CritterParade, paradeOf } from "./CritterParade";
+import { CRITTERS, hashKey, pickCritter } from "./critter-sprites";
 import { countPlanSteps } from "./plan-steps";
 import { autosizeComposer } from "./composer-autosize";
 
@@ -68,6 +68,16 @@ export function PlanReviewModal({
   useDialogFocus(dialogRef);
 
   const [seed] = useState(() => Math.floor(random() * 0x7fffffff).toString(36));
+  // A small crew pacing over the plan's message box while it waits for you.
+  const [planCrew] = useState(() =>
+    paradeOf(
+      [...CRITTERS]
+        .map((c) => ({ id: c.id, k: random() }))
+        .sort((a, b) => a.k - b.k)
+        .slice(0, 4)
+        .map((c) => c.id),
+    ),
+  );
   const critter = useMemo(() => pickCritter(undefined, `plan-review:${seed}`, new Set()), [seed]);
   const intro = INTRO_LINES[hashKey(seed) % INTRO_LINES.length] ?? INTRO_LINES[0];
   const steps = useMemo(() => countPlanSteps(content), [content]);
@@ -128,7 +138,7 @@ export function PlanReviewModal({
 
       <div className="plan-review-body" role="region" aria-label="Plan" tabIndex={0}>
         <div className="plan-review-intro">
-          <CritterLine critter={critter} tone="working" color={theme.warning} text={intro} />
+          <CritterLine critter={critter} tone="working" text={intro} />
         </div>
         <div className="plan-review-doc">
           <Markdown>{content || "_(plan is empty)_"}</Markdown>
@@ -139,7 +149,9 @@ export function PlanReviewModal({
           the next step of the chat. Accept and Reject are keys beside send,
           where Enhance sits in the chat. */}
       <div className="plan-review-dock">
-        <PlanCritters random={random} />
+        <div className="plan-review-lane">
+          <CritterParade walkers={planCrew} size={18} cols={120} />
+        </div>
         <div className="deck plan-review-deck" data-plan-mode>
           <div className="deck-main">
             <div className="deck-status">
@@ -158,7 +170,7 @@ export function PlanReviewModal({
                             Ken is reviewing it. Your call still wins
                           </ShimmerText>
                         ) : (
-                          <span style={{ color: theme.warning }}>Your call on the plan</span>
+                          <span className="plan-review-call">Your call on the plan</span>
                         )}
                       </span>
                     </span>

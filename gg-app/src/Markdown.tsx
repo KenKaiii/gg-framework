@@ -15,6 +15,7 @@ import { CheckIcon, CopyIcon, ArrowElbowDownLeftIcon } from "@phosphor-icons/rea
 import { openProjectPath, openUrl, readChatImage, sendPrompt } from "./agent";
 import { toast } from "./toast";
 import { ImageCard } from "./ImageCard";
+import { openImage } from "./ImageViewer";
 import { codeLanguage, codeNodeText } from "./markdown-prompt";
 import { collapsedCode, shouldCollapseCode, visibleBlockCount } from "./collapse";
 import { marked } from "marked";
@@ -39,6 +40,8 @@ function isExternalHref(href: string): boolean {
   const scheme = href.match(/^([a-z][a-z0-9+.-]*):/i)?.[1].toLowerCase();
   return Boolean(scheme && scheme !== "file" && scheme.length > 1);
 }
+
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)([?#].*)?$/i;
 
 /**
  * Anchor that opens outside the webview. Browser links go to the OS browser;
@@ -67,6 +70,12 @@ function ExternalLink({
         e.preventDefault();
         if (isExternalHref(href)) {
           void openUrl(href);
+        } else if (IMAGE_FILE.test(href)) {
+          // A picture the agent points at opens in the app, like one shown inline.
+          const link = e.currentTarget;
+          void readChatImage(href)
+            .then((url) => (url ? openImage(url, link) : openProjectPath(href)))
+            .catch(() => openProjectPath(href));
         } else {
           void openProjectPath(href);
         }
@@ -138,7 +147,6 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }): React.Reac
       path={local}
       caption={local ? alt || fileName(local) : undefined}
       title={local}
-      onOpen={local ? () => void openProjectPath(local) : undefined}
       onError={() => setBroken(url)}
     />
   );

@@ -4,6 +4,10 @@ import { sessionToMarkdown, defaultExportFilename } from "../core/session-export
 import { discoverProjects } from "../core/project-discovery.js";
 import { listWorktrees } from "./worktrees.js";
 import { goalsRoot } from "../core/goals-store.js";
+import { CHAT_FOLDER_NAME } from "../chat-agents/shared.js";
+
+/** GG Motion's video workspace inside the projects root (gg-app's motion-workspace.ts). */
+const MOTION_FOLDER_NAME = "GG Motion";
 import { listSidecarSessions } from "../app-sidecar-sessions.js";
 import { log } from "../core/logger.js";
 import { readBody, json } from "./http.js";
@@ -101,7 +105,18 @@ export function handleWorkspaceRoutes(
           hiddenPaths: hiddenProjects,
           // Goal workspaces have their own list; they are not coding projects.
           // GG-made worktrees are listed under their project, not as projects.
-          excludeRoots: [goalsRoot(ctx.paths.agentDir), path.join(ctx.paths.agentDir, "worktrees")],
+          // Chat's and Motion's folders have their own lists too, however
+          // they were found (a scan skips them by name; old sessions don't).
+          excludeRoots: [
+            goalsRoot(ctx.paths.agentDir),
+            path.join(ctx.paths.agentDir, "worktrees"),
+            ...(projectsRoot
+              ? [
+                  path.join(projectsRoot, CHAT_FOLDER_NAME),
+                  path.join(projectsRoot, MOTION_FOLDER_NAME),
+                ]
+              : []),
+          ],
         }),
       )
       .then((projects) => json(res, 200, { projects }))

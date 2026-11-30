@@ -4,6 +4,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ProjectHealthBadge } from "./ProjectHealthBadge";
 import { parseProjectHealth, projectHealthTier, type ProjectHealth } from "./project-health";
 
+// Pill comes from settings-ui, whose ./agent import needs the Tauri runtime.
+vi.mock("./agent", () => ({ openUrl: vi.fn() }));
+
 const health: ProjectHealth = {
   score: 64,
   fixPrompt: "REVIEW ALL",

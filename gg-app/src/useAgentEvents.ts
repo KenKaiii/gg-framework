@@ -26,10 +26,10 @@ import {
   withOpenAsks,
 } from "./ask-user";
 import { formatTokenCount } from "./ActivityBar";
-import type { LiveToolEntry } from "./LiveToolPanel";
+import type { LiveToolEntry } from "./transcript-item";
 
 /** Recent tool calls kept for the live views (the floating current-tool line
- *  and the goal world's coordinator). */
+ *  and a goal's tally of GG Goals' own hands-on work). */
 const LIVE_TOOL_PANEL_ROWS = 3;
 import { type SubAgentLine } from "./SubAgentFeed";
 import { playSound } from "./sounds";
@@ -1497,6 +1497,9 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           setAttachments([]);
           setQueuedCount(0);
           setQueuedMessages([]);
+          // The old session's title and file belong to it: the title row and
+          // the sidebar must not carry them into the new one.
+          setState((s) => (s ? { ...s, sessionTitle: undefined, sessionPath: "" } : s));
           endStreamingText();
           subagentGroupIdRef.current = null;
           subagentGroupByAgentRef.current.clear();
@@ -1543,6 +1546,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                   additionalRoots: (d.additionalRoots as string[] | undefined) ?? s.additionalRoots,
                   worktreeOf:
                     d.worktreeOf !== undefined ? (d.worktreeOf as string | null) : s.worktreeOf,
+                  sessionPath: (d.sessionPath as string | undefined) ?? s.sessionPath,
                 }
               : s,
           );

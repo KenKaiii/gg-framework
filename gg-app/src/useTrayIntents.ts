@@ -35,11 +35,11 @@ export function useTrayIntents({
   const appUpdate = useAppUpdate();
 
   // ── macOS menu-bar tray ───────────────────────────────────────────────────
-  // Settings opened from the tray. Owned HERE, not by HomeScreen, because the
+  // Settings opened from the tray. Owned HERE, not by Home, because the
   // tray targets a WINDOW and that window may be showing Home, a picker, or a
   // live workspace — only App renders in all three.
   const [showTraySettings, setShowTraySettings] = useState(false);
-  // Bumped to ask HomeScreen to re-read serve/auth state after the tray changed
+  // Bumped to ask Home to re-read serve/auth state after the tray changed
   // it. A counter, not a boolean, so repeat tray clicks always re-fire.
   const [homeRefreshSignal, setHomeRefreshSignal] = useState(0);
 

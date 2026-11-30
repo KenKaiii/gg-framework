@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "./Badge";
-import { theme } from "./theme";
 import type { AskOption, AskQuestion, AskUserPrompt } from "./ask-user";
 
 /**
@@ -189,9 +188,7 @@ function Question({
     // a neutral pill was indistinguishable from the row's own raised fill. On a
     // selected pill it switches to the fill's own ink — light green on the
     // periwinkle fill measures ~1.3:1, which is not a readable badge.
-    const tag = option.recommended ? (
-      <Badge color={on ? theme.onPrimary : theme.success}>Recommended</Badge>
-    ) : null;
+    const tag = option.recommended ? <Badge>Recommended</Badge> : null;
     return (
       <button
         key={option.label}

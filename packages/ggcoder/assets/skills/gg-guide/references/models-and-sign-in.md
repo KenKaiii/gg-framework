@@ -1,8 +1,9 @@
 # Models and sign-in
 
 ## Contents
+
 - Where providers are connected
-- The providers brain
+- The providers list
 - Connecting a provider
 - Providers and their routes
 - Using your Claude subscription
@@ -24,29 +25,27 @@ How to connect AI providers in the GG Coder desktop app, choose a model and thin
 
 ## Where providers are connected
 
-- Open Settings from the home screen and choose the **AI Providers** tab. A badge next to the page name shows how many providers are connected, for example "2 connected".
+- Click **Settings** at the bottom of the icon rail and choose **AI Providers** in the Settings list.
 - If the list can't be read, the page says "Couldn't read your AI providers." with a **Try again** button.
-- GG Coder also sends you here itself: if you try to open a workspace with no provider connected, it shows "Connect an AI provider first." and opens this tab.
+- GG Coder also sends you here itself: if you try to start a session with no provider connected, it shows "Connect an AI provider first." and opens this page. Home also shows a **Connect an AI provider to start working.** card until one is connected.
 - Every window shares the same sign-ins. Connecting or disconnecting in one window updates the others.
 
-## The providers brain
+## The providers list
 
-- The page shows a 3D brain in the middle with provider cards around it, grouped by region: United States, China, Japan, Gateways and Other. Each group heading shows a count such as "1 of 3".
-- When you connect a provider, a glowing nerve runs from its card into its own part of the brain, and the brain lights up more as you connect more providers.
-- Pointing at a card highlights its nerve. You can also click a provider's part of the brain to open it.
-- A connected card shows its method under the name: "OAuth" for a sign-in, "API key" for a key.
-- If your computer can't draw the 3D brain, the cards are shown on their own and work the same way.
-- The **On your machine** group holds two more cards: **Local models** and **Hugging Face**.
+- Providers are listed in sections by region: United States, Japan, Gateways and China, then Other if there are any. Each section heading shows a count such as "1 of 3".
+- Each provider has one row. Under its name it says **Connected with your account** (a sign-in), **Connected with an API key**, or **Not connected**.
+- A connected row shows a ✓ with **Connected** and a **Manage** button. A row that isn't connected has a **Connect** button.
+- The **On your machine** section holds two more rows: **Local models**, with **Set up**, and **Hugging Face**, with **Connect** or **Manage** for your Hugging Face token and **Browse** to find models.
 
 ## Connecting a provider
 
-Click a card to open its "Connect" window. It lists the models that provider offers. There are three kinds of connection:
+Click **Connect** (or **Manage**) on a provider's row to open its "Connect" window. It lists the models that provider offers. There are three kinds of connection:
 
 1. Sign in through your browser (Anthropic and OpenAI only). If the provider asks for it, paste the code or callback URL back into the app and click **Submit**.
 2. A pay-per-token API key from the provider's console. Paste it into the **Paste your API key** box and click **Connect** (or press Enter).
 3. A plan key: some subscriptions connect by pasting a key. Under **Key type**, pick the plan option before pasting.
 
-- When a provider offers both a sign-in and a key, the window first shows one card for each. Each card says what it bills, when to use it and what it needs, with **Connect** (or **Replace** when already connected) and **Disconnect**.
+- When a provider offers both a sign-in and a key, the window first shows one card for each. Each card says in one line what it bills, with **Connect** (or **Replace** when already connected) and **Disconnect**.
 - Both methods can be connected at once. The one being used is marked **In use** and the other **Standby**. A line under the cards explains which one wins.
 - After choosing a method you can click **Back** to return to the comparison. **Cancel** stops a sign-in that is waiting.
 
@@ -67,13 +66,13 @@ Click a card to open its "Connect" window. It lists the models that provider off
 
 ## Using your Claude subscription
 
-- Open **AI Providers**, click Anthropic, then Connect on the Sign in with Claude card and click **Continue**. Finish the sign-in in your browser.
+- Open **AI Providers**, click **Connect** on the Anthropic row, then Connect on the Sign in with Claude card and click **Continue**. Finish the sign-in in your browser.
 - Claude plans run through Anthropic's official Claude Code. GG Coder downloads it once (about 140 MB) the first time you pick this.
 - Claude Code holds the login; GG Coder never stores the token itself.
 
 ## Using your ChatGPT plan
 
-- Click OpenAI, then Connect on the **Continue with ChatGPT** card and click **Continue with ChatGPT**.
+- Click **Connect** on the OpenAI row, then Connect on the **Continue with ChatGPT** card and click **Continue with ChatGPT**.
 - After your first sign-in on this computer, a window titled "You're using your ChatGPT plan" appears, with **Manage usage** (opens ChatGPT's usage settings, where you can set a limit for GG Coder) and **Got it**.
 - While an OpenAI model is in use on the plan, the Model panel shows "Using ChatGPT plan · **Manage usage**".
 
@@ -85,8 +84,8 @@ Click a card to open its "Connect" window. It lists the models that provider off
 
 ## Disconnecting
 
-- Open the provider's card. On a two-method provider, each card has its own **Disconnect**.
-- The **Disconnect** button at the bottom left removes everything for that provider. When both methods are connected it reads **Disconnect both**.
+- Click **Manage** on the provider's row. On a two-method provider, each card has its own **Disconnect**.
+- The **Disconnect** button at the bottom left removes everything for that provider. On a two-method provider it shows only when both are connected, as **Disconnect both**.
 
 ## Retired sign-ins
 
@@ -96,7 +95,7 @@ Click a card to open its "Connect" window. It lists the models that provider off
 
 ## The Model panel
 
-- In a session, the model button sits at the right end of the bar under the message box. It shows the model name, dots for the thinking level, and "paid" when a paid fast model is on. Click it to open the **Model** panel in place of the message box.
+- In a session, the model button sits at the right end of the bar under the message box. It shows the model name, small rising bars for the thinking level, and "paid" when a paid fast model is on. Click it to open the **Model** panel in place of the message box.
 - Type in the search box (it reads "Search N models") to filter by model or provider name, for example "opus" or "kimi code". Use the arrow keys and Enter, or click. Escape clears the search, then closes the panel.
 - Models are grouped by provider, with the context size on the right. Only models from connected providers and local servers are listed.
 - Greyed-out rows can't be picked. They say why: "no tool calling", what your plan or keys are missing, or "main chat only".
@@ -130,22 +129,22 @@ Click a card to open its "Connect" window. It lists the models that provider off
 
 ## Local models
 
-- Click **Local models** in **AI Providers**. GG Coder finds Ollama, LM Studio, llama.cpp, vLLM or any OpenAI-compatible server it can reach and lists each server with its models.
+- Click **Set up** on the **Local models** row in **AI Providers**. GG Coder finds Ollama, LM Studio, llama.cpp, vLLM or any OpenAI-compatible server it can reach and lists each server with its models.
 - Point at a model to see its context size, what it supports (tool calling, vision, thinking) and whether it is loaded.
-- **Scan** checks again. **Add endpoint** opens **Endpoint URL**, **Name (optional)**, **API key (optional)** and **Context length (optional)**, then **Save**. Leave context length empty to use what the server reports.
+- **Scan** checks again. **Add endpoint** opens **Endpoint URL**, **Name**, **API key** and **Context length** (each optional), then **Save**. Leave context length empty to use what the server reports.
 - Remove an added server with the x next to it.
 - To use one, open the **Model** panel in a session and pick it from the local group. A model without tool calling can't run the agent.
 - If Ollama runs a model with a small context, raise its context length in Ollama's settings, then pick the model again.
 
 ## Downloading from Hugging Face
 
-- Click the **Hugging Face** card to open "Add a Hugging Face model". Search, then click a result to download it with Ollama.
+- Click **Browse** on the **Hugging Face** row to open "Add a Hugging Face model". Search, then click a result to download it with Ollama.
 - Progress is shown. **Hide** closes the window without stopping the download; **Cancel download** stops it.
 - When it finishes it says it is installed in Ollama and ready to pick. **Download another** starts a new search.
 
 ## Usage meter and Usage panel
 
-- On a Claude sign-in or a Kimi Code plan key, the title bar shows a plan usage bar with time to reset. Click it to switch between the 5-hour window and the week.
+- On a Claude sign-in or a Kimi Code plan key, the bottom of the session sidebar shows your plan usage, for example "5h usage 42%".
 - Claude figures update after each request, so they appear once you have sent one.
 - The context key in the bar under the message box shows how full the conversation is. Click it for the **Usage** panel: **Context**, the 5-hour window and **Week**, plus project health, your level and trophies.
 - If usage can't be fetched, the last known figures stay up, marked as last known.
@@ -156,13 +155,13 @@ Q: Where do I change models?
 A: In a session, click the model name at the right end of the bar under the message box. The Model panel opens; search and pick a model.
 
 Q: How do I use my Claude subscription?
-A: In Settings, **AI Providers**, click Anthropic and connect Sign in with Claude. It needs a Claude Pro or Max plan, and GG Coder downloads Claude Code (about 140 MB) once.
+A: In Settings, **AI Providers**, click **Connect** on the Anthropic row and connect Sign in with Claude. It needs a Claude Pro or Max plan, and GG Coder downloads Claude Code (about 140 MB) once.
 
 Q: How do I use a local model?
 A: Start Ollama, LM Studio or another local server, open **Local models** in **AI Providers** and click **Scan** or **Add endpoint**. Then pick the model in the Model panel.
 
 Q: How do I use my ChatGPT plan?
-A: Click OpenAI in **AI Providers** and use **Continue with ChatGPT**. You can also add an OpenAI API key to cover you when the plan's usage runs out.
+A: Click **Connect** on the OpenAI row in **AI Providers** and use **Continue with ChatGPT**. You can also add an OpenAI API key to cover you when the plan's usage runs out.
 
 Q: Will my model choice be kept for new sessions?
 A: Yes, it is saved for the project and comes back after restarts. Paid fast models are not kept.
@@ -186,16 +185,16 @@ Q: My plan ran out. What now?
 A: Connect a pay-per-token key for that provider, or click "Switch provider" in the error to use another model until the reset time.
 
 Q: How do I disconnect a provider?
-A: Open its card in **AI Providers** and click **Disconnect**, or **Disconnect both** to remove both methods.
+A: Click **Manage** on its row in **AI Providers** and click **Disconnect**, or **Disconnect both** to remove both methods.
 
 Q: Can I use my GLM Coding Plan or SuperGrok?
 A: No. Z.AI and xAI only work with pay-per-token API keys in GG Coder.
 
 Q: How do I download a model from Hugging Face?
-A: Click the **Hugging Face** card, search, and click a result. It downloads into Ollama and then appears in the Model panel.
+A: Click **Browse** on the **Hugging Face** row, search, and click a result. It downloads into Ollama and then appears in the Model panel.
 
 Q: Where do I see how much of my plan I've used?
-A: The usage bar in the title bar (Claude sign-in or Kimi Code plan), or the **Usage** panel from the context key.
+A: The usage line at the bottom of the session sidebar (Claude sign-in or Kimi Code plan), or the **Usage** panel from the context key.
 
 Q: It says my old sign-in no longer works.
 A: Click **Reconnect** on the notice in **AI Providers** and connect again, or **Dismiss** to remove the dead sign-in.

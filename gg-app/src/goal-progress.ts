@@ -5,8 +5,7 @@
 // worker GG Goals hands a follow-up goes from done back to working, and its
 // first task still counts as done.
 
-import type { FloorAgent } from "./critter-floor";
-import type { Item } from "./transcript-item";
+import type { FloorAgent } from "./floor-agents";
 
 /** Where one worker is: on a task, finished with it, or stopped short. */
 export type WorkerPhase = "working" | "done" | "failed";
@@ -62,6 +61,9 @@ export function tallyGoal(
 /** GG Goals' own tools that are hands-on work (not reading, planning, managing or waiting). */
 const HANDS_ON = new Set(["edit", "write", "bash"]);
 
+/** GG Goals itself in the tally, while it does hands-on work. */
+export const COORDINATOR_KEY = "gg-goals";
+
 /**
  * GG Goals itself, for the header's working count: working while it runs
  * one of its own hands-on tools (it does small and connected work itself),
@@ -74,41 +76,39 @@ export function coordinatorAtWork(
   return liveTools.some((tool) => tool.status === "running" && HANDS_ON.has(tool.name));
 }
 
-/** The header's readout, in words: "3 working · 5 done · 1 failed" (failed only when any did). */
-export function describeTally(tally: GoalTally): string {
-  const parts = [`${tally.working} working`, `${tally.done} done`];
-  if (tally.failed > 0) parts.push(`${tally.failed} failed`);
-  return parts.join(" · ");
-}
+export type GoalRunState = "running" | "paused" | "stopped";
 
 /**
- * The question GG Goals is blocked on: the latest one still waiting for an
- * answer, that it hasn't moved on from (past its deadline it carries on with
- * its best guess, so it isn't blocked). Null when there's none.
+ * The header's readout: a word for the goal's state when the counts don't
+ * already say it ("Working" before any worker starts, "Paused", "Ready"), then
+ * only the counts that aren't zero, so it never reads "0 working".
  */
-export function blockingAsk(
-  items: readonly Item[],
-): { readonly id: string; readonly question: string; readonly more: number } | null {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i];
-    if (item?.kind !== "ask" || item.sent || item.cancelled || item.deferred) continue;
-    const [first, ...rest] = item.prompt.questions;
-    if (!first) continue;
-    // ask_user's `question` is the short question itself (its explanation is
-    // a separate `detail`, left in the chat), so it reads as Ken asking.
-    // Clipped at a word in case one runs long; the rest are counted.
-    return { id: item.prompt.id, question: clipQuestion(first.question), more: rest.length };
-  }
-  return null;
+export function tallyParts(
+  tally: GoalTally,
+  state: GoalRunState,
+): {
+  readonly lead: string | null;
+  readonly counts: ReadonlyArray<readonly [number, string]>;
+} {
+  const counts: Array<readonly [number, string]> = [];
+  if (tally.working > 0) counts.push([tally.working, "working"]);
+  if (tally.done > 0) counts.push([tally.done, "done"]);
+  if (tally.failed > 0) counts.push([tally.failed, "failed"]);
+  const lead =
+    state === "paused"
+      ? "Paused"
+      : state === "running"
+        ? tally.working > 0
+          ? null
+          : "Working"
+        : counts.length === 0
+          ? "Ready"
+          : null;
+  return { lead, counts };
 }
 
-/** The most of a question the farm's sign shows (the chat has it all). */
-export const ASK_QUESTION_MAX = 160;
-
-function clipQuestion(text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length <= ASK_QUESTION_MAX) return flat;
-  const cut = flat.slice(0, ASK_QUESTION_MAX - 1);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > ASK_QUESTION_MAX * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.-]+$/, "")}…`;
+/** The readout in words: "Paused · 3 done · 1 failed". */
+export function describeTally(tally: GoalTally, state: GoalRunState): string {
+  const { lead, counts } = tallyParts(tally, state);
+  return [...(lead ? [lead] : []), ...counts.map(([n, word]) => `${n} ${word}`)].join(" · ");
 }

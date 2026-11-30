@@ -31,6 +31,19 @@ describe("placeTooltip", () => {
   ])("$name", ({ anchor, want }) => {
     expect(placeTooltip(anchor, tip, viewport)).toEqual(want);
   });
+  it("sits beside a sidebar row, centred on it, so it never covers the rows around it", () => {
+    const row = { left: 60, top: 300, width: 230, height: 30 };
+    expect(placeTooltip(row, tip, viewport, "right")).toEqual({
+      left: 296,
+      top: 300,
+      side: "right",
+    });
+  });
+
+  it("falls back to above when there's no room on the right", () => {
+    const row = { left: 650, top: 300, width: 100, height: 30 };
+    expect(placeTooltip(row, tip, viewport, "right").side).toBe("top");
+  });
 });
 
 describe("TooltipLayer", () => {

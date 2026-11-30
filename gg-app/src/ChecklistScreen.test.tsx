@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("./agent", () => ({ openUrl: vi.fn() }));
 import { ChecklistScreen, type ChecklistLoad } from "./ChecklistScreen";
 import type { ChecklistEntry } from "./agent";
 import { TooltipLayer } from "./TooltipLayer";
@@ -341,5 +342,33 @@ describe("ChecklistScreen", () => {
     );
     expect(screen.getByText(/No result recorded/)).toBeTruthy();
     expect(screen.queryByText(/Checked /)).toBeNull();
+  });
+});
+
+describe("ChecklistScreen marks", () => {
+  it("shows each state as the sidebar's mark, not a coloured icon", () => {
+    render(
+      <ChecklistScreen
+        {...props(
+          ready([
+            item("passed-one", { status: "passed", result: "pass", checkedAt: "2026-10-05" }),
+            item("issues-one", { status: "needs-work", result: "issues", findings: ["x"] }),
+            item("due-one", { status: "due" }),
+            item("fresh-one"),
+            item("na-one", { status: "not-applicable", result: "not-applicable" }),
+          ]),
+        )}
+      />,
+    );
+    const mark = (name: string): string | null | undefined =>
+      screen.getByRole("group", { name }).querySelector(".checklist-entry-icon")?.textContent;
+    const passed = screen.getByRole("group", { name: "passed-one" });
+    expect(passed.querySelector(".checklist-entry-icon svg.pixel-check")).not.toBeNull();
+    expect(mark("issues-one")).toBe("?");
+    expect(mark("due-one")).toBe("?");
+    expect(mark("fresh-one")).toBe("");
+    expect(mark("na-one")).toBe("–");
+    // No coloured icon set; only the drawn pixel check.
+    expect(document.querySelector(".checklist-entry-info svg:not(.pixel-check)")).toBeNull();
   });
 });

@@ -125,55 +125,50 @@ describe("looping CSS animations", () => {
 // :disabled rule once faded it so the progress was hard to see. No rule for
 // either update key itself (as opposed to its effects) may lower its opacity.
 describe("update keys", () => {
-  it.each([
-    ["./HomeUpdateButton.css", /\.(?:home-update|lvl-face|lvl-base)\b/],
-    ["./UpdateBanner.css", /\.(?:update-banner|ub-row|ub-key)/],
-  ])("%s never fades, including while it installs or is pressed", (sheet, names) => {
-    const css = SHEETS[sheet] ?? "";
-    const rules = (css.match(/[^{}]*\{[^}]*\}/g) ?? []).filter((rule) =>
-      names.test(rule.slice(0, rule.indexOf("{"))),
-    );
-    expect(rules.length).toBeGreaterThan(3);
-    for (const rule of rules) expect(rule).not.toMatch(/\bopacity:\s*0?\.\d/);
-  });
+  it.each([["./UpdateBanner.css", /\.(?:update-banner|ub-row|ub-key)/]])(
+    "%s never fades, including while it installs or is pressed",
+    (sheet, names) => {
+      const css = SHEETS[sheet] ?? "";
+      const rules = (css.match(/[^{}]*\{[^}]*\}/g) ?? []).filter((rule) =>
+        names.test(rule.slice(0, rule.indexOf("{"))),
+      );
+      expect(rules.length).toBeGreaterThan(3);
+      for (const rule of rules) expect(rule).not.toMatch(/\bopacity:\s*0?\.\d/);
+    },
+  );
 });
 
-// Guard: the What's new window is GG Royale's lounge, the same in both themes:
-// pixel fonts (never the app's sans) and the Daily's dark board, so its fixed
-// cream and gold text keep their contrast whatever the app theme is.
+// Guard: the What's new window follows the Studio: the app's sans and the
+// theme's tokens, so it reads right in light and dark alike.
 describe("What's new window", () => {
   const css = SHEETS["./WhatsNew.css"] ?? "";
   const rule = (selector: string): string =>
     css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.*]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
 
-  it("sets its own pixel type instead of the app's sans", () => {
-    expect(rule(".whatsnew-window")).toContain('font-family: "m5x7"');
-    expect(css).not.toContain("var(--sans)");
+  it("sets the app's sans, not a pixel face", () => {
+    expect(rule(".whatsnew-window")).toContain("font-family: var(--sans)");
+    expect(css).not.toMatch(/m5x7|Alagard/);
   });
 
-  it("puts the notes on the Daily's dark board, in every theme", () => {
-    expect(rule(".wn-board")).toContain("background: #251c22");
-    expect(rule(".whatsnew-highlight")).toContain("color: var(--wn-gold)");
-    expect(css).not.toMatch(/data-theme/);
+  it("draws every surface and ink from theme tokens", () => {
+    expect(rule(".whatsnew-window")).toContain("background: var(--panel-solid)");
+    expect(rule(".wn-board")).toContain("background: var(--field-solid)");
+    expect(rule(".whatsnew-highlight")).toContain("color: var(--bright)");
   });
 });
 
-// Guard: the production bundle loads AboutPage.css before App.css, so a
-// single-class About rule lost to the shared class it sits beside (the maker
-// card stacked into one column in the release, though dev looked right). Every
-// About rule that restyles a shared class's element names both classes, so it
-// wins in any load order.
+// Guard: the production bundle loads AboutPage.css before App.css, so an
+// About rule on a shared class lost to that class (the maker card stacked into
+// one column in a release, though dev looked right). About styles only its own
+// classes; the page's rows come from Studio.css.
 describe("About page layout", () => {
   const css = SHEETS["./AboutPage.css"] ?? "";
 
-  it.each([
-    [".settings-card.about-maker", ".about-maker"],
-    [".btn.about-cta", ".about-cta"],
-    [".settings-section-title.about-log-title", ".about-log-title"],
-    [".about-ken.ken-dialogue", ".about-ken"],
-  ])("styles %s with both classes", (both, alone) => {
-    expect(css).toContain(`${both} {`);
-    expect(css).not.toMatch(new RegExp(`(?:^|\\n)\\s*${alone.replace(/\./g, "\\.")} \\{`));
+  it("styles only About's own classes", () => {
+    const selectors = css.replace(/\/\*[\s\S]*?\*\//g, "").match(/[^{}]+(?=\{)/g) ?? [];
+    for (const sel of selectors) {
+      for (const cls of sel.match(/\.[a-z][\w-]*/g) ?? []) expect(cls).toMatch(/^\.about-/);
+    }
   });
 });
 
@@ -188,5 +183,27 @@ describe("Git panel CI indicator", () => {
     const size = (body: string): string | undefined => body.match(/font-size:\s*([^;]+);/)?.[1];
     expect(size(rule)).toBeDefined();
     expect(size(rule)).toBe(size(keySm));
+  });
+});
+
+describe("streamed word wipe", () => {
+  // A landed word must paint like plain text: when the reply ends its word
+  // spans are dropped, and a lasting glyph clip made the whole reply visibly
+  // redraw at that moment (WebKit rasterizes clipped text differently).
+  it("clips words to their glyphs only inside the wipe keyframes", () => {
+    const css = SHEETS["./Studio.css"] ?? "";
+    const rule = /\.markdown \.md-word \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("ink-wipe");
+    expect(rule).not.toMatch(/background-clip|text-fill-color/);
+  });
+});
+
+describe("class names shared by unrelated controls", () => {
+  // Regression: the right-click menu's bare `.ctx-key` (shortcut label, no
+  // padding) also matched the deck's context key and stripped its padding.
+  it("keeps the menu's shortcut style scoped to the menu", () => {
+    for (const [name, css] of Object.entries(SHEETS)) {
+      expect(css, name).not.toMatch(/(^|[,}])\s*\.ctx-key\s*\{/m);
+    }
   });
 });

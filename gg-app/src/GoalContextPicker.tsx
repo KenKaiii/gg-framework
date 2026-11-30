@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FileTextIcon, FolderSimpleIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
-import { theme } from "./theme";
+import { FormField, Pill } from "./settings-ui";
 
 /** Mirrors the sidecar's limit in ggcoder `core/goals-store.ts`. */
 export const GOAL_CONTEXT_MAX = 20;
@@ -107,28 +107,24 @@ export function GoalContextPicker({
   }
 
   return (
-    <>
-      <div className="goal-context-head">
-        <span className="modal-label goal-context-label" id={contextId}>
-          Context{" "}
-          <span className="goal-optional" style={{ color: theme.textDim }}>
-            {value.length > 0 ? `(${value.length} of ${GOAL_CONTEXT_MAX})` : "(optional)"}
-          </span>
-        </span>
+    <FormField
+      label="Context"
+      labelId={contextId}
+      count={value.length > 0 ? `(${value.length} of ${GOAL_CONTEXT_MAX})` : "(optional)"}
+      hint="Folders and files the goal is about, like repos, specs or mockups."
+      aside={
         <div className="goal-add" ref={addRef}>
-          <button
+          <Pill
             ref={addTriggerRef}
-            type="button"
-            className="btn btn-ghost btn-sm"
             disabled={disabled || value.length >= GOAL_CONTEXT_MAX}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-controls={menuOpen ? menuId : undefined}
             onClick={() => setMenuOpen((v) => !v)}
           >
-            <PlusIcon size={14} weight="bold" aria-hidden="true" />
+            <PlusIcon size={12} weight="bold" aria-hidden="true" />
             Add
-          </button>
+          </Pill>
           {menuOpen && (
             <div
               id={menuId}
@@ -136,7 +132,6 @@ export function GoalContextPicker({
               role="menu"
               aria-label="Add context"
               onKeyDown={moveMenuFocus}
-              style={{ background: theme.surface2, borderColor: theme.border }}
             >
               <button
                 type="button"
@@ -159,32 +154,20 @@ export function GoalContextPicker({
             </div>
           )}
         </div>
-      </div>
-      {/* One fixed-height box, empty or full: the modal never grows as
-          things are added; a long list scrolls inside it. */}
-      <div className="goal-context-box">
-        {value.length > 0 ? (
+      }
+    >
+      {/* Only once something is attached; a long list scrolls in place. */}
+      {value.length > 0 && (
+        <div className="goal-context-box">
           <ul className="goal-context-list" aria-labelledby={contextId}>
             {value.map((item) => (
               <li key={item.path} className="goal-context-chip" title={item.path}>
                 {item.kind === "folder" ? (
-                  <FolderSimpleIcon
-                    size={14}
-                    aria-hidden="true"
-                    className="goal-context-icon"
-                    style={{ color: theme.textMuted }}
-                  />
+                  <FolderSimpleIcon size={14} aria-hidden="true" className="goal-context-icon" />
                 ) : (
-                  <FileTextIcon
-                    size={14}
-                    aria-hidden="true"
-                    className="goal-context-icon"
-                    style={{ color: theme.textMuted }}
-                  />
+                  <FileTextIcon size={14} aria-hidden="true" className="goal-context-icon" />
                 )}
-                <span className="goal-context-name" style={{ color: theme.text }}>
-                  {baseName(item.path)}
-                </span>
+                <span className="goal-context-name">{baseName(item.path)}</span>
                 <button
                   type="button"
                   className="goal-context-remove"
@@ -198,12 +181,8 @@ export function GoalContextPicker({
               </li>
             ))}
           </ul>
-        ) : (
-          <div className="goal-context-empty" style={{ color: theme.textMuted }}>
-            Folders and files the goal is about, like repos, specs or mock-ups.
-          </div>
-        )}
-      </div>
-    </>
+        </div>
+      )}
+    </FormField>
   );
 }

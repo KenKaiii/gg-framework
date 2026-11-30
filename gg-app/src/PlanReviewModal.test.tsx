@@ -8,7 +8,6 @@ vi.mock("./Markdown", () => ({
 }));
 // The critter crew is a canvas-free DOM engine with timers and rAF; it is
 // decorative and covered by its own tests, so keep it out of these.
-vi.mock("./PlanCritters", () => ({ PlanCritters: () => null }));
 
 afterEach(() => {
   cleanup();

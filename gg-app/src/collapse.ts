@@ -66,8 +66,3 @@ export function visibleBlockCount(blocks: readonly string[], budget = ROW_COLLAP
   }
   return blocks.length;
 }
-
-/** Whether content is large enough that `visibleBlockCount` will hold some back. */
-export function shouldCollapseRow(blocks: readonly string[], budget = ROW_COLLAPSE_CHARS): boolean {
-  return visibleBlockCount(blocks, budget) < blocks.length;
-}

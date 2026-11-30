@@ -13,7 +13,8 @@ const FOCUSABLE_SELECTOR = [
  * Keyboard behaviour shared by every modal surface: move focus in on mount,
  * keep Tab / Shift+Tab cycling inside, and return focus to the opener on
  * unmount. Initial focus goes to `[data-modal-initial-focus]`, then the
- * selected tab, then the first focusable control, then the dialog itself.
+ * selected tab, then the first focusable control other than the corner ×,
+ * then the dialog itself.
  *
  * `onEscape` is optional: a surface that demands a decision (plan review) can
  * omit it so Escape never silently picks one of its outcomes.
@@ -35,7 +36,10 @@ export function useDialogFocus(
     const initialFocus =
       dialog?.querySelector<HTMLElement>("[data-modal-initial-focus]") ??
       dialog?.querySelector<HTMLElement>("[role='tab'][aria-selected='true']") ??
-      dialog?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ??
+      // Not the corner ×: a ring on Close at open reads as a stuck highlight.
+      [...(dialog?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? [])].find(
+        (el) => !el.classList.contains("modal-close"),
+      ) ??
       dialog;
     initialFocus?.focus();
 

@@ -20,3 +20,17 @@ export function firstUserPrompt(items: readonly Item[]): string | null {
   }
   return null;
 }
+
+/**
+ * What the first prompt shows as, for a session's title: its friendly label
+ * when it has one (a checklist run, a slash command), so a hidden full prompt
+ * is never put in the title row or the sidebar.
+ */
+export function firstPromptTitle(items: readonly Item[]): string | null {
+  for (const item of items) {
+    if (item.kind === "user" && !item.ken && !item.kenSent && item.text.trim()) {
+      return item.label?.trim() || item.text;
+    }
+  }
+  return null;
+}

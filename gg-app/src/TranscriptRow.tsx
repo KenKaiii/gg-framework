@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useRef, useState } from "react";
 import { AtIcon, FileTextIcon, FilmStripIcon, XIcon } from "@phosphor-icons/react";
 import { theme } from "./theme";
 import { ChatErrorNotice } from "./ChatErrorNotice";
-import { openImageDataUrl, openProjectPath } from "./agent";
+import { openImage } from "./ImageViewer";
 import { enterTranscriptRow } from "./transcript-motion";
 import { useLiveText } from "./live-text";
 import { StreamingMarkdown } from "./StreamingMarkdown";
@@ -10,7 +10,8 @@ import { HookNotice } from "./HookNotice";
 import { SubAgentFeed } from "./SubAgentFeed";
 import { CompactionNotice } from "./CompactionNotice";
 import { PlanModeLogo } from "./PlanModeLogo";
-import { KenFace } from "./KenFace";
+import { CritterMark } from "./CritterMark";
+import { KEN_CRITTER } from "./KenPowerBanner";
 import { PlanDecisionNotice } from "./PlanDecisionNotice";
 import { SecurityNotice } from "./SecurityNotice";
 import { AskBand } from "./AskBand";
@@ -19,8 +20,8 @@ import type { ShellActions } from "./useShellRuns";
 import { Markdown } from "./Markdown";
 import { ImageGenCard } from "./image-gen/ImageGenCard";
 import { ImageCard } from "./ImageCard";
+import { PixelCheck } from "./PixelCheck";
 import { segmentDoneMarkers, hasDoneMarker } from "./plan-steps";
-import { PLAN_STEP_TICK } from "./plan-step-tick";
 import { hidePartialKenLine, stripKenLine } from "./goal-ken-talk";
 import { EnhancedSegments } from "./PromptEnhancement";
 import { basename } from "./tool-format";
@@ -73,8 +74,8 @@ function AssistantReply({
   onGrow?: () => void;
 }): React.ReactElement {
   const { text: raw, streaming } = useLiveText(id, stored);
-  // GG Goals' spoken line for the farm (`[ken:face] …`) never shows in the
-  // chat, not even half-streamed (see goal-ken-talk).
+  // An older goal chat's spoken line (`[ken:face] …`) never shows, not even
+  // half-streamed (see goal-ken-talk).
   const text = streaming ? hidePartialKenLine(raw) : stripKenLine(raw);
   // Split out [DONE:n] plan-step markers so each renders as a "✓ Step n"
   // completion row instead of leaking the raw marker into the prose.
@@ -89,7 +90,9 @@ function AssistantReply({
       {segments.map((seg, i) =>
         seg.kind === "done" ? (
           <div key={i} className={`plan-step-done${i >= mountedSegments ? " dissolve-in" : ""}`}>
-            <img className="plan-step-check" src={PLAN_STEP_TICK} alt="" draggable={false} />
+            <span className="g plan-step-check" aria-hidden="true">
+              <PixelCheck />
+            </span>
             <span className="plan-step-label">{`Step ${seg.stepNum} completed`}</span>
           </div>
         ) : (
@@ -104,11 +107,11 @@ function AssistantReply({
   );
 }
 
-/** Ken's face and name on their own row above his reply (the face talks while he types). */
+/** Ken's mark and name on their own row above his reply (the mark walks while he types). */
 function KenByline({ talking = false }: { talking?: boolean }): React.ReactElement {
   return (
     <div className="ken-byline">
-      <KenFace mood="chat" talking={talking} />
+      <CritterMark critter={KEN_CRITTER} size={18} walking={talking} />
       <span className="ken-byline-name">Ken</span>
     </div>
   );
@@ -191,7 +194,7 @@ export const TranscriptRow = memo(function TranscriptRow({
       // Also covers rows first mounted while Activity was hidden: their word
       // effects have no earlier cleanup from which to recognize a reactivation.
       for (const word of el?.querySelectorAll(".md-word") ?? []) {
-        for (const animation of word.getAnimations?.() ?? []) animation.cancel();
+        for (const animation of word.getAnimations?.({ subtree: true }) ?? []) animation.cancel();
       }
       return;
     }
@@ -253,7 +256,7 @@ function TranscriptRowBody({
   shellActions?: ShellActions;
 }): React.ReactElement | null {
   switch (item.kind) {
-    case "user":
+    case "user": {
       if (item.kenSent) {
         // Sent from a Ken "Send to GG Coder" button: show a shimmering "Sent to GG
         // Coder" in Ken's color (like a slash command shows `/name`), not the
@@ -278,7 +281,7 @@ function TranscriptRowBody({
           </div>
         );
       }
-      return (
+      const bubble = (
         <div
           className={`user-msg${item.queued ? " queued" : ""}${
             item.promoted ? " promoted" : ""
@@ -307,22 +310,6 @@ function TranscriptRowBody({
               )}
             </span>
           )}
-          {item.images && item.images.length > 0 && (
-            <div className="user-img-row">
-              {item.images.map((src, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className="user-img-open"
-                  aria-label="Open attached image"
-                  title="Open in image viewer"
-                  onClick={() => void openImageDataUrl(src)}
-                >
-                  <img className="user-img" src={src} alt="" onLoad={onContentGrow} />
-                </button>
-              ))}
-            </div>
-          )}
           {item.enhancements && item.enhancements.some((s) => s.kind === "term") ? (
             <EnhancedSegments segments={item.enhancements} />
           ) : (
@@ -334,23 +321,51 @@ function TranscriptRowBody({
               {item.attachments?.map((a, i) => (
                 <span key={`attachment-${i}`} className="user-file-chip" title={a.name}>
                   {a.kind === "video" ? (
-                    <FilmStripIcon size={11} aria-hidden style={{ color: theme.textMuted }} />
+                    <FilmStripIcon size={12} aria-hidden />
                   ) : (
-                    <FileTextIcon size={11} aria-hidden style={{ color: theme.textMuted }} />
+                    <FileTextIcon size={12} aria-hidden />
                   )}
                   <span>{a.name}</span>
                 </span>
               ))}
               {item.files?.map((p) => (
                 <span key={p} className="user-file-chip" title={p}>
-                  <AtIcon size={11} style={{ color: theme.accent }} />
-                  <span style={{ color: theme.code }}>{p}</span>
+                  <AtIcon size={12} aria-hidden />
+                  <span>{p}</span>
                 </span>
               ))}
             </div>
           )}
         </div>
       );
+      if (!item.images || item.images.length === 0) return bubble;
+      // Sent images sit above the bubble, on their own, like the composer's tiles.
+      const hasBody =
+        item.text.trim() !== "" ||
+        item.queued ||
+        item.promoted ||
+        (item.attachments?.length ?? 0) > 0 ||
+        (item.files?.length ?? 0) > 0;
+      return (
+        <div className="user-turn">
+          <div className="user-img-row">
+            {item.images.map((src, i) => (
+              <button
+                key={i}
+                type="button"
+                className="user-img-open"
+                aria-label="Open attached image"
+                title="Open image"
+                onClick={(e) => openImage(src, e.currentTarget)}
+              >
+                <img className="user-img" src={src} alt="" onLoad={onContentGrow} />
+              </button>
+            ))}
+          </div>
+          {hasBody && bubble}
+        </div>
+      );
+    }
     case "assistant":
       return <AssistantReply id={item.id} text={item.text} onGrow={onContentGrow} />;
     case "ken":
@@ -422,9 +437,10 @@ function TranscriptRowBody({
                 src={img.src}
                 alt={path ?? "image"}
                 path={path}
+                // Tool images arrive as small previews; open the file itself.
+                original={path}
                 caption={path ? basename(path) : undefined}
-                title={path ? `Open ${path}` : undefined}
-                onOpen={path ? () => void openProjectPath(path) : undefined}
+                title={path}
                 onLoad={onContentGrow}
               />
             );

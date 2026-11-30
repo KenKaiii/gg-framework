@@ -12,15 +12,12 @@ import {
 } from "./agent";
 import { chatWorkspacePath, motionWorkspacePath } from "./motion-workspace";
 import { Badge } from "./Badge";
-import { BackButton } from "./BackButton";
 import { ListSkeleton } from "./Skeleton";
+import { ScreenHead } from "./shell-head";
 import { useCachedList } from "./useCachedList";
-import { RadioButton } from "./RadioButton";
-import { WindowLayoutButton } from "./WindowLayoutButton";
 
 interface Props {
   onChosen: (cwd: string) => void;
-  onClose?: () => void;
   initialAgent?: ChatAgentId;
   /** Which non-coding workspace this picker opens. Defaults to chat. */
   mode?: "chat" | "motion";
@@ -46,7 +43,6 @@ const COPY = {
 /** Session chooser for Chat or Motion, rooted at the configured projects folder. */
 export function ChatPicker({
   onChosen,
-  onClose,
   initialAgent = "general",
   mode = "chat",
 }: Props): React.ReactElement {
@@ -113,22 +109,25 @@ export function ChatPicker({
 
   return (
     <div className="picker chat-picker">
-      <div className="picker-head" data-tauri-drag-region>
-        {onClose ? <BackButton label="Back" onClick={onClose} /> : null}
-        <span className="picker-title">{copy.title}</span>
-        {!loading && !error && <Badge>{sessions.length}</Badge>}
-        <span className="picker-head-actions">
-          <button
-            className="btn btn-primary btn-sm"
-            disabled={busy || loading || !projectsRoot}
-            onClick={() => choose()}
-          >
-            {copy.newLabel}
-          </button>
-          <RadioButton />
-          <WindowLayoutButton />
-        </span>
-      </div>
+      <ScreenHead
+        title={
+          <>
+            <span className="picker-title">{copy.title}</span>
+            {!loading && !error && <Badge>{sessions.length}</Badge>}
+          </>
+        }
+        trail={
+          <span className="picker-head-actions">
+            <button
+              className="btn btn-primary btn-sm"
+              disabled={busy || loading || !projectsRoot}
+              onClick={() => choose()}
+            >
+              {copy.newLabel}
+            </button>
+          </span>
+        }
+      />
 
       <div className="picker-list">
         {loading && <ListSkeleton rows={5} />}

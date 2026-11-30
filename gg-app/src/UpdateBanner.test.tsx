@@ -47,7 +47,7 @@ describe("UpdateBanner", () => {
 
     expect(button.textContent).toContain("v1.1.0");
     expect(button.textContent).toContain("v1.2.0");
-    // The pixel words and the INSTALL key are art; the name says it all.
+    // The row's words are for sight; the button's name says it all.
     expect(button.querySelector(".ub-row")?.getAttribute("aria-hidden")).toBe("true");
     expect(button.querySelector(".ub-key")).not.toBeNull();
     fireEvent.click(button);
@@ -62,21 +62,18 @@ describe("UpdateBanner", () => {
     expect(document.querySelector(".update-banner-slot")).toBe(slot);
     const bar = screen.getByRole("progressbar", { name: "Downloading update" });
     expect(bar.getAttribute("aria-valuenow")).toBe("42");
-    expect(bar.querySelector<HTMLElement>(".lvl-fill")?.style.width).toBe("42%");
-    // The builder runs at the front of the fill.
-    expect(bar.querySelector<HTMLElement>(".lvl-meter")?.style.getPropertyValue("--pct")).toBe(
-      "42",
-    );
+    expect(bar.querySelector<HTMLElement>(".sc-bar")?.style.getPropertyValue("--p")).toBe("42");
+    expect(bar.textContent).toContain("42%");
   });
 
-  it("reads Updated! and bursts at 100%", async () => {
+  it("says it's restarting at 100%", async () => {
     render(<UpdateBanner appUpdate={update("installing", 100)} />);
     await settle();
     const bar = screen.getByRole("progressbar", { name: "Update installed. Restarting." });
 
     expect(bar.classList.contains("is-done")).toBe(true);
-    expect(bar.querySelectorAll(".lvl-burst i").length).toBeGreaterThan(0);
-    expect(bar.querySelector(".lvl-meter")).toBeNull();
+    expect(bar.textContent).toContain("Updated. Restarting");
+    expect(bar.querySelector(".sc-bar")).toBeNull();
   });
 
   it("says when the install failed, and offers retry and a manual download", () => {

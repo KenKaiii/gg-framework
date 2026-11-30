@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowsClockwiseIcon, XIcon } from "@phosphor-icons/react";
-import { theme } from "./theme";
+import { useCallback, useEffect, useId, useState } from "react";
+import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
 import { ListSkeleton } from "./Skeleton";
@@ -13,6 +12,7 @@ import {
   type LocalModelRow,
 } from "./agent";
 import { toast } from "./toast";
+import { Field, FormActions, FormField, Pill, SetNote, SetRow, Val } from "./settings-ui";
 
 interface Props {
   onClose: () => void;
@@ -95,6 +95,10 @@ export function LocalModelsModal({ onClose }: Props): React.ReactElement {
   const [contextLength, setContextLength] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const urlId = useId();
+  const labelId = useId();
+  const keyId = useId();
+  const contextId = useId();
 
   // Show the last scan immediately (no probing), then refresh in the background
   // so a server started since the app booted appears without a manual scan.
@@ -198,142 +202,121 @@ export function LocalModelsModal({ onClose }: Props): React.ReactElement {
           above the endpoint rows — not stranded at the bottom of a scroll area
           the user has to reach to learn why the list looks empty. */}
       {!loading && loadError && (
-        <div className="picker-empty" role="alert" style={{ marginBottom: "var(--space-3)" }}>
-          <span style={{ color: theme.textMuted }}>Couldn't reach the agent to list models.</span>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => load(() => false)}>
-            Try again
-          </button>
-        </div>
+        <SetNote tone="bad">
+          <span>Couldn't reach the agent to list models.</span>{" "}
+          <Pill onClick={() => load(() => false)}>Try again</Pill>
+        </SetNote>
       )}
       {!loading && !loadError && totalModels === 0 && (
-        <div
-          className="mcp-empty"
-          style={{ color: theme.textMuted, marginBottom: "var(--space-3)" }}
-        >
+        <SetNote>
           No models yet. Start Ollama and scan, add an endpoint for LM Studio or any other server,
           or download one from the Hugging Face tile.
-        </div>
+        </SetNote>
       )}
 
       {loading ? (
         <ListSkeleton rows={4} />
       ) : (
-        <div className="mcp-list">
-          {endpoints.map((endpoint) => (
-            <div key={endpoint.id} style={{ marginBottom: "var(--space-5)" }}>
-              <div className="mcp-item">
-                <span
-                  className="mcp-dot"
-                  style={{ color: endpoint.reachable ? theme.success : theme.textDim }}
-                  aria-hidden="true"
-                >
-                  {endpoint.reachable ? "\u25cf" : "\u25cb"}
-                </span>
-                <span className="mcp-name" style={{ color: theme.text }} title={endpoint.baseUrl}>
-                  {endpoint.label}
-                </span>
-                <span className="mcp-meta" style={{ color: theme.textDim }}>
-                  {endpoint.reachable
-                    ? `${endpoint.models.length} model${endpoint.models.length === 1 ? "" : "s"}`
-                    : (endpoint.reason ?? "not running")}
-                </span>
-                {endpoint.custom && (
-                  <button
-                    className="mcp-delete"
-                    style={{ color: theme.textDim }}
-                    title={`Remove "${endpoint.label}"`}
-                    onClick={() => void remove(endpoint)}
-                  >
-                    <XIcon size={12} weight="bold" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
+        endpoints.map((endpoint) => (
+          <div key={endpoint.id}>
+            <SetRow
+              name={<span title={endpoint.baseUrl}>{endpoint.label}</span>}
+              desc={
+                endpoint.reachable
+                  ? `${endpoint.models.length} model${endpoint.models.length === 1 ? "" : "s"}`
+                  : (endpoint.reason ?? "not running")
+              }
+              on={endpoint.reachable}
+            >
+              {endpoint.reachable ? (
+                <Val glyph="✓" tone="ok">
+                  Reachable
+                </Val>
+              ) : (
+                <Val glyph="×" tone="bad">
+                  Not running
+                </Val>
+              )}
+              {endpoint.custom && (
+                <Pill title={`Remove "${endpoint.label}"`} onClick={() => void remove(endpoint)}>
+                  Remove
+                </Pill>
+              )}
+            </SetRow>
 
-              {endpoint.models.map((model) => (
-                // Informational row, not a control: selection happens in the
-                // footer model selector. A row is too narrow for a chip per
-                // capability (they overflowed the modal), so one quiet context
-                // figure sits inline and the full detail is in the tooltip.
-                <div
-                  key={model.id}
-                  className="local-model-row"
-                  style={{ color: model.supportsTools ? theme.text : theme.textDim }}
-                  title={modelTooltip(model, endpoint)}
-                >
-                  <span className="local-model-name">{model.rawId}</span>
-                  <span className="local-model-meta" style={{ color: theme.textDim }}>
-                    {model.supportsTools ? contextLabel(model) : "no tool calling"}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
+            {endpoint.models.length > 0 && (
+              <div role="list" aria-label={`Models on ${endpoint.label}`}>
+                {endpoint.models.map((model) => (
+                  // Informational row, not a control: selection happens in the
+                  // footer model selector. A row is too narrow for a chip per
+                  // capability, so one quiet context figure sits inline and the
+                  // full detail is in the tooltip.
+                  <div key={model.id} role="listitem" title={modelTooltip(model, endpoint)}>
+                    <SetRow
+                      name={model.rawId}
+                      desc={model.supportsTools ? contextLabel(model) : "no tool calling"}
+                      on={model.supportsTools}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))
       )}
 
       {showAdd ? (
         <>
-          <div
-            className="modal-label"
-            style={{ color: theme.textMuted, marginTop: "var(--space-2)" }}
-          >
-            Endpoint URL
-          </div>
-          <input
-            className="modal-input"
-            style={{ color: theme.text, background: theme.inputBackground, width: "100%" }}
-            value={url}
-            placeholder="http://127.0.0.1:1234/v1"
-            autoFocus
-            onChange={(e) => setUrl(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void add();
-            }}
-          />
-          <div className="modal-label" style={{ color: theme.textMuted }}>
-            Name (optional)
-          </div>
-          <input
-            className="modal-input"
-            style={{ color: theme.text, background: theme.inputBackground, width: "100%" }}
-            value={label}
-            placeholder="Workstation"
-            onChange={(e) => setLabel(e.target.value)}
-          />
-          <div className="modal-label" style={{ color: theme.textMuted }}>
-            API key (optional)
-          </div>
-          <input
-            className="modal-input"
-            style={{ color: theme.text, background: theme.inputBackground, width: "100%" }}
-            value={apiKey}
-            type="password"
-            placeholder="Only if your server requires one"
-            onChange={(e) => setApiKey(e.target.value)}
-          />
-          <div className="modal-label" style={{ color: theme.textMuted }}>
-            Context length (optional)
-          </div>
-          <input
-            className="modal-input"
-            style={{ color: theme.text, background: theme.inputBackground, width: "100%" }}
-            value={contextLength}
-            aria-label="Context length"
-            inputMode="numeric"
-            placeholder="Tokens, e.g. 131072. Leave empty to use what the server reports"
-            onChange={(e) => setContextLength(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void add();
-            }}
-          />
-          {addError && (
-            <div className="login-status" style={{ color: theme.error }}>
-              {addError}
-            </div>
-          )}
+          <FormField label="Endpoint URL" htmlFor={urlId}>
+            <Field
+              id={urlId}
+              wide
+              value={url}
+              placeholder="http://127.0.0.1:1234/v1"
+              autoFocus
+              onChange={(e) => setUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void add();
+              }}
+            />
+          </FormField>
+          <FormField label="Name" optional htmlFor={labelId}>
+            <Field
+              id={labelId}
+              wide
+              value={label}
+              placeholder="Workstation"
+              onChange={(e) => setLabel(e.target.value)}
+            />
+          </FormField>
+          <FormField label="API key" optional htmlFor={keyId}>
+            <Field
+              id={keyId}
+              wide
+              value={apiKey}
+              type="password"
+              placeholder="Only if your server requires one"
+              onChange={(e) => setApiKey(e.target.value)}
+            />
+          </FormField>
+          <FormField label="Context length" optional htmlFor={contextId}>
+            <Field
+              id={contextId}
+              wide
+              value={contextLength}
+              aria-label="Context length"
+              inputMode="numeric"
+              placeholder="Tokens, e.g. 131072. Leave empty to use what the server reports"
+              onChange={(e) => setContextLength(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void add();
+              }}
+            />
+          </FormField>
+          {addError && <SetNote tone="bad">{addError}</SetNote>}
         </>
       ) : (
-        <div className="modal-hint" style={{ color: theme.textDim, marginTop: "var(--space-6)" }}>
+        <SetNote>
           {smallOllamaContext(endpoints) && (
             <>
               Ollama is running these with a small context. Raise Context length in Ollama’s
@@ -342,46 +325,38 @@ export function LocalModelsModal({ onClose }: Props): React.ReactElement {
           )}
           Pick a model from the model menu in a session. No tool calling = can’t run the agent. “?”
           context = not known until the model loads.
-        </div>
+        </SetNote>
       )}
 
-      <div className="modal-actions">
-        <button
-          className="modal-btn"
-          style={{ marginRight: "auto" }}
+      <FormActions>
+        <Pill
+          className="lead"
           onClick={() => {
             setAddError(null);
             setShowAdd((current) => !current);
           }}
         >
           {showAdd ? "Cancel" : "Add endpoint"}
-        </button>
+        </Pill>
         {showAdd ? (
-          <button
-            className="modal-btn primary"
-            disabled={!url.trim() || busy}
-            onClick={() => void add()}
-          >
+          <Pill primary disabled={!url.trim() || busy} onClick={() => void add()}>
             {busy ? "Saving\u2026" : "Save"}
-          </button>
+          </Pill>
         ) : (
           <>
             <ModalDismissButton onClick={onClose}>Close</ModalDismissButton>
-            <button
-              className="modal-btn primary"
+            <Pill
+              primary
               disabled={scanning}
               onClick={() => void scan()}
               title="Re-check every local endpoint"
             >
-              <ArrowsClockwiseIcon
-                size={13}
-                style={{ marginRight: "var(--space-3)", verticalAlign: "-2px" }}
-              />
+              <ArrowsClockwiseIcon size={13} aria-hidden="true" />
               {scanning ? "Scanning\u2026" : "Scan"}
-            </button>
+            </Pill>
           </>
         )}
-      </div>
+      </FormActions>
     </Modal>
   );
 }

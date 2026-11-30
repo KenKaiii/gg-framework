@@ -5,7 +5,17 @@ import type { PlanDecision } from "./PlanDecisionNotice";
 import type { SubAgentLine } from "./SubAgentFeed";
 
 // ── Transcript model ───────────────────────────────────────
-// Tool activity lives in the pinned LiveToolPanel, never in the transcript.
+/** A tool call this run (the transcript shows none; the goal board reads it). */
+export interface LiveToolEntry {
+  toolCallId: string;
+  name: string;
+  args: Record<string, unknown>;
+  status: "running" | "done";
+  isError?: boolean;
+  result?: string;
+  details?: unknown;
+}
+
 // Exported (type-only) so the Ken mentor hook can produce/typecheck ken + error
 // transcript items without a runtime import cycle.
 export type Item =
