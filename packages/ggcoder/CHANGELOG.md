@@ -1,5 +1,17 @@
 # @kenkaiiii/ggcoder
 
+## 6.3.0
+
+### Minor Changes
+
+- Serve the desktop app's in-app live preview: list a project's pages from its routes, start a preview for the app's panel without opening a browser or a spare session, report whether the dev server still answers, and let framed pages load by dropping X-Frame-Options.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@6.3.0
+- @kenkaiiii/gg-agent@6.3.0
+- @kenkaiiii/gg-core@6.3.0
+
 ## 6.2.2
 
 ### Patch Changes
