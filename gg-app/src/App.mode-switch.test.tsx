@@ -118,3 +118,22 @@ describe("the rail's Settings key", () => {
     expect(settingsShown()).toBe(false);
   });
 });
+
+describe("a project's + in the sidebar", () => {
+  it("starts a new session in that project right away, instead of opening its list", async () => {
+    openCodeSession();
+    vi.spyOn(agent, "listProjects").mockResolvedValue([
+      { name: "other", path: "/workspaces/other", lastActiveDisplay: "1h", sources: ["ggcoder"] },
+    ]);
+    vi.spyOn(agent, "listSessions").mockResolvedValue([]);
+    const select = vi.spyOn(agent, "selectWorkspace").mockResolvedValue(undefined);
+    render(<App />);
+    await screen.findByRole("button", { name: "More" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "New session in other" }));
+    await vi.waitFor(() =>
+      expect(select).toHaveBeenCalledWith("code", "/workspaces/other", undefined, "general"),
+    );
+    expect(pickerShown()).toBe(false);
+  });
+});

@@ -236,6 +236,12 @@ export interface AgentState {
   openAskPrompts?: unknown;
   /** The user's `!` commands whose output hasn't reached the agent yet. */
   pendingShellRuns?: string[];
+  /** Context in use now, so a reopened session's meter isn't 0% until its next turn. */
+  contextTokens?: number;
+  /** The approved plan's steps (validate like a `plan_progress` event). */
+  planProgress?: unknown;
+  /** Messages waiting for the agent's next turn (validate like a `queued` event). */
+  queued?: unknown;
 }
 
 /** A project task from the ~/.gg-tasks store (the agent's `tasks` tool). */

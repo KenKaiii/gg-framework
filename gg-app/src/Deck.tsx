@@ -911,7 +911,7 @@ function TasksPanel({
           </button>
         </div>
       )}
-      <ul className="deck-list deck-rows">
+      <ul className="deck-list deck-rows bg-tasks">
         {tasks.map((task) => {
           const live = task.exitCode === null;
           const first = task.command.split("\n")[0] ?? task.command;

@@ -28,6 +28,38 @@ import {
 import { formatTokenCount } from "./ActivityBar";
 import type { LiveToolEntry } from "./transcript-item";
 
+/** Pure: an approved plan's progress, from a `plan_progress` event or a state frame. */
+export function parsePlanProgress(value: unknown): { total: number; completed: Set<number> } {
+  const d = (value ?? {}) as { total?: unknown; completed?: unknown };
+  const total =
+    typeof d.total === "number" && Number.isFinite(d.total) ? Math.max(0, Math.floor(d.total)) : 0;
+  const completed = new Set(
+    Array.isArray(d.completed)
+      ? d.completed.filter(
+          (step): step is number =>
+            typeof step === "number" && Number.isInteger(step) && step >= 1 && step <= total,
+        )
+      : [],
+  );
+  return { total, completed };
+}
+
+/** Pure: the message queue from a state frame; null when the sidecar didn't send one. */
+export function parseQueued(value: unknown): { count: number; messages: QueuedMessage[] } | null {
+  if (!value || typeof value !== "object") return null;
+  const d = value as { count?: unknown; messages?: unknown };
+  const messages = Array.isArray(d.messages)
+    ? d.messages.filter(
+        (m): m is QueuedMessage =>
+          !!m &&
+          typeof (m as QueuedMessage).id === "string" &&
+          typeof (m as QueuedMessage).text === "string",
+      )
+    : [];
+  const count = typeof d.count === "number" && Number.isFinite(d.count) ? d.count : messages.length;
+  return { count, messages };
+}
+
 /** Recent tool calls kept for the live views (the floating current-tool line
  *  and a goal's tally of GG Goals' own hands-on work). */
 const LIVE_TOOL_PANEL_ROWS = 3;
@@ -589,6 +621,29 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // sidecar is still holding for the user.
           openPlanReview(d.pendingPlan);
           setTasks((d.tasks as BackgroundTask[] | undefined) ?? []);
+          // A session switched back to: its context, plan steps and queue come
+          // with the frame, not only with its next turn.
+          if (typeof d.contextTokens === "number") setContextTokens(d.contextTokens);
+          if (d.planProgress !== undefined) {
+            const { total, completed } = parsePlanProgress(d.planProgress);
+            planTotalRef.current = total;
+            planDoneRef.current = completed;
+            setPlanTotal(total);
+            setPlanDone(completed);
+          }
+          const queue = parseQueued(d.queued);
+          if (queue) {
+            setQueuedCount(queue.count);
+            setQueuedMessages(queue.messages);
+            queueSnapshotRef.current = queue.messages;
+            // The window rebuilds these bubbles from the same list, so they
+            // clear as the agent takes them, like ones sent from here.
+            for (const m of queue.messages) {
+              const seen = queue.messages.filter((q) => q.text === m.text).length;
+              if (seen > (ackedQueueTextsRef.current.get(m.text) ?? 0))
+                ackedQueueTextsRef.current.set(m.text, seen);
+            }
+          }
           setStatus(readyState.runState === "cancelling" ? "cancelling..." : "ready");
           // Close question cards this daemon can't answer (a restart killed
           // their run), so none is left as a dead button.
@@ -1216,21 +1271,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // stays accurate even if implementation expands or rewrites `## Steps`.
           // It is authoritative over the approval-time count and local streamed
           // marker detection, both of which can be stale between tool calls.
-          const total =
-            typeof d.total === "number" && Number.isFinite(d.total)
-              ? Math.max(0, Math.floor(d.total))
-              : 0;
-          const completed = new Set(
-            Array.isArray(d.completed)
-              ? d.completed.filter(
-                  (step): step is number =>
-                    typeof step === "number" &&
-                    Number.isInteger(step) &&
-                    step >= 1 &&
-                    step <= total,
-                )
-              : [],
-          );
+          const { total, completed } = parsePlanProgress(d);
           planTotalRef.current = total;
           planDoneRef.current = completed;
           setPlanTotal(total);

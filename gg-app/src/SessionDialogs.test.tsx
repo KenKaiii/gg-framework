@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
 vi.mock("./agent", () => api);
 vi.mock("./toast", () => ({ toast: vi.fn() }));
 vi.mock("./session-marks", () => ({ forgetSession: vi.fn(), forgetGoal: vi.fn() }));
+vi.mock("./session-unread", () => ({ markRead: vi.fn() }));
 
 import { DeleteGoalModal, DeleteSessionModal, RenameSessionModal } from "./SessionDialogs";
 import { forgetGoal, forgetSession } from "./session-marks";

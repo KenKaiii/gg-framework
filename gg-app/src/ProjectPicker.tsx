@@ -268,14 +268,23 @@ export function ProjectPicker({ onChosen, initialProjectPath }: Props): React.Re
                 <>
                   <button
                     className="btn btn-ghost btn-sm"
+                    aria-label="Open existing"
                     disabled={busy}
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={openExisting}
                   >
-                    {"Open existing"}
+                    <span>
+                      Open<span className="head-long"> existing</span>
+                    </span>
                   </button>
-                  <button className="btn btn-primary btn-sm" onClick={() => setShowNew(true)}>
-                    {"+ New project"}
+                  <button
+                    className="btn btn-primary btn-sm"
+                    aria-label="+ New project"
+                    onClick={() => setShowNew(true)}
+                  >
+                    <span>
+                      + New<span className="head-long"> project</span>
+                    </span>
                   </button>
                 </>
               )}

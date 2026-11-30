@@ -1834,3 +1834,33 @@ describe("models_change", () => {
     });
   });
 });
+
+describe("ready frame after switching back to a session", () => {
+  it("restores the context meter, plan steps and queued messages", () => {
+    const { hook, deps } = setup();
+    const setContextTokens = vi.fn();
+    const setPlanTotal = vi.fn();
+    deps.setContextTokens = setContextTokens as unknown as AgentEventsDeps["setContextTokens"];
+    deps.setPlanTotal = setPlanTotal as unknown as AgentEventsDeps["setPlanTotal"];
+    hook.rerender();
+    const queued = [{ id: "q1", text: "and the tests" }];
+    act(() =>
+      hook.result.current.handleEvent(
+        ev("ready", {
+          provider: "anthropic",
+          model: "claude-opus-5-5",
+          cwd: "/tmp/proj",
+          running: true,
+          contextTokens: 42_000,
+          planProgress: { total: 3, completed: [1, 9] },
+          queued: { count: 1, messages: queued },
+        }),
+      ),
+    );
+    expect(setContextTokens).toHaveBeenCalledWith(42_000);
+    expect(setPlanTotal).toHaveBeenCalledWith(3);
+    expect(deps.planDoneRef.current).toEqual(new Set([1]));
+    expect(deps.setQueuedCount).toHaveBeenCalledWith(1);
+    expect(deps.setQueuedMessages).toHaveBeenCalledWith(queued);
+  });
+});

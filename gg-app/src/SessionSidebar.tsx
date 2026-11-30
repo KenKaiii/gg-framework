@@ -29,6 +29,7 @@ import { useContextMenu, type MenuEntry } from "./ContextMenu";
 import { CritterMark } from "./CritterMark";
 import { projectCritter } from "./critter-silhouette";
 import { StatusGlyph, STATUS_WORD } from "./StatusGlyph";
+import { useUnreadSessions } from "./session-unread";
 import { StudioIcon } from "./studio-icons";
 import type { ModeRow, SidebarProject, SidebarSession, SidebarView } from "./useWindowSessions";
 import { RowsSkeleton } from "./Skeleton";
@@ -49,6 +50,7 @@ export interface SessionSidebarProps {
   readonly homeCurrent: boolean;
   readonly onNewSession: () => void;
   readonly onSession: (session: SidebarSession, project: SidebarProject) => void;
+  /** Start a new session in this project (its +, its menu, a project with none yet). */
   readonly onProject: (project: SidebarProject) => void;
   readonly onAddProject: () => void;
   /** Right-click actions; each item shows only when its handler is given. */
@@ -79,12 +81,18 @@ function SessionRow({
 }): React.ReactElement {
   const meta = session.status === "ask" ? "Needs you" : session.status === "bad" ? "Failed" : null;
   const where = session.here ? "Open here" : session.windowLabel ? "Open in another window" : null;
+  const unreadSet = useUnreadSessions();
+  const unread =
+    (session.status === "ok" || session.status === "bad") &&
+    session.path !== null &&
+    unreadSet.has(sessionKey(session.path));
   return (
     <button
       type="button"
       className="srow"
       data-state={session.status}
       data-archived={session.archived || undefined}
+      data-unread={unread || undefined}
       aria-current={session.here ? "true" : undefined}
       title={where ? `${session.title} · ${where}` : session.title}
       onClick={onClick}
@@ -101,6 +109,7 @@ function SessionRow({
       )}
       <span className="sr-only">
         {meta ? "" : `${STATUS_WORD[session.status]}. `}
+        {unread ? "Unread. " : ""}
         {session.pinned ? "Pinned. " : ""}
         {hint ? `In ${hint}. ` : ""}
         {session.archived ? "Archived. " : ""}

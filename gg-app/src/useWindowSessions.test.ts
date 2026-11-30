@@ -335,6 +335,35 @@ describe("useBackgroundSessions", () => {
   });
 });
 
+describe("useBackgroundSessions handoff", () => {
+  it("keeps a session a window left mid-run working until the list is read again", async () => {
+    const { renderHook, waitFor } = await import("@testing-library/react");
+    const { invoke } = await import("@tauri-apps/api/core");
+    const { useBackgroundSessions } = await import("./useWindowSessions");
+    const left = "/Users/me/.gg/sessions/a/left.jsonl";
+    let answer: (v: unknown) => void = () => {};
+    vi.mocked(invoke).mockClear();
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "sidecar_port") return 1234;
+      if (cmd === "agent_background_sessions") return new Promise((r) => (answer = r));
+      return null;
+    });
+    const { result, rerender } = renderHook(({ ws }) => useBackgroundSessions(ws), {
+      initialProps: { ws: [win("main", { sessionPath: left, cwd: "/a", status: "run" })] },
+    });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("agent_background_sessions"));
+    rerender({ ws: [win("main", { sessionPath: "/Users/me/.gg/sessions/a/next.jsonl" })] });
+    // Before the re-read answers, the session it left still counts as working: no ✓ flash.
+    expect(result.current.map((b) => b.sessionPath)).toEqual([left]);
+    // It finished meanwhile: the fresh list drops it.
+    const reads = () =>
+      vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_background_sessions").length;
+    await waitFor(() => expect(reads()).toBe(2));
+    answer({ sessions: [] });
+    await waitFor(() => expect(result.current).toEqual([]));
+  });
+});
+
 describe("pinned rows", () => {
   const marksWith = (pinned: string[], pinnedProjects: string[] = []) => ({
     pinned: new Set(pinned),

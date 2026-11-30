@@ -4,6 +4,7 @@ import { ModalDismissButton } from "./modal-embed";
 import { deleteGoal, renameSession, trashSession } from "./agent";
 import { Field, FormActions, FormField, Pill, SetNote } from "./settings-ui";
 import { forgetGoal, forgetSession } from "./session-marks";
+import { markRead } from "./session-unread";
 import { toast } from "./toast";
 
 /** The longest title the app saves (the session lists show the same). */
@@ -100,6 +101,7 @@ export function DeleteSessionModal({
       .then(() => trashSession(path))
       .then((folder) => {
         forgetSession(path);
+        markRead(path);
         toast(`Deleted “${title}”. It's kept in ${folder}`, "success", 8000);
         onDone();
         onClose();

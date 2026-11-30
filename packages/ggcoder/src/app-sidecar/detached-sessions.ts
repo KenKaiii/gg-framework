@@ -22,10 +22,17 @@ export interface DetachableSession {
   sessionPath: () => string | undefined;
   title?: () => string;
   isBusy: () => boolean;
+  /** Something it started is still running (a dev server): kept alive, but not listed as working. */
+  hasLiveProcesses?: () => boolean;
+}
+
+/** Worth keeping with no window: working, or owning a running app that would otherwise be lost. */
+function keep(s: DetachableSession): boolean {
+  return s.isBusy() || (s.hasLiveProcesses?.() === true && s.sessionPath() !== undefined);
 }
 
 /**
- * Sessions a window switched away from mid-run. They keep working with no
+ * Sessions a window switched away from mid-run, or with an app still running. They keep working with no
  * window, every window's sidebar lists them as working, opening one again
  * picks it back up, and each closes once it goes idle (`sweep`).
  */
@@ -35,10 +42,12 @@ export function createDetachedSessions(deps: {
   announce: (sessions: BackgroundSession[]) => void;
 }) {
   const detached = new Set<string>();
+  // Only working sessions are listed (the sidebar shows them as working); one
+  // kept for its running app waits quietly until it is opened again.
   const list = (): BackgroundSession[] =>
     [...detached].flatMap((id) => {
       const s = deps.get(id);
-      return s
+      return s?.isBusy()
         ? [
             {
               sessionId: s.id,
@@ -51,7 +60,12 @@ export function createDetachedSessions(deps: {
           ]
         : [];
     });
-  const announce = (): void => deps.announce(list());
+  let announced = "[]";
+  const announce = (): void => {
+    const now = list();
+    announced = JSON.stringify(now);
+    deps.announce(now);
+  };
   return {
     list,
     get size(): number {
@@ -60,7 +74,7 @@ export function createDetachedSessions(deps: {
     /** Keep a working session alive with no window. False: it's idle, close it. */
     detach(id: string): boolean {
       const s = deps.get(id);
-      if (!s || !s.isBusy()) return false;
+      if (!s || !keep(s)) return false;
       detached.add(id);
       announce();
       return true;
@@ -81,15 +95,14 @@ export function createDetachedSessions(deps: {
     },
     /** Close every detached session that has finished. */
     sweep(): void {
-      let changed = false;
       for (const id of [...detached]) {
         const s = deps.get(id);
-        if (s?.isBusy()) continue;
+        if (s && keep(s)) continue;
         detached.delete(id);
-        changed = true;
         if (s) deps.close(id);
       }
-      if (changed) announce();
+      // A session stops working without leaving (its app runs on): say so too.
+      if (JSON.stringify(list()) !== announced) announce();
     },
   };
 }

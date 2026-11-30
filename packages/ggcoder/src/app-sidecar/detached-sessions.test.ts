@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createDetachedSessions, type DetachableSession } from "./detached-sessions.js";
 
 function setup() {
-  const live = new Map<string, DetachableSession & { busy: boolean }>();
+  const live = new Map<string, DetachableSession & { busy: boolean; apps: boolean }>();
   const add = (id: string, file: string, busy: boolean, mode: "code" | "chat" = "code") => {
     const s = {
       id,
@@ -10,8 +10,10 @@ function setup() {
       mode,
       chatAgent: "general" as const,
       busy,
+      apps: false,
       sessionPath: () => file,
       isBusy: () => s.busy,
+      hasLiveProcesses: () => s.apps,
     };
     live.set(id, s);
     return s;
@@ -75,5 +77,34 @@ describe("detached sessions", () => {
     Object.assign(add("a", "/s/a.jsonl", true), { title: () => "  Fix the sidebar\n" });
     reg.detach("a");
     expect(reg.list()[0]?.title).toBe("Fix the sidebar");
+  });
+
+  it("keeps a session whose app is still running, unlisted, so reopening it shows the app", () => {
+    const { add, reg, close, announce } = setup();
+    const a = add("a", "/s/a.jsonl", true);
+    a.apps = true;
+    reg.detach("a");
+    // The run ends but the dev server it started keeps going: no longer working, still kept.
+    a.busy = false;
+    reg.sweep();
+    expect(close).not.toHaveBeenCalled();
+    expect(reg.list()).toEqual([]);
+    expect(announce).toHaveBeenLastCalledWith([]);
+    expect(reg.reattach("/s/a.jsonl", "code", "general")).toBe("a");
+  });
+
+  it("keeps an idle session with a running app instead of closing it, and closes it once the app exits", () => {
+    const { add, reg, close, announce } = setup();
+    const a = add("a", "/s/a.jsonl", false);
+    a.apps = true;
+    expect(reg.detach("a")).toBe(true);
+    expect(reg.list()).toEqual([]);
+    announce.mockClear();
+    a.apps = false;
+    reg.sweep();
+    expect(close).toHaveBeenCalledWith("a");
+    expect(reg.size).toBe(0);
+    // Nothing the sidebar lists changed.
+    expect(announce).not.toHaveBeenCalled();
   });
 });

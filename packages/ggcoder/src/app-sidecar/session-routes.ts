@@ -36,6 +36,19 @@ function goalStatePayload(ctx: SessionRouteContext) {
   };
 }
 
+/**
+ * What the app otherwise learns only from live events: a window that switches
+ * back to a session (or reconnects) would show 0% context, no plan steps and
+ * no queued messages until the next turn.
+ */
+export function resumeExtras(ctx: SessionRouteContext) {
+  return {
+    contextTokens: ctx.session.getContextUsage().used,
+    planProgress: ctx.planProgressPayload(),
+    queued: { count: ctx.session.getQueuedCount(), messages: ctx.session.listQueuedMessages() },
+  };
+}
+
 export function handleSessionRoutes(
   ctx: SessionRouteContext,
   req: http.IncomingMessage,
@@ -63,6 +76,7 @@ export function handleSessionRoutes(
       // The user's own commands still waiting to reach the agent with their
       // next message (a reopened window shows them as pending).
       pendingShellRuns: ctx.session.getPendingUserShellRunIds(),
+      ...resumeExtras(ctx),
       running: ctx.running,
       runState: ctx.runLifecycle.state,
       ready: true,
@@ -168,6 +182,7 @@ export function handleSessionRoutes(
           // The user's own commands still waiting to reach the agent with their
           // next message (a reopened window shows them as pending).
           pendingShellRuns: ctx.session.getPendingUserShellRunIds(),
+          ...resumeExtras(ctx),
           running: ctx.running,
           reviewPending: ctx.autopilotActive,
           // A reconnecting window (reload/reopen) re-opens the review box for

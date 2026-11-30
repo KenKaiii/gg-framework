@@ -27,6 +27,7 @@ import {
   useSessionMarks,
   type SessionMarks,
 } from "./session-marks";
+import { useUnreadTracking } from "./session-unread";
 
 /** The row flags for a listed session's marks. */
 function markFlags(path: string, marks: SessionMarks): { pinned?: true; archived?: true } {
@@ -256,12 +257,50 @@ export function windowsKey(windows: readonly WindowSession[]): string {
 }
 
 /**
+ * Pure: sessions a window was running that no window has open now. They've
+ * just gone to the background, before the background list says so.
+ */
+export function handedOff(
+  prev: readonly WindowSession[],
+  next: readonly WindowSession[],
+): BackgroundSession[] {
+  const open = new Set(next.flatMap((w) => (w.sessionPath ? [sessionKey(w.sessionPath)] : [])));
+  return prev.flatMap((w) =>
+    w.status === "run" &&
+    w.sessionPath &&
+    w.cwd &&
+    w.mode !== "goal" &&
+    !open.has(sessionKey(w.sessionPath))
+      ? [
+          {
+            sessionId: w.sessionPath,
+            sessionPath: w.sessionPath,
+            cwd: w.cwd,
+            mode: w.mode,
+            chatAgent: "general" as const,
+            title: w.title,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
  * Sessions working with no window, kept current by the daemon's broadcast.
  * The window that switched away misses that broadcast (it's between sessions
  * when it goes out), so the list is read again whenever a window's session changes.
  */
 export function useBackgroundSessions(windows: readonly WindowSession[]): BackgroundSession[] {
   const [list, setList] = useState<BackgroundSession[]>([]);
+  // A session a window left mid-run counts as working until the list is read
+  // again; without this its row flashes its saved ✓ for that round trip.
+  const [pending, setPending] = useState<BackgroundSession[]>([]);
+  const [prevWindows, setPrevWindows] = useState(windows);
+  if (prevWindows !== windows) {
+    setPrevWindows(windows);
+    const gone = handedOff(prevWindows, windows);
+    if (gone.length > 0) setPending((p) => [...p, ...gone]);
+  }
   useEffect(
     () =>
       subscribe((e) => {
@@ -275,13 +314,27 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
   useEffect(() => {
     let alive = true;
     void listBackgroundSessions()
-      .then((sessions) => alive && setList(sessions))
-      .catch(() => {});
+      .then((sessions) => {
+        if (!alive) return;
+        setList(sessions);
+        setPending([]);
+      })
+      .catch(() => alive && setPending([]));
     return () => {
       alive = false;
     };
   }, [key]);
-  return list;
+  return useMemo(() => {
+    if (pending.length === 0) return list;
+    const have = new Set(list.flatMap((b) => (b.sessionPath ? [sessionKey(b.sessionPath)] : [])));
+    const extra = pending.filter((b) => {
+      const k = sessionKey(b.sessionPath ?? b.sessionId);
+      if (have.has(k)) return false;
+      have.add(k);
+      return true;
+    });
+    return extra.length > 0 ? [...list, ...extra] : list;
+  }, [list, pending]);
 }
 
 /** Every window's live entry, kept current by the `window-sessions` broadcast. */
@@ -316,6 +369,7 @@ export function useSidebarProjects(refreshSignal = 0): {
 } {
   const windows = useWindowSessions();
   const background = useBackgroundSessions(windows);
+  useUnreadTracking(windows, background, windowLabel);
   const marks = useSessionMarks();
   const [lists, setLists] = useState<{
     projects: DiscoveredProject[];

@@ -92,7 +92,7 @@ import { KenActivityBar } from "./KenActivityBar";
 import { useTaskActivity } from "./useTaskActivity";
 import { useKenMentor } from "./useKenMentor";
 import { useAutopilot } from "./useAutopilot";
-import { useAgentEvents } from "./useAgentEvents";
+import { parseQueued, useAgentEvents } from "./useAgentEvents";
 import { collectFloorAgents, type CritterGroup } from "./floor-agents";
 import { AsciiLane } from "./AsciiLane";
 import {
@@ -1327,6 +1327,21 @@ function App(): React.ReactElement {
       const openAsks = parseOpenAskPrompts(st?.openAskPrompts);
       if (openAsks.length > 0 && hydrateGenerationRef.current === generation) {
         setItems((prev) => withOpenAsks(prev, openAsks, (ask) => askItemFor(ask, nextId())));
+      }
+      // Messages still queued for the agent aren't in history yet: show them
+      // as queued bubbles again, as they were before the window switched away.
+      const queue = parseQueued(st?.queued);
+      if (queue && queue.messages.length > 0 && hydrateGenerationRef.current === generation) {
+        setItems((prev) => [
+          ...prev,
+          ...queue.messages.map((m): Item => ({
+            kind: "user",
+            id: nextId(),
+            text: m.text,
+            command: false,
+            queued: true,
+          })),
+        ]);
       }
       // A goal's coordinator speaks first: the sidecar starts its reply once,
       // the first time the new goal is opened, and streams it like any turn.
@@ -2726,6 +2741,39 @@ function App(): React.ReactElement {
       setLoadingView(sessionView(session));
     });
   };
+  // A project's + in the sidebar: a fresh session there right away, not its list.
+  const newSessionIn = (cwd: string): void => {
+    if (!gateSetup()) return;
+    const alreadyFresh =
+      !needsProject &&
+      workspaceMode === "code" &&
+      !state?.goal &&
+      state?.cwd === cwd &&
+      items.length === 0 &&
+      !selfBusy;
+    if (alreadyFresh) {
+      showScreen(() => {
+        setShowPicker(false);
+        setSettingsOpen(false);
+      });
+      return;
+    }
+    void selectWorkspace("code", cwd, undefined, "general")
+      .then(() =>
+        showScreen(() => {
+          setWorkspaceMode("code");
+          setShowPicker(false);
+          setSettingsOpen(false);
+          resetForChosenProject();
+        }),
+      )
+      .catch((e: unknown) =>
+        toast(
+          `Couldn't start a new session: ${e instanceof Error ? e.message : String(e)}`,
+          "error",
+        ),
+      );
+  };
   const onSidebarSession = (session: SidebarSession, project: SidebarProject): void => {
     shell.closePeek();
     const route = routeSessionClick(session, windowLabel);
@@ -2820,7 +2868,7 @@ function App(): React.ReactElement {
     onSession: onSidebarSession,
     onProject: (project) => {
       shell.closePeek();
-      startMode("code", project.path);
+      newSessionIn(project.path);
     },
     onAddProject: () => {
       shell.closePeek();

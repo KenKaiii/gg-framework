@@ -522,6 +522,8 @@ async function main(): Promise<void> {
           ...ctx,
           sessionPath: () => ctx.session.getState().sessionPath,
           title: () => ctx.session.getSessionPreview(),
+          hasLiveProcesses: () =>
+            ctx.session.listBackgroundProcesses().some((p) => p.exitCode === null),
         }
       );
     },

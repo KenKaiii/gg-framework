@@ -406,10 +406,11 @@
   flex: 1 1 auto;
   color: inherit;
 }
-.srow:is([data-state="run"], [data-state="ask"]) {
+/* Working, waiting on you, or finished since you last looked: bright until opened. */
+.srow:is([data-state="run"], [data-state="ask"], [data-unread]) {
   color: var(--bright);
 }
-.srow:is([data-state="run"], [data-state="ask"]) .t {
+.srow:is([data-state="run"], [data-state="ask"], [data-unread]) .t {
   font-weight: 500;
 }
 /* Archived rows (shown on request) sit dim. */
@@ -538,12 +539,12 @@
     animation-name: fade-in;
   }
 }
-.srow:is([data-state="run"], [data-state="ask"]) .g,
+.srow:is([data-state="run"], [data-state="ask"], [data-unread]) .g,
 .head-title .g,
 .wtitle .g {
   color: var(--bright);
 }
-.srow[data-state="bad"] .g {
+.srow[data-state="bad"]:not([data-unread]) .g {
   color: var(--text-secondary);
 }
 
@@ -590,9 +591,12 @@
 .wtitle > span:not(.g):not(.sub) {
   flex: 0 1 auto;
 }
+/* The trail may give way too (its search narrows) so a narrow head never
+   pushes past the panel; the title truncates first. */
 .head-trail,
 .wtrail {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -600,9 +604,6 @@
 /* A picker's search and its buttons need room between them, not icon spacing. */
 :is(.head-trail, .wtrail):has(> .picker-search) {
   gap: var(--space-5);
-}
-:is(.head-trail, .wtrail) > .picker-head-actions {
-  gap: var(--space-4);
 }
 .wtitle {
   margin-left: var(--space-6);
@@ -716,7 +717,11 @@
   color: var(--bright);
 }
 .studio-win .picker-search {
+  /* An explicit width: an input's own intrinsic width is narrower than its
+     basis, which left the row short and the buttons overlapping it. */
   flex: 0 1 220px;
+  width: 220px;
+  min-width: 96px;
   height: 30px;
   padding: 0 var(--space-6);
   border: 0;
@@ -857,8 +862,23 @@
   flex: none;
 }
 :is(.head-trail, .wtrail) > .picker-head-actions {
+  /* Never squeezed: a shrunk cluster spilled its buttons back over the search. */
+  flex: none;
+  gap: var(--space-4);
   flex-wrap: nowrap;
   margin-left: 0;
+}
+/* Head rows give way at narrow widths: the count goes, then the long half of
+   a button's label ("Open existing" reads "Open"). */
+.studio-head,
+.wtop {
+  container: studio-head / inline-size;
+}
+@container studio-head (max-width: 560px) {
+  :is(.head-title, .wtitle) > .badge,
+  :is(.head-trail, .wtrail) .head-long {
+    display: none;
+  }
 }
 @media (prefers-reduced-transparency: reduce) {
   .studio-win[data-overlay-head] .studio-head::before,
@@ -3479,6 +3499,18 @@ textarea.modal-input {
   .skeleton-row {
     animation-name: fade-in;
   }
+}
+
+/* Controls floating over the conversation (new question, new chats, scroll to
+   bottom) sit on the menus' solid panel with its hairline: the Studio key is a
+   see-through wash, which left them unreadable over text. */
+.transcript-new-pill,
+.transcript-to-bottom {
+  --float-fill: var(--panel-solid);
+  background: var(--float-fill);
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--ink-rgb) / 0.1),
+    var(--shadow-md);
 }
 
 /* The command menus sit a hair above the message box, never over it. */
