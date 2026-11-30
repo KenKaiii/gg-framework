@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.123.1",
+    date: "2026-11-30",
+    items: [
+      "Every session now keeps its own half-written message. Hop to another chat and back and your draft is right where you left it, never leaking into the wrong session, and it even survives a restart.",
+      "The `Live preview` chat now wears the full `Studio` look, with a live status light that tells you at a glance when it is working or done.",
+      "Lots of polish across the board. The `Checklist` loads every time you open it, quitting with `Cmd+Q` on Mac now shuts down cleanly, and throwaway temp folders no longer clutter your project list.",
+      "GG Coder now tidies up after itself, quietly clearing out old transcripts and sub-agent history you will never open again so your disk stays lean.",
+    ],
+  },
+  {
     version: "0.123.0",
     date: "2026-11-30",
     items: [
