@@ -199,7 +199,8 @@ pub(crate) struct TrayStatus {
     pub(crate) background: Vec<TrayBackground>,
 }
 
-#[cfg(any(target_os = "macos", windows, test))]
+// Only the macOS/Windows tray reads it; tests call `tray_sessions` directly.
+#[cfg(any(target_os = "macos", windows))]
 impl TrayStatus {
     pub(crate) fn sessions(&self) -> Vec<TraySession> {
         tray_sessions(&self.windows, &self.background)
