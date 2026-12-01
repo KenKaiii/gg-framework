@@ -1,5 +1,20 @@
 # @kenkaiiii/ggcoder
 
+## 7.1.0
+
+### Minor Changes
+
+- The app sidecar detects every GitHub pull request a session opens (`gh pr create`, including one that already exists, `gh api` POSTs to `/pulls`, GitHub MCP tools, sub-agents, background workers and the Git panel) and persists a PR card for each, with its branch names. OpenAI-compatible models that write tool calls as text (Qwen, Hermes-style local models) now have those calls run instead of shown as XML.
+
+### Patch Changes
+
+- Updated dependencies [6462c39]
+  - @kenkaiiii/gg-engine@7.1.0
+  - @kenkaiiii/gg-ai@7.1.0
+  - @kenkaiiii/gg-agent@7.1.0
+  - @kenkaiiii/gg-core@7.1.0
+  - @kenkaiiii/gg-protocol@7.1.0
+
 ## 7.0.0
 
 ### Major Changes

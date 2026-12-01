@@ -1,5 +1,15 @@
 # @kenkaiiii/gg-engine
 
+## 7.1.0
+
+### Patch Changes
+
+- 6462c39: Checklist results recorded by many sessions at once wait up to 10 seconds for their turn instead of 2.5, so slow disks no longer report a busy checklist file.
+  - @kenkaiiii/gg-ai@7.1.0
+  - @kenkaiiii/gg-agent@7.1.0
+  - @kenkaiiii/gg-core@7.1.0
+  - @kenkaiiii/gg-protocol@7.1.0
+
 ## 7.0.0
 
 ### Major Changes
