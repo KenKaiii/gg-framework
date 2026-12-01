@@ -27,6 +27,9 @@ function item(id: string, overrides: Partial<ChecklistEntry> = {}): ChecklistEnt
     summary: null,
     findings: [],
     evidence: [],
+    accepted: [],
+    detection: null,
+    changedSinceCheck: false,
     runPrompt: `Check ${id} without editing files`,
     ...overrides,
   };

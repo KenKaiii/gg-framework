@@ -1,9 +1,9 @@
 import { Readable } from "node:stream";
 import type http from "node:http";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { RunClaim } from "../core/run-claim.js";
-import { RunLifecycle } from "../core/run-lifecycle.js";
-import type { TaskRecord } from "../core/tasks-store.js";
+import { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
+import { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecycle.js";
+import type { TaskRecord } from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
 import { createAutopilotRunner, type AutopilotRunnerContext } from "./autopilot-runner.js";
 import { handlePromptRoutes } from "./prompt-routes.js";
 import { handleTaskRoutes } from "./task-routes.js";
@@ -11,7 +11,7 @@ import type { SessionRouteContext } from "./route-context.js";
 
 // The real store writes under the user's home directory.
 const store = vi.hoisted(() => ({ tasks: [] as TaskRecord[] }));
-vi.mock("../core/tasks-store.js", () => ({
+vi.mock("@kenkaiiii/gg-engine/internal/core/tasks-store.js", () => ({
   loadTasksSync: () => store.tasks,
   saveTasksSync: (_cwd: string, tasks: readonly TaskRecord[]) => {
     store.tasks = [...tasks];

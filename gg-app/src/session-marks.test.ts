@@ -42,3 +42,30 @@ describe("session mark store", () => {
     expect(JSON.parse(localStorage.getItem("gg-sidebar-archived") ?? "[]")).toEqual([]);
   });
 });
+
+describe("pin order", () => {
+  it("moves a pin before or after another, leaving the rest in place", async () => {
+    const { placed } = await import("./session-marks");
+    expect(placed(["a", "b", "c", "d"], "d", "b", false)).toEqual(["a", "d", "b", "c"]);
+    expect(placed(["a", "b", "c", "d"], "a", "c", true)).toEqual(["b", "c", "a", "d"]);
+    expect(placed(["a", "b"], "a", "zz", true)).toEqual(["a", "b"]);
+  });
+
+  it("keeps the order the user put pinned sessions and projects in", async () => {
+    const store = await import("./session-marks");
+    for (const p of ["/s/a.jsonl", "/s/b.jsonl", "/s/c.jsonl"]) store.setPinned(p, true);
+    store.movePinned("/s/c.jsonl.gz", "/s/a.jsonl", false);
+    expect(JSON.parse(localStorage.getItem("gg-sidebar-pinned") ?? "[]")).toEqual([
+      "/s/c.jsonl",
+      "/s/a.jsonl",
+      "/s/b.jsonl",
+    ]);
+    store.setProjectPinned("/p/one", true);
+    store.setProjectPinned("/p/two", true);
+    store.moveProjectPinned("/p/one", "/p/two", true);
+    expect(JSON.parse(localStorage.getItem("gg-sidebar-pinned-projects") ?? "[]")).toEqual([
+      "/p/two",
+      "/p/one",
+    ]);
+  });
+});

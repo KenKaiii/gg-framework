@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 import { AppShell, type AppShellProps } from "./AppShell";
 import { shellLayoutFor, usePeekOpen, useShell } from "./useShell";
 import type { SidebarProject } from "./useWindowSessions";
+import { setPinned, setProjectPinned } from "./session-marks";
 
 const project: SidebarProject = {
   name: "aurora-store",
@@ -323,6 +324,77 @@ describe("AppShell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Chats" }));
     expect(document.getElementById("side-mode-rows")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Chats" }));
+    localStorage.clear();
+  });
+
+  it("reorders Pinned from the menu and with Alt+Up/Down", () => {
+    localStorage.clear();
+    const two: SidebarProject = {
+      name: "zephyr",
+      path: "/Users/me/zephyr",
+      busy: false,
+      sessions: [],
+    };
+    setProjectPinned(project.path, true);
+    setProjectPinned(two.path, true);
+    const row = (key: string, title: string) => ({
+      ...project.sessions[1]!,
+      key,
+      title,
+      path: `/c/${key}.jsonl`,
+      mode: "chat" as const,
+      pinned: true,
+    });
+    setPinned("/c/c1.jsonl", true);
+    setPinned("/c/c2.jsonl", true);
+    const p = props();
+    const { unmount } = render(
+      <AppShell {...p} sidebar={{ ...p.sidebar, projects: [project, two] }} />,
+    );
+    const order = (): string[] =>
+      [...document.querySelectorAll("#side-pinned > [data-pin-key]")].map(
+        (el) => (el as HTMLElement).dataset.pinKey!,
+      );
+    expect(order()).toEqual([project.path, two.path]);
+    fireEvent.contextMenu(screen.getByRole("button", { name: "zephyr" }), {
+      clientX: 40,
+      clientY: 40,
+    });
+    expect(screen.queryByRole("menuitem", { name: /^Move down/ })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Move up/ }));
+    expect(order()).toEqual([two.path, project.path]);
+    expect(JSON.parse(localStorage.getItem("gg-sidebar-pinned-projects") ?? "[]")).toEqual([
+      two.path,
+      project.path,
+    ]);
+    unmount();
+
+    const chats = { name: "Chats", path: "/c", sessions: [], busy: false };
+    render(
+      <AppShell
+        {...p}
+        sidebar={{
+          ...p.sidebar,
+          view: "chat",
+          modeList: {
+            rows: [row("c1", "Plan the launch"), row("c2", "Name ideas")].map((session) => ({
+              session,
+              project: chats,
+            })),
+            loading: false,
+            error: null,
+          },
+        }}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole("button", { name: /Plan the launch/ }), {
+      key: "ArrowDown",
+      altKey: true,
+    });
+    expect(order()).toEqual(["/c/c2.jsonl", "/c/c1.jsonl"]);
+    expect(p.sidebar.onSession).not.toHaveBeenCalled();
+    for (const path of [project.path, two.path]) setProjectPinned(path, false);
+    for (const path of ["/c/c1.jsonl", "/c/c2.jsonl"]) setPinned(path, false);
     localStorage.clear();
   });
 

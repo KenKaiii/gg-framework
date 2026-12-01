@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Box, Text } from "ink";
 import type { Provider } from "@kenkaiiii/gg-ai";
-import { getModel, MODELS } from "../../core/model-registry.js";
+import { getModel, MODELS } from "@kenkaiiii/gg-core";
 import { useTheme } from "../theme/theme.js";
 import { SlashStyledSelectList } from "./SlashStyledSelectList.js";
 

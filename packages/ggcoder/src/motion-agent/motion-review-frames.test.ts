@@ -5,9 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { removeWhenReleased } from "../core/lsp/test-support.js";
-import { findMotionBundle } from "../core/skills.js";
-import { missingSystemTools } from "../test-support/system-tools.js";
+import { removeWhenReleased } from "@kenkaiiii/gg-engine/internal/core/lsp/test-support.js";
+import { findMotionBundle } from "./motion-bundle.js";
+import { missingSystemTools } from "@kenkaiiii/gg-engine/internal/test-support/system-tools.js";
 
 const run = promisify(execFile);
 let tmp = "";

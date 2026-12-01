@@ -1,17 +1,23 @@
 import fs from "node:fs/promises";
 import type { Provider, MessageProvenance } from "@kenkaiiii/gg-ai";
-import type { AgentSession } from "../core/agent-session.js";
-import type { RunClaim } from "../core/run-claim.js";
-import type { RunLifecycle } from "../core/run-lifecycle.js";
+import type { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
+import type { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
+import type { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecycle.js";
 import {
   buildKenAutopilotAskContext,
   buildKenAutopilotContext,
   buildKenAutopilotPlanContext,
   latestHumanRequest,
-} from "../core/ken-context.js";
-import { parseKenAskAnswer, type KenAskAnswer } from "../core/ken-ask-answer.js";
-import type { AskUserPrompt } from "../core/ask-user.js";
-import { parseAutopilotVerdict, type AutopilotVerdict } from "../core/autopilot-verdict.js";
+} from "@kenkaiiii/gg-engine/internal/core/ken-context.js";
+import {
+  parseKenAskAnswer,
+  type KenAskAnswer,
+} from "@kenkaiiii/gg-engine/internal/core/ken-ask-answer.js";
+import type { AskUserPrompt } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
+import {
+  parseAutopilotVerdict,
+  type AutopilotVerdict,
+} from "@kenkaiiii/gg-engine/internal/core/autopilot-verdict.js";
 import {
   isWorkflowCommandText,
   countAssistantMessages,
@@ -19,17 +25,20 @@ import {
   extractTurnToolCalls,
   isMechanicalOnlyTurn,
   type WorkflowCommandSpec,
-} from "../core/autopilot-gate.js";
-import { driveAutopilotCycle, frameAutopilotInjection } from "../core/autopilot-cycle.js";
-import type { RunOutcome } from "../core/session-manager.js";
-import { autopilotMarkerCopySeed } from "../core/session-history.js";
+} from "@kenkaiiii/gg-engine/internal/core/autopilot-gate.js";
+import {
+  driveAutopilotCycle,
+  frameAutopilotInjection,
+} from "@kenkaiiii/gg-engine/internal/core/autopilot-cycle.js";
+import type { RunOutcome } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { autopilotMarkerCopySeed } from "@kenkaiiii/gg-engine/internal/core/session-history.js";
 import {
   loadTasksSync,
   pruneDoneTasksSync,
   getNextPendingTask,
   markTaskInProgress,
-} from "../core/tasks-store.js";
-import { log } from "../core/logger.js";
+} from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
+import { log } from "@kenkaiiii/gg-core";
 import { lastAssistantText } from "./ken-context.js";
 
 const AUTOMATION_PROVENANCE: MessageProvenance = {

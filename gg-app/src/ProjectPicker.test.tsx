@@ -39,6 +39,7 @@ const waitForReadyMock = vi.mocked(waitForReady);
 const PROJECT: DiscoveredProject = {
   name: "ui-test",
   path: "/Users/dev/ui-test",
+  lastActiveMs: 0,
   lastActiveDisplay: "1w ago",
   sources: ["claude-code"],
 };
@@ -84,6 +85,7 @@ afterEach(() => {
 const OTHER_PROJECT: DiscoveredProject = {
   name: "scratch",
   path: "/private/tmp",
+  lastActiveMs: 0,
   lastActiveDisplay: "1d ago",
   sources: ["ggcoder"],
 };

@@ -20,11 +20,11 @@
 import os from "node:os";
 import path from "node:path";
 import { writeFileSync } from "node:fs";
-import { EventBus } from "../../core/event-bus.js";
-import { SessionManager } from "../../core/session-manager.js";
-import { loadSession } from "../../session.js";
+import { EventBus } from "@kenkaiiii/gg-engine/internal/core/event-bus.js";
+import { SessionManager } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { loadSession } from "@kenkaiiii/gg-engine/internal/session.js";
 import { runAcpMode } from "../acp-mode.js";
-import { loadTasksSync, saveTasksSync } from "../../core/tasks-store.js";
+import { loadTasksSync, saveTasksSync } from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
 
 const cwd = process.argv[2];
 // A second project, so the test can prove that an unscoped list spans

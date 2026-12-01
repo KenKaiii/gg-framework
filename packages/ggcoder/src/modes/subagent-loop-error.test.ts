@@ -6,8 +6,8 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GGAIError, type Message } from "@kenkaiiii/gg-ai";
 import type * as GgAgentModule from "@kenkaiiii/gg-agent";
-import type * as McpModule from "../core/mcp/index.js";
-import { useFakeHome } from "../test-support/fake-home.js";
+import type * as McpModule from "@kenkaiiii/gg-engine/internal/core/mcp/index.js";
+import { useFakeHome } from "@kenkaiiii/gg-engine/internal/test-support/fake-home.js";
 
 /**
  * A sub-agent whose agent loop stops on an error must come back as FAILED.
@@ -27,8 +27,10 @@ vi.mock("@kenkaiiii/gg-agent", async () => {
   return { ...actual, agentLoop: agentLoopMock };
 });
 
-vi.mock("../core/mcp/index.js", async () => {
-  const actual = await vi.importActual<typeof McpModule>("../core/mcp/index.js");
+vi.mock("@kenkaiiii/gg-engine/internal/core/mcp/index.js", async () => {
+  const actual = await vi.importActual<typeof McpModule>(
+    "@kenkaiiii/gg-engine/internal/core/mcp/index.js",
+  );
   return {
     ...actual,
     MCPClientManager: vi.fn(function MCPClientManagerMock() {
@@ -156,7 +158,7 @@ afterEach(async () => {
 
 describe("promptSubAgent", () => {
   async function newSession() {
-    const { AgentSession } = await import("../core/agent-session.js");
+    const { AgentSession } = await import("@kenkaiiii/gg-engine/internal/core/agent-session.js");
     const session = new AgentSession({
       provider: "anthropic",
       model: "claude-test",
@@ -171,7 +173,8 @@ describe("promptSubAgent", () => {
   it("returns the error the loop stopped on, although prompt() resolved", async () => {
     agentLoopMock.mockImplementation(stopsOnInvalidToolArguments);
     const session = await newSession();
-    const { promptSubAgent } = await import("../tools/subagent-shared.js");
+    const { promptSubAgent } =
+      await import("@kenkaiiii/gg-engine/internal/tools/subagent-shared.js");
 
     const stoppedOn = await promptSubAgent(session, "review the agent loop");
 
@@ -182,7 +185,8 @@ describe("promptSubAgent", () => {
   it("returns nothing for a run that finished cleanly", async () => {
     agentLoopMock.mockImplementation(answersCleanly);
     const session = await newSession();
-    const { promptSubAgent } = await import("../tools/subagent-shared.js");
+    const { promptSubAgent } =
+      await import("@kenkaiiii/gg-engine/internal/tools/subagent-shared.js");
 
     expect(await promptSubAgent(session, "review the agent loop")).toBeUndefined();
     await session.dispose();
@@ -193,7 +197,8 @@ describe("promptSubAgent", () => {
       .mockImplementationOnce(stopsOnInvalidToolArguments)
       .mockImplementationOnce(answersCleanly);
     const session = await newSession();
-    const { promptSubAgent } = await import("../tools/subagent-shared.js");
+    const { promptSubAgent } =
+      await import("@kenkaiiii/gg-engine/internal/tools/subagent-shared.js");
 
     expect(await promptSubAgent(session, "first task")).toBeDefined();
     expect(await promptSubAgent(session, "follow-up")).toBeUndefined();
@@ -203,7 +208,8 @@ describe("promptSubAgent", () => {
   it("lets a thrown failure propagate", async () => {
     agentLoopMock.mockImplementation(throwsMidRun);
     const session = await newSession();
-    const { promptSubAgent } = await import("../tools/subagent-shared.js");
+    const { promptSubAgent } =
+      await import("@kenkaiiii/gg-engine/internal/tools/subagent-shared.js");
 
     await expect(promptSubAgent(session, "review the agent loop")).rejects.toThrow(
       "provider exploded",
@@ -294,7 +300,8 @@ describe("spawn_agent worker", () => {
     expect(done).toMatchObject({ status: "failed", error: FATAL });
     expect(String(done.output)).toContain(NARRATION);
     // What a parent that restarted mid-run adopts — it said "completed" before.
-    const { readTurnRecord } = await import("../core/subagent-turn-record.js");
+    const { readTurnRecord } =
+      await import("@kenkaiiii/gg-engine/internal/core/subagent-turn-record.js");
     const record = await vi.waitFor(async () => {
       const found = await readTurnRecord(childSessionPath);
       if (!found) throw new Error("turn record not written yet");
@@ -397,7 +404,7 @@ describe("spawn_agent worker", () => {
   it("retries an unavailable pinned model on the parent model at the parent's thinking level", async () => {
     // A retired, unregistered model's ladder bottoms out at "high", Opus's at "low". The retry used
     // to keep the pinned model's rung, so it would run Opus at "high".
-    const { getSupportedThinkingLevels } = await import("../core/thinking-level.js");
+    const { getSupportedThinkingLevels } = await import("@kenkaiiii/gg-core");
     const pinnedLowest = getSupportedThinkingLevels("anthropic", "claude-retired-model")[0];
     const opusLowest = getSupportedThinkingLevels("anthropic", "claude-opus-5-5")[0];
     expect(pinnedLowest).not.toBe(opusLowest);

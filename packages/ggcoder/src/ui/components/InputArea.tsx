@@ -4,13 +4,17 @@ import type { EventEmitter } from "events";
 import { useTheme } from "../theme/theme.js";
 import { useFocusedAnimation, deriveFrame } from "./AnimationContext.js";
 import { useTerminalSize } from "../hooks/useTerminalSize.js";
-import type { ImageAttachment } from "../../utils/image.js";
-import { extractMediaPaths, readMediaFile, getClipboardImage } from "../../utils/image.js";
+import type { ImageAttachment } from "@kenkaiiii/gg-engine/internal/utils/image.js";
+import {
+  extractMediaPaths,
+  readMediaFile,
+  getClipboardImage,
+} from "@kenkaiiii/gg-engine/internal/utils/image.js";
 import { SlashCommandMenu, filterCommands, type SlashCommandInfo } from "./SlashCommandMenu.js";
 import { TaskPickerMenu } from "./TaskPickerMenu.js";
 import { stripTerminalFocusSequences } from "../utils/terminal-input.js";
-import type { TaskRecord } from "../../core/tasks-store.js";
-import { log } from "../../core/logger.js";
+import type { TaskRecord } from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
+import { log } from "@kenkaiiii/gg-core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {

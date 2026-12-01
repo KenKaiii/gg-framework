@@ -1,5 +1,14 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { lastVisibleTranscriptItem, itemHasImagePreviews } from "./app-items.js";
+import {
+  lastVisibleTranscriptItem,
+  itemHasImagePreviews,
+  VERIFICATION_HOOK_NOTICE_TEXT,
+} from "./app-items.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 describe("lastVisibleTranscriptItem", () => {
   it("returns the last item when nothing is panel-replaced", () => {
@@ -57,5 +66,27 @@ describe("itemHasImagePreviews", () => {
       { kind: "user", imagePreviews: [{ base64: "x" }] },
     ];
     expect(history.some(itemHasImagePreviews)).toBe(true);
+  });
+});
+
+describe("hook notices", () => {
+  it("has notice copy for every hook kind the session can emit", async () => {
+    // Both surfaces render from a fixed map keyed by hook kind; a kind with no
+    // entry renders nothing at all, which is the silent-duplicate bug again.
+    expect(VERIFICATION_HOOK_NOTICE_TEXT).toContain("verification");
+
+    const hookNotice = await fs.readFile(
+      path.join(HERE, "..", "..", "..", "..", "gg-app", "src", "HookNotice.tsx"),
+      "utf-8",
+    );
+    const start = hookNotice.indexOf("export const HOOK_LINES");
+    expect(start).toBeGreaterThan(-1);
+    const presentation = hookNotice.slice(
+      start,
+      hookNotice.indexOf("export function describeHook"),
+    );
+    for (const kind of ["ideal", "verification", "loop_break", "regrounding"]) {
+      expect(presentation).toContain(`${kind}: [`);
+    }
   });
 });

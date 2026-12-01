@@ -7,25 +7,25 @@ import {
 } from "react";
 import type { Message, Provider, Usage } from "@kenkaiiii/gg-ai";
 import type { TransformContextOptions } from "@kenkaiiii/gg-agent";
-import { compact, shouldCompact } from "../../core/compaction/compactor.js";
-import { calculateActiveContextTokens } from "../../core/compaction/active-context.js";
+import { compact, shouldCompact } from "@kenkaiiii/gg-engine/internal/core/compaction/compactor.js";
+import { calculateActiveContextTokens } from "@kenkaiiii/gg-engine/internal/core/compaction/active-context.js";
 import {
   pruneStaleToolResults,
   shouldPruneToolResults,
-} from "../../core/compaction/tool-result-pruner.js";
+} from "@kenkaiiii/gg-engine/internal/core/compaction/tool-result-pruner.js";
 import {
   estimateConversationTokens,
   calibrateEstimatorFromUsage,
-} from "../../core/compaction/token-estimator.js";
+} from "@kenkaiiii/gg-engine/internal/core/compaction/token-estimator.js";
 import {
   getAuthStorageKeys,
   getContextWindow,
   type ContextWindowOptions,
-} from "../../core/model-registry.js";
-import { resolveCompactionPolicy } from "../../core/compaction/policy.js";
-import { log } from "../../core/logger.js";
-import type { AuthStorage } from "../../core/auth-storage.js";
-import type { SettingsManager } from "../../core/settings-manager.js";
+  log,
+} from "@kenkaiiii/gg-core";
+import { resolveCompactionPolicy } from "@kenkaiiii/gg-engine/internal/core/compaction/policy.js";
+import type { AuthStorage } from "@kenkaiiii/gg-core";
+import type { SettingsManager } from "@kenkaiiii/gg-engine/internal/core/settings-manager.js";
 import type { CompletedItem, CompactedItem } from "../app-items.js";
 import { toErrorItem } from "../error-item.js";
 

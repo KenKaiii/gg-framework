@@ -2,7 +2,7 @@ import { Readable } from "node:stream";
 import type http from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import type * as GgCore from "@kenkaiiii/gg-core";
-import type { OAuthLoginCallbacks } from "../core/oauth/types.js";
+import type { OAuthLoginCallbacks } from "@kenkaiiii/gg-core";
 import * as GgCoreActual from "@kenkaiiii/gg-core";
 import { handleAuthRoutes } from "./auth-routes.js";
 import type { SessionRouteContext } from "./route-context.js";
@@ -11,10 +11,15 @@ const signIn = vi.hoisted(() => vi.fn());
 const signOut = vi.hoisted(() => vi.fn());
 const loginChatGPT = vi.hoisted(() => vi.fn());
 const revokeChatGPTSignIn = vi.hoisted(() => vi.fn());
-vi.mock("../core/oauth/openai.js", () => ({ loginChatGPT, revokeChatGPTSignIn }));
 vi.mock("@kenkaiiii/gg-core", async () => {
   const actual = await vi.importActual<typeof GgCore>("@kenkaiiii/gg-core");
-  return { ...actual, signInWithClaudeCode: signIn, signOutOfClaudeCode: signOut };
+  return {
+    ...actual,
+    signInWithClaudeCode: signIn,
+    signOutOfClaudeCode: signOut,
+    loginChatGPT,
+    revokeChatGPTSignIn,
+  };
 });
 
 interface Reply {

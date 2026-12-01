@@ -12,7 +12,10 @@ import { computeWordDiff, type WordSegment } from "../utils/word-diff.js";
 import { DiffFrame } from "./DiffFrame.js";
 import { NoSelect } from "./NoSelect.js";
 import { toolAccentColor, toolNameColor } from "../transcript/tool-presentation.js";
-import { editTargetLabel, editTargetPaths } from "../../tools/edit-targets.js";
+import {
+  editTargetLabel,
+  editTargetPaths,
+} from "@kenkaiiii/gg-engine/internal/tools/edit-targets.js";
 
 const MAX_OUTPUT_LINES = 4; // max lines shown per tool result
 const RESPONSE_LEFT_PADDING = 1;

@@ -1,4 +1,4 @@
-import { LANGUAGE_DISPLAY_NAMES } from "../../core/language-detector.js";
+import { LANGUAGE_DISPLAY_NAMES } from "@kenkaiiii/gg-engine/internal/core/language-detector.js";
 import { formatDuration } from "../duration-format.js";
 import type {
   DurationItem,

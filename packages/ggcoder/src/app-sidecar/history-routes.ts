@@ -2,8 +2,11 @@ import type http from "node:http";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { ToolResultContent } from "@kenkaiiii/gg-ai";
-import { restoreAppErrorPayload } from "../app-error.js";
-import type { KenTurnPayload, AppMarkerPayload } from "../core/session-manager.js";
+import { restoreAppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
+import type {
+  KenTurnPayload,
+  AppMarkerPayload,
+} from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import {
   normalizeAutopilotMarkersForHistory,
   normalizeAppMarkersForHistory,
@@ -14,11 +17,15 @@ import {
   restoreAssistantTexts,
   resolveRestoredCommand,
   extractToolImagePaths,
-} from "../core/session-history.js";
-import { spawnedTasks } from "../tools/subagent-shared.js";
-import { PROMPT_COMMANDS } from "../core/prompt-commands.js";
-import { animatedPreview, downscaleForPreview, IMAGE_MEDIA_TYPES } from "../utils/image.js";
-import { readFileBounded } from "../tools/operations.js";
+} from "@kenkaiiii/gg-engine/internal/core/session-history.js";
+import { spawnedTasks } from "@kenkaiiii/gg-engine/internal/tools/subagent-shared.js";
+import { PROMPT_COMMANDS } from "@kenkaiiii/gg-engine/internal/core/prompt-commands.js";
+import {
+  animatedPreview,
+  downscaleForPreview,
+  IMAGE_MEDIA_TYPES,
+} from "@kenkaiiii/gg-engine/internal/utils/image.js";
+import { readFileBounded } from "@kenkaiiii/gg-engine/internal/tools/operations.js";
 import { json } from "./http.js";
 import { type HistoryEntryForWire, detectHookKind } from "./history.js";
 import type { SessionRouteContext } from "./route-context.js";

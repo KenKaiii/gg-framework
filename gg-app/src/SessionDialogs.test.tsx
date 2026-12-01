@@ -15,6 +15,7 @@ vi.mock("./session-unread", () => ({ markRead: vi.fn() }));
 
 import { DeleteGoalModal, DeleteSessionModal, RenameSessionModal } from "./SessionDialogs";
 import { forgetGoal, forgetSession } from "./session-marks";
+import { toast } from "./toast";
 
 afterEach(() => {
   cleanup();
@@ -65,6 +66,8 @@ describe("session dialogs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(forgetSession).toHaveBeenCalledWith("/s/a.jsonl");
+    // Short and fixed: never the session's (possibly huge) first prompt or the trash path.
+    expect(toast).toHaveBeenCalledWith("Session deleted.", "success");
   });
 
   it("deletes a goal as a goal, drops its pin, then refreshes and closes", async () => {

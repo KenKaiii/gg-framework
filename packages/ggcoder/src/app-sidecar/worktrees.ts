@@ -1,7 +1,11 @@
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { getGitDirtyFileCount, realpathNative, runBackgroundGit } from "../utils/git.js";
+import {
+  getGitDirtyFileCount,
+  realpathNative,
+  runBackgroundGit,
+} from "@kenkaiiii/gg-engine/internal/utils/git.js";
 
 /**
  * A project's git worktrees for Home (open, review, clean up) and the setup

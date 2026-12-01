@@ -46,7 +46,7 @@ interface Props {
 /** A stand-in for a project not yet discovered: its folder name and path. */
 function projectFromPath(path: string): DiscoveredProject {
   const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-  return { name, path, lastActiveDisplay: "", sources: [] };
+  return { name, path, lastActiveMs: 0, lastActiveDisplay: "", sources: [] };
 }
 
 /**

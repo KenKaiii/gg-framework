@@ -1,6 +1,6 @@
 import type http from "node:http";
 import { describe, expect, it, vi } from "vitest";
-import { RunClaim } from "../core/run-claim.js";
+import { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
 import type { SessionRouteContext } from "./route-context.js";
 import { handleRunControlRoutes, resolveThinkingRequest } from "./run-control-routes.js";
 

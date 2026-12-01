@@ -3,14 +3,17 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { SessionManager, type LabelEntry } from "../core/session-manager.js";
+import {
+  SessionManager,
+  type LabelEntry,
+} from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import {
   isSessionPath,
   isSessionTempPath,
   openSessionReadStream,
   plainSessionPath,
   sessionGroupPaths,
-} from "../core/session-storage.js";
+} from "@kenkaiiii/gg-engine/internal/core/session-storage.js";
 import { readBody, json } from "./http.js";
 
 /** The longest title a rename keeps, the same cap the session lists apply. */

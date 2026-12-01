@@ -5,7 +5,7 @@ import {
   markTaskInProgress,
   saveTasksSync,
   type TaskRecord,
-} from "../../core/tasks-store.js";
+} from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
 
 interface UseTaskPickerControllerOptions {
   displayedCwd: string;

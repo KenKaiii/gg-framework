@@ -1,0 +1,289 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GitShipState } from "@kenkaiiii/gg-protocol";
+import {
+  GitShipError,
+  branchNameFor,
+  readShipState,
+  resolveShipAction,
+  ship,
+  shipDiffForMessage,
+  type GhRunner,
+} from "./git-ship.js";
+
+const base: GitShipState = {
+  branch: "main",
+  defaultBranch: "main",
+  hasRemote: true,
+  upstream: "origin/main",
+  ahead: 0,
+  behind: 0,
+  changes: 0,
+  gh: true,
+  pr: null,
+};
+const on = (patch: Partial<GitShipState>) => resolveShipAction({ ...base, ...patch });
+const feature: Partial<GitShipState> = { branch: "feat", upstream: "origin/feat" };
+
+describe("resolveShipAction", () => {
+  it("commits and pushes to the default branch by name, offering a PR instead", () => {
+    expect(on({ changes: 3 })).toMatchObject({
+      kind: "commit_push",
+      label: "Commit & push to main",
+      target: "main",
+      canBranch: true,
+    });
+    expect(on({ changes: 3, gh: false }).canBranch).toBe(false);
+  });
+
+  it("commits, pushes and opens a PR on a branch without one", () => {
+    expect(on({ ...feature, changes: 1 })).toMatchObject({
+      kind: "commit_push_pr",
+      label: "Commit & push to feat, open PR",
+      canBranch: false,
+    });
+  });
+
+  it("only commits and pushes on a branch with a PR open, or without gh", () => {
+    const pr = { number: 4, url: "https://github.com/o/r/pull/4" };
+    expect(on({ ...feature, changes: 1, pr })).toMatchObject({
+      kind: "commit_push",
+      label: "Commit & push to feat",
+    });
+    expect(on({ ...feature, changes: 1, gh: false }).kind).toBe("commit_push");
+  });
+
+  it("pushes unpushed commits, opening a PR on a branch without one", () => {
+    expect(on({ ahead: 2 })).toMatchObject({
+      kind: "push",
+      label: "Push to main",
+      target: "origin/main",
+    });
+    expect(on({ ...feature, ahead: 2 })).toMatchObject({
+      kind: "push_pr",
+      label: "Push to feat, open PR",
+    });
+    expect(
+      on({ ...feature, ahead: 2, pr: { number: 1, url: "https://github.com/o/r/pull/1" } }).kind,
+    ).toBe("push");
+  });
+
+  it("pulls when only the remote moved", () => {
+    expect(on({ behind: 3 })).toMatchObject({ kind: "pull", label: "Pull from origin/main" });
+  });
+
+  it("blocks a diverged branch and a detached HEAD, with a reason", () => {
+    for (const state of [
+      { ahead: 1, behind: 1 },
+      { branch: null, changes: 2 },
+    ]) {
+      const action = on(state);
+      expect(action.kind).toBe("blocked");
+      expect(action.reason).toBeTruthy();
+    }
+  });
+
+  it("only commits locally without a remote, and is clean with nothing to commit", () => {
+    expect(on({ hasRemote: false, upstream: null, changes: 2 })).toMatchObject({
+      kind: "commit",
+      label: "Commit to main",
+    });
+    expect(on({ hasRemote: false, upstream: null }).kind).toBe("none");
+  });
+
+  it("is up to date when there is nothing to do", () => {
+    expect(on({})).toMatchObject({ kind: "none", label: "Up to date" });
+  });
+});
+
+describe("branchNameFor", () => {
+  it("slugs the subject under gg/ and avoids taken names", () => {
+    expect(branchNameFor("Fix the Login redirect!", new Set())).toBe("gg/fix-the-login-redirect");
+    expect(branchNameFor("Fix", new Set(["gg/fix"]))).toBe("gg/fix-2");
+    expect(branchNameFor("!!!", new Set())).toBe("gg/changes");
+  });
+});
+
+function git(dir: string, ...args: string[]): string {
+  return execFileSync("git", args, {
+    cwd: dir,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+}
+
+let root: string;
+let remote: string;
+let repo: string;
+const noGh: GhRunner = () => Promise.reject(new Error("gh: command not found"));
+
+beforeEach(() => {
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "gg-ship-")));
+  // Isolate from the developer's git config (signing, hooks paths, identity).
+  const config = path.join(root, "gitconfig");
+  fs.writeFileSync(
+    config,
+    "[user]\n\tname = T\n\temail = t@example.com\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n",
+  );
+  vi.stubEnv("GIT_CONFIG_GLOBAL", config);
+  vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+  remote = path.join(root, "remote.git");
+  git(root, "init", "-q", "--bare", "-b", "main", remote);
+  const seed = path.join(root, "seed");
+  fs.mkdirSync(seed);
+  git(seed, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(seed, ".gitignore"), ".env\n");
+  fs.writeFileSync(path.join(seed, "a.txt"), "a\n");
+  git(seed, "add", "-A");
+  git(seed, "commit", "-q", "-m", "init");
+  git(seed, "push", "-q", remote, "main");
+  repo = path.join(root, "app");
+  git(root, "clone", "-q", remote, repo);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+const trees = () => path.join(root, "worktrees");
+
+describe("ship (real repos)", () => {
+  it("commits every change and pushes it to the default branch, leaving ignored files out", async () => {
+    fs.writeFileSync(path.join(repo, "a.txt"), "changed\n");
+    fs.writeFileSync(path.join(repo, "b.txt"), "new\n");
+    fs.writeFileSync(path.join(repo, ".env"), "SECRET=1\n");
+    const state = await readShipState(repo, noGh);
+    expect(state).toMatchObject({
+      branch: "main",
+      defaultBranch: "main",
+      upstream: "origin/main",
+      changes: 2,
+    });
+    const action = resolveShipAction(state);
+    expect(action.label).toBe("Commit & push to main");
+
+    const diff = await shipDiffForMessage(repo);
+    expect(diff).toContain("a.txt");
+    expect(diff).toContain("b.txt");
+    expect(diff).not.toContain("SECRET");
+
+    const result = await ship({
+      dir: repo,
+      state,
+      kind: action.kind,
+      message: "Update a and add b\n\nMore detail.",
+      worktreesRoot: trees(),
+    });
+    expect(result).toMatchObject({ pushed: true, pr: null, createdBranch: null });
+    expect(result.commit).toBeTruthy();
+    expect(git(remote, "log", "-1", "--format=%s%n%b", "main")).toBe(
+      "Update a and add b\nMore detail.",
+    );
+    expect(git(remote, "ls-tree", "--name-only", "main")).not.toContain(".env");
+    expect(resolveShipAction(await readShipState(repo, noGh)).kind).toBe("none");
+  });
+
+  it("pushes a branch with no upstream and sets one", async () => {
+    git(repo, "switch", "-q", "-c", "feat");
+    fs.writeFileSync(path.join(repo, "c.txt"), "c\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "c");
+    const state = await readShipState(repo, noGh);
+    expect(state).toMatchObject({ branch: "feat", upstream: null, ahead: 1 });
+    const action = resolveShipAction(state);
+    expect(action).toMatchObject({ kind: "push", target: "origin/feat" });
+    await ship({ dir: repo, state, kind: action.kind, message: "", worktreesRoot: trees() });
+    expect(git(remote, "log", "-1", "--format=%s", "feat")).toBe("c");
+    expect(git(repo, "rev-parse", "--abbrev-ref", "@{u}")).toBe("origin/feat");
+  });
+
+  it("pulls fast-forward only", async () => {
+    const other = path.join(root, "other");
+    git(root, "clone", "-q", remote, other);
+    fs.writeFileSync(path.join(other, "d.txt"), "d\n");
+    git(other, "add", "-A");
+    git(other, "commit", "-q", "-m", "d");
+    git(other, "push", "-q");
+    git(repo, "fetch", "-q");
+    const state = await readShipState(repo, noGh);
+    expect(state.behind).toBe(1);
+    const action = resolveShipAction(state);
+    expect(action.kind).toBe("pull");
+    const result = await ship({
+      dir: repo,
+      state,
+      kind: "pull",
+      message: "",
+      worktreesRoot: trees(),
+    });
+    expect(result.pulled).toBe(true);
+    expect(fs.existsSync(path.join(repo, "d.txt"))).toBe(true);
+  });
+
+  it("runs the repo's hooks and reports a failing one in git's words", async () => {
+    const hook = path.join(repo, ".git", "hooks", "pre-commit");
+    fs.writeFileSync(hook, "#!/bin/sh\necho 'lint failed: a.txt' >&2\nexit 1\n");
+    fs.chmodSync(hook, 0o755);
+    fs.writeFileSync(path.join(repo, "a.txt"), "changed\n");
+    const state = await readShipState(repo, noGh);
+    const error = await ship({
+      dir: repo,
+      state,
+      kind: "commit_push",
+      message: "Change a",
+      worktreesRoot: trees(),
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(GitShipError);
+    expect((error as GitShipError).stage).toBe("commit");
+    expect((error as GitShipError).message).toBe("The commit failed.");
+    expect((error as GitShipError).detail).toContain("lint failed: a.txt");
+    expect(git(remote, "log", "-1", "--format=%s", "main")).toBe("init");
+  });
+
+  it("opens a PR from a new branch instead of pushing to the default branch", async () => {
+    fs.writeFileSync(path.join(repo, "a.txt"), "changed\n");
+    const state = await readShipState(repo, noGh);
+    const calls: string[][] = [];
+    const gh: GhRunner = (args) => {
+      calls.push([...args]);
+      return Promise.resolve("https://github.com/o/r/pull/12\n");
+    };
+    const result = await ship({
+      dir: repo,
+      state,
+      kind: "commit_push",
+      message: "Change a\n\nWhy it changed.",
+      newBranch: "gg/change-a",
+      worktreesRoot: trees(),
+      gh,
+    });
+    expect(result).toMatchObject({
+      kind: "commit_push_pr",
+      branch: "gg/change-a",
+      createdBranch: "gg/change-a",
+      pushed: true,
+      pr: { number: 12, url: "https://github.com/o/r/pull/12" },
+    });
+    expect(git(repo, "branch", "--show-current")).toBe("gg/change-a");
+    expect(git(remote, "log", "-1", "--format=%s", "gg/change-a")).toBe("Change a");
+    expect(git(remote, "log", "-1", "--format=%s", "main")).toBe("init");
+    expect(calls).toEqual([
+      [
+        "pr",
+        "create",
+        "--head",
+        "gg/change-a",
+        "--base",
+        "main",
+        "--title",
+        "Change a",
+        "--body",
+        "Why it changed.",
+      ],
+    ]);
+  });
+});

@@ -1,0 +1,109 @@
+/** An open issue or pull request on the project's GitHub repo. */
+export interface GitHubItem {
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  updatedAt: string;
+  /** Pull requests only. */
+  draft?: boolean;
+}
+
+export interface ChangedFile {
+  path: string;
+  /** null for binary files, which have no line counts. */
+  added: number | null;
+  removed: number | null;
+  /** M modified, A added (incl. untracked), D deleted, R renamed. */
+  status: "M" | "A" | "D" | "R";
+}
+
+/**
+ * Everything the app's Git panel shows for a project. Each half fails on its
+ * own: no `gh` (or a non-GitHub origin) still lists the changes.
+ */
+export interface GitOverview {
+  /** null when GitHub couldn't be asked (no gh, not signed in, not GitHub). */
+  issues: GitHubItem[] | null;
+  pulls: GitHubItem[] | null;
+  changes: ChangedFile[];
+}
+
+/** Title-bar CI progress only. Never verification evidence. */
+export interface GitHubCI {
+  key: string;
+  url: string;
+  total: number;
+  completed: number;
+  failed: number;
+  active: boolean;
+  conclusion: "success" | "failure" | "cancelled" | null;
+  stale?: boolean;
+}
+
+/** What the Git panel's ship button reads before it picks an action. */
+export interface GitShipState {
+  /** null on a detached HEAD. */
+  branch: string | null;
+  /** origin's default branch (`origin/HEAD`, else local main/master), or null. */
+  defaultBranch: string | null;
+  hasRemote: boolean;
+  /** The branch's upstream ("origin/main"), or null when it has none. */
+  upstream: string | null;
+  /** Commits not on the remote yet. */
+  ahead: number;
+  /** Remote commits not here yet. */
+  behind: number;
+  /** Changed files `add -A` would stage. */
+  changes: number;
+  /** `gh` is installed, signed in, and origin is on GitHub. */
+  gh: boolean;
+  /** The branch's open pull request, or null. */
+  pr: { number: number; url: string } | null;
+}
+
+export type GitShipActionKind =
+  "commit" | "commit_push" | "commit_push_pr" | "push" | "push_pr" | "pull" | "blocked" | "none";
+
+/** The ship button's one action for the repo's current state. */
+export interface GitShipAction {
+  kind: GitShipActionKind;
+  /** The button's words, e.g. "Commit & push to main". */
+  label: string;
+  /** Where it goes ("main", "origin/feature"), or null. */
+  target: string | null;
+  /** Plain-language why, for `blocked` and `none`; else null. */
+  reason: string | null;
+  /** On the default branch with changes: "Open a PR instead" is offered. */
+  canBranch: boolean;
+}
+
+export interface GitShipStatus {
+  state: GitShipState;
+  action: GitShipAction;
+  /** Why shipping is unavailable right now (the agent is working), or null. */
+  locked: string | null;
+}
+
+export interface GitCommitMessage {
+  subject: string;
+  body: string;
+  /** False when the AI couldn't write one and this is the plain fallback. */
+  generated: boolean;
+}
+
+export interface GitShipResult {
+  kind: GitShipActionKind;
+  branch: string | null;
+  /** Short hash of the new commit, or null when nothing was committed. */
+  commit: string | null;
+  pushed: boolean;
+  pulled: boolean;
+  pr: { number: number; url: string } | null;
+  /** The branch "Open a PR instead" created, or null. */
+  createdBranch: string | null;
+}
+
+/** `POST /git/ship`: git's own words come back on failure, for the confirm modal. */
+export type GitShipResponse =
+  { ok: true; result: GitShipResult } | { ok: false; error: string; detail: string };

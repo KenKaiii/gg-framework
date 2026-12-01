@@ -3,20 +3,24 @@
  *
  * Every error users see should answer one question: "is this me or them?"
  * That answer drives whether they retry, switch model, log in, or report a
- * GG Coder bug. The `FormattedError` shape captures it in plain English:
+ * app bug. The `FormattedError` shape captures it in plain English:
  *
  *   ✗ OpenAI returned an error.
  *     An error occurred while processing your request...
- *     → This is an OpenAI issue, not GG Coder. Retry — if it persists, check status.openai.com.
+ *     → This is an OpenAI issue, not the app. Retry — if it persists, check status.openai.com.
  *
- *   ✗ GG Coder hit an unexpected error.
+ *   ✗ <App> hit an unexpected error.
  *     Cannot read property 'foo' of undefined
- *     → This is a GG Coder bug — please report it.
+ *     → This is an <App> bug — please report it.
  */
 
+import { getAppIdentity } from "./app-identity.js";
 import { parseFastModeRejection } from "./fast-mode.js";
 
-export type ErrorSource = "provider" | "ggcoder" | "network" | "auth" | "capability";
+/** `"app"`: a bug in the app itself (named by `configureAppIdentity`). */
+export type ErrorSource = "provider" | "app" | "network" | "auth" | "capability";
+
+const appName = (): string => getAppIdentity().name;
 
 /**
  * Probe a web `Headers` object or a plain header record for the first present
@@ -78,7 +82,7 @@ export class GGAIError extends Error {
   ) {
     super(message, { cause: options?.cause });
     this.name = "GGAIError";
-    this.source = options?.source ?? "ggcoder";
+    this.source = options?.source ?? "app";
     this.requestId = options?.requestId;
     this.hint = options?.hint;
   }
@@ -346,8 +350,7 @@ export function formatError(err: unknown): FormattedError {
       return {
         headline: "ChatGPT plan usage limit reached.",
         source: "provider",
-        message:
-          "GG Coder has used what your ChatGPT plan allows for now. That can be your plan's limit or one you set for GG Coder.",
+        message: `${appName()} has used what your ChatGPT plan allows for now. That can be your plan's limit or one you set for ${appName()}.`,
         provider: err.provider,
         statusCode: err.statusCode,
         ...(err.requestId ? { requestId: err.requestId } : {}),
@@ -399,7 +402,7 @@ export function formatError(err: unknown): FormattedError {
     return finaliseBySource(source, err.message, undefined, undefined);
   }
 
-  return finaliseBySource("ggcoder", String(err), undefined, undefined);
+  return finaliseBySource("app", String(err), undefined, undefined);
 }
 
 function finaliseBySource(
@@ -414,7 +417,8 @@ function finaliseBySource(
         headline: "Network error — couldn't reach the provider.",
         source,
         message,
-        guidance: hint ?? "Check your internet connection. Not a GG Coder issue — retry shortly.",
+        guidance:
+          hint ?? `Check your internet connection. Not a ${appName()} issue — retry shortly.`,
         ...(requestId ? { requestId } : {}),
       };
     case "auth":
@@ -444,12 +448,12 @@ function finaliseBySource(
           "Only Kimi, Gemini, MiniMax, and MiMo-V2.6 can analyze video. Switch to one of those via the model selector.",
         ...(requestId ? { requestId } : {}),
       };
-    case "ggcoder":
+    case "app":
       return {
-        headline: "GG Coder hit an unexpected error.",
+        headline: `${appName()} hit an unexpected error.`,
         source,
         message,
-        guidance: hint ?? "This looks like a GG Coder bug — please report it to the developer.",
+        guidance: hint ?? `This looks like a ${appName()} bug — please report it to the developer.`,
         ...(requestId ? { requestId } : {}),
       };
   }
@@ -502,7 +506,7 @@ function inferSource(err: Error): ErrorSource {
   ) {
     return "auth";
   }
-  return "ggcoder";
+  return "app";
 }
 
 /**
@@ -523,8 +527,7 @@ function formatMiniMaxError(err: ProviderError, cleanMessage: string): Formatted
     return {
       ...base,
       headline: "MiniMax didn't accept this API key.",
-      guidance:
-        "A MiniMax key only works in the region that issued it (Global: platform.minimax.io, Mainland China: platform.minimaxi.com). Connect MiniMax again with the key so GG Coder can detect its region, and check the key is active.",
+      guidance: `A MiniMax key only works in the region that issued it (Global: platform.minimax.io, Mainland China: platform.minimaxi.com). Connect MiniMax again with the key so ${appName()} can detect its region, and check the key is active.`,
     };
   }
   if (code === "2061") {
@@ -539,8 +542,7 @@ function formatMiniMaxError(err: ProviderError, cleanMessage: string): Formatted
     return {
       ...base,
       headline: "MiniMax has no balance for this request.",
-      guidance:
-        "Check this key's plan is active, or its pay-as-you-go balance, at platform.minimax.io (platform.minimaxi.com for Mainland China keys). Plan keys only cover MiniMax M3.1 Flash. Not a GG Coder issue.",
+      guidance: `Check this key's plan is active, or its pay-as-you-go balance, at platform.minimax.io (platform.minimaxi.com for Mainland China keys). Plan keys only cover MiniMax M3.1 Flash. Not a ${appName()} issue.`,
     };
   }
   return undefined;
@@ -550,7 +552,7 @@ function formatMiniMaxError(err: ProviderError, cleanMessage: string): Formatted
  * Build the action line for a provider error: tells the user whether to
  * retry, switch model, check billing, or whether it's serious enough to
  * report. Always frames the source plainly ("This is an OpenAI issue") so
- * the user knows to NOT report it to the GG Coder dev.
+ * the user knows to NOT report it to the app developer.
  */
 function providerGuidance(
   provider: string | undefined,
@@ -568,10 +570,10 @@ function providerGuidance(
   // The provider's own text says "upgrade the app or CLI", which reads as a
   // user problem; it is really GG Coder that needs updating for this model.
   if (lower.includes("requires a newer version")) {
-    return `${name} needs a newer GG Coder to serve this model. Update GG Coder to the latest version and retry, or switch to another ${name} model via the model selector.`;
+    return `${name} needs a newer ${appName()} to serve this model. Update ${appName()} to the latest version and retry, or switch to another ${name} model via the model selector.`;
   }
   if (lower.includes("overloaded") || lower.includes("engine_overloaded")) {
-    return `${name}'s servers are overloaded right now. Retry in a moment — not a GG Coder issue.`;
+    return `${name}'s servers are overloaded right now. Retry in a moment — not a ${appName()} issue.`;
   }
   if (
     lower.includes("insufficient balance") ||
@@ -579,22 +581,22 @@ function providerGuidance(
     lower.includes("recharge") ||
     lower.includes("no resource package")
   ) {
-    return `Your ${name} account has a billing or quota issue — check your balance. Not a GG Coder issue.`;
+    return `Your ${name} account has a billing or quota issue — check your balance. Not a ${appName()} issue.`;
   }
   if (statusCode === 429 || lower.includes("rate limit") || lower.includes("too many requests")) {
-    return `${name} rate limit hit. Wait a moment then retry — not a GG Coder issue.`;
+    return `${name} rate limit hit. Wait a moment then retry — not a ${appName()} issue.`;
   }
   if (statusCode === 502 || lower.includes("bad gateway")) {
-    return `${name} returned a bad gateway. Retry — this is on their side, not GG Coder.`;
+    return `${name} returned a bad gateway. Retry — this is on their side, not ${appName()}.`;
   }
   if (statusCode === 503 || lower.includes("service unavailable")) {
-    return `${name} is temporarily unavailable. Retry shortly — not a GG Coder issue.`;
+    return `${name} is temporarily unavailable. Retry shortly — not a ${appName()} issue.`;
   }
   if (
     statusCode === 507 ||
     lower.includes("exceeded request buffer limit while retrying upstream")
   ) {
-    return `${name}'s proxy could not retry this large request. GG Coder already retried automatically — compact the conversation, then retry.`;
+    return `${name}'s proxy could not retry this large request. ${appName()} already retried automatically — compact the conversation, then retry.`;
   }
   if (
     statusCode === 500 ||
@@ -602,11 +604,11 @@ function providerGuidance(
     (lower.includes("500") && lower.includes("internal server error"))
   ) {
     return status
-      ? `This is an error from ${name}, not GG Coder. Retry — if it keeps happening, check ${status}.`
-      : `This is an error from ${name}, not GG Coder. Retry — if it keeps happening, try a different model via the model selector.`;
+      ? `This is an error from ${name}, not ${appName()}. Retry — if it keeps happening, check ${status}.`
+      : `This is an error from ${name}, not ${appName()}. Retry — if it keeps happening, try a different model via the model selector.`;
   }
   if (lower.includes("timeout") || lower.includes("timed out")) {
-    return `Request to ${name} timed out. Their servers may be slow — retry. Not a GG Coder issue.`;
+    return `Request to ${name} timed out. Their servers may be slow — retry. Not a ${appName()} issue.`;
   }
   if (
     lower.includes("does not recognize the requested model") ||
@@ -622,7 +624,7 @@ function providerGuidance(
     lower.includes("many-image request") ||
     (lower.includes("image dimensions") && lower.includes("max allowed size"))
   ) {
-    return `An image in conversation history exceeds ${name}'s many-image limit. Restart GG Coder so restored images are resized, then retry; if it persists, start a new session.`;
+    return `An image in conversation history exceeds ${name}'s many-image limit. Restart ${appName()} so restored images are resized, then retry; if it persists, start a new session.`;
   }
   // Anthropic HTTP 413: the request BODY (not the token count) exceeds the
   // provider's max size. Retrying the same request fails identically — the fix
@@ -635,6 +637,6 @@ function providerGuidance(
     return `The request to ${name} is too large. Compact the conversation to shrink history, or start a new session.`;
   }
   return status
-    ? `This is an error from ${name}, not GG Coder. Retry — if it persists, check ${status}.`
-    : `This is an error from ${name}, not GG Coder. Retry — if it persists, try a different model via the model selector.`;
+    ? `This is an error from ${name}, not ${appName()}. Retry — if it persists, check ${status}.`
+    : `This is an error from ${name}, not ${appName()}. Retry — if it persists, try a different model via the model selector.`;
 }

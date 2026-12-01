@@ -40,6 +40,7 @@ const GOAL: GoalSummary = {
   path: "/Users/dev/.gg/goals/api-latency",
   createdAt: "2026-10-10T12:00:00.000Z",
   lastActiveMs: 1,
+  status: "idle",
   lastActiveDisplay: "2m ago",
   latestSessionPath: "/sessions/goal-1.jsonl",
 };

@@ -4,9 +4,14 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import type http from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createGoal, goalsRoot, markGoalStarted, readGoal } from "../core/goals-store.js";
-import { RunClaim } from "../core/run-claim.js";
-import { goalRunMarkerPath } from "../core/goal-run-marker.js";
+import {
+  createGoal,
+  goalsRoot,
+  markGoalStarted,
+  readGoal,
+} from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
+import { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
+import { goalRunMarkerPath } from "@kenkaiiii/gg-engine/internal/core/goal-run-marker.js";
 import { goalListStatus, handleGoalRoutes } from "./goal-routes.js";
 import type { SessionRouteContext } from "./route-context.js";
 

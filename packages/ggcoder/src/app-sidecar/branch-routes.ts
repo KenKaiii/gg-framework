@@ -1,7 +1,13 @@
 import type http from "node:http";
-import type { CheckoutRecord } from "../core/checkout-record.js";
-import { log } from "../core/logger.js";
-import { checkoutRoot } from "../core/shared-checkout-guard.js";
+import type { CheckoutRecord } from "@kenkaiiii/gg-engine/internal/core/checkout-record.js";
+import { log } from "@kenkaiiii/gg-core";
+import type {
+  GitCommitMessage,
+  GitShipActionKind,
+  GitShipResponse,
+  GitShipStatus,
+} from "@kenkaiiii/gg-protocol";
+import { checkoutRoot } from "@kenkaiiii/gg-engine/internal/core/shared-checkout-guard.js";
 import {
   BranchSwitchError,
   listBranches,
@@ -9,6 +15,17 @@ import {
   worktreeMoveNote,
   type BranchRow,
 } from "./git-branches.js";
+import {
+  GitShipError,
+  branchNameFor,
+  changeCount,
+  partialShipNote,
+  readShipState,
+  resolveShipAction,
+  ship,
+  shipDiffForMessage,
+  shipNote,
+} from "./git-ship.js";
 import { json, readBody } from "./http.js";
 import {
   WorktreeRemoveError,
@@ -44,6 +61,10 @@ export interface BranchRouteContext {
   othersBusyIn: (root: string) => Promise<boolean>;
   /** Wait briefly for a worktree's setup to exit; true while it still runs. */
   setupRunningIn: (worktreePath: string) => Promise<boolean>;
+  /** A commit message for `diff`, on the window's active model. */
+  writeCommitMessage: (diff: string) => Promise<{ subject: string; body: string }>;
+  /** The user committed, pushed or pulled from the Git panel: tell the agent. */
+  onShipped: (note: string) => void;
 }
 
 export interface BranchesResponse {
@@ -58,6 +79,24 @@ export interface BranchesResponse {
 }
 
 const BUSY = "Switching branches waits until the agent finishes.";
+
+const SHIP_BUSY = "Committing and pushing waits until the agent finishes.";
+const SHIP_KINDS: ReadonlySet<string> = new Set<GitShipActionKind>([
+  "commit",
+  "commit_push",
+  "commit_push_pr",
+  "push",
+  "push_pr",
+  "pull",
+]);
+
+function fallbackMessage(changes: number): GitCommitMessage {
+  return {
+    subject: `Update ${changes} ${changes === 1 ? "file" : "files"}`,
+    body: "",
+    generated: false,
+  };
+}
 
 function lockReason(ctx: BranchRouteContext, shared: string | null): string | null {
   if (ctx.isBusy()) return BUSY;
@@ -181,6 +220,140 @@ export function handleBranchRoutes(
     })();
     return true;
   }
+  if (method === "GET" && url === "/git/ship") {
+    void (async () => {
+      try {
+        const state = await readShipState(ctx.gitDir());
+        const body: GitShipStatus = {
+          state,
+          action: resolveShipAction(state),
+          locked: ctx.isBusy() ? SHIP_BUSY : null,
+        };
+        json(res, 200, body);
+      } catch (error) {
+        log("WARN", "app-sidecar", "ship state failed", { error: String(error) });
+        json(res, 500, { error: "Couldn't read this project's git status." });
+      }
+    })();
+    return true;
+  }
+
+  if (method === "POST" && url === "/git/ship/message") {
+    void (async () => {
+      const dir = ctx.gitDir();
+      let changes = 0;
+      try {
+        changes = await changeCount(dir);
+        const diff = await shipDiffForMessage(dir);
+        const written = diff ? await ctx.writeCommitMessage(diff) : null;
+        const body: GitCommitMessage = written
+          ? { ...written, generated: true }
+          : fallbackMessage(changes);
+        json(res, 200, body);
+      } catch (error) {
+        // The modal still works: the user edits the plain fallback.
+        log("WARN", "app-sidecar", "commit message failed", { error: String(error) });
+        json(res, 200, fallbackMessage(changes));
+      }
+    })();
+    return true;
+  }
+
+  if (method === "POST" && url === "/git/ship") {
+    void (async () => {
+      const raw = await readBody(req, res);
+      if (raw === null) return;
+      let body: { kind?: unknown; message?: unknown; newBranch?: unknown } = {};
+      try {
+        body = raw ? (JSON.parse(raw) as typeof body) : {};
+      } catch {
+        /* handled below */
+      }
+      if (typeof body.kind !== "string" || !SHIP_KINDS.has(body.kind)) {
+        json(res, 400, { error: "Nothing to ship." });
+        return;
+      }
+      const message = typeof body.message === "string" ? body.message.trim() : "";
+      const newBranch = body.newBranch === true;
+      const dir = ctx.gitDir();
+      let created: string | null = null;
+      let previous: string | null = null;
+      try {
+        if (ctx.isBusy()) {
+          json(res, 409, { error: SHIP_BUSY });
+          return;
+        }
+        const root = await checkoutRoot(dir);
+        if (!root) {
+          json(res, 400, { error: "This folder isn't a git repository." });
+          return;
+        }
+        // `add -A` would sweep up another agent's half-finished edits.
+        if (await ctx.othersBusyIn(root)) {
+          json(res, 409, {
+            error: "Another window's agent is working in this folder. Wait for it to finish.",
+          });
+          return;
+        }
+        const state = await readShipState(dir);
+        const action = resolveShipAction(state);
+        if (action.kind !== body.kind) {
+          json(res, 409, { error: "The project changed since this opened. Check it again." });
+          return;
+        }
+        if (newBranch) {
+          if (!action.canBranch) {
+            json(res, 409, { error: "A pull request can't be opened from here." });
+            return;
+          }
+          const shared = await ctx.sharedWith(root);
+          if (shared) {
+            json(res, 409, {
+              error: `${shared} also use this folder, so it can't switch to a new branch. Push to ${state.branch ?? "the branch"}, or pick a branch in Branches first.`,
+            });
+            return;
+          }
+          const { branches } = await listBranches(dir, null);
+          created = branchNameFor(
+            message.split("\n")[0] ?? "",
+            new Set(branches.map((b) => b.name)),
+          );
+          previous = state.branch;
+        }
+        const result = await ship({
+          dir,
+          state,
+          kind: action.kind,
+          message,
+          newBranch: created,
+          worktreesRoot: ctx.worktreesRoot,
+        });
+        if (result.createdBranch) {
+          await ctx.recordCheckout({ branch: result.createdBranch, cwd: root });
+          ctx.onSwitched(result.createdBranch, previous);
+        }
+        ctx.onShipped(shipNote(result, message));
+        log("INFO", "app-sidecar", "shipped from the Git panel", {
+          kind: result.kind,
+          pushed: String(result.pushed),
+        });
+        const ok: GitShipResponse = { ok: true, result };
+        json(res, 200, ok);
+      } catch (error) {
+        if (error instanceof GitShipError) {
+          if (created && error.stage !== "branch") ctx.onSwitched(created, previous);
+          if (error.done.length > 0) ctx.onShipped(partialShipNote(error));
+          const failed: GitShipResponse = { ok: false, error: error.message, detail: error.detail };
+          json(res, 200, failed);
+          return;
+        }
+        log("WARN", "app-sidecar", "ship failed", { error: String(error) });
+        json(res, 500, { error: "Couldn't commit or push." });
+      }
+    })();
+    return true;
+  }
+
   if (method === "GET" && url.startsWith("/git/worktrees")) {
     void (async () => {
       const target = new URL(url, "http://local").searchParams.get("cwd") || ctx.gitDir();

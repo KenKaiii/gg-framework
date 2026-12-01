@@ -6,10 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CHAT_FOLDER_NAME, chatAgentSessionsDir } from "./chat-agents/index.js";
 import { listSidecarSessions } from "./app-sidecar-sessions.js";
 import { motionSessionsDir } from "./motion-agent/motion-agent.js";
-import { encodeCwd } from "./core/encode-cwd.js";
-import { archiveColdSession, archiveSessionPath } from "./core/session-storage.js";
-import { importForeignSession } from "./core/foreign-session-import.js";
-import { SessionManager } from "./core/session-manager.js";
+import { encodeCwd } from "@kenkaiiii/gg-engine/internal/core/encode-cwd.js";
+import {
+  archiveColdSession,
+  archiveSessionPath,
+} from "@kenkaiiii/gg-engine/internal/core/session-storage.js";
+import { importForeignSession } from "@kenkaiiii/gg-engine/internal/core/foreign-session-import.js";
+import { SessionManager } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 
 /**
  * Write a Claude Code transcript into a fixture `~/.claude/projects` dir.

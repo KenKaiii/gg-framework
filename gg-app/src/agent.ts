@@ -7,6 +7,94 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ChatErrorData } from "./chat-error";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { error as logError, info as logInfo } from "@tauri-apps/plugin-log";
+import type {
+  BackgroundSession,
+  LivePreviewStatus,
+  HfPullState,
+  ShellSuggestion,
+  JiwaCategory,
+  JiwaEntry,
+  MemoryCategory,
+  Memory,
+  ChecklistStatus,
+  ChecklistSnapshotRow as ChecklistEntry,
+  ChecklistSnapshot,
+  GoalContextItem,
+  GoalSummary,
+  LevelUpEvent,
+  RankLadderEntry,
+  ProgressSnapshot,
+  DiscoveredProject,
+  RecentSession,
+  RadioStation,
+  BlockedSkill,
+  SlashCommandInfo as SlashCommand,
+  TrophyTier,
+  TrophyView as Trophy,
+  TrophySnapshot,
+  McpServerRow,
+  GitHubItem,
+  ChangedFile,
+  GitOverview,
+  GitHubCI,
+  GitShipState,
+  GitShipAction,
+  GitShipActionKind,
+  GitShipStatus,
+  GitCommitMessage,
+  GitShipResult,
+  GitShipResponse,
+  PromptSegment,
+  EnhanceResult,
+  SubscriptionUsageProvider,
+  SubscriptionUsageWindow,
+  ChatAgentId,
+  WorkspaceMode,
+} from "@kenkaiiii/gg-protocol";
+export type {
+  BackgroundSession,
+  LivePreviewStatus,
+  HfPullState,
+  ShellSuggestion,
+  JiwaCategory,
+  JiwaEntry,
+  MemoryCategory,
+  Memory,
+  ChecklistStatus,
+  ChecklistEntry,
+  ChecklistSnapshot,
+  GoalContextItem,
+  GoalSummary,
+  LevelUpEvent,
+  RankLadderEntry,
+  ProgressSnapshot,
+  DiscoveredProject,
+  RecentSession,
+  RadioStation,
+  BlockedSkill,
+  SlashCommand,
+  TrophyTier,
+  Trophy,
+  TrophySnapshot,
+  McpServerRow,
+  GitHubItem,
+  ChangedFile,
+  GitOverview,
+  GitHubCI,
+  GitShipState,
+  GitShipAction,
+  GitShipActionKind,
+  GitShipStatus,
+  GitCommitMessage,
+  GitShipResult,
+  GitShipResponse,
+  PromptSegment,
+  EnhanceResult,
+  SubscriptionUsageProvider,
+  SubscriptionUsageWindow,
+  ChatAgentId,
+  WorkspaceMode,
+};
 
 // Per-window event bus. The Rust side emits agent traffic with `emit_to` the
 // specific window label, so each window must listen on ITS OWN webview target —
@@ -89,9 +177,6 @@ export interface BackgroundTask {
   exitCode: number | null;
 }
 
-export type WorkspaceMode = "code" | "chat" | "motion";
-export type ChatAgentId = "general" | "therapist" | "research";
-
 /**
  * Product name shown when a window has no project context to title it. A Goal
  * window is a code-mode session whose agent is GG Goals.
@@ -101,64 +186,16 @@ export function workspaceProductName(mode: WorkspaceMode, isGoal = false): strin
   return mode === "chat" ? "GG Chat" : mode === "motion" ? "GG Motion" : "GG Coder";
 }
 
-export type MemoryCategory =
-  "identity" | "preference" | "project" | "relationship" | "health" | "other";
-
-export interface Memory {
-  id: string;
-  text: string;
-  category: MemoryCategory;
-  importance: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface MemorySnapshot {
   memories: Memory[];
   softLimit: number;
   hardLimit: number;
 }
 
-export type JiwaCategory =
-  "identity" | "voice" | "interaction" | "boundaries" | "workflow" | "other";
-
-export interface JiwaEntry {
-  id: string;
-  text: string;
-  category: JiwaCategory;
-  importance: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface JiwaSnapshot {
   jiwa: JiwaEntry[];
   softLimit: number;
   hardLimit: number;
-}
-
-/** Title-bar progress only; never substitutes for the agent's verification gate. */
-export interface GitHubCI {
-  key: string;
-  url: string;
-  total: number;
-  completed: number;
-  failed: number;
-  active: boolean;
-  conclusion: "success" | "failure" | "cancelled" | null;
-  stale?: boolean;
-}
-
-/** A skill the sidecar's safety scan refused to load (it is simply absent). */
-export interface BlockedSkill {
-  name: string;
-  path: string;
-  /** "project", "global", "bundled" or "motion". */
-  scope: string;
-  /** Plain words: what the skill tried to do. */
-  reason: string;
-  /** Content hash; "" when the block isn't about content. */
-  hash: string;
 }
 
 /** A project lockfile pins a package now known to be malware (background check). */
@@ -293,42 +330,6 @@ export async function deleteTask(id: string): Promise<ProjectTask[]> {
   }
 }
 
-/** Mirrors ggcoder `core/checklist-store.ts` ChecklistStatus. */
-export type ChecklistStatus = "not-run" | "not-applicable" | "due" | "passed" | "needs-work";
-
-/** One project health-checklist item joined with its recorded result (ChecklistRow). */
-export interface ChecklistEntry {
-  id: string;
-  group: string;
-  title: string;
-  description: string;
-  check: string;
-  skill: string | null;
-  setupCommand: string | null;
-  status: ChecklistStatus;
-  checkedAt: string | null;
-  commit: string | null;
-  uncommittedChanges: boolean;
-  result: "pass" | "issues" | "not-applicable" | null;
-  summary: string | null;
-  findings: string[];
-  /** Findings the owner chose to leave as is; they don't block a pass. */
-  accepted?: string[];
-  evidence: string[];
-  /** Read-only setup observations, not an audit result. */
-  detection?: { summary: string; facts: string[] } | null;
-  /** The instructions Check sends to the agent (built by the sidecar from the item). */
-  runPrompt: string | null;
-  /** The project's commit or working tree changed after this result was recorded. */
-  changedSinceCheck?: boolean;
-}
-
-export interface ChecklistSnapshot {
-  staleAfterDays: number;
-  items: ChecklistEntry[];
-  detectionWarnings?: string[];
-}
-
 function checklistObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -459,37 +460,8 @@ export interface ModelOption {
   unavailable?: string;
 }
 
-export interface SlashCommand {
-  name: string;
-  aliases: string[];
-  description: string;
-  /** "built-in" prompt template or a user ".gg/commands" custom command. */
-  source?: "built-in" | "custom";
-}
-
-export interface DiscoveredProject {
-  name: string;
-  path: string;
-  lastActiveDisplay: string;
-  sources: string[];
-}
-
 /** Store a session row came from; absent means a native GG Coder session. */
 export type SessionSource = "ggcoder" | "claude-code" | "codex";
-
-export interface RecentSession {
-  id: string;
-  path: string;
-  preview: string;
-  lastActiveDisplay: string;
-  messageCount: number;
-  chatAgent?: ChatAgentId;
-  /**
-   * Absent (or `ggcoder`) means this resumes directly. A foreign value means
-   * `path` is that tool's own transcript, imported before it opens.
-   */
-  source?: SessionSource;
-}
 
 export interface SwitchModelResult extends ThinkingState {
   provider: string;
@@ -509,47 +481,6 @@ export async function getState(): Promise<AgentState> {
 
 // ── Progress (Ranks) ─────────────────────────────────────────────────────
 
-/** One named rank of the 1000-level ladder, as computed by the sidecar.
- *  Ranks span 10 levels above level 50, so `level` is the rank's first level. */
-export interface RankLadderEntry {
-  level: number;
-  name: string;
-  tier: number;
-  tierName: string;
-  effectId: string;
-  xpRequired: number;
-}
-
-export interface LevelUpEvent {
-  from: number;
-  to: number;
-  rankName: string;
-}
-
-/** XP/rank snapshot — fully computed sidecar-side; the webview renders it verbatim. */
-export interface ProgressSnapshot {
-  level: number;
-  rankName: string;
-  tier: number;
-  tierName: string;
-  tierGlyph: string;
-  effectId: string;
-  xp: number;
-  xpIntoLevel: number;
-  xpForLevel: number;
-  percent: number;
-  streak: { current: number; best: number };
-  totals: { prompts: number; commits: number; linesShipped: number; projects: number };
-  xpBySource: { prompts: number; commits: number; streakBonus: number };
-  memberSince: string;
-  ladder: RankLadderEntry[];
-  levelUp: LevelUpEvent | null;
-  eventNonce: string | null;
-  /** True only on the frame sent to the window whose run earned the XP —
-   *  gates window-local feedback (sounds, XP chips). Absent on GET /progress. */
-  origin?: boolean;
-}
-
 /** Fetch the current XP/rank snapshot (initial paint; live updates ride `progress` frames). */
 export async function getProgress(): Promise<ProgressSnapshot> {
   await waitForReady();
@@ -558,46 +489,7 @@ export async function getProgress(): Promise<ProgressSnapshot> {
 
 // ── Trophies ─────────────────────────────────────────────────────────────
 
-export type TrophyTier = "bronze" | "silver" | "gold" | "platinum";
-
-/** One trophy, as the sidecar computed it. Secret, unearned ones arrive redacted. */
-export interface Trophy {
-  id: string;
-  title: string;
-  tier: TrophyTier;
-  category: string;
-  description: string;
-  hint: string;
-  goal: number;
-  current: number;
-  /** ISO time it was earned, or null. */
-  unlockedAt: string | null;
-  secret: boolean;
-}
-
-export interface TrophySnapshot {
-  trophies: Trophy[];
-  categories: Array<{ id: string; label: string }>;
-  earned: number;
-  total: number;
-  /** Ids earned by the event this frame came from (empty on a plain refresh). */
-  unlocked: string[];
-  eventNonce: string | null;
-  /** True only on the frame sent to the window whose action earned them. */
-  origin?: boolean;
-}
-
 /** Every trophy, earned or not (initial paint; live updates ride `trophies` frames). */
-/** A session still working after its window switched to another one. */
-export interface BackgroundSession {
-  sessionId: string;
-  sessionPath: string | null;
-  cwd: string;
-  mode: "code" | "chat" | "motion";
-  chatAgent: ChatAgentId;
-  /** Its first prompt; absent from older sidecars. */
-  title?: string | null;
-}
 
 /** Sessions working with no window; kept current by `background_sessions` events. */
 export async function listBackgroundSessions(): Promise<BackgroundSession[]> {
@@ -650,15 +542,6 @@ export async function trashSession(path: string): Promise<string> {
 }
 
 // ChatGPT has no meter: plan usage is managed at chatgpt.com/settings/usage.
-export type SubscriptionUsageProvider = "anthropic" | "moonshot";
-
-export interface SubscriptionUsageWindow {
-  kind: "current" | "weekly";
-  label: string;
-  usedPercent: number;
-  /** Unix epoch milliseconds. */
-  resetsAt?: number;
-}
 
 export interface SubscriptionUsageProviderSnapshot {
   provider: SubscriptionUsageProvider;
@@ -678,22 +561,6 @@ export async function getSubscriptionUsage(
 ): Promise<SubscriptionUsageProviderSnapshot> {
   await waitForReady();
   return invoke<SubscriptionUsageProviderSnapshot>("agent_usage", { provider });
-}
-
-/**
- * One piece of an enhanced prompt. A `text` segment is verbatim prose; a `term`
- * segment is a corrected technical term the model swapped in, carrying the
- * user's `original` phrasing (and an optional `note`) so the UI can teach the
- * difference via a tooltip. Mirrors the sidecar's PromptSegment.
- */
-export type PromptSegment =
-  { kind: "text"; text: string } | { kind: "term"; text: string; original: string; note?: string };
-
-export interface EnhanceResult {
-  /** The plain rewritten prompt — exactly what gets sent to the agent. */
-  enhanced: string;
-  /** The same prompt split into prose + corrected-term segments for the UI. */
-  segments: PromptSegment[];
 }
 
 /**
@@ -819,15 +686,6 @@ export async function cancelShellCommand(id: string): Promise<void> {
   } catch (e) {
     await logError(`agent_shell_cancel failed: ${String(e)}`);
   }
-}
-
-/** A `!` picker entry: a command the user ran here, or one that fits the project. */
-export interface ShellSuggestion {
-  command: string;
-  /** Times the user ran it in this project; 0 for a project suggestion. */
-  count: number;
-  /** Where a never-run suggestion comes from, e.g. "package.json". */
-  source?: string;
 }
 
 /** The `!` picker's commands for this project, most used first. */
@@ -1501,14 +1359,6 @@ export async function newSession(): Promise<void> {
   }
 }
 
-/** A radio station available to play in this window. */
-export interface RadioStation {
-  id: string;
-  name: string;
-  description: string;
-  url: string;
-}
-
 export interface RadioState {
   stations: RadioStation[];
   /** Currently-playing station id app-wide, or null when paused. */
@@ -1640,31 +1490,35 @@ export async function setThinkingLevel(level: string | null): Promise<ThinkingSt
   return invoke<ThinkingState>("agent_set_thinking", { level });
 }
 
-export interface GitHubItem {
-  number: number;
-  title: string;
-  url: string;
-  author: string;
-  updatedAt: string;
-  draft?: boolean;
-}
-export interface ChangedFile {
-  path: string;
-  added: number | null;
-  removed: number | null;
-  status: "M" | "A" | "D" | "R";
-}
-export interface GitOverview {
-  /** null when GitHub couldn't be asked (no gh, not signed in, not GitHub). */
-  issues: GitHubItem[] | null;
-  pulls: GitHubItem[] | null;
-  changes: ChangedFile[];
-}
-
 /** The Git panel's issues, pull requests and changed files for this project. */
 export async function getGitOverview(): Promise<GitOverview> {
   await waitForReady();
   return invoke<GitOverview>("agent_git_overview");
+}
+
+/** What the Git panel's ship button would do now, and why it can't when it can't. */
+export async function getGitShipState(): Promise<GitShipStatus> {
+  await waitForReady();
+  return invoke<GitShipStatus>("agent_git_ship_state");
+}
+
+/** An AI commit message for the working tree's changes (a plain fallback on failure). */
+export async function writeGitCommitMessage(): Promise<GitCommitMessage> {
+  await waitForReady();
+  return invoke<GitCommitMessage>("agent_git_ship_message");
+}
+
+/**
+ * Run the ship action the user confirmed (`kind` must still match the repo).
+ * Git's own failure comes back as `{ ok: false }`; refusals reject.
+ */
+export async function shipGitChanges(
+  kind: GitShipActionKind,
+  message: string,
+  newBranch = false,
+): Promise<GitShipResponse> {
+  await waitForReady();
+  return invoke<GitShipResponse>("agent_git_ship", { kind, message, newBranch });
 }
 
 export interface GitBranchRow {
@@ -1944,34 +1798,6 @@ export interface GoalStateInfo {
   context?: GoalContextItem[];
   /** The workers' ("critters'") pinned model; null: they follow GG Goals' model. */
   critterModel?: string | null;
-}
-
-/** One attached context item; kind comes from the filesystem. */
-export interface GoalContextItem {
-  path: string;
-  kind: "folder" | "file";
-}
-
-/** Mirrors ggcoder `app-sidecar/goal-routes.ts` GoalSummary. */
-export interface GoalSummary {
-  id: string;
-  name: string;
-  goal: string;
-  context: GoalContextItem[];
-  /** The goal's folder: the coordinator session's cwd. */
-  path: string;
-  createdAt: string;
-  lastActiveMs: number;
-  lastActiveDisplay: string;
-  /** Newest session to resume; null starts the coordinator fresh. */
-  latestSessionPath: string | null;
-  /**
-   * Where the goal stands: briefing (not started), running (working right
-   * now), paused (by the user), interrupted (cut off mid-work: the app closed
-   * or it was stopped), or idle (started, not working). Absent from an older
-   * sidecar: treat as idle.
-   */
-  status?: "briefing" | "running" | "paused" | "interrupted" | "idle";
 }
 
 /** Every Goal, most recently active first. */
@@ -2460,20 +2286,6 @@ export interface HfSearchResult {
   updatedAt: string | null;
 }
 
-/** Live state of the one `ollama pull` the sidecar runs at a time. */
-export interface HfPullState {
-  repo: string;
-  /** Full local model id once pulled, e.g. `hf.co/org/repo:Q4_K_M`. */
-  model: string;
-  tag: string | null;
-  file: string;
-  sizeBytes: number;
-  phase: "preparing" | "downloading" | "verifying" | "success" | "error";
-  percent: number;
-  detail?: string;
-  error?: string;
-}
-
 /** Progress event for the active pull; same shape as `HfPullState`. */
 export interface HfPullEvent extends SidecarEvent {
   type: "hf_pull";
@@ -2581,22 +2393,6 @@ export async function stopServe(): Promise<void> {
   await invoke("agent_serve_stop");
 }
 
-/** This window's live preview: the running web app in the browser, with the chat on it. */
-export interface LivePreviewStatus {
-  running: boolean;
-  /** The link to open in the browser. */
-  url: string | null;
-  /** The dev server it shows. */
-  target: string | null;
-  /** No dev server was found: ask the user for its address. */
-  needsUrl?: boolean;
-  /** Shown in this window's preview panel: the agent's starts open no browser tab. */
-  inApp?: boolean;
-  /** From the status check while it runs: whether the dev server still answers. */
-  up?: boolean;
-  error?: string;
-}
-
 /**
  * Start (or reuse) the live preview. `url` is a dev server address the user
  * typed. `inApp` is true from the window's preview panel, false from the
@@ -2696,23 +2492,6 @@ export function onSteroidsChange(cb: (status: SteroidsStatus) => void): () => vo
 }
 
 // ── MCP server management (mirrors `ggcoder mcp`) ────────────
-
-/** One configured MCP server joined with its live connection status. */
-export interface McpServerRow {
-  name: string;
-  scope: "global" | "project";
-  ok: boolean;
-  toolCount: number;
-  error?: string;
-  /** "http" for http/sse transports, "stdio" for spawned processes. */
-  kind: "stdio" | "http";
-  /** Transport summary for display (URL or command+args). */
-  summary: string;
-  /** True when the server returned 401 and needs an interactive OAuth login. */
-  requiresAuth?: boolean;
-  /** gg-safe: one line per tool hidden from the model, and why. */
-  warning?: string;
-}
 
 /** Outcome of adding an MCP server from a pasted command line. */
 export interface AddMcpResult {

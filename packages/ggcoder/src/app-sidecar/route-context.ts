@@ -1,31 +1,40 @@
 import type { JiwaStore } from "../chat-agents/jiwa.js";
 import type { MemoryStore } from "../chat-agents/memory.js";
-import type { AgentSession, McpServerChange } from "../core/agent-session.js";
-import type { AskUserBridge } from "../core/ask-user.js";
-import type { AuthMethod, AuthMethodMeta, AuthProviderMeta } from "../core/auth-providers.js";
-import type { WorkflowCommandSpec } from "../core/autopilot-gate.js";
-import type { EffectiveKenModel, KenModelPref } from "../core/ken-model.js";
-import type { ElicitationBridge } from "../core/mcp/elicitation-bridge.js";
-import type { BackgroundProcess } from "../core/process-manager.js";
-import type { RunClaim } from "../core/run-claim.js";
-import type { GoalRecord } from "../core/goals-store.js";
-import type { RunLifecycle } from "../core/run-lifecycle.js";
-import type { HfSearchRow } from "../hf-pull.js";
-import type { ServeController } from "../modes/serve-mode.js";
-import type { GitHubCI } from "../utils/github-ci.js";
-import type { ProjectHealth } from "../core/project-health-score.js";
-import type { ProgressManager } from "./progress-manager.js";
-import type { TrophyManager } from "./trophy-manager.js";
-import type { ShellRunner } from "./shell-runs.js";
-import type { HfPullState, SseClient, WorkspaceMode } from "./session-types.js";
-import type { Provider } from "@kenkaiiii/gg-ai";
 import type {
+  AgentSession,
+  McpServerChange,
+} from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
+import type { AskUserBridge } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
+import type {
+  AuthMethod,
+  AuthMethodMeta,
+  AuthProviderMeta,
   AppPaths,
   AuthStorage,
   LocalEndpointKind,
   LocalEndpointProbe,
   OAuthLoginCallbacks,
 } from "@kenkaiiii/gg-core";
+import type { WorkflowCommandSpec } from "@kenkaiiii/gg-engine/internal/core/autopilot-gate.js";
+import type {
+  EffectiveKenModel,
+  KenModelPref,
+} from "@kenkaiiii/gg-engine/internal/core/ken-model.js";
+import type { ElicitationBridge } from "@kenkaiiii/gg-engine/internal/core/mcp/elicitation-bridge.js";
+import type { BackgroundProcess } from "@kenkaiiii/gg-engine/internal/core/process-manager.js";
+import type { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
+import type { GoalRecord } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
+import type { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecycle.js";
+import type { HfSearchRow } from "../hf-pull.js";
+import type { ServeController } from "../modes/serve-mode.js";
+import type { GitHubCI } from "@kenkaiiii/gg-engine/internal/utils/github-ci.js";
+import type { ProjectHealth } from "@kenkaiiii/gg-engine/internal/core/project-health-score.js";
+import type { ProgressManager } from "./progress-manager.js";
+import type { TrophyManager } from "./trophy-manager.js";
+import type { ShellRunner } from "./shell-runs.js";
+import type { HfPullState } from "@kenkaiiii/gg-protocol";
+import type { HfPullJob, SseClient, WorkspaceMode } from "./session-types.js";
+import type { Provider } from "@kenkaiiii/gg-ai";
 
 /** Closure state of one `createSession` context that the per-session route
  *  handlers read and write. Built in `createSession`; `let` bindings are
@@ -168,10 +177,10 @@ export interface SessionRouteContext {
     }[];
   };
   readonly scanLocalModels: (force: boolean) => Promise<LocalEndpointProbe[]>;
-  hfPull: HfPullState | null;
-  readonly hfPullPayload: (s: HfPullState) => Record<string, unknown>;
+  hfPull: HfPullJob | null;
+  readonly hfPullPayload: (s: HfPullJob) => HfPullState;
   readonly hfSearch: (query: string) => Promise<HfSearchRow[]>;
-  readonly startHfPull: (repo: string) => Promise<Record<string, unknown>>;
+  readonly startHfPull: (repo: string) => Promise<HfPullState>;
   readonly cancelHfPull: () => boolean;
   serveController: ServeController | null;
 }

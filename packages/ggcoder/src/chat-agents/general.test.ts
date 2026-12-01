@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AgentSessionOptions } from "../core/agent-session.js";
+import type { AgentSessionOptions } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import { createGeneralChatAgent, GENERAL_CHAT_SYSTEM_PROMPT } from "./general.js";
 import { chatAgentSessionsDir } from "./shared.js";
 

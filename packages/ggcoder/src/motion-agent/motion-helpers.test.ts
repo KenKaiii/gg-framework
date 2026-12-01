@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { findMotionBundle } from "../core/skills.js";
+import { findMotionBundle } from "./motion-bundle.js";
 
 const run = promisify(execFile);
 

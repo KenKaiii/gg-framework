@@ -29,6 +29,7 @@ const bg = (sessionPath: string): BackgroundSession => ({
   cwd: "/p",
   mode: "code",
   chatAgent: "general",
+  title: null,
 });
 const step = (
   before: [WindowSession[], BackgroundSession[]],

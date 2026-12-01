@@ -1,6 +1,6 @@
 import { basename, plural, shortenValue, steroidsQuery } from "./tool-group-summary.js";
 import { getToolTone, type ToolTone } from "./transcript/tool-presentation.js";
-import { editTargetLabel } from "../tools/edit-targets.js";
+import { editTargetLabel } from "@kenkaiiii/gg-engine/internal/tools/edit-targets.js";
 
 const MAX_DETAIL = 44;
 

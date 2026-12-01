@@ -140,14 +140,15 @@ Flags: `--provider`, `--model`, `--thinking <level>` and `--resume <id>`. Run `g
 
 ## Use it as a library
 
-The engine behind the CLI and the desktop app is exported too: `AgentSession`, the built-in tools (`createTools`), sessions, compaction, skills and the system prompt builder. For your own agent, start lower with [`@kenkaiiii/gg-agent`](https://www.npmjs.com/package/@kenkaiiii/gg-agent).
+The engine behind the CLI and the desktop app is its own package, [`@kenkaiiii/gg-engine`](https://www.npmjs.com/package/@kenkaiiii/gg-engine): `AgentSession`, the built-in tools (`createTools`), sessions, compaction, skills, MCP and the system prompt builder. This package only exports the CLI's own entry points (`runPrintMode`, `renderApp`). For your own agent, start lower with [`@kenkaiiii/gg-agent`](https://www.npmjs.com/package/@kenkaiiii/gg-agent).
 
-| Package                                                                  | What it does                                                      |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| [@kenkaiiii/gg-ai](https://www.npmjs.com/package/@kenkaiiii/gg-ai)       | One streaming API for every provider                              |
-| [@kenkaiiii/gg-agent](https://www.npmjs.com/package/@kenkaiiii/gg-agent) | The agent loop: runs tools and feeds results back to the model    |
-| [@kenkaiiii/gg-core](https://www.npmjs.com/package/@kenkaiiii/gg-core)   | Model list, sign-in and stored credentials, local model discovery |
-| **@kenkaiiii/ggcoder**                                                   | The GG Coder coding agent: CLI, tools and sessions (this package) |
+| Package                                                                    | What it does                                                      |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [@kenkaiiii/gg-ai](https://www.npmjs.com/package/@kenkaiiii/gg-ai)         | One streaming API for every provider                              |
+| [@kenkaiiii/gg-agent](https://www.npmjs.com/package/@kenkaiiii/gg-agent)   | The agent loop: runs tools and feeds results back to the model    |
+| [@kenkaiiii/gg-core](https://www.npmjs.com/package/@kenkaiiii/gg-core)     | Model list, sign-in and stored credentials, local model discovery |
+| [@kenkaiiii/gg-engine](https://www.npmjs.com/package/@kenkaiiii/gg-engine) | The coding-agent engine: sessions, tools, skills and MCP          |
+| **@kenkaiiii/ggcoder**                                                     | The GG Coder command-line app (this package)                      |
 
 ## Community
 

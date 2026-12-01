@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadServers } from "../core/mcp/index.js";
+import { loadServers } from "@kenkaiiii/gg-engine/internal/core/mcp/index.js";
 import {
   isMcpShellCommand,
   maskMcpCommand,

@@ -2,24 +2,25 @@ import readline from "node:readline/promises";
 import path from "node:path";
 import chalk from "chalk";
 import { renderLoginSelector } from "../ui/login.js";
-import { ensureAppDirs } from "../config.js";
-import { initLogger, log, closeLogger } from "../core/logger.js";
-import { AuthStorage } from "../core/auth-storage.js";
+import { ensureAppDirs } from "@kenkaiiii/gg-engine/internal/config.js";
+import { initLogger } from "@kenkaiiii/gg-engine/internal/core/logger.js";
 import {
+  log,
+  closeLogger,
+  AuthStorage,
   CHATGPT_USAGE_URL,
   ChatGPTPlanNotEnabledError,
   loginChatGPT,
   savedChatGPTAccounts,
   revokeChatGPTSignIn,
-} from "../core/oauth/openai.js";
-import {
   OPENAI_CHATGPT_KEY,
   dualAuthProvider,
   signInWithClaudeCode,
   signOutOfClaudeCode,
+  getAuthProvider,
+  describeAuthMethods,
 } from "@kenkaiiii/gg-core";
-import { getAuthProvider, describeAuthMethods } from "../core/auth-providers.js";
-import type { OAuthCredentials, OAuthLoginCallbacks } from "../core/oauth/types.js";
+import type { OAuthCredentials, OAuthLoginCallbacks } from "@kenkaiiii/gg-core";
 import {
   CLI_VERSION,
   clearVisibleScreen,

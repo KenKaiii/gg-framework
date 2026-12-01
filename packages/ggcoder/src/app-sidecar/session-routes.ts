@@ -1,9 +1,12 @@
 import type http from "node:http";
-import { getModel } from "../core/model-registry.js";
-import { goalNeedsKickoff, goalPhase, goalWasInterrupted } from "../core/goals-store.js";
-import { goalRunningElsewhere } from "../core/goal-run-marker.js";
+import { getModel, getSupportedThinkingLevels } from "@kenkaiiii/gg-core";
+import {
+  goalNeedsKickoff,
+  goalPhase,
+  goalWasInterrupted,
+} from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
+import { goalRunningElsewhere } from "@kenkaiiii/gg-engine/internal/core/goal-run-marker.js";
 import { goalCritterPick } from "../goals-agent/goals-agent.js";
-import { getSupportedThinkingLevels } from "../core/thinking-level.js";
 import { json } from "./http.js";
 import type { SseClient } from "./session-types.js";
 import type { SessionRouteContext } from "./route-context.js";

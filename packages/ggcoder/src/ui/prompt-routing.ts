@@ -2,11 +2,11 @@ import { writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Provider, TextContent, ImageContent, VideoContent } from "@kenkaiiii/gg-ai";
-import type { ImageAttachment } from "../utils/image.js";
-import { VIDEO_MEDIA_TYPES } from "../utils/image.js";
-import { PROMPT_COMMANDS } from "../core/prompt-commands.js";
-import { expandPromptCommand } from "../core/prompt-command-expansion.js";
-import type { CustomCommand } from "../core/custom-commands.js";
+import type { ImageAttachment } from "@kenkaiiii/gg-engine/internal/utils/image.js";
+import { VIDEO_MEDIA_TYPES } from "@kenkaiiii/gg-engine/internal/utils/image.js";
+import { PROMPT_COMMANDS } from "@kenkaiiii/gg-engine/internal/core/prompt-commands.js";
+import { expandPromptCommand } from "@kenkaiiii/gg-engine/internal/core/prompt-command-expansion.js";
+import type { CustomCommand } from "@kenkaiiii/gg-engine/internal/core/custom-commands.js";
 
 export function routePromptCommandInput(
   input: string,

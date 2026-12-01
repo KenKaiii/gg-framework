@@ -1,11 +1,10 @@
 import path from "node:path";
-import { AgentSession, type AgentSessionOptions } from "../core/agent-session.js";
 import {
-  findMotionBundle,
-  loadMotionSkills,
-  type MotionBundle,
-  type Skill,
-} from "../core/skills.js";
+  AgentSession,
+  type AgentSessionOptions,
+} from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
+import { loadMotionSkills, type Skill } from "@kenkaiiii/gg-engine/internal/core/skills.js";
+import { findMotionBundle, type MotionBundle } from "./motion-bundle.js";
 import { MOTION_SYSTEM_PROMPT } from "./motion-prompt.js";
 import { motionStudioPrompt, readMotionStudioContext } from "./motion-studio-context.js";
 

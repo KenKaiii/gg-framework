@@ -1,5 +1,5 @@
 import React from "react";
-import type { Settings } from "../../core/settings-manager.js";
+import type { Settings } from "@kenkaiiii/gg-engine/internal/core/settings-manager.js";
 import { Overlay } from "./Overlay.js";
 import { SelectList } from "./SelectList.js";
 

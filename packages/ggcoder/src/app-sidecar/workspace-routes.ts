@@ -2,16 +2,19 @@ import fs from "node:fs";
 import type http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { sessionToMarkdown, defaultExportFilename } from "../core/session-export.js";
-import { discoverProjects } from "../core/project-discovery.js";
+import {
+  sessionToMarkdown,
+  defaultExportFilename,
+} from "@kenkaiiii/gg-engine/internal/core/session-export.js";
+import { discoverProjects } from "@kenkaiiii/gg-engine/internal/core/project-discovery.js";
 import { listWorktrees } from "./worktrees.js";
-import { goalsRoot } from "../core/goals-store.js";
+import { goalsRoot } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import { CHAT_FOLDER_NAME } from "../chat-agents/shared.js";
 
 /** GG Motion's video workspace inside the projects root (gg-app's motion-workspace.ts). */
 const MOTION_FOLDER_NAME = "GG Motion";
 import { listSidecarSessions } from "../app-sidecar-sessions.js";
-import { log } from "../core/logger.js";
+import { log } from "@kenkaiiii/gg-core";
 import { readBody, json } from "./http.js";
 import { parseToolDetail } from "./history.js";
 import { searchProjectFiles } from "./file-search.js";

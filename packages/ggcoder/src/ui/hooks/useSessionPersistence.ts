@@ -3,10 +3,13 @@ import type { Message, Provider } from "@kenkaiiii/gg-ai";
 import {
   appendMessagesToSession as appendSessionMessages,
   createCompactedSessionCheckpoint,
-} from "../../core/session-compaction.js";
-import type { SessionManager, TurnMetricPayload } from "../../core/session-manager.js";
-import { log } from "../../core/logger.js";
-import { findUserSessionPrompt } from "../../core/session-preview.js";
+} from "@kenkaiiii/gg-engine/internal/core/session-compaction.js";
+import type {
+  SessionManager,
+  TurnMetricPayload,
+} from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { log } from "@kenkaiiii/gg-core";
+import { findUserSessionPrompt } from "@kenkaiiii/gg-engine/internal/core/session-preview.js";
 import type { SessionStats } from "../session-summary.js";
 
 /** Minimal session-store surface the persistence layer mirrors into. */

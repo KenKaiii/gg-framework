@@ -6,7 +6,8 @@ import path from "node:path";
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { bundleFromSource } from "./test-support/source-bundle.js";
 
 /**
  * Plan hand-off, end to end: the REAL app sidecar daemon, driven over HTTP,
@@ -22,12 +23,17 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
  * recognised by his verdict-only system prompt and answers with the test's
  * verdicts in order (the last one repeats).
  */
-const SIDECAR = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "dist",
-  "app-sidecar.js",
-);
+const SIDECAR_SOURCE = path.join(path.dirname(fileURLToPath(import.meta.url)), "app-sidecar.ts");
+/** The real sidecar, bundled once from today's source. */
+let SIDECAR = "";
+
+beforeAll(async () => {
+  SIDECAR = await bundleFromSource(SIDECAR_SOURCE);
+}, 60_000);
+
+afterAll(async () => {
+  if (SIDECAR) await fs.rm(path.dirname(SIDECAR), { recursive: true, force: true });
+});
 
 const PLAN_REL = path.join(".gg", "plans", "plan.md");
 const PLAN = "# Plan\n\n## Steps\n1. Add the helper\n2. Wire it in\n";

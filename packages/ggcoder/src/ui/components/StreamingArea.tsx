@@ -1,6 +1,6 @@
 import React, { memo, useMemo } from "react";
 import { Box } from "ink";
-import { stripDoneMarkers } from "../../utils/plan-steps.js";
+import { stripDoneMarkers } from "@kenkaiiii/gg-engine/internal/utils/plan-steps.js";
 import { AssistantMessage } from "./AssistantMessage.js";
 
 interface StreamingTextPreview {

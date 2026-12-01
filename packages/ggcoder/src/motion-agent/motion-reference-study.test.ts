@@ -5,8 +5,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { findMotionBundle } from "../core/skills.js";
-import { missingSystemTools } from "../test-support/system-tools.js";
+import { findMotionBundle } from "./motion-bundle.js";
+import { missingSystemTools } from "@kenkaiiii/gg-engine/internal/test-support/system-tools.js";
 
 const exec = promisify(execFile);
 // Real FFmpeg encodes; the Windows CI runner can be slow to start processes.

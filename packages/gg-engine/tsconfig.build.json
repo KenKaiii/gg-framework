@@ -1,0 +1,26 @@
+// Build-only config: same as tsconfig.json but without the test suite.
+//
+// `dist` is what npm publishes (package.json `files: ["dist"]`), and tests live
+// beside their source as `*.test.ts`, so a plain `tsc` shipped ~3.4MB of
+// compiled test code — a third of the tarball — to every user. Nothing imports
+// it at runtime.
+//
+// Typechecking still covers tests: `pnpm check` runs `tsc --noEmit` against
+// tsconfig.json, which has no excludes. Only emit is narrowed.
+// Declaration maps point to src/, which is not published. Keep the declarations
+// and runtime source maps, without shipping unusable editor navigation metadata.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Builds resolve other workspace packages through their dist, not their src.
+    "customConditions": [],
+    "declarationMap": false
+  },
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/**/__fixtures__/**",
+    // Dev-only benchmarks, run from source via tsx (`pnpm bench:*`).
+    "src/**/*-benchmark.ts"
+  ]
+}

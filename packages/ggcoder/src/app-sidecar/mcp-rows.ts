@@ -1,32 +1,18 @@
-import { loadSavedSettings, projectScopeAllowed } from "../config.js";
+import { loadSavedSettings, projectScopeAllowed } from "@kenkaiiii/gg-engine/internal/config.js";
 import {
   loadServers,
   MCPClientManager,
-  type MCPScope,
   type MCPServerConfig,
   hiddenToolMessage,
-} from "../core/mcp/index.js";
+} from "@kenkaiiii/gg-engine/internal/core/mcp/index.js";
+import type { McpServerRow as McpWireRow } from "@kenkaiiii/gg-protocol";
+export type { McpWireRow };
 
 // ── MCP server management (mirrors `ggcoder mcp`) ───────────────────────────
 // The webview's MCP modal lists configured servers with live connection status,
 // adds them via the same paste-a-`claude mcp add …` grammar, and removes them.
 // All persistence + connection logic lives in core/mcp (single source of truth);
 // these helpers only shape it for the wire.
-
-/** One wire row for the MCP list: a server config joined with its live status. */
-export interface McpWireRow {
-  name: string;
-  scope: MCPScope;
-  ok: boolean;
-  toolCount: number;
-  error?: string;
-  kind: "stdio" | "http";
-  summary: string;
-  /** True when the server needs an interactive OAuth login before it connects. */
-  requiresAuth?: boolean;
-  /** gg-safe: one line per tool the guard hid from the model. */
-  warning?: string;
-}
 
 /** A short transport summary for display (URL for http/sse, command+args for stdio). */
 export function mcpRowSummary(config: MCPServerConfig): string {

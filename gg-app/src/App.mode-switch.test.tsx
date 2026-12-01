@@ -123,7 +123,13 @@ describe("a project's + in the sidebar", () => {
   it("starts a new session in that project right away, instead of opening its list", async () => {
     openCodeSession();
     vi.spyOn(agent, "listProjects").mockResolvedValue([
-      { name: "other", path: "/workspaces/other", lastActiveDisplay: "1h", sources: ["ggcoder"] },
+      {
+        name: "other",
+        path: "/workspaces/other",
+        lastActiveMs: 0,
+        lastActiveDisplay: "1h",
+        sources: ["ggcoder"],
+      },
     ]);
     vi.spyOn(agent, "listSessions").mockResolvedValue([]);
     const select = vi.spyOn(agent, "selectWorkspace").mockResolvedValue(undefined);

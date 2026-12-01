@@ -535,7 +535,8 @@ function GitPanel({
     return () => {
       cancelled = true;
     };
-  }, []);
+    // Re-read when the repo moves (a commit from the title bar's ship key).
+  }, [branch, dirty]);
 
   const counts: Record<GitTab, number | null> = {
     changes: data ? data.changes.length : dirty,

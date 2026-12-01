@@ -128,12 +128,13 @@ The full list is the `AgentOptions` type.
 
 ## The GG Framework
 
-| Package                                                                | What it does                                                      |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| [@kenkaiiii/gg-ai](https://www.npmjs.com/package/@kenkaiiii/gg-ai)     | One streaming API for every provider                              |
-| **@kenkaiiii/gg-agent**                                                | The agent loop (this package)                                     |
-| [@kenkaiiii/gg-core](https://www.npmjs.com/package/@kenkaiiii/gg-core) | Model list, sign-in and stored credentials, local model discovery |
-| [@kenkaiiii/ggcoder](https://www.npmjs.com/package/@kenkaiiii/ggcoder) | The GG Coder coding agent: CLI, tools and sessions                |
+| Package                                                                    | What it does                                                      |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [@kenkaiiii/gg-ai](https://www.npmjs.com/package/@kenkaiiii/gg-ai)         | One streaming API for every provider                              |
+| **@kenkaiiii/gg-agent**                                                    | The agent loop (this package)                                     |
+| [@kenkaiiii/gg-core](https://www.npmjs.com/package/@kenkaiiii/gg-core)     | Model list, sign-in and stored credentials, local model discovery |
+| [@kenkaiiii/gg-engine](https://www.npmjs.com/package/@kenkaiiii/gg-engine) | The coding-agent engine: sessions, tools, skills and MCP          |
+| [@kenkaiiii/ggcoder](https://www.npmjs.com/package/@kenkaiiii/ggcoder)     | The GG Coder command-line app                                     |
 
 Source, issues and the desktop app: [github.com/KenKaiii/gg-framework](https://github.com/KenKaiii/gg-framework).
 

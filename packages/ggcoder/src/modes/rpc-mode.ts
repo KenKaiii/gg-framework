@@ -1,9 +1,12 @@
 import readline from "node:readline";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
-import { AgentSession, PaidModelConfirmationError } from "../core/agent-session.js";
+import {
+  AgentSession,
+  PaidModelConfirmationError,
+} from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import { isAbortError } from "@kenkaiiii/gg-agent";
 import { formatUserError } from "../utils/error-handler.js";
-import { closeLogger } from "../core/logger.js";
+import { closeLogger } from "@kenkaiiii/gg-core";
 
 export interface RpcModeOptions {
   provider: Provider;

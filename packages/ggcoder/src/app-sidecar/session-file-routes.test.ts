@@ -9,8 +9,8 @@ import {
   handleSessionFileRoutes,
   type LiveSessionFile,
 } from "./session-file-routes.js";
-import { listRecentSessions } from "../core/project-discovery.js";
-import { encodeCwd } from "../core/encode-cwd.js";
+import { listRecentSessions } from "@kenkaiiii/gg-engine/internal/core/project-discovery.js";
+import { encodeCwd } from "@kenkaiiii/gg-engine/internal/core/encode-cwd.js";
 
 let agentDir = "";
 let sessionsDir = "";

@@ -1,5 +1,5 @@
-import type { AppErrorPayload } from "../app-error.js";
-import type { ToolDetail } from "../core/session-export.js";
+import type { AppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
+import type { ToolDetail } from "@kenkaiiii/gg-engine/internal/core/session-export.js";
 
 // item kinds that are reconstructed from persisted session data.
 export interface HistoryEntryForWire {

@@ -29,7 +29,7 @@ import {
 import { readSseStream } from "../utils/sse.js";
 import { providerFetch } from "../utils/provider-fetch.js";
 import { extractRequestIdFromMessage } from "../utils/request-id.js";
-import { GG_CODER_USER_AGENT } from "../user-agent.js";
+import { getAppIdentity } from "../app-identity.js";
 import {
   consumeResponsesEvents,
   isEncryptedReasoning,
@@ -140,7 +140,7 @@ async function* runStream(
           {
             type: "namespace",
             name: CHATGPT_PLAN_TOOL_NAMESPACE,
-            description: "GG Coder's tools for working in the user's project.",
+            description: `${getAppIdentity().name}'s tools for working in the user's project.`,
             tools: wire,
           },
         ]
@@ -176,7 +176,7 @@ async function* runStream(
     "Content-Type": "application/json",
     Accept: "text/event-stream",
     Authorization: `Bearer ${options.apiKey}`,
-    "User-Agent": GG_CODER_USER_AGENT,
+    "User-Agent": getAppIdentity().userAgent,
   };
 
   const json = JSON.stringify(mergeProviderOptions(body, options.providerOptions));
@@ -406,7 +406,7 @@ export function chatGPTPlanError(
         hint:
           code === "subscription_sharing_usage_unavailable"
             ? "OpenAI couldn't check your ChatGPT plan usage just now. Try again shortly, or add an OpenAI API key to keep going."
-            : `Check or raise what GG Coder may use at ${CHATGPT_USAGE_URL}, or add an OpenAI API key to keep going.`,
+            : `Check or raise what ${getAppIdentity().name} may use at ${CHATGPT_USAGE_URL}, or add an OpenAI API key to keep going.`,
       });
     case "subscription_sharing_user_not_eligible":
       return new ProviderError(

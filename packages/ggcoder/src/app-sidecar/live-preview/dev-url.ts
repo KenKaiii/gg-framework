@@ -2,7 +2,7 @@
 // (Vite's "Local:", Next's "- Local:", etc.), or a server the user started in
 // the project themselves; one serving a web page beats an API.
 import fs from "node:fs/promises";
-import type { BackgroundProcess } from "../../core/process-manager.js";
+import type { BackgroundProcess } from "@kenkaiiii/gg-engine/internal/core/process-manager.js";
 import type { Probe } from "./servers.js";
 
 export type DevUrlResult =

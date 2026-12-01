@@ -907,6 +907,24 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.toast-action {
+  flex: 0 0 auto;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--ink-rgb) / 0.3);
+  text-underline-offset: 2px;
+  cursor: pointer;
+  transition: text-decoration-color var(--t-fast);
+}
+.toast-action:hover {
+  text-decoration-color: currentColor;
+}
 .toast-close {
   flex: 0 0 auto;
   background: transparent;

@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "dist:ggcoder": {
-      "bytes": 6501777,
-      "recorded_at": "2026-09-28T09:53:36.215Z"
+      "bytes": 3470870,
+      "recorded_at": "2026-12-01T04:35:33.532Z"
     },
     "sidecar": {
       "bytes": 7580515,
@@ -19,6 +19,10 @@
     "prompt:prefix": {
       "bytes": 7435,
       "recorded_at": "2026-11-15T04:03:38.834Z"
+    },
+    "dist:gg-engine": {
+      "bytes": 5806088,
+      "recorded_at": "2026-12-01T04:35:33.464Z"
     }
   },
   "startup": {

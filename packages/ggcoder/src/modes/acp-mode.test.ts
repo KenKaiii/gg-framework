@@ -3,37 +3,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { build, type Plugin } from "esbuild";
+import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { bundleFromSource } from "../test-support/source-bundle.js";
 import { ACP_PROTOCOL_VERSION } from "./acp-mode.js";
 
 const MODES_DIR = path.dirname(fileURLToPath(import.meta.url));
-const PACKAGE_ROOT = path.resolve(MODES_DIR, "../..");
 const FIXTURE = path.join(MODES_DIR, "__fixtures__", "acp-stdio-agent.mjs");
-
-/**
- * Keep `import.meta.url` pointing at each ORIGINAL source file inside the
- * bundle. Several modules locate files relative to themselves (bundled skills,
- * LSP binaries, MCP launchers); without this they would resolve relative to the
- * bundle's temp directory and quietly change what the fixture sees.
- */
-const preserveModuleUrls: Plugin = {
-  name: "preserve-module-urls",
-  setup(pluginBuild) {
-    pluginBuild.onLoad({ filter: /[\\/]src[\\/].*\.(ts|mjs)$/ }, async (args) => {
-      const source = await fs.readFile(args.path, "utf8");
-      return {
-        contents: source.replaceAll(
-          "import.meta.url",
-          JSON.stringify(pathToFileURL(args.path).href),
-        ),
-        loader: args.path.endsWith(".ts") ? "ts" : "js",
-        resolveDir: path.dirname(args.path),
-      };
-    });
-  },
-};
 
 /** Directory holding the prebuilt fixture; removed after the suite. */
 let bundleDir: string;
@@ -42,25 +18,12 @@ let agentBundle: string;
 
 // Every test starts a fresh agent process. Loading ~150 source modules through
 // `tsx` cost ~0.8s per start locally and ~3s on Windows CI, which made this the
-// slowest file in the suite. Bundling the fixture's own sources once (third
-// party packages stay external and load from node_modules as usual) roughly
-// halves every start without changing the code under test.
+// slowest file in the suite. Bundling the fixture's sources once (third party
+// packages stay external) roughly halves every start without changing the code
+// under test.
 beforeAll(async () => {
-  // Inside the package's node_modules so the external imports resolve.
-  const cacheDir = path.join(PACKAGE_ROOT, "node_modules", ".cache");
-  await fs.mkdir(cacheDir, { recursive: true });
-  bundleDir = await fs.mkdtemp(path.join(cacheDir, "acp-fixture-"));
-  agentBundle = path.join(bundleDir, "acp-stdio-agent.mjs");
-  await build({
-    entryPoints: [FIXTURE],
-    outfile: agentBundle,
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    packages: "external",
-    plugins: [preserveModuleUrls],
-    logLevel: "error",
-  });
+  agentBundle = await bundleFromSource(FIXTURE);
+  bundleDir = path.dirname(agentBundle);
 }, 60_000);
 
 afterAll(async () => {

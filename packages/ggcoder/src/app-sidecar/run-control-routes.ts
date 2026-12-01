@@ -7,15 +7,14 @@ import {
   localModelShortName,
   parseLocalModelId,
   requiredKeyLabel,
-} from "@kenkaiiii/gg-core";
-import { getModel, getAllModels } from "../core/model-registry.js";
-import {
+  getModel,
+  getAllModels,
   getNextThinkingLevel,
   getSupportedThinkingLevels,
   isThinkingLevelSupported,
-} from "../core/thinking-level.js";
-import { log } from "../core/logger.js";
-import { openCodeCatalogs } from "../core/opencode-catalog-store.js";
+  log,
+} from "@kenkaiiii/gg-core";
+import { openCodeCatalogs } from "@kenkaiiii/gg-engine/internal/core/opencode-catalog-store.js";
 import { readBody, json } from "./http.js";
 import {
   ALL_PROVIDERS,

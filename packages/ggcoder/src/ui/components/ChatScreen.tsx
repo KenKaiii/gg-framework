@@ -1,10 +1,10 @@
 import React from "react";
 import type { DOMElement } from "ink";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
-import type { ContextWindowOptions } from "../../core/model-registry.js";
-import type { TaskRecord } from "../../core/tasks-store.js";
+import type { ContextWindowOptions } from "@kenkaiiii/gg-core";
+import type { TaskRecord } from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
 import type { SlashCommandInfo } from "./SlashCommandMenu.js";
-import type { ImageAttachment } from "../../utils/image.js";
+import type { ImageAttachment } from "@kenkaiiii/gg-engine/internal/utils/image.js";
 import type { CompletedItem } from "../app-items.js";
 import type { FooterStatusLayoutDecision } from "./BackgroundTasksBar.js";
 import type { ThemeName, useTheme } from "../theme/theme.js";
@@ -18,7 +18,7 @@ import { InputArea, type PasteInfo } from "./InputArea.js";
 import { FooterStatusRow } from "./FooterStatusRow.js";
 import type { LiveToolEntry } from "./LiveToolPanel.js";
 import type { ActivityPhase, RetryInfo } from "../hooks/useAgentLoop.js";
-import type { BackgroundProcess } from "../../core/process-manager.js";
+import type { BackgroundProcess } from "@kenkaiiii/gg-engine/internal/core/process-manager.js";
 
 interface ChatInputControls {
   onSubmit: (value: string, images: ImageAttachment[], paste?: PasteInfo) => void;

@@ -99,10 +99,10 @@ export function DeleteSessionModal({
     setError(null);
     (beforeDelete?.() ?? Promise.resolve())
       .then(() => trashSession(path))
-      .then((folder) => {
+      .then(() => {
         forgetSession(path);
         markRead(path);
-        toast(`Deleted “${title}”. It's kept in ${folder}`, "success", 8000);
+        toast("Session deleted.", "success");
         onDone();
         onClose();
       })

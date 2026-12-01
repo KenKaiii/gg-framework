@@ -2,7 +2,10 @@ import React, { useState } from "react";
 import { Overlay } from "./Overlay.js";
 import { SlashStyledSelectList } from "./SlashStyledSelectList.js";
 import { useTerminalSize } from "../hooks/useTerminalSize.js";
-import type { CheckpointInfo, RestoreMode } from "../../core/checkpoint-store.js";
+import type {
+  CheckpointInfo,
+  RestoreMode,
+} from "@kenkaiiii/gg-engine/internal/core/checkpoint-store.js";
 
 // Overlay adds a rounded border (1 cell each side) + paddingX={1} (1 each side):
 // reserve 4 columns so the inner list never overflows the terminal width, which

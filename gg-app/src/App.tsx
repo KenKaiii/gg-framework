@@ -76,7 +76,9 @@ import {
   type SessionStatus,
   type WindowSessionMode,
   type PreviewStack,
+  openUrl,
 } from "./agent";
+import { ShipButton, shippedToast } from "./GitShipModal";
 import {
   answerAskItem,
   askItemFor,
@@ -1944,6 +1946,14 @@ function App(): React.ReactElement {
     return true;
   }
 
+  // The ship key's "Ask GG to fix": a failed or blocked commit/push goes to
+  // the agent the same way, leaving the draft alone.
+  function askAgentFromGit(prompt: string, label: string): boolean {
+    if (!submitText(prompt, label, { keepInput: true })) return false;
+    setDeckPanel(null);
+    return true;
+  }
+
   // A question whose answer the user chose to TYPE rather than click. The next
   // composer submit belongs to it, not to a new prompt.
   const typingAskRef = useRef<{ itemId: number; promptId: string; questionId: string } | null>(
@@ -2928,22 +2938,24 @@ function App(): React.ReactElement {
     /** It's this window's own session or goal. */
     here?: boolean;
   } | null>(null);
-  // Deleting this window's own session: a fresh one in the same folder first.
-  const leaveSession = async (): Promise<void> => {
-    if (!state?.cwd) return;
-    await selectWorkspace(workspaceMode, state.cwd, undefined, state.chatAgent ?? "general");
-    onProjectChosen();
-  };
-  // This window's own goal is gone: back to the goals list, with no session open.
-  const leaveDeletedGoal = (): void =>
+  // Leave this window with no session open, on Home or the goals list.
+  const leaveToEntry = (view: "home" | "goals"): void =>
     showScreen(() => {
       resetForChosenProject();
       setShowPicker(false);
       setSettingsOpen(false);
-      setWorkspaceMode("code");
-      setEntryView("goals");
+      if (view === "goals") setWorkspaceMode("code");
+      setEntryView(view);
       setNeedsProject(true);
     });
+  // Deleting this window's own session: release its file, then go Home. The
+  // empty session that takes its place stays unlisted, so nothing replaces it.
+  const leaveSession = async (): Promise<void> => {
+    if (!state?.cwd) return;
+    await selectWorkspace(workspaceMode, state.cwd, undefined, state.chatAgent ?? "general");
+    leaveToEntry("home");
+  };
+  const leaveDeletedGoal = (): void => leaveToEntry("goals");
   const sessionDialogEl =
     sessionDialog === null ? null : sessionDialog.kind === "delete-goal" ? (
       <DeleteGoalModal
@@ -3386,16 +3398,24 @@ function App(): React.ReactElement {
                 onGoalPauseChange={state?.goal?.phase === "active" ? setGoalPaused : undefined}
                 xpChips={xpChips}
                 running={running}
-                dirtyCount={state?.gitDirtyFileCount ?? 0}
                 needsGitInit={needsGitInit}
                 onInitGit={() => setShowInitGit(true)}
-                commitCommand={commitCommand}
-                hasCommit={hasCommit}
-                onCommit={() =>
-                  submitText(
-                    `/${commitCommand}`,
-                    hasCommit ? "Committing\u2026" : "Setting up commits\u2026",
-                  )
+                shipKey={
+                  <ShipButton
+                    running={running}
+                    refreshKey={`${state?.gitBranch ?? ""}|${state?.gitDirtyFileCount ?? 0}`}
+                    onShipped={(result) => {
+                      const { message, url } = shippedToast(result, state?.gitHubRepoUrl ?? null);
+                      toast(
+                        message,
+                        "success",
+                        undefined,
+                        url ? { label: "Open", onClick: () => void openUrl(url) } : undefined,
+                      );
+                    }}
+                    onAskAgent={askAgentFromGit}
+                    onShowChanges={() => setDeckPanel("git")}
+                  />
                 }
                 liveKey={
                   canLivePreview

@@ -10,7 +10,7 @@ use crate::*;
 // the project-folder bug). The login ACTIONS (OAuth flow, key storage, logout)
 // still go through the sidecar — those genuinely need the agent.
 //
-// This list mirrors packages/ggcoder/src/core/auth-providers.ts (AUTH_PROVIDERS).
+// This list mirrors packages/gg-core/src/auth-providers.ts (AUTH_PROVIDERS).
 // Keep the two in sync when adding a provider.
 
 /// Absolute path to ~/.gg/auth.json.
@@ -52,7 +52,7 @@ pub(crate) struct MethodDetail {
 }
 
 /// Static metadata for one AI provider in the login hub. Mirrors
-/// packages/ggcoder/src/core/auth-providers.ts (AUTH_PROVIDERS) — keep in sync.
+/// packages/gg-core/src/auth-providers.ts (AUTH_PROVIDERS) — keep in sync.
 pub(crate) struct ProviderMeta {
     /// Storage key in auth.json + the value the webview passes back.
     pub(crate) value: &'static str,

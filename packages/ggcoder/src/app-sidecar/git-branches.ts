@@ -3,8 +3,12 @@ import crypto from "node:crypto";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { CheckoutRecord } from "../core/checkout-record.js";
-import { realpathNative, resolveGitBinary, runBackgroundGit } from "../utils/git.js";
+import type { CheckoutRecord } from "@kenkaiiii/gg-engine/internal/core/checkout-record.js";
+import {
+  realpathNative,
+  resolveGitBinary,
+  runBackgroundGit,
+} from "@kenkaiiii/gg-engine/internal/utils/git.js";
 
 /**
  * The Git panel's branch picker: list local branches, and switch this window
@@ -98,30 +102,61 @@ export async function listBranches(
   return { current, branches };
 }
 
+/** A git command the user ran (through GG) failed; `message` is git's last lines. */
+export class UserGitError extends Error {
+  override name = "UserGitError";
+}
+
+export interface UserGitOptions {
+  /** Written to stdin, which is then closed. */
+  input?: string;
+  /** Extra environment on top of `process.env`. */
+  env?: Readonly<Record<string, string>>;
+  timeoutMs?: number;
+}
+
 /**
  * Run git as the user would (hooks and LFS filters apply): this is their own
  * action. Still the resolved binary, never a `git.exe` planted in the repo root
  * (Windows searches the cwd first), and no console window.
  */
-function userGit(args: readonly string[], cwd: string): Promise<string> {
+export function runUserGit(
+  args: readonly string[],
+  cwd: string,
+  opts: UserGitOptions = {},
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       resolveGitBinary(),
       [...args],
       {
         cwd,
-        timeout: WRITE_TIMEOUT_MS,
+        timeout: opts.timeoutMs ?? WRITE_TIMEOUT_MS,
         maxBuffer: 8 * 1024 * 1024,
-        env: process.env,
+        env: opts.env ? { ...process.env, ...opts.env } : process.env,
         windowsHide: true,
       },
       (error, stdout, stderr) => {
         if (!error) return resolve(stdout);
         const detail = (stderr || stdout || error.message).trim().split("\n").slice(-6).join("\n");
-        reject(new BranchSwitchError(detail || "git failed"));
+        reject(new UserGitError(detail || "git failed"));
       },
     );
+    if (opts.input !== undefined && child.stdin) {
+      child.stdin.on("error", () => {
+        // git exited before reading all input; the exit callback reports it.
+      });
+      child.stdin.end(opts.input);
+    }
   });
+}
+
+async function userGit(args: readonly string[], cwd: string): Promise<string> {
+  try {
+    return await runUserGit(args, cwd);
+  } catch (error) {
+    throw error instanceof UserGitError ? new BranchSwitchError(error.message) : error;
+  }
 }
 
 async function validBranchName(dir: string, name: string): Promise<boolean> {

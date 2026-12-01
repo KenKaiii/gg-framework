@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { BackgroundProcess } from "../../core/process-manager.js";
+import type { BackgroundProcess } from "@kenkaiiii/gg-engine/internal/core/process-manager.js";
 import { detectDevUrl, lastLocalUrl } from "./dev-url.js";
 
 const proc = (over: Partial<BackgroundProcess>): BackgroundProcess =>

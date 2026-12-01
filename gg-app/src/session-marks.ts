@@ -15,7 +15,7 @@ export interface SessionMarks {
   readonly archived: ReadonlySet<string>;
   /** Archived rows are listed (dimmed) instead of hidden. */
   readonly showArchived: boolean;
-  /** Project folders listed under Pinned, in the order they were pinned. */
+  /** Project folders listed under Pinned, in the order the user put them. */
   readonly pinnedProjects: readonly string[];
 }
 
@@ -96,6 +96,31 @@ export function setProjectPinned(path: string, on: boolean): void {
   const m = current();
   const rest = m.pinnedProjects.filter((p) => p !== path);
   write({ ...m, pinnedProjects: on ? [...rest, path] : rest });
+}
+
+/** Pure: `list` with `key` moved next to `target`, before it or after it. */
+export function placed(
+  list: readonly string[],
+  key: string,
+  target: string,
+  after: boolean,
+): string[] {
+  if (key === target || !list.includes(key) || !list.includes(target)) return [...list];
+  const rest = list.filter((k) => k !== key);
+  const at = rest.indexOf(target) + (after ? 1 : 0);
+  return [...rest.slice(0, at), key, ...rest.slice(at)];
+}
+
+/** Reorder a pinned session or goal: the pins keep their order. */
+export function movePinned(path: string, target: string, after: boolean): void {
+  const m = current();
+  const order = placed([...m.pinned], sessionKey(path), sessionKey(target), after);
+  write({ ...m, pinned: new Set(order) });
+}
+
+export function moveProjectPinned(path: string, target: string, after: boolean): void {
+  const m = current();
+  write({ ...m, pinnedProjects: placed(m.pinnedProjects, path, target, after) });
 }
 
 export function setShowArchived(on: boolean): void {

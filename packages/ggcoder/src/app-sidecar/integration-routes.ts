@@ -1,16 +1,18 @@
 import type http from "node:http";
 import { isValidHfRepoId } from "../hf-pull.js";
-import { parseLocalModelId } from "@kenkaiiii/gg-core";
+import { parseLocalModelId, clearRuntimeModels, log } from "@kenkaiiii/gg-core";
 import {
   LocalEndpointError,
   addCustomEndpoint,
   removeCustomEndpoint,
-} from "../core/local-endpoint-store.js";
-import { clearRuntimeModels } from "../core/model-registry.js";
-import { log } from "../core/logger.js";
+} from "@kenkaiiii/gg-engine/internal/core/local-endpoint-store.js";
 import { startServeMode } from "../modes/serve-mode.js";
-import { installSteroids, probeSteroids } from "../core/steroids.js";
-import { loadTelegramConfig, saveTelegramConfig, verifyBotToken } from "../core/telegram-config.js";
+import { installSteroids, probeSteroids } from "@kenkaiiii/gg-engine/internal/core/steroids.js";
+import {
+  loadTelegramConfig,
+  saveTelegramConfig,
+  verifyBotToken,
+} from "@kenkaiiii/gg-engine/internal/core/telegram-config.js";
 import { readBody, json } from "./http.js";
 import type { SessionRouteContext } from "./route-context.js";
 

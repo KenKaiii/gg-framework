@@ -1,6 +1,11 @@
 import { defineConfig } from "vitest/config";
 
+// Workspace packages resolve to their src/, so tests need no build. Vite's
+// default conditions are listed too because setting the option replaces them.
+const conditions = ["@kenkaiiii/source", "module", "browser", "development|production"];
+
 export default defineConfig({
+  resolve: { conditions },
   test: {
     globals: true,
     // `scripts/**` covers the pure helpers of the packaged Windows smoke: the

@@ -13,7 +13,7 @@ import { ToolGroupExecution } from "./components/ToolGroupExecution.js";
 import { ServerToolExecution } from "./components/ServerToolExecution.js";
 import { SubAgentPanel } from "./components/SubAgentPanel.js";
 import { CompactionDone, CompactionSpinner } from "./components/CompactionNotice.js";
-import { LANGUAGE_DISPLAY_NAMES } from "../core/language-detector.js";
+import { LANGUAGE_DISPLAY_NAMES } from "@kenkaiiii/gg-engine/internal/core/language-detector.js";
 import { AssistantMessage } from "./components/AssistantMessage.js";
 import { IdealHookMessage } from "./components/IdealHookMessage.js";
 import { UserMessage } from "./components/UserMessage.js";

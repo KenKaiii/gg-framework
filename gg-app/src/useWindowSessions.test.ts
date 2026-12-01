@@ -22,6 +22,7 @@ import {
 const project = (name: string): DiscoveredProject => ({
   name,
   path: `/Users/me/${name}`,
+  lastActiveMs: 0,
   lastActiveDisplay: "1h",
   sources: ["ggcoder"],
 });
@@ -64,6 +65,7 @@ describe("mergeSidebar", () => {
         cwd: "/Users/me/aurora-store",
         mode: "code" as const,
         chatAgent: "general" as const,
+        title: null,
       },
     ];
     const row = (bgList: typeof bg) =>
@@ -97,6 +99,7 @@ describe("mergeSidebar", () => {
         cwd: "/Users/me/.gg/goals/x",
         mode: "code",
         chatAgent: "general",
+        title: null,
       },
     ]);
     expect(out).toHaveLength(2);
@@ -138,6 +141,7 @@ describe("mergeSidebar", () => {
         cwd: "/Users/me/aurora-store",
         mode: "code",
         chatAgent: "general",
+        title: null,
       },
     ]);
     const row = out[0]?.sessions.find((s) => s.path === path);
@@ -440,7 +444,16 @@ describe("pinned rows", () => {
       [],
       "main",
       marksWith(["goal:b"]),
-      [{ sessionId: "s", sessionPath: null, cwd: "/g/a/", mode: "code", chatAgent: "general" }],
+      [
+        {
+          sessionId: "s",
+          sessionPath: null,
+          cwd: "/g/a/",
+          mode: "code",
+          chatAgent: "general",
+          title: null,
+        },
+      ],
     );
     expect(rows.map((r) => [r.session.key, r.session.pinned, r.session.status])).toEqual([
       ["b", true, "ok"],

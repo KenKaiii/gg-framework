@@ -2,11 +2,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
-import type { KenModelPref } from "../core/ken-model.js";
-import { SettingsManager, type Settings } from "../core/settings-manager.js";
-import { log } from "../core/logger.js";
-import { atomicWrite } from "../core/session-storage.js";
-import { withFileLock, withoutPaidTier } from "@kenkaiiii/gg-core";
+import type { KenModelPref } from "@kenkaiiii/gg-engine/internal/core/ken-model.js";
+import {
+  SettingsManager,
+  type Settings,
+} from "@kenkaiiii/gg-engine/internal/core/settings-manager.js";
+import { log, withFileLock, withoutPaidTier } from "@kenkaiiii/gg-core";
+import { atomicWrite } from "@kenkaiiii/gg-engine/internal/core/session-storage.js";
 
 export const ALL_PROVIDERS: Provider[] = [
   // US

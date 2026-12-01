@@ -20,6 +20,3 @@ export * from "./provider-usage.js";
 export * from "./oauth/types.js";
 export * from "./oauth/pkce.js";
 export * from "./oauth/openai.js";
-export * from "./telegram.js";
-export * from "./voice-transcriber.js";
-export * from "./auto-update.js";

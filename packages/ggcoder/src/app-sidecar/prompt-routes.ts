@@ -7,9 +7,9 @@ import {
   shouldStartAutopilotCycle,
   extractTurnToolCalls,
   isMechanicalOnlyTurn,
-} from "../core/autopilot-gate.js";
-import { PROMPT_COMMANDS } from "../core/prompt-commands.js";
-import { log } from "../core/logger.js";
+} from "@kenkaiiii/gg-engine/internal/core/autopilot-gate.js";
+import { PROMPT_COMMANDS } from "@kenkaiiii/gg-engine/internal/core/prompt-commands.js";
+import { log } from "@kenkaiiii/gg-core";
 import { readBody, json } from "./http.js";
 import { MAX_PROMPT_BODY_BYTES } from "../utils/http-body.js";
 import { type AppAttachment, prepareAttachments } from "./attachments.js";
@@ -17,12 +17,16 @@ import { saveAutopilot } from "./app-settings.js";
 import { lastAssistantText, buildKenContext } from "./ken-context.js";
 import { keepAwake } from "./keep-awake.js";
 import type { SessionRouteContext } from "./route-context.js";
-import { mentionedPaths, slashCommandName } from "../core/trophies/engine.js";
+import {
+  mentionedPaths,
+  slashCommandName,
+} from "@kenkaiiii/gg-engine/internal/core/trophies/engine.js";
 import {
   buildLivePreviewPrompt,
   livePreviewChip,
   parseLivePreviewMeta,
-} from "../core/live-preview.js";
+} from "@kenkaiiii/gg-engine/internal/core/live-preview.js";
+import type { SlashCommandInfo } from "@kenkaiiii/gg-protocol";
 
 /**
  * Count a sent prompt toward trophies: a slash command (and whether it's the
@@ -87,22 +91,22 @@ export function handlePromptRoutes(
     // Workflow commands with agent functionality: built-in prompt templates +
     // the user's own `.gg/commands/*.md`.
     void (async () => {
-      const builtins = PROMPT_COMMANDS.map((c) => ({
+      const builtins = PROMPT_COMMANDS.map((c): SlashCommandInfo => ({
         name: c.name,
         aliases: c.aliases,
         description: c.description,
-        source: "built-in" as const,
+        source: "built-in",
       }));
       // Registry commands have dedicated app controls (folders: the More
       // panel's Add folder / Remove folder) or are TUI-only, so none are listed.
       const custom = (await ctx.session.loadCustomCommands())
         // A custom command can't shadow a built-in name.
         .filter((c) => !PROMPT_COMMANDS.some((b) => b.name === c.name))
-        .map((c) => ({
+        .map((c): SlashCommandInfo => ({
           name: c.name,
-          aliases: [] as string[],
+          aliases: [],
           description: c.description,
-          source: "custom" as const,
+          source: "custom",
         }));
       json(res, 200, { commands: [...builtins, ...custom] });
     })();

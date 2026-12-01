@@ -1,7 +1,7 @@
 import React from "react";
 import { Text, Box, useInput } from "ink";
 import { useTheme } from "../theme/theme.js";
-import type { BackgroundProcess } from "../../core/process-manager.js";
+import type { BackgroundProcess } from "@kenkaiiii/gg-engine/internal/core/process-manager.js";
 
 const MAX_VISIBLE = 5;
 

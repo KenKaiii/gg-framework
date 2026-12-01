@@ -2,7 +2,7 @@
 // server address), stop, status and the project's pages. Answered for the
 // window session in the `x-gg-session` header, before the request reaches it.
 import http from "node:http";
-import { log } from "../../core/logger.js";
+import { log } from "@kenkaiiii/gg-core";
 import { daemonJson, daemonReadBody } from "../http.js";
 import type { SessionContext } from "../session-types.js";
 import type { LivePreviewManager } from "./manager.js";

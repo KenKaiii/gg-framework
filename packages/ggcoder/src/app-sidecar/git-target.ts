@@ -1,11 +1,11 @@
-import type { GoalRecord } from "../core/goals-store.js";
+import type { GoalRecord } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import {
   getGitBranch,
   getGitDirtyFileCount,
   isGitRepo,
   type GitReadOptions,
-} from "../utils/git.js";
-import { getGitHubRepoSlug } from "../utils/github.js";
+} from "@kenkaiiii/gg-engine/internal/utils/git.js";
+import { getGitHubRepoSlug } from "@kenkaiiii/gg-engine/internal/utils/github.js";
 
 /**
  * The folder whose git state a window's titlebar shows (branch, uncommitted

@@ -25,7 +25,7 @@ import type { TerminalHistoryContext } from "./terminal-history.js";
 import { useTranscriptHistory } from "./hooks/useTranscriptHistory.js";
 import { ScreenRecorder, makeRecordingStdout } from "./testing/screen-recorder.js";
 import { splitAssistantStreamingText } from "./utils/assistant-stream-split.js";
-import { stripDoneMarkers } from "../utils/plan-steps.js";
+import { stripDoneMarkers } from "@kenkaiiii/gg-engine/internal/utils/plan-steps.js";
 
 const COLUMNS = 80;
 const ROWS = 24;

@@ -1,6 +1,9 @@
 import { useEffect } from "react";
 import { createStore, useStore } from "./create-store.js";
-import type { ProcessManager, BackgroundProcess } from "../../core/process-manager.js";
+import type {
+  ProcessManager,
+  BackgroundProcess,
+} from "@kenkaiiii/gg-engine/internal/core/process-manager.js";
 
 interface TaskBarState {
   bgTasks: BackgroundProcess[];

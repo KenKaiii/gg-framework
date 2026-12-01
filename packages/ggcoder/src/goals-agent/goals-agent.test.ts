@@ -2,15 +2,15 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AgentSessionOptions } from "../core/agent-session.js";
+import type { AgentSessionOptions } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import {
   GOAL_START_OPTION,
   createGoal,
   goalsRoot,
   goalKickoffPrompt,
   goalNeedsKickoff,
-} from "../core/goals-store.js";
-import { createAskUserTool } from "../tools/ask-user.js";
+} from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
+import { createAskUserTool } from "@kenkaiiii/gg-engine/internal/tools/ask-user.js";
 import {
   BRIEFING_ERROR,
   buildGoalsAgentPrompt,
@@ -24,8 +24,8 @@ import {
   GREET_FIRST_ERROR,
 } from "./goals-agent.js";
 import { GOAL_TEAM } from "./goal-team.js";
-import { goalRunLive } from "../core/goal-run-marker.js";
-import type { SubAgentSnapshot } from "../core/subagent-manager.js";
+import { goalRunLive } from "@kenkaiiii/gg-engine/internal/core/goal-run-marker.js";
+import type { SubAgentSnapshot } from "@kenkaiiii/gg-engine/internal/core/subagent-manager.js";
 
 function optionsOf(agent: unknown): AgentSessionOptions {
   return (agent as { opts: AgentSessionOptions }).opts;

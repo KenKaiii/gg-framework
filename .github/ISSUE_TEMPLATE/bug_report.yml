@@ -30,7 +30,7 @@ body:
       options:
         - Desktop app
         - CLI (ggcoder)
-        - npm package (gg-ai, gg-agent, gg-core, ggcoder)
+        - npm package (gg-ai, gg-agent, gg-core, gg-engine, gg-protocol, ggcoder)
     validations:
       required: true
   - type: input

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionRouteContext } from "./route-context.js";
 
 const discoverProjects = vi.fn(async (_options: Record<string, unknown>) => []);
-vi.mock("../core/project-discovery.js", () => ({
+vi.mock("@kenkaiiii/gg-engine/internal/core/project-discovery.js", () => ({
   discoverProjects: (options: Record<string, unknown>) => discoverProjects(options),
 }));
 vi.mock("./app-settings.js", async (importOriginal) => ({

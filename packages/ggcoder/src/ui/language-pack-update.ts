@@ -1,6 +1,6 @@
 import type { Message } from "@kenkaiiii/gg-ai";
-import { buildLanguageUpdateMessage } from "../core/env-delta.js";
-import type { LanguageId } from "../core/language-detector.js";
+import { buildLanguageUpdateMessage } from "@kenkaiiii/gg-engine/internal/core/env-delta.js";
+import type { LanguageId } from "@kenkaiiii/gg-engine/internal/core/language-detector.js";
 
 export type LanguagePackUpdate =
   { kind: "rebuild" } | { kind: "append"; message: Message } | { kind: "defer" } | { kind: "none" };

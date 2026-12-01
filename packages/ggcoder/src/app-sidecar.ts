@@ -11,7 +11,8 @@
  * The agent spine (gg-ai → gg-agent → gg-core) and every tool are reused
  * unchanged via AgentSession — this file is only a network seam.
  */
-import { startThreatFeedSync } from "./core/threat-feed.js";
+import { startThreatFeedSync } from "@kenkaiiii/gg-engine/internal/core/threat-feed.js";
+import "./subagent-entry-path.js";
 import http from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -19,21 +20,24 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { environmentSecrets, formatChatError, redactValue } from "@kenkaiiii/gg-ai";
 import type { AddressInfo } from "node:net";
-import { createAppErrorPayload } from "./app-error.js";
+import { createAppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import { runSubagentWorkerMode } from "./modes/subagent-worker-mode.js";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
 import { setStreamDiagnostic } from "@kenkaiiii/gg-agent";
-import { streamDiagLevel } from "./core/stream-diag-level.js";
-import { AgentSession } from "./core/agent-session.js";
-import { RunLifecycle } from "./core/run-lifecycle.js";
-import { RunClaim } from "./core/run-claim.js";
-import { IdleWakeController } from "./core/idle-wake.js";
+import { streamDiagLevel } from "@kenkaiiii/gg-engine/internal/core/stream-diag-level.js";
+import { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
+import { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecycle.js";
+import { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
+import { IdleWakeController } from "@kenkaiiii/gg-engine/internal/core/idle-wake.js";
 import {
   IMPLEMENT_PLAN_PROMPT as SHARED_IMPLEMENT_PLAN_PROMPT,
   PLAN_SUBMITTED_FOR_REVIEW,
   shouldOfferPendingPlan,
-} from "./core/plan-handoff.js";
-import { discoverSkillsWithBlocked, loadBundledSkill } from "./core/skills.js";
+} from "@kenkaiiii/gg-engine/internal/core/plan-handoff.js";
+import {
+  discoverSkillsWithBlocked,
+  loadBundledSkill,
+} from "@kenkaiiii/gg-engine/internal/core/skills.js";
 import {
   chatWorkspaceDir,
   createChatAgent,
@@ -44,20 +48,27 @@ import {
 import { createMotionAgentSession } from "./motion-agent/motion-agent.js";
 import { buildJiwaTools, JiwaStore } from "./chat-agents/jiwa.js";
 import { buildMemoryTools, MemoryStore } from "./chat-agents/memory.js";
-import { buildKenSystemPrompt, buildKenAutopilotSystemPrompt } from "./core/ken-prompt.js";
+import {
+  buildKenSystemPrompt,
+  buildKenAutopilotSystemPrompt,
+} from "@kenkaiiii/gg-engine/internal/core/ken-prompt.js";
 import {
   countAssistantMessages,
   extractTurnToolCalls,
   type WorkflowCommandSpec,
-} from "./core/autopilot-gate.js";
-import { describeRunVerification, describeTurnVerification } from "./core/run-status.js";
-import { validateKenModelPref, effectiveKenModel, type KenModelPref } from "./core/ken-model.js";
-import type { RunOutcome } from "./core/session-manager.js";
-import { AuthStorage } from "./core/auth-storage.js";
-import { cleanupToolOutputs } from "./tools/overflow.js";
-import { pruneDiagnosticsRecords } from "./core/internal-diagnostics.js";
-import { pruneCheckpointSessions } from "./core/checkpoint-store.js";
+} from "@kenkaiiii/gg-engine/internal/core/autopilot-gate.js";
 import {
+  describeRunVerification,
+  describeTurnVerification,
+} from "@kenkaiiii/gg-engine/internal/core/run-status.js";
+import {
+  validateKenModelPref,
+  effectiveKenModel,
+  type KenModelPref,
+} from "@kenkaiiii/gg-engine/internal/core/ken-model.js";
+import type { RunOutcome } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import {
+  AuthStorage,
   dualAuthProvider,
   discoverLocalModels,
   findProbedModel,
@@ -70,58 +81,70 @@ import {
   toModelInfo as localModelInfo,
   type LocalEndpoint,
   type LocalEndpointProbe,
-} from "@kenkaiiii/gg-core";
-import {
-  listAllEndpoints,
-  listCustomEndpoints,
-  syncEndpointCredentials,
-} from "./core/local-endpoint-store.js";
-import { loadOpenRouterCatalog } from "./core/openrouter-catalog-store.js";
-import { openCodeCatalogs } from "./core/opencode-catalog-store.js";
-import type { OAuthLoginCallbacks } from "./core/oauth/types.js";
-import {
   AUTH_PROVIDERS,
   authPriorityNote,
   describeAuthMethods,
   type AuthMethod,
   type AuthMethodMeta,
   type AuthProviderMeta,
-} from "./core/auth-providers.js";
-import { ensureAppDirs, loadSavedSettings } from "./config.js";
-import { SettingsManager } from "./core/settings-manager.js";
-import {
   getModel,
   withoutPaidTier,
   getDefaultThinkingLevel,
   getContextWindow,
   clearRuntimeModels,
   registerRuntimeModels,
-} from "./core/model-registry.js";
-import { resolveStartOrFallback } from "./core/resolve-start.js";
-import { getGitBranch, getGitDirtyFileCount, isGitRepo, realpathNative } from "./utils/git.js";
+  getSupportedThinkingLevels,
+  isThinkingLevelSupported,
+  log,
+} from "@kenkaiiii/gg-core";
+import { cleanupToolOutputs } from "@kenkaiiii/gg-engine/internal/tools/overflow.js";
+import { pruneDiagnosticsRecords } from "@kenkaiiii/gg-engine/internal/core/internal-diagnostics.js";
+import { pruneCheckpointSessions } from "@kenkaiiii/gg-engine/internal/core/checkpoint-store.js";
+import {
+  listAllEndpoints,
+  listCustomEndpoints,
+  syncEndpointCredentials,
+} from "@kenkaiiii/gg-engine/internal/core/local-endpoint-store.js";
+import { loadOpenRouterCatalog } from "@kenkaiiii/gg-engine/internal/core/openrouter-catalog-store.js";
+import { openCodeCatalogs } from "@kenkaiiii/gg-engine/internal/core/opencode-catalog-store.js";
+import type { OAuthLoginCallbacks } from "@kenkaiiii/gg-core";
+import { ensureAppDirs, loadSavedSettings } from "@kenkaiiii/gg-engine/internal/config.js";
+import { SettingsManager } from "@kenkaiiii/gg-engine/internal/core/settings-manager.js";
+import { resolveStartOrFallback } from "@kenkaiiii/gg-engine/internal/core/resolve-start.js";
+import {
+  getGitBranch,
+  getGitDirtyFileCount,
+  isGitRepo,
+  realpathNative,
+} from "@kenkaiiii/gg-engine/internal/utils/git.js";
 import {
   anyOtherWindowBusyOnCheckout,
   branchChangeNote,
   countOtherWindowsOnCheckout,
   checkoutRoot,
   describeOtherWindows,
-} from "./core/shared-checkout-guard.js";
-import type { GitHubCI } from "./utils/github-ci.js";
-import type { ProjectHealthScan } from "./core/project-health-scan.js";
-import { scoreProjectHealth, type ProjectHealth } from "./core/project-health-score.js";
+} from "@kenkaiiii/gg-engine/internal/core/shared-checkout-guard.js";
+import type { GitHubCI } from "@kenkaiiii/gg-engine/internal/utils/github-ci.js";
+import type { ProjectHealthScan } from "@kenkaiiii/gg-engine/internal/core/project-health-scan.js";
+import {
+  scoreProjectHealth,
+  type ProjectHealth,
+} from "@kenkaiiii/gg-engine/internal/core/project-health-score.js";
 import { type RepoPolls, createRepoPolls } from "./app-sidecar/repo-polls.js";
-import { extractPlanSteps, stepsDoneThrough } from "./utils/plan-steps.js";
+import {
+  extractPlanSteps,
+  stepsDoneThrough,
+} from "@kenkaiiii/gg-engine/internal/utils/plan-steps.js";
 import { desktopGuidance } from "./app-sidecar/desktop-guidance.js";
-import { getSupportedThinkingLevels, isThinkingLevelSupported } from "./core/thinking-level.js";
-import { PROMPT_COMMANDS } from "./core/prompt-commands.js";
-import { pruneDoneTasksSync } from "./core/tasks-store.js";
-import { initLogger, log } from "./core/logger.js";
-import { installTerminationHandlers } from "./core/shutdown.js";
-import { stopRadio } from "./core/radio.js";
-import { reapOrphanedRadioPlayers } from "./core/radio-players.js";
-import { enrichProcessPath } from "./core/shell-path.js";
+import { PROMPT_COMMANDS } from "@kenkaiiii/gg-engine/internal/core/prompt-commands.js";
+import { pruneDoneTasksSync } from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
+import { initLogger } from "@kenkaiiii/gg-engine/internal/core/logger.js";
+import { installTerminationHandlers } from "@kenkaiiii/gg-engine/internal/core/shutdown.js";
+import { stopRadio } from "@kenkaiiii/gg-engine/internal/core/radio.js";
+import { reapOrphanedRadioPlayers } from "@kenkaiiii/gg-engine/internal/core/radio-players.js";
+import { enrichProcessPath } from "@kenkaiiii/gg-engine/internal/core/shell-path.js";
 import type { ServeController } from "./modes/serve-mode.js";
-import { createElicitationBridge } from "./core/mcp/index.js";
+import { createElicitationBridge } from "@kenkaiiii/gg-engine/internal/core/mcp/index.js";
 import {
   askSoftDeadlineMs,
   createAskUserBridge,
@@ -129,8 +152,8 @@ import {
   type AskQuestion,
   type AskUserPrompt,
   type AskUserResult,
-} from "./core/ask-user.js";
-import { createAskUserTool } from "./tools/ask-user.js";
+} from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
+import { createAskUserTool } from "@kenkaiiii/gg-engine/internal/tools/ask-user.js";
 import { createUsageService } from "./app-sidecar/usage.js";
 import { daemonReadBody, daemonJson, json } from "./app-sidecar/http.js";
 import { runJsonModeIfRequested } from "./app-sidecar/json-mode.js";
@@ -150,7 +173,7 @@ import {
 import { KEN_ALLOWED_TOOLS } from "./app-sidecar/ken-context.js";
 import { type ProgressManager, createProgressManager } from "./app-sidecar/progress-manager.js";
 import { type TrophyManager, createTrophyManager } from "./app-sidecar/trophy-manager.js";
-import { localTrophyDate } from "./core/trophies/engine.js";
+import { localTrophyDate } from "@kenkaiiii/gg-engine/internal/core/trophies/engine.js";
 import { handleSessionRoutes } from "./app-sidecar/session-routes.js";
 import { handleSessionFileRoutes } from "./app-sidecar/session-file-routes.js";
 import { handleGoalRoutes } from "./app-sidecar/goal-routes.js";
@@ -162,7 +185,7 @@ import {
   isGoalStartMessage,
   startGoalOnAnswer,
   readGoal,
-} from "./core/goals-store.js";
+} from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import {
   createGoalsAgentSession,
   goalCritterPick,
@@ -180,7 +203,7 @@ import {
   resolveSetupCommand,
   setupNote,
 } from "./app-sidecar/worktrees.js";
-import { readCheckoutRecord } from "./core/checkout-record.js";
+import { readCheckoutRecord } from "@kenkaiiii/gg-engine/internal/core/checkout-record.js";
 import { handleRunControlRoutes } from "./app-sidecar/run-control-routes.js";
 import { handleAuthRoutes } from "./app-sidecar/auth-routes.js";
 import { handleIntegrationRoutes } from "./app-sidecar/integration-routes.js";
@@ -192,7 +215,10 @@ import {
 } from "./app-sidecar/live-preview/manager.js";
 import { handleLivePreviewRoutes } from "./app-sidecar/live-preview/routes.js";
 import { findProjectServers, probePort } from "./app-sidecar/live-preview/servers.js";
-import { createLivePreviewTool, type LivePreviewResult } from "./tools/live-preview.js";
+import {
+  createLivePreviewTool,
+  type LivePreviewResult,
+} from "@kenkaiiii/gg-engine/internal/tools/live-preview.js";
 import { ShellRunner } from "./app-sidecar/shell-runs.js";
 import { syncMcpServerAcross } from "./app-sidecar/mcp-sync.js";
 import type { SessionRouteContext } from "./app-sidecar/route-context.js";
@@ -3112,6 +3138,11 @@ async function createSession(
     windowsIn: (root) => otherWindowsOnCheckout(root, ""),
     othersBusyIn: (root) => otherWindowBusyOnCheckout(root, opts.id),
     setupRunningIn: (worktreePath) => worktreeSetups.stillRunning(worktreePath),
+    writeCommitMessage: (diff) => session.writeCommitMessage(diff),
+    onShipped: (note) => {
+      session.notify("git-ship", note);
+      broadcast("extras", footerExtras());
+    },
   };
 
   // A brand-new worktree runs its setup (install) once, as a background task

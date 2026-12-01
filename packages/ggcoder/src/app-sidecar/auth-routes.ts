@@ -6,21 +6,23 @@ import {
   dualAuthProvider,
   signInWithClaudeCode,
   signOutOfClaudeCode,
+  loginChatGPT,
+  revokeChatGPTSignIn,
+  AUTH_PROVIDERS,
+  type AuthMethod,
+  log,
 } from "@kenkaiiii/gg-core";
-import { loginChatGPT, revokeChatGPTSignIn } from "../core/oauth/openai.js";
-import type { OAuthCredentials } from "../core/oauth/types.js";
-import { AUTH_PROVIDERS, type AuthMethod } from "../core/auth-providers.js";
+import type { OAuthCredentials } from "@kenkaiiii/gg-core";
 import type { ElicitResult } from "@modelcontextprotocol/client";
-import type { AskUserResult } from "../core/ask-user.js";
+import type { AskUserResult } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
 import { readBody, json } from "./http.js";
 import { desktopGuidance } from "./desktop-guidance.js";
-import { log } from "../core/logger.js";
 import {
   CatalogSyncError,
   openRouterCatalogStatus,
   resetOpenRouterCatalog,
   syncOpenRouterCatalog,
-} from "../core/openrouter-catalog-store.js";
+} from "@kenkaiiii/gg-engine/internal/core/openrouter-catalog-store.js";
 import type { SessionRouteContext } from "./route-context.js";
 
 export function handleAuthRoutes(

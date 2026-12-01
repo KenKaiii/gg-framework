@@ -24,7 +24,7 @@ import { markContinuesTurn } from "./utils/turn-continuation.js";
 import { markCacheAnchor } from "./utils/cache-anchor.js";
 import { resolveFastModeModel } from "./fast-mode.js";
 import { localBearerKey } from "./local-api-key.js";
-import { GG_CODER_USER_AGENT } from "./user-agent.js";
+import { getAppIdentity } from "./app-identity.js";
 
 /** OpenAI's documented cap: an embeddings `input` array may hold at most 2048 entries. */
 const OPENAI_EMBED_BATCH_SIZE = 2048;
@@ -103,7 +103,7 @@ providerRegistry.register("moonshot", {
     streamOpenAI({
       ...options,
       baseUrl: options.baseUrl ?? "https://api.moonshot.ai/v1",
-      defaultHeaders: { "User-Agent": GG_CODER_USER_AGENT, ...options.defaultHeaders },
+      defaultHeaders: { "User-Agent": getAppIdentity().userAgent, ...options.defaultHeaders },
     }),
 });
 
@@ -179,7 +179,7 @@ function openCodeStream(defaultBaseUrl: string): ProviderStreamFn {
       model: openCodeWireModelId(options.model),
       webSearch: false,
       defaultHeaders: {
-        "User-Agent": GG_CODER_USER_AGENT,
+        "User-Agent": getAppIdentity().userAgent,
         "x-opencode-session":
           session && /^[\w.:-]{1,128}$/.test(session) ? session : OPENCODE_FALLBACK_SESSION,
         ...options.defaultHeaders,

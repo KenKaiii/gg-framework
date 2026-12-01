@@ -10,14 +10,11 @@ vi.mock("./WindowLayoutButton", () => ({ WindowLayoutButton: () => <button>Arran
 function renderTitleBar(
   opts: {
     isGoal?: boolean;
-    dirtyCount?: number;
     needsGitInit?: boolean;
-    commitCommand?: string | null;
     running?: boolean;
     goalTally?: GoalTally | null;
     goalState?: "running" | "paused" | "stopped";
     onPause?: (paused: boolean) => void;
-    onCommit?: () => void;
     liveKey?: React.ComponentProps<typeof TitleBarActions>["liveKey"];
   } = {},
 ): void {
@@ -31,12 +28,9 @@ function renderTitleBar(
       onGoalPauseChange={opts.onPause}
       xpChips={[]}
       running={opts.running ?? false}
-      dirtyCount={opts.dirtyCount ?? 0}
       needsGitInit={opts.needsGitInit ?? false}
       onInitGit={vi.fn()}
-      commitCommand={opts.commitCommand === undefined ? "commit" : opts.commitCommand}
-      hasCommit
-      onCommit={opts.onCommit ?? vi.fn()}
+      shipKey={<button type="button">Commit &amp; push to main</button>}
     />,
   );
 }
@@ -84,16 +78,16 @@ function renderMenu(
 afterEach(cleanup);
 
 describe("TitleBarActions Live key", () => {
-  it("sits left of Commit and opens and closes the preview", () => {
+  it("sits left of the ship key and opens and closes the preview", () => {
     const onToggle = vi.fn();
-    renderTitleBar({ dirtyCount: 2, liveKey: { state: "live", open: false, onToggle } });
+    renderTitleBar({ liveKey: { state: "live", open: false, onToggle } });
     const key = screen.getByRole("button", { name: /Live preview, running/ });
     expect(key.textContent).toBe("Live");
     expect(key.getAttribute("aria-expanded")).toBe("false");
     expect(key.getAttribute("aria-label")).toBe("Live preview, running. Show the preview");
     const buttons = screen.getAllByRole("button");
     expect(buttons.indexOf(key)).toBeLessThan(
-      buttons.indexOf(screen.getByRole("button", { name: /Commit 2 files/ })),
+      buttons.indexOf(screen.getByRole("button", { name: /Commit & push/ })),
     );
     fireEvent.click(key);
     expect(onToggle).toHaveBeenCalled();
@@ -120,31 +114,15 @@ describe("TitleBarActions Live key", () => {
 });
 
 describe("TitleBarActions", () => {
-  it("puts the uncommitted count inside the Commit key", () => {
-    const onCommit = vi.fn();
-    renderTitleBar({ dirtyCount: 17, onCommit });
-    const commit = screen.getByRole("button", { name: "Commit 17 files" });
-    expect(commit.textContent).toBe("Commit17");
-    fireEvent.click(commit);
-    expect(onCommit).toHaveBeenCalledOnce();
-  });
-
-  it("says Clean instead of offering a commit with nothing to commit", () => {
-    renderTitleBar({ dirtyCount: 0 });
-    expect(screen.queryByRole("button", { name: /Commit/ })).toBeNull();
-    expect(screen.getByText("Clean")).toBeDefined();
-  });
-
-  it("can't commit while the agent is working", () => {
-    renderTitleBar({ dirtyCount: 2, running: true });
-    expect(screen.getByRole("button", { name: "Commit 2 files" }).hasAttribute("disabled")).toBe(
-      true,
-    );
+  it("shows the ship key in a git repository", () => {
+    renderTitleBar();
+    expect(screen.getByRole("button", { name: "Commit & push to main" })).toBeDefined();
   });
 
   it("offers Initialize Git in a folder that isn't a repository", () => {
     renderTitleBar({ needsGitInit: true });
     expect(screen.getByRole("button", { name: "Initialize Git" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Commit/ })).toBeNull();
   });
 
   it("shows no goal readout before the goal starts", () => {

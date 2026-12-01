@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import stripAnsi from "strip-ansi";
-import { INVISIBLE_UNICODE_PATTERN } from "../../utils/text.js";
+import { INVISIBLE_UNICODE_PATTERN } from "@kenkaiiii/gg-engine/internal/utils/text.js";
 
 /**
  * Strip characters that can break terminal rendering.

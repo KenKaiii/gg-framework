@@ -27,7 +27,7 @@ vi.mock("./AnimationContext.js", () => ({
   useFocusedAnimation: () => ({ active: false, tick: 0 }),
 }));
 
-vi.mock("../../utils/image.js", () => {
+vi.mock("@kenkaiiii/gg-engine/internal/utils/image.js", () => {
   const extractImagePaths = async () => ({ imagePaths: [], cleanText: "" });
   const readImageFile = async () => ({ kind: "text", fileName: "unused", content: "" });
   return {

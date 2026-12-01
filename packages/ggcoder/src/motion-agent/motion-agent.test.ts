@@ -2,18 +2,23 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AgentSessionOptions } from "../core/agent-session.js";
-import { buildSubAgentSystemPrompt, SUBAGENT_RETURN_CONTRACT } from "../system-prompt.js";
-import { createAskUserTool } from "../tools/ask-user.js";
-import { createSkillTool } from "../tools/skill.js";
-import { CONTEXT_LIMITS, resolveContextLimits } from "../core/context-limits.js";
+import type { AgentSessionOptions } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
+import {
+  buildSubAgentSystemPrompt,
+  SUBAGENT_RETURN_CONTRACT,
+} from "@kenkaiiii/gg-engine/internal/system-prompt.js";
+import { createAskUserTool } from "@kenkaiiii/gg-engine/internal/tools/ask-user.js";
+import { createSkillTool } from "@kenkaiiii/gg-engine/internal/tools/skill.js";
+import {
+  CONTEXT_LIMITS,
+  resolveContextLimits,
+} from "@kenkaiiii/gg-engine/internal/core/context-limits.js";
 import {
   BUNDLED_SKILLS_DIRS,
   discoverSkills,
-  findMotionBundle,
   loadMotionSkills,
-  type MotionBundle,
-} from "../core/skills.js";
+} from "@kenkaiiii/gg-engine/internal/core/skills.js";
+import { findMotionBundle, type MotionBundle } from "./motion-bundle.js";
 import {
   buildMotionAgentPrompt,
   createMotionAgentSession,
@@ -143,7 +148,6 @@ describe("Motion agent", () => {
   });
 
   it("discovers future skills without adding a routing table or an adapter", async () => {
-    const bundle = await motionBundle();
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "gg-motion-skill-"));
     try {
       const skillsDir = path.join(root, "skills");
@@ -152,7 +156,7 @@ describe("Motion agent", () => {
         path.join(skillsDir, "future-skill", "SKILL.md"),
         "---\nname: future-skill\ndescription: A future craft skill\n---\nApply this craft.\n",
       );
-      const skills = await loadMotionSkills({ ...bundle, root, skillsDir });
+      const skills = await loadMotionSkills({ skillsDir });
       expect(skills).toHaveLength(1);
       expect(skills[0]?.content).toBe("Apply this craft.");
       expect(skills[0]?.name).toBe("future-skill");

@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { slowRevParseGit } from "../test-support/slow-git.js";
+import { slowRevParseGit } from "@kenkaiiii/gg-engine/internal/test-support/slow-git.js";
 import { readGitState, resolveGitCwd } from "./git-target.js";
 
 const execFileAsync = promisify(execFile);

@@ -1,0 +1,45 @@
+{
+  "name": "@kenkaiiii/gg-protocol",
+  "version": "6.4.0",
+  "type": "module",
+  "description": "TypeScript types for the HTTP contract between the GG Coder desktop app and its engine sidecar. Types only, no runtime code.",
+  "author": "Ken Kai",
+  "keywords": [
+    "gg-coder",
+    "protocol",
+    "types",
+    "typescript"
+  ],
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KenKaiii/gg-framework.git",
+    "directory": "packages/gg-protocol"
+  },
+  "homepage": "https://github.com/KenKaiii/gg-framework/tree/main/packages/gg-protocol#readme",
+  "bugs": {
+    "url": "https://github.com/KenKaiii/gg-framework/issues"
+  },
+  "exports": {
+    ".": {
+      "@kenkaiiii/source": "./src/index.ts",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "scripts": {
+    "clean": "node --eval \"fs.rmSync('dist', { recursive: true, force: true })\"",
+    "build": "pnpm clean && tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

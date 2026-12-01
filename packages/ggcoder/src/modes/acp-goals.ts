@@ -10,10 +10,13 @@ import {
   listGoals,
   type GoalRecord,
   type GoalResult,
-} from "../core/goals-store.js";
-import { summarizeGoal, type GoalSummaryWithSessionId } from "../core/goal-summary.js";
-import { SessionManager } from "../core/session-manager.js";
-import type { SubAgentSnapshot } from "../core/subagent-manager.js";
+} from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
+import {
+  summarizeGoal,
+  type GoalSummaryWithSessionId,
+} from "@kenkaiiii/gg-engine/internal/core/goal-summary.js";
+import { SessionManager } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import type { SubAgentSnapshot } from "@kenkaiiii/gg-engine/internal/core/subagent-manager.js";
 import type { AppAttachment } from "../app-sidecar/attachments.js";
 
 /** `_gg/goals/list` row: the sidecar's GoalSummary, addressed by session id. */

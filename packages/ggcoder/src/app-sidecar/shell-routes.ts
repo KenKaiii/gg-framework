@@ -1,5 +1,5 @@
 import type http from "node:http";
-import { log } from "../core/logger.js";
+import { log } from "@kenkaiiii/gg-core";
 import { readBody, json } from "./http.js";
 import { loadShellTrusted, saveShellTrusted } from "./app-settings.js";
 import { formatShellContext, parseShellRunBody, type ShellRunEnd } from "./shell-runs.js";

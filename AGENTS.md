@@ -15,16 +15,16 @@ Never commit with `--no-verify`.
 
 <!-- gg:init:start -->
 
-GG Coder: a React+Tauri desktop app (`gg-app`) driving agents in a Node sidecar (`ggcoder`).
+GG Coder: a React+Tauri desktop app (`gg-app`) driving agents in a Node sidecar (`ggcoder`, running the `gg-engine` engine).
 
 - User-facing work must work in `gg-app`; a CLI/Ink-only change is incomplete.
 - Read `CONTEXT.md` before naming anything.
-- `gg-app` reaches the engine over HTTP only. `gg-core` depends only on `gg-ai` and owns model and auth logic.
+- `gg-app` reaches the engine over HTTP only; the shared request/response types live in `gg-protocol` (types only). `gg-core` depends only on `gg-ai` and owns model and auth logic.
 - Retired, never re-add to builds or releases: Realtime Voice, Boss, Editor, Premiere Panel, Eyes.
 
 ## Build and test
 
-- Packages resolve each other through `dist`: run `pnpm build` before `pnpm check`, `pnpm test` or `pnpm --filter gg-app tauri dev`. After engine or Rust edits, rebuild and restart the app.
+- `pnpm check` and `pnpm test` read other workspace packages from `src/` (the `@kenkaiiii/source` export condition), so they need no build. `pnpm --filter gg-app tauri dev`, the sidecar bundle and the CI gates use `dist`: run `pnpm build` first, and after engine or Rust edits rebuild and restart the app.
 - One test file: `pnpm --filter <pkg> test <name>`. Adding `--` runs the whole suite, and the repo root has no vitest config.
 - pnpm settings live in `pnpm-workspace.yaml`, not package.json. A new native dep must be added to `onlyBuiltDependencies` or its install script silently doesn't run.
 - `patches/ink@6.8.0.patch` is not applied; ggcoder uses the fork `@kenkaiiii/ink`.
@@ -36,7 +36,7 @@ GG Coder: a React+Tauri desktop app (`gg-app`) driving agents in a Node sidecar 
 - A new sidecar feature needs four parts: sidecar handler, Rust `#[tauri::command]` proxy that attaches the session, its `generate_handler!` entry, and a typed `agent.ts` wrapper that awaits `waitForReady()`.
 - `~/.gg/gg-app.json` is written by Rust and the sidecar: change its schema on both sides, and merge your own key under the lock instead of overwriting the file.
 - App-visible agent errors go through `broadcastError` in `app-sidecar.ts`, never a raw provider string.
-- Passing `skills` to `AgentSession` disables skill discovery; Motion relies on this, so keep `assets/motion/skills` out of `assets/skills`.
+- Passing `skills` to `AgentSession` disables skill discovery; Motion relies on this, so keep `ggcoder/assets/motion/skills` out of `gg-engine/assets/skills`.
 - Rust: resolve `~/.gg` paths with `paths::home_dir()` and spawn children through `hide_console`; anything else breaks only on Windows.
 - The packaged sidecar runs Node 24.22.3, not your dev Node. A new native, WASM, lazily loaded or spawned package must be externalized in `bundle-sidecar.mjs` (peers in `RUNTIME_PEERS`). Both fail only in installed builds.
 - App logs are in `~/.gg/gg-app-sidecar.log`, not `debug.log`.

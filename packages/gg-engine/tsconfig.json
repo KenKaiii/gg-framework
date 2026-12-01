@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    // Workspace packages resolve to their src/ (see each package.json "exports").
+    "customConditions": ["@kenkaiiii/source"],
+    "resolveJsonModule": true
+  },
+  "include": ["src"]
+}

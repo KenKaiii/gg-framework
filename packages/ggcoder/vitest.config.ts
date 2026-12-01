@@ -2,7 +2,13 @@ import os from "node:os";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
 
+// Workspace packages resolve to their src/, so tests need no build. Vite's
+// default conditions are listed too because setting the option replaces them.
+const conditions = ["@kenkaiiii/source", "module", "node", "development|production"];
+
 export default defineConfig({
+  resolve: { conditions },
+  ssr: { resolve: { conditions } },
   test: {
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     // Ink suppresses incremental frame writes when `is-in-ci` detects CI

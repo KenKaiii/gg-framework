@@ -24,46 +24,75 @@ import {
   type ThinkingLevel,
   type TextContent,
 } from "@kenkaiiii/gg-ai";
-import { downscaleForPreview, extractMediaPaths, type ImageAttachment } from "../utils/image.js";
+import {
+  downscaleForPreview,
+  extractMediaPaths,
+  type ImageAttachment,
+} from "@kenkaiiii/gg-engine/internal/utils/image.js";
 import type { AgentTool, AgentTurnTiming } from "@kenkaiiii/gg-agent";
 import {
   buildSubAgentCompletionFollowUp,
   type SubAgentManager,
   type SubAgentSnapshot,
-} from "../core/subagent-manager.js";
-import { buildHostCompletionGateFollowUp } from "../core/process-gate.js";
+} from "@kenkaiiii/gg-engine/internal/core/subagent-manager.js";
+import { buildHostCompletionGateFollowUp } from "@kenkaiiii/gg-engine/internal/core/process-gate.js";
 import { useAgentLoop, type StreamSnapshot, type UserContent } from "./hooks/useAgentLoop.js";
 import { useTranscriptHistory } from "./hooks/useTranscriptHistory.js";
 import type { PasteInfo } from "./components/InputArea.js";
 import type { SubAgentInfo } from "./components/SubAgentPanel.js";
-import type { SubAgentUpdate, SubAgentDetails } from "../tools/subagent.js";
-import { createWebSearchTool } from "../tools/web-search.js";
+import type {
+  SubAgentUpdate,
+  SubAgentDetails,
+} from "@kenkaiiii/gg-engine/internal/tools/subagent.js";
+import { createWebSearchTool } from "@kenkaiiii/gg-engine/internal/tools/web-search.js";
 import { ChatScreen } from "./components/ChatScreen.js";
 import type { LiveToolEntry } from "./components/LiveToolPanel.js";
 import { LIVE_TOOL_PANEL_ROWS } from "./components/LiveToolPanel.js";
 import { FullScreenOverlayRouter } from "./components/FullScreenOverlayRouter.js";
 import { SessionSummaryDisplay } from "./components/SessionSummary.js";
 import type { SlashCommandInfo } from "./components/SlashCommandMenu.js";
-import type { ProcessManager } from "../core/process-manager.js";
+import type { ProcessManager } from "@kenkaiiii/gg-engine/internal/core/process-manager.js";
 import { useTheme, useSetTheme, type ThemeName } from "./theme/theme.js";
 import { useTerminalTitle } from "./hooks/useTerminalTitle.js";
-import { getGitBranch } from "../utils/git.js";
-import { getAuthStorageKeys, getModel, getVideoByteLimit } from "../core/model-registry.js";
-import { SessionManager, type TurnMetricPayload } from "../core/session-manager.js";
-import { describeUserInput, log } from "../core/logger.js";
+import { getGitBranch } from "@kenkaiiii/gg-engine/internal/utils/git.js";
+import {
+  getAuthStorageKeys,
+  getModel,
+  getVideoByteLimit,
+  log,
+  apiKeyStorageKeys,
+} from "@kenkaiiii/gg-core";
+import {
+  SessionManager,
+  type TurnMetricPayload,
+} from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { describeUserInput } from "@kenkaiiii/gg-engine/internal/core/logger.js";
 import {
   getPendingUpdate,
   startPeriodicUpdateCheck,
   stopPeriodicUpdateCheck,
-} from "../core/auto-update.js";
-import { SettingsManager, type Settings } from "../core/settings-manager.js";
-import { PROMPT_COMMANDS } from "../core/prompt-commands.js";
-import { loadCustomCommands, type CustomCommand } from "../core/custom-commands.js";
-import { detectLanguages, type LanguageId } from "../core/language-detector.js";
+} from "@kenkaiiii/gg-engine/internal/core/auto-update.js";
+import {
+  SettingsManager,
+  type Settings,
+} from "@kenkaiiii/gg-engine/internal/core/settings-manager.js";
+import { PROMPT_COMMANDS } from "@kenkaiiii/gg-engine/internal/core/prompt-commands.js";
+import {
+  loadCustomCommands,
+  type CustomCommand,
+} from "@kenkaiiii/gg-engine/internal/core/custom-commands.js";
+import {
+  detectLanguages,
+  type LanguageId,
+} from "@kenkaiiii/gg-engine/internal/core/language-detector.js";
 import { planLanguagePackUpdate } from "./language-pack-update.js";
-import { detectVerifyCommands } from "../core/verify-commands.js";
-import type { Skill } from "../core/skills.js";
-import type { CheckpointInfo, CheckpointStore, RestoreMode } from "../core/checkpoint-store.js";
+import { detectVerifyCommands } from "@kenkaiiii/gg-engine/internal/core/verify-commands.js";
+import type { Skill } from "@kenkaiiii/gg-engine/internal/core/skills.js";
+import type {
+  CheckpointInfo,
+  CheckpointStore,
+  RestoreMode,
+} from "@kenkaiiii/gg-engine/internal/core/checkpoint-store.js";
 import { RewindOverlay } from "./components/RewindOverlay.js";
 import {
   extractPlanSteps,
@@ -73,12 +102,14 @@ import {
   segmentDisplayText,
   stripDoneMarkers,
   type PlanStep,
-} from "../utils/plan-steps.js";
-import type { MCPClientManager } from "../core/mcp/index.js";
-import { getAllMcpServers, usesZaiMcpServers } from "../core/mcp/index.js";
-import type { AuthStorage } from "../core/auth-storage.js";
-import { apiKeyStorageKeys } from "@kenkaiiii/gg-core";
-import { resolveClaudeCodeProcess } from "../core/claude-code/complete.js";
+} from "@kenkaiiii/gg-engine/internal/utils/plan-steps.js";
+import type { MCPClientManager } from "@kenkaiiii/gg-engine/internal/core/mcp/index.js";
+import {
+  getAllMcpServers,
+  usesZaiMcpServers,
+} from "@kenkaiiii/gg-engine/internal/core/mcp/index.js";
+import type { AuthStorage } from "@kenkaiiii/gg-core";
+import { resolveClaudeCodeProcess } from "@kenkaiiii/gg-engine/internal/core/claude-code/complete.js";
 import {
   trimFlushedItems,
   flushOnTurnText,
@@ -90,13 +121,19 @@ import {
   splitAssistantStreamingText,
   estimateRenderedRows,
 } from "./utils/assistant-stream-split.js";
-import { getNextPendingTask, markTaskInProgress } from "../core/tasks-store.js";
+import {
+  getNextPendingTask,
+  markTaskInProgress,
+} from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
 import type { TerminalHistoryPrinter } from "./terminal-history.js";
 import { buildUserContentWithAttachments } from "./prompt-routing.js";
 import { submitPromptCommand } from "./submit-prompt-command.js";
 import { handleUiSlashCommand } from "./submit-slash-commands.js";
-import { buildLoopBreakMessage, evaluateLoopBreak } from "../core/loop-breaker.js";
-import { buildRegroundingMessage } from "../core/regrounding.js";
+import {
+  buildLoopBreakMessage,
+  evaluateLoopBreak,
+} from "@kenkaiiii/gg-engine/internal/core/loop-breaker.js";
+import { buildRegroundingMessage } from "@kenkaiiii/gg-engine/internal/core/regrounding.js";
 import { getNextThinkingLevel, isThinkingLevelSupported } from "./thinking-level.js";
 import {
   getDoneFlushDecision,

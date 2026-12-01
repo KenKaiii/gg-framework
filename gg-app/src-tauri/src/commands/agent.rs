@@ -768,6 +768,64 @@ pub(crate) async fn agent_git_switch_branch(
     sidecar_json(res).await
 }
 
+/// Proxy: what the Git panel's ship button would do now (commit, push, PR, pull).
+#[tauri::command]
+pub(crate) async fn agent_git_ship_state(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .get(format!("{}/git/ship", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: an AI commit message for the working tree's changes (a plain
+/// fallback when the model can't write one).
+#[tauri::command]
+pub(crate) async fn agent_git_ship_message(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/git/ship/message", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: run the ship action the user confirmed. Git's own output comes back
+/// in the body (`ok: false`) so the modal can show it.
+#[tauri::command]
+pub(crate) async fn agent_git_ship(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    kind: String,
+    message: String,
+    new_branch: bool,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/git/ship", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({ "kind": kind, "message": message, "newBranch": new_branch }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
 /// Proxy: the project health checklist (`.gg-checklist.json` joined with the
 /// built-in items and their current status). A corrupt record surfaces as Err.
 #[tauri::command]

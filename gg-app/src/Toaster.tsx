@@ -126,6 +126,18 @@ export function Toaster(): React.ReactElement {
               <Icon size={14} />
             </span>
             <span className="toast-msg">{t.message}</span>
+            {t.action && (
+              <button
+                type="button"
+                className="toast-action"
+                onClick={() => {
+                  t.action?.onClick();
+                  dismissToast(t.id);
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
             <button className="toast-close" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
               <XIcon size={13} />
             </button>

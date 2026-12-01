@@ -1,0 +1,130 @@
+import type { ChatAgentId } from "./chat.js";
+
+export type WorkspaceMode = "code" | "chat" | "motion";
+
+/** A session still working after its window switched away (GET /sessions/background). */
+export interface BackgroundSession {
+  sessionId: string;
+  sessionPath: string | null;
+  cwd: string;
+  mode: WorkspaceMode;
+  chatAgent: ChatAgentId;
+  /** Its first prompt (or chosen title), so a sidebar can list it before its file is listed. */
+  title: string | null;
+}
+
+export type PullPhase = "preparing" | "downloading" | "verifying" | "success" | "error";
+
+/** Live state of the one `ollama pull` the sidecar runs at a time. */
+export interface HfPullState {
+  repo: string;
+  /** Full local model id once pulled, e.g. `hf.co/org/repo:Q4_K_M`. */
+  model: string;
+  tag: string | null;
+  file: string;
+  sizeBytes: number;
+  phase: PullPhase;
+  percent: number;
+  detail?: string;
+  error?: string;
+}
+
+/** This window's live preview: the running web app in the browser, with the chat on it. */
+export interface LivePreviewStatus {
+  running: boolean;
+  /** The link to open in the browser. */
+  url: string | null;
+  /** The dev server it shows. */
+  target: string | null;
+  /** No dev server runs for this project: start one, or type its address. */
+  needsUrl?: boolean;
+  /** The window shows the preview in its own panel, so nothing opens a browser for it. */
+  inApp?: boolean;
+  /** From the status check only: whether the dev server still answers. */
+  up?: boolean;
+  error?: string;
+}
+
+/** A `!` picker entry: a command the user ran here, or one that fits the project. */
+export interface ShellSuggestion {
+  command: string;
+  /** Times the user ran it in this project; 0 for a project suggestion. */
+  count: number;
+  /** Where a never-run suggestion comes from, e.g. "package.json". */
+  source?: string;
+}
+
+/** A skill that discovery refused to load because the safety scan caught it. */
+export interface BlockedSkill {
+  name: string;
+  /** The skill's file (flat layout) or folder (SKILL.md layout). */
+  path: string;
+  /** Where it came from: "project", "global", "bundled" or "motion". */
+  scope: string;
+  /** Plain words: what the skill tried to do. */
+  reason: string;
+  /** Content hash of what was scanned; "" when the block isn't about content. */
+  hash: string;
+}
+
+/** One entry of GET /commands: a built-in prompt template or a `.gg/commands` file. */
+export interface SlashCommandInfo {
+  name: string;
+  aliases: string[];
+  description: string;
+  source: "built-in" | "custom";
+}
+
+export interface RadioStation {
+  /** Stable identifier used by the picker + state. */
+  id: string;
+  /** Display name in the picker. */
+  name: string;
+  /** Short subtitle shown next to the name. */
+  description: string;
+  /** Direct stream URL — must be MP3/AAC/Ogg, anything mpv handles. */
+  url: string;
+}
+
+/**
+ * One piece of an enhanced prompt. A `text` segment is verbatim prose; a `term`
+ * segment is a corrected technical term the model swapped in, carrying the
+ * user's `original` phrasing (and an optional `note`) so the UI can teach the
+ * difference via a tooltip.
+ */
+export type PromptSegment =
+  { kind: "text"; text: string } | { kind: "term"; text: string; original: string; note?: string };
+
+export interface EnhanceResult {
+  /** The plain rewritten prompt — exactly what gets sent to the agent. */
+  enhanced: string;
+  /** The same prompt split into prose + corrected-term segments for the UI. */
+  segments: PromptSegment[];
+}
+
+/** One configured MCP server joined with its live connection status. */
+export interface McpServerRow {
+  name: string;
+  scope: "global" | "project";
+  ok: boolean;
+  toolCount: number;
+  error?: string;
+  /** "http" for http/sse transports, "stdio" for spawned processes. */
+  kind: "stdio" | "http";
+  /** Transport summary for display (URL or command+args). */
+  summary: string;
+  /** True when the server needs an interactive OAuth login before it connects. */
+  requiresAuth?: boolean;
+  /** gg-safe: one line per tool the guard hid from the model. */
+  warning?: string;
+}
+
+export type SubscriptionUsageProvider = "anthropic" | "moonshot";
+
+export interface SubscriptionUsageWindow {
+  kind: "current" | "weekly";
+  label: string;
+  usedPercent: number;
+  /** Unix epoch milliseconds. */
+  resetsAt?: number;
+}

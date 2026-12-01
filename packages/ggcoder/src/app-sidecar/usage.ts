@@ -5,9 +5,18 @@ import {
   SubscriptionUsageError,
   type SubscriptionUsageProvider,
   type SubscriptionUsageSnapshot,
+  log,
 } from "@kenkaiiii/gg-core";
-import type { AuthStorage } from "../core/auth-storage.js";
-import { log } from "../core/logger.js";
+import type { AuthStorage } from "@kenkaiiii/gg-core";
+import type {
+  SubscriptionUsageProvider as WireProvider,
+  SubscriptionUsageWindow,
+} from "@kenkaiiii/gg-protocol";
+
+// gg-core can't depend on gg-protocol, so check here that its usage matches the wire types.
+const _matchesWire = (
+  s: SubscriptionUsageSnapshot,
+): { provider: WireProvider; windows: SubscriptionUsageWindow[] } => s;
 
 export type UsageResult =
   | (SubscriptionUsageSnapshot & { connected: true; error?: never; stale?: boolean })

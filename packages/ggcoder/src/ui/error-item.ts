@@ -1,5 +1,5 @@
 import { formatError } from "@kenkaiiii/gg-ai";
-import { log } from "../core/logger.js";
+import { log } from "@kenkaiiii/gg-core";
 import type { ErrorItem } from "./app-items.js";
 
 /** Where GG Coder bugs should be reported. Surfaced in the guidance line. */
@@ -14,7 +14,7 @@ export function toErrorItem(err: unknown, id: string, contextPrefix?: string): E
   const f = formatError(err);
   const headline = contextPrefix ? `${contextPrefix} — ${f.headline}` : f.headline;
   const guidance =
-    f.source === "ggcoder"
+    f.source === "app"
       ? `This looks like a GG Coder bug — please send it to the dev at ${GGCODER_BUG_REPORT_URL}.`
       : f.guidance;
 

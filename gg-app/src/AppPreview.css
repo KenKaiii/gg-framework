@@ -40,7 +40,7 @@
   animation-duration: 1s;
 }
 /* The title row's keys never shrink or clip: the title truncates first. */
-:is(.head-trail, .wtrail):has(> .live-key, > .commit-key, > .clean-mark) {
+:is(.head-trail, .wtrail):has(> .live-key, > .git-ship, > .clean-mark) {
   flex: none;
 }
 /* A narrow chat head keeps the Live key as its dot (its name stays in aria-label). */

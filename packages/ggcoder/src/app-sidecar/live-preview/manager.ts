@@ -9,21 +9,8 @@ import type { SessionContext, SseClient } from "../session-types.js";
 import { detectDevUrl, type DetectOptions } from "./dev-url.js";
 import { createFrameServer, type FrameServer, type FrameTab } from "./frame-server.js";
 import { createPreviewProxy, defaultDownPage, type PreviewProxy } from "./proxy.js";
-
-export interface LivePreviewStatus {
-  running: boolean;
-  /** The link to open in the browser. */
-  url: string | null;
-  /** The dev server it shows. */
-  target: string | null;
-  /** No dev server runs for this project: start one, or type its address. */
-  needsUrl?: boolean;
-  /** The window shows the preview in its own panel, so nothing opens a browser for it. */
-  inApp?: boolean;
-  /** From the status check only: whether the dev server still answers. */
-  up?: boolean;
-  error?: string;
-}
+import type { LivePreviewStatus } from "@kenkaiiii/gg-protocol";
+export type { LivePreviewStatus };
 
 export interface LivePreviewManagerDeps {
   /** Create (and register) a session in `cwd` that the app never shows as a window. */

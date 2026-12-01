@@ -6,13 +6,12 @@ import {
   CHAT_FOLDER_NAME,
   chatAgentSessionsDir,
   sessionsDirForChatAgent,
-  type ChatAgentId,
 } from "./chat-agents/index.js";
 import {
   listForeignSessions,
   listRecentSessions,
   type RecentSession,
-} from "./core/project-discovery.js";
+} from "@kenkaiiii/gg-engine/internal/core/project-discovery.js";
 import { MOTION_SESSIONS_QUERY, motionSessionsDir } from "./motion-agent/motion-agent.js";
 
 const CODING_SESSION_LIMIT = 5;
@@ -21,7 +20,7 @@ const MOTION_SESSION_LIMIT = 30;
 /** Foreign rows are additive, so keep them a short tail under the native list. */
 const FOREIGN_SESSION_LIMIT = 5;
 
-export type SidecarSession = RecentSession & { chatAgent?: ChatAgentId };
+export type SidecarSession = RecentSession;
 
 /** Chats from before the GG Chat folder were saved against the projects root itself. */
 function chatListingCwds(cwd: string): string[] {

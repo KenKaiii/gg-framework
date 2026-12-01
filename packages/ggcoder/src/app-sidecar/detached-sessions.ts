@@ -1,17 +1,8 @@
 import path from "node:path";
 import type { ChatAgentId } from "../chat-agents/index.js";
 import type { WorkspaceMode } from "./session-types.js";
-
-/** A session still working after its window switched away (GET /sessions/background). */
-export interface BackgroundSession {
-  sessionId: string;
-  sessionPath: string | null;
-  cwd: string;
-  mode: WorkspaceMode;
-  chatAgent: ChatAgentId;
-  /** Its first prompt (or chosen title), so a sidebar can list it before its file is listed. */
-  title: string | null;
-}
+import type { BackgroundSession } from "@kenkaiiii/gg-protocol";
+export type { BackgroundSession };
 
 /** What the registry needs from a live session. */
 export interface DetachableSession {

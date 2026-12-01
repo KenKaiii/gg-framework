@@ -413,6 +413,74 @@
 .srow:is([data-state="run"], [data-state="ask"], [data-unread]) .t {
   font-weight: 500;
 }
+/* Pinned items reorder by drag. A grab hand says they can be picked up; the
+   picked-up item lifts onto a raised card and follows the pointer while the
+   others slide aside to open the slot it will land in. */
+.slist [data-pin-key] {
+  position: relative;
+  border-radius: var(--radius-button);
+}
+.slist [data-pin-key] :is(.srow, .proj-row),
+.slist .srow[data-pin-key] {
+  cursor: grab;
+}
+.slist [data-pin-sorting] > [data-pin-key] {
+  transition: transform 200ms var(--ease-out);
+}
+.slist [data-pin-sorting] > [data-pin-key][data-dragging] {
+  z-index: 2;
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  scale: 1.03;
+  transition:
+    scale 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    background-color 160ms var(--ease-out);
+  animation: pin-lift 160ms var(--ease-out);
+}
+.slist [data-pin-sorting] > [data-pin-key][data-dragging] :is(.srow, .proj-row) {
+  color: var(--text);
+}
+/* Released: glide into the slot and set down. */
+.slist [data-pin-sorting] > [data-pin-key][data-settling] {
+  scale: 1;
+  box-shadow: none;
+  transition:
+    transform 180ms var(--ease-out),
+    scale 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out),
+    background-color 180ms var(--ease-out);
+}
+.slist [data-pin-instant] > [data-pin-key] {
+  transition: none !important;
+}
+/* Moved from the keyboard: a brief wash where it now sits. */
+.slist [data-pin-key][data-moved] {
+  animation: pin-moved 600ms var(--ease-out);
+}
+html.pin-grabbing,
+html.pin-grabbing * {
+  cursor: grabbing !important;
+}
+@keyframes pin-lift {
+  from {
+    scale: 1;
+    box-shadow: none;
+  }
+}
+@keyframes pin-moved {
+  from {
+    background: var(--surface-2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slist [data-pin-key],
+  .slist [data-pin-sorting] > [data-pin-key] {
+    transition: none !important;
+    animation: none !important;
+  }
+}
 /* Archived rows (shown on request) sit dim. */
 .srow[data-archived] {
   opacity: 0.55;
@@ -2085,6 +2153,13 @@
   text-decoration-color: rgb(var(--ink-rgb) / 0.3);
   text-underline-offset: 2px;
   transition: text-decoration-color var(--t-fast);
+}
+button.ilink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
 }
 .ilink:hover {
   text-decoration-color: currentColor;

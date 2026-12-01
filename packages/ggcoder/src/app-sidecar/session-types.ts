@@ -1,15 +1,15 @@
 import type http from "node:http";
-import type { AgentSession } from "../core/agent-session.js";
+import type { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import type { ChatAgentId } from "../chat-agents/index.js";
 import type { ChildProcess } from "node:child_process";
-import type { PullPhase } from "../hf-pull.js";
+import type { HfPullState, WorkspaceMode } from "@kenkaiiii/gg-protocol";
 
 export interface SseClient {
   id: number;
   res: http.ServerResponse;
 }
 
-export type WorkspaceMode = "code" | "chat" | "motion";
+export type { WorkspaceMode };
 
 /** Unknown or missing modes fall back to the coding agent. */
 export function parseWorkspaceMode(value: unknown): WorkspaceMode {
@@ -50,15 +50,7 @@ export interface SessionContext {
   gitDir?: () => string;
 }
 
-export interface HfPullState {
-  repo: string;
-  model: string;
-  tag: string | null;
-  file: string;
-  sizeBytes: number;
-  phase: PullPhase;
-  percent: number;
-  detail?: string;
-  error?: string;
+/** The sidecar's running `ollama pull`: the wire state plus its process. */
+export interface HfPullJob extends HfPullState {
   child: ChildProcess | null;
 }
