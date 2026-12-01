@@ -962,3 +962,152 @@ describe("streamOpenAI reasoning-field detection", () => {
     );
   });
 });
+
+describe("streamOpenAI text-form tool calls", () => {
+  afterEach(() => {
+    createMock.mockReset();
+  });
+
+  const bash = {
+    name: "bash",
+    description: "Run a command",
+    parameters: z.object({ command: z.string(), timeout: z.number().optional() }),
+  };
+
+  function textStream(
+    pieces: string[],
+    extra: Partial<OpenAI.ChatCompletionChunk.Choice.Delta> = {},
+  ): AsyncIterable<OpenAI.ChatCompletionChunk> {
+    return (async function* () {
+      for (const content of pieces) {
+        yield {
+          id: "chatcmpl_t",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: "test",
+          choices: [{ index: 0, delta: { content }, finish_reason: null }],
+        };
+      }
+      yield {
+        id: "chatcmpl_t",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "test",
+        choices: [{ index: 0, delta: extra, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      };
+    })() as AsyncIterable<OpenAI.ChatCompletionChunk>;
+  }
+
+  async function run(stream: unknown, streaming = true) {
+    createMock.mockResolvedValueOnce(stream);
+    const result = streamOpenAI({
+      provider: "local",
+      model: "qwen3-coder",
+      messages: [{ role: "user", content: "list files" }],
+      tools: [bash],
+      apiKey: "token",
+      streaming,
+    });
+    const events = [];
+    for await (const event of result) events.push(event);
+    const text = events.map((e) => (e.type === "text_delta" ? e.text : "")).join("");
+    return { events, text, response: await result.response };
+  }
+
+  it("runs a tool call the model wrote as text, and hides the markup", async () => {
+    const { events, text, response } = await run(
+      textStream([
+        "Listing.\n<tool_",
+        'call>\n{"name": "bash", "arguments": {"command": "ls"}}\n',
+        "</tool_call>",
+      ]),
+    );
+    expect(text).toBe("Listing.\n");
+    expect(response.stopReason).toBe("tool_use");
+    expect(response.message.content).toEqual([
+      { type: "text", text: "Listing.\n" },
+      {
+        type: "tool_call",
+        id: expect.stringMatching(/^call_text_/),
+        name: "bash",
+        args: { command: "ls" },
+      },
+    ]);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "toolcall_done", name: "bash", args: { command: "ls" } }),
+    );
+  });
+
+  it("reads function_calls blocks with parameters typed by the schema", async () => {
+    const { response } = await run(
+      textStream([
+        '<function_calls>\n<invoke name="bash">\n<parameter name="command">npm test</parameter>\n',
+        '<parameter name="timeout">60</parameter>\n</invoke>\n</function_calls>',
+      ]),
+    );
+    expect(response.stopReason).toBe("tool_use");
+    expect(response.message.content).toEqual([
+      expect.objectContaining({ name: "bash", args: { command: "npm test", timeout: 60 } }),
+    ]);
+  });
+
+  it("shows markup for an unknown tool as plain text", async () => {
+    const markup = '<tool_call>{"name": "delete_repo", "arguments": {}}</tool_call>';
+    const { text, response } = await run(textStream(["Here: ", markup]));
+    expect(text).toBe(`Here: ${markup}`);
+    expect(response.stopReason).toBe("stop_sequence");
+  });
+
+  it("leaves text alone when the model also sent structured calls", async () => {
+    const markup = '<tool_call>{"name": "bash", "arguments": {"command": "ls"}}</tool_call>';
+    const { text, response } = await run(
+      textStream([markup], {
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_1",
+            type: "function",
+            function: { name: "bash", arguments: '{"command":"pwd"}' },
+          },
+        ],
+      }),
+    );
+    expect(text).toBe(markup);
+    const calls = (response.message.content as Array<{ type: string; id?: string }>).filter(
+      (c) => c.type === "tool_call",
+    );
+    expect(calls.map((c) => c.id)).toEqual(["call_1"]);
+  });
+
+  it("does the same without streaming", async () => {
+    const { text, response, events } = await run(
+      {
+        id: "chatcmpl_n",
+        object: "chat.completion",
+        created: 1,
+        model: "test",
+        choices: [
+          {
+            index: 0,
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              content:
+                'On it.\n<tool_call>{"name":"bash","arguments":{"command":"ls"}}</tool_call>',
+            },
+          },
+        ],
+      },
+      false,
+    );
+    expect(text).toBe("On it.");
+    expect(response.stopReason).toBe("tool_use");
+    const done = events.find((e) => e.type === "toolcall_done") as { id: string } | undefined;
+    expect(response.message.content).toEqual([
+      { type: "text", text: "On it." },
+      { type: "tool_call", id: done?.id, name: "bash", args: { command: "ls" } },
+    ]);
+    expect(events.at(-1)).toEqual({ type: "done", stopReason: "tool_use" });
+  });
+});

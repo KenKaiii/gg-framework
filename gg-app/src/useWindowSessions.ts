@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getSettings,
   listGoals,
@@ -7,7 +7,10 @@ import {
   waitForReady,
   type GoalSummary,
   listBackgroundSessions,
+  setTrayBackground,
   listWindowSessions,
+  isAppFocused,
+  notify,
   onWindowSessions,
   subscribe,
   type BackgroundSession,
@@ -28,6 +31,15 @@ import {
   type SessionMarks,
 } from "./session-marks";
 import { useUnreadTracking } from "./session-unread";
+import { groupAlerts, useSessionAlerts, type SessionAlert } from "./session-alerts";
+
+// Banners are for when GG Coder isn't in front: inside it, the sidebar and sounds already say so.
+async function deliverAlerts(alerts: SessionAlert[]): Promise<void> {
+  if (await isAppFocused()) return;
+  const banner = groupAlerts(alerts);
+  if (banner) await notify(banner.title, banner.body);
+}
+const onAlerts = (alerts: SessionAlert[]): void => void deliverAlerts(alerts);
 
 /** The row flags for a listed session's marks. */
 function markFlags(path: string, marks: SessionMarks): { pinned?: true; archived?: true } {
@@ -352,21 +364,29 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
     const timer = setTimeout(() => setResuming([]), RESUME_GRACE_MS);
     return () => clearTimeout(timer);
   }, [resuming]);
+  // Set once the daemon's list arrives, so a new window never clears the tray with its empty start.
+  const heard = useRef(false);
   useEffect(
     () =>
       subscribe((e) => {
         if (e.type !== "background_sessions") return;
         const sessions = (e.data as { sessions?: unknown } | null)?.sessions;
-        if (Array.isArray(sessions)) setList(sessions as BackgroundSession[]);
+        if (!Array.isArray(sessions)) return;
+        heard.current = true;
+        setList(sessions as BackgroundSession[]);
       }),
     [],
   );
+  useEffect(() => {
+    if (heard.current) void setTrayBackground(list);
+  }, [list]);
   const key = windowsKey(windows);
   useEffect(() => {
     let alive = true;
     void listBackgroundSessions()
       .then((sessions) => {
         if (!alive) return;
+        heard.current = true;
         setList(sessions);
         setPending([]);
       })
@@ -421,6 +441,7 @@ export function useSidebarProjects(refreshSignal = 0): {
   const windows = useWindowSessions();
   const background = useBackgroundSessions(windows);
   useUnreadTracking(windows, background, windowLabel);
+  useSessionAlerts(windows, background, windowLabel, onAlerts);
   const marks = useSessionMarks();
   const [lists, setLists] = useState<{
     projects: DiscoveredProject[];

@@ -1,4 +1,4 @@
-import type { AskUserPrompt, AttachmentChip, PromptSegment } from "./agent";
+import type { AskUserPrompt, AttachmentChip, PrAnswer, PrRef, PromptSegment } from "./agent";
 import type { ChatErrorItem } from "./chat-error";
 import type { HookKind, VerificationReason } from "./HookNotice";
 import type { PlanDecision } from "./PlanDecisionNotice";
@@ -51,6 +51,8 @@ export type Item =
       // Coder" label in Ken's color (like a slash command shows `/name`), instead
       // of the full prompt body that was actually sent to GG Coder.
       kenSent?: boolean;
+      // Sent from a PR card's Ship it / Request changes: the card it answered.
+      prAnswer?: PrAnswer;
     }
   | { kind: "assistant"; id: number; text: string }
   // Ken Kai (mentor agent) reply — magenta-tinted bubble + "Ken Kai" badge,
@@ -109,6 +111,10 @@ export type Item =
   // A command the user ran themselves (`!cmd`). Its output streams through the
   // live-text store while it runs; `output` holds it once finished.
   | ShellItem
+  // A PR the agent opened or found: shown after the run's reply, with Ship it /
+  // Request changes. Its answer is read from the user's later replies. `after`
+  // marks the card that moved to the end once the run its answer started ended.
+  | { kind: "pr_card"; id: number; pr: PrRef; after?: "ship" | "changes" }
   // A task kicked off from the Tasks modal (shown at the top of its session).
   | { kind: "task"; id: number; title: string }
   // Sub-agents delegated in a turn — a live, in-chat feed of each one's tools.

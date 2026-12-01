@@ -15,6 +15,7 @@ import { SessionManager } from "./session-manager.js";
 import { withContextFiles } from "./context-files.js";
 import type { AgentNotificationQueue } from "./agent-notifications.js";
 import type { AcceptanceCheck } from "./acceptance-checks.js";
+import { PullRequestRecorder } from "./pull-requests.js";
 import {
   clearTurnRecord,
   readTurnRecord,
@@ -60,6 +61,8 @@ export interface SubAgentSnapshot {
    * (`2/3 passed, 1 unverified`); the per-check lines ride in `receipt`.
    */
   acceptance?: string;
+  /** PR links the child has opened (or found already open), oldest first. */
+  pull_requests?: string[];
   error?: string;
   agent_name?: string;
   provider?: string;
@@ -216,6 +219,7 @@ export function buildSubAgentCompletionFollowUp(
 export class SubAgentManager {
   private readonly workers = new Map<string, WorkerRecord>();
   private readonly snapshots = new Map<string, SubAgentSnapshot>();
+  private readonly pullRequests = new Map<string, PullRequestRecorder>();
   private readonly listeners = new Set<(snapshot: SubAgentSnapshot) => void>();
   private shuttingDown = false;
   private shutdownPromise?: Promise<void>;
@@ -981,6 +985,18 @@ export class SubAgentManager {
         worker.updated_at = Date.now();
         return;
       }
+      if (event === "tool_call_start" || event === "tool_call_end") {
+        let recorder = this.pullRequests.get(worker.agent_id);
+        if (!recorder) {
+          recorder = new PullRequestRecorder();
+          this.pullRequests.set(worker.agent_id, recorder);
+        }
+        if (event === "tool_call_start")
+          recorder.start(payload.toolCallId, payload.name, payload.args);
+        else if (recorder.end(payload.toolCallId, payload.result, payload.isError)) {
+          worker.pull_requests = recorder.list();
+        }
+      }
       if (event === "tool_call_start") {
         worker.tool_use_count++;
         worker.current_activity = activity(
@@ -1095,6 +1111,7 @@ export class SubAgentManager {
       output: worker.output,
       receipt: worker.receipt,
       ...(worker.acceptance !== undefined && { acceptance: worker.acceptance }),
+      ...(worker.pull_requests !== undefined && { pull_requests: [...worker.pull_requests] }),
       error: worker.error,
       agent_name: worker.agent_name,
       provider: worker.provider,
@@ -1261,6 +1278,7 @@ export class SubAgentManager {
     worker.updated_at = Date.now();
     this.publish(worker);
     this.workers.delete(worker.agent_id);
+    this.pullRequests.delete(worker.agent_id);
   }
 
   private kill(worker: WorkerRecord): void {

@@ -8,6 +8,7 @@ import { log } from "@kenkaiiii/gg-core";
 import { isModelUnavailableError } from "../core/model-unavailable.js";
 import { writeOverflowSync } from "./overflow.js";
 import { ReceiptRecorder } from "../core/subagent-receipt.js";
+import { PullRequestRecorder } from "../core/pull-requests.js";
 import {
   AcceptanceChecksParam,
   formatCheckResults,
@@ -53,6 +54,8 @@ export interface SubAgentDetails {
   toolUseCount: number;
   tokenUsage: SubAgentTokenUsage;
   durationMs: number;
+  /** PR links the child opened (or found already open), oldest first. */
+  pullRequests?: string[];
 }
 
 const SUBAGENT_DESCRIPTION =
@@ -214,6 +217,7 @@ export function createSubAgentTool(
       // Engine-side record of every tool call the child made; rendered as a
       // receipt the child's model cannot write or forge.
       const receipt = new ReceiptRecorder();
+      const pullRequests = new PullRequestRecorder();
 
       return new Promise((resolve) => {
         const finish = (result: { content: string; details?: SubAgentDetails }) => {
@@ -263,6 +267,7 @@ export function createSubAgentTool(
                   break;
                 case "tool_call_start":
                   receipt.start(event.toolCallId, event.name, event.args);
+                  pullRequests.start(event.toolCallId, event.name, event.args);
                   toolUseCount++;
                   currentActivity = formatToolActivity(
                     event.name as string,
@@ -276,6 +281,7 @@ export function createSubAgentTool(
                   break;
                 case "tool_call_end":
                   receipt.end(event.toolCallId, event.result, event.isError);
+                  pullRequests.end(event.toolCallId, event.result, event.isError);
                   break;
                 case "max_turns":
                   hitMaxTurns = true;
@@ -347,10 +353,12 @@ export function createSubAgentTool(
             }
 
             const durationMs = Date.now() - startTime;
+            const openedPrs = pullRequests.list();
             const details: SubAgentDetails = {
               toolUseCount,
               tokenUsage: { ...tokenUsage },
               durationMs,
+              ...(openedPrs.length > 0 && { pullRequests: openedPrs }),
             };
             log("INFO", "subagent", "Sub-agent done", {
               durationMs: String(durationMs),

@@ -155,6 +155,7 @@ In an empty code session:
 ## Menu-bar (tray) menu
 
 - On macOS the app puts a "G" icon in the menu bar; on Windows it's in the notification area. Linux has no tray icon.
+- While sessions are live, the menu starts with up to eight of them: "Needs you · <title>" for ones waiting on you, then "Running · <title>" for ones working. Click one to bring its window forward, or to open a session working in the background in a new window. On macOS the number of live sessions shows next to the icon.
 - The menu items, top to bottom:
   - "Update now → v<version>" (only when an update is available; installs it and restarts)
   - "New chat session" (opens the chat list)
@@ -190,7 +191,8 @@ In an empty code session:
 All are in **Settings** › **General**.
 
 - **Window**: **Appearance** has three pictures, **Light**, **Dark** and **Auto** (follows your computer). Applies to every window at once.
-- **Effects**: the **Sound** switch turns all sound effects on or off, and the **Home animation** switch turns Home's dissolving title on or off (off shows a still frame). Both are remembered on this computer.
+- **Effects**: the **Sound** switch turns all sound effects on or off, the **Notifications** switch turns system notifications on or off, and the **Home animation** switch turns Home's dissolving title on or off (off shows a still frame). All three are remembered on this computer.
+- Notifications (on by default) only come while GG Coder isn't the app in front. They tell you when a session needs you (a question or a plan to review), stops with an error, finishes a run that took a minute or more (not chats), or stops working in the background. They wait a few seconds first, so autopilot's next round or a quick answer cancels them, and several at once share one notification. The first one asks your computer for permission. Clicking one brings GG Coder forward.
 - **Power**: the **Keep awake** switch stops the computer sleeping while the agent works. It's on by default and takes effect immediately, even mid-run. The screen can still turn off.
 
 ## Zoom
@@ -278,7 +280,10 @@ Q: The text is too small. How do I zoom?
 A: Press Cmd/Ctrl + = to zoom in, Cmd/Ctrl + - to zoom out and Cmd/Ctrl + 0 to reset. Every window uses the same zoom.
 
 Q: What's in the menu-bar icon?
-A: "New chat session", "New code session", "Remote" (on/off), "Settings", and "Update now" when an update is out. There is no tray icon on Linux.
+A: Your live sessions first ("Needs you" or "Running", click one to open it), then "New chat session", "New code session", "Remote" (on/off), "Settings", and "Update now" when an update is out. There is no tray icon on Linux.
+
+Q: How do I stop the notifications?
+A: **Settings** › **General** › **Effects**, then turn off the **Notifications** switch.
 
 Q: Where can I find the version I'm running?
 A: Next to **What's new** on Home, at the bottom of the Settings list, and under **Your version** in **Settings** › **About**.

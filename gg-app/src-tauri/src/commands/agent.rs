@@ -785,6 +785,26 @@ pub(crate) async fn agent_git_ship_state(
     sidecar_json(res).await
 }
 
+/// Proxy: a PR card's live title and state (`GET /pr-status`). The sidecar
+/// only hands GitHub PR links to `gh`.
+#[tauri::command]
+pub(crate) async fn agent_pr_status(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    url: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .get(format!("{}/pr-status", sidecar_base(port)))
+        .query(&[("url", url.as_str())])
+        .header("x-gg-session", &gg_sid)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
 /// Proxy: an AI commit message for the working tree's changes (a plain
 /// fallback when the model can't write one).
 #[tauri::command]

@@ -110,7 +110,7 @@ export function ChatErrorNotice({
           <div className="chat-error-headline">{copy.headline}</div>
           <button
             type="button"
-            className="chat-error-details-toggle"
+            className="btn btn-sm btn-ghost chat-error-details-toggle"
             aria-label={expanded ? "Hide error details" : "Show error details"}
             aria-expanded={expanded}
             aria-controls={detailsId}

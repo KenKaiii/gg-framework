@@ -1,5 +1,6 @@
 import type { AppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import type { ToolDetail } from "@kenkaiiii/gg-engine/internal/core/session-export.js";
+import type { PrAnswer, PrCardData } from "@kenkaiiii/gg-protocol";
 
 // item kinds that are reconstructed from persisted session data.
 export interface HistoryEntryForWire {
@@ -59,6 +60,10 @@ export interface HistoryEntryForWire {
   };
   /** Where the conversation reopened for its branch (persisted `checkout` marker). */
   checkoutNotice?: string;
+  /** A PR card, at the place the live card went (persisted `pr_card` marker). */
+  prCard?: PrCardData;
+  /** On a user row: the PR card this message answered (persisted `user_hint`). */
+  prAnswer?: PrAnswer;
   toolImages?: Array<{ src: string; path?: string }>;
   subagentGroup?: Array<{
     agentName?: string;

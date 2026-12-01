@@ -27,6 +27,7 @@ import {
   shipNote,
 } from "./git-ship.js";
 import { json, readBody } from "./http.js";
+import { isPrUrl, readPrStatus } from "./pr-card.js";
 import {
   WorktreeRemoveError,
   listWorktrees,
@@ -65,6 +66,8 @@ export interface BranchRouteContext {
   writeCommitMessage: (diff: string) => Promise<{ subject: string; body: string }>;
   /** The user committed, pushed or pulled from the Git panel: tell the agent. */
   onShipped: (note: string) => void;
+  /** The Git panel opened a pull request: give it a card. */
+  onPrOpened: (url: string) => void;
 }
 
 export interface BranchesResponse {
@@ -113,6 +116,23 @@ export function handleBranchRoutes(
   url: string,
   method: string,
 ): boolean {
+  // A PR card's live title and state. Only GitHub PR links reach `gh`.
+  if (method === "GET" && url.startsWith("/pr-status?")) {
+    const target = new URLSearchParams(url.slice("/pr-status?".length)).get("url") ?? "";
+    if (!isPrUrl(target)) {
+      json(res, 400, { error: "Not a GitHub pull request link." });
+      return true;
+    }
+    void readPrStatus(target, ctx.gitDir()).then(
+      (status) => json(res, 200, status),
+      (error: unknown) => {
+        log("WARN", "app-sidecar", "pr status failed", { error: String(error) });
+        json(res, 502, { error: "Couldn't read that pull request from GitHub." });
+      },
+    );
+    return true;
+  }
+
   if (method === "GET" && url === "/git/branches") {
     void (async () => {
       try {
@@ -333,6 +353,7 @@ export function handleBranchRoutes(
           ctx.onSwitched(result.createdBranch, previous);
         }
         ctx.onShipped(shipNote(result, message));
+        if (result.pr) ctx.onPrOpened(result.pr.url);
         log("INFO", "app-sidecar", "shipped from the Git panel", {
           kind: result.kind,
           pushed: String(result.pushed),

@@ -462,3 +462,25 @@ describe("pinned rows", () => {
     expect(rows.every((r) => r.session.goal)).toBe(true);
   });
 });
+
+describe("useBackgroundSessions tray feed", () => {
+  it("tells the tray the daemon's list once it has read it", async () => {
+    const { renderHook, waitFor } = await import("@testing-library/react");
+    const { invoke } = await import("@tauri-apps/api/core");
+    const { useBackgroundSessions } = await import("./useWindowSessions");
+    vi.mocked(invoke).mockClear();
+    const sessions = [
+      { sessionId: "s1", sessionPath: "/s/a.jsonl", cwd: "/a", mode: "code", chatAgent: "general" },
+    ];
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "sidecar_port") return 1234;
+      if (cmd === "agent_background_sessions") return { sessions };
+      return null;
+    });
+    const none: WindowSession[] = [];
+    renderHook(() => useBackgroundSessions(none));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_tray_background", { sessions }));
+    // Never the empty list it starts with.
+    expect(invoke).not.toHaveBeenCalledWith("set_tray_background", { sessions: [] });
+  });
+});

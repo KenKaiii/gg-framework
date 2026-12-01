@@ -222,6 +222,7 @@ import {
 import { ShellRunner } from "./app-sidecar/shell-runs.js";
 import { syncMcpServerAcross } from "./app-sidecar/mcp-sync.js";
 import type { SessionRouteContext } from "./app-sidecar/route-context.js";
+import { PrCardQueue } from "./app-sidecar/pr-card.js";
 import { createHfPullManager } from "./app-sidecar/hf-pull-manager.js";
 import { keepAwake } from "./app-sidecar/keep-awake.js";
 import { createAutopilotRunner } from "./app-sidecar/autopilot-runner.js";
@@ -1712,6 +1713,19 @@ async function createSession(
   // fatal-abort path with no forensic trail.
   const toolCallNames = new Map<string, string>();
 
+  // PR cards owed to the transcript: noted as the agent, its sub-agents and the
+  // ship key open PRs; shown and persisted when the run ends (at once when idle).
+  const prCards = new PrCardQueue();
+  function flushPrCards(): void {
+    for (const card of prCards.flush()) {
+      void session.persistAppMarker("pr_card", { ...card }).catch(() => {});
+      broadcast("pr_card", card);
+    }
+  }
+  function flushPrCardsWhenIdle(): void {
+    if (!running && !runClaim.active) flushPrCards();
+  }
+
   // Approved-plan progress belongs beside the plan file, not in the webview.
   // The implementation can rewrite/expand that file mid-run, so a step count
   // frozen at approval time becomes dishonest (the exact stale-total bug the
@@ -1815,9 +1829,13 @@ async function createSession(
     broadcast("queued", { count: d.count, messages: session.listQueuedMessages() }),
   );
   // A fresh/loaded session must not receive late answers to the old one's questions.
-  session.eventBus.on("session_start", () => asks.closeDeferred());
+  session.eventBus.on("session_start", () => {
+    asks.closeDeferred();
+    prCards.clear();
+  });
   session.eventBus.on("tool_call_start", (d) => {
     toolCallNames.set(d.toolCallId, d.name);
+    prCards.toolStart(d.toolCallId, d.name, d.args);
     broadcast("tool_call_start", d);
   });
   session.eventBus.on("tool_call_update", (d) => broadcast("tool_call_update", d));
@@ -1837,6 +1855,11 @@ async function createSession(
         : { invalidArgAttempt: String(d.invalidArgAttempt) }),
     });
     broadcast("tool_call_end", d);
+    prCards.toolEnd(d.toolCallId, d.result, d.isError);
+    const subagentPrs = (d.details as { pullRequests?: unknown } | undefined)?.pullRequests;
+    if (name === "subagent" && Array.isArray(subagentPrs)) {
+      for (const url of subagentPrs) if (typeof url === "string") prCards.note(url);
+    }
     // Any tool can mutate the approved plan (including bash), so refresh after
     // every completed call while tracking is active. The file is tiny and this
     // keeps the displayed total aligned before the next completion marker.
@@ -1878,7 +1901,12 @@ async function createSession(
   // text back while armed, so an injected follow-up supersedes a draft that was never
   // painted instead of deleting one the user already started reading.
   session.eventBus.on("hook_armed", (d) => broadcast("hook_armed", d));
-  session.eventBus.on("subagent_state", (d) => broadcast("subagent_state", d));
+  session.eventBus.on("subagent_state", (d) => {
+    broadcast("subagent_state", d);
+    prCards.noteAgent(d.agent_id, d.pull_requests, d.recovered === true);
+    // A worker can finish after its run ended.
+    flushPrCardsWhenIdle();
+  });
   session.eventBus.on("compaction_start", (d) => broadcast("compaction_start", d));
   session.eventBus.on("compaction_end", (d) => {
     broadcast("compaction_end", d);
@@ -2374,6 +2402,8 @@ async function createSession(
           });
         }
       }
+      // Cards for the PRs this run opened go after its reply.
+      flushPrCards();
       if (ownsGeneration) {
         finishOwnedGeneration(
           generation,
@@ -2879,6 +2909,7 @@ async function createSession(
   });
   const routeCtx: SessionRouteContext = {
     shell,
+    prCards,
     get session() {
       return session;
     },
@@ -3139,6 +3170,10 @@ async function createSession(
     othersBusyIn: (root) => otherWindowBusyOnCheckout(root, opts.id),
     setupRunningIn: (worktreePath) => worktreeSetups.stillRunning(worktreePath),
     writeCommitMessage: (diff) => session.writeCommitMessage(diff),
+    onPrOpened: (url) => {
+      prCards.note(url);
+      flushPrCardsWhenIdle();
+    },
     onShipped: (note) => {
       session.notify("git-ship", note);
       broadcast("extras", footerExtras());

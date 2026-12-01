@@ -678,6 +678,27 @@ describe("SessionManager.getAppMarkers", () => {
     expect(markers[0]).toMatchObject({ kind: "shell", data: { command: "ls", output: "a.ts" } });
   });
 
+  it("keeps PR cards and branch checkout notices for the resumed transcript", () => {
+    const markers = manager.getAppMarkers([
+      autopilotEntry(
+        "pr1",
+        {
+          version: 1,
+          kind: "pr_card",
+          afterMessageCount: 2,
+          data: { url: "https://github.com/acme/app/pull/9" },
+        },
+        APP_MARKER_CUSTOM_KIND,
+      ),
+      autopilotEntry(
+        "co1",
+        { version: 1, kind: "checkout", afterMessageCount: 2, data: { text: "On feat" } },
+        APP_MARKER_CUSTOM_KIND,
+      ),
+    ]);
+    expect(markers.map((m) => m.kind)).toEqual(["pr_card", "checkout"]);
+  });
+
   it("accepts the compaction kind (persisted N → M counts for the resumed notice)", () => {
     const markers = manager.getAppMarkers([
       autopilotEntry(

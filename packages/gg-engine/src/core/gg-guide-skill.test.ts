@@ -167,6 +167,7 @@ const COVERAGE: Record<string, string> = {
   TasksModal: "code-mode.md",
   NotesModal: "code-mode.md",
   CIIndicator: "code-mode.md",
+  PrCard: "code-mode.md",
   GitShipModal: "code-mode.md",
   InitGitModal: "code-mode.md",
   HookNotice: "code-mode.md",

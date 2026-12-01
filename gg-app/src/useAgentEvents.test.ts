@@ -1865,3 +1865,48 @@ describe("ready frame after switching back to a session", () => {
     expect(deps.setQueuedMessages).toHaveBeenCalledWith(queued);
   });
 });
+
+describe("PR cards", () => {
+  const card = (n: number, after?: "ship") => ({
+    owner: "acme",
+    repo: "app",
+    number: n,
+    url: `https://github.com/acme/app/pull/${n}`,
+    ...(after ? { after } : {}),
+  });
+
+  it("adds the sidecar's card after the reply, replacing an older card for the PR", () => {
+    const { hook, getItems } = setup();
+    const send = (type: string, data: Record<string, unknown>) =>
+      act(() => hook.result.current.handleEvent(ev(type, data)));
+    send("run_start", {});
+    send("tool_call_start", {
+      toolCallId: "t1",
+      name: "bash",
+      args: { command: "gh pr create --fill" },
+    });
+    send("tool_call_end", {
+      toolCallId: "t1",
+      isError: false,
+      result: "https://github.com/acme/app/pull/9\n",
+    });
+    // Detection is the sidecar's: a tool result alone adds no card.
+    send("run_end", {});
+    expect(getItems().some((it) => it.kind === "pr_card")).toBe(false);
+
+    send("pr_card", card(9));
+    const cards = getItems().filter((it) => it.kind === "pr_card");
+    expect(cards).toEqual([
+      expect.objectContaining({
+        pr: { owner: "acme", repo: "app", number: 9, url: "https://github.com/acme/app/pull/9" },
+      }),
+    ]);
+
+    send("pr_card", card(9, "ship"));
+    send("pr_card", { url: 3 });
+    const after = getItems().filter((it) => it.kind === "pr_card");
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ after: "ship" });
+    expect(after[0]?.id).not.toBe(cards[0]?.id);
+  });
+});

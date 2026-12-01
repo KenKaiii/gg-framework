@@ -1,7 +1,8 @@
 //! What each workspace window is working on, so every window's sidebar can
 //! show live status for sessions open anywhere. Each window reports its own
 //! entry; the registry broadcasts the whole list on every change and drops a
-//! window's entry when it closes. Nothing here touches disk or spawns.
+//! window's entry when it closes, and keeps the tray's live rows current.
+//! Nothing here touches disk or spawns.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -120,6 +121,7 @@ pub(crate) fn snapshot(map: &HashMap<String, WindowSession>) -> Vec<WindowSessio
 
 fn broadcast(app: &tauri::AppHandle) {
     let list = snapshot(&app.state::<WindowSessions>().0.lock_or_recover());
+    crate::tray::set_tray_windows(app, list.clone());
     for label in app
         .webview_windows()
         .keys()
@@ -183,6 +185,14 @@ pub(crate) fn focus_window(app: tauri::AppHandle, label: String) -> Result<(), S
     }
     let _ = win.show();
     win.set_focus().map_err(|e| e.to_string())
+}
+
+/// Whether any of the app's windows has focus (notifications skip it if so).
+#[tauri::command]
+pub(crate) fn app_focused(app: tauri::AppHandle) -> bool {
+    app.webview_windows()
+        .values()
+        .any(|w| w.is_focused().unwrap_or(false))
 }
 
 /// A window closed: drop its entry and tell the rest.

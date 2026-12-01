@@ -32,6 +32,7 @@ import type { ProjectHealth } from "@kenkaiiii/gg-engine/internal/core/project-h
 import type { ProgressManager } from "./progress-manager.js";
 import type { TrophyManager } from "./trophy-manager.js";
 import type { ShellRunner } from "./shell-runs.js";
+import type { PrCardQueue } from "./pr-card.js";
 import type { HfPullState } from "@kenkaiiii/gg-protocol";
 import type { HfPullJob, SseClient, WorkspaceMode } from "./session-types.js";
 import type { Provider } from "@kenkaiiii/gg-ai";
@@ -64,6 +65,8 @@ export interface SessionRouteContext {
   readonly progress: ProgressManager;
   /** Commands the user runs themselves (`!cmd`). */
   readonly shell: ShellRunner;
+  /** PR cards owed to the transcript, shown when the run ends. */
+  readonly prCards: PrCardQueue;
   readonly trophies: TrophyManager;
   readonly memoryStore: MemoryStore;
   readonly jiwaStore: JiwaStore;

@@ -7,6 +7,12 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ChatErrorData } from "./chat-error";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { error as logError, info as logInfo } from "@tauri-apps/plugin-log";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
+import { isNotificationsEnabled } from "./notifications";
 import type {
   BackgroundSession,
   LivePreviewStatus,
@@ -50,8 +56,16 @@ import type {
   SubscriptionUsageWindow,
   ChatAgentId,
   WorkspaceMode,
+  PrAnswer,
+  PrCardData,
+  PrRef,
+  PrStatus,
 } from "@kenkaiiii/gg-protocol";
 export type {
+  PrAnswer,
+  PrCardData,
+  PrRef,
+  PrStatus,
   BackgroundSession,
   LivePreviewStatus,
   HfPullState,
@@ -620,6 +634,35 @@ export async function openUrl(url: string): Promise<void> {
   }
 }
 
+// Asked once per launch; a refusal is remembered by the OS.
+let notifyPermission: Promise<boolean> | null = null;
+
+/** Show an OS notification when the user has them switched on. */
+export async function notify(title: string, body: string): Promise<void> {
+  if (!isNotificationsEnabled()) return;
+  try {
+    notifyPermission ??= isPermissionGranted().then(
+      async (granted) => granted || (await requestPermission()) === "granted",
+    );
+    if (!(await notifyPermission)) return;
+    sendNotification({ title, body });
+  } catch (e) {
+    notifyPermission = null;
+    await logError(`notify failed: ${String(e)}`);
+  }
+}
+
+/** A PR card's live title and state; null when GitHub can't be reached. */
+export async function getPrStatus(url: string): Promise<PrStatus | null> {
+  try {
+    await waitForReady();
+    return await invoke<PrStatus>("agent_pr_status", { url });
+  } catch (e) {
+    await logError(`agent_pr_status failed: ${String(e)}`);
+    return null;
+  }
+}
+
 export async function openProjectPath(path: string): Promise<void> {
   let decoded = path;
   try {
@@ -860,6 +903,8 @@ export interface PromptMeta {
     /** Picked in this window's own preview panel (no browser chat bubble rules). */
     inApp?: boolean;
   };
+  /** Sent from a PR card (Ship it / Request changes): which card it answered. */
+  prAnswer?: PrAnswer;
 }
 
 export async function sendPrompt(
@@ -1082,6 +1127,10 @@ export interface HistoryEntry {
   };
   /** Where the conversation reopened for its branch. */
   checkoutNotice?: string;
+  /** A PR card, at the place the live card went. */
+  prCard?: PrCardData;
+  /** On a user row: the PR card this message answered. */
+  prAnswer?: PrAnswer;
   /** Tool-produced images rendered inline (same as live `images` items),
    *  reconstructed from ImageContent blocks in persisted tool results. */
   toolImages?: Array<{ src: string; path?: string }>;
@@ -2047,6 +2096,15 @@ export async function setUpdateAvailable(version: string | null): Promise<void> 
   }
 }
 
+/** Tell the tray which sessions are working with no window, for its live rows. */
+export async function setTrayBackground(sessions: readonly BackgroundSession[]): Promise<void> {
+  try {
+    await invoke("set_tray_background", { sessions });
+  } catch (e) {
+    await logError(`set_tray_background failed: ${String(e)}`);
+  }
+}
+
 /**
  * Tell the tray whether Remote (the Telegram serve loop) is running, so its menu
  * item reads "Remote" or "Remote · Turn off".
@@ -2156,6 +2214,16 @@ export async function revealWindow(): Promise<void> {
     await invoke("reveal_window");
   } catch (e) {
     await logError(`reveal_window failed: ${String(e)}`);
+  }
+}
+
+/** Whether any GG Coder window has focus. False when it can't be told, so news isn't lost. */
+export async function isAppFocused(): Promise<boolean> {
+  try {
+    return await invoke<boolean>("app_focused");
+  } catch (e) {
+    await logError(`app_focused failed: ${String(e)}`);
+    return false;
   }
 }
 

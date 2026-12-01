@@ -128,6 +128,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(
@@ -180,6 +181,7 @@ pub fn run() {
             commands::agent::agent_progress,
             commands::agent::agent_trophies,
             commands::agent::agent_background_sessions,
+            commands::agent::agent_pr_status,
             commands::agent::agent_keep_awake_get,
             commands::agent::agent_keep_awake_set,
             commands::agent::agent_session_rename,
@@ -285,12 +287,14 @@ pub fn run() {
             window_sessions::report_window_session,
             window_sessions::list_window_sessions,
             window_sessions::focus_window,
+            window_sessions::app_focused,
             window_zoom::zoom_window,
             window_drag::begin_window_drag,
             settings::window_restore_target,
             tray::window_tray_intent,
             tray::set_update_available,
-            tray::set_remote_active
+            tray::set_remote_active,
+            tray::set_tray_background
         ])
         .setup(|app| {
             // Windows-only: track per-window minimized state so restoring one

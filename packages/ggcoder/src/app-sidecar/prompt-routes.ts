@@ -17,6 +17,7 @@ import { saveAutopilot } from "./app-settings.js";
 import { lastAssistantText, buildKenContext } from "./ken-context.js";
 import { keepAwake } from "./keep-awake.js";
 import type { SessionRouteContext } from "./route-context.js";
+import { parsePrAnswer } from "./pr-card.js";
 import {
   mentionedPaths,
   slashCommandName,
@@ -130,6 +131,7 @@ export function handlePromptRoutes(
               scheduled?: boolean;
               planRevision?: boolean;
               livePreview?: unknown;
+              prAnswer?: unknown;
             }
           | undefined;
         try {
@@ -142,6 +144,7 @@ export function handlePromptRoutes(
               scheduled?: boolean;
               planRevision?: boolean;
               livePreview?: unknown;
+              prAnswer?: unknown;
             };
           };
           text = body.text ?? "";
@@ -158,6 +161,7 @@ export function handlePromptRoutes(
         // Live preview: the agent gets the picked element and short-reply rules,
         // while every transcript shows only the typed words (core/live-preview.ts).
         const livePreview = parseLivePreviewMeta(meta?.livePreview);
+        const prAnswer = parsePrAnswer(meta?.prAnswer);
         const typed = text;
         if (livePreview) text = buildLivePreviewPrompt(text, livePreview, ctx.cwd);
         const images = attachments.flatMap((a) =>
@@ -229,6 +233,8 @@ export function handlePromptRoutes(
         }
         // `runClaim` covers the gap before `runAgent` flips `running`: a
         // prompt arriving in that window must queue, not start a second run.
+        // Sent from a PR card: that card moves after this run's reply.
+        if (prAnswer) ctx.prCards.note(prAnswer.url, prAnswer.answer);
         if (ctx.running || ctx.runClaim.active || ctx.autopilotActive) {
           // Queue prompts as mid-run steering (mirrors the CLI). Also queue while
           // an autopilot cycle is active but between injected runs (build idle,
@@ -300,6 +306,7 @@ export function handlePromptRoutes(
         // the command chip.
         if (
           expandsToTemplate ||
+          prAnswer ||
           (meta && (meta.kenSent === true || Array.isArray(meta.enhancements)))
         ) {
           void ctx.session
@@ -309,6 +316,7 @@ export function handlePromptRoutes(
                 ...(expandsToTemplate ? { command: text.trim() } : {}),
                 ...(meta?.kenSent === true ? { kenSent: true } : {}),
                 ...(Array.isArray(meta?.enhancements) ? { enhancements: meta.enhancements } : {}),
+                ...(prAnswer ? { prAnswer } : {}),
               },
               1,
             )

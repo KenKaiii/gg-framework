@@ -16,6 +16,8 @@ import { PlanDecisionNotice, type PlanDecision } from "./PlanDecisionNotice";
 import { SecurityNotice } from "./SecurityNotice";
 import { AskBand } from "./AskBand";
 import { ShellBlock } from "./ShellBlock";
+import { PrCard, type PrReply } from "./PrCard";
+import type { PrRef } from "./agent";
 import type { ShellActions } from "./useShellRuns";
 import { Markdown } from "./Markdown";
 import { ImageGenCard } from "./image-gen/ImageGenCard";
@@ -165,6 +167,10 @@ export const TranscriptRow = memo(function TranscriptRow({
   onAskAnswer,
   onAskType,
   shellActions,
+  prAnswer,
+  running,
+  onPrShip,
+  onPrRequestChanges,
   planOutcome,
 }: {
   item: Item;
@@ -186,6 +192,10 @@ export const TranscriptRow = memo(function TranscriptRow({
   ) => void;
   onAskType?: (itemId: number, promptId: string, questionId: string, seed?: string) => void;
   shellActions?: ShellActions;
+  prAnswer?: PrReply;
+  running?: boolean;
+  onPrShip?: (pr: PrRef) => void;
+  onPrRequestChanges?: (pr: PrRef) => void;
   /** For a plan row: what the user did with that plan, once decided. */
   planOutcome?: PlanDecision;
 }): React.ReactElement | null {
@@ -215,6 +225,10 @@ export const TranscriptRow = memo(function TranscriptRow({
       onAskAnswer={onAskAnswer}
       onAskType={onAskType}
       shellActions={shellActions}
+      prAnswer={prAnswer}
+      running={running}
+      onPrShip={onPrShip}
+      onPrRequestChanges={onPrRequestChanges}
       animateIn={animateIn}
       planOutcome={planOutcome}
     />
@@ -239,6 +253,10 @@ function TranscriptRowBody({
   onAskAnswer,
   onAskType,
   shellActions,
+  prAnswer,
+  running,
+  onPrShip,
+  onPrRequestChanges,
   animateIn = false,
   planOutcome,
 }: {
@@ -261,6 +279,12 @@ function TranscriptRowBody({
   onAskType?: (itemId: number, promptId: string, questionId: string, seed?: string) => void;
   /** Run, cancel or stop the user's own `!` commands. */
   shellActions?: ShellActions;
+  /** A PR card's answer, read from the user's later replies. */
+  prAnswer?: PrReply;
+  /** A run is going (a PR card re-reads GitHub when it ends). */
+  running?: boolean;
+  onPrShip?: (pr: PrRef) => void;
+  onPrRequestChanges?: (pr: PrRef) => void;
   /** A row that just arrived (plays its entrance). */
   animateIn?: boolean;
   planOutcome?: PlanDecision;
@@ -495,6 +519,17 @@ function TranscriptRowBody({
       return <SubAgentFeed agents={item.agents} aborted={item.aborted} />;
     case "shell":
       return <ShellBlock item={item} actions={shellActions} onGrow={onContentGrow} />;
+    case "pr_card":
+      return (
+        <PrCard
+          pr={item.pr}
+          answer={prAnswer}
+          after={item.after}
+          running={running ?? false}
+          onShip={(pr) => onPrShip?.(pr)}
+          onRequestChanges={(pr) => onPrRequestChanges?.(pr)}
+        />
+      );
     case "security":
       return (
         <SecurityNotice

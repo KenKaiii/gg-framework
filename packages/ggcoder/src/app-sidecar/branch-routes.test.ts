@@ -106,3 +106,12 @@ describe("ship routes", () => {
     expect(writeCommitMessage.mock.calls[1]?.[0]).toContain("a.txt");
   });
 });
+
+describe("pr status route", () => {
+  it("refuses anything but a GitHub pull request link", async () => {
+    const res = await call(
+      `/pr-status?url=${encodeURIComponent("https://example.com/a/b/pull/1")}`,
+    );
+    expect(res.status).toBe(400);
+  });
+});

@@ -5,5 +5,6 @@ export type * from "./git.js";
 export type * from "./goals.js";
 export type * from "./progress.js";
 export type * from "./projects.js";
+export type * from "./pr.js";
 export type * from "./session.js";
 export type * from "./trophies.js";

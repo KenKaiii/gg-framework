@@ -13,7 +13,9 @@ import {
   type ProjectTask,
   type QueuedMessage,
   type SlashCommand,
+  type PrCardData,
 } from "./agent";
+import { prCardItem, withPrCards } from "./pr-card";
 import {
   askItemFor,
   closeAsks,
@@ -1415,6 +1417,16 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             });
           });
           schedulePromotionEnd();
+          break;
+        }
+        case "pr_card": {
+          // A PR the agent, a sub-agent or the ship key opened, after the run's
+          // reply. The same PR again replaces its older card.
+          const card = d as unknown as PrCardData;
+          if (typeof card.url !== "string" || typeof card.number !== "number") break;
+          endStreamingText();
+          const item = prCardItem(card, nextId());
+          setItems((prev) => withPrCards(prev, [item]));
           break;
         }
         case "checkout_notice": {

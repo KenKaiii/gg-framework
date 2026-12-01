@@ -66,6 +66,23 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       event: "tool_call_end",
       payload: { toolCallId: "fake-read", result: "x", isError: false, durationMs: 1 },
     });
+    if (/open-pr/.test(frame.task)) {
+      emit({
+        type: "event",
+        event: "tool_call_start",
+        payload: { toolCallId: "fake-pr", name: "bash", args: { command: "gh pr create --fill" } },
+      });
+      emit({
+        type: "event",
+        event: "tool_call_end",
+        payload: {
+          toolCallId: "fake-pr",
+          result: "Exit code: 0\nhttps://github.com/acme/app/pull/7\n",
+          isError: false,
+          durationMs: 1,
+        },
+      });
+    }
     emit({
       type: "event",
       event: "turn_end",

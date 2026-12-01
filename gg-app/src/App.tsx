@@ -77,7 +77,10 @@ import {
   type WindowSessionMode,
   type PreviewStack,
   openUrl,
+  type PrAnswer,
+  type PrRef,
 } from "./agent";
+import { changesReply, latestPrCards, prCardAnswers, prCardItem, shipReply } from "./pr-card";
 import { ShipButton, shippedToast } from "./GitShipModal";
 import {
   answerAskItem,
@@ -668,6 +671,7 @@ function App(): React.ReactElement {
   } = useTranscriptScroll({ items, scrollRef, chatLayout });
   // Each plan row's decision, so its PLAN MODE banner can turn into the outcome.
   const planOutcomeById = useMemo(() => planOutcomes(items), [items]);
+  const prAnswerById = useMemo(() => prCardAnswers(items), [items]);
 
   const setDragOverActive = useDragOverlay({ isFileDragOver, setIsFileDragOver });
 
@@ -1312,6 +1316,7 @@ function App(): React.ReactElement {
                 return { kind: "info", id: nextId(), text: VIDEO_CAPABILITY_WARNING };
               if (h.shell) return shellItemFromHistory(h.shell, nextId(), pendingShellRuns);
               if (h.checkoutNotice) return { kind: "info", id: nextId(), text: h.checkoutNotice };
+              if (h.prCard) return prCardItem(h.prCard, nextId());
               // Ken "Send to GG Coder" prompts: restore the shimmer label, not the
               // full prompt body (matches live).
               if (h.kenSent && h.role === "user")
@@ -1357,10 +1362,13 @@ function App(): React.ReactElement {
                 ...(h.enhancements && h.enhancements.length > 0
                   ? { enhancements: h.enhancements }
                   : {}),
+                ...(h.prAnswer ? { prAnswer: h.prAnswer } : {}),
               };
             }),
           ),
         );
+        // The same PR opened again in a later run keeps only its newest card.
+        setItems(latestPrCards);
       }
       // History keeps a question's tool call but not its card: put back the
       // ones the agent is still waiting on.
@@ -1857,7 +1865,12 @@ function App(): React.ReactElement {
   function submitText(
     text: string,
     label?: string,
-    opts?: { keepInput?: boolean; scheduled?: boolean; onError?: (error: unknown) => void },
+    opts?: {
+      keepInput?: boolean;
+      scheduled?: boolean;
+      prAnswer?: PrAnswer;
+      onError?: (error: unknown) => void;
+    },
   ): boolean {
     const trimmed = text.trim();
     // Mid-run this QUEUES as steering, exactly like a typed message (see
@@ -1883,6 +1896,7 @@ function App(): React.ReactElement {
       command: label !== undefined || isWorkflowCommand(trimmed),
       ...(label !== undefined ? { label } : {}),
       ...(queued ? { queued: true } : {}),
+      ...(opts?.prAnswer ? { prAnswer: opts.prAnswer } : {}),
     });
     if (!opts?.keepInput) {
       setInput("");
@@ -1891,7 +1905,16 @@ function App(): React.ReactElement {
     if (disposition !== "queue") endStreamingText();
     // `scheduled` tells the sidecar nobody is watching this run, so an
     // ask_user in it gets the short (autopilot) deadline.
-    const sent = sendPrompt(trimmed, [], opts?.scheduled ? { scheduled: true } : undefined);
+    const sent = sendPrompt(
+      trimmed,
+      [],
+      opts?.scheduled || opts?.prAnswer
+        ? {
+            ...(opts.scheduled ? { scheduled: true } : {}),
+            ...(opts.prAnswer ? { prAnswer: opts.prAnswer } : {}),
+          }
+        : undefined,
+    );
     if (opts?.onError) void sent.catch(opts.onError);
     else void sent;
     return true;
@@ -2064,6 +2087,27 @@ function App(): React.ReactElement {
     },
     [setItems, stickToBottomRef, windowRef],
   );
+
+  // A PR card's buttons reply with fixed words and name the card in the
+  // prompt's meta, so the answer holds even if the user edits the words.
+  // Request changes arms the answer for the next composer send.
+  const pendingPrAnswerRef = useRef<PrAnswer | null>(null);
+  const shipPr = useCallback((pr: PrRef) => {
+    pendingPrAnswerRef.current = null;
+    submitTextRef.current(shipReply(pr), undefined, {
+      keepInput: true,
+      prAnswer: { url: pr.url, answer: "ship" },
+    });
+  }, []);
+  const requestPrChanges = useCallback((pr: PrRef) => {
+    pendingPrAnswerRef.current = { url: pr.url, answer: "changes" };
+    setInput(changesReply(pr));
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, []);
 
   // "Something else" on a question: send the user to the composer they already
   // type in (seeded, when they got here by typing a character) instead of a
@@ -2391,9 +2435,20 @@ function App(): React.ReactElement {
       enhancement && enhancement.plain === input
         ? (rebaseSegments(enhancement.segments, input, trimmed) ?? undefined)
         : undefined;
+    // The send a PR card's Request changes armed, while that card is still here.
+    const armed = pendingPrAnswerRef.current;
+    pendingPrAnswerRef.current = null;
+    const prAnswer =
+      armed && items.some((it) => it.kind === "pr_card" && it.pr.url === armed.url)
+        ? armed
+        : undefined;
     const meta: PromptMeta | undefined =
-      sentEnhancements || pickMeta
-        ? { ...(sentEnhancements ? { enhancements: sentEnhancements } : {}), ...pickMeta }
+      sentEnhancements || pickMeta || prAnswer
+        ? {
+            ...(sentEnhancements ? { enhancements: sentEnhancements } : {}),
+            ...pickMeta,
+            ...(prAnswer ? { prAnswer } : {}),
+          }
         : undefined;
     // While a run is in flight, the message is QUEUED as steering (the sidecar
     // injects it mid-loop). Attachments queue too — they're persisted and ride
@@ -2412,6 +2467,7 @@ function App(): React.ReactElement {
         files: mentionedPaths.length > 0 ? mentionedPaths : undefined,
         enhancements: sentEnhancements,
         queued: showsQueuedBubble("queue", supersedesQuestion) ? true : undefined,
+        ...(prAnswer ? { prAnswer } : {}),
       });
       setInput("");
       clearAttachments();
@@ -2434,6 +2490,7 @@ function App(): React.ReactElement {
       attachments: withPick(attachmentChips(attachments)),
       files: mentionedPaths.length > 0 ? mentionedPaths : undefined,
       enhancements: sentEnhancements,
+      ...(prAnswer ? { prAnswer } : {}),
     });
     // Warn the user when a video attachment is sent to a model without native
     // video analysis — the agent can still use ffmpeg to extract frames/audio,
@@ -2659,15 +2716,18 @@ function App(): React.ReactElement {
   const settingsSide = <div className="settings-side" ref={setSettingsNavSlot} />;
   const usage = useSubscriptionUsage(state?.provider ?? "");
   const selfBusy = running || kenRunning || autopilotReviewing;
-  const selfStatus: SessionStatus = running
-    ? "run"
-    : openQuestion || planReview !== null
+  // A question blocks the run on the user, so it's "ask" even mid-run; autopilot
+  // reviewing between rounds is still working, so its window doesn't read done.
+  const selfStatus: SessionStatus =
+    openQuestion || (!running && planReview !== null)
       ? "ask"
-      : currentErrorId !== null
-        ? "bad"
-        : hasFinishedRun
-          ? "ok"
-          : "idle";
+      : selfBusy
+        ? "run"
+        : currentErrorId !== null
+          ? "bad"
+          : hasFinishedRun
+            ? "ok"
+            : "idle";
   const firstPrompt = firstPromptTitle(items);
   const sessionTitle = state?.goal
     ? state.goal.name
@@ -3557,7 +3617,6 @@ function App(): React.ReactElement {
                                         ? "Switch provider"
                                         : "Choose model"
                                     }
-                                    color={theme.primary}
                                   />
                                 ) : undefined
                               }
@@ -3567,6 +3626,14 @@ function App(): React.ReactElement {
                               onAskAnswer={answerAsk}
                               onAskType={typeAskInstead}
                               shellActions={shellActions}
+                              {...(it.kind === "pr_card"
+                                ? {
+                                    prAnswer: prAnswerById.get(it.id),
+                                    running,
+                                    onPrShip: shipPr,
+                                    onPrRequestChanges: requestPrChanges,
+                                  }
+                                : {})}
                             />
                           );
                           // Zero-height landing spot for "You have new chats". A flat

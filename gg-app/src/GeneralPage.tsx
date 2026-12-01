@@ -10,6 +10,7 @@ import {
 import { setColorSchemePref, useColorSchemePref, type ColorSchemePref } from "./color-scheme";
 import { setHomeBackgroundEnabled, useHomeBackgroundEnabled } from "./home-background";
 import { useKeepAwake } from "./KeepAwakeButton";
+import { isNotificationsEnabled, setNotificationsEnabled } from "./notifications";
 import { isSoundEnabled, playSound, setSoundEnabled } from "./sounds";
 import { useSettingsPageReady } from "./settings-ready";
 import { Field, Pill, SetRow, SetSection, SetWide, Switch, Val } from "./settings-ui";
@@ -48,9 +49,10 @@ export function AppearanceThumbs(): React.ReactElement {
   );
 }
 
-/** Sound and Home's animation, each saved on this computer as it's switched. */
+/** Sound, notifications and Home's animation, each saved on this computer as it's switched. */
 export function EffectsSection(): React.ReactElement {
   const [sound, setSound] = useState(isSoundEnabled);
+  const [notifications, setNotifications] = useState(isNotificationsEnabled);
   const homeAnimation = useHomeBackgroundEnabled();
   return (
     <SetSection title="Effects">
@@ -62,6 +64,16 @@ export function EffectsSection(): React.ReactElement {
             setSoundEnabled(next);
             setSound(next);
             if (next) playSound("click");
+          }}
+        />
+      </SetRow>
+      <SetRow name="Notifications" desc="Notify me when a session finishes or needs me">
+        <Switch
+          label="Notifications"
+          checked={notifications}
+          onChange={(next) => {
+            setNotificationsEnabled(next);
+            setNotifications(next);
           }}
         />
       </SetRow>

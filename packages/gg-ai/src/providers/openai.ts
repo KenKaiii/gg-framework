@@ -40,6 +40,12 @@ import {
   rememberReasoningField,
 } from "./reasoning-field.js";
 import { parseToolArguments } from "../utils/json.js";
+import {
+  TextToolCallFilter,
+  parseTextToolCalls,
+  type TextToolCall,
+  type TextToolSchemas,
+} from "./text-tool-calls.js";
 import { getEnvironment } from "../utils/env.js";
 import { PROVIDER_TRANSPORT_TIMEOUT_MS, providerFetch } from "../utils/provider-fetch.js";
 import { localBearerKey } from "../local-api-key.js";
@@ -380,6 +386,9 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
     );
   }
 
+  // Tools this request offers, for models that write their calls as text.
+  const textTools = textToolSchemas(requestParams.tools);
+
   // Non-streaming fallback: issue a single request/response and synthesize
   // stream events from the final ChatCompletion. Used by the agent loop after
   // the streaming transport has stalled repeatedly -- flipping to a plain
@@ -392,8 +401,9 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
         // would undercut the agent loop's 15min thinking cap for this call.
         timeout: PROVIDER_TRANSPORT_TIMEOUT_MS,
       })) as OpenAI.ChatCompletion;
-      yield* synthesizeEventsFromCompletion(completion, !!options.thinking, endpointKey);
-      return completionToResponse(completion, endpointKey);
+      const textCalls = completionTextCalls(completion, textTools);
+      yield* synthesizeEventsFromCompletion(completion, !!options.thinking, endpointKey, textCalls);
+      return completionToResponse(completion, endpointKey, textCalls);
     } catch (err) {
       throw toError(err, providerName);
     }
@@ -418,6 +428,7 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
   let cacheWrite = 0;
   let finishReason: string | null = null;
   let receivedAnyChunk = false;
+  const textFilter = textTools.size > 0 ? new TextToolCallFilter() : null;
 
   try {
     for await (const chunk of stream) {
@@ -467,10 +478,16 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
         }
       }
 
-      // Text delta
+      // Text delta. Tool-call markup written as text is held back (see
+      // text-tool-calls.ts); a keepalive keeps the stall watchdog fed meanwhile.
       if (delta.content) {
-        textAccum += delta.content;
-        yield { type: "text_delta", text: delta.content };
+        const shown = textFilter ? textFilter.push(delta.content) : delta.content;
+        if (shown) {
+          textAccum += shown;
+          yield { type: "text_delta", text: shown };
+        } else {
+          yield { type: "keepalive" };
+        }
       }
 
       // Tool call deltas
@@ -524,6 +541,22 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
     });
   }
 
+  // Held tool-call markup: real calls when no structured ones came back and
+  // it names a known tool; otherwise it was just text.
+  let textToolCalls: ToolCall[] = [];
+  const held = textFilter?.flush() ?? "";
+  if (held) {
+    const parsed =
+      toolCallAccum.size === 0
+        ? parseTextToolCalls(held, textTools)
+        : { text: held, calls: [] as TextToolCall[] };
+    if (parsed.text) {
+      textAccum += parsed.text;
+      yield { type: "text_delta", text: parsed.text };
+    }
+    textToolCalls = toTextToolCalls(parsed.calls);
+  }
+
   // Finalize thinking content (GLM, Moonshot, Xiaomi reasoning_content)
   // Always include in response for multi-turn round-tripping, even when
   // thinking display is off — toOpenAIMessages sends it as reasoning_content.
@@ -554,7 +587,13 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
     };
   }
 
-  const stopReason = normalizeOpenAIStopReason(finishReason);
+  for (const toolCall of textToolCalls) {
+    contentParts.push(toolCall);
+    yield* textToolCallEvents(toolCall);
+  }
+
+  const stopReason =
+    textToolCalls.length > 0 ? "tool_use" : normalizeOpenAIStopReason(finishReason);
 
   const response: StreamResponse = {
     message: {
@@ -574,6 +613,57 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
   return response;
 }
 
+/** Pure: each offered function tool's JSON schema, by name. */
+export function textToolSchemas(
+  tools: readonly OpenAI.ChatCompletionTool[] | undefined,
+): TextToolSchemas {
+  const map = new Map<string, Record<string, unknown> | undefined>();
+  for (const tool of tools ?? []) {
+    if (tool.type !== "function") continue;
+    map.set(tool.function.name, tool.function.parameters as Record<string, unknown> | undefined);
+  }
+  return map;
+}
+
+/** Ids no provider will confuse with its own, unique across turns. */
+function toTextToolCalls(calls: readonly TextToolCall[]): ToolCall[] {
+  const batch = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  return calls.map((call, i) => ({
+    type: "tool_call",
+    id: `call_text_${batch}_${i}`,
+    name: call.name,
+    args: call.args,
+  }));
+}
+
+function* textToolCallEvents(toolCall: ToolCall): Generator<StreamEvent, void> {
+  yield {
+    type: "toolcall_delta",
+    id: toolCall.id,
+    name: toolCall.name,
+    argsJson: JSON.stringify(toolCall.args),
+  };
+  yield { type: "toolcall_done", id: toolCall.id, name: toolCall.name, args: toolCall.args };
+}
+
+/** A non-streamed reply's text with its text-form tool calls taken out. */
+interface CompletionTextCalls {
+  text: string;
+  calls: ToolCall[];
+}
+
+function completionTextCalls(
+  completion: OpenAI.ChatCompletion,
+  tools: TextToolSchemas,
+): CompletionTextCalls | null {
+  const msg = completion.choices?.[0]?.message;
+  if (tools.size === 0 || !msg || typeof msg.content !== "string" || !msg.content) return null;
+  if (msg.tool_calls && msg.tool_calls.length > 0) return null;
+  const parsed = parseTextToolCalls(msg.content, tools);
+  if (parsed.calls.length === 0) return null;
+  return { text: parsed.text, calls: toTextToolCalls(parsed.calls) };
+}
+
 /**
  * Walk a non-streaming OpenAI ChatCompletion and yield the same StreamEvents
  * that the streaming path would produce. Emits one large delta per field so
@@ -583,6 +673,7 @@ function* synthesizeEventsFromCompletion(
   completion: OpenAI.ChatCompletion,
   thinkingEnabled: boolean,
   endpointKey: string,
+  textCalls: CompletionTextCalls | null,
 ): Generator<StreamEvent, void> {
   const choice = completion.choices?.[0];
   if (!choice) {
@@ -600,8 +691,9 @@ function* synthesizeEventsFromCompletion(
   }
 
   // Text content
-  if (typeof msg.content === "string" && msg.content) {
-    yield { type: "text_delta", text: msg.content };
+  const text = textCalls ? textCalls.text : msg.content;
+  if (typeof text === "string" && text) {
+    yield { type: "text_delta", text };
   }
 
   // Tool calls
@@ -628,13 +720,19 @@ function* synthesizeEventsFromCompletion(
     }
   }
 
-  yield { type: "done", stopReason: normalizeOpenAIStopReason(choice.finish_reason ?? null) };
+  for (const toolCall of textCalls?.calls ?? []) yield* textToolCallEvents(toolCall);
+
+  const stopReason = textCalls?.calls.length
+    ? "tool_use"
+    : normalizeOpenAIStopReason(choice.finish_reason ?? null);
+  yield { type: "done", stopReason };
 }
 
 /** Convert a non-streaming OpenAI ChatCompletion into our StreamResponse shape. */
 function completionToResponse(
   completion: OpenAI.ChatCompletion,
   endpointKey: string,
+  textCalls: CompletionTextCalls | null,
 ): StreamResponse {
   const choice = completion.choices?.[0];
   const contentParts: ContentPart[] = [];
@@ -650,9 +748,10 @@ function completionToResponse(
       contentParts.push({ type: "thinking", text: reasoning.text });
     }
 
-    if (typeof msg.content === "string" && msg.content) {
-      textAccum = msg.content;
-      contentParts.push({ type: "text", text: msg.content });
+    const text = textCalls ? textCalls.text : msg.content;
+    if (typeof text === "string" && text) {
+      textAccum = text;
+      contentParts.push({ type: "text", text });
     }
 
     const toolCalls = msg.tool_calls as
@@ -669,6 +768,7 @@ function completionToResponse(
         contentParts.push(toolCall);
       }
     }
+    contentParts.push(...(textCalls?.calls ?? []));
   }
 
   // Usage -- match streaming path accounting (inputTokens excludes cache hits).
@@ -680,7 +780,9 @@ function completionToResponse(
     ({ inputTokens, outputTokens, cacheRead, cacheWrite } = extractOpenAIUsage(completion.usage));
   }
 
-  const stopReason = normalizeOpenAIStopReason(choice?.finish_reason ?? null);
+  const stopReason = textCalls?.calls.length
+    ? "tool_use"
+    : normalizeOpenAIStopReason(choice?.finish_reason ?? null);
 
   return {
     message: {

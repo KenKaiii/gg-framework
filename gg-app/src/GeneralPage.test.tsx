@@ -59,3 +59,15 @@ describe("GeneralPage", () => {
     expect(await screen.findByRole("button", { name: /Grant access/ })).toBeTruthy();
   });
 });
+
+describe("Notifications switch", () => {
+  it("is on by default and saves its state on this computer", async () => {
+    await renderPage();
+    const sw = screen.getByRole("switch", { name: "Notifications" });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(sw);
+    expect(localStorage.getItem("gg-notifications-enabled")).toBe("0");
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(sw);
+  });
+});

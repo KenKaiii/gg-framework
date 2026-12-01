@@ -4007,64 +4007,6 @@ select {
   text-decoration-color: color-mix(in srgb, var(--ken) 50%, transparent);
 }
 
-/* Ken's runnable-prompt block: Ken-tinted, with a Send-to-GG-Coder button. */
-.markdown .ken-prompt-block {
-  margin: 0.6em 0;
-  /* Neutral card (no pink): a subtle raised surface with the standard border,
-     so the prompt reads as an actionable block without the heavy magenta tint. */
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface-1);
-  overflow: hidden;
-}
-.markdown .ken-prompt-body {
-  margin: 0;
-  padding: var(--space-6) var(--space-7);
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  color: var(--text);
-  font-family: var(--sans);
-  font-size: 0.92em;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: text;
-  -webkit-user-select: text;
-}
-/* Send button: neutral surface, standard border, with the Ken color reserved
-   for the text + icon only (the accent, not the whole button). No pink fill. */
-.markdown .ken-prompt-send {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0 var(--space-7) var(--space-6);
-  padding: 5px 11px;
-  font-family: var(--sans);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  line-height: 1;
-  color: var(--ken);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-button);
-  cursor: pointer;
-  transition:
-    color var(--t-fast),
-    border-color var(--t-fast),
-    background var(--t-fast);
-}
-.markdown .ken-prompt-send:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  background: var(--surface-1);
-}
-/* Sent: settles to a quiet confirmed state in success green, no longer the
-   call-to-action Ken accent. */
-.markdown .ken-prompt-send.sent {
-  color: var(--success);
-  cursor: default;
-  opacity: 0.85;
-}
 /* Tables scroll sideways inside their own frame (Markdown.tsx ScrollTable)
    rather than squeezing. The chat breaks long words anywhere so prose never
    overflows, but inside a table that let the browser shrink short columns to
@@ -4141,9 +4083,9 @@ select {
   margin-top: var(--space-4);
 }
 /* Prose and lists keep the ~72-character reading measure. Tables, code blocks
-   and Ken's prompt blocks are data, not lines of reading, so they take the
-   full conversation column (long code lines wrap far less). */
-.assistant-text .markdown > :not(.md-table-scroll, .code-block, .ken-prompt-block) {
+   and chat cards (Ken's prompts) are data, not lines of reading, so they take
+   the full conversation column (long code lines wrap far less). */
+.assistant-text .markdown > :not(.md-table-scroll, .code-block, .chat-card) {
   max-width: 36em;
 }
 /* A clear gap between paragraphs, lists and code: one blank line's worth. */

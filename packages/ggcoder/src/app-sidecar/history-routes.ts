@@ -29,6 +29,7 @@ import { readFileBounded } from "@kenkaiiii/gg-engine/internal/tools/operations.
 import { json } from "./http.js";
 import { type HistoryEntryForWire, detectHookKind } from "./history.js";
 import type { SessionRouteContext } from "./route-context.js";
+import { parsePrAnswer, prRefFromUrl } from "./pr-card.js";
 
 /**
  * The restored worker rows for one delegation call, as the transcript shows
@@ -265,6 +266,15 @@ export function handleHistoryRoutes(
               text: "",
               security: { rule: d.rule, target: typeof d.target === "string" ? d.target : "" },
             });
+          } else if (marker.kind === "pr_card") {
+            const ref = typeof d.url === "string" ? prRefFromUrl(d.url) : null;
+            const after = d.after === "ship" || d.after === "changes" ? d.after : undefined;
+            if (ref)
+              history.push({
+                role: "assistant",
+                text: "",
+                prCard: { ...ref, ...(after ? { after } : {}) },
+              });
           } else if (marker.kind === "checkout" && typeof d.text === "string") {
             history.push({ role: "assistant", text: "", checkoutNotice: d.text });
           } else if (marker.kind === "error" && typeof d.headline === "string") {
@@ -415,6 +425,7 @@ export function handleHistoryRoutes(
             // the live run rendered no bubble for them, so showing them here
             // would fill a reopened session with machine-facing status lines
             // the user never saw while working.
+            const prAnswer = parsePrAnswer(hint?.prAnswer);
             if (
               (!msg.provenance || (!restored.autopilotInjected && !restored.notification)) &&
               (text.trim() || restored.images.length > 0 || restored.attachments.length > 0)
@@ -435,6 +446,7 @@ export function handleHistoryRoutes(
                   : {}),
                 ...(hint?.kenSent === true ? { kenSent: true } : {}),
                 ...(Array.isArray(hint?.enhancements) ? { enhancements: hint.enhancements } : {}),
+                ...(prAnswer ? { prAnswer } : {}),
               });
               // Live showed the video-capability warning right after the bubble.
               if (restored.videoWarning) {

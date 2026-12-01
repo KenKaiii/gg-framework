@@ -495,6 +495,16 @@ describe("SubAgentManager", () => {
     expect(keys.indexOf("receipt")).toBe(keys.indexOf("output") + 1);
   });
 
+  it("records the PRs a child opens in its snapshots", async () => {
+    const instance = manager();
+    const plain = await instance.spawn("plain-child", "fast", "fake");
+    const child = await instance.spawn("pr-child", "open-pr", "fake");
+    const waited = await instance.wait([plain.agent_id, child.agent_id], "all", 1_000);
+    const byName = new Map(waited.agents.map((a) => [a.task_name, a]));
+    expect(byName.get("pr-child")?.pull_requests).toEqual(["https://github.com/acme/app/pull/7"]);
+    expect(byName.get("plain-child")?.pull_requests).toBeUndefined();
+  });
+
   it("waits for any, times out, steers, interrupts, and reuses context", async () => {
     const instance = manager();
     const fast = await instance.spawn("fast", "fast", "fake");
