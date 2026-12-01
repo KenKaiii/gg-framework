@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.128.0",
+    date: "2026-12-01",
+    items: [
+      "Every pull request now gets its own card right in your chat. Whether I open it, a helper does, or you use the `Commit` key's open PR, you get the title and branch with `Ship it` and `Request changes` buttons. It keeps itself in sync with GitHub, folds into a tidy `Shipped` line once it merges, and if a merge does not land it says so and keeps its buttons.",
+      "GG Coder now taps you on the shoulder. While you are in another app, a desktop `notification` tells you when a session needs you, hits an error or finishes a long run, and a few at once share one ping. Not your thing? Flip it off in `Settings`.",
+      "Your live sessions now sit right in the tray menu. See what is `Running` and what `Needs you`, click one to jump straight to it, and on macOS the live count sits next to the icon.",
+      "Local models like `Qwen` that write their tool calls as text now actually run them. No more raw XML in your chat, just the work getting done.",
+      "The chat got a sharper, calmer look. Ken's suggested prompts, error notices and the show more links now share one clean style, with buttons that finally all match.",
+    ],
+  },
+  {
     version: "0.127.0",
     date: "2026-12-01",
     items: [
