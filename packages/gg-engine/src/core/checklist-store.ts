@@ -187,6 +187,10 @@ export function serializeChecklist(record: ChecklistRecord): string {
  * dir is still pending delete. */
 const PENDING_DELETE_CODES = new Set(["EACCES", "EBUSY", "EPERM"]);
 
+/** How long a writer queues behind others before failing closed; a run of
+ * concurrent recorders serializes, and Windows renames can take ~200ms each. */
+const LOCK_WAIT_MS = 10_000;
+
 /** Whether the lock dir is still there; a refused stat means it is mid-delete. */
 async function lockDirExists(lockPath: string): Promise<boolean> {
   try {
@@ -225,7 +229,7 @@ async function acquireWriteLock(lockPath: string, signal?: AbortSignal): Promise
       }
       refusedWithoutLock = 0;
     }
-    if (performance.now() - started >= 2500) {
+    if (performance.now() - started >= LOCK_WAIT_MS) {
       return {
         ok: false,
         error: `${CHECKLIST_FILE} is locked by another or interrupted write. Retry after it finishes; an interrupted write may require removing ${CHECKLIST_FILE}.lock when no checks are running.`,
