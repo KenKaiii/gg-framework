@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.129.0",
+    date: "2026-12-01",
+    items: [
+      "Your session history is finally easy to dig through. The sidebar keeps each project tidy with `Show more` and `Show fewer` to page back in time, a new `All sessions` menu item opens the full list, and the project picker's new `Search sessions` box finds any chat you ever had by title. Rows now glide smoothly into place instead of jumping around.",
+      "Sessions that need you are impossible to miss now. A background session waiting on you raises a `Needs you` alert that sticks until you open it, and finished chats you have not read yet get a green tick.",
+      "Plan review is friendlier. It now covers just the chat panel so your sidebar stays in reach, and once you hit `Accept` your conversation keeps its title and carries straight on into the build.",
+    ],
+  },
+  {
     version: "0.128.0",
     date: "2026-12-01",
     items: [
