@@ -11,10 +11,10 @@ const shims = here("./live-preview/frame/shims/");
 const outDir = here("./dist-live-preview");
 
 // Tauri modules the shared components import: the frame has no Tauri.
-const TAURI_SHIMS = [
+export const TAURI_SHIMS = [
   { find: /^@tauri-apps\/api\/core$/, replacement: `${shims}tauri-core.ts` },
   {
-    find: /^@tauri-apps\/(api\/(app|dpi|event|window|webview|webviewWindow)|plugin-(dialog|log|process|updater|opener))$/,
+    find: /^@tauri-apps\/(api\/(app|dpi|event|window|webview|webviewWindow)|plugin-(dialog|log|notification|process|updater|opener))$/,
     replacement: `${shims}tauri-misc.ts`,
   },
 ];
