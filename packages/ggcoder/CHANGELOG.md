@@ -1,5 +1,17 @@
 # @kenkaiiii/ggcoder
 
+## 6.4.0
+
+### Minor Changes
+
+- Keep app sessions alive while they hold a pending plan, plan mode, an accepted plan, open asks or unsent `!` output; live preview now finds the served folder, detects the project's stack and desktop shells (Tauri, Electrobun, Electron), and checks routes against the running server.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@6.4.0
+- @kenkaiiii/gg-agent@6.4.0
+- @kenkaiiii/gg-core@6.4.0
+
 ## 6.3.0
 
 ### Minor Changes
