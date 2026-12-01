@@ -37,6 +37,8 @@ const externalThirdParty: Plugin = {
   name: "external-third-party",
   setup(pluginBuild) {
     pluginBuild.onResolve({ filter: /^[^./]/ }, async (args) => {
+      // A Windows absolute path ("D:\\...") also starts with a letter; it is never a package.
+      if (args.kind === "entry-point" || path.isAbsolute(args.path)) return undefined;
       if (args.pluginData === SKIP_RESOLVE || /^@kenkaiiii\/gg-/.test(args.path)) return undefined;
       const resolved = await pluginBuild.resolve(args.path, {
         kind: args.kind,
