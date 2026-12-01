@@ -496,6 +496,37 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(sessions[0]?.preview).toBe("Legacy session title");
   });
 
+  it("lists an accepted plan's empty build file as its conversation, in place of the plan", async () => {
+    const projectPath = path.join(tmp, "projects", "plan-build");
+    await fs.mkdir(projectPath, { recursive: true });
+    const older = new Date(Date.now() - 60_000).toISOString();
+    const newer = new Date().toISOString();
+    await writeSessionRecords(projectPath, "plan.jsonl", {
+      id: "plan-session",
+      timestamp: older,
+      records: [
+        { type: "message", timestamp: older, message: { role: "user", content: "so yeah" } },
+      ],
+    });
+    const buildPath = await writeSessionRecords(projectPath, "build.jsonl", {
+      id: "build-session",
+      conversationId: "plan-session",
+      preview: "so yeah",
+      timestamp: newer,
+      records: [],
+    });
+    await writeSessionRecords(projectPath, "fresh.jsonl", {
+      id: "fresh-session",
+      timestamp: newer,
+      records: [],
+    });
+
+    const sessions = await listRecentSessions(projectPath);
+
+    expect(sessions.map((s) => s.path)).toEqual([buildPath]);
+    expect(sessions[0]?.preview).toBe("so yeah");
+  });
+
   it("uses a checkpoint header preview when compacted messages contain only internal prompts", async () => {
     const projectPath = path.join(tmp, "projects", "checkpoint-preview");
     await fs.mkdir(projectPath, { recursive: true });

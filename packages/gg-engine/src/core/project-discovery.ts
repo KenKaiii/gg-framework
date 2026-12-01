@@ -761,7 +761,11 @@ export async function listRecentSessions(
       if (f.mtime < cutoff) break;
     }
     const parsed = await readSessionSummary(f.path);
-    if (!parsed || parsed.messageCount === 0) continue;
+    if (!parsed) continue;
+    // An empty new session isn't listed yet, but a continuation of a conversation
+    // (an accepted plan's build, a checkpoint) is its tip from the start: listing
+    // the parent instead showed the conversation twice beside its open window.
+    if (parsed.messageCount === 0 && parsed.conversationId === parsed.id) continue;
     if (seenConversationIds.has(parsed.conversationId)) continue;
     seenConversationIds.add(parsed.conversationId);
     kept.push(parsed);

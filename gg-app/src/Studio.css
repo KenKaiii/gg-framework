@@ -179,6 +179,18 @@
   line-height: 1.3;
   color: var(--bright);
 }
+/* Dev builds only: coral, so it's never mistaken for the installed app. */
+.dev-pill {
+  flex: none;
+  margin-left: var(--space-2);
+  padding: 1px var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--heat);
+  color: var(--on-heat);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.3;
+}
 .side-search {
   flex: none;
   display: flex;
@@ -406,6 +418,10 @@
   flex: 1 1 auto;
   color: inherit;
 }
+/* "Show N more": quieter than a session, its text on the titles' edge. */
+.srow-more {
+  font-size: var(--fs-base);
+}
 /* Working, waiting on you, or finished since you last looked: bright until opened. */
 .srow:is([data-state="run"], [data-state="ask"], [data-unread]) {
   color: var(--bright);
@@ -631,6 +647,10 @@ html.pin-grabbing * {
 }
 .srow[data-state="bad"]:not([data-unread]) .g {
   color: var(--text-secondary);
+}
+/* Finished since you last looked: a green tick until it's opened. */
+.srow[data-state="ok"][data-unread] .g {
+  color: var(--success);
 }
 /* Needs you: the one mark that keeps the heat, wherever the glyph sits. */
 .g[data-status="ask"] > .g-mark {
@@ -1850,9 +1870,9 @@ html.pin-grabbing * {
   color: var(--text-dim);
 }
 
-/* The plan review's crew, pacing over its message box. */
+/* The plan review's crew, pacing over its message box: the same column as the box and the chat's lane. */
 .plan-review-lane {
-  margin: 0 var(--space-6) var(--space-2);
+  margin: 0 var(--gutter) var(--space-2);
   /* The chat lane's headroom (.lane-inner), so the plan's text stops short of the crew. */
   padding-top: var(--space-10);
 }

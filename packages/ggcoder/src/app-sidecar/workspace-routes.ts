@@ -13,7 +13,7 @@ import { CHAT_FOLDER_NAME } from "../chat-agents/shared.js";
 
 /** GG Motion's video workspace inside the projects root (gg-app's motion-workspace.ts). */
 const MOTION_FOLDER_NAME = "GG Motion";
-import { listSidecarSessions } from "../app-sidecar-sessions.js";
+import { listSidecarSessions, pageProjectSessions } from "../app-sidecar-sessions.js";
 import { log } from "@kenkaiiii/gg-core";
 import { readBody, json } from "./http.js";
 import { parseToolDetail } from "./history.js";
@@ -169,6 +169,25 @@ export function handleWorkspaceRoutes(
       : listWorktrees(target, path.join(ctx.paths.agentDir, "worktrees"))
           .then((list) => (list?.worktrees ?? []).filter((w) => w.managed).map((w) => w.path))
           .catch(() => []);
+    const params = new URL(url, `http://${ctx.host}`).searchParams;
+    const limit = params.get("limit");
+    const query = params.get("q");
+    // A sidebar page (`limit`, optionally a search `q`): coding sessions with `hasMore`.
+    if (!requestedAgent && (limit || query)) {
+      void worktrees
+        .then((cwds) =>
+          pageProjectSessions(
+            target,
+            ctx.paths.sessionsDir,
+            { limit: Number(limit) || 20, query: query ?? undefined },
+            undefined,
+            cwds,
+          ),
+        )
+        .then((page) => json(res, 200, page))
+        .catch(() => json(res, 200, { sessions: [], hasMore: false }));
+      return true;
+    }
     void worktrees
       .then((cwds) =>
         listSidecarSessions(target, requestedAgent, ctx.paths.sessionsDir, undefined, cwds),

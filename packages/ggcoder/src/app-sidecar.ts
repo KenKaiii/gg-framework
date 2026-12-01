@@ -3292,6 +3292,7 @@ async function createSession(
       kenRunning ||
       asks.openIds().length > 0 ||
       session.getPendingUserShellRunIds().length > 0,
+    awaitsUser: () => pendingPlanPath !== null || asks.openPrompts().some((open) => !open.deferred),
     gitDir: () => gitCwd,
   };
 }

@@ -766,6 +766,8 @@ pub(crate) async fn agent_sessions(
     client: State<'_, reqwest::Client>,
     cwd: String,
     chat_agent: Option<String>,
+    limit: Option<u32>,
+    query: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
     let gg_sid = session_for(&webview).ok_or("session not ready")?;
@@ -774,6 +776,14 @@ pub(crate) async fn agent_sessions(
     if let Some(agent) = chat_agent {
         url.push_str("&chatAgent=");
         url.push_str(&urlencoding(&agent));
+    }
+    // A sidebar page: how many, and an optional search over the whole history.
+    if let Some(limit) = limit {
+        url.push_str(&format!("&limit={limit}"));
+    }
+    if let Some(query) = query.filter(|q| !q.trim().is_empty()) {
+        url.push_str("&q=");
+        url.push_str(&urlencoding(&query));
     }
     let res = client
         .get(url)

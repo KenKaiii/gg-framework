@@ -20,13 +20,15 @@ export interface DetachableSession {
    * open question...), which closing it would lose: kept alive, not listed.
    */
   holdsState?: () => boolean;
+  /** Waiting on the user (a plan to review, an open question): kept and listed as waiting. */
+  awaitsUser?: () => boolean;
 }
 
 /** Worth keeping with no window: working, or owning something (a running app, state only in memory) that closing it would lose. */
 function keep(s: DetachableSession): boolean {
   if (s.isBusy()) return true;
   if (s.sessionPath() === undefined) return false;
-  return s.hasLiveProcesses?.() === true || s.holdsState?.() === true;
+  return s.hasLiveProcesses?.() === true || s.holdsState?.() === true || s.awaitsUser?.() === true;
 }
 
 /**
@@ -40,12 +42,15 @@ export function createDetachedSessions(deps: {
   announce: (sessions: BackgroundSession[]) => void;
 }) {
   const detached = new Set<string>();
-  // Only working sessions are listed (the sidebar shows them as working); one
-  // kept for its running app waits quietly until it is opened again.
+  // Working or waiting-on-you sessions are listed (the sidebar marks them so);
+  // one kept for its running app waits quietly until it is opened again.
   const list = (): BackgroundSession[] =>
     [...detached].flatMap((id) => {
       const s = deps.get(id);
-      return s?.isBusy()
+      if (!s) return [];
+      // Waiting on the user wins: a question mid-run blocks the run on them.
+      const status = s.awaitsUser?.() ? "ask" : s.isBusy() ? "run" : null;
+      return status
         ? [
             {
               sessionId: s.id,
@@ -54,6 +59,7 @@ export function createDetachedSessions(deps: {
               mode: s.mode,
               chatAgent: s.chatAgent,
               title: s.title?.().trim() || null,
+              status,
             },
           ]
         : [];

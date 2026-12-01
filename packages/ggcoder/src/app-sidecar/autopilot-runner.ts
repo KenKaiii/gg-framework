@@ -297,7 +297,12 @@ export function createAutopilotRunner(ctx: AutopilotRunnerContext): AutopilotRun
           // Keep the approval marker ahead of the reset, then seed the reset
           // with the sidecar's canonical count from the actual plan file.
           ctx.broadcast("autopilot_plan_accepted", reason ? { reason } : {});
-          ctx.broadcast("session_reset", { planTotal });
+          // The build continues the planning conversation, so it keeps its title.
+          ctx.broadcast("session_reset", {
+            planTotal,
+            sessionTitle: ctx.session.getSessionPreview() || undefined,
+            sessionPath: ctx.session.getState().sessionPath || undefined,
+          });
           ctx.broadcast("plan_progress", ctx.planProgressPayload());
           // Persisted into the NEW session so a resume shows the marker.
           void ctx.session.persistAutopilotMarker("plan_approved", { reason });
@@ -465,7 +470,9 @@ export function createAutopilotRunner(ctx: AutopilotRunnerContext): AutopilotRun
     ctx.deactivateApprovedPlan();
     ctx.injectedAutopilotPrompts = [];
     ctx.clearPendingPlan();
-    ctx.broadcast("session_reset", {});
+    ctx.broadcast("session_reset", {
+      sessionPath: ctx.session.getState().sessionPath || undefined,
+    });
     markTaskInProgress(ctx.cwd, task.id);
     ctx.broadcast("tasks_list", { tasks: loadTasksSync(ctx.cwd) });
     ctx.broadcast("task_start", { id: task.id, title: task.title });

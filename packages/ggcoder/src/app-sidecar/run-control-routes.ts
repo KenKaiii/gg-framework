@@ -533,7 +533,10 @@ export function handleRunControlRoutes(
         ctx.deactivateApprovedPlan();
         ctx.injectedAutopilotPrompts = [];
         ctx.clearPendingPlan();
-        ctx.broadcast("session_reset", {});
+        // The new file comes along, so the sidebar matches this window to it at once.
+        ctx.broadcast("session_reset", {
+          sessionPath: ctx.session.getState().sessionPath || undefined,
+        });
         // The new conversation's file, so a daemon restart reopens it.
         json(res, 200, { ok: true, sessionPath: ctx.session.getState().sessionPath ?? null });
         void ctx.trophies.count("newSessions", ctx.sessionId);
@@ -589,7 +592,14 @@ export function handleRunControlRoutes(
         await ctx.session.newSession(true);
         ctx.injectedAutopilotPrompts = [];
         const planTotal = await ctx.activateApprovedPlan(planPath);
-        ctx.broadcast("session_reset", { planTotal });
+        // The build continues the planning conversation, so it keeps its title.
+        // Its new file comes along too: without it the sidebar listed the
+        // conversation twice until the run's end brought the file.
+        ctx.broadcast("session_reset", {
+          planTotal,
+          sessionTitle: ctx.session.getSessionPreview() || undefined,
+          sessionPath: ctx.session.getState().sessionPath || undefined,
+        });
         ctx.broadcast("plan_progress", ctx.planProgressPayload());
         json(res, 200, { ok: true, planTotal });
         void ctx.trophies.count("plansApproved", ctx.sessionId);

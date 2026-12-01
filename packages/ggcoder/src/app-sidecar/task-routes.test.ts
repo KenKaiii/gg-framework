@@ -74,6 +74,8 @@ function harness(tasks: TaskRecord[]) {
   const stats = { concurrent: 0, maxConcurrent: 0 };
   const session = {
     newSession: vi.fn(async () => {}),
+    // The task's reset names the new file (session_reset carries it to the app).
+    getState: () => ({ sessionPath: "/sessions/task.jsonl" }),
     persistAppMarker: vi.fn(async () => {}),
     prompt: vi.fn(async (text: string) => {
       prompts.push(text);

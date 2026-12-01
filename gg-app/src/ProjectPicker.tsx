@@ -7,7 +7,7 @@ import {
   waitForReady,
   listProjects,
   setProjectHidden,
-  listSessions,
+  listSessionPage,
   selectProject,
   importTranscript,
   getSettings,
@@ -43,6 +43,35 @@ interface Props {
   initialProjectPath?: string | null;
 }
 
+/** How many of a project's sessions its list shows; search reaches the rest. */
+const PROJECT_SESSIONS = 100;
+/** Typing settles this long before a search goes to the daemon. */
+const SEARCH_DEBOUNCE_MS = 200;
+
+/** A project's saved sessions whose title matches `query`; null while none is ready. */
+function useSessionSearch(projectPath: string | null, query: string): RecentSession[] | null {
+  const [found, setFound] = useState<{ key: string; sessions: RecentSession[] } | null>(null);
+  const q = query.trim();
+  const key = `${projectPath ?? ""}\u0000${q}`;
+  useEffect(() => {
+    if (!projectPath || !q) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void listSessionPage(projectPath, { limit: PROJECT_SESSIONS, query: q })
+        .then((page) => page.sessions)
+        .catch(() => [])
+        .then((sessions) => {
+          if (!cancelled) setFound({ key, sessions });
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [projectPath, q, key]);
+  return q && found?.key === key ? found.sessions : null;
+}
+
 /** A stand-in for a project not yet discovered: its folder name and path. */
 function projectFromPath(path: string): DiscoveredProject {
   const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
@@ -75,9 +104,16 @@ export function ProjectPicker({ onChosen, initialProjectPath }: Props): React.Re
   );
   const sessionList = useCachedList<RecentSession>(
     selected ? `sessions:project:${selected.path}` : null,
-    () => (selected ? listSessions(selected.path) : Promise.resolve([])),
+    async () =>
+      selected ? (await listSessionPage(selected.path, { limit: PROJECT_SESSIONS })).sessions : [],
   );
-  const { items: sessions, loading: sessionsLoading } = sessionList;
+  const [sessionQuery, setSessionQuery] = useState("");
+  const found = useSessionSearch(selected?.path ?? null, sessionQuery);
+  const { items: listed, loading: listLoading } = sessionList;
+  // A search shows its matches from the project's whole history.
+  const sessions = found ?? listed;
+  const searchingSessions = sessionQuery.trim() !== "";
+  const sessionsLoading = searchingSessions ? found === null : listLoading;
   // Listing the selected project's sessions failed; shown instead of
   // "No previous sessions".
   const sessionsError = sessionList.error !== null;
@@ -255,6 +291,16 @@ export function ProjectPicker({ onChosen, initialProjectPath }: Props): React.Re
                 aria-label="Search projects"
               />
             )}
+            {selected && (
+              <input
+                className="picker-search"
+                type="text"
+                placeholder={"Search sessions\u2026"}
+                value={sessionQuery}
+                onChange={(e) => setSessionQuery(e.target.value)}
+                aria-label="Search sessions"
+              />
+            )}
             <span className="picker-head-actions">
               {selected ? (
                 <button
@@ -377,7 +423,12 @@ export function ProjectPicker({ onChosen, initialProjectPath }: Props): React.Re
             </div>
           )}
           {sessionsLoading && <ListSkeleton rows={4} />}
-          {!sessionsLoading && !sessionsError && sessions.length === 0 && (
+          {!sessionsLoading && searchingSessions && sessions.length === 0 && (
+            <div className="picker-empty" style={{ color: theme.textMuted }}>
+              {`No sessions match \u201c${sessionQuery.trim()}\u201d`}
+            </div>
+          )}
+          {!sessionsLoading && !searchingSessions && !sessionsError && sessions.length === 0 && (
             <div className="picker-empty">
               <span style={{ color: theme.textMuted }}>No previous sessions yet.</span>
               <button
@@ -415,7 +466,8 @@ export function ProjectPicker({ onChosen, initialProjectPath }: Props): React.Re
                         {sourceStyle(s.source ?? "").label}
                       </Badge>
                     )}
-                    <Badge>{`${s.messageCount} msgs`}</Badge>
+                    {/* Search reads summaries only, so it has no count to show. */}
+                    {s.messageCount > 0 && <Badge>{`${s.messageCount} msgs`}</Badge>}
                   </span>
                 </button>
               ))}

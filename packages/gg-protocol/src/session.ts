@@ -11,6 +11,8 @@ export interface BackgroundSession {
   chatAgent: ChatAgentId;
   /** Its first prompt (or chosen title), so a sidebar can list it before its file is listed. */
   title: string | null;
+  /** Working, or waiting on the user (a plan to review, a question). Absent from older sidecars: working. */
+  status?: "run" | "ask";
 }
 
 export type PullPhase = "preparing" | "downloading" | "verifying" | "success" | "error";

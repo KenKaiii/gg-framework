@@ -12,6 +12,7 @@ import {
   EyeSlashIcon,
   FileTextIcon,
   FolderOpenIcon,
+  ListBulletsIcon,
   PencilSimpleIcon,
   PlusIcon,
   PushPinIcon,
@@ -39,6 +40,14 @@ import type { ModeRow, SidebarProject, SidebarSession, SidebarView } from "./use
 import { RowsSkeleton } from "./Skeleton";
 import { workspaceProductName } from "./agent";
 import { usePinDrag, type PinHandleProps, type PinItemProps } from "./usePinDrag";
+import { useSidebarGlide } from "./sidebar-glide";
+import {
+  SIDEBAR_SESSIONS,
+  depthOf,
+  showFewerSessions,
+  showMoreSessions,
+  useSidebarDepths,
+} from "./sidebar-depth";
 
 export interface SessionSidebarProps {
   /** Code lists projects; Chat, Goal and Motion list their own rows. */
@@ -57,6 +66,8 @@ export interface SessionSidebarProps {
   readonly onSession: (session: SidebarSession, project: SidebarProject) => void;
   /** Start a new session in this project (its +, its menu, a project with none yet). */
   readonly onProject: (project: SidebarProject) => void;
+  /** Every saved session of this project, searchable (the project's session list). */
+  readonly onAllSessions?: (project: SidebarProject) => void;
   readonly onAddProject: () => void;
   /** Right-click actions; each item shows only when its handler is given. */
   readonly onSessionNewWindow?: (session: SidebarSession, project: SidebarProject) => void;
@@ -98,6 +109,7 @@ function SessionRow({
     <button
       type="button"
       className="srow"
+      data-glide={`s:${session.key}`}
       {...pin?.item}
       {...pin?.handle}
       data-state={session.status}
@@ -183,7 +195,7 @@ function SectionLabel({
   readonly children?: ReactNode;
 }): React.ReactElement {
   return (
-    <div className="side-label">
+    <div className="side-label" data-glide={`label:${label}`}>
       <button
         type="button"
         className="side-fold"
@@ -282,6 +294,7 @@ export function SessionSidebar({
   onNewSession,
   onSession,
   onProject,
+  onAllSessions,
   onAddProject,
   onSessionNewWindow,
   onRenameSession,
@@ -295,7 +308,11 @@ export function SessionSidebar({
   footer,
 }: SessionSidebarProps): React.ReactElement {
   const searchRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // Rows glide to their new places instead of jumping; a search just filters.
+  useSidebarGlide(scrollRef, query.trim() === "");
   const { folded, toggle } = useFolded(FOLDED_KEY);
+  const depths = useSidebarDepths();
   const sections = useFolded(FOLDED_SECTIONS_KEY);
   const ctx = useContextMenu();
   const marks = useSessionMarks();
@@ -422,6 +439,14 @@ export function SessionSidebar({
           onSelect: () => onProject(p),
         },
       ];
+      if (onAllSessions) {
+        entries.push({
+          label: "All sessions",
+          icon: <ListBulletsIcon {...ICON} />,
+          keyHint: "L",
+          onSelect: () => onAllSessions(p),
+        });
+      }
       if (p.sessions.length > 0 && !query.trim()) {
         entries.push({
           label: open ? "Fold sessions" : "Show sessions",
@@ -502,11 +527,16 @@ export function SessionSidebar({
   const renderProject = (p: SidebarProject, pinList?: readonly string[]): React.ReactElement => {
     const open = searching || !folded.has(p.path);
     const listId = `proj-${p.path.replace(/[^\w-]/g, "_")}`;
+    // A search lists its matches; "Show more" and "Show fewer" page the usual list.
+    const canMore = !searching && p.more === true;
+    const canFewer = !searching && depthOf(depths, p.path) > SIDEBAR_SESSIONS;
     const menu = projectMenu(p, open, pinList);
     return (
       <div
         key={p.path}
         className="proj"
+        data-glide={`p:${p.path}`}
+        data-glide-scope={p.path}
         role="group"
         aria-label={p.name}
         {...(pinList && pinDrag.item("projects", p.path))}
@@ -563,6 +593,28 @@ export function SessionSidebar({
                 onContextMenu={sessionMenu(s, p)}
               />
             ))}
+            {canMore && (
+              <button
+                type="button"
+                className="srow srow-more"
+                data-glide={`more:${p.path}`}
+                onClick={() => showMoreSessions(p.path)}
+              >
+                <span className="g" aria-hidden="true" />
+                <span className="t">Show more</span>
+              </button>
+            )}
+            {canFewer && (
+              <button
+                type="button"
+                className="srow srow-more"
+                data-glide={`fewer:${p.path}`}
+                onClick={() => showFewerSessions(p.path)}
+              >
+                <span className="g" aria-hidden="true" />
+                <span className="t">Show fewer</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -629,6 +681,12 @@ export function SessionSidebar({
     <nav className="side slist" aria-label="Sessions">
       <div className="shead">
         <b>{workspaceProductName(view === "goal" ? "code" : view, view === "goal")}</b>
+        {/* Tells a dev build apart from the installed app running beside it. */}
+        {import.meta.env.DEV && (
+          <span className="dev-pill" title="Development build">
+            Dev
+          </span>
+        )}
         <span className="grow" />
         <button
           type="button"
@@ -660,7 +718,7 @@ export function SessionSidebar({
           />
         </label>
       )}
-      <div className="side-scroll">
+      <div className="side-scroll" ref={scrollRef}>
         <button
           type="button"
           className="side-row"
@@ -699,6 +757,7 @@ export function SessionSidebar({
               ) : (
                 <div
                   id="side-mode-rows"
+                  data-glide-scope="mode-rows"
                   className="mode-rows"
                   role="group"
                   aria-label={MODE_LIST[view][0]}

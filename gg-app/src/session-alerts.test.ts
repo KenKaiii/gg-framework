@@ -8,6 +8,7 @@ import {
   alertSnapshot,
   groupAlerts,
   isAlertLeader,
+  alertStillTrue,
   sessionAlerts,
   useSessionAlerts,
   type SessionAlert,
@@ -97,6 +98,17 @@ describe("sessionAlerts", () => {
         status: null,
       },
     ]);
+  });
+
+  it("announces a background session that stops to wait on the user, while nobody opens it", () => {
+    const prev = snap([win("main", "ok")], [bg("/s/x.jsonl")]);
+    const next = snap([win("main", "ok")], [{ ...bg("/s/x.jsonl"), status: "ask" }]);
+    const alerts = sessionAlerts(prev, next, new Map(), 1);
+    expect(alerts).toMatchObject([{ key: "/s/x.jsonl", body: "Needs you", label: null }]);
+    expect(alertStillTrue(alerts[0]!, next)).toBe(true);
+    expect(
+      alertStillTrue(alerts[0]!, snap([win("main", "ask", { sessionPath: "/s/x.jsonl" })])),
+    ).toBe(false);
   });
 
   it("stays quiet when a window opens a background session", () => {

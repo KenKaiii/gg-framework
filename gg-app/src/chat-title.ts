@@ -1,5 +1,9 @@
 import type { Item } from "./transcript-item";
 
+/** What Accept tells GG once the plan is approved (gg-engine's plan-handoff.ts sends the same). */
+export const IMPLEMENT_PLAN_PROMPT =
+  "The plan has been approved. Implement it now, following each step in order.";
+
 /** How much of the first prompt a chat's title shows. */
 export const CHAT_TITLE_LIMIT = 10;
 
@@ -28,6 +32,8 @@ export function firstUserPrompt(items: readonly Item[]): string | null {
  */
 export function firstPromptTitle(items: readonly Item[]): string | null {
   for (const item of items) {
+    // An accepted plan's build opens with Accept's prompt; the conversation keeps its own title.
+    if (item.kind === "user" && item.text.trim() === IMPLEMENT_PLAN_PROMPT) continue;
     if (item.kind === "user" && !item.ken && !item.kenSent && item.text.trim()) {
       return item.label?.trim() || item.text;
     }

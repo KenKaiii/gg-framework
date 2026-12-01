@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { isHookKind, type HookKind } from "./HookNotice";
+import { continueSession } from "./session-continuations";
 import {
   listCommands,
   listModels,
@@ -1561,8 +1562,21 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           setQueuedCount(0);
           setQueuedMessages([]);
           // The old session's title and file belong to it: the title row and
-          // the sidebar must not carry them into the new one.
-          setState((s) => (s ? { ...s, sessionTitle: undefined, sessionPath: "" } : s));
+          // the sidebar must not carry them into the new one. An accepted
+          // plan's build continues the same conversation, so its reset sends it.
+          {
+            const keptTitle =
+              typeof d.sessionTitle === "string" && d.sessionTitle.trim()
+                ? d.sessionTitle
+                : undefined;
+            // The new file, when the reset names it (the sidebar matches the window by it).
+            const nextPath = typeof d.sessionPath === "string" ? d.sessionPath : "";
+            // An accepted plan's build continues this conversation in a new file.
+            const lastPath = stateRef.current?.sessionPath;
+            if (typeof d.planTotal === "number" && lastPath && nextPath && lastPath !== nextPath)
+              continueSession(lastPath, nextPath);
+            setState((s) => (s ? { ...s, sessionTitle: keptTitle, sessionPath: nextPath } : s));
+          }
           endStreamingText();
           subagentGroupIdRef.current = null;
           subagentGroupByAgentRef.current.clear();

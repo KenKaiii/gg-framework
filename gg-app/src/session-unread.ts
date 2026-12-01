@@ -74,14 +74,15 @@ export function useUnreadSessions(): ReadonlySet<string> {
 /** Who has a session and whether it's working: a window's label, or null in the background. */
 export type SessionPresence = ReadonlyMap<string, { owner: string | null; working: boolean }>;
 
-/** Pure: every session open in a window or working in the background. */
+/** Pure: every session open in a window or held in the background (working, or waiting on you). */
 export function sessionPresence(
   windows: readonly WindowSession[],
   background: readonly BackgroundSession[],
 ): SessionPresence {
   const map = new Map<string, { owner: string | null; working: boolean }>();
   for (const b of background) {
-    if (b.sessionPath) map.set(sessionKey(b.sessionPath), { owner: null, working: true });
+    if (b.sessionPath)
+      map.set(sessionKey(b.sessionPath), { owner: null, working: b.status !== "ask" });
   }
   for (const w of windows) {
     if (!w.sessionPath) continue;

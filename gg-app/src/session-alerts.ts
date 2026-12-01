@@ -86,9 +86,21 @@ export function sessionAlerts(
   }
   for (const [key, before] of prev.presence) {
     if (before.owner !== null || !before.working) continue;
+    const after = next.presence.get(key);
     // Still working, or a window opened it: someone is (or will be) looking.
-    if (next.presence.has(key)) continue;
+    if (after && (after.working || after.owner !== null)) continue;
     const bg = prev.background.find((b) => b.sessionPath && sessionKey(b.sessionPath) === key);
+    if (after) {
+      // Still held in the background, now waiting on the user (a plan, a question).
+      alerts.push({
+        key,
+        title: bg?.title ?? "GG Coder",
+        body: "Needs you",
+        label: null,
+        status: "ask",
+      });
+      continue;
+    }
     if (bg?.mode === "chat") continue;
     // A background session may be holding a question, so don't claim it finished.
     alerts.push({
@@ -104,7 +116,12 @@ export function sessionAlerts(
 
 /** Pure: whether a waiting alert still holds (its window didn't move on, its session didn't come back). */
 export function alertStillTrue(alert: SessionAlert, next: AlertSnapshot): boolean {
-  if (alert.label === null) return !next.presence.has(alert.key);
+  if (alert.label === null) {
+    const now = next.presence.get(alert.key);
+    // Waiting in the background: still true while nobody has opened it or picked it back up.
+    if (alert.status === "ask") return now !== undefined && now.owner === null && !now.working;
+    return now === undefined;
+  }
   const w = next.windows.find((x) => x.label === alert.label);
   return w?.status === alert.status;
 }

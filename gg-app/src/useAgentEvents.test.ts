@@ -672,6 +672,26 @@ describe("useAgentEvents", () => {
     expect(getState()?.sessionPath).toBe("/s/new.jsonl");
   });
 
+  it("keeps the conversation's title when an accepted plan's build resets the session", () => {
+    const { hook, getState } = setup(undefined, {
+      sessionTitle: "plan the thing",
+      sessionPath: "/s/plan.jsonl",
+    });
+
+    act(() =>
+      hook.result.current.handleEvent(
+        ev("session_reset", {
+          planTotal: 3,
+          sessionTitle: "plan the thing",
+          sessionPath: "/s/build.jsonl",
+        }),
+      ),
+    );
+    expect(getState()?.sessionTitle).toBe("plan the thing");
+    // Regression: the build's file only arrived at the run's end, so the sidebar listed it twice.
+    expect(getState()?.sessionPath).toBe("/s/build.jsonl");
+  });
+
   it("refreshes branch and uncommitted-file count from workspace extras", () => {
     const { hook, getState } = setup();
 

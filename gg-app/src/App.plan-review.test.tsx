@@ -112,6 +112,16 @@ async function openReview(emit: (event: SidecarEvent) => void): Promise<void> {
 }
 
 describe("plan review accept", () => {
+  // Regression: the review covered the whole window, sidebar included.
+  it("covers the chat panel only, leaving the sidebar in reach", async () => {
+    const { emit } = harness("ok");
+    render(<App />);
+    await openReview(emit);
+
+    const dialog = screen.getByRole("dialog", { name: "Review plan" });
+    expect(dialog.closest(".studio-main")).not.toBeNull();
+  });
+
   // Regression: "implement it now" was a second call after the accept, so a
   // tab switch in between sent it to whichever conversation was open by then.
   it("accepts the plan and sends the implement prompt in the same call", async () => {

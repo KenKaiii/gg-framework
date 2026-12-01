@@ -175,7 +175,7 @@ import { Toaster } from "./Toaster";
 import { ScorecardPanel } from "./Scorecard";
 import { useWindowFocused } from "./useWindowFocused";
 import { formatWorkspaceTitle } from "./workspace-title";
-import { chatTitle, firstPromptTitle, firstUserPrompt } from "./chat-title";
+import { IMPLEMENT_PLAN_PROMPT, chatTitle, firstPromptTitle, firstUserPrompt } from "./chat-title";
 import { useProgress } from "./useProgress";
 import { useTrophies } from "./useTrophies";
 import { TrophyUnlock } from "./TrophyUnlock";
@@ -229,9 +229,6 @@ import "./Deck.css";
 import "./Trophies.css";
 import "./Studio.css";
 
-/** What Accept tells GG once the plan is approved. */
-const IMPLEMENT_PLAN_PROMPT =
-  "The plan has been approved. Implement it now, following each step in order.";
 const DEFAULT_INPUT_PLACEHOLDER = "Type a message, / commands, @ files, @Ken for help";
 const INPUT_PLACEHOLDERS = [
   DEFAULT_INPUT_PLACEHOLDER,
@@ -2676,8 +2673,8 @@ function App(): React.ReactElement {
 
   // ── The Studio shell: sidebar, rail, and this window's live status ──
   const setup = useSetupReady(homeRefreshSignal);
-  const sidebarData = useSidebarProjects(homeRefreshSignal);
   const [sideQuery, setSideQuery] = useState("");
+  const sidebarData = useSidebarProjects(homeRefreshSignal, sideQuery);
   const [sideSearchOpen, setSideSearchOpen] = useState(false);
   // Settings and a picker can open over a live workspace and close back to it.
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -3057,6 +3054,10 @@ function App(): React.ReactElement {
     onProject: (project) => {
       shell.closePeek();
       newSessionIn(project.path);
+    },
+    onAllSessions: (project) => {
+      shell.closePeek();
+      startMode("code", project.path);
     },
     onAddProject: () => {
       shell.closePeek();
@@ -4013,6 +4014,20 @@ function App(): React.ReactElement {
                 }
               />
             </div>
+            {/* Covers the chat panel only: the sidebar and preview stay in reach. */}
+            {workspaceMode === "code" && (planReview ?? closingPlan) !== null && (
+              <PlanReviewModal
+                key={planReviewAttempt}
+                content={planReview ?? closingPlan ?? ""}
+                // Autopilot Ken reviews submitted plans himself; the indicator tells
+                // the user, but manual Accept/Reject stays live and always wins.
+                kenReviewing={autopilotReviewing}
+                onAccept={() => decidePlan(() => void acceptPlan())}
+                onFeedback={(feedback) => decidePlan(() => sendPlanFeedback(feedback))}
+                onReject={() => decidePlan(rejectPlan)}
+                onDone={() => setClosingPlan(null)}
+              />
+            )}
           </>,
         )}
 
@@ -4044,20 +4059,6 @@ function App(): React.ReactElement {
         {/* Always mounted: an MCP server can ask for input at any moment, in any
           workspace mode, and its tool call stays blocked until we answer. */}
         <McpElicitModal />
-
-        {workspaceMode === "code" && (planReview ?? closingPlan) !== null && (
-          <PlanReviewModal
-            key={planReviewAttempt}
-            content={planReview ?? closingPlan ?? ""}
-            // Autopilot Ken reviews submitted plans himself; the indicator tells
-            // the user, but manual Accept/Reject stays live and always wins.
-            kenReviewing={autopilotReviewing}
-            onAccept={() => decidePlan(() => void acceptPlan())}
-            onFeedback={(feedback) => decidePlan(() => sendPlanFeedback(feedback))}
-            onReject={() => decidePlan(rejectPlan)}
-            onDone={() => setClosingPlan(null)}
-          />
-        )}
 
         {/* Settings reached from the menu-bar tray. Rendered in every view branch
           (Home, picker, workspace) because the tray targets a WINDOW and can't

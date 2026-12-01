@@ -132,6 +132,7 @@ describe("a project's + in the sidebar", () => {
       },
     ]);
     vi.spyOn(agent, "listSessions").mockResolvedValue([]);
+    vi.spyOn(agent, "listSessionPage").mockResolvedValue({ sessions: [], hasMore: false });
     const select = vi.spyOn(agent, "selectWorkspace").mockResolvedValue(undefined);
     render(<App />);
     await screen.findByRole("button", { name: "More" });

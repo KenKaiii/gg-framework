@@ -10,13 +10,20 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
   }),
 }));
 
+import { NO_MARKS, sessionKey } from "./session-marks";
 import type { DiscoveredProject, RecentSession, WindowSession } from "./agent";
 import {
   SIDEBAR_SESSIONS,
+  continuedSidebar,
+  prefetchLimit,
+  withPage,
   mergeGoals,
   mergeModeSessions,
   mergeSidebar,
+  handedOff,
   reopened,
+  shouldReread,
+  unlistedKey,
 } from "./useWindowSessions";
 
 const project = (name: string): DiscoveredProject => ({
@@ -482,5 +489,188 @@ describe("useBackgroundSessions tray feed", () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_tray_background", { sessions }));
     // Never the empty list it starts with.
     expect(invoke).not.toHaveBeenCalledWith("set_tray_background", { sessions: [] });
+  });
+});
+
+describe("re-reading unlisted sessions", () => {
+  const dir = "/Users/me/app";
+  const fresh = "/Users/me/.gg/sessions/app/new.jsonl";
+  const open = (status: WindowSession["status"], sessionPath: string | null = fresh) =>
+    win("main", { cwd: dir, sessionPath, status });
+
+  it("reads again as a new session's status moves on, until it's listed", () => {
+    const none = new Set<string>();
+    const idle = unlistedKey([open("idle")], none, [dir]);
+    const running = unlistedKey([open("run")], none, [dir]);
+    expect(idle).not.toBe(running);
+    expect(shouldReread(idle, running, none)).toBe(true);
+    const listed = new Set([fresh]);
+    expect(unlistedKey([open("ok")], listed, [dir])).toBe("");
+    expect(shouldReread(running, "", listed)).toBe(false);
+  });
+
+  it("reads again when the window leaves a session the lists never picked up", () => {
+    const known = new Set(["/Users/me/.gg/sessions/app/old.jsonl"]);
+    const before = unlistedKey([open("ok")], known, [dir]);
+    const after = unlistedKey([open("idle", "/Users/me/.gg/sessions/app/old.jsonl")], known, [dir]);
+    expect(after).toBe("");
+    expect(shouldReread(before, after, known)).toBe(true);
+  });
+
+  it("ignores windows outside the listed projects and other modes", () => {
+    const none = new Set<string>();
+    expect(unlistedKey([win("a", { cwd: "/elsewhere", sessionPath: fresh })], none, [dir])).toBe(
+      "",
+    );
+    expect(
+      unlistedKey([win("b", { cwd: dir, sessionPath: fresh, mode: "chat" })], none, [dir]),
+    ).toBe("");
+  });
+});
+
+// Regression: a project listed its newest 3 and nothing older could be reached.
+describe("show more", () => {
+  const p = project("app");
+  const five = ["1", "2", "3", "4", "5"].map((id) => session("app", id));
+
+  it("lists as many of a project's sessions as its depth, and says when there are more", () => {
+    const lists = { projects: [p], sessions: new Map([[p.path, five]]), more: new Set([p.path]) };
+    const [shallow] = continuedSidebar(lists, [], NO_MARKS, [], new Map(), "main");
+    expect(shallow!.sessions).toHaveLength(SIDEBAR_SESSIONS);
+    expect(shallow!.more).toBe(true);
+    const [deep] = continuedSidebar(lists, [], NO_MARKS, [], new Map(), "main", () => 13);
+    expect(deep!.sessions).toHaveLength(5);
+  });
+
+  it("still lists a session open in a window past the depth", () => {
+    const [proj] = mergeSidebar(
+      [p],
+      new Map([[p.path, five]]),
+      [win("main", { cwd: p.path, sessionPath: five[4]!.path, status: "ask" })],
+      "main",
+    );
+    expect(proj!.sessions.find((s) => s.path === five[4]!.path)).toMatchObject({ here: true });
+  });
+});
+
+// Regression: a left session waiting on a plan decision showed a ✓ instead of ?.
+describe("sessions waiting on you in the background", () => {
+  const p = project("app");
+  const s1 = session("app", "1");
+  const waiting = {
+    sessionId: "x",
+    sessionPath: s1.path,
+    cwd: p.path,
+    mode: "code" as const,
+    chatAgent: "general" as const,
+    title: null,
+    status: "ask" as const,
+  };
+
+  it("keeps a listed session's ? after its window leaves it", () => {
+    const [proj] = mergeSidebar([p], new Map([[p.path, [s1]]]), [], "main", undefined, [waiting]);
+    expect(proj!.sessions[0]).toMatchObject({ path: s1.path, status: "ask" });
+    expect(proj!.busy).toBe(false);
+  });
+
+  it("hands a window's waiting session off as waiting", () => {
+    const gone = handedOff(
+      [win("main", { cwd: p.path, sessionPath: s1.path, status: "ask" })],
+      [win("main", { cwd: p.path, sessionPath: null })],
+    );
+    expect(gone).toMatchObject([{ sessionPath: s1.path, status: "ask" }]);
+  });
+});
+
+// Regression: Accept swapped the row's file, so it re-entered and briefly doubled.
+describe("continuedSidebar", () => {
+  it("keeps one row with one key while the window still reports the plan's file", () => {
+    const p = project("app");
+    const plan = session("app", "plan", "so yeah");
+    const build = `${plan.path.replace("plan", "build")}`;
+    const lists = { projects: [p], sessions: new Map([[p.path, [plan]]]) };
+    const continued = new Map([[plan.path, build]]);
+    const before = continuedSidebar(
+      lists,
+      [win("main", { cwd: p.path, sessionPath: plan.path, status: "ask" })],
+      NO_MARKS,
+      [],
+      new Map(),
+      "main",
+    );
+    const after = continuedSidebar(
+      lists,
+      [win("main", { cwd: p.path, sessionPath: plan.path, status: "run" })],
+      NO_MARKS,
+      [],
+      continued,
+      "main",
+    );
+    expect(after[0]!.sessions).toHaveLength(1);
+    expect(after[0]!.sessions[0]).toMatchObject({ path: build, here: true, status: "run" });
+    expect(after[0]!.sessions[0]!.key).toBe(before[0]!.sessions[0]!.key);
+  });
+  // Regression: the plan's file, still waiting on Accept, was taken as left and listed as "Needs you".
+  it("doesn't hand off a waiting plan whose conversation moved on in the same window", () => {
+    const p = project("app");
+    const plan = session("app", "plan", "so yeah");
+    const build = plan.path.replace("plan", "build");
+    const continued = new Map([[plan.path, build]]);
+    const gone = handedOff(
+      [win("main", { cwd: p.path, sessionPath: plan.path, status: "ask", title: "plan mode on" })],
+      [win("main", { cwd: p.path, sessionPath: build, status: "run" })],
+      continued,
+    );
+    expect(gone).toEqual([]);
+    const stale = {
+      ...handedOff(
+        [
+          win("main", {
+            cwd: p.path,
+            sessionPath: plan.path,
+            status: "ask",
+            title: "plan mode on",
+          }),
+        ],
+        [win("main", { cwd: p.path, sessionPath: build, status: "run" })],
+      )[0]!,
+    };
+    const out = continuedSidebar(
+      { projects: [p], sessions: new Map([[p.path, [plan]]]) },
+      [win("main", { cwd: p.path, sessionPath: build, status: "run" })],
+      NO_MARKS,
+      [stale],
+      continued,
+      "main",
+    );
+    expect(out[0]!.sessions.map((s) => s.path)).toEqual([build]);
+  });
+});
+
+// Regression: "Show more" waited ~1-2s for every project to be read again.
+describe("reading ahead for Show more", () => {
+  it("reads a step past what a project shows, up to the cap", () => {
+    expect(prefetchLimit(new Map(), "/p")).toBe(13);
+    expect(prefetchLimit(new Map([["/p", 13]]), "/p/")).toBe(23);
+    expect(prefetchLimit(new Map([["/p", 100]]), "/p")).toBe(100);
+  });
+
+  it("swaps one project's page in without touching the others", () => {
+    const a = [session("a", "1")];
+    const b = [session("b", "1")];
+    const lists = {
+      sessions: new Map([
+        ["/a", a],
+        ["/b", b],
+      ]),
+      known: new Set([sessionKey(a[0]!.path), sessionKey(b[0]!.path)]),
+      more: new Set(["/a"]),
+    };
+    const fresh = [session("a", "1"), session("a", "2")];
+    const next = withPage(lists, "/a", { sessions: fresh, hasMore: false });
+    expect(next.sessions.get("/a")).toBe(fresh);
+    expect(next.sessions.get("/b")).toBe(b);
+    expect(next.known.has(sessionKey(fresh[1]!.path))).toBe(true);
+    expect(next.more.has("/a")).toBe(false);
   });
 });

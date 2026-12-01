@@ -3424,15 +3424,16 @@ select {
 }
 
 /* ── Plan review (plan_exit) ──
-   A full-window takeover laid out like the chat itself: header strip, the plan
+   Takes over the chat panel (not the window), laid out like the chat itself: header strip, the plan
    in the transcript's centred column, a critter crew, and the workspace deck
    (Deck.css) holding the feedback box with Reject / Accept beside send. The
    shared `.deck`, `.statusrow` and `.inputwrap` rules style the bottom half,
    so it can never drift from the real composer. */
 .plan-review {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: var(--z-modal-raised);
+  /* Over the panel's floating head (4), under the window's title row (6) and the sidebar peek. */
+  z-index: 5;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -3443,17 +3444,16 @@ select {
   display: flex;
   align-items: center;
   gap: var(--space-5);
-  height: 38px;
-  padding: 0 var(--rail);
+  height: 34px;
+  padding: 0 var(--space-8);
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-base);
   line-height: 1.3;
   user-select: none;
 }
-/* Same traffic-light clearance and optical lift as `.chat-head-strip`. */
-.platform-macos .plan-review-head {
-  height: 36.5px;
-  padding: 0 var(--rail) 1.5px 82px;
+/* Sidebar hidden: the window's title row floats over the panel's top, so the plan starts under it. */
+.studio-win:is([data-layout="rail"], [data-layout="solo"]) .plan-review {
+  top: var(--title-row);
 }
 .plan-review-title {
   color: var(--text);

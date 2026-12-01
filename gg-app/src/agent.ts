@@ -1985,6 +1985,34 @@ export async function listSessions(
   }
 }
 
+/** One page of a project's sessions, and whether older ones exist. */
+export interface SessionPage {
+  sessions: RecentSession[];
+  hasMore: boolean;
+}
+
+/**
+ * A project's newest `limit` coding sessions, or with `query`, its saved
+ * sessions whose title matches (the whole history, not just the newest).
+ */
+export async function listSessionPage(
+  cwd: string,
+  options: { limit: number; query?: string },
+): Promise<SessionPage> {
+  try {
+    const res = await invoke<{ sessions?: RecentSession[]; hasMore?: boolean }>("agent_sessions", {
+      cwd,
+      chatAgent: null,
+      limit: options.limit,
+      query: options.query?.trim() || null,
+    });
+    return { sessions: res.sessions ?? [], hasMore: res.hasMore === true };
+  } catch (e) {
+    await logError(`agent_sessions page failed: ${String(e)}`);
+    throw e;
+  }
+}
+
 /**
  * Re-point this window's agent at a workspace: respawns the sidecar at `cwd`,
  * optionally resuming `sessionPath`. The caller re-runs the ready flow after.

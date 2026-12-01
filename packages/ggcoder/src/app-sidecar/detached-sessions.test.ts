@@ -4,7 +4,7 @@ import { createDetachedSessions, type DetachableSession } from "./detached-sessi
 function setup() {
   const live = new Map<
     string,
-    DetachableSession & { busy: boolean; apps: boolean; plan: boolean }
+    DetachableSession & { busy: boolean; apps: boolean; plan: boolean; waiting: boolean }
   >();
   const add = (id: string, file: string, busy: boolean, mode: "code" | "chat" = "code") => {
     const s = {
@@ -15,10 +15,12 @@ function setup() {
       busy,
       apps: false,
       plan: false,
+      waiting: false,
       sessionPath: () => file,
       isBusy: () => s.busy,
       hasLiveProcesses: () => s.apps,
       holdsState: () => s.plan,
+      awaitsUser: () => s.waiting,
     };
     live.set(id, s);
     return s;
@@ -42,9 +44,32 @@ describe("detached sessions", () => {
         mode: "code",
         chatAgent: "general",
         title: null,
+        status: "run",
       },
     ]);
     expect(announce).toHaveBeenLastCalledWith(reg.list());
+  });
+
+  // Regression: a left session waiting on a plan decision listed nothing, so its row showed done.
+  it("lists a session waiting on the user as waiting, and drops it once answered", () => {
+    const { add, reg, close, announce } = setup();
+    const a = add("a", "/s/a.jsonl", true);
+    reg.detach("a");
+    a.busy = false;
+    a.waiting = true;
+    reg.sweep();
+    expect(close).not.toHaveBeenCalled();
+    expect(reg.list()).toMatchObject([{ sessionPath: "/s/a.jsonl", status: "ask" }]);
+    expect(announce).toHaveBeenLastCalledWith(reg.list());
+
+    // A question mid-run blocks the run on the user: still waiting.
+    a.busy = true;
+    expect(reg.list()).toMatchObject([{ status: "ask" }]);
+
+    a.busy = false;
+    a.waiting = false;
+    reg.sweep();
+    expect(close).toHaveBeenCalledWith("a");
   });
 
   it("lets an idle session close as before", () => {
