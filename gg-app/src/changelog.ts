@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.126.0",
+    date: "2026-12-01",
+    items: [
+      "Switch tabs as much as you like, nothing gets lost. A plan waiting for your review, an open question, your unsent attachments and your `!` command output all wait right where you left them, and when you hit `Accept` the plan starts building in that exact chat, every time.",
+      "Plan reviews now come with a crew. A little ASCII team celebrates your decision in a warm new `Heat` coral, then politely gets out of the way. It respects reduced motion and your Effects setting.",
+      "`Live` preview got a lot smarter. It recognises desktop apps built with `Tauri` or `Electrobun` instead of treating them like web pages, the start button adapts to your stack, thumbnails show your real pages instead of white boxes, and a new `Disconnect` key closes it cleanly.",
+      "A calmer workspace. The update bar is gone from under your chat box and lives in the sidebar, which now offers `Retry` if an install ever fails. Image cards stop stretching to match their neighbours, and a busy session no longer flashes a checkmark when you switch back to it.",
+    ],
+  },
+  {
     version: "0.125.0",
     date: "2026-12-01",
     items: [
