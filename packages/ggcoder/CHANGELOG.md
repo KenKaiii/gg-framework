@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.2.0
+
+### Minor Changes
+
+- Add session paging and search for the app sidebar and project picker
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.2.0
+- @kenkaiiii/gg-agent@7.2.0
+- @kenkaiiii/gg-core@7.2.0
+- @kenkaiiii/gg-engine@7.2.0
+- @kenkaiiii/gg-protocol@7.2.0
+
 ## 7.1.0
 
 ### Minor Changes
