@@ -115,6 +115,8 @@ A Code-mode window is one session on one project folder. You type in the compose
 - General checks run on any project: files that are too big, functions that are too complex, untested or copy-pasted code, dead code, heavy packages and accessibility problems. Checks for this project's own conventions run only when its AGENTS.md states them, and each quotes that line.
 - Drag to move the map, scroll to pan, and ⌘/Ctrl+scroll or pinch to zoom; the − and + keys zoom and the percentage key fits the map again. With the sidebar hidden, the map's keys sit in the title row like the preview's.
 - A folder that isn't a Git repository says **Can't map this project**.
+- **Fix all** (next to **Update map**) fixes every finding it can, one at a time, on a new branch named `gg/fix-all-…`. The dialog shows how many it will fix in each phase (dead code first, then tests, bugs, merging copies, and splitting big files last) and what it leaves for you (wording, older prompts, TODOs, light mode, heavy packages). It needs a clean tree, so commit or stash your changes first, and it waits until your project's checks pass before the first fix.
+- Each fix runs in a fresh session. GG Coder then runs your project's checks and commits the fix when they pass. A fix that still fails after one retry is undone and set aside with the reason. Ignored files such as `.env` are never touched. Before splitting or simplifying code, the run pauses and asks you to continue. Nothing is pushed or merged: you end up on a branch of small commits to review.
 
 ## Testing in a real browser
 
@@ -216,6 +218,7 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 - The bar starts with the same status mark as the sidebar: a turning ring while GG works, a pixel check when a reply is ready, ? when it needs you, and × when the run failed.
 - On the right, the bar shows the elapsed time and the exact number of output tokens. The count rolls up each time the model reports a new total.
 - While GG, Ken or an Autopilot review is running, a light beam moves around the composer. It is decorative only.
+- During **Fix all**, a **Fixes** badge on the right shows how many are done (for example **14/41**), how many were set aside, and what it's doing between fixes (**Checking…**, **Committing…**). Click it to see each fix with its commit, what was set aside and why, and what's next, and to **Pause**, **Resume** or **Stop**. When it ends, the badge shows the result until you dismiss it.
 
 ## Sub-agents
 
@@ -282,3 +285,7 @@ Q: How do I work on two folders at once?
 A: Click **Add folder** in the **More** panel (the ⋯ key on the bottom bar) and pick the folder. To drop it, click **Remove folder** and then **Remove** next to it.
 Q: Where can I keep private notes?
 A: Open **Notes** in the deck. GG never sees them.
+Q: How do I fix everything on the Feature map at once?
+A: Open the map and click **Fix all**. It works on a new branch, commits each fix after your checks pass, and never pushes. Follow it with the **Fixes** badge in the activity bar.
+Q: Why won't Fix all start?
+A: The dialog says why. Usually there are uncommitted changes (commit or stash them), another window has the same folder open, or your project's checks already fail before any fix.

@@ -12,6 +12,7 @@ import {
   assignFeatures,
   COPY_WINDOW,
   fileHistory,
+  resolveImport,
   UNCHARTED,
   type Assignment,
   type CssRule,
@@ -712,7 +713,14 @@ function styleChecks(
     );
 
   const loops = myRules.filter((r) => r.endless);
-  const timers = ui.filter((rel) => facts(rel)?.ui?.intervalNoPause);
+  // A timer gated by an imported module that watches page visibility (a shared motion hook) pauses.
+  const known = { has: (rel: string) => facts(rel) !== undefined };
+  const pausedByImport = (rel: string): boolean =>
+    (facts(rel)?.imports ?? []).some((spec) => {
+      const to = resolveImport(rel, spec, known);
+      return to !== null && Boolean(facts(to)?.idents?.has("visibilitychange"));
+    });
+  const timers = ui.filter((rel) => facts(rel)?.ui?.intervalNoPause && !pausedByImport(rel));
   if (loops.length || timers.length) {
     const lead = loops[0];
     acts.push(

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { FeatureMapFeature, FeatureMapSnapshot } from "./agent";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { FeatureMapFeature, FeatureMapSnapshot, FixAllState } from "./agent";
+import type { FixAll } from "./useFixAll";
 import { FeatureMapPanel } from "./FeatureMapPanel";
 import type { FeatureMap } from "./useFeatureMap";
 
@@ -201,5 +202,282 @@ describe("FeatureMapPanel", () => {
     ).toBeDefined();
     expect(screen.getByRole("button", { name: /^Cart: GG is working on it/ })).toBeDefined();
     expect(screen.getByRole("status").textContent).toBe("Updating as GG works");
+  });
+});
+
+const FIX_IDLE: FixAllState = {
+  status: "idle",
+  step: null,
+  reason: null,
+  branch: null,
+  phase: null,
+  index: 0,
+  total: 0,
+  current: null,
+  done: [],
+  setAside: [],
+  needsYou: [],
+  next: [],
+  discard: [],
+  startedAt: null,
+  updatedAt: null,
+  preview: {
+    fixable: 4,
+    phases: { clear: 2, safety: 1, correct: 0, consolidate: 0, restructure: 1 },
+    needsYou: [
+      {
+        featureId: "checkout",
+        actionId: "todo:t",
+        kind: "todo",
+        label: "Finish the TODO in pay.ts",
+        subject: "pay.ts",
+        files: ["src/pay.ts"],
+      },
+    ],
+    branch: "gg/fix-all-20261202-0905",
+    pending: null,
+  },
+};
+const fixAll = (over: Partial<FixAll> = {}): FixAll => ({
+  state: FIX_IDLE,
+  error: null,
+  start: vi.fn(async () => null),
+  control: vi.fn(async () => null),
+  reload: vi.fn(),
+  ...over,
+});
+const withFixAll = (f: FixAll, m: FeatureMap = map(), running = false) =>
+  render(
+    <FeatureMapPanel
+      map={m}
+      project="shop"
+      overlay={false}
+      running={running}
+      fixAll={f}
+      onClose={vi.fn()}
+    />,
+  );
+const fixKey = () => screen.getByRole("button", { name: /^(Fix all|Fixing)/ }) as HTMLButtonElement;
+
+describe("FeatureMapPanel Fix all", () => {
+  it("is disabled while the map isn't ready, nothing is fixable, GG works, or a run is on", () => {
+    expect(withFixAll(fixAll()) && fixKey().disabled).toBe(false);
+    cleanup();
+    withFixAll(fixAll(), map({ building: true }));
+    expect(fixKey().disabled).toBe(true);
+    cleanup();
+    withFixAll(fixAll({ state: { ...FIX_IDLE, preview: { ...FIX_IDLE.preview!, fixable: 0 } } }));
+    expect(fixKey().disabled).toBe(true);
+    expect(fixKey().title).toMatch(/Nothing on the map/);
+    cleanup();
+    withFixAll(fixAll(), map(), true);
+    expect(fixKey().disabled).toBe(true);
+    cleanup();
+    const running: FixAllState = {
+      ...FIX_IDLE,
+      status: "running",
+      step: "fixing",
+      branch: "gg/fix-all-20261202-0905",
+      total: 9,
+      done: [],
+      preview: null,
+    };
+    withFixAll(fixAll({ state: running }));
+    expect(fixKey().disabled).toBe(true);
+    expect(fixKey().textContent).toBe("Fixing 0/9");
+  });
+
+  it("confirms with the counts per phase, what's left for you, the branch and the rules", () => {
+    const f = fixAll();
+    withFixAll(f);
+    fireEvent.click(fixKey());
+    const dialog = screen.getByRole("dialog", { name: "Fix all" });
+    expect(f.reload).toHaveBeenCalled();
+    const tally = within(dialog).getByRole("table", { name: "Fixes, in the order they run" });
+    const count = (name: string) =>
+      within(within(tally).getByRole("rowheader", { name }).closest("tr")!).getAllByRole("cell")[0]
+        .textContent;
+    expect(count("Clear out")).toBe("2");
+    expect(count("Safety net")).toBe("1");
+    expect(count("Correctness")).toBe("0");
+    expect(count("Restructure")).toBe("1");
+    expect(count("To fix")).toBe("4");
+    expect(count("Needs you")).toBe("1");
+    // Counts only: no finding is listed.
+    expect(within(dialog).queryByText("Finish the TODO in pay.ts")).toBeNull();
+    // Drawn as a map box; every line the same width so the rules meet.
+    const lines = [...dialog.querySelectorAll(".fixes-box-line")].map((l) => l.textContent ?? "");
+    expect(new Set(lines.map((l) => l.length)).size).toBe(1);
+    expect(lines[0]).toMatch(/^┌─ Fix all ─+┐$/);
+    expect(lines[lines.length - 1]).toMatch(/^└─ 4 to fix ─+ gg\/fix-all-20261202-0905 ─┘$/);
+    expect(lines.some((l) => l.includes("asks you first"))).toBe(true);
+    expect(count("Branch")).toBe("gg/fix-all-20261202-0905");
+    expect(dialog.textContent).toMatch(/Asks before restructuring/);
+    expect(dialog.textContent).not.toMatch(/Commits your/);
+    expect(dialog.textContent).toMatch(/Nothing is pushed/);
+  });
+
+  it("says uncommitted work is committed on the current branch first", () => {
+    const preview = { ...FIX_IDLE.preview!, pending: { files: 78, branch: "main" } };
+    withFixAll(fixAll({ state: { ...FIX_IDLE, preview } }));
+    fireEvent.click(fixKey());
+    const dialog = screen.getByRole("dialog", { name: "Fix all" });
+    expect(dialog.textContent).toMatch(/Commits your 78 changed files on main first\./);
+  });
+
+  it("says when it's committing your changes after Start", async () => {
+    const f = fixAll();
+    const view = withFixAll(f);
+    fireEvent.click(fixKey());
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText("Running your checks…")).toBeDefined();
+    const committing: FixAllState = { ...FIX_IDLE, status: "running", step: "committing" };
+    view.rerender(
+      <FeatureMapPanel
+        map={map()}
+        project="shop"
+        overlay={false}
+        running={false}
+        fixAll={{ ...f, state: committing }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("Committing your changes…")).toBeDefined();
+  });
+
+  it("shows the run's live part in the box after Start: the turning mark, the check and a clock", async () => {
+    const f = fixAll();
+    const view = withFixAll(f);
+    fireEvent.click(fixKey());
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(f.start).toHaveBeenCalled());
+    const checking: FixAllState = {
+      ...FIX_IDLE,
+      status: "running",
+      step: "checking",
+      activity: {
+        label: "check 2 of 3 · pnpm test",
+        since: new Date(Date.now() - 42_000).toISOString(),
+      },
+    };
+    view.rerender(
+      <FeatureMapPanel
+        map={map()}
+        project="shop"
+        overlay={false}
+        running={false}
+        fixAll={{ ...f, state: checking }}
+        onClose={vi.fn()}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Fix all" });
+    const live = [...dialog.querySelectorAll(".fixes-box-line")].find((l) =>
+      l.querySelector(".fm-g"),
+    );
+    expect(live?.textContent).toMatch(/check 2 of 3 · pnpm test +4[23]s/);
+  });
+
+  it("stops the start when cancelled after Start, and keeps the box up meanwhile", async () => {
+    const f = fixAll();
+    const view = withFixAll(f);
+    fireEvent.click(fixKey());
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText("Running your checks…")).toBeDefined();
+    // The started run's state has no preview; the box the user confirmed stays.
+    const checking: FixAllState = {
+      ...FIX_IDLE,
+      status: "running",
+      step: "checking",
+      preview: null,
+    };
+    view.rerender(
+      <FeatureMapPanel
+        map={map()}
+        project="shop"
+        overlay={false}
+        running={false}
+        fixAll={{ ...f, state: checking }}
+        onClose={vi.fn()}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Fix all" });
+    expect(dialog.querySelector(".fixes-box-line")?.textContent).toMatch(/^┌─ Fix all/);
+    expect(dialog.textContent).toMatch(/4 to fix/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(f.control).toHaveBeenCalledWith("stop");
+    expect(screen.queryByRole("dialog", { name: "Fix all" })).toBeNull();
+  });
+
+  it("only closes when cancelled before Start", () => {
+    const f = fixAll();
+    withFixAll(f);
+    fireEvent.click(fixKey());
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(f.control).not.toHaveBeenCalled();
+  });
+
+  it("draws loading in the same box, the same width", () => {
+    withFixAll(fixAll({ state: null }));
+    fireEvent.click(fixKey());
+    const dialog = screen.getByRole("dialog", { name: "Fix all" });
+    // The working mark is a canvas two cells wide.
+    const lines = [...dialog.querySelectorAll(".fixes-box-line")].map(
+      (l) => (l.textContent ?? "") + "  ".repeat(l.querySelectorAll(".fm-g").length),
+    );
+    expect(new Set(lines.map((l) => l.length)).size).toBe(1);
+    expect(lines[0]?.length).toBe(50);
+    expect(lines.some((l) => l.includes("reading the map"))).toBe(true);
+    expect(dialog.querySelectorAll(".fixes-box .fm-g canvas")).toHaveLength(1);
+    expect(within(dialog).getByRole("status").textContent).toBe("Reading the map…");
+  });
+
+  it("shows a refused start in the dialog", async () => {
+    const f = fixAll({ start: vi.fn(async () => "There are 2 uncommitted files.") });
+    withFixAll(f);
+    fireEvent.click(fixKey());
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("There are 2 uncommitted files.");
+    expect(screen.getByRole("dialog", { name: "Fix all" })).toBeDefined();
+  });
+
+  it("isn't closed or refused by an earlier run's finished state", async () => {
+    const earlier: FixAllState = {
+      ...FIX_IDLE,
+      status: "stopped",
+      reason: "An old refusal.",
+      preview: FIX_IDLE.preview,
+    };
+    const f = fixAll({ state: earlier, start: vi.fn(() => new Promise<string | null>(() => {})) });
+    withFixAll(f);
+    fireEvent.click(fixKey());
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText("Running your checks…")).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Fix all" })).toBeDefined();
+  });
+
+  it("waits for the baseline checks, showing their failure in the dialog", async () => {
+    const f = fixAll();
+    const view = withFixAll(f);
+    fireEvent.click(fixKey());
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText("Running your checks…")).toBeDefined();
+    const failed: FixAllState = {
+      ...FIX_IDLE,
+      status: "stopped",
+      reason: "The project's checks fail before any fix (`pnpm test`).",
+      preview: FIX_IDLE.preview,
+    };
+    view.rerender(
+      <FeatureMapPanel
+        map={map()}
+        project="shop"
+        overlay={false}
+        running={false}
+        fixAll={{ ...f, state: failed }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect((await screen.findByRole("alert")).textContent).toMatch(/checks fail before any fix/);
   });
 });

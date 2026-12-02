@@ -37,6 +37,7 @@ function handle(): FeatureMapHandle {
     noteToolStart: vi.fn(),
     noteToolEnd: vi.fn(),
     runEnded: vi.fn(),
+    refresh: vi.fn(async () => SNAP),
     release: vi.fn(),
   };
 }

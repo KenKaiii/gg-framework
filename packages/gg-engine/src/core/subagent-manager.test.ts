@@ -729,6 +729,62 @@ describe("SubAgentManager", () => {
     expect(result.agents[0]).toMatchObject({ state: "completed", collected: true });
   });
 
+  it("restarts a recovered child with the options it was spawned with", async () => {
+    // Spawn and respawn used to build these separately; respawn dropped the
+    // tool and time-limit overrides and fell back across providers.
+    const root = await tempDir();
+    const cwd = path.join(root, "project");
+    const store = new SubAgentStore(path.join(root, "state"));
+    await fs.mkdir(cwd, { recursive: true });
+    const sessionRootDir = path.join(root, "sessions");
+    const recovered: PersistedSubAgentRecord = {
+      agent_id: "critter-child",
+      task_name: "critter",
+      state: "completed",
+      started_at: 1,
+      updated_at: 2,
+      elapsed_ms: 1,
+      turn_count: 1,
+      tool_use_count: 0,
+      token_usage: { input: 2, output: 3 },
+      agent_name: "fake",
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      allowed_tools: ["grep"],
+      turn_timeout_ms: 1234,
+      child_session_id: "child-session",
+      child_session_path: path.join(sessionRootDir, "project", "critter.jsonl"),
+      collected: true,
+    };
+    await store.save(cwd, "parent-a", [recovered]);
+    const instance = manager({ store, cwd, sessionRootDir, provider: "openai" });
+    await instance.hydrate("parent-a");
+    const requestSpy = vi.spyOn(
+      instance as unknown as { request: (...args: unknown[]) => Promise<Record<string, unknown>> },
+      "request",
+    );
+    await instance.followup("critter-child", "again");
+    const initialize = requestSpy.mock.calls.find(([, command]) => command === "initialize");
+    const options = (initialize?.[2] as { options: Record<string, unknown> }).options;
+    expect(options).toMatchObject({
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      allowedTools: ["grep"],
+      turnTimeoutMs: 1234,
+      childSessionPath: recovered.child_session_path,
+    });
+    expect(options.fallbackModel).toBeUndefined();
+  });
+
+  it("keeps spawn overrides on the record so a respawn can reuse them", async () => {
+    const instance = manager();
+    const child = await instance.spawn("reviewer", "look", "fake", {
+      tools: ["grep"],
+      turnTimeoutMs: 1234,
+    });
+    expect(child).toMatchObject({ allowed_tools: ["grep"], turn_timeout_ms: 1234 });
+  });
+
   it("rejects recovered child paths outside the dedicated session root", async () => {
     const root = await tempDir();
     const cwd = path.join(root, "project");

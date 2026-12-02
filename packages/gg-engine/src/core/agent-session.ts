@@ -1694,27 +1694,49 @@ export class AgentSession {
           policy.targetTokens,
         )
       ) {
-        try {
-          await this.compact(creds, "automatic");
-          if (this.lastCompactionCompacted) {
-            this.markCompacted();
-            this.compactionRetryAfter = 0;
-          } else {
-            this.compactionRetryAfter = Date.now() + 30_000;
-          }
-        } catch (error) {
-          this.compactionRetryAfter = Date.now() + 30_000;
-          if (isAbortError(error) || this.opts.signal?.aborted) throw error;
-          log(
-            "WARN",
-            "compaction",
-            `Pre-run compaction failed; cooling down for 30s: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
-        }
+        await this.runAutomaticCompaction(creds, "Pre-run");
       }
     }
+  }
+
+  /** An automatic compaction between runs: arms re-grounding on success, else starts the cooldown. */
+  private async runAutomaticCompaction(
+    creds: { accessToken: string; accountId?: string; baseUrl?: string } | undefined,
+    where: string,
+  ): Promise<void> {
+    try {
+      await this.compact(creds, "automatic");
+      if (this.lastCompactionCompacted) {
+        this.markCompacted();
+        this.compactionRetryAfter = 0;
+      } else {
+        this.compactionRetryAfter = Date.now() + 30_000;
+      }
+    } catch (error) {
+      this.compactionRetryAfter = Date.now() + 30_000;
+      if (isAbortError(error) || this.opts.signal?.aborted) throw error;
+      log(
+        "WARN",
+        "compaction",
+        `${where} compaction failed; cooling down for 30s: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  /** Every run ends here, whatever its route or outcome: resync and persist what it appended. */
+  private async finishRun(loopMessages: Message[]): Promise<void> {
+    // A stopped run records unplaced messages without an event.
+    this.settleDeliveredMessages(() => true);
+    this.messages = loopMessages;
+    // Backstop. Step-boundary flushes (checkpoint / turn_end) normally leave
+    // nothing here, but this still catches messages appended after the last
+    // checkpoint — an aborted final step, or a flush that failed mid-run.
+    for (let i = this.lastPersistedIndex; i < this.messages.length; i++) {
+      await this.persistMessage(this.messages[i]);
+    }
+    this.lastPersistedIndex = this.messages.length;
   }
 
   private compactionTransport(creds?: { accountId?: string }): string {
@@ -1747,14 +1769,7 @@ export class AgentSession {
       !resume &&
       renderTranscript(loopMessages, Number.MAX_SAFE_INTEGER).length > CLAUDE_CODE_SEED_CHARS
     ) {
-      try {
-        await this.compact(undefined, "automatic");
-      } catch (error) {
-        if (isAbortError(error) || this.opts.signal?.aborted) throw error;
-        log("WARN", "compaction", "Summary before seeding Claude Code failed", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
+      await this.runAutomaticCompaction(undefined, "Claude Code seed");
       loopMessages = await this.prepareDynamicContext();
     }
     let sessionId = resume;
@@ -1843,13 +1858,7 @@ export class AgentSession {
       // The SDK counts maxTurns per process, so a capped session runs one process per run.
       if (live !== this.claudeCodeLive?.session) live.close("one-shot");
       this.activeLoopMessages = null;
-      // A stopped run records unplaced messages without an event.
-      this.settleDeliveredMessages(() => true);
-      this.messages = loopMessages;
-      for (let i = this.lastPersistedIndex; i < this.messages.length; i++) {
-        await this.persistMessage(this.messages[i]);
-      }
-      this.lastPersistedIndex = this.messages.length;
+      await this.finishRun(loopMessages);
       if (sessionId) await this.recordClaudeCodeSession(sessionId);
     }
   }
@@ -2940,12 +2949,30 @@ export class AgentSession {
 
     // A Claude subscription only connects through Claude Code; compaction stays ours.
     const claudeCode = await this.claudeCodeProcess();
+    let creds: { accessToken: string; accountId?: string; baseUrl?: string } | undefined;
     if (claudeCode) {
       await this.maybeCompactPreRun();
       await this.runClaudeCodeLoop(claudeCode, options);
-      this.maybeCompactPostTurn();
-      return;
+    } else {
+      const apiCreds = await this.runApiLoop(options);
+      // An aborted run doesn't compact after the turn.
+      if (!apiCreds) return;
+      creds = apiCreds;
     }
+
+    // Final response is delivered — compact in the background while the user
+    // reads it, instead of charging the summarizer latency to their next
+    // prompt. Detached by design; the pre-run path remains the backstop.
+    this.maybeCompactPostTurn(creds);
+  }
+
+  /**
+   * One run on the API route, with auth retries. Returns the credentials the
+   * run ended on, or null when it was aborted.
+   */
+  private async runApiLoop(
+    options: PromptRunOptions,
+  ): Promise<{ accessToken: string; accountId?: string; baseUrl?: string } | null> {
     // Left the Claude subscription route (provider switch, sign-out).
     this.closeClaudeCodeLive("route changed");
 
@@ -3262,7 +3289,7 @@ export class AgentSession {
     } catch (err) {
       // Abort errors are expected (user cancellation) — don't retry or re-throw
       if (isAbortError(err) || this.opts.signal?.aborted) {
-        return;
+        return null;
       }
       // The ChatGPT plan ran out of usage (hard usage-limit stop, or an HTTP 402
       // billing stop). If the user ALSO configured an OpenAI API key, mark the
@@ -3358,22 +3385,11 @@ export class AgentSession {
       } else {
         throw err;
       }
+    } finally {
+      // Once, after every retry, on success, failure and abort alike.
+      await this.finishRun(loopMessages);
     }
-
-    this.messages = loopMessages;
-
-    // Backstop. Step-boundary flushes (checkpoint / turn_end) normally leave
-    // nothing here, but this still catches messages appended after the last
-    // checkpoint — an aborted final step, or a flush that failed mid-run.
-    for (let i = this.lastPersistedIndex; i < this.messages.length; i++) {
-      await this.persistMessage(this.messages[i]);
-    }
-    this.lastPersistedIndex = this.messages.length;
-
-    // Final response is delivered — compact in the background while the user
-    // reads it, instead of charging the summarizer latency to their next
-    // prompt. Detached by design; the pre-run path above remains the backstop.
-    this.maybeCompactPostTurn(creds);
+    return creds;
   }
 
   /**

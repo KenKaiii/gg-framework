@@ -44,6 +44,8 @@ export function TranscriptJumpControls({
         onClick={onJumpToAsk}
         aria-hidden={!showAsk}
         tabIndex={showAsk ? 0 : -1}
+        aria-label="You have a new question"
+        title="Jump to the question"
       >
         {askAt === "below" ? <ArrowDown /> : <ArrowUp />}
         <span>You have a new question</span>
@@ -54,6 +56,8 @@ export function TranscriptJumpControls({
         onClick={onJumpToNew}
         aria-hidden={!showNew}
         tabIndex={showNew ? 0 : -1}
+        aria-label="You have new chats"
+        title="Jump to new chats"
       >
         <ArrowDown />
         <span>You have new chats</span>

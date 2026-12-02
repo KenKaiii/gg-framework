@@ -134,6 +134,8 @@ export interface SessionRouteContext {
   kenAutoSession: AgentSession | null;
   pendingCancelDrain: { generation: number; text: string } | null;
   readonly CANCEL_TIMEOUT_MS: number;
+  /** The global Stop also ends a Fix all run (between steps too). */
+  readonly stopFixAll: () => void;
   readonly deactivateApprovedPlan: () => void;
   readonly activateApprovedPlan: (planPath: string | undefined) => Promise<number>;
   readonly planProgressPayload: () => { total: number; completed: number[] };

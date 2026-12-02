@@ -23,7 +23,7 @@ import type { AddressInfo } from "node:net";
 import { createAppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import { runSubagentWorkerMode } from "./modes/subagent-worker-mode.js";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
-import { setStreamDiagnostic } from "@kenkaiiii/gg-agent";
+import { isSteerInterrupted, setStreamDiagnostic } from "@kenkaiiii/gg-agent";
 import { streamDiagLevel } from "@kenkaiiii/gg-engine/internal/core/stream-diag-level.js";
 import { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecycle.js";
@@ -170,7 +170,7 @@ import {
   loadKenModelPref,
   loadAutopilot,
 } from "./app-sidecar/app-settings.js";
-import { KEN_ALLOWED_TOOLS } from "./app-sidecar/ken-context.js";
+import { KEN_ALLOWED_TOOLS, lastAssistantText } from "./app-sidecar/ken-context.js";
 import { type ProgressManager, createProgressManager } from "./app-sidecar/progress-manager.js";
 import { type TrophyManager, createTrophyManager } from "./app-sidecar/trophy-manager.js";
 import { localTrophyDate } from "@kenkaiiii/gg-engine/internal/core/trophies/engine.js";
@@ -227,7 +227,28 @@ import type { SessionRouteContext } from "./app-sidecar/route-context.js";
 import { PrCardQueue } from "./app-sidecar/pr-card.js";
 import { createHfPullManager } from "./app-sidecar/hf-pull-manager.js";
 import { keepAwake } from "./app-sidecar/keep-awake.js";
-import { createAutopilotRunner } from "./app-sidecar/autopilot-runner.js";
+import { AUTOMATION_PROVENANCE, createAutopilotRunner } from "./app-sidecar/autopilot-runner.js";
+import { resolveFixChecks, runFixChecks } from "./app-sidecar/fix-all-checks.js";
+import {
+  changedPaths,
+  commitStep,
+  createRunBranch,
+  currentBranch,
+  filesToDiscard,
+  headCommit,
+  isAncestorOfHead,
+  preflightTree,
+  proposeRunBranch,
+  rollbackTo,
+} from "./app-sidecar/fix-all-git.js";
+import { shipDiffForMessage } from "./app-sidecar/git-ship.js";
+import {
+  loadFixAllJournal,
+  removeFixAllJournal,
+  saveFixAllJournal,
+} from "./app-sidecar/fix-all-journal.js";
+import { handleFixAllRoutes } from "./app-sidecar/fix-all-routes.js";
+import { createFixAllRunner, type FixAllRunner } from "./app-sidecar/fix-all-runner.js";
 
 /** Limit for re-reading git state in the background when git missed the usual 2 s. */
 const SLOW_GIT_READ_TIMEOUT_MS = 15_000;
@@ -1130,6 +1151,8 @@ async function createSession(
   // when idle. The deadline is short when nobody is watching (autopilot, task
   // run-all, a scheduled prompt).
   let scheduledRunActive = false;
+  // Fix all on the Feature map (code windows); created once the run plumbing below exists.
+  let fixAll: FixAllRunner | null = null;
   const asks = createAskUserBridge({
     broadcast: (prompt) => {
       broadcast("ask_user", prompt);
@@ -1137,7 +1160,13 @@ async function createSession(
       if (autopilot && mode !== "chat" && mode !== "motion" && !goal) kenAnswerAsk(prompt);
     },
     timeoutMs: () =>
-      askSoftDeadlineMs(autopilot || autopilotActive || taskRunAll || scheduledRunActive),
+      askSoftDeadlineMs(
+        autopilot ||
+          autopilotActive ||
+          taskRunAll ||
+          scheduledRunActive ||
+          (fixAll?.active() ?? false),
+      ),
     onTimeout: (prompt) => {
       log("WARN", "app-sidecar", "ask_user deadline passed; agent proceeding", { id: prompt.id });
       broadcast("ask_user_deferred", { id: prompt.id });
@@ -1860,7 +1889,9 @@ async function createSession(
   session.eventBus.on("tool_call_end", (d) => {
     const name = toolCallNames.get(d.toolCallId) ?? "unknown";
     toolCallNames.delete(d.toolCallId);
-    log(d.isError ? "ERROR" : "INFO", "tool", `Tool call ended: ${name}`, {
+    // A steer cutting a tool short is the user's choice, not a failure.
+    const level = !d.isError ? "INFO" : isSteerInterrupted(d.result) ? "DEBUG" : "ERROR";
+    log(level, "tool", `Tool call ended: ${name}`, {
       id: d.toolCallId,
       durationMs: String(d.durationMs),
       isError: String(d.isError),
@@ -2289,6 +2320,7 @@ async function createSession(
     taskRunAll = false;
     autopilotCancelled = true;
     kenAutoAbort.abort();
+    void fixAll?.stop(true).catch(() => {});
   }
 
   function installFreshRunControllers(): void {
@@ -2659,6 +2691,113 @@ async function createSession(
       },
     },
   );
+
+  // ── Fix all (Feature map → one checked commit per fix) ──────
+  // The sidecar owns the order, checks, commits and rollbacks; the agent only fixes, one fresh
+  // session per group. See app-sidecar/fix-all-runner.ts.
+  if (featureMap && goal === null) {
+    const map = featureMap;
+    fixAll = createFixAllRunner({
+      cwd: gitCwd,
+      stateDir: path.join(paths.agentDir, "feature-maps"),
+      map,
+      session: {
+        begin: async (header) => {
+          await session.newSession();
+          deactivateApprovedPlan();
+          injectedAutopilotPrompts = [];
+          clearPendingPlan();
+          broadcast("session_reset", {
+            sessionPath: session.getState().sessionPath || undefined,
+          });
+          broadcast("fix_all_step", { title: header });
+          void session.persistAppMarker("task", { title: header }).catch(() => {});
+        },
+        prompt: async (text, label) => {
+          let failure: unknown = null;
+          await runAgent(label, async () => {
+            try {
+              await session.prompt(text, AUTOMATION_PROVENANCE);
+            } catch (error) {
+              failure = error;
+              throw error;
+            }
+          });
+          // A plan submitted mid-fix is set aside; nobody is there to review it.
+          const planSubmitted = pendingPlanPath !== null;
+          if (planSubmitted) clearPendingPlan();
+          return {
+            reply: lastAssistantText(session.getMessages()),
+            error: failure === null ? null : formatChatError(failure).headline,
+            planSubmitted,
+          };
+        },
+        abort: () => {
+          if (runLifecycle.running) void runLifecycle.cancel(CANCEL_TIMEOUT_MS);
+        },
+      },
+      git: {
+        root: (dir) => checkoutRoot(dir),
+        preflight: preflightTree,
+        proposeBranch: proposeRunBranch,
+        createBranch: createRunBranch,
+        currentBranch,
+        head: headCommit,
+        isAncestor: isAncestorOfHead,
+        changedPaths,
+        filesToDiscard,
+        commit: commitStep,
+        rollback: rollbackTo,
+      },
+      // The Commit button's message writer, for the work a start commits first.
+      pendingMessage: async (root) => {
+        try {
+          const diff = await shipDiffForMessage(root);
+          const m = diff ? await session.writeCommitMessage(diff) : null;
+          if (m) return `${m.subject}${m.body ? `\n\n${m.body}` : ""}\n`;
+        } catch (error) {
+          log("WARN", "fix-all", "commit message failed", { error: String(error) });
+        }
+        return "Save work in progress before Fix all\n";
+      },
+      checks: {
+        resolve: resolveFixChecks,
+        run: (root, commands, signal, onCommand) =>
+          runFixChecks(root, commands, { signal, onCommand }),
+      },
+      busyReason: () =>
+        running || runClaim.active
+          ? "The agent is working. Try again when it's done."
+          : taskRunAll
+            ? "A task run is in progress."
+            : autopilotActive || autopilotReviewing
+              ? "Autopilot is reviewing a run."
+              : pendingPlanPath !== null
+                ? "A plan is waiting for your review."
+                : session
+                      .listSubAgents()
+                      .some((w) => w.state === "running" || w.state === "starting")
+                  ? "Background agents are still working."
+                  : null,
+      othersOnCheckout: async (root) => {
+        const [count, busy] = await Promise.all([
+          otherWindowsOnCheckout(root, opts.id),
+          otherWindowBusyOnCheckout(root, opts.id),
+        ]);
+        return { count, busy };
+      },
+      claim: () => runClaim.claim(),
+      release: () => runClaim.release(),
+      broadcast: (state) => broadcast("fix_all", state),
+      onBranch: (branch, root) => {
+        gitBranch = branch;
+        broadcast("extras", footerExtras());
+        void session.recordCheckout({ branch, cwd: root }).catch(() => {});
+      },
+      journal: { load: loadFixAllJournal, save: saveFixAllJournal, remove: removeFixAllJournal },
+      log: (level, message, data) => log(level, "fix-all", message, data),
+    });
+  }
 
   // ── Idle wake for background alerts ────────────────────────
   // A background task that fails, or a child agent that finishes, after the
@@ -3119,6 +3258,7 @@ async function createSession(
       pendingCancelDrain = v;
     },
     CANCEL_TIMEOUT_MS,
+    stopFixAll: () => void fixAll?.stop(true).catch(() => {}),
     deactivateApprovedPlan,
     activateApprovedPlan,
     planProgressPayload,
@@ -3255,6 +3395,7 @@ async function createSession(
     if (handleIntegrationRoutes(routeCtx, req, res, url, method)) return;
     if (handleMcpRoutes(routeCtx, req, res, url, method)) return;
     if (handleShellRoutes(routeCtx, req, res, url, method)) return;
+    if (handleFixAllRoutes(fixAll, req, res, url, method)) return;
     if (handleFeatureMapRoutes(featureMap, req, res, url, method)) return;
 
     json(res, 404, { error: "not found" });

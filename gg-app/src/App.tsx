@@ -170,6 +170,7 @@ import {
 import { routeSessionClick, sessionView, sidebarViewFor } from "./sidebar-routing";
 import { useSetupReady } from "./useSetupReady";
 import { useSubscriptionUsage } from "./TitleUsageMeter";
+import { fullResetLabel } from "./usage-display";
 import { showsQueuedBubble, submitDisposition } from "./submit-disposition";
 import { Toaster } from "./Toaster";
 import { ScorecardPanel } from "./Scorecard";
@@ -211,6 +212,9 @@ import {
 } from "./WorkspaceHeaderActions";
 import { FeatureMapPanel } from "./FeatureMapPanel";
 import { useFeatureMap } from "./useFeatureMap";
+import { FixesPanel } from "./FixesPanel";
+import { fixAllBadge } from "./fix-all";
+import { useFixAll } from "./useFixAll";
 import { AppPreview, type PickedOnPage } from "./AppPreview";
 import { useAppPreview } from "./useAppPreview";
 import { devUrlFor, pickedLabel } from "./preview-pages";
@@ -2804,6 +2808,10 @@ function App(): React.ReactElement {
     running,
     onSend: sendFromMap,
   });
+  // Fix all lives beside the session, so its badge outlasts the fresh session each step starts.
+  const fixAll = useFixAll({ enabled: canFeatureMap, cwd: state?.cwd ?? null });
+  const [fixesOpen, setFixesOpen] = useState(false);
+  const fixesBadge = canFeatureMap ? fixAllBadge(fixAll.state) : null;
   const previewShown = canLivePreview && appPreview.open && !settingsOpen && !showPicker;
   const mapShown =
     canFeatureMap && featureMap.open && !previewShown && !settingsOpen && !showPicker;
@@ -2824,7 +2832,12 @@ function App(): React.ReactElement {
           : appPreview.phase === "none"
             ? "none"
             : "off";
-  const { setOpen: setPreviewOpen, toggle: togglePreviewOpen, open: previewOpen } = appPreview;
+  const {
+    setOpen: setPreviewOpen,
+    hide: hidePreview,
+    toggle: togglePreviewOpen,
+    open: previewOpen,
+  } = appPreview;
   const { setOpen: setMapOpen } = featureMap;
   const togglePreview = useCallback(() => {
     if (!previewOpen) setMapOpen(false);
@@ -2852,10 +2865,10 @@ function App(): React.ReactElement {
     (picked: PickedOnPage) => {
       setPreviewPick(picked);
       // Over the chat, the panel steps back so the message box shows.
-      if (shell.asideOverlay) setPreviewOpen(false);
+      if (shell.asideOverlay) hidePreview();
       requestAnimationFrame(() => focusComposer());
     },
-    [shell.asideOverlay, setPreviewOpen, focusComposer],
+    [shell.asideOverlay, hidePreview, focusComposer],
   );
   // The page Settings opened over, so leaving it goes back there.
   const settingsReturnView = useRef<EntryView>("home");
@@ -3012,7 +3025,16 @@ function App(): React.ReactElement {
       void openHere(session, project).catch(fail("open that session"));
     }
   };
+  const railUsageWindow = usage.snapshot?.windows[0];
   const railProps: IconRailProps = {
+    usage:
+      usage.snapshot && railUsageWindow
+        ? {
+            label: `${railUsageWindow.label} usage`,
+            percent: railUsageWindow.usedPercent,
+            title: `${usage.snapshot.displayName} ${railUsageWindow.label} usage: ${Math.round(railUsageWindow.usedPercent)}% used · ${fullResetLabel(railUsageWindow.resetsAt, usage.now)}${usage.snapshot.stale ? " · last known" : ""}`,
+          }
+        : null,
     current: needsProject && entryView === "home" ? "new" : settingsShown ? "settings" : pickedMode,
     onNewSession: goNewSession,
     onSearch: () => {
@@ -3150,12 +3172,10 @@ function App(): React.ReactElement {
       setSideSearchOpen(open);
       if (!open) setSideQuery("");
     },
-    // An update that's out takes the usage line's place.
+    // Usage is a ring in the rail; the foot only shows an update that's out.
     footer:
       appUpdate.version && (appUpdate.phase === "available" || appUpdate.phase === "installing") ? (
         <SidebarUpdate appUpdate={appUpdate} />
-      ) : usage.snapshot?.windows[0] ? (
-        <span>{`${usage.snapshot.windows[0].label.replace(/-hour$/i, "h")} usage ${Math.round(usage.snapshot.windows[0].usedPercent)}%`}</span>
       ) : undefined,
   };
   // Home: the parade is the projects' own critters; suggestions come from
@@ -3552,6 +3572,7 @@ function App(): React.ReactElement {
                       toolsHost={shell.layout === "open" ? null : previewToolsHost}
                       mapKey={mapShown ? <MapKey open onToggle={closeMap} /> : null}
                       running={running}
+                      fixAll={canFeatureMap ? fixAll : null}
                       onClose={closeMap}
                     />
                   ) : (
@@ -4001,6 +4022,9 @@ function App(): React.ReactElement {
                       thinkingAccumMs={thinkingAccumMs}
                       planTotal={workspaceMode !== "code" ? 0 : planTotal}
                       planDone={workspaceMode !== "code" ? 0 : Math.min(planDone.size, planTotal)}
+                      fixes={fixesBadge}
+                      fixesOpen={fixesOpen}
+                      onOpenFixes={() => setFixesOpen(true)}
                     />
                   )
                 }
@@ -4074,6 +4098,13 @@ function App(): React.ReactElement {
                 }
               />
             </div>
+            {fixesOpen && fixesBadge && fixAll.state && (
+              <FixesPanel
+                state={fixAll.state}
+                onControl={fixAll.control}
+                onClose={() => setFixesOpen(false)}
+              />
+            )}
             {/* Covers the chat panel only: the sidebar and preview stay in reach. */}
             {workspaceMode === "code" && (planReview ?? closingPlan) !== null && (
               <PlanReviewModal

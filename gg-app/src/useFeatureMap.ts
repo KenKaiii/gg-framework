@@ -9,6 +9,7 @@ import {
 } from "./agent";
 import { kindVerb, parseFeatureMapSnapshot } from "./feature-map";
 import { filePathsIn, isWriteTool } from "./preview-pages";
+import { followOtherWindows } from "./useAppPreview";
 
 export interface FeatureMap {
   open: boolean;
@@ -148,6 +149,7 @@ export function useFeatureMap({
     [project],
   );
   const toggle = useCallback(() => setOpen(!open), [open, setOpen]);
+  useEffect(() => followOtherWindows(enabled, project, openKey, setOpenState), [enabled, project]);
   const setWidth = useCallback(
     (next: number) => {
       const w = Math.round(next);

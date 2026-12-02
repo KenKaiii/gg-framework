@@ -50,6 +50,8 @@ describe("TranscriptJumpControls", () => {
     const busy = setup(true, true);
     expect(busy.pill.className).toContain("visible");
     expect(busy.pill.getAttribute("aria-hidden")).toBe("false");
+    expect(screen.getByRole("button", { name: "You have new chats" })).toBe(busy.pill);
+    expect(busy.pill.title).toBe("Jump to new chats");
   });
 
   it("routes each button to its jump", () => {

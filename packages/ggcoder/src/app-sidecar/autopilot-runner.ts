@@ -41,7 +41,7 @@ import {
 import { log } from "@kenkaiiii/gg-core";
 import { lastAssistantText } from "./ken-context.js";
 
-const AUTOMATION_PROVENANCE: MessageProvenance = {
+export const AUTOMATION_PROVENANCE: MessageProvenance = {
   source: "runtime",
   kind: "automation",
   visibility: "hidden",

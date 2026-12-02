@@ -4,6 +4,44 @@ import { theme } from "./theme";
 import { INITIAL_ACTIVITY, type TaskActivity, type TaskPhase } from "./task-activity";
 import { describe, expect, it, vi } from "vitest";
 import { ActivityBar, ActivityMeta } from "./ActivityBar";
+import type { FixAllGroup, FixAllState } from "./agent";
+import { fixAllBadge, type FixAllBadge } from "./fix-all";
+
+const FIX_GROUP: FixAllGroup = {
+  id: "errors:a",
+  phase: "correct",
+  title: "Handle errors in a.ts",
+  findings: [
+    {
+      featureId: "core",
+      actionId: "errors:a",
+      kind: "errors",
+      label: "Handle errors in a.ts",
+      subject: "a.ts",
+      files: ["src/a.ts"],
+    },
+  ],
+};
+const FIX_DONE = { group: FIX_GROUP, commit: "abc1234" };
+const FIX_ASIDE = { group: FIX_GROUP, reason: "needs you" };
+const FIX_RUNNING: FixAllState = {
+  status: "running",
+  step: "fixing",
+  reason: null,
+  branch: "gg/fix-all-20261202-0905",
+  phase: "correct",
+  index: 15,
+  total: 41,
+  current: FIX_GROUP,
+  done: Array.from({ length: 12 }, () => FIX_DONE),
+  setAside: [FIX_ASIDE, FIX_ASIDE],
+  needsYou: [],
+  next: [],
+  discard: [],
+  startedAt: null,
+  updatedAt: null,
+  preview: null,
+};
 
 const baseProps = {
   running: true,
@@ -427,5 +465,77 @@ describe("ActivityBar timer", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("ActivityBar Fixes badge", () => {
+  const badge = (patch: Partial<FixAllState>): FixAllBadge => {
+    const b = fixAllBadge({ ...FIX_RUNNING, ...patch });
+    if (!b) throw new Error("no badge");
+    return b;
+  };
+
+  it("shows the count, the bar and the phase, beside the Plan badge", () => {
+    const onOpen = vi.fn();
+    const { container } = render(
+      <ActivityBar
+        {...baseProps}
+        planTotal={3}
+        planDone={1}
+        fixes={badge({})}
+        onOpenFixes={onOpen}
+      />,
+    );
+    const key = screen.getByRole("button", { name: /^Fixes, 14\/41/ });
+    expect(key.getAttribute("title")).toBe("Phase: Correctness");
+    expect(key.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(key.querySelector(".plan-steps-bar")?.getAttribute("style")).toContain("--p: 34");
+    // The Plan badge first, the Fixes key after it in the same row.
+    const row = container.querySelector(".statusrow");
+    const badges = [...(row?.querySelectorAll(".plan-steps-running") ?? [])];
+    expect(badges.map((b) => b.textContent)).toEqual([
+      "Plan1/3",
+      expect.stringMatching(/^Fixes14\/41/),
+    ]);
+    key.click();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("says how many were set aside and what it does between steps", () => {
+    const { rerender } = render(<ActivityBar {...baseProps} fixes={badge({ step: "checking" })} />);
+    expect(screen.getByText("2 set aside")).toBeTruthy();
+    expect(screen.getByText("Checking…")).toBeTruthy();
+    rerender(<ActivityBar {...baseProps} fixes={badge({ step: "committing" })} />);
+    expect(screen.getByText("Committing…")).toBeTruthy();
+    rerender(<ActivityBar {...baseProps} fixes={badge({ step: "picking" })} />);
+    expect(screen.getByText("Picking next…")).toBeTruthy();
+    rerender(<ActivityBar {...baseProps} fixes={badge({ step: "fixing" })} />);
+    expect(screen.queryByText("Checking…")).toBeNull();
+    rerender(<ActivityBar {...baseProps} fixes={badge({ status: "gate", step: null })} />);
+    expect(screen.getByText("Waiting for you")).toBeTruthy();
+  });
+
+  it("stays while the agent is idle during a run", () => {
+    render(<ActivityBar {...baseProps} running={false} fixes={badge({ step: "picking" })} />);
+    expect(screen.getByRole("button", { name: /^Fixes/ })).toBeTruthy();
+  });
+
+  it("shows the final summary until dismissed, and nothing when idle", () => {
+    const done = badge({
+      status: "done",
+      step: null,
+      done: Array.from({ length: 39 }, () => FIX_DONE),
+      setAside: [FIX_ASIDE, FIX_ASIDE],
+      needsYou: [FIX_GROUP.findings[0]!],
+    });
+    const { rerender, container } = render(
+      <ActivityBar {...baseProps} running={false} fixes={done} />,
+    );
+    expect(screen.getByText("39 fixed · 2 set aside · 1 needs you")).toBeTruthy();
+    expect(container.querySelector(".fixes-badge .plan-steps-bar")).toBeNull();
+    expect(container.querySelector(".fixes-badge .g")).toBeTruthy();
+    expect(fixAllBadge({ ...FIX_RUNNING, status: "idle" })).toBeNull();
+    rerender(<ActivityBar {...baseProps} running={false} fixes={null} />);
+    expect(screen.queryByRole("button", { name: /^Fixes/ })).toBeNull();
   });
 });

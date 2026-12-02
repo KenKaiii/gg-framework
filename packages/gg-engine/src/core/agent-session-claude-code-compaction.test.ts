@@ -187,4 +187,32 @@ describe("AgentSession compaction on the Claude subscription route", () => {
     await vi.waitFor(() => expect(compactMock).toHaveBeenCalledTimes(1));
     await session.dispose();
   });
+
+  it("counts the summary before seeding Claude Code as this run's compaction", async () => {
+    let overLimit = false;
+    shouldCompactMock.mockImplementation(() => overLimit);
+    liveRunMock.mockImplementation(async function* (messages: Message[]) {
+      messages.push({ role: "assistant", content: "big answer" });
+      overLimit = true;
+      yield { type: "agent_done" };
+    });
+    compactMock.mockImplementation(async (messages: Message[]) => ({
+      messages: [messages[0], { role: "user", content: "[compacted]" }],
+      result: {
+        compacted: true,
+        originalCount: messages.length,
+        newCount: 2,
+        tokensBeforeEstimate: 500_000,
+        tokensAfterEstimate: 2_000,
+      },
+    }));
+
+    const session = await newSession();
+    // Longer than CLAUDE_CODE_SEED_CHARS with no session to resume: summarized before seeding.
+    await session.prompt("x".repeat(400_001));
+    await (session as unknown as { postTurnCompaction?: Promise<void> }).postTurnCompaction;
+    await session.dispose();
+
+    expect(compactMock).toHaveBeenCalledTimes(1);
+  });
 });

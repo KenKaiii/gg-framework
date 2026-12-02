@@ -5,7 +5,7 @@ import type { UpdateInfo } from "./update";
 const RELEASES_URL = "https://github.com/KenKaiii/gg-framework/releases/latest";
 
 /**
- * The sidebar's foot while an app update is out, in place of the usage line:
+ * The sidebar's foot while an app update is out:
  * "Update ready" and the new version, then the download's bar once clicked.
  * It's the app's one update control in a workspace, so a failed install says
  * so here, with Retry and the manual download.

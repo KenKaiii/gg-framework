@@ -26,6 +26,8 @@ export interface AppPreview {
   /** Counts the times the user opened the panel (a restored panel doesn't count). */
   opens: number;
   setOpen: (open: boolean) => void;
+  /** Close the panel for now; the project still opens with it next time. */
+  hide: () => void;
   toggle: () => void;
   /** The width the user chose for the panel, per project; null for the default. */
   width: number | null;
@@ -73,6 +75,22 @@ function remember(key: string, value: string): void {
   } catch {
     // Unavailable storage: the choice lasts for this window only.
   }
+}
+
+/** Another window on the same project opening or closing its panel; returns the unsubscribe. */
+export function followOtherWindows(
+  enabled: boolean,
+  project: string,
+  keyFor: (cwd: string) => string,
+  setOpen: (open: boolean) => void,
+): (() => void) | undefined {
+  if (!enabled || !project) return;
+  const key = keyFor(project);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === key && e.newValue !== null) setOpen(e.newValue === "1");
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
 }
 
 const isStatus = (v: unknown): v is LivePreviewStatus =>
@@ -152,7 +170,9 @@ export function useAppPreview({
     },
     [project],
   );
+  const hide = useCallback(() => setOpenState(false), []);
   const toggle = useCallback(() => setOpen(!open), [open, setOpen]);
+  useEffect(() => followOtherWindows(enabled, project, openKey, setOpenState), [enabled, project]);
   const setWidth = useCallback(
     (next: number) => {
       const w = Math.round(next);
@@ -385,6 +405,7 @@ export function useAppPreview({
     open,
     opens,
     setOpen,
+    hide,
     toggle,
     width,
     setWidth,

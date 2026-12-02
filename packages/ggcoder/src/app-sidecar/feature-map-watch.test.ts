@@ -103,6 +103,35 @@ describe("createFeatureMapWatch", () => {
     expect(watch.size()).toBe(0);
   });
 
+  it("refresh re-checks at once, queued behind a check in flight, and returns the new map", async () => {
+    await put("src/a.ts", "export const a = 1;\n");
+    await put(".gg-feature-map.json", MAP);
+    git("add", ".");
+    git("commit", "-qm", "init");
+    // A long debounce: only refresh() can re-check within this test.
+    const watch = createFeatureMapWatch({ stateDir, debounceMs: 60_000 });
+    const seen: FeatureMapSnapshot[] = [];
+    const handle = watch.acquire(root, (s) => seen.push(s));
+    const order: string[] = [];
+    const first = handle.snapshot().then((s) => (order.push("first"), s));
+    // Queued behind the first check, which is still in flight.
+    const refreshed = handle.refresh().then((s) => (order.push("refresh"), s));
+    await first;
+    await refreshed;
+    expect(order).toEqual(["first", "refresh"]);
+    await put("src/a.ts", "export const a = 1;\n// TODO\n");
+    const snap = await handle.refresh();
+    expect(kinds(snap)).toContain("todo");
+    expect(seen.at(-1)).toEqual(snap);
+
+    // An edit noted on the debounce is covered by refresh, at once.
+    await put("src/a.ts", "export const a = 1;\n");
+    handle.noteToolStart("e1", "edit", { file_path: "src/a.ts" });
+    handle.noteToolEnd("e1", false);
+    expect(kinds(await handle.refresh())).not.toContain("todo");
+    handle.release();
+  });
+
   it("clears a history finding once the action ran and its files changed, and remembers it", async () => {
     await put(".gg-feature-map.json", MAP);
     await put("src/a.ts", "export const a = 0;\n");

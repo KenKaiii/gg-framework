@@ -2,6 +2,7 @@
 export type * from "./chat.js";
 export type * from "./checklist.js";
 export type * from "./feature-map.js";
+export type * from "./fix-all.js";
 export type * from "./git.js";
 export type * from "./goals.js";
 export type * from "./progress.js";

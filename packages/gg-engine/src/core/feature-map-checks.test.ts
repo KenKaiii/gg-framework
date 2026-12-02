@@ -204,6 +204,20 @@ describe("buildFeatureMapSnapshot", () => {
     );
   });
 
+  it("lets a timer pause through an imported visibility hook", async () => {
+    const timer = (from: string) =>
+      `import { useMotionLevel } from "${from}";\nexport function Clock() { const m = useMotionLevel(); setInterval(tick, 1000); return <span>{m}</span>; }\n`;
+    await commit("init", {
+      "src/panel/motion.ts": `export function useMotionLevel() { document.addEventListener("visibilitychange", check); }\n`,
+      "src/panel/Clock.tsx": timer("./motion"),
+      "src/store/motion.ts": `export function useMotionLevel() { return "full"; }\n`,
+      "src/store/Clock.tsx": timer("./motion"),
+    });
+    const s = await snapshot(manifest(MAP));
+    expect(kinds(s, "panel")).not.toContain("atrest");
+    expect(kinds(s, "store")).toContain("atrest");
+  });
+
   it("has an empty snapshot for a project with no map", () => {
     const s = emptyFeatureMapSnapshot("unavailable", new Date(0), "build", "Not a repo");
     expect(s).toMatchObject({ state: "unavailable", reason: "Not a repo", features: [] });

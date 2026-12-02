@@ -71,6 +71,10 @@ export interface SubAgentSnapshot {
   child_session_path?: string;
   /** Folder the child works in, when it isn't the parent's cwd. */
   cwd?: string;
+  /** Spawn-time tool allow-list override, kept so a respawn starts the child the same way. */
+  allowed_tools?: string[];
+  /** Spawn-time turn time limit override, kept for the same reason. */
+  turn_timeout_ms?: number;
   collected?: boolean;
   recovered?: boolean;
 }
@@ -457,8 +461,7 @@ export class SubAgentManager {
 
     this.reapExcessIdle();
     const pick = this.options.getChildModel?.();
-    const parentProvider = this.options.getProvider();
-    const provider = pick?.provider ?? parentProvider;
+    const provider = pick?.provider ?? this.options.getProvider();
     const parentModel = this.options.getModel();
     const parentThinkingLevel = this.options.getThinkingLevel?.();
     const base = selectSubAgent(
@@ -475,8 +478,6 @@ export class SubAgentManager {
       provider: base.provider,
       parentModel: base.parentModel,
       model,
-      // Resolve against the actual child model, including harness overrides.
-      thinkingLevel: subAgentThinkingLevel(provider, model, parentThinkingLevel),
       tools: overrides?.tools ?? base.agentDef?.tools ?? [],
     };
     if (agentName && !selection.agentDef) {
@@ -504,6 +505,8 @@ export class SubAgentManager {
       provider,
       model: selection.model,
       ...(childCwd !== this.options.cwd ? { cwd: childCwd } : {}),
+      ...(overrides?.tools && { allowed_tools: [...overrides.tools] }),
+      ...(overrides?.turnTimeoutMs !== undefined && { turn_timeout_ms: overrides.turnTimeoutMs }),
       collected: false,
       process: child,
       requests: new Map(),
@@ -519,38 +522,7 @@ export class SubAgentManager {
 
     try {
       const initialized = await this.request(record, "initialize", {
-        options: {
-          provider,
-          model: selection.model,
-          // The parent's model is only a fallback on the parent's provider.
-          fallbackModel:
-            selection.model === parentModel || provider !== parentProvider
-              ? undefined
-              : parentModel,
-          cwd: childCwd,
-          additionalRoots: this.sharedRoots(childCwd),
-          baseUrl: this.options.getBaseUrl?.(),
-          // Composed, not replaced — the child keeps its Tools section, project
-          // context and Environment facts alongside its agent body.
-          agentPrompt: selection.agentDef?.systemPrompt,
-          agentContext: selection.agentDef?.context,
-          thinkingLevel: selection.thinkingLevel,
-          parentThinkingLevel,
-          allowedTools: selection.tools.length ? [...selection.tools] : undefined,
-          // Without this, an allow-listed child connects NO MCP servers — even
-          // when its `tools:` frontmatter names `mcp__<server>__<tool>`.
-          allowedMcpServers: selection.tools.length
-            ? mcpServersForAgent([...selection.tools])
-            : undefined,
-          promptCacheKey: subAgentCacheKey(
-            this.options.getCacheKey?.(),
-            selection.model,
-            selection.agentDef?.name ?? "default",
-            agentId,
-          ),
-          sessionRootDir: this.sessionRootDir,
-          turnTimeoutMs: overrides?.turnTimeoutMs,
-        },
+        options: this.workerOptions(record, selection.agentDef),
       });
       record.child_session_id =
         typeof initialized.child_session_id === "string" ? initialized.child_session_id : undefined;
@@ -835,6 +807,51 @@ export class SubAgentManager {
     return roots.length > 0 ? roots : undefined;
   }
 
+  /**
+   * The worker's `initialize` options, for a fresh spawn and a recovered respawn
+   * alike: both read the record, so a setting added here reaches both paths.
+   */
+  private workerOptions(
+    worker: SubAgentSnapshot,
+    agentDef: AgentDefinition | undefined,
+  ): Record<string, unknown> {
+    const provider = (worker.provider as Provider | undefined) ?? this.options.getProvider();
+    const model = worker.model ?? this.options.getModel();
+    const cwd = worker.cwd ?? this.options.cwd;
+    const parentModel = this.options.getModel();
+    const parentThinkingLevel = this.options.getThinkingLevel?.();
+    const tools = worker.allowed_tools ?? agentDef?.tools ?? [];
+    return {
+      provider,
+      model,
+      // The parent's model is only a fallback on the parent's provider.
+      fallbackModel:
+        model === parentModel || provider !== this.options.getProvider() ? undefined : parentModel,
+      cwd,
+      additionalRoots: this.sharedRoots(cwd),
+      baseUrl: this.options.getBaseUrl?.(),
+      // Composed, not replaced — the child keeps its Tools section, project
+      // context and Environment facts alongside its agent body.
+      agentPrompt: agentDef?.systemPrompt,
+      agentContext: agentDef?.context,
+      // Resolve against the actual child model, including harness overrides.
+      thinkingLevel: subAgentThinkingLevel(provider, model, parentThinkingLevel),
+      parentThinkingLevel,
+      allowedTools: tools.length ? [...tools] : undefined,
+      // Without this, an allow-listed child connects NO MCP servers — even
+      // when its `tools:` frontmatter names `mcp__<server>__<tool>`.
+      allowedMcpServers: tools.length ? mcpServersForAgent([...tools]) : undefined,
+      promptCacheKey: subAgentCacheKey(
+        this.options.getCacheKey?.(),
+        model,
+        agentDef?.name ?? "default",
+        worker.agent_id,
+      ),
+      sessionRootDir: this.sessionRootDir,
+      turnTimeoutMs: worker.turn_timeout_ms,
+    };
+  }
+
   private spawnWorkerProcess(cwd: string): ChildProcess {
     return spawn(
       process.execPath,
@@ -857,8 +874,6 @@ export class SubAgentManager {
       : undefined;
     const provider = (snapshot.provider as Provider | undefined) ?? this.options.getProvider();
     const model = snapshot.model ?? this.options.getModel();
-    const parentModel = this.options.getModel();
-    const parentThinkingLevel = this.options.getThinkingLevel?.();
     this.assertModelCapacity(model);
     const childSessionPath = this.assertChildSessionPath(snapshot.child_session_path);
     // Wake it where it was working; re-checked, since the workspace may have
@@ -867,6 +882,8 @@ export class SubAgentManager {
     const child = this.spawnWorkerProcess(childCwd);
     const worker: WorkerRecord = {
       ...snapshot,
+      provider,
+      model,
       state: "starting",
       updated_at: Date.now(),
       current_activity: undefined,
@@ -888,30 +905,7 @@ export class SubAgentManager {
     await this.waitForPersistence();
     try {
       const initialized = await this.request(worker, "initialize", {
-        options: {
-          provider,
-          model,
-          fallbackModel: model === parentModel ? undefined : parentModel,
-          cwd: childCwd,
-          additionalRoots: this.sharedRoots(childCwd),
-          baseUrl: this.options.getBaseUrl?.(),
-          agentPrompt: agentDef?.systemPrompt,
-          agentContext: agentDef?.context,
-          thinkingLevel: subAgentThinkingLevel(provider, model, parentThinkingLevel),
-          parentThinkingLevel,
-          allowedTools: agentDef?.tools.length ? agentDef.tools : undefined,
-          allowedMcpServers: agentDef?.tools.length
-            ? mcpServersForAgent(agentDef.tools)
-            : undefined,
-          promptCacheKey: subAgentCacheKey(
-            this.options.getCacheKey?.(),
-            model,
-            agentDef?.name ?? "default",
-            worker.agent_id,
-          ),
-          sessionRootDir: this.sessionRootDir,
-          childSessionPath,
-        },
+        options: { ...this.workerOptions(worker, agentDef), childSessionPath },
       });
       if (typeof initialized.child_session_id === "string") {
         worker.child_session_id = initialized.child_session_id;
@@ -1119,6 +1113,8 @@ export class SubAgentManager {
       child_session_id: worker.child_session_id,
       child_session_path: worker.child_session_path,
       ...(worker.cwd !== undefined && { cwd: worker.cwd }),
+      ...(worker.allowed_tools !== undefined && { allowed_tools: [...worker.allowed_tools] }),
+      ...(worker.turn_timeout_ms !== undefined && { turn_timeout_ms: worker.turn_timeout_ms }),
       collected: worker.collected,
       recovered: worker.recovered,
     };

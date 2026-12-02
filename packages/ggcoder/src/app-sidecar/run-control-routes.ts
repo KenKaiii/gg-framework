@@ -475,6 +475,7 @@ export function handleRunControlRoutes(
       // ownership invokes the full abort hook exactly once through lifecycle.
       ctx.taskRunAll = false;
       ctx.autopilotCancelled = true;
+      ctx.stopFixAll();
       if (!ctx.runLifecycle.running) {
         ctx.kenAutoAbort.abort();
         ctx.kenAutoAbort = new AbortController();

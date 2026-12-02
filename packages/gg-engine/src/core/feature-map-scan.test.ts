@@ -127,6 +127,14 @@ describe("readFacts", () => {
     expect(facts.tokens).toEqual(["--space-"]);
   });
 
+  it("counts a button named by text inside a child element as named", () => {
+    const ui = readFacts(
+      "src/J.tsx",
+      `export function J() { return <><button onClick={a}>\n  <ArrowDown />\n  <span>You have new chats</span>\n</button><button onClick={b}><svg viewBox="0 0 24 24"><title>x</title><path d="M1 1" /></svg></button><button onClick={c}><span className="icon"></span></button></>; }\n`,
+    );
+    expect(ui.ui?.unnamedButtons).toBe(2);
+  });
+
   it("reads UI, bridge and Rust facts", () => {
     const ui = readFacts(
       "src/P.tsx",

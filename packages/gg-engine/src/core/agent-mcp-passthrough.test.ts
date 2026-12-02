@@ -68,8 +68,9 @@ describe("agent MCP whitelist passthrough", () => {
   it("the async spawn path sets allowedMcpServers alongside allowedTools", () => {
     const manager = src("core/subagent-manager.ts");
     const worker = src("modes/subagent-worker-mode.ts");
-    // Both spawn call sites (initial spawn + resume) must set it.
-    expect(manager.match(/allowedMcpServers:/g) ?? []).toHaveLength(2);
+    // One options builder sets it, and both spawn paths (initial spawn + resume) use it.
+    expect(manager.match(/allowedMcpServers:/g) ?? []).toHaveLength(1);
+    expect(manager.match(/this\.workerOptions\(/g) ?? []).toHaveLength(2);
     expect(worker).toContain("allowedMcpServers?: string[]");
   });
 });

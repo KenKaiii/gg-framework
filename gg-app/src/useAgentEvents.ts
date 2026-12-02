@@ -1340,6 +1340,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // the (already-cleared) transcript so the user sees what's running.
           pushItem({ kind: "task", id: nextId(), title: String(d.title ?? "") });
           break;
+        case "fix_all_step":
+          // A Fix all step opened a fresh session: head it with "Fix 3 of 41 · …", as a task run does.
+          pushItem({ kind: "task", id: nextId(), title: String(d.title ?? "") });
+          break;
         case "tasks_run_done":
           // Run-all sweep finished — nothing to render; the modal reflects it.
           break;
