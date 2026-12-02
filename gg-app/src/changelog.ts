@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.131.0",
+    date: "2026-12-03",
+    items: [
+      "Meet `Fix all`. One click on the Feature map and I work through every fixable finding by myself, running your project's own checks after each fix and committing only what passes. It all happens on a fresh branch in its own folder, so your project and branch stay exactly as they are and you keep coding the whole time. Follow along from the `Fixes` badge, pause or stop whenever you like, and hop into the live run with `Open`.",
+      "Your subscription usage now lives in a tidy ring in the icon rail, always one glance away.",
+      "Switching sessions no longer wipes the activity bar. The timer, tokens and current step pick up right where they were when you come back.",
+      "Picking an element on a page now just tucks the preview away instead of closing it, so it is right there when you are done.",
+    ],
+  },
+  {
     version: "0.130.1",
     date: "2026-12-02",
     items: [
