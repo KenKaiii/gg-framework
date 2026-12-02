@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.130.0",
+    date: "2026-12-02",
+    items: [
+      "Meet the `Feature map`. Hit `Map` in the title bar and I draw your whole project as a live map of its features, each box telling you in plain words what needs fixing: files that grew too big, functions that got too tangled, code with no tests, copy-paste and more. Click a box and one button sends me the exact fix, then watch the box glow while I work and clear itself the moment it is solved.",
+      "Notifications now tell you how things really ended. Background sessions ping you when they finish or fail, a run that still `needs a check` says so, and if you stopped it yourself I stay quiet.",
+      "The title bar and side panels feel smoother. Your `Commit` key no longer blinks when you open a panel, panels fade away cleanly instead of sliding off, long session titles keep their distance from your keys, and the big welcome banner shrinks gracefully to fit.",
+    ],
+  },
+  {
     version: "0.129.0",
     date: "2026-12-01",
     items: [
