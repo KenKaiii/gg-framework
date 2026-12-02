@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.131.1",
+    date: "2026-12-03",
+    items: [
+      "`Fix all` is now rock solid when you pause and pick it back up. A resumed run always wraps up cleanly as finished, instead of sometimes claiming it was `interrupted`, especially on Windows.",
+    ],
+  },
+  {
     version: "0.131.0",
     date: "2026-12-03",
     items: [
