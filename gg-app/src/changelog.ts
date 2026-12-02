@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.130.1",
+    date: "2026-12-02",
+    items: [
+      "No more runaway wrap-ups. If a helper agent never finishes, I now stop after a couple of reminders and tell you exactly what is still pending, instead of repeating `no further changes` and quietly burning your tokens.",
+    ],
+  },
+  {
     version: "0.130.0",
     date: "2026-12-02",
     items: [
