@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.4.1
+
+### Patch Changes
+
+- A resumed Fix all run no longer shows as interrupted after it finishes: its journal writes now land in order, so a slow save (a retried rename on Windows) can't put back a stale "running" copy after the run removed it.
+  - @kenkaiiii/gg-ai@7.4.1
+  - @kenkaiiii/gg-agent@7.4.1
+  - @kenkaiiii/gg-core@7.4.1
+  - @kenkaiiii/gg-engine@7.4.1
+  - @kenkaiiii/gg-protocol@7.4.1
+
 ## 7.4.0
 
 ### Minor Changes
