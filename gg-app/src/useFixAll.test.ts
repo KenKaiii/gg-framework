@@ -40,7 +40,6 @@ const IDLE: FixAllState = {
     phases: { clear: 1, safety: 0, correct: 0, consolidate: 0, restructure: 0 },
     needsYou: [],
     branch: "gg/fix-all-20261202-0905",
-    pending: null,
   },
 };
 const RUNNING: FixAllState = {

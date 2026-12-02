@@ -31,7 +31,8 @@ function parseBody(raw: string, action: string): FixAllResumeRequest | null {
  * with the reason in plain words. Code windows only (`runner` null elsewhere).
  */
 export function handleFixAllRoutes(
-  runner: FixAllRunner | null,
+  /** The run `action` goes to: the repository's, whichever session drives it (start: this one's). */
+  runnerFor: ((action: string) => Promise<FixAllRunner | null>) | null,
   req: http.IncomingMessage,
   res: http.ServerResponse,
   url: string,
@@ -40,12 +41,16 @@ export function handleFixAllRoutes(
   if (url !== BASE && !url.startsWith(`${BASE}/`)) return false;
   const action = url === BASE ? "" : url.slice(BASE.length + 1);
   if (action !== "" && !POSTS.has(action)) return false;
-  if (!runner) {
+  if (!runnerFor) {
     json(res, 404, { error: "Fix all is only in code windows" });
     return true;
   }
-  const reply = (work: () => Promise<FixAllState>): void => {
-    work()
+  const reply = (work: (runner: FixAllRunner) => Promise<FixAllState>): void => {
+    runnerFor(action)
+      .then((runner) => {
+        if (!runner) throw new FixAllGuardError("Fix all is only in code windows.");
+        return work(runner);
+      })
       .then((state) => {
         if (!res.destroyed) json(res, 200, { state });
       })
@@ -61,7 +66,7 @@ export function handleFixAllRoutes(
   };
   if (action === "") {
     if (method !== "GET") json(res, 405, { error: "method not allowed" });
-    else reply(() => runner.state());
+    else reply((runner) => runner.state());
     return true;
   }
   if (method !== "POST") {
@@ -76,7 +81,7 @@ export function handleFixAllRoutes(
       json(res, 400, { error: "invalid body" });
       return;
     }
-    reply(() =>
+    reply((runner) =>
       action === "start"
         ? runner.start()
         : action === "pause"

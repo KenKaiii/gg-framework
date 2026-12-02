@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentState, FixAllGroup, FixAllState, SidecarEvent } from "./agent";
@@ -121,5 +121,18 @@ describe("Fix all in the app", () => {
     const panel = await screen.findByRole("dialog", { name: "Fixes" });
     expect(panel.textContent).toMatch(/2\/3/);
     expect(panel.textContent).toMatch(/2 fixed/);
+  });
+
+  it("opens the run's own session from the panel, in its folder", async () => {
+    const { emit } = harness();
+    render(<App />);
+    await screen.findByRole("button", { name: /^Fixes, 0\/3/ });
+    const at = { worktree: "/worktrees/fix-all-1/gg-fix-all-x", sessionPath: "/s/run.jsonl" };
+    act(() => emit({ type: "fix_all", data: { ...running(1), ...at } }));
+    fireEvent.click(screen.getByRole("button", { name: /^Fixes/ }));
+    const panel = await screen.findByRole("dialog", { name: "Fixes" });
+    const opened = vi.spyOn(agent, "selectProject").mockImplementation(async () => {});
+    fireEvent.click(within(panel).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(at.worktree, at.sessionPath));
   });
 });

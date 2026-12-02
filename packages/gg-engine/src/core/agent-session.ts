@@ -4565,6 +4565,11 @@ export class AgentSession {
     return this.subAgentManager?.list() ?? [];
   }
 
+  /** Interrupt every working sub-agent, even with no turn running (a host stopping its own work). */
+  async interruptSubAgents(): Promise<void> {
+    await this.subAgentManager?.interruptAll();
+  }
+
   /** Snapshot of background processes (bash run_in_background), newest-state. */
   listBackgroundProcesses(): BackgroundProcess[] {
     return this.processManager?.list() ?? [];

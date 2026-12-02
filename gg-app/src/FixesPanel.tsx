@@ -3,7 +3,7 @@ import "./FeatureMap.css";
 import type { FixAllControlAction, FixAllState } from "./agent";
 import { FixAllBox } from "./FixAllDialog";
 import { Modal } from "./Modal";
-import { PHASE_NAMES, fixAllProgress, fixAllSummary } from "./fix-all";
+import { PAUSING, PHASE_NAMES, fixAllProgress, fixAllSummary } from "./fix-all";
 import { useBoxClock } from "./fix-all-clock";
 
 interface Props {
@@ -14,6 +14,8 @@ interface Props {
     opts?: { confirmRestructure?: boolean },
   ) => Promise<string | null>;
   onClose: () => void;
+  /** Show the run's own session (its folder and current conversation) in this window. */
+  onOpen?: (worktree: string, sessionPath: string | null) => void;
 }
 
 const SHOWN_FILES = 12;
@@ -23,9 +25,7 @@ function headline(s: FixAllState): string {
   const where = s.branch ? ` on ${s.branch}` : "";
   switch (s.status) {
     case "running":
-      if (!s.branch) {
-        return s.step === "committing" ? "Committing your changes." : "Running your checks.";
-      }
+      if (!s.branch) return "Running your checks.";
       return s.current
         ? `Fix ${s.index} of ${s.total}${s.phase ? `, ${PHASE_NAMES[s.phase].toLowerCase()}` : ""}${where}: ${s.current.title}.`
         : `Between fixes${where}.`;
@@ -45,13 +45,15 @@ function headline(s: FixAllState): string {
 }
 
 /** Fix all's progress and controls, in the confirm's box: counts, the fix in hand, why any were set aside. */
-export function FixesPanel({ state, onControl, onClose }: Props): React.ReactElement {
+export function FixesPanel({ state, onControl, onClose, onOpen }: Props): React.ReactElement {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const s = state;
   const finished = s.status === "done" || s.status === "stopped";
-  const pausing = s.status === "running" && s.reason === "Pausing after this fix…";
+  const pausing = s.status === "running" && s.reason === PAUSING;
   const clock = useBoxClock(s.status === "running");
+  const watch =
+    s.worktree && s.sessionPath ? { worktree: s.worktree, sessionPath: s.sessionPath } : null;
 
   const act = (action: FixAllControlAction, opts?: { confirmRestructure?: boolean }) => {
     setBusy(true);
@@ -90,6 +92,11 @@ export function FixesPanel({ state, onControl, onClose }: Props): React.ReactEle
             <span className="fixes-reason">{s.reason}</span>
           </p>
         )}
+        {s.unchecked && (
+          <p className="fixes-box-foot">
+            <span className="fixes-reason">{s.unchecked}</span>
+          </p>
+        )}
         {s.status === "interrupted" && (
           <p className="fixes-box-foot" data-tone="ask">
             {s.discard.length > 0
@@ -125,6 +132,13 @@ export function FixesPanel({ state, onControl, onClose }: Props): React.ReactEle
       </div>
       <div className="fixes-box-actions">
         {key("Close", onClose)}
+        {/* While the run's session is live: watch it work in its own folder. */}
+        {onOpen &&
+          watch &&
+          key("Open", () => {
+            onOpen(watch.worktree, watch.sessionPath);
+            onClose();
+          })}
         {s.status === "running" && (
           <>
             {/* Before the branch exists there's no fix to pause after; Stop cancels the start. */}

@@ -4103,6 +4103,12 @@ function App(): React.ReactElement {
                 state={fixAll.state}
                 onControl={fixAll.control}
                 onClose={() => setFixesOpen(false)}
+                // Not from the run's own folder: this window already shows it.
+                onOpen={
+                  fixAll.state.worktree && fixAll.state.worktree !== state?.cwd
+                    ? (cwd, sessionPath) => void moveToWorktree(cwd, sessionPath)
+                    : undefined
+                }
               />
             )}
             {/* Covers the chat panel only: the sidebar and preview stay in reach. */}

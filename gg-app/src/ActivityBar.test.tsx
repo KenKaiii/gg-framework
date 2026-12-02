@@ -537,6 +537,8 @@ describe("ActivityBar Fixes badge", () => {
     expect(container.querySelector(".fixes-badge .plan-steps-bar")).toBeNull();
     expect(container.querySelector(".fixes-badge .g")).toBeTruthy();
     expect(fixAllBadge({ ...FIX_RUNNING, status: "idle" })).toBeNull();
+    // A start its first checks refused: the dialog says why; no badge lingers.
+    expect(fixAllBadge({ ...FIX_RUNNING, status: "stopped", branch: null })).toBeNull();
     rerender(<ActivityBar {...baseProps} running={false} fixes={null} />);
     expect(screen.queryByRole("button", { name: /^Fixes/ })).toBeNull();
   });

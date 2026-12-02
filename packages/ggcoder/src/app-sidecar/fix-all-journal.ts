@@ -9,6 +9,7 @@ import type {
   FixAllStep,
 } from "@kenkaiiii/gg-protocol";
 import { retryWindowsReplace } from "@kenkaiiii/gg-engine/internal/core/session-storage.js";
+import type { FixCheck } from "./fix-all-checks.js";
 
 // A Fix all run's record, written after every transition so a quit or crash mid-run can be
 // resumed: `~/.gg/feature-maps/<hash>.fix-all.json`, next to the map's own state.
@@ -47,6 +48,12 @@ export interface FixAllJournal {
   readonly queued: number;
   /** Files the last rollback discarded, or a resume would. */
   readonly discard: readonly string[];
+  /** How many fixes were done when the full checks last passed (fixes are checked scoped). */
+  readonly fullAt?: number;
+  /** The checks that passed at the start: every fix runs (some of) these, resumed or not. */
+  readonly checks?: readonly FixCheck[];
+  /** Checks left out and code left for the user, in a sentence. */
+  readonly unchecked?: string | null;
   readonly startedAt: string;
   readonly updatedAt: string;
 }
@@ -79,7 +86,16 @@ function valid(o: unknown): o is FixAllJournal {
     ["commits", "settled", "done", "setAside", "needsYou", "next", "discard"].every(arr) &&
     typeof j.retried === "object" &&
     j.retried !== null &&
-    ["startCount", "steps", "failStreak", "queued"].every((k) => typeof j[k] === "number")
+    ["startCount", "steps", "failStreak", "queued"].every((k) => typeof j[k] === "number") &&
+    (j.checks === undefined ||
+      (Array.isArray(j.checks) &&
+        j.checks.every(
+          (c: unknown) =>
+            typeof c === "object" &&
+            c !== null &&
+            typeof (c as Record<string, unknown>).command === "string" &&
+            typeof (c as Record<string, unknown>).language === "string",
+        )))
   );
 }
 

@@ -69,10 +69,10 @@ const boxLines = (root: HTMLElement) =>
       .join(""),
   );
 
-function open(state: FixAllState) {
+function open(state: FixAllState, onOpen?: (worktree: string, sessionPath: string | null) => void) {
   const onControl = vi.fn(async () => null as string | null);
   const onClose = vi.fn();
-  render(<FixesPanel state={state} onControl={onControl} onClose={onClose} />);
+  render(<FixesPanel state={state} onControl={onControl} onClose={onClose} onOpen={onOpen} />);
   return { onControl, onClose };
 }
 
@@ -127,6 +127,13 @@ describe("FixesPanel", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   });
 
+  it("says which checks it left out and what it left for you", () => {
+    const unchecked =
+      "`cargo fmt --check (in src-tauri)` already fails before any fix, so it isn't run.";
+    open({ ...RUNNING, unchecked });
+    expect(screen.getByText(unchecked)).toBeTruthy();
+  });
+
   it("pauses and stops a running run", async () => {
     const { onControl } = open(RUNNING);
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
@@ -136,7 +143,7 @@ describe("FixesPanel", () => {
   });
 
   it("shows Pausing… once a pause was asked for", () => {
-    open({ ...RUNNING, reason: "Pausing after this fix…" });
+    open({ ...RUNNING, reason: "Pausing…" });
     const pausing = screen.getByRole("button", { name: "Pausing…" }) as HTMLButtonElement;
     expect(pausing.disabled).toBe(true);
   });
@@ -180,6 +187,22 @@ describe("FixesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(done.onClose).toHaveBeenCalled());
     expect(done.onControl).toHaveBeenCalledWith("stop", undefined);
+  });
+
+  it("opens the run's own session to watch it, when it has one", () => {
+    const onOpen = vi.fn();
+    const at = { worktree: "/wt/gg-fix-all-x", sessionPath: "/wt/gg-fix-all-x/s.jsonl" };
+    const { onClose } = open({ ...RUNNING, ...at }, onOpen);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(onOpen).toHaveBeenCalledWith(at.worktree, at.sessionPath);
+    expect(onClose).toHaveBeenCalled();
+    cleanup();
+    // No live session (interrupted), or already in this window: no Open.
+    open({ ...RUNNING, status: "interrupted", worktree: at.worktree, sessionPath: null }, onOpen);
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
+    cleanup();
+    open({ ...RUNNING, ...at });
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
   });
 
   it("is a labelled dialog with native buttons, closed with Escape", () => {
@@ -244,7 +267,6 @@ describe("fixAllTally", () => {
         phases: { clear: 0, safety: 1, correct: 12_000, consolidate: 44, restructure: 300 },
         needsYou: [],
         branch: "gg/fix-all-20261202-0905-2",
-        pending: null,
       }),
     );
     expect(new Set(lines.map((l) => l.length)).size).toBe(1);

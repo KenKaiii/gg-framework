@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -74,6 +75,41 @@ describe("detectVerifyCommands", () => {
     const cmds = detectVerifyCommands(tmpDir, set("python"));
     expect(cmds.map((c) => c.label).sort()).toEqual(["format", "lint", "typecheck"]);
   });
+
+  // A fake shellcheck that records what it was given.
+  it.skipIf(process.platform === "win32")(
+    "lints every tracked shell script at any depth, from a plain sh, and nothing when there are none",
+    () => {
+      const [lint] = detectVerifyCommands(tmpDir, set("bash"));
+      expect(lint?.label).toBe("lint");
+      const bin = path.join(tmpDir, ".bin");
+      const log = path.join(tmpDir, ".args");
+      write(".bin/shellcheck", `#!/bin/sh\nprintf '%s\\n' "$@" >> '${log}'\n`);
+      fs.chmodSync(path.join(bin, "shellcheck"), 0o755);
+      const run = (): void => {
+        execFileSync("/bin/sh", ["-c", lint!.command], {
+          cwd: tmpDir,
+          env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` },
+          stdio: "pipe",
+        });
+      };
+      execFileSync("git", ["init", "-q"], { cwd: tmpDir });
+      run();
+      expect(fs.existsSync(log)).toBe(false);
+      write("build.sh", "echo hi\n");
+      write("tools/deep/fetch.sh", "echo hi\n");
+      write("tools/env.bash", "echo hi\n");
+      write("vendor/skip.sh", "echo hi\n");
+      write(".gitignore", "vendor/\n");
+      execFileSync("git", ["add", "."], { cwd: tmpDir });
+      run();
+      expect(fs.readFileSync(log, "utf8").trim().split("\n").sort()).toEqual([
+        "build.sh",
+        "tools/deep/fetch.sh",
+        "tools/env.bash",
+      ]);
+    },
+  );
 
   it("groups commands by language and falls back gracefully on malformed json", () => {
     write("package.json", "{ this is not json");

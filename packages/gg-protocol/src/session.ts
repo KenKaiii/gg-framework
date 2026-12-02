@@ -136,3 +136,20 @@ export interface SubscriptionUsageWindow {
   /** Unix epoch milliseconds. */
   resetsAt?: number;
 }
+
+/**
+ * The run in progress, as the activity bar shows it: sent with `/state` and the events stream's
+ * `ready` frame so a window that switches back to a working session picks up where it is.
+ */
+export interface RunProgress {
+  /** When the run started (ms since the epoch); a Ken review's follow-up keeps its run's start. */
+  startedAt: number;
+  /** Output tokens so far. */
+  outputTokens: number;
+  /** What it's doing now: a tool (with a bash command, for its wording), thinking, or writing. */
+  step:
+    | { kind: "tool"; name: string; command?: string }
+    | { kind: "thinking" }
+    | { kind: "writing" }
+    | null;
+}

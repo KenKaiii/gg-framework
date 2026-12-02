@@ -7,9 +7,11 @@ import {
   COMMIT_ARGS,
   FixAllGuardError,
   commitStep,
-  createRunBranch,
+  createRunWorktree,
   fixAllBranchName,
   preflightTree,
+  removeEmptyRunWorktree,
+  repoKey,
   rollbackTo,
 } from "./fix-all-git.js";
 import { UserGitError } from "./git-branches.js";
@@ -26,6 +28,12 @@ const put = (rel: string, text: string): void => {
 };
 const has = (rel: string): boolean => fs.existsSync(path.join(repo, rel));
 const text = (rel: string): string => fs.readFileSync(path.join(repo, rel), "utf8");
+/** A run's branch, made in place for the commit and rollback drills. */
+function createRunBranch(dir: string): { branch: string; base: string } {
+  const base = git(dir, "rev-parse", "HEAD");
+  git(dir, "switch", "-q", "-c", "gg/fix-all-t");
+  return { branch: "gg/fix-all-t", base };
+}
 const guard = (p: Promise<unknown>): Promise<string> =>
   p.then(
     () => "resolved",
@@ -67,10 +75,6 @@ describe("preflightTree", () => {
   it("refuses a changed tracked file or an untracked one", async () => {
     put("src/a.ts", "export const a = 2;\n");
     expect(await guard(preflightTree(repo))).toMatch(/1 uncommitted file/);
-    // A start lets it through and commits it first.
-    await expect(preflightTree(repo, { allowDirty: true })).resolves.toMatchObject({
-      dirty: ["src/a.ts"],
-    });
     git(repo, "checkout", "--", "src/a.ts");
     put("src/new/b.ts", "x\n");
     expect(await guard(preflightTree(repo))).toMatch(/1 uncommitted file/);
@@ -94,17 +98,153 @@ describe("preflightTree", () => {
     fs.mkdirSync(plain);
     expect(await guard(preflightTree(plain))).toMatch(/isn't a Git repository/);
   });
+
+  it("refuses a folder off the run's branch", async () => {
+    expect(await guard(preflightTree(repo, { branch: "gg/fix-all-x" }))).toMatch(
+      /on main, not the run's branch gg\/fix-all-x/,
+    );
+  });
 });
 
-describe("run branch", () => {
-  it("names it by time and adds a suffix when taken", async () => {
-    const at = new Date(2026, 11, 2, 9, 5);
+describe("run worktree", () => {
+  const at = new Date(2026, 11, 2, 9, 5);
+  const worktrees = (): string => path.join(root, "worktrees");
+
+  it("makes the branch in its own folder, leaving the project's folder as it was", async () => {
+    put("src/wip.ts", "work in progress\n");
+    put("src/a.ts", "export const a = 'edited';\n");
+    put(".env", "SECRET=1\n");
+    const head = git(repo, "rev-parse", "HEAD");
+    const status = git(repo, "status", "--porcelain");
     expect(fixAllBranchName(at, new Set())).toBe("gg/fix-all-20261202-0905");
     git(repo, "branch", "gg/fix-all-20261202-0905");
-    const made = await createRunBranch(repo, at);
+
+    const made = await createRunWorktree(repo, worktrees(), at);
     expect(made.branch).toBe("gg/fix-all-20261202-0905-2");
-    expect(made.base).toBe(git(repo, "rev-parse", "HEAD"));
-    expect(git(repo, "branch", "--show-current")).toBe(made.branch);
+    expect(made.base).toBe(head);
+    expect(path.dirname(path.dirname(made.path))).toBe(worktrees());
+    expect(path.basename(made.path)).toBe("gg-fix-all-20261202-0905-2");
+    expect(git(made.path, "branch", "--show-current")).toBe(made.branch);
+    expect(git(made.path, "status", "--porcelain")).toBe("");
+    expect(made.copied).toEqual([".env"]);
+    expect(fs.readFileSync(path.join(made.path, ".env"), "utf8")).toBe("SECRET=1\n");
+    // The folder: same branch, same commit, same uncommitted work.
+    expect(git(repo, "branch", "--show-current")).toBe("main");
+    expect(git(repo, "rev-parse", "HEAD")).toBe(head);
+    expect(git(repo, "status", "--porcelain")).toBe(status);
+    expect(text("src/a.ts")).toBe("export const a = 'edited';\n");
+  });
+
+  it("carries a new or changed map as a commit on the run's branch only", async () => {
+    put(".gg-feature-map.json", '{"features":[]}\n');
+    const made = await createRunWorktree(repo, worktrees(), at);
+    expect(made.mapCommitted).toBe(true);
+    expect(git(made.path, "log", "-1", "--format=%s")).toBe("Add the feature map");
+    expect(git(made.path, "rev-parse", "HEAD~1")).toBe(made.base);
+    expect(git(made.path, "status", "--porcelain")).toBe("");
+    // Still uncommitted in the folder, and main didn't move.
+    expect(git(repo, "status", "--porcelain")).toBe("?? .gg-feature-map.json");
+    expect(git(repo, "rev-parse", "main")).toBe(made.base);
+
+    // A committed, unchanged map needs nothing.
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "map");
+    const again = await createRunWorktree(repo, worktrees(), at);
+    expect(again.mapCommitted).toBe(false);
+    expect(git(again.path, "rev-parse", "HEAD")).toBe(again.base);
+  });
+
+  it("copies a map the project ignores without committing it", async () => {
+    put(".gitignore", ".env\nnode_modules/\n.gg-feature-map.json\n");
+    git(repo, "commit", "-q", "-am", "ignore the map");
+    put(".gg-feature-map.json", '{"features":[]}\n');
+    const made = await createRunWorktree(repo, worktrees(), at);
+    expect(made.mapCommitted).toBe(false);
+    expect(fs.readFileSync(path.join(made.path, ".gg-feature-map.json"), "utf8")).toBe(
+      '{"features":[]}\n',
+    );
+    expect(git(made.path, "rev-parse", "HEAD")).toBe(made.base);
+    expect(git(made.path, "status", "--porcelain")).toBe("");
+  });
+
+  it("leaves nothing behind when the map's commit is refused by a hook", async () => {
+    if (process.platform === "win32") return;
+    const hook = path.join(repo, ".git", "hooks", "pre-commit");
+    fs.writeFileSync(hook, "#!/bin/sh\necho 'map rejected' >&2\nexit 1\n");
+    fs.chmodSync(hook, 0o755);
+    put(".gg-feature-map.json", '{"features":[]}\n');
+    const error = await createRunWorktree(repo, worktrees(), at).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UserGitError);
+    expect((error as Error).message).toContain("map rejected");
+    expect(git(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+    expect(git(repo, "branch", "--list", "gg/*")).toBe("");
+    expect(
+      fs.readdirSync(worktrees()).flatMap((d) => fs.readdirSync(path.join(worktrees(), d))),
+    ).toEqual([]);
+    // The folder still has its uncommitted map.
+    expect(git(repo, "status", "--porcelain")).toBe("?? .gg-feature-map.json");
+  });
+
+  it("runs the repo's hooks, and leaves nothing behind when they fail", async () => {
+    if (process.platform === "win32") return;
+    const marker = path.join(root, "checkout-hook-ran");
+    const hook = path.join(repo, ".git", "hooks", "post-checkout");
+    fs.writeFileSync(hook, `#!/bin/sh\necho ran > "${marker}"\n`);
+    fs.chmodSync(hook, 0o755);
+    const made = await createRunWorktree(repo, worktrees(), at);
+    expect(fs.existsSync(marker)).toBe(true);
+    git(repo, "worktree", "remove", "--force", made.path);
+    git(repo, "branch", "-D", made.branch);
+
+    fs.writeFileSync(hook, "#!/bin/sh\necho 'setup failed' >&2\nexit 1\n");
+    const error = await createRunWorktree(repo, worktrees(), at).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UserGitError);
+    expect((error as Error).message).toContain("setup failed");
+    expect(git(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+    expect(git(repo, "branch", "--list", "gg/*")).toBe("");
+  });
+
+  it("removes an ended run's worktree and branch only when they hold nothing to review", async () => {
+    const run = async () => {
+      const made = await createRunWorktree(repo, worktrees(), at);
+      return { made, folder: { root: made.path, branch: made.branch, head: made.base } };
+    };
+    const gone = (made: { path: string; branch: string }): boolean =>
+      !fs.existsSync(made.path) && git(repo, "branch", "--list", made.branch) === "";
+
+    // Nothing but installs and builds (ignored files): removed, branch and all.
+    const empty = await run();
+    fs.mkdirSync(path.join(empty.made.path, "node_modules", "x"), { recursive: true });
+    expect(await removeEmptyRunWorktree(empty.folder, worktrees())).toBe(true);
+    expect(gone(empty.made)).toBe(true);
+
+    // A fix committed, or work left uncommitted: kept.
+    const fixed = await run();
+    fs.writeFileSync(path.join(fixed.made.path, "src/a.ts"), "export const a = 2;\n");
+    expect(await removeEmptyRunWorktree(fixed.folder, worktrees())).toBe(false);
+    git(fixed.made.path, "commit", "-q", "-am", "Fix a");
+    expect(await removeEmptyRunWorktree(fixed.folder, worktrees())).toBe(false);
+    expect(fs.existsSync(fixed.made.path)).toBe(true);
+
+    // Never the project's own folder, nor a worktree GG didn't make.
+    const head = git(repo, "rev-parse", "HEAD");
+    expect(await removeEmptyRunWorktree({ root: repo, branch: "main", head }, worktrees())).toBe(
+      false,
+    );
+    const own = path.join(root, "own");
+    git(repo, "worktree", "add", "-q", "-b", "own", own);
+    expect(await removeEmptyRunWorktree({ root: own, branch: "own", head }, worktrees())).toBe(
+      false,
+    );
+    expect(fs.existsSync(own)).toBe(true);
+    expect(git(repo, "branch", "--show-current")).toBe("main");
+  });
+
+  it("keys the run by the repository, the same from its folder and its worktree", async () => {
+    const made = await createRunWorktree(repo, worktrees(), at);
+    expect(await repoKey(repo)).toBe(repo);
+    expect(await repoKey(made.path)).toBe(repo);
+    expect(await repoKey(path.join(made.path, "src"))).toBe(repo);
   });
 });
 
@@ -115,7 +255,7 @@ describe("commitStep", () => {
   });
 
   it("commits every change with the repo's hooks, and surfaces a failing hook", async () => {
-    const { branch } = await createRunBranch(repo, new Date());
+    const { branch } = createRunBranch(repo);
     const marker = path.join(root, "hook-ran");
     const hook = path.join(repo, ".git", "hooks", "pre-commit");
     fs.writeFileSync(hook, `#!/bin/sh\necho ran > "${marker}"\n`);
@@ -144,7 +284,7 @@ describe("commitStep", () => {
 
 describe("rollbackTo (guard drill)", () => {
   async function start() {
-    const { branch, base } = await createRunBranch(repo, new Date());
+    const { branch, base } = createRunBranch(repo);
     const allowed = new Set([base]);
     return { branch, base, allowed, othersOnCheckout: async () => 0 };
   }

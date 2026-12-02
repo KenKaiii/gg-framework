@@ -201,6 +201,18 @@
 .fm-finding-text > * {
   overflow-wrap: anywhere;
 }
+/* A long name or reason is cut, never pushed past its column: the whole text is in the title. */
+.fm-finding-text > .health-stat-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fm-finding-text > .health-category-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
 .fm-finding .badge {
   justify-self: start;
 }

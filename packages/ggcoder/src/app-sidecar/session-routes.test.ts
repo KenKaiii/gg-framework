@@ -21,6 +21,7 @@ function fakeContext(preview = "Fix the login bug") {
     clients: new Set(),
     asks: { openIds: () => [], openPrompts: () => [] },
     planProgressPayload: () => ({ done: 1, total: 3 }),
+    runProgress: () => ({ startedAt: 1_000, outputTokens: 2_300, step: { kind: "thinking" } }),
     pendingPlanForHuman: () => null,
     kenStatePayload: () => ({}),
     footerExtras: () => ({}),
@@ -76,10 +77,12 @@ const expectedResume = {
   contextTokens: 42_000,
   planProgress: { done: 1, total: 3 },
   queued: { count: 1, messages: [{ text: "and the tests" }] },
+  // The run in progress: its real start and tokens, not "just started".
+  runProgress: { startedAt: 1_000, outputTokens: 2_300, step: { kind: "thinking" } },
 };
 
 describe("resumeExtras", () => {
-  it("gives a returning window its context size, plan steps and queue", () => {
+  it("gives a returning window its context size, plan steps, queue and run in progress", () => {
     expect(resumeExtras(fakeContext())).toEqual(expectedResume);
   });
 });

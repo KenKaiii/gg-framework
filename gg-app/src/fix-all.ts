@@ -19,6 +19,9 @@ export const PHASE_NAMES: Readonly<Record<FixAllPhase, string>> = {
 };
 export const PHASES = Object.keys(PHASE_NAMES) as FixAllPhase[];
 
+/** The sidecar's reason while a pause takes effect (fix-all-runner's PAUSING). */
+export const PAUSING = "Pausing…";
+
 const STEP_WORDS: Readonly<Record<FixAllStep, string | null>> = {
   fixing: null,
   checking: "Checking…",
@@ -57,6 +60,8 @@ export function fixAllSummary(s: FixAllState): string {
 /** What the activity bar shows for a run, or null when there's none. */
 export function fixAllBadge(s: FixAllState | null): FixAllBadge | null {
   if (!s || s.status === "idle") return null;
+  // A start refused by its first checks says why in the Fix all dialog; nothing to track here.
+  if (s.status === "stopped" && s.branch === null) return null;
   const phase = s.phase ? PHASE_NAMES[s.phase] : null;
   const finishedCount = s.done.length + s.setAside.length;
   const progress = s.total > 0 ? Math.min(1, finishedCount / s.total) : 0;
@@ -73,17 +78,10 @@ export function fixAllBadge(s: FixAllState | null): FixAllBadge | null {
   switch (s.status) {
     case "running": {
       // Before the branch exists the run is checking the untouched project.
-      const word =
-        s.branch === null
-          ? s.step === "committing"
-            ? "Committing your changes…"
-            : "Running checks…"
-          : s.step
-            ? STEP_WORDS[s.step]
-            : null;
+      const word = s.branch === null ? "Running checks…" : s.step ? STEP_WORDS[s.step] : null;
       return {
         ...base,
-        word: s.reason === "Pausing after this fix…" ? "Pausing…" : word,
+        word: s.reason === PAUSING ? "Pausing…" : word,
         title,
         tone: "busy",
       };
@@ -217,10 +215,8 @@ function boxBottom(left: string | null, right: string | null): TallyLine {
 function runWord(s: FixAllState): string {
   switch (s.status) {
     case "running":
-      if (s.branch === null) {
-        return s.step === "committing" ? "committing your changes" : "running your checks";
-      }
-      if (s.reason === "Pausing after this fix…") return "pausing after this fix";
+      if (s.branch === null) return "running your checks";
+      if (s.reason === PAUSING) return "pausing";
       return s.step ? (STEP_WORDS[s.step]?.replace("…", "").toLowerCase() ?? "fixing") : "fixing";
     case "paused":
       return "paused";
@@ -442,6 +438,9 @@ const MAX_LIST = 2000;
 const str = (v: unknown, max = 20_000): v is string => typeof v === "string" && v.length <= max;
 const strOrNull = (v: unknown, max?: number): v is string | null => v === null || str(v, max);
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+/** A sentence the sidecar may leave out (older sidecars do). */
+const note = (v: unknown): boolean => v === undefined || strOrNull(v, 2000);
+const optPath = (v: unknown): boolean => v === undefined || strOrNull(v, 4096);
 const isPhase = (v: unknown): v is FixAllPhase =>
   typeof v === "string" && (PHASES as string[]).includes(v);
 const STATUSES = new Set(["idle", "running", "paused", "gate", "interrupted", "done", "stopped"]);
@@ -489,13 +488,6 @@ function isActivity(v: unknown): boolean {
   return str(a.label, 500) && str(a.since, 64);
 }
 
-function isPending(v: unknown): boolean {
-  if (v === null) return true;
-  if (typeof v !== "object") return false;
-  const p = v as Record<string, unknown>;
-  return num(p.files) && str(p.branch, 300);
-}
-
 function isPreview(v: unknown): boolean {
   if (v === null) return true;
   if (typeof v !== "object") return false;
@@ -508,7 +500,7 @@ function isPreview(v: unknown): boolean {
     PHASES.every((k) => num(phases[k])) &&
     list(p.needsYou, isFinding) &&
     str(p.branch, 300) &&
-    isPending(p.pending)
+    note(p.unchecked)
   );
 }
 
@@ -522,6 +514,8 @@ export function parseFixAllState(v: unknown): FixAllState | null {
     (s.step === null || (typeof s.step === "string" && STEPS.has(s.step))) &&
     strOrNull(s.reason) &&
     strOrNull(s.branch, 300) &&
+    optPath(s.worktree) &&
+    optPath(s.sessionPath) &&
     (s.phase === null || isPhase(s.phase)) &&
     num(s.index) &&
     num(s.total) &&
@@ -534,6 +528,7 @@ export function parseFixAllState(v: unknown): FixAllState | null {
     strOrNull(s.startedAt, 64) &&
     strOrNull(s.updatedAt, 64) &&
     isActivity(s.activity) &&
-    isPreview(s.preview);
+    isPreview(s.preview) &&
+    note(s.unchecked);
   return ok ? (s as unknown as FixAllState) : null;
 }

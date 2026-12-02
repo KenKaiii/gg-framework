@@ -96,6 +96,25 @@ describe("FIX_PHASE", () => {
 });
 
 describe("planFixQueue", () => {
+  it("leaves findings no check runs on for the user, and the gate waits on what's left", () => {
+    const s = snap([
+      feature("a", [
+        act("errors", "swift", 90, ["Sources/App.swift"]),
+        act("errors", "ts", 50, ["src/a.ts"]),
+        act("split", "big", 40, ["Sources/Big.swift"]),
+        act("todo", "t", 10, ["src/a.ts"]),
+      ]),
+    ]);
+    const checked = (f: { files: readonly string[] }): boolean =>
+      f.files.every((x) => x.endsWith(".ts"));
+    const plan = planFixQueue(s, new Set(), checked);
+    expect(plan.groups.map((g) => g.id)).toEqual(["errors:ts"]);
+    expect(plan.needsYou.map((f) => f.actionId)).toEqual(["errors:swift", "split:big", "todo:t"]);
+    // Uncovered restructuring never reaches the gate: the run just ends.
+    expect(nextFixGroup(s, new Set(["errors:ts"]), false, checked)).toEqual({ kind: "done" });
+    expect(nextFixGroup(s, new Set(["errors:ts", "errors:swift"]), false).kind).toBe("gate");
+  });
+
   it("runs phase by phase", () => {
     const s = snap([
       feature("a", [

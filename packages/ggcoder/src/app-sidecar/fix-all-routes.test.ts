@@ -33,7 +33,6 @@ const STATE: FixAllState = {
     phases: { clear: 1, safety: 0, correct: 0, consolidate: 0, restructure: 0 },
     needsYou: [],
     branch: "gg/fix-all-20261202-0905",
-    pending: null,
   },
 };
 
@@ -41,17 +40,23 @@ function runner(): FixAllRunner {
   return {
     state: vi.fn(async () => STATE),
     start: vi.fn(async () => ({ ...STATE, status: "running" as const })),
+    beginInWorktree: vi.fn(async () => ({ ...STATE, status: "running" as const })),
     pause: vi.fn(async () => ({ ...STATE, status: "running" as const })),
     resume: vi.fn(async () => ({ ...STATE, status: "running" as const })),
     stop: vi.fn(async () => ({ ...STATE, status: "stopped" as const })),
     active: vi.fn(() => false),
+    working: vi.fn(() => false),
+    owns: vi.fn(() => false),
+    folder: vi.fn(() => null),
+    key: vi.fn(() => null),
     settled: vi.fn(async () => {}),
   };
 }
 
-async function serve(r: FixAllRunner | null) {
+async function serve(r: FixAllRunner | null, asked: string[] = []) {
+  const runnerFor = r && (async (action: string) => (asked.push(action), r));
   server = http.createServer((req, res) => {
-    if (!handleFixAllRoutes(r, req, res, req.url ?? "", req.method ?? "GET")) {
+    if (!handleFixAllRoutes(runnerFor, req, res, req.url ?? "", req.method ?? "GET")) {
       res.writeHead(418);
       res.end("{}");
     }
@@ -92,6 +97,16 @@ describe("fix all routes", () => {
     expect(r.start).toHaveBeenCalledTimes(1);
     expect(r.pause).toHaveBeenCalledTimes(1);
     expect(r.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the runner by action, so Start can go to the session's own", async () => {
+    const asked: string[] = [];
+    const call = await serve(runner(), asked);
+    await call("/feature-map/fix-all");
+    for (const action of ["start", "pause", "resume", "stop"]) {
+      await call(`/feature-map/fix-all/${action}`, post());
+    }
+    expect(asked).toEqual(["", "start", "pause", "resume", "stop"]);
   });
 
   it("rejects a bad body", async () => {

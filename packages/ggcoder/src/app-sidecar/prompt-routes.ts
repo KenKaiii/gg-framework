@@ -122,6 +122,12 @@ export function handlePromptRoutes(
     void readBody(req, res, MAX_PROMPT_BODY_BYTES)
       .then(async (raw) => {
         if (raw === null) return;
+        // Not queued as steering: it would land in whatever fix the run is making.
+        const held = await ctx.fixAllHolds();
+        if (held) {
+          json(res, 409, { error: "fix_all_running", message: held });
+          return;
+        }
         let text: string;
         let attachments: AppAttachment[];
         let meta:

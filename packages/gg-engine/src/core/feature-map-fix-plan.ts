@@ -147,17 +147,20 @@ const sharesWith = (a: FixCandidate, group: readonly FixCandidate[]): boolean =>
 /**
  * The run's queue on this map: phase by phase, worst first, shared files last, ties on id.
  * Tests for files later phases will change go first. `settled` (set aside) never comes back.
+ * A finding `checked` says no check runs on is left for the user, like the needs-you kinds.
  */
 export function planFixQueue(
   snapshot: FeatureMapSnapshot,
   settled: ReadonlySet<string> = new Set(),
+  checked: (finding: FixAllFinding) => boolean = () => true,
 ): FixPlan {
   const all = collectFixFindings(snapshot);
+  const unattended = (c: FixCandidate): boolean => FIX_PHASE[c.kind] !== "needs-you" && checked(c);
   const needsYou = all
-    .filter((c) => FIX_PHASE[c.kind] === "needs-you")
+    .filter((c) => !unattended(c))
     .sort((a, b) => b.weight - a.weight || a.actionId.localeCompare(b.actionId))
     .map(toFixFinding);
-  const fixable = all.filter((c) => FIX_PHASE[c.kind] !== "needs-you" && !settled.has(c.actionId));
+  const fixable = all.filter((c) => unattended(c) && !settled.has(c.actionId));
   const phaseOf = (c: FixCandidate): FixAllPhase => FIX_PHASE[c.kind] as FixAllPhase;
   const laterFiles = new Set(
     fixable.filter((c) => phaseIndex(phaseOf(c)) > phaseIndex("safety")).flatMap((c) => c.files),
@@ -208,8 +211,9 @@ export function nextFixGroup(
   snapshot: FeatureMapSnapshot,
   settled: ReadonlySet<string>,
   restructureConfirmed: boolean,
+  checked?: (finding: FixAllFinding) => boolean,
 ): FixNext {
-  const group = planFixQueue(snapshot, settled).groups[0];
+  const group = planFixQueue(snapshot, settled, checked).groups[0];
   if (!group) return { kind: "done" };
   if (group.phase === "restructure" && !restructureConfirmed) return { kind: "gate", group };
   return { kind: "fix", group };

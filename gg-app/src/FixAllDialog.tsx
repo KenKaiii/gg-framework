@@ -9,8 +9,8 @@ import type { FixAll } from "./useFixAll";
 
 /**
  * Fix all's confirm dialog: what a run would do, in order, on which branch, and the rules it
- * keeps. After Start it waits for the project's own checks on the untouched code, so a start that
- * fails them is refused here too.
+ * keeps. After Start it waits for the run's folder to be set up and the project's own checks to
+ * pass there on the untouched code, so a start that fails them is refused here too.
  */
 export function FixAllDialog({
   fixAll,
@@ -70,8 +70,10 @@ export function FixAllDialog({
   };
 
   // Cancel after Start stops the start too: nothing has changed until the branch exists.
+  // Closing after a refused start clears it too, so nothing of it lingers.
   const cancel = (): void => {
-    if (starting) void fixAll.control("stop");
+    const failedStart = state?.status === "stopped" && state.branch === null;
+    if (starting || (refusal !== null && failedStart)) void fixAll.control("stop");
     onClose();
   };
 
@@ -112,9 +114,9 @@ export function FixAllDialog({
               </tfoot>
             </table>
             <p className="fixes-box-foot">
-              {preview.pending
-                ? `Commits your ${preview.pending.files} changed ${preview.pending.files === 1 ? "file" : "files"} on ${preview.pending.branch} first. `
-                : ""}
+              Runs on a new branch in its own folder; this folder and branch stay as they are, so
+              you can keep working. The first checks there install and build from scratch.{" "}
+              {preview.unchecked ? `${preview.unchecked} ` : ""}
               Asks before restructuring. Nothing is pushed.
             </p>
           </>
@@ -132,7 +134,7 @@ export function FixAllDialog({
         )}
         {starting && (
           <p className="sr-only" role="status">
-            {state?.step === "committing" ? "Committing your changes…" : "Running your checks…"}
+            {run?.activity ? `${run.activity.label}…` : "Running your checks…"}
           </p>
         )}
         {refusal && (

@@ -1,4 +1,5 @@
-// Fix all: the Feature map's findings fixed one checked commit at a time, on a branch of their own.
+// Fix all: the Feature map's findings fixed one checked commit at a time, on a branch of their own
+// in a worktree of its own.
 
 import type { FeatureMapKind } from "./feature-map.js";
 
@@ -53,8 +54,8 @@ export interface FixAllPreview {
   readonly needsYou: readonly FixAllFinding[];
   /** The branch a run started now would create. */
   readonly branch: string;
-  /** Uncommitted changes a run commits on the current branch before it branches off. */
-  readonly pending: { readonly files: number; readonly branch: string } | null;
+  /** Findings in code no check runs on, left for the user (counted in `needsYou`), in a sentence. */
+  readonly unchecked?: string | null;
 }
 
 /** What a running run is doing this moment, for the live line under its progress. */
@@ -74,6 +75,10 @@ export interface FixAllState {
   /** Why it paused, stopped or was interrupted. */
   readonly reason: string | null;
   readonly branch: string | null;
+  /** The run's own folder (a GG worktree on its branch); the project's folder is never touched. */
+  readonly worktree?: string | null;
+  /** The background session running the fixes (its current conversation), to open and watch. */
+  readonly sessionPath?: string | null;
   readonly phase: FixAllPhase | null;
   /** 1-based number of the current (or last) fix. */
   readonly index: number;
@@ -92,6 +97,8 @@ export interface FixAllState {
   readonly updatedAt: string | null;
   /** Only when idle: what Fix all would do on the current map. */
   readonly preview: FixAllPreview | null;
+  /** Checks the run doesn't run (they failed before any fix) and code it leaves for the user. */
+  readonly unchecked?: string | null;
 }
 
 export interface FixAllResumeRequest {

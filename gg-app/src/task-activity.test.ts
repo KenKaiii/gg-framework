@@ -43,6 +43,42 @@ describe("whole-task activity", () => {
     expect(lostResult.connectionLost).toBe(false);
   });
 
+  it("picks up a run's real start, tokens and step when a window opens it mid-run", () => {
+    const progress = {
+      startedAt: 400,
+      outputTokens: 2_300,
+      step: { kind: "tool", name: "bash", command: "pnpm test" },
+    };
+    // Switched to from another session (a new project), or after the window was reset.
+    for (const from of [
+      { ...INITIAL_ACTIVITY, project: "/other" },
+      { ...INITIAL_ACTIVITY, project: "/repo" },
+    ]) {
+      const s = event(from, "ready", { cwd: "/repo", running: true, runProgress: progress }, 9_000);
+      expect(s).toMatchObject({
+        phase: "working",
+        startedAt: 400,
+        tokens: 2_300,
+        runTokens: 2_300,
+        label: "Running checks…",
+        project: "/repo",
+      });
+      // Later turns add on, rather than starting over.
+      expect(event(s, "turn_end", { usage: { outputTokens: 100 } }).tokens).toBe(2_400);
+    }
+    // An older sidecar without it: as before, from now.
+    const old = event(INITIAL_ACTIVITY, "ready", { cwd: "/repo", running: true }, 9_000);
+    expect(old).toMatchObject({ startedAt: 9_000, tokens: 0, label: "Working on your request…" });
+    // Garbage is ignored.
+    const bad = event(
+      INITIAL_ACTIVITY,
+      "ready",
+      { cwd: "/repo", running: true, runProgress: { startedAt: "x" } },
+      9_000,
+    );
+    expect(bad.startedAt).toBe(9_000);
+  });
+
   it("replaces the previous outcome when reconnect finds a new live run", () => {
     const done = event(start(), "run_end", { verification: "passed", verifiedChecks: 1 });
     const resumed = event(done, "ready", { running: true });

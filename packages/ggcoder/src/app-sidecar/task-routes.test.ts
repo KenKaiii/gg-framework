@@ -53,7 +53,8 @@ function post(handler: Handler, ctx: object, url: string, body: unknown): Promis
   };
   const req = Readable.from([Buffer.from(JSON.stringify(body))]);
   const handled = handler(
-    ctx as SessionRouteContext,
+    // No Fix all run holds these windows' chat unless a test says so.
+    { fixAllHolds: async () => null, ...ctx } as SessionRouteContext,
     req as unknown as http.IncomingMessage,
     res as unknown as http.ServerResponse,
     url,

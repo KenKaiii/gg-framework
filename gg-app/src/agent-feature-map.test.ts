@@ -127,7 +127,6 @@ describe("fix all wrappers", () => {
         phases: { clear: 1, safety: 1, correct: 1, consolidate: 0, restructure: 1 },
         needsYou: [GROUP.findings[0]],
         branch: "gg/fix-all-20261202-0905",
-        pending: { files: 3, branch: "main" },
       },
     };
     mockIPC((command) => {
@@ -138,26 +137,48 @@ describe("fix all wrappers", () => {
     expect(await getFixAll()).toEqual(idle);
   });
 
+  it("reads the run's folder and session, and a state from a sidecar without them", async () => {
+    const at = { worktree: "/wt/gg-fix-all-x", sessionPath: "/wt/gg-fix-all-x/s.jsonl" };
+    for (const [state, want] of [
+      [{ ...RUNNING, ...at }, at],
+      [RUNNING, { worktree: undefined, sessionPath: undefined }],
+    ] as const) {
+      mockIPC((command) => {
+        if (command === "sidecar_port") return 12345;
+        if (command === "agent_fix_all_state") return { state };
+        return null;
+      });
+      const got = await getFixAll();
+      expect({ worktree: got.worktree, sessionPath: got.sessionPath }).toEqual(want);
+    }
+  });
+
+  it("reads the unchecked note, and a state from a sidecar without one", async () => {
+    const note = "3 fixes are in Swift code no check runs on, so they're left for you.";
+    for (const [state, want] of [
+      [{ ...RUNNING, unchecked: note }, note],
+      [RUNNING, undefined],
+    ] as const) {
+      mockIPC((command) => {
+        if (command === "sidecar_port") return 12345;
+        if (command === "agent_fix_all_state") return { state };
+        return null;
+      });
+      expect((await getFixAll()).unchecked).toBe(want);
+    }
+  });
+
   it("refuses a malformed state", async () => {
     for (const bad of [
       null,
+      { state: { ...RUNNING, unchecked: 3 } },
       { state: { ...RUNNING, status: "exploded" } },
       { state: { ...RUNNING, phase: "later" } },
       { state: { ...RUNNING, done: [{ group: GROUP }] } },
       { state: { ...RUNNING, total: -1 } },
       { state: { ...RUNNING, preview: { fixable: 1 } } },
-      {
-        state: {
-          ...RUNNING,
-          preview: {
-            fixable: 1,
-            phases: { clear: 1, safety: 0, correct: 0, consolidate: 0, restructure: 0 },
-            needsYou: [],
-            branch: "gg/x",
-            pending: { files: "3" },
-          },
-        },
-      },
+      { state: { ...RUNNING, worktree: 7 } },
+      { state: { ...RUNNING, sessionPath: { path: "/x" } } },
     ]) {
       mockIPC((command) => {
         if (command === "sidecar_port") return 12345;

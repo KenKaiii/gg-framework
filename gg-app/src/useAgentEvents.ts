@@ -29,6 +29,7 @@ import {
   withOpenAsks,
 } from "./ask-user";
 import { formatTokenCount } from "./ActivityBar";
+import { parseRunProgress } from "./task-activity";
 import type { LiveToolEntry } from "./transcript-item";
 
 /** Pure: an approved plan's progress, from a `plan_progress` event or a state frame. */
@@ -631,6 +632,12 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // A session switched back to: its context, plan steps and queue come
           // with the frame, not only with its next turn.
           if (typeof d.contextTokens === "number") setContextTokens(d.contextTokens);
+          // ...and a run in progress keeps counting from its real total, not from 0.
+          const progress = readyState.running ? parseRunProgress(d.runProgress) : null;
+          if (progress && progress.outputTokens > tokensRef.current) {
+            tokensRef.current = progress.outputTokens;
+            setTokens(progress.outputTokens);
+          }
           if (d.planProgress !== undefined) {
             const { total, completed } = parsePlanProgress(d.planProgress);
             planTotalRef.current = total;

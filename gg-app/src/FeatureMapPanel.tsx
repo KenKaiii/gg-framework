@@ -236,6 +236,14 @@ function MapView({
   running?: boolean;
 }): React.ReactElement {
   const [confirming, setConfirming] = useState(false);
+  // Fix all's preview was read when the project opened, maybe before it was mapped: re-read it
+  // whenever the map is re-checked, so the key counts what the map shows now.
+  const checkedAt = map.snapshot?.checkedAt;
+  const fixAllIdle = fixAll?.state?.status === "idle";
+  const reloadFixAll = fixAll?.reload;
+  useEffect(() => {
+    if (fixAllIdle && checkedAt) reloadFixAll?.();
+  }, [checkedAt, fixAllIdle, reloadFixAll]);
   const listed = map.snapshot?.features;
   const features = useMemo(() => listed ?? [], [listed]);
   const byId = useMemo(() => new Map(features.map((f) => [f.id, f])), [features]);
@@ -665,8 +673,13 @@ function Actions({
                 style={{ "--i": i } as React.CSSProperties}
               >
                 <span className="fm-finding-text">
-                  <span className="health-stat-label">{a.subject}</span>
-                  <span className="health-category-summary" title={a.rule ?? undefined}>
+                  <span className="health-stat-label" title={a.subject}>
+                    {a.subject}
+                  </span>
+                  <span
+                    className="health-category-summary"
+                    title={a.rule ? `${a.why}\n\n${a.rule}` : a.why}
+                  >
                     {a.why}
                   </span>
                 </span>

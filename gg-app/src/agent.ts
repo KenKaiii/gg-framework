@@ -48,6 +48,7 @@ import type {
   RankLadderEntry,
   ProgressSnapshot,
   DiscoveredProject,
+  RunProgress,
   RecentSession,
   RadioStation,
   BlockedSkill,
@@ -115,6 +116,7 @@ export type {
   RankLadderEntry,
   ProgressSnapshot,
   DiscoveredProject,
+  RunProgress,
   RecentSession,
   RadioStation,
   BlockedSkill,
@@ -325,6 +327,9 @@ export interface AgentState {
   planProgress?: unknown;
   /** Messages waiting for the agent's next turn (validate like a `queued` event). */
   queued?: unknown;
+  /** The run in progress, so a reopened window's activity bar picks up where it is
+   *  (validate with `parseRunProgress`). Absent on older sidecars. */
+  runProgress?: unknown;
 }
 
 /** A project task from the ~/.gg-tasks store (the agent's `tasks` tool). */

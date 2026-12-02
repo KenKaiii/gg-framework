@@ -187,6 +187,18 @@ describe("FeatureMapPanel", () => {
     expect(m.run).toHaveBeenLastCalledWith(expect.objectContaining({ id: "checkout" }), "explain");
   });
 
+  it("keeps a finding's whole name and reason in its tooltips, since long ones are cut", () => {
+    panel(map());
+    fireEvent.click(screen.getByRole("button", { name: /^Checkout:/ }));
+    const pop = screen.getByRole("dialog", { name: "Checkout: actions" });
+    expect(within(pop).getByText("pay.ts").getAttribute("title")).toBe("pay.ts");
+    expect(within(pop).getByText("700 lines").getAttribute("title")).toBe("700 lines");
+    // A rule's reason keeps the rule too.
+    expect(within(pop).getByText("3 times in your log").getAttribute("title")).toBe(
+      "3 times in your log\n\nApp logs are in x",
+    );
+  });
+
   it("says when an action couldn't be sent", () => {
     panel(map({ run: vi.fn(() => false) }));
     fireEvent.click(screen.getByRole("button", { name: /^Checkout:/ }));
@@ -235,7 +247,6 @@ const FIX_IDLE: FixAllState = {
       },
     ],
     branch: "gg/fix-all-20261202-0905",
-    pending: null,
   },
 };
 const fixAll = (over: Partial<FixAll> = {}): FixAll => ({
@@ -287,6 +298,28 @@ describe("FeatureMapPanel Fix all", () => {
     expect(fixKey().textContent).toBe("Fixing 0/9");
   });
 
+  it("re-reads what can be fixed each time the map is re-checked, not just when the project opened", () => {
+    const f = fixAll({ state: { ...FIX_IDLE, preview: { ...FIX_IDLE.preview!, fixable: 0 } } });
+    const view = withFixAll(f, map({ snapshot: snapshot({ checkedAt: "2026-12-02T10:00:00Z" }) }));
+    const before = vi.mocked(f.reload).mock.calls.length;
+    view.rerender(
+      <FeatureMapPanel
+        map={map({ snapshot: snapshot({ checkedAt: "2026-12-02T10:05:00Z" }) })}
+        project="shop"
+        overlay={false}
+        running={false}
+        fixAll={f}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(vi.mocked(f.reload).mock.calls.length).toBe(before + 1);
+    // During a run the run's own state is the truth: nothing to re-read.
+    const run = fixAll({ state: { ...FIX_IDLE, status: "running", preview: null } });
+    cleanup();
+    withFixAll(run, map({ snapshot: snapshot({ checkedAt: "2026-12-02T10:09:00Z" }) }));
+    expect(run.reload).not.toHaveBeenCalled();
+  });
+
   it("confirms with the counts per phase, what's left for you, the branch and the rules", () => {
     const f = fixAll();
     withFixAll(f);
@@ -313,25 +346,37 @@ describe("FeatureMapPanel Fix all", () => {
     expect(lines.some((l) => l.includes("asks you first"))).toBe(true);
     expect(count("Branch")).toBe("gg/fix-all-20261202-0905");
     expect(dialog.textContent).toMatch(/Asks before restructuring/);
-    expect(dialog.textContent).not.toMatch(/Commits your/);
     expect(dialog.textContent).toMatch(/Nothing is pushed/);
   });
 
-  it("says uncommitted work is committed on the current branch first", () => {
-    const preview = { ...FIX_IDLE.preview!, pending: { files: 78, branch: "main" } };
-    withFixAll(fixAll({ state: { ...FIX_IDLE, preview } }));
+  it("says the run gets its own folder and leaves this one alone", () => {
+    withFixAll(fixAll());
     fireEvent.click(fixKey());
     const dialog = screen.getByRole("dialog", { name: "Fix all" });
-    expect(dialog.textContent).toMatch(/Commits your 78 changed files on main first\./);
+    expect(dialog.textContent).toMatch(
+      /Runs on a new branch in its own folder; this folder and branch stay as they are, so you can keep working\. The first checks there install and build from scratch\./,
+    );
   });
 
-  it("says when it's committing your changes after Start", async () => {
+  it("says which fixes no check reaches are left for you", () => {
+    const unchecked = "38 fixes are in Swift code no check runs on, so they're left for you.";
+    withFixAll(fixAll({ state: { ...FIX_IDLE, preview: { ...FIX_IDLE.preview!, unchecked } } }));
+    fireEvent.click(fixKey());
+    expect(screen.getByRole("dialog", { name: "Fix all" }).textContent).toContain(unchecked);
+  });
+
+  it("says what the run's folder is doing after Start, setup included", async () => {
     const f = fixAll();
     const view = withFixAll(f);
     fireEvent.click(fixKey());
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(await screen.findByText("Running your checks…")).toBeDefined();
-    const committing: FixAllState = { ...FIX_IDLE, status: "running", step: "committing" };
+    const committing: FixAllState = {
+      ...FIX_IDLE,
+      status: "running",
+      step: "checking",
+      activity: { label: "setting up · pnpm install", since: "2026-12-02T09:05:00.000Z" },
+    };
     view.rerender(
       <FeatureMapPanel
         map={map()}
@@ -342,7 +387,7 @@ describe("FeatureMapPanel Fix all", () => {
         onClose={vi.fn()}
       />,
     );
-    expect(await screen.findByText("Committing your changes…")).toBeDefined();
+    expect(await screen.findByText("setting up · pnpm install…")).toBeDefined();
   });
 
   it("shows the run's live part in the box after Start: the turning mark, the check and a clock", async () => {
@@ -479,5 +524,8 @@ describe("FeatureMapPanel Fix all", () => {
       />,
     );
     expect((await screen.findByRole("alert")).textContent).toMatch(/checks fail before any fix/);
+    // Closing the dialog clears the refused start.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(f.control).toHaveBeenCalledWith("stop");
   });
 });
