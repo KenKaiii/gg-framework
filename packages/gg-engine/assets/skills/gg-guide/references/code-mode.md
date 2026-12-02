@@ -10,6 +10,7 @@
 - Running your own commands with !
 - Working across more than one folder
 - Live preview
+- Feature map
 - Testing in a real browser
 - Slash commands
 - Schedules
@@ -103,6 +104,17 @@ A Code-mode window is one session on one project folder. You type in the compose
 - You can move the window by dragging the panel's empty space around the page.
 - If nothing is running, the panel shows the dev command it found and **Start dev server**, which asks GG in this chat to start it. The key follows the project: **Serve its pages** for plain HTML files, and **Preview its UI** for a desktop app built with Electron, Electrobun, Tauri, Wails or Neutralino. That shows the app's windows as web pages; anything that needs the desktop app itself won't work there. If the dev server stops, click **Restart**. A project with no web app says so.
 - In a window narrower than 1280px the sidebar steps aside while the panel is open. Under 960px the panel slides over the chat; the back key or Esc returns to the chat.
+
+## Feature map
+
+- Click **Map** in the title row, or **Feature map** in the **More** panel (the ⋯ key), to open the map on the right. It shares that space with the preview panel: opening one closes the other.
+- The first time, click **Build map**. GG reads the project in this chat and writes the feature list to `.gg-feature-map.json` at the project's root; commit it so everyone shares the same map. Boxes appear as GG writes. Later, **Update map** asks GG to add new features and fix files that moved.
+- Each box is a feature and says in plain words what needs fixing, drawn brighter the more it needs a look. Boxes down the middle are files many features share, and the lines show which features use them. Files no feature lists are placed by their imports, or in **Uncharted**.
+- Click a box to see its findings. Each has a button that sends the exact fix to GG in this chat, and **Explain how it works** asks GG to walk you through the feature.
+- The map stays live. While GG works, the boxes it's changing show a turning ring and the head says **Updating as GG works**; each edit is re-checked, so a fixed finding disappears. Findings read from Git history (**Keeps breaking**, **Hidden link**) clear once their fix changed those files, and come back only with newer evidence.
+- General checks run on any project: files that are too big, functions that are too complex, untested or copy-pasted code, dead code, heavy packages and accessibility problems. Checks for this project's own conventions run only when its AGENTS.md states them, and each quotes that line.
+- Drag to move the map, scroll to pan, and ⌘/Ctrl+scroll or pinch to zoom; the − and + keys zoom and the percentage key fits the map again. With the sidebar hidden, the map's keys sit in the title row like the preview's.
+- A folder that isn't a Git repository says **Can't map this project**.
 
 ## Testing in a real browser
 

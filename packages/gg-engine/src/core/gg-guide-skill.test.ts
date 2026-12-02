@@ -176,6 +176,7 @@ const COVERAGE: Record<string, string> = {
   FoldersPanel: "code-mode.md",
   LivePreviewPanel: "code-mode.md",
   AppPreview: "code-mode.md",
+  FeatureMapPanel: "code-mode.md",
   // ken-and-autopilot.md
   KenActivityBar: "ken-and-autopilot.md",
   KenPowerBanner: "ken-and-autopilot.md",
