@@ -490,6 +490,8 @@ describe("ActivityBar Fixes badge", () => {
     expect(key.getAttribute("title")).toBe("Phase: Correctness");
     expect(key.getAttribute("aria-haspopup")).toBe("dialog");
     expect(key.querySelector(".plan-steps-bar")?.getAttribute("style")).toContain("--p: 34");
+    // The status line's own ring already says it's working; the badge carries none.
+    expect(key.querySelector("canvas.ring")).toBeNull();
     // The Plan badge first, the Fixes key after it in the same row.
     const row = container.querySelector(".statusrow");
     const badges = [...(row?.querySelectorAll(".plan-steps-running") ?? [])];

@@ -412,7 +412,6 @@ function FixesBadge({
     >
       <span className="plan-steps-badge">
         <span className="plan-steps-word">Fixes</span>
-        {badge.tone === "busy" && <StatusGlyph status="run" size={12} />}
         {badge.status === "done" && <StatusGlyph status="ok" size={12} />}
         {badge.progress !== null && (
           <span
