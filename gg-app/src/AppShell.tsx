@@ -117,6 +117,8 @@ export function AppShell({
       const room = body.clientWidth - (rail?.offsetWidth ?? 0);
       const { width, min, max } = asideWidthFor(room, asideWidth);
       slot.style.setProperty("--aside-w", `${width}px`);
+      // The title row reads it too: over a side panel it keeps its title to the chat's width.
+      body.parentElement?.style.setProperty("--aside-w", `${width}px`);
       Object.assign(slot.dataset, { width: String(width), min: String(min), max: String(max) });
     };
     measure();
@@ -170,7 +172,11 @@ export function AppShell({
         {title}
       </div>
       {(trail || headSlot) && (
-        <div className="head-trail" ref={headSlot ? setTrailSlot : undefined}>
+        <div
+          className="head-trail"
+          data-tauri-drag-region
+          ref={headSlot ? setTrailSlot : undefined}
+        >
           {trail}
         </div>
       )}
@@ -187,6 +193,7 @@ export function AppShell({
       data-layout={layout}
       data-peek={peek || undefined}
       data-overlay-head={overlayHead || undefined}
+      data-aside={(asideOpen && !asideOverlay) || undefined}
     >
       {open ? left : null}
       {!open ? (
@@ -205,7 +212,12 @@ export function AppShell({
             {title}
           </div>
           {(trail || headSlot) && (
-            <div className="wtrail" ref={headSlot ? setTrailSlot : undefined}>
+            // It can span the panel beside the chat: its empty space still moves the window.
+            <div
+              className="wtrail"
+              data-tauri-drag-region
+              ref={headSlot ? setTrailSlot : undefined}
+            >
               {trail}
             </div>
           )}

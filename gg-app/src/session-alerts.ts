@@ -1,6 +1,12 @@
 import { useEffect, useRef } from "react";
-import type { BackgroundSession, SessionStatus, WindowSession } from "./agent";
+import type {
+  BackgroundSession,
+  BackgroundSessionEnd,
+  SessionStatus,
+  WindowSession,
+} from "./agent";
 import { sessionKey } from "./session-marks";
+import { STATUS_WORD } from "./StatusGlyph";
 import { sessionPresence, type SessionPresence } from "./session-unread";
 
 /** "Finished" is only worth a banner after a run this long. */
@@ -9,6 +15,8 @@ export const FINISHED_AFTER_MS = 60_000;
 export const SETTLE_MS = 5_000;
 /** Lines a grouped banner lists before "and N more". */
 const GROUP_LINES = 3;
+/** A run that ended with checks or a plan left open (the activity bar's "unverified"). */
+export const UNVERIFIED_WORD = `${STATUS_WORD.ok}, needs a check`;
 
 /** Everything one alert check needs from a moment in time. */
 export interface AlertSnapshot {
@@ -25,6 +33,22 @@ export interface SessionAlert {
   /** The window it's about (null: a background session) and the status that raised it. */
   label: string | null;
   status: SessionStatus | null;
+  /** A background chat: only news if its run failed. */
+  onlyIfFailed?: true;
+}
+
+type Outcome = BackgroundSessionEnd["outcome"];
+
+// How background runs ended, by session; told by the sidecar as each leaves the list.
+const endings = new Map<string, Outcome>();
+
+/** Note a background list update: sessions working again forget their last ending. */
+export function noteBackgroundSessions(
+  sessions: readonly BackgroundSession[],
+  ended: readonly BackgroundSessionEnd[],
+): void {
+  for (const s of sessions) if (s.sessionPath) endings.delete(sessionKey(s.sessionPath));
+  for (const e of ended) endings.set(sessionKey(e.sessionPath), e.outcome);
 }
 
 export function alertSnapshot(
@@ -48,19 +72,19 @@ function windowAlert(
   ranMs: number | null,
 ): string | null {
   if (prev.status === next.status || !sameSession(prev, next)) return null;
-  if (next.status === "ask") return "Needs you";
+  if (next.status === "ask") return STATUS_WORD.ask;
   if (prev.status !== "run") return null;
-  if (next.status === "bad") return "Stopped with an error";
+  if (next.status === "bad") return STATUS_WORD.bad;
   // A chat is a conversation, and a short run was being watched anyway.
   if (next.status === "ok" && next.mode !== "chat" && ranMs !== null && ranMs >= FINISHED_AFTER_MS)
-    return "Finished";
+    return STATUS_WORD.ok;
   return null;
 }
 
 /**
  * Pure: the news worth a notification between two snapshots: a session that
  * needs the user, stopped with an error, finished a long run (not a chat), or
- * stopped working in the background. `runStarts` holds when each window's
+ * finished in the background (how it ended is filled in by `settleAlert`). `runStarts` holds when each window's
  * current run began.
  */
 export function sessionAlerts(
@@ -95,20 +119,20 @@ export function sessionAlerts(
       alerts.push({
         key,
         title: bg?.title ?? "GG Coder",
-        body: "Needs you",
+        body: STATUS_WORD.ask,
         label: null,
         status: "ask",
       });
       continue;
     }
-    if (bg?.mode === "chat") continue;
-    // A background session may be holding a question, so don't claim it finished.
+    // Questions stay listed as "ask" (above), so leaving the list means the run ended.
     alerts.push({
       key,
       title: bg?.title ?? "GG Coder",
-      body: "Stopped working",
+      body: STATUS_WORD.ok,
       label: null,
       status: null,
+      ...(bg?.mode === "chat" ? { onlyIfFailed: true as const } : {}),
     });
   }
   return alerts;
@@ -124,6 +148,27 @@ export function alertStillTrue(alert: SessionAlert, next: AlertSnapshot): boolea
   }
   const w = next.windows.find((x) => x.label === alert.label);
   return w?.status === alert.status;
+}
+
+/**
+ * Pure: a waiting alert with what's known by delivery time: how a background
+ * run ended (null: drop it, the user stopped it or a chat simply replied) and
+ * whether a window's finished run left something unchecked.
+ */
+export function settleAlert(
+  alert: SessionAlert,
+  latest: AlertSnapshot,
+  ending: Outcome | undefined,
+): SessionAlert | null {
+  if (alert.label !== null) {
+    const w = latest.windows.find((x) => x.label === alert.label);
+    return alert.status === "ok" && w?.unverified ? { ...alert, body: UNVERIFIED_WORD } : alert;
+  }
+  if (alert.status !== null) return alert;
+  if (ending === "aborted") return null;
+  if (ending === "failed") return { ...alert, body: STATUS_WORD.bad };
+  if (alert.onlyIfFailed) return null;
+  return ending === "unverified" ? { ...alert, body: UNVERIFIED_WORD } : alert;
 }
 
 /** Pure: one banner for a batch; several sessions share it, newest news per session. */
@@ -184,7 +229,11 @@ export function useSessionAlerts(
     if (pending.current.length === 0 || timer.current !== null) return;
     timer.current = setTimeout(() => {
       timer.current = null;
-      const batch = pending.current.filter((a) => alertStillTrue(a, latest.current));
+      const batch = pending.current.flatMap((a) => {
+        if (!alertStillTrue(a, latest.current)) return [];
+        const settled = settleAlert(a, latest.current, endings.get(a.key));
+        return settled ? [settled] : [];
+      });
       pending.current = [];
       if (batch.length > 0) deliver(batch);
     }, SETTLE_MS);

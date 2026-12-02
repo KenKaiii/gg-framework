@@ -13,8 +13,10 @@ import {
   sendNotification,
 } from "@tauri-apps/plugin-notification";
 import { isNotificationsEnabled } from "./notifications";
+import { parseFeatureMapSnapshot } from "./feature-map";
 import type {
   BackgroundSession,
+  BackgroundSessionEnd,
   LivePreviewStatus,
   HfPullState,
   ShellSuggestion,
@@ -25,6 +27,11 @@ import type {
   ChecklistStatus,
   ChecklistSnapshotRow as ChecklistEntry,
   ChecklistSnapshot,
+  FeatureMapAction,
+  FeatureMapFeature,
+  FeatureMapKind,
+  FeatureMapSnapshot,
+  FeatureMapTone,
   GoalContextItem,
   GoalSummary,
   LevelUpEvent,
@@ -67,6 +74,7 @@ export type {
   PrRef,
   PrStatus,
   BackgroundSession,
+  BackgroundSessionEnd,
   LivePreviewStatus,
   HfPullState,
   ShellSuggestion,
@@ -77,6 +85,11 @@ export type {
   ChecklistStatus,
   ChecklistEntry,
   ChecklistSnapshot,
+  FeatureMapAction,
+  FeatureMapFeature,
+  FeatureMapKind,
+  FeatureMapSnapshot,
+  FeatureMapTone,
   GoalContextItem,
   GoalSummary,
   LevelUpEvent,
@@ -422,6 +435,29 @@ export async function getChecklist(): Promise<ChecklistSnapshot | null> {
   }
 }
 
+/** This window's Feature map. Throws with the reason when it can't be read. */
+export async function getFeatureMap(): Promise<FeatureMapSnapshot> {
+  await waitForReady();
+  const snapshot = parseFeatureMapSnapshot(await invoke("agent_feature_map"));
+  if (!snapshot) {
+    await logError("agent_feature_map returned an invalid snapshot");
+    throw new Error("The map came back unreadable.");
+  }
+  return snapshot;
+}
+
+/** Note that a map action was sent to the agent, so its history findings clear once it lands. */
+export async function markFeatureMapAction(featureId: string, actionId: string): Promise<boolean> {
+  try {
+    await waitForReady();
+    const res = await invoke<{ ok?: unknown }>("agent_feature_map_act", { featureId, actionId });
+    return res?.ok === true;
+  } catch (e) {
+    await logError(`agent_feature_map_act failed: ${String(e)}`);
+    return false;
+  }
+}
+
 export async function listMemories(): Promise<MemorySnapshot> {
   await waitForReady();
   return invoke<MemorySnapshot>("agent_memories");
@@ -634,20 +670,24 @@ export async function openUrl(url: string): Promise<void> {
   }
 }
 
-// Asked once per launch; a refusal is remembered by the OS.
-let notifyPermission: Promise<boolean> | null = null;
+// Asked at most once per launch; until granted, re-checked each time, so allowing
+// it in System Settings later works without a restart.
+let notifyAllowed = false;
+let notifyAsked = false;
 
 /** Show an OS notification when the user has them switched on. */
 export async function notify(title: string, body: string): Promise<void> {
   if (!isNotificationsEnabled()) return;
   try {
-    notifyPermission ??= isPermissionGranted().then(
-      async (granted) => granted || (await requestPermission()) === "granted",
-    );
-    if (!(await notifyPermission)) return;
+    if (!notifyAllowed) notifyAllowed = await isPermissionGranted();
+    if (!notifyAllowed && !notifyAsked) {
+      notifyAsked = true;
+      notifyAllowed = (await requestPermission()) === "granted";
+    }
+    if (!notifyAllowed) return;
     sendNotification({ title, body });
   } catch (e) {
-    notifyPermission = null;
+    notifyAllowed = false;
     await logError(`notify failed: ${String(e)}`);
   }
 }
@@ -2209,6 +2249,8 @@ export interface WindowSession {
   sessionPath: string | null;
   title: string | null;
   status: SessionStatus;
+  /** Its finished run left checks or a plan open (the activity bar's "unverified"). */
+  unverified?: boolean;
 }
 
 /** Tell every window what THIS window is working on. Native: no sidecar. */

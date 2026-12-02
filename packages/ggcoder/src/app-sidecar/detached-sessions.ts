@@ -1,8 +1,8 @@
 import path from "node:path";
 import type { ChatAgentId } from "../chat-agents/index.js";
 import type { WorkspaceMode } from "./session-types.js";
-import type { BackgroundSession } from "@kenkaiiii/gg-protocol";
-export type { BackgroundSession };
+import type { BackgroundSession, BackgroundSessionEnd } from "@kenkaiiii/gg-protocol";
+export type { BackgroundSession, BackgroundSessionEnd };
 
 /** What the registry needs from a live session. */
 export interface DetachableSession {
@@ -22,6 +22,8 @@ export interface DetachableSession {
   holdsState?: () => boolean;
   /** Waiting on the user (a plan to review, an open question): kept and listed as waiting. */
   awaitsUser?: () => boolean;
+  /** How its latest run ended, once it has. */
+  lastRunOutcome?: () => BackgroundSessionEnd["outcome"] | null;
 }
 
 /** Worth keeping with no window: working, or owning something (a running app, state only in memory) that closing it would lose. */
@@ -39,7 +41,8 @@ function keep(s: DetachableSession): boolean {
 export function createDetachedSessions(deps: {
   get: (id: string) => DetachableSession | undefined;
   close: (id: string) => void;
-  announce: (sessions: BackgroundSession[]) => void;
+  /** `ended`: sessions that just stopped working, and how their run ended. */
+  announce: (sessions: BackgroundSession[], ended?: BackgroundSessionEnd[]) => void;
 }) {
   const detached = new Set<string>();
   // Working or waiting-on-you sessions are listed (the sidebar marks them so);
@@ -64,11 +67,13 @@ export function createDetachedSessions(deps: {
           ]
         : [];
     });
+  let shown: BackgroundSession[] = [];
   let announced = "[]";
-  const announce = (): void => {
-    const now = list();
+  const announce = (now = list(), ended: BackgroundSessionEnd[] = []): void => {
+    shown = now;
     announced = JSON.stringify(now);
-    deps.announce(now);
+    if (ended.length > 0) deps.announce(now, ended);
+    else deps.announce(now);
   };
   return {
     list,
@@ -99,14 +104,27 @@ export function createDetachedSessions(deps: {
     },
     /** Close every detached session that has finished. */
     sweep(): void {
+      const closed = new Map<string, BackgroundSessionEnd["outcome"] | null>();
       for (const id of [...detached]) {
         const s = deps.get(id);
         if (s && keep(s)) continue;
         detached.delete(id);
-        if (s) deps.close(id);
+        if (!s) continue;
+        closed.set(id, s.lastRunOutcome?.() ?? null);
+        deps.close(id);
       }
+      const now = list();
+      const still = new Set(now.map((b) => b.sessionId));
+      // Listed as working last time and not now: its run ended (closed, or kept for its app).
+      const ended = shown.flatMap((b): BackgroundSessionEnd[] => {
+        if (b.status !== "run" || !b.sessionPath || still.has(b.sessionId)) return [];
+        const outcome = closed.has(b.sessionId)
+          ? closed.get(b.sessionId)
+          : deps.get(b.sessionId)?.lastRunOutcome?.();
+        return outcome ? [{ sessionPath: b.sessionPath, outcome }] : [];
+      });
       // A session stops working without leaving (its app runs on): say so too.
-      if (JSON.stringify(list()) !== announced) announce();
+      if (ended.length > 0 || JSON.stringify(now) !== announced) announce(now, ended);
     },
   };
 }

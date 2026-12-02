@@ -172,6 +172,16 @@ describe("ShipButton", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("shows its project's last status at once when remounted", async () => {
+    stateMock.mockResolvedValue(status());
+    const first = render(<ShipButton {...props()} project="/repo" />);
+    await screen.findByRole("button", { name: "Commit 3 files" });
+    first.unmount();
+    stateMock.mockReturnValue(new Promise(() => {}));
+    render(<ShipButton {...props()} project="/repo" />);
+    expect(screen.getByRole("button", { name: "Commit 3 files" })).toBeDefined();
+  });
+
   it("pulls without a confirm", async () => {
     stateMock.mockResolvedValue(status({ kind: "pull", label: "Pull", canBranch: false }));
     shipMock.mockResolvedValue({ ok: true, result: { ...result, kind: "pull", pulled: true } });

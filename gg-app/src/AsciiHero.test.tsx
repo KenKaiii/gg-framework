@@ -27,6 +27,8 @@ describe("AsciiHero", () => {
     expect(icosa?.textContent).toMatch(/[@o]/);
     expect(words?.textContent).toMatch(/[█▓▒]/);
     expect(words?.textContent?.split("\n")).toHaveLength(9);
+    // The phrase shrinks with the hero's width, never past its full size.
+    expect(words?.getAttribute("style")).toMatch(/font-size: min\([\d.]+px, [\d.]+cqi\)/);
     expect(raf).not.toHaveBeenCalled();
   });
 });

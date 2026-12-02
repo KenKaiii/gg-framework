@@ -16,11 +16,13 @@ function renderTitleBar(
     goalState?: "running" | "paused" | "stopped";
     onPause?: (paused: boolean) => void;
     liveKey?: React.ComponentProps<typeof TitleBarActions>["liveKey"];
+    mapKey?: React.ComponentProps<typeof TitleBarActions>["mapKey"];
   } = {},
 ): void {
   render(
     <TitleBarActions
       liveKey={opts.liveKey}
+      mapKey={opts.mapKey}
       workspaceMode="code"
       isGoal={opts.isGoal ?? false}
       goalTally={opts.goalTally ?? null}
@@ -44,6 +46,7 @@ function renderMenu(
     hasHealth?: boolean;
     onOpenLivePreview?: () => void;
     livePreviewRunning?: boolean;
+    onOpenFeatureMap?: () => void;
   } = {},
 ): void {
   render(
@@ -63,6 +66,7 @@ function renderMenu(
       onOpenChecklist={vi.fn()}
       onOpenLivePreview={extra.onOpenLivePreview}
       livePreviewRunning={extra.livePreviewRunning}
+      onOpenFeatureMap={extra.onOpenFeatureMap}
       onOpenRadio={vi.fn()}
       onOpenGoalSettings={isGoal ? vi.fn() : undefined}
       onAddFolder={extra.onAddFolder ?? vi.fn()}
@@ -255,5 +259,29 @@ describe("DeckMenu", () => {
     renderMenu("code", true);
     const labels = screen.getAllByRole("button").map((b) => b.textContent);
     expect(labels).toEqual(["Goal settings", "Radio", "Arrange", "All goals"]);
+  });
+});
+
+describe("Feature map keys", () => {
+  it("toggles the map from the title bar, and never in a goal", () => {
+    const onToggle = vi.fn();
+    renderTitleBar({ mapKey: { open: false, onToggle } });
+    const key = screen.getByRole("button", { name: "Feature map. Show the feature map" });
+    expect(key.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(key);
+    expect(onToggle).toHaveBeenCalled();
+    cleanup();
+    renderTitleBar({ isGoal: true, mapKey: { open: true, onToggle } });
+    expect(screen.queryByRole("button", { name: /Feature map/ })).toBeNull();
+  });
+
+  it("opens the map from the keypad in code windows", () => {
+    const onOpenFeatureMap = vi.fn();
+    renderMenu("code", false, { onOpenFeatureMap });
+    fireEvent.click(screen.getByRole("button", { name: "Feature map" }));
+    expect(onOpenFeatureMap).toHaveBeenCalled();
+    cleanup();
+    renderMenu("chat", false, { onOpenFeatureMap });
+    expect(screen.queryByRole("button", { name: "Feature map" })).toBeNull();
   });
 });

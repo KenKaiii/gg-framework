@@ -127,6 +127,16 @@ describe("AppShell", () => {
     expect(document.querySelector(".wtop .wtitle")?.textContent).toBe("New session");
   });
 
+  it("lets the title row's key area move the window, in either layout", () => {
+    const trail = <button type="button">Commit</button>;
+    const { rerender } = render(<AppShell {...props({ layout: "rail", trail })} />);
+    expect(document.querySelector(".wtrail")?.hasAttribute("data-tauri-drag-region")).toBe(true);
+    rerender(<AppShell {...props({ layout: "open", trail })} />);
+    expect(document.querySelector(".head-trail")?.hasAttribute("data-tauri-drag-region")).toBe(
+      true,
+    );
+  });
+
   it("drops the rail in a narrow window and opens the sidebar over the panel on demand", () => {
     const { rerender } = render(<AppShell {...props({ layout: "solo" })} />);
     expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();

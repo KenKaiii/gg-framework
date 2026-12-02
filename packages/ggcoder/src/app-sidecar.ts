@@ -195,6 +195,8 @@ import { handleWorkspaceRoutes } from "./app-sidecar/workspace-routes.js";
 import { handleHistoryRoutes } from "./app-sidecar/history-routes.js";
 import { handlePromptRoutes } from "./app-sidecar/prompt-routes.js";
 import { handleTaskRoutes } from "./app-sidecar/task-routes.js";
+import { handleFeatureMapRoutes } from "./app-sidecar/feature-map-routes.js";
+import { createFeatureMapWatch, type FeatureMapWatch } from "./app-sidecar/feature-map-watch.js";
 import { handleBranchRoutes, type BranchRouteContext } from "./app-sidecar/branch-routes.js";
 import { resolveResumeCheckout } from "./app-sidecar/git-branches.js";
 import {
@@ -510,6 +512,8 @@ async function main(): Promise<void> {
         worktreeSetups,
         pendingCheckoutNotices,
         syncMcpServer,
+        // The preview's own session isn't a project window: it gets no map.
+        featureMaps: preview ? null : featureMaps,
         // The preview's own session has no window to preview from.
         ...(preview
           ? {}
@@ -558,7 +562,8 @@ async function main(): Promise<void> {
       void livePreview.onSessionClosed(id);
       void closeSession(id);
     },
-    announce: (list) => broadcastAll("background_sessions", { sessions: list }),
+    announce: (list, ended) =>
+      broadcastAll("background_sessions", { sessions: list, ...(ended ? { ended } : {}) }),
   });
   let detachedSweep: NodeJS.Timeout | undefined;
   const sweepDetached = (): void => {
@@ -585,6 +590,10 @@ async function main(): Promise<void> {
   // git status / GitHub counts / CI pollers, one per repo however many windows
   // have it open (each window used to run its own).
   const repoPolls = createRepoPolls();
+  // Feature maps, one per project however many windows show it.
+  const featureMaps = createFeatureMapWatch({
+    stateDir: path.join(paths.agentDir, "feature-maps"),
+  });
 
   /** Resolve the target session id: the `x-gg-session` header, else a
    *  `?session=` query param (used by the SSE /events connection). */
@@ -917,6 +926,8 @@ async function createSession(
     oauthInFlightProviders: Set<string>;
     /** Daemon-wide repo pollers shared by windows on the same repo. */
     repoPolls: RepoPolls;
+    /** Daemon-wide Feature map watchers; null for sessions that aren't a project window. */
+    featureMaps: FeatureMapWatch | null;
     /** Ids of every live window session whose cwd is `cwd` (resolved). */
     sessionIdsAt: (cwd: string) => string[];
     /** Whether any live window session in `cwd` is working right now. */
@@ -954,6 +965,7 @@ async function createSession(
     broadcastAll,
     oauthInFlightProviders,
     repoPolls,
+    featureMaps,
     sessionIdsAt,
     busyAt,
     syncMcpServer,
@@ -1712,6 +1724,11 @@ async function createSession(
   // failures (e.g. repeated invalid-argument errors) instead of leaving the
   // fatal-abort path with no forensic trail.
   const toolCallNames = new Map<string, string>();
+  // Code windows keep the project's Feature map live: edits only queue a debounced re-check.
+  const featureMap =
+    mode === "code" && featureMaps
+      ? featureMaps.acquire(cwd, (snapshot) => broadcast("feature_map", snapshot))
+      : null;
 
   // PR cards owed to the transcript: noted as the agent, its sub-agents and the
   // ship key open PRs; shown and persisted when the run ends (at once when idle).
@@ -1837,6 +1854,7 @@ async function createSession(
     toolCallNames.set(d.toolCallId, d.name);
     prCards.toolStart(d.toolCallId, d.name, d.args);
     broadcast("tool_call_start", d);
+    featureMap?.noteToolStart(d.toolCallId, d.name, d.args);
   });
   session.eventBus.on("tool_call_update", (d) => broadcast("tool_call_update", d));
   session.eventBus.on("tool_call_end", (d) => {
@@ -1855,6 +1873,7 @@ async function createSession(
         : { invalidArgAttempt: String(d.invalidArgAttempt) }),
     });
     broadcast("tool_call_end", d);
+    featureMap?.noteToolEnd(d.toolCallId, d.isError);
     prCards.toolEnd(d.toolCallId, d.result, d.isError);
     const subagentPrs = (d.details as { pullRequests?: unknown } | undefined)?.pullRequests;
     if (name === "subagent" && Array.isArray(subagentPrs)) {
@@ -1932,12 +1951,15 @@ async function createSession(
   });
 
   let running = false;
+  // How the latest run ended; a background session reports it as it leaves the list.
+  let lastRunOutcome: RunOutcome | null = null;
   // Closes the window between `/prompt` deciding to start a run and `runAgent`
   // flipping `running` — that stretch awaits, so Node yields inside it. See
   // RunClaim.
   const runClaim = new RunClaim();
   const runLifecycle = new RunLifecycle(
     (runState) => {
+      if (!running && runState !== "idle") lastRunOutcome = null;
       running = runState !== "idle";
       if (running) {
         releaseRunAwake ??= keepAwake.acquire("run");
@@ -2284,6 +2306,8 @@ async function createSession(
     const cancelled = runLifecycle.isCancellationRequested(generation);
     const settlement = runLifecycle.settle(generation, outcome);
     if (!settlement.settled) return cancelled;
+    // An Autopilot cycle settles as completed even when one of its runs failed.
+    lastRunOutcome = cancelled ? "aborted" : lastRunOutcome === "failed" ? "failed" : outcome;
     // A replacement signal is safe only after the provider-backed owner settled.
     installFreshRunControllers();
     if (cancelled && emitCancelledFallback && !cancelledRunEndGenerations.has(generation)) {
@@ -2324,6 +2348,7 @@ async function createSession(
       runSucceeded = true;
     } catch (err) {
       if (!runLifecycle.isCancellationRequested(generation)) {
+        lastRunOutcome = "failed";
         broadcastError("error", "run failed", err);
       }
     } finally {
@@ -2379,6 +2404,7 @@ async function createSession(
       repoWatch.gitHubCounts?.refresh();
       repoWatch.ci.refresh();
       repoWatch.health?.refresh();
+      featureMap?.runEnded();
       // Serialize behind any marker/tool-triggered refresh so the terminal
       // progress snapshot uses the live plan file. Once every canonical step
       // is complete, remove the approved plan from future system prompts and
@@ -3229,6 +3255,7 @@ async function createSession(
     if (handleIntegrationRoutes(routeCtx, req, res, url, method)) return;
     if (handleMcpRoutes(routeCtx, req, res, url, method)) return;
     if (handleShellRoutes(routeCtx, req, res, url, method)) return;
+    if (handleFeatureMapRoutes(featureMap, req, res, url, method)) return;
 
     json(res, 404, { error: "not found" });
   }
@@ -3252,6 +3279,7 @@ async function createSession(
     if (tasksPoll) clearTimeout(tasksPoll);
     repoWatchStopped = true;
     repoWatch.unsubscribe();
+    featureMap?.release();
     // Stop the Telegram serve loop + dispose its per-chat sessions.
     if (serveController) await serveController.stop().catch(() => {});
     for (const c of clients) c.res.end();
@@ -3284,6 +3312,7 @@ async function createSession(
     dispose,
     stopBackgroundProcesses,
     isBusy,
+    lastRunOutcome: () => lastRunOutcome,
     // A window switching away mustn't close a session holding any of these.
     holdsState: () =>
       pendingPlanPath !== null ||

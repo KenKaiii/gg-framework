@@ -15,6 +15,12 @@ export interface BackgroundSession {
   status?: "run" | "ask";
 }
 
+/** How a background session's run ended, sent once as it leaves the list (`ended` on background_sessions). */
+export interface BackgroundSessionEnd {
+  sessionPath: string;
+  outcome: "completed" | "failed" | "unverified" | "aborted";
+}
+
 export type PullPhase = "preparing" | "downloading" | "verifying" | "success" | "error";
 
 /** Live state of the one `ollama pull` the sidecar runs at a time. */

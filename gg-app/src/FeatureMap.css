@@ -1,0 +1,281 @@
+/* The Feature map: ASCII boxes and wires on one character grid; a box opens the actions the code
+   calls for. The popover, its rows and the empty state are the app's own (App.css .pop-panel and
+   .health-category, AppPreview.css .pv-*); only the map itself is styled here. */
+
+/* ── Map key, left of Live ── */
+.map-key[aria-expanded="true"] {
+  color: var(--bright);
+}
+
+.fm {
+  /* Cascadia's line glyphs are 14.8px tall at 12.5px; rows a hair shorter let them join unbroken. */
+  --lh: 14.5px;
+}
+.fm-stamp {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: var(--space-4);
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container pv (max-width: 560px) {
+  .fm-stamp {
+    display: none;
+  }
+}
+@container pv (max-width: 440px) {
+  .pv-tools .seg[aria-label="Zoom"] {
+    display: none;
+  }
+}
+
+.fm-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 140px;
+  /* Bottom level with the message box (.deck's bottom margin). */
+  margin: 0 var(--space-4) var(--space-5);
+  border-radius: var(--radius-card);
+  /* A quiet field that falls off toward the edges, so the eye stays on the wiring. */
+  background:
+    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, rgb(0 0 0 / 0.22)),
+    rgb(0 0 0 / 0.2);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  /* A drag must never select the boxes' and wires' text. */
+  -webkit-user-select: none;
+  user-select: none;
+  outline: none;
+}
+:root[data-theme="light"] .fm-stage {
+  background:
+    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, rgb(10 20 40 / 0.06)),
+    rgb(255 255 255 / 0.5);
+}
+.fm-stage:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--bright);
+}
+.fm-stage.grabbing {
+  cursor: grabbing;
+}
+.fm-blank {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.fm-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  font: 12.5px / var(--lh) var(--ascii);
+  font-variant-ligatures: none;
+}
+/* Squared paper in the map's own units: a dot every other cell, a stronger one every ten. It rides
+   the map's transform, so moving and zooming never repaint it. */
+.fm-world::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--lh) * -40) -100ch;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, rgb(var(--ink-rgb) / 0.2) 1.15px, transparent 1.7px),
+    radial-gradient(circle, rgb(var(--ink-rgb) / 0.075) 0.85px, transparent 1.35px);
+  background-size:
+    10ch calc(var(--lh) * 5),
+    2ch var(--lh);
+  background-position:
+    -4.5ch calc(var(--lh) * -2),
+    -0.5ch 0;
+}
+.fm-world.moving {
+  will-change: transform;
+}
+.fm-world.flying {
+  transition: transform 400ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.fm-wires {
+  margin: 0;
+  font: inherit;
+  white-space: pre;
+  color: rgb(var(--ink-rgb) / 0.26);
+  user-select: none;
+}
+.fm-wires b {
+  font-weight: inherit;
+  color: var(--bright);
+}
+
+/* Boxes: ink is the lens. Faint is fine; bright and heavy-ruled needs a look. */
+.fm-node {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+.fm-node pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre;
+}
+.fm-node[data-sev="1"] {
+  color: var(--text-secondary);
+}
+.fm-node[data-sev="2"] {
+  color: var(--bright);
+}
+.fm-node:hover {
+  color: var(--text);
+  background: rgb(var(--ink-rgb) / 0.05);
+}
+.fm-node[aria-expanded="true"] {
+  color: var(--bright);
+  background: rgb(var(--ink-rgb) / 0.1);
+}
+.fm-node:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 2px;
+}
+
+/* The status column inside a box, two cells wide (StatusGlyph): ? keeps the heat when it breaks. */
+.fm-g {
+  display: inline-flex;
+  align-items: center;
+  width: 2ch;
+  height: var(--lh);
+  vertical-align: top;
+}
+.fm-g .g {
+  width: 12px;
+  height: var(--lh);
+  font-size: inherit;
+  color: inherit;
+}
+.fm-g:not([data-tone]) .g {
+  color: var(--text-dim);
+}
+.fm-g[data-tone="risky"] .g[data-status="ask"] > .g-mark {
+  color: color-mix(in srgb, var(--heat) 55%, currentColor);
+  text-shadow: none;
+}
+.fm-g[data-tone="tidy"] .g[data-status="ask"] > .g-mark {
+  color: inherit;
+  text-shadow: none;
+}
+
+/* Actions: the shared popover, finding rows as Problem | badge | action. */
+.fm-pop {
+  width: min(420px, calc(100vw - 16px));
+}
+.fm-findings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: var(--space-6);
+}
+.fm-finding {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+.fm-finding-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.fm-finding-text > * {
+  overflow-wrap: anywhere;
+}
+.fm-finding .badge {
+  justify-self: start;
+}
+.fm-finding .key {
+  justify-self: end;
+}
+.fm-more {
+  margin: 0 0 var(--space-4) calc(var(--space-3) * -1);
+}
+/* Badge words take the app's one hue the way fresh ink does: coral when it breaks, warm when risky. */
+.badge[data-tone="breaks"] {
+  color: var(--heat);
+}
+.badge[data-tone="risky"] {
+  color: color-mix(in srgb, var(--heat) 55%, var(--text-secondary));
+}
+
+/* Live preview's ghost, drawn as three wired boxes; the middle one carries the map's coral. */
+.fm-ghost {
+  display: flex;
+  align-items: center;
+}
+.fm-ghost i {
+  display: grid;
+  gap: var(--space-2);
+  width: 34px;
+  padding: var(--space-3);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.fm-ghost b {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--wash-strong);
+}
+.fm-ghost b:nth-child(2) {
+  width: 60%;
+}
+.fm-ghost i[data-heat] b:first-child {
+  background: var(--heat);
+}
+.fm-ghost span {
+  width: 14px;
+  height: 1px;
+  background: var(--border-strong);
+}
+
+/* Just built: the boxes land one after another. */
+.fm[data-fresh] .fm-node {
+  animation: fm-land 360ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+@keyframes fm-land {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+/* Re-checked live: the box lands coral and cools to its ink, like fresh text. */
+.fm-node[data-changed] {
+  animation: fm-cool 1.4s ease-out;
+}
+@keyframes fm-cool {
+  from {
+    color: var(--heat);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-world.flying,
+  .fm-node {
+    transition: none;
+  }
+  .fm[data-fresh] .fm-node,
+  .fm-node[data-changed] {
+    animation: none;
+  }
+}

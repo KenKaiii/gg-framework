@@ -1206,6 +1206,8 @@ html.pin-grabbing * {
   padding: 0 0 var(--space-6);
 }
 .home2 .hero {
+  /* The phrase sizes itself to this width (asciiFluidStyle), so a side panel shrinks it smoothly. */
+  container-type: inline-size;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
@@ -3960,9 +3962,17 @@ textarea.modal-input {
     opacity 200ms var(--ease-out),
     transform 280ms var(--ease-out);
 }
+/* Closing, the panel stays put at the window's edge and fades as the chat
+   grows over it; its nudge back to the opening start waits until it's gone. */
+.studio-aside:not([data-open]) {
+  justify-content: flex-end;
+}
 .studio-aside:not([data-open]) > .studio-aside-panel {
   opacity: 0;
   transform: translateX(40px);
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 0s linear 280ms;
 }
 /* Sidebar shown: the preview is a second rounded panel on the glass. */
 .studio-win[data-layout="open"] .studio-aside-panel {

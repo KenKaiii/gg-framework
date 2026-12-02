@@ -15,6 +15,7 @@ import {
   onWindowSessions,
   subscribe,
   type BackgroundSession,
+  type BackgroundSessionEnd,
   windowLabel,
   type DiscoveredProject,
   type RecentSession,
@@ -45,7 +46,12 @@ import {
   latestFile,
   useContinuations,
 } from "./session-continuations";
-import { groupAlerts, useSessionAlerts, type SessionAlert } from "./session-alerts";
+import {
+  groupAlerts,
+  noteBackgroundSessions,
+  useSessionAlerts,
+  type SessionAlert,
+} from "./session-alerts";
 
 // Banners are for when GG Coder isn't in front: inside it, the sidebar and sounds already say so.
 async function deliverAlerts(alerts: SessionAlert[]): Promise<void> {
@@ -441,8 +447,11 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
     () =>
       subscribe((e) => {
         if (e.type !== "background_sessions") return;
-        const sessions = (e.data as { sessions?: unknown } | null)?.sessions;
+        const data = e.data as { sessions?: unknown; ended?: unknown } | null;
+        const sessions = data?.sessions;
         if (!Array.isArray(sessions)) return;
+        const ended = Array.isArray(data?.ended) ? (data.ended as BackgroundSessionEnd[]) : [];
+        noteBackgroundSessions(sessions as BackgroundSession[], ended);
         heard.current = true;
         setList(sessions as BackgroundSession[]);
       }),

@@ -9,6 +9,9 @@ import {
   groupAlerts,
   isAlertLeader,
   alertStillTrue,
+  noteBackgroundSessions,
+  settleAlert,
+  UNVERIFIED_WORD,
   sessionAlerts,
   useSessionAlerts,
   type SessionAlert,
@@ -45,9 +48,7 @@ describe("sessionAlerts", () => {
 
   it("reports errors and questions at once, and finishes only after a long run", () => {
     const at = FINISHED_AFTER_MS;
-    expect(bodies(sessionAlerts(run, snap([win("main", "bad")]), longRun, 1))).toEqual([
-      "Stopped with an error",
-    ]);
+    expect(bodies(sessionAlerts(run, snap([win("main", "bad")]), longRun, 1))).toEqual(["Failed"]);
     expect(bodies(sessionAlerts(run, snap([win("main", "ask")]), longRun, 1))).toEqual([
       "Needs you",
     ]);
@@ -56,7 +57,7 @@ describe("sessionAlerts", () => {
       {
         key: "/s/main.jsonl",
         title: "Fix login",
-        body: "Finished",
+        body: "Done",
         label: "main",
         status: "ok",
       },
@@ -86,18 +87,21 @@ describe("sessionAlerts", () => {
     expect(sessionAlerts(prev, next, longRun, FINISHED_AFTER_MS)).toEqual([]);
   });
 
-  it("announces a background session that stopped, except chats", () => {
+  it("announces a background session that finished; a chat only if it failed", () => {
     const prev = snap([win("main", "ok")], [bg("/s/x.jsonl"), bg("/s/c.jsonl", "chat")]);
     const next = snap([win("main", "ok")]);
-    expect(sessionAlerts(prev, next, new Map(), 1)).toEqual([
-      {
-        key: "/s/x.jsonl",
-        title: "Refactor auth",
-        body: "Stopped working",
-        label: null,
-        status: null,
-      },
-    ]);
+    const alerts = sessionAlerts(prev, next, new Map(), 1);
+    expect(alerts[0]).toEqual({
+      key: "/s/x.jsonl",
+      title: "Refactor auth",
+      body: "Done",
+      label: null,
+      status: null,
+    });
+    const chat = alerts[1]!;
+    expect(settleAlert(chat, next, "completed")).toBeNull();
+    expect(settleAlert(chat, next, undefined)).toBeNull();
+    expect(settleAlert(chat, next, "failed")?.body).toBe("Failed");
   });
 
   it("announces a background session that stops to wait on the user, while nobody opens it", () => {
@@ -128,9 +132,9 @@ describe("groupAlerts", () => {
   });
 
   it("shows one session's news as its own banner", () => {
-    expect(groupAlerts([alert("a", "Fix login", "Finished")])).toEqual({
+    expect(groupAlerts([alert("a", "Fix login", "Done")])).toEqual({
       title: "Fix login",
-      body: "Finished",
+      body: "Done",
     });
     expect(groupAlerts([])).toBeNull();
   });
@@ -139,14 +143,14 @@ describe("groupAlerts", () => {
     expect(
       groupAlerts([
         alert("a", "Fix login", "Needs you"),
-        alert("b", "Refactor", "Finished"),
-        alert("a", "Fix login", "Finished"),
-        alert("c", "Docs", "Stopped with an error"),
-        alert("d", "Tests", "Finished"),
+        alert("b", "Refactor", "Done"),
+        alert("a", "Fix login", "Done"),
+        alert("c", "Docs", "Failed"),
+        alert("d", "Tests", "Done"),
       ]),
     ).toEqual({
       title: "4 sessions",
-      body: "Refactor: Finished\nFix login: Finished\nDocs: Stopped with an error\nand 1 more",
+      body: "Refactor: Done\nFix login: Done\nDocs: Failed\nand 1 more",
     });
   });
 });
@@ -181,7 +185,7 @@ describe("useSessionAlerts", () => {
     expect(deliver).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(deliver).toHaveBeenCalledTimes(1);
-    expect(bodies(deliver.mock.calls[0]![0])).toEqual(["Stopped with an error", "Needs you"]);
+    expect(bodies(deliver.mock.calls[0]![0])).toEqual(["Failed", "Needs you"]);
   });
 
   it("drops news that stopped being true before it settled (autopilot's next round)", () => {
@@ -208,5 +212,45 @@ describe("isAlertLeader", () => {
     const list = [win("main", "ok"), win("project-2", "ok")];
     expect(isAlertLeader(list, "main")).toBe(true);
     expect(isAlertLeader(list, "project-2")).toBe(false);
+  });
+});
+
+// Regression: a background run that finished said "Stopped working", and one that failed said the same.
+describe("settleAlert", () => {
+  const prev = snap([win("main", "ok")], [bg("/s/x.jsonl")]);
+  const gone = snap([win("main", "ok")]);
+  const [finished] = sessionAlerts(prev, gone, new Map(), 1);
+
+  it("says how a background run ended, and drops one the user stopped", () => {
+    expect(settleAlert(finished!, gone, "completed")?.body).toBe("Done");
+    expect(settleAlert(finished!, gone, undefined)?.body).toBe("Done");
+    expect(settleAlert(finished!, gone, "failed")?.body).toBe("Failed");
+    expect(settleAlert(finished!, gone, "unverified")?.body).toBe(UNVERIFIED_WORD);
+    expect(settleAlert(finished!, gone, "aborted")).toBeNull();
+  });
+
+  it("says a window's finished run left something unchecked", () => {
+    const run = snap([win("main", "run")]);
+    const done = snap([win("main", "ok", { unverified: true })]);
+    const [alert] = sessionAlerts(run, done, longRun, FINISHED_AFTER_MS);
+    expect(settleAlert(alert!, done, undefined)?.body).toBe(UNVERIFIED_WORD);
+    expect(settleAlert(alert!, snap([win("main", "ok")]), undefined)?.body).toBe("Done");
+  });
+
+  it("delivers a failed background run as failed", () => {
+    vi.useFakeTimers();
+    try {
+      const deliver = vi.fn<(alerts: SessionAlert[]) => void>();
+      const hook = renderHook(
+        ({ windows, background }) => useSessionAlerts(windows, background, "main", deliver),
+        { initialProps: { windows: [win("main", "ok")], background: [bg("/s/x.jsonl")] } },
+      );
+      noteBackgroundSessions([], [{ sessionPath: "/s/x.jsonl", outcome: "failed" }]);
+      hook.rerender({ windows: [win("main", "ok")], background: [] });
+      vi.advanceTimersByTime(SETTLE_MS);
+      expect(bodies(deliver.mock.calls[0]![0])).toEqual(["Failed"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -202,7 +202,15 @@ import { useTranscriptScroll } from "./useTranscriptScroll";
 import { useTrayIntents } from "./useTrayIntents";
 import { useAttachments } from "./useAttachments";
 import { useDragOverlay, useWindowFileDrop } from "./useFileDrop";
-import { DeckMenu, LiveKey, TitleBarActions, type LiveKeyState } from "./WorkspaceHeaderActions";
+import {
+  DeckMenu,
+  LiveKey,
+  MapKey,
+  TitleBarActions,
+  type LiveKeyState,
+} from "./WorkspaceHeaderActions";
+import { FeatureMapPanel } from "./FeatureMapPanel";
+import { useFeatureMap } from "./useFeatureMap";
 import { AppPreview, type PickedOnPage } from "./AppPreview";
 import { useAppPreview } from "./useAppPreview";
 import { devUrlFor, pickedLabel } from "./preview-pages";
@@ -2755,6 +2763,7 @@ function App(): React.ReactElement {
       sessionPath: sessionOpen ? state?.sessionPath || null : null,
       title: sessionOpen ? reportTitle : null,
       status: sessionOpen ? selfStatus : "idle",
+      unverified: sessionOpen && selfStatus === "ok" && activity.phase === "unverified",
       open: sessionOpen,
     });
   }, [
@@ -2764,6 +2773,7 @@ function App(): React.ReactElement {
     state?.sessionPath,
     reportTitle,
     selfStatus,
+    activity.phase,
     hydrateNonce,
     transcriptEpoch,
   ]);
@@ -2782,9 +2792,28 @@ function App(): React.ReactElement {
     session: needsProject ? null : draftKey(state, windowLabel),
     onStartDevServer: startDevServer,
   });
+  // The Feature map shares the preview's slot: one panel at a time. Its actions run in this session.
+  const canFeatureMap = canLivePreview;
+  const sendFromMap = useCallback(
+    (prompt: string, label: string) => submitTextRef.current(prompt, label, { keepInput: true }),
+    [],
+  );
+  const featureMap = useFeatureMap({
+    enabled: canFeatureMap,
+    cwd: state?.cwd ?? null,
+    running,
+    onSend: sendFromMap,
+  });
   const previewShown = canLivePreview && appPreview.open && !settingsOpen && !showPicker;
+  const mapShown =
+    canFeatureMap && featureMap.open && !previewShown && !settingsOpen && !showPicker;
   const { setAsideOpen } = shell;
-  useEffect(() => setAsideOpen(previewShown), [previewShown, setAsideOpen]);
+  useEffect(() => setAsideOpen(previewShown || mapShown), [previewShown, mapShown, setAsideOpen]);
+  // The aside keeps the last panel it showed, so a closing map doesn't turn into the preview mid-slide.
+  const [lastAside, setLastAside] = useState<"map" | "preview">("preview");
+  const shownAside = mapShown ? "map" : previewShown ? "preview" : null;
+  if (shownAside && shownAside !== lastAside) setLastAside(shownAside);
+  const asideIsMap = (shownAside ?? lastAside) === "map";
   const liveKeyState: LiveKeyState =
     appPreview.phase === "starting"
       ? "starting"
@@ -2795,7 +2824,20 @@ function App(): React.ReactElement {
           : appPreview.phase === "none"
             ? "none"
             : "off";
-  const { setOpen: setPreviewOpen } = appPreview;
+  const { setOpen: setPreviewOpen, toggle: togglePreviewOpen, open: previewOpen } = appPreview;
+  const { setOpen: setMapOpen } = featureMap;
+  const togglePreview = useCallback(() => {
+    if (!previewOpen) setMapOpen(false);
+    togglePreviewOpen();
+  }, [previewOpen, setMapOpen, togglePreviewOpen]);
+  const openMap = useCallback(() => {
+    setPreviewOpen(false);
+    setMapOpen(true);
+  }, [setPreviewOpen, setMapOpen]);
+  const closeMap = useCallback(() => {
+    setMapOpen(false);
+    requestAnimationFrame(() => document.getElementById("map-key")?.focus({ preventScroll: true }));
+  }, [setMapOpen]);
   // The title row's slot for the preview's page tools (TitleBarActions).
   const [previewToolsHost, setPreviewToolsHost] = useState<HTMLElement | null>(null);
   const closePreview = useCallback(() => {
@@ -3465,6 +3507,7 @@ function App(): React.ReactElement {
                   <ShipButton
                     running={running}
                     refreshKey={`${state?.gitBranch ?? ""}|${state?.gitDirtyFileCount ?? 0}`}
+                    project={state?.cwd ?? null}
                     onShipped={(result) => {
                       const { message, url } = shippedToast(result, state?.gitHubRepoUrl ?? null);
                       toast(
@@ -3478,12 +3521,17 @@ function App(): React.ReactElement {
                     onShowChanges={() => setDeckPanel("git")}
                   />
                 }
+                mapKey={
+                  canFeatureMap
+                    ? { open: mapShown, onToggle: mapShown ? closeMap : openMap, inPanel: mapShown }
+                    : undefined
+                }
                 liveKey={
                   canLivePreview
                     ? {
                         state: liveKeyState,
                         open: appPreview.open,
-                        onToggle: appPreview.toggle,
+                        onToggle: togglePreview,
                         onToolsHost: setPreviewToolsHost,
                         inPanel: previewShown,
                       }
@@ -3495,7 +3543,18 @@ function App(): React.ReactElement {
             overlayHead: true,
             ...(canLivePreview
               ? {
-                  aside: (
+                  aside: asideIsMap ? (
+                    <FeatureMapPanel
+                      map={featureMap}
+                      open={mapShown}
+                      project={folderName ?? "This project"}
+                      overlay={shell.asideOverlay}
+                      toolsHost={shell.layout === "open" ? null : previewToolsHost}
+                      mapKey={mapShown ? <MapKey open onToggle={closeMap} /> : null}
+                      running={running}
+                      onClose={closeMap}
+                    />
+                  ) : (
                     <AppPreview
                       preview={appPreview}
                       project={folderName ?? "This project"}
@@ -3510,10 +3569,10 @@ function App(): React.ReactElement {
                       onPick={pickIntoComposer}
                     />
                   ),
-                  asideOpen: previewShown,
+                  asideOpen: previewShown || mapShown,
                   asideOverlay: shell.asideOverlay,
-                  asideWidth: appPreview.width,
-                  onAsideWidth: appPreview.setWidth,
+                  asideWidth: asideIsMap ? featureMap.width : appPreview.width,
+                  onAsideWidth: asideIsMap ? featureMap.setWidth : appPreview.setWidth,
                 }
               : {}),
           },
@@ -3905,6 +3964,7 @@ function App(): React.ReactElement {
                         : undefined
                     }
                     livePreviewRunning={livePreview.status?.running ?? false}
+                    onOpenFeatureMap={canFeatureMap ? closeDeckThen(openMap) : undefined}
                     hasHealth={projectHealth !== null}
                     onOpenHealth={() => setDeckPanel("health")}
                     onOpenRadio={() => setDeckPanel("radio")}

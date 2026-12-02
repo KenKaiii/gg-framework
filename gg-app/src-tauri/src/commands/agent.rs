@@ -846,6 +846,44 @@ pub(crate) async fn agent_git_ship(
     sidecar_json(res).await
 }
 
+/// Proxy: the window's Feature map (`GET /feature-map`): the project's features, each with
+/// what's wrong and the requests that fix it.
+#[tauri::command]
+pub(crate) async fn agent_feature_map(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .get(format!("{}/feature-map", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: note that one of the Feature map's actions was sent to the agent.
+#[tauri::command]
+pub(crate) async fn agent_feature_map_act(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    feature_id: String,
+    action_id: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/feature-map/act", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({ "featureId": feature_id, "actionId": action_id }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
 /// Proxy: the project health checklist (`.gg-checklist.json` joined with the
 /// built-in items and their current status). A corrupt record surfaces as Err.
 #[tauri::command]

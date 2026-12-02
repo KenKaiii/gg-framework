@@ -214,6 +214,8 @@ pub fn run() {
             commands::agent::agent_radio_volume,
             commands::agent::agent_tasks,
             commands::agent::agent_checklist,
+            commands::agent::agent_feature_map,
+            commands::agent::agent_feature_map_act,
             commands::agent::agent_git_overview,
             commands::agent::agent_git_branches,
             commands::agent::agent_git_switch_branch,

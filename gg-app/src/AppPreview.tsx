@@ -159,7 +159,7 @@ export function AppPreview({
 }
 
 /** Where the panel's head goes: a row of its own, the title row, or nowhere (panel closed). */
-type HeadTarget = "inline" | HTMLElement | null;
+export type HeadTarget = "inline" | HTMLElement | null;
 
 // The title row keeps this much of its title before the head may reach over it.
 const TITLE_ROOM = 160;
@@ -206,14 +206,16 @@ function useAlignToPane(
   }, [ref, pane, on]);
 }
 
-/** The panel's head: the Live key at its left, the page's tools at its right. */
-function PaneHead({
+/** The panel's head: its key (Live, Map) at its left, the panel's tools at its right. */
+export function PaneHead({
   target,
   lead,
   pane,
+  label = "Preview",
   children,
 }: {
   target: HeadTarget;
+  label?: string;
   lead: React.ReactNode;
   pane: React.RefObject<HTMLElement | null>;
   children?: React.ReactNode;
@@ -225,7 +227,7 @@ function PaneHead({
       ref={ref}
       className="pv-tools"
       role="toolbar"
-      aria-label="Preview"
+      aria-label={label}
       data-lead={lead ? "" : undefined}
       data-tauri-drag-region
     >
@@ -943,7 +945,11 @@ function PageStrip({
 }
 
 /** The edge between chat and preview: drag it, or use the arrow keys. */
-function PreviewDivider(): React.ReactElement {
+export function PreviewDivider({
+  label = "Resize the preview",
+}: {
+  label?: string;
+}): React.ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState<{ value: number; min: number; max: number } | null>(null);
   const slotOf = (): HTMLElement | null =>
@@ -1018,7 +1024,7 @@ function PreviewDivider(): React.ReactElement {
       className="pv-split"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize the preview"
+      aria-label={label}
       aria-valuenow={now?.value}
       aria-valuemin={now?.min}
       aria-valuemax={now?.max}

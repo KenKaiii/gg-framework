@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { asciiStyle } from "./ascii-metrics";
+import { asciiFluidStyle, asciiStyle } from "./ascii-metrics";
 import { createHeat, paintHeat } from "./ascii-heat";
 import { useHomeBackgroundEnabled } from "./home-background";
 import { studioMotionAllowed } from "./studio-ticker";
@@ -77,6 +77,8 @@ export function usePiece(
  * Home's hero: ascii.rest's icosahedron turning over its dissolve, which
  * cycles the four phrases. Decoration only; the heading says it in words.
  */
+const WORD_COLS = 176;
+
 export function AsciiHero({
   children,
 }: {
@@ -92,7 +94,7 @@ export function AsciiHero({
     };
   }, []);
   const [icosa] = useState(() => icosahedron());
-  const [words] = useState(() => dissolve({ words: HERO_PHRASES, cols: 176, rows: 9 }));
+  const [words] = useState(() => dissolve({ words: HERO_PHRASES, cols: WORD_COLS, rows: 9 }));
   // Settings → Effects can hold the hero still.
   const still = !useHomeBackgroundEnabled();
   const icosaRef = usePiece(icosa, icosaMeta.fps, still);
@@ -102,7 +104,12 @@ export function AsciiHero({
       <pre ref={icosaRef} className="ascii icosa" aria-hidden="true" style={asciiStyle(3.5)} />
       <div className="hero-text">
         <h1 className="sr-only">Let&apos;s have some fun</h1>
-        <pre ref={wordsRef} className="ascii hero-words" aria-hidden="true" style={asciiStyle(4)} />
+        <pre
+          ref={wordsRef}
+          className="ascii hero-words"
+          aria-hidden="true"
+          style={asciiFluidStyle(4, WORD_COLS)}
+        />
         {children}
       </div>
     </div>

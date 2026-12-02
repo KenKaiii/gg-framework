@@ -161,3 +161,40 @@ describe("detached sessions", () => {
     expect(reg.size).toBe(0);
   });
 });
+
+describe("detached sessions: how a run ended", () => {
+  it("says how a listed session's run ended as it leaves the list", () => {
+    const { add, reg, announce } = setup();
+    let outcome: "completed" | "failed" | null = null;
+    const a = Object.assign(add("a", "/s/a.jsonl", true), { lastRunOutcome: () => outcome });
+    const b = Object.assign(add("b", "/s/b.jsonl", true), {
+      lastRunOutcome: () => "completed" as const,
+    });
+    reg.detach("a");
+    reg.detach("b");
+    b.apps = true;
+    a.busy = false;
+    b.busy = false;
+    outcome = "failed";
+    reg.sweep();
+    expect(announce).toHaveBeenLastCalledWith(
+      [],
+      [
+        { sessionPath: "/s/a.jsonl", outcome: "failed" },
+        { sessionPath: "/s/b.jsonl", outcome: "completed" },
+      ],
+    );
+    // Said once: the next sweep has nothing new.
+    announce.mockClear();
+    reg.sweep();
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it("doesn't report an ending for a session handed back to a window", () => {
+    const { add, reg, announce } = setup();
+    Object.assign(add("a", "/s/a.jsonl", true), { lastRunOutcome: () => "completed" as const });
+    reg.detach("a");
+    reg.reattach("/s/a.jsonl", "code", "general");
+    expect(announce).toHaveBeenLastCalledWith([]);
+  });
+});

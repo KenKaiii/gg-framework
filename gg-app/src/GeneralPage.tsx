@@ -67,7 +67,7 @@ export function EffectsSection(): React.ReactElement {
           }}
         />
       </SetRow>
-      <SetRow name="Notifications" desc="Notify me when a session finishes or needs me">
+      <SetRow name="Notifications" desc="Notify me when a session finishes, fails or needs me">
         <Switch
           label="Notifications"
           checked={notifications}

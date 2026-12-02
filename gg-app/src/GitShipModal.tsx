@@ -265,11 +265,15 @@ export function GitShipModal({
   );
 }
 
+const lastShipStatus = new Map<string, GitShipStatus>();
+
 interface ButtonProps {
   /** The agent or its subagents are working: shipping waits. */
   running: boolean;
   /** Changes when the repo may have moved (dirty count, branch); refetches. */
   refreshKey: string;
+  /** The project: a remount (the title row moving when a panel opens) shows its last status at once. */
+  project?: string | null;
   onShipped: (result: GitShipResult) => void;
   onAskAgent?: AskAgent;
   onShowChanges: () => void;
@@ -282,11 +286,14 @@ interface ButtonProps {
 export function ShipButton({
   running,
   refreshKey,
+  project = null,
   onShipped,
   onAskAgent,
   onShowChanges,
 }: ButtonProps): React.ReactElement | null {
-  const [status, setStatus] = useState<GitShipStatus | null>(null);
+  const [status, setStatus] = useState<GitShipStatus | null>(() =>
+    project ? (lastShipStatus.get(project) ?? null) : null,
+  );
   const [open, setOpen] = useState(false);
   const [pulling, setPulling] = useState(false);
   const [pullFailure, setPullFailure] = useState<ShipFailure | null>(null);
@@ -303,15 +310,17 @@ export function ShipButton({
     let cancelled = false;
     getGitShipState()
       .then((next) => {
+        if (project) lastShipStatus.set(project, next);
         if (!cancelled) setStatus(next);
       })
       .catch(() => {
+        if (project) lastShipStatus.delete(project);
         if (!cancelled) setStatus(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [running, refreshKey, version]);
+  }, [running, refreshKey, version, project]);
 
   if (!status) return null;
   const { action } = status;

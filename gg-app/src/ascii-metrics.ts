@@ -44,3 +44,17 @@ export function asciiStyle(cw: number): React.CSSProperties {
   const m = asciiMetrics(cw);
   return { fontFamily: ASCII_FAMILY, fontSize: `${m.size}px`, lineHeight: `${m.ch}px` };
 }
+
+/**
+ * Like asciiStyle, but shrinks with its container (CSS `container-type: inline-size`)
+ * once `cols` characters would take more than `fill` of the container's width.
+ */
+export function asciiFluidStyle(cw: number, cols: number, fill = 0.92): React.CSSProperties {
+  const m = asciiMetrics(cw);
+  const perCqi = (px: number): string => `${((px * fill * 100) / (cols * cw)).toFixed(4)}cqi`;
+  return {
+    fontFamily: ASCII_FAMILY,
+    fontSize: `min(${m.size}px, ${perCqi(m.size)})`,
+    lineHeight: `min(${m.ch}px, ${perCqi(m.ch)})`,
+  };
+}

@@ -2,6 +2,7 @@ import type http from "node:http";
 import type { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import type { ChatAgentId } from "../chat-agents/index.js";
 import type { ChildProcess } from "node:child_process";
+import type { RunOutcome } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import type { HfPullState, WorkspaceMode } from "@kenkaiiii/gg-protocol";
 
 export interface SseClient {
@@ -37,6 +38,8 @@ export interface SessionContext {
   stopBackgroundProcesses: () => void;
   /** Working right now: a run in progress, or a worker still on a task. */
   isBusy: () => boolean;
+  /** How the latest run ended; null before any run, or while one is in progress. */
+  lastRunOutcome: () => RunOutcome | null;
   /**
    * Holds state only in memory that closing it would lose: a plan awaiting
    * review, plan mode, an accepted plan in progress, Ken replying, an open

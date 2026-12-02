@@ -249,7 +249,7 @@ function extension(rel: string): string {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
-function isGeneratedPath(rel: string): boolean {
+export function isGeneratedPath(rel: string): boolean {
   const parts = rel.split("/");
   parts.pop();
   return parts.some((part) => GENERATED_DIRS.has(part)) || GENERATED_NAME.test(basename(rel));

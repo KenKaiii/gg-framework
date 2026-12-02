@@ -5,6 +5,7 @@ import { describeTally, tallyParts, type GoalRunState, type GoalTally } from "./
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
 import { StudioIcon } from "./studio-icons";
 import "./AppPreview.css";
+import "./FeatureMap.css";
 
 /** What the Live key shows: the window's preview at a glance. */
 export type LiveKeyState = "live" | "starting" | "off" | "stopped" | "none";
@@ -51,6 +52,30 @@ export function LiveKey({
   );
 }
 
+/** Opens and closes the window's Feature map panel. */
+export function MapKey({
+  open,
+  onToggle,
+}: {
+  open: boolean;
+  onToggle: () => void;
+}): React.ReactElement {
+  const action = open ? "Hide the feature map" : "Show the feature map";
+  return (
+    <button
+      type="button"
+      id="map-key"
+      className="key key-sm map-key"
+      aria-expanded={open}
+      aria-label={`Feature map. ${action}`}
+      title={action}
+      onClick={onToggle}
+    >
+      <span className="mk-label">Map</span>
+    </button>
+  );
+}
+
 /** What the goal's play/pause control says, by what the goal is doing. */
 const GOAL_STATE_LABEL: Readonly<Record<"running" | "paused" | "stopped", string>> = {
   running: "Pause the goal",
@@ -76,6 +101,7 @@ export function TitleBarActions({
   onInitGit,
   shipKey,
   liveKey,
+  mapKey,
 }: {
   workspaceMode: WorkspaceMode;
   isGoal?: boolean;
@@ -96,9 +122,15 @@ export function TitleBarActions({
     /** The panel shows, and its head carries the key: none here. */
     inPanel?: boolean;
   };
+  /** Code windows: the Feature map panel's key, left of the Live key. */
+  mapKey?: React.ComponentProps<typeof MapKey> & {
+    /** The panel shows, and its head carries the key: none here. */
+    inPanel?: boolean;
+  };
 }): React.ReactElement {
   const showGit = workspaceMode === "code" || isGoal;
   const { onToolsHost, inPanel = false, ...liveKeyProps } = liveKey ?? {};
+  const { inPanel: mapInPanel = false, ...mapKeyProps } = mapKey ?? {};
   return (
     <>
       <div className="rank-xp-chip-layer" aria-hidden="true">
@@ -111,11 +143,14 @@ export function TitleBarActions({
       {isGoal && goalTally && (
         <GoalReadout tally={goalTally} state={goalState} onPauseChange={onGoalPauseChange} />
       )}
+      {mapKey && !isGoal && !mapInPanel && (
+        <MapKey {...(mapKeyProps as React.ComponentProps<typeof MapKey>)} />
+      )}
       {liveKey && !isGoal && (
         <>
-          {/* The preview's page tools land here while the title row runs across the window. */}
-          <div className="pv-tools-host" ref={onToolsHost} />
           {!inPanel && <LiveKey {...(liveKeyProps as React.ComponentProps<typeof LiveKey>)} />}
+          {/* The open panel's key and tools land here while the title row runs across the window. */}
+          <div className="pv-tools-host" ref={onToolsHost} />
         </>
       )}
       {showGit &&
@@ -213,6 +248,7 @@ export function DeckMenu({
   onOpenChecklist,
   onOpenLivePreview,
   livePreviewRunning = false,
+  onOpenFeatureMap,
   hasHealth = false,
   onOpenHealth,
   onOpenRadio,
@@ -241,6 +277,8 @@ export function DeckMenu({
   /** Code windows: open the project's running app in the browser, with the chat on it. */
   onOpenLivePreview?: () => void;
   livePreviewRunning?: boolean;
+  /** Code windows: open the Feature map panel. */
+  onOpenFeatureMap?: () => void;
   /** A Project Health score exists for this project. */
   hasHealth?: boolean;
   onOpenHealth?: () => void;
@@ -317,6 +355,16 @@ export function DeckMenu({
               On
             </span>
           )}
+        </button>
+      )}
+      {code && onOpenFeatureMap && (
+        <button
+          type="button"
+          className="key"
+          title="See each feature of this project and what needs fixing in it"
+          onClick={onOpenFeatureMap}
+        >
+          Feature map
         </button>
       )}
       {code && hasHealth && onOpenHealth && (

@@ -39,9 +39,17 @@
 .live-key[data-pv="starting"] .lk-dot::after {
   animation-duration: 1s;
 }
-/* The title row's keys never shrink or clip: the title truncates first. */
-:is(.head-trail, .wtrail):has(> .live-key, > .git-ship, > .clean-mark) {
+/* The title row's keys never shrink or clip: the title truncates first, and
+   stops short of them by a gap that grows with the window. */
+:is(.head-trail, .wtrail):has(> .live-key, > .map-key, > .git-ship, > .clean-mark) {
   flex: none;
+  padding-left: clamp(var(--space-6), 4vw, 56px);
+}
+/* A panel beside the chat: the window-wide title row keeps its keys over the
+   panel, so the title stops at the chat's edge. */
+.studio-win[data-aside] > .wtop > .wtrail {
+  justify-content: flex-end;
+  min-width: calc(var(--aside-w, 560px) + clamp(var(--space-6), 4vw, 56px));
 }
 /* A narrow chat head keeps the Live key as its dot (its name stays in aria-label). */
 @container studio-head (max-width: 520px) {
