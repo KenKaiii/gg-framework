@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.3.0
+
+### Minor Changes
+
+- Add the Feature map: the engine maps a project's features, measures each one (oversized files, complex functions, untested hotspots, copy-paste, dead code, accessibility and more) and keeps the findings live as the agent edits, served to the app through new sidecar routes.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.3.0
+- @kenkaiiii/gg-agent@7.3.0
+- @kenkaiiii/gg-core@7.3.0
+- @kenkaiiii/gg-engine@7.3.0
+- @kenkaiiii/gg-protocol@7.3.0
+
 ## 7.2.0
 
 ### Minor Changes
