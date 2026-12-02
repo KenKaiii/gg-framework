@@ -118,7 +118,12 @@ import { partitionToolsByTier } from "../tools/tool-tiers.js";
 import type { BackgroundProcess } from "./process-manager.js";
 import type { DebugManager } from "../tools/debug.js";
 import type { BrowserManager } from "../tools/browser.js";
-import { buildProcessCompletionFollowUp, mergeCompletionGateFollowUps } from "./process-gate.js";
+import {
+  budgetGateTurn,
+  buildProcessCompletionFollowUp,
+  mergeCompletionGateFollowUps,
+  newGateTurnBudget,
+} from "./process-gate.js";
 import { PLAN_SUBMISSION_NUDGE, shouldNudgePlanSubmission } from "./plan-submission-gate.js";
 import {
   buildSubAgentCompletionFollowUp,
@@ -764,6 +769,10 @@ export class AgentSession {
   private processGateInjected = 0;
   /** Plan-submission reminders spent this run (plan-submission-gate.ts). */
   private planSubmissionNudges = 0;
+  /** Tool calls this run, so the pre-stop gates can tell acting from replying. */
+  private runToolCalls = 0;
+  /** Forced pre-stop turns this run (process-gate.ts budgetGateTurn). */
+  private readonly gateTurns = newGateTurnBudget();
   /** Verification evidence: code edited this run, and what has proved it since.
    *  Passive tracking only — it feeds run status and autopilot, never a turn. */
   private readonly verificationGate = new VerificationGate();
@@ -2227,6 +2236,7 @@ export class AgentSession {
     this.runStartedAt = Date.now();
     this.processGateInjected = 0;
     this.planSubmissionNudges = 0;
+    this.runToolCalls = 0;
     this.verificationGate.beginRun();
     const processes = new Set(this.processManager?.list().map((p) => p.id) ?? []);
     this.verificationTracker.pruneBackground(processes);
@@ -2263,6 +2273,7 @@ export class AgentSession {
         this.loopMonitor.recordText(event.text);
         break;
       case "tool_call_start": {
+        this.runToolCalls += 1;
         if (await this.verificationTracker.recordToolCallStart(event)) {
           await this.persistVerificationState();
         }
@@ -2730,6 +2741,22 @@ export class AgentSession {
    * tracked passively for run status; it never forces another turn.
    */
   private async getHookFollowUpMessages(): Promise<Message[] | null> {
+    const wanted = await this.collectHookFollowUps();
+    const followUp = budgetGateTurn(wanted, this.gateTurns, this.runStartedAt, this.runToolCalls);
+    if (wanted && !followUp)
+      log(
+        "WARN",
+        "completion-gate",
+        "Ending the run: the model answered the gates without acting",
+        {
+          turns: String(this.gateTurns.turns),
+          idle: String(this.gateTurns.idleTurns),
+        },
+      );
+    return followUp;
+  }
+
+  private async collectHookFollowUps(): Promise<Message[] | null> {
     // Exit notifications and task_output refer to the same host process record.
     // Do not force an extra polling tool/turn merely to acknowledge a known exit.
     const backgroundChanged = await this.verificationTracker.settleFinishedBackground();

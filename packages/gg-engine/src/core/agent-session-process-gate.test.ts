@@ -10,6 +10,7 @@ interface GateInternals {
   processManager?: ProcessManager;
   runStartedAt: number;
   processGateInjected: number;
+  runToolCalls: number;
   subAgentManager?: { completionGateMessage(): string | undefined };
   getHookFollowUpMessages(): Promise<Message[] | null>;
 }
@@ -126,5 +127,47 @@ describe("AgentSession background-process completion gate", () => {
 
     expect(forcedTurns).toBe(1);
     expect(internal.processGateInjected).toBe(1);
+  });
+
+  it("ends a run whose child never settles once the model stops acting on the gate (#180)", async () => {
+    const { internal } = makeSession();
+    internal.runStartedAt = Date.now();
+    internal.subAgentManager = {
+      completionGateMessage: () => "Child-agent completion gate: collect child-1 before finishing.",
+    };
+
+    // Simulated model: answers every forced turn with text only, as in the report.
+    const forced: string[][] = [];
+    for (let stop = 0; stop < 20; stop++) {
+      const messages = await internal.getHookFollowUpMessages();
+      if (!messages) break;
+      forced.push(messages.map((m) => String(m.content)));
+    }
+
+    expect(forced).toHaveLength(2);
+    expect(forced[1]?.at(-1)).toMatch(/last reminder.*still pending/);
+
+    // A new run gets the gate again: the child is still unresolved.
+    internal.runStartedAt += 1;
+    expect(await internal.getHookFollowUpMessages()).not.toBeNull();
+  });
+
+  it("keeps gating a child while the model acts on it (wait_agent between stops)", async () => {
+    const { internal } = makeSession();
+    internal.runStartedAt = Date.now();
+    let waits = 0;
+    internal.subAgentManager = {
+      completionGateMessage: () => (waits < 4 ? "Collect child-1 before finishing." : undefined),
+    };
+
+    let forced = 0;
+    for (let stop = 0; stop < 20; stop++) {
+      const messages = await internal.getHookFollowUpMessages();
+      if (!messages) break;
+      forced += 1;
+      internal.runToolCalls += 1; // the forced turn calls wait_agent
+      waits += 1;
+    }
+    expect(forced).toBe(4);
   });
 });

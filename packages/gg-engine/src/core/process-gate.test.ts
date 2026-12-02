@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
 import type { Message } from "@kenkaiiii/gg-ai";
 import {
+  budgetGateTurn,
   buildHostCompletionGateFollowUp,
+  LAST_GATE_TURN_NOTICE,
+  MAX_GATE_TURNS_PER_RUN,
+  newGateTurnBudget,
   buildProcessCompletionFollowUp,
   buildProcessCompletionGateMessage,
   isUnresolvedProcess,
@@ -171,5 +175,45 @@ describe("terminal UI completion gates (buildHostCompletionGateFollowUp)", () =>
 
   test("mergeCompletionGateFollowUps is null when no gate fired", () => {
     expect(mergeCompletionGateFollowUps(null, [], undefined)).toBeNull();
+  });
+});
+
+describe("budgetGateTurn", () => {
+  const gate: Message[] = [{ role: "user", content: "Collect child c1 before finishing." }];
+  const texts = (m: Message[] | null) => m?.map((x) => String(x.content)) ?? null;
+
+  test("ends the run after two gate turns answered without a tool call, the last asking what's pending", () => {
+    const budget = newGateTurnBudget();
+    expect(texts(budgetGateTurn(gate, budget, RUN_START, 0))).toEqual([
+      "Collect child c1 before finishing.",
+    ]);
+    expect(texts(budgetGateTurn(gate, budget, RUN_START, 0))).toEqual([
+      "Collect child c1 before finishing.",
+      LAST_GATE_TURN_NOTICE,
+    ]);
+    // The model replied again without acting: no more forced turns.
+    for (let i = 0; i < 5; i++) expect(budgetGateTurn(gate, budget, RUN_START, 0)).toBeNull();
+  });
+
+  test("keeps gating while the model acts on it, up to the per-run cap", () => {
+    const budget = newGateTurnBudget();
+    let calls = 0;
+    let turns = 0;
+    for (let i = 0; i < 50; i++) {
+      // Each forced turn calls a tool (wait_agent), so it isn't idle.
+      const out = budgetGateTurn(gate, budget, RUN_START, calls++);
+      if (!out) break;
+      turns += 1;
+    }
+    expect(turns).toBe(MAX_GATE_TURNS_PER_RUN);
+  });
+
+  test("starts fresh on a new run, and stays quiet when no gate fired", () => {
+    const budget = newGateTurnBudget();
+    budgetGateTurn(gate, budget, RUN_START, 0);
+    budgetGateTurn(gate, budget, RUN_START, 0);
+    expect(budgetGateTurn(gate, budget, RUN_START, 0)).toBeNull();
+    expect(budgetGateTurn(null, budget, RUN_START + 1, 3)).toBeNull();
+    expect(budgetGateTurn(gate, budget, RUN_START + 1, 3)).toEqual(gate);
   });
 });

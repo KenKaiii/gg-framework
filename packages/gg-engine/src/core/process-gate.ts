@@ -137,3 +137,62 @@ export function buildHostCompletionGateFollowUp(
   if (processFollowUp) counter.injected += 1;
   return mergeCompletionGateFollowUps(childFollowUp, processFollowUp);
 }
+
+/** Gate turns the model may answer in a row without calling a tool. */
+export const MAX_IDLE_GATE_TURNS = 2;
+/** Gate turns per run however busy, so a wedged gate never runs unattended. */
+export const MAX_GATE_TURNS_PER_RUN = 10;
+
+export const LAST_GATE_TURN_NOTICE =
+  "This is the last reminder before this run ends on its own. If you can't finish what's above " +
+  "now, reply once telling the user plainly what is still pending and why, then stop.";
+
+/** Per-run budget for forced pre-stop turns, kept by a host between stop attempts. */
+export interface GateTurnBudget {
+  runStartedAt: number;
+  turns: number;
+  idleTurns: number;
+  toolCallsAtLastGate: number;
+}
+
+export const newGateTurnBudget = (): GateTurnBudget => ({
+  runStartedAt: 0,
+  turns: 0,
+  idleTurns: 0,
+  toolCallsAtLastGate: 0,
+});
+
+/**
+ * Let a pre-stop follow-up force another turn only while the model acts on them. A model that
+ * answers {@link MAX_IDLE_GATE_TURNS} of them in a row without a tool call, or a run that spent
+ * {@link MAX_GATE_TURNS_PER_RUN}, ends instead of being forced again (a child that never
+ * settles kept a run replying "verified, no further changes" for hours). The last allowed turn
+ * asks the model to tell the user what is still pending. `toolCalls` counts the run's tool
+ * calls so far.
+ */
+export function budgetGateTurn(
+  followUp: Message[] | null,
+  budget: GateTurnBudget,
+  runStartedAt: number,
+  toolCalls: number,
+): Message[] | null {
+  if (budget.runStartedAt !== runStartedAt)
+    Object.assign(budget, newGateTurnBudget(), { runStartedAt, toolCallsAtLastGate: toolCalls });
+  if (toolCalls > budget.toolCallsAtLastGate) budget.idleTurns = 0;
+  budget.toolCallsAtLastGate = toolCalls;
+  if (!followUp) return null;
+  if (budget.idleTurns >= MAX_IDLE_GATE_TURNS || budget.turns >= MAX_GATE_TURNS_PER_RUN)
+    return null;
+  budget.turns += 1;
+  budget.idleTurns += 1;
+  if (budget.idleTurns < MAX_IDLE_GATE_TURNS && budget.turns < MAX_GATE_TURNS_PER_RUN)
+    return followUp;
+  return [
+    ...followUp,
+    {
+      role: "user",
+      content: LAST_GATE_TURN_NOTICE,
+      provenance: { source: "runtime", kind: "completion_gate", visibility: "hidden" },
+    },
+  ];
+}

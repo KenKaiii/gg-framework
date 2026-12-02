@@ -35,7 +35,11 @@ import {
   type SubAgentManager,
   type SubAgentSnapshot,
 } from "@kenkaiiii/gg-engine/internal/core/subagent-manager.js";
-import { buildHostCompletionGateFollowUp } from "@kenkaiiii/gg-engine/internal/core/process-gate.js";
+import {
+  budgetGateTurn,
+  buildHostCompletionGateFollowUp,
+  newGateTurnBudget,
+} from "@kenkaiiii/gg-engine/internal/core/process-gate.js";
 import { useAgentLoop, type StreamSnapshot, type UserContent } from "./hooks/useAgentLoop.js";
 import { useTranscriptHistory } from "./hooks/useTranscriptHistory.js";
 import type { PasteInfo } from "./components/InputArea.js";
@@ -543,6 +547,9 @@ export function App(props: AppProps) {
     runStartedAt: 0,
     injected: 0,
   });
+  // Forced pre-stop turns this run, and the tool calls that show the model acting on them.
+  const gateTurnsRef = useRef(newGateTurnBudget());
+  const toolCallsRef = useRef(0);
   // Seed the per-item ID counter so it doesn't collide with IDs already in
   // sessionStore.history (which survives remount). Without this, a remount
   // (resize, overlay toggle, task pane open, etc.) starts the counter at 0
@@ -1146,6 +1153,7 @@ export function App(props: AppProps) {
           stream: StreamSnapshot,
         ) => {
           log("INFO", "tool", `Tool call started: ${name}`, { id: toolCallId });
+          toolCallsRef.current += 1;
           const startedAt = Date.now();
           const animateUntil = startedAt + RUNNING_INDICATOR_ANIMATION_MS;
 
@@ -1754,11 +1762,17 @@ export function App(props: AppProps) {
         // completion: their progress/exit checkpoints only reach the agent on
         // the steering path, which a run about to stop never reaches. Sent in
         // one follow-up with the child-agent gate: one forced turn, not two.
-        const gateFollowUp = buildHostCompletionGateFollowUp(
-          childCompletionFollowUp,
-          props.processManager?.list() ?? [],
-          agentLoopRef.current?.runStartRef.current ?? 0,
-          processGateRef.current,
+        const runStartedAt = agentLoopRef.current?.runStartRef.current ?? 0;
+        const gateFollowUp = budgetGateTurn(
+          buildHostCompletionGateFollowUp(
+            childCompletionFollowUp,
+            props.processManager?.list() ?? [],
+            runStartedAt,
+            processGateRef.current,
+          ),
+          gateTurnsRef.current,
+          runStartedAt,
+          toolCallsRef.current,
         );
         if (gateFollowUp) return gateFollowUp;
 
