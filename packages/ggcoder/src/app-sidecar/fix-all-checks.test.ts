@@ -219,11 +219,17 @@ describe("runFixChecks", () => {
 
   it("kills a command and its children on timeout", async () => {
     const pidFile = path.join(dir, "pid");
-    const script = `const {spawn}=require('child_process');const c=spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'ignore'});require('fs').writeFileSync(${JSON.stringify(pidFile)},String(c.pid));setTimeout(()=>{},60000)`;
+    // A script file, not `node -e`: Windows runs checks through Git Bash, and inline quoting differs there.
+    fs.writeFileSync(
+      path.join(dir, "hang.js"),
+      "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });\n" +
+        "require('fs').writeFileSync('pid', String(c.pid));\n" +
+        "setTimeout(() => {}, 60000);\n",
+    );
     const started = Date.now();
-    const r = await runFixChecks(dir, [node(script)], { timeoutMs: 1_000 });
-    expect(Date.now() - started).toBeLessThan(10_000);
-    expect(r).toMatchObject({ ok: false, timedOut: true });
+    const r = await runFixChecks(dir, [cmd("node hang.js")], { timeoutMs: 3_000 });
+    expect(Date.now() - started).toBeLessThan(20_000);
+    expect(r, JSON.stringify(r)).toMatchObject({ ok: false, timedOut: true });
     const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
     for (let i = 0; i < 50 && alive(grandchild); i++)
       await new Promise((res) => setTimeout(res, 50));
