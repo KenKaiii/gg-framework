@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.4.0
+
+### Minor Changes
+
+- Run Fix all on a new branch in its own worktree and background session, so the project's folder and branch are never touched and every session of the repository can keep working, see the run and control it (#182). A session's activity bar also keeps its elapsed time, tokens and current step when you switch back to it.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.4.0
+- @kenkaiiii/gg-agent@7.4.0
+- @kenkaiiii/gg-core@7.4.0
+- @kenkaiiii/gg-engine@7.4.0
+- @kenkaiiii/gg-protocol@7.4.0
+
 ## 7.3.1
 
 ### Patch Changes
