@@ -305,10 +305,11 @@ export function createFixAllRunner(deps: FixAllRunnerDeps): FixAllRunner {
       runKey = key;
       file = fixAllJournalPath(deps.stateDir, key);
     }
+    await journalWrites;
     const got = await deps.journal.load(file);
     const status = got?.journal.status;
     if (!got || status === "stopped" || status === "done") {
-      if (got) await deps.journal.remove(file).catch(() => {});
+      if (got) await removeJournal(file);
       if (j && j.status !== "done") {
         j = null;
         interrupted = false;
@@ -395,14 +396,26 @@ export function createFixAllRunner(deps: FixAllRunnerDeps): FixAllRunner {
     };
   }
 
+  // One journal write at a time, in call order: a slow save (Windows renames retry) must never
+  // land after a later save or the removal, leaving a finished run's file saying "running".
+  let journalWrites: Promise<void> = Promise.resolve();
+  const queueJournal = (write: () => Promise<void>): Promise<void> =>
+    (journalWrites = journalWrites.then(write));
+  const removeJournal = (at: string): Promise<void> =>
+    queueJournal(() => deps.journal.remove(at).catch(() => {}));
+
   async function persist(): Promise<void> {
     if (j && file) {
       j.updatedAt = now().toISOString();
-      try {
-        await deps.journal.save(file, j);
-      } catch (error) {
-        deps.log("WARN", "fix-all: could not save the journal", { error: errText(error) });
-      }
+      const at = file;
+      const snapshot = structuredClone(j);
+      await queueJournal(async () => {
+        try {
+          await deps.journal.save(at, snapshot);
+        } catch (error) {
+          deps.log("WARN", "fix-all: could not save the journal", { error: errText(error) });
+        }
+      });
     }
     emit(toState());
   }
@@ -1000,7 +1013,7 @@ export function createFixAllRunner(deps: FixAllRunnerDeps): FixAllRunner {
     // Nothing to resume: the summary stays here until dismissed, not in the project's other sessions.
     if (status === "done" && file) {
       markJournalLive(file, false);
-      await deps.journal.remove(file).catch(() => {});
+      await removeJournal(file);
     }
   }
 
@@ -1009,7 +1022,7 @@ export function createFixAllRunner(deps: FixAllRunnerDeps): FixAllRunner {
     if (j?.status !== "stopped") return;
     if (file) {
       markJournalLive(file, false);
-      await deps.journal.remove(file).catch(() => {});
+      await removeJournal(file);
     }
     const empty = emptyRun();
     j = null;
@@ -1174,7 +1187,7 @@ export function createFixAllRunner(deps: FixAllRunnerDeps): FixAllRunner {
     if (fromCancel) return toState();
     if (j.status === "done" || j.status === "stopped") {
       // Dismiss a finished run.
-      if (file) await deps.journal.remove(file).catch(() => {});
+      if (file) await removeJournal(file);
       const empty = emptyRun();
       j = null;
       interrupted = false;

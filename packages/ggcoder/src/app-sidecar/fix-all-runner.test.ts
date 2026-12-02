@@ -599,6 +599,44 @@ describe("Fix all runner", () => {
     expect(after.done.map((d) => d.group.id)).toEqual(["errors:a", "errors:b"]);
   });
 
+  it("never leaves a finished run looking interrupted when a resume's save is slow", async () => {
+    const h = harness([
+      ["errors", "a"],
+      ["errors", "b"],
+    ]);
+    const gate = deferred<void>();
+    let calls = 0;
+    h.setAgent(async () => {
+      calls++;
+      h.git.dirty.push("src/a.ts");
+      if (calls === 1) {
+        await gate.promise;
+        return { reply: "", error: "aborted", planSubmitted: false };
+      }
+      for (const id of h.acted()) h.findings.delete(id);
+      return { reply: "Fixed.", error: null, planSubmitted: false };
+    });
+    await h.runner.start();
+    await until(() => h.log.some((l) => l.startsWith("prompt")));
+    await h.runner.pause();
+    gate.resolve();
+    await h.runner.settled();
+    // Resume's own save (the second after it starts) is held up, as a retried Windows rename is,
+    // until after the run has finished and removed its journal.
+    const save = h.deps.journal.save;
+    let saves = 0;
+    h.deps.journal.save = async (file, journal) => {
+      const copy = structuredClone(journal);
+      if (++saves === 2) await new Promise((r) => setTimeout(r, 300));
+      await save(file, copy);
+    };
+    await h.runner.resume({});
+    await h.runner.settled();
+    const after = await h.runner.state();
+    expect(after.status).toBe("done");
+    expect(after.done.map((d) => d.group.id)).toEqual(["errors:a", "errors:b"]);
+  });
+
   it("pauses between fixes without starting another", async () => {
     const h = harness([
       ["errors", "a"],
