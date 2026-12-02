@@ -154,6 +154,38 @@
 .rgrow {
   flex: 1 1 auto;
 }
+/* Usage above Settings: the Deck meters' fill, bent into a ring. */
+.rusage {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--icon-rail-btn);
+  height: var(--icon-rail-btn);
+}
+.rusage svg {
+  transform: rotate(-90deg);
+}
+.rusage circle {
+  fill: none;
+  stroke-width: 3;
+}
+.rusage-track {
+  /* The rail's hairline ink: the Deck's well vanishes on some themes' rail. */
+  stroke: rgb(var(--ink-rgb) / 0.12);
+}
+.rusage-arc {
+  stroke: var(--primary-fill);
+  transition: stroke-dasharray var(--t-out);
+}
+/* Nearly full reads in the brightest ink, as the Deck's meters do. */
+.rusage[data-hot] .rusage-arc {
+  stroke: var(--bright);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rusage-arc {
+    transition: none;
+  }
+}
 
 /* Session list, split from the rail by a hairline. */
 .slist {
@@ -527,8 +559,8 @@ html.pin-grabbing * {
 .side-foot > :last-child {
   margin-left: auto;
 }
-/* An app update, in place of the usage line: the sidebar's one green fill,
-   in the ASCII face. Its label decodes in (AsciiDecode), hover sweeps dark
+/* An app update in the sidebar's foot: the sidebar's one green fill, shaped
+   and set like its rows. Its label decodes in (AsciiDecode), hover sweeps dark
    dust over it like the other filled keys, and the download fills a ▓ bar. */
 .side-update {
   flex: 1 1 auto;
@@ -536,22 +568,25 @@ html.pin-grabbing * {
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
-  height: 24px;
+  height: 30px;
   padding: 0 var(--space-5);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-button);
   background: var(--update-fill);
   color: var(--on-update-fill);
   font: inherit;
-  font-family: var(--ascii);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--t-fast);
 }
-/* Even insets: the foot's wider left padding is for its text line. */
+/* Lined up with the rows above (the foot's wider left padding is for a text
+   line), and centred on the rail's Settings key beside it. */
+.side-foot:has(> :is(.side-update, .side-update-failed)) {
+  padding-bottom: calc(var(--space-6) + (var(--icon-rail-btn) - 30px) / 2);
+}
 .side-foot > :is(.side-update, .side-update-failed) {
   margin-left: calc((var(--space-8) - var(--space-4)) * -1);
 }
@@ -587,6 +622,7 @@ html.pin-grabbing * {
 }
 .side-update-v {
   margin-left: auto;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 /* The deck's ▓ over ░ meter, inked for the green. */
@@ -755,12 +791,12 @@ html.pin-grabbing * {
   border: 0;
   background: transparent;
 }
-/* The sidebar comes out from behind the rail and under the title row; this
-   clips it there (with room for its shadow), so the rail and the title row
-   never move or get covered. */
+/* The sidebar comes out from behind the rail, its surface running up under
+   the title row (no strip of chat above it); this clips it there (with room
+   for its shadow), so the rail and the title row never move or get covered. */
 .peek-clip {
   position: absolute;
-  top: var(--title-row);
+  top: 0;
   bottom: 0;
   left: 0;
   z-index: 21;
@@ -781,7 +817,7 @@ html.pin-grabbing * {
   position: absolute;
   inset: 0 auto 0 0;
   display: flex;
-  padding-bottom: var(--space-4);
+  padding: var(--title-row) 0 var(--space-4);
   pointer-events: auto;
   /* Solid, and the window's own grey (panel over glass): on macOS the glass is
      see-through, so the chat showed through it. */
@@ -948,6 +984,15 @@ html.pin-grabbing * {
 }
 .studio-win[data-overlay-head] > .wtop {
   z-index: 6;
+}
+/* The sidebar's surface runs under the title row while it's out: the row stays
+   on top, and in reach of the pointer (the window drags by it). */
+.studio-win[data-peek] > .wtop {
+  position: relative;
+  z-index: 23;
+}
+.studio-win[data-peek][data-overlay-head] > .wtop {
+  position: absolute;
 }
 .studio-win[data-overlay-head] .studio-head::before,
 .studio-win[data-overlay-head] > .wtop::before,
@@ -1736,7 +1781,7 @@ html.pin-grabbing * {
   min-height: 0;
 }
 /* Settings' own list takes the session sidebar's column: full height, so its
-   footer (the version) sits at the bottom like the sidebar's usage line. */
+   footer (the version) sits at the bottom like the sidebar's foot. */
 .settings-side {
   flex: none;
   display: flex;

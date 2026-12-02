@@ -5,6 +5,7 @@ import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
 import { ShimmerText } from "./ShimmerText";
 import { outcomePhrase } from "./activity-copy";
 import { useMotionLevel } from "./window-motion";
+import type { FixAllBadge } from "./fix-all";
 
 /**
  * Idle-line variations for the ready state — rotated so the quiet line under
@@ -183,6 +184,11 @@ interface Props {
   planTotal?: number;
   /** Completed plan steps so far. */
   planDone?: number;
+  /** A Fix all run's badge: shown whether or not the agent is working, until dismissed. */
+  fixes?: FixAllBadge | null;
+  /** The Fixes panel is open. */
+  fixesOpen?: boolean;
+  onOpenFixes?: () => void;
 }
 
 // Keep the visible rail terse without discarding the event model's richer context.
@@ -237,6 +243,9 @@ export function ActivityBar({
   doneStatus,
   planTotal = 0,
   planDone = 0,
+  fixes = null,
+  fixesOpen = false,
+  onOpenFixes,
 }: Props): React.ReactElement {
   const [now, setNow] = useState(0);
   const [fallbackStart, setFallbackStart] = useState(0);
@@ -366,7 +375,57 @@ export function ActivityBar({
             </span>
           </span>
         )}
+        {fixes && <FixesBadge badge={fixes} open={fixesOpen} onOpen={onOpenFixes} />}
       </div>
     </div>
+  );
+}
+
+/** Fix all's progress, the Plan badge's anatomy as a key that opens the Fixes panel. */
+function FixesBadge({
+  badge,
+  open,
+  onOpen,
+}: {
+  badge: FixAllBadge;
+  open: boolean;
+  onOpen?: () => void;
+}): React.ReactElement {
+  const spoken = [
+    "Fixes",
+    badge.text,
+    badge.setAside > 0 && !badge.finished ? `${badge.setAside} set aside` : null,
+    badge.word,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <button
+      type="button"
+      className="plan-steps-running fixes-badge dissolve-in"
+      data-tone={badge.tone}
+      title={badge.title}
+      aria-label={`${spoken}. Show details`}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={onOpen}
+    >
+      <span className="plan-steps-badge">
+        <span className="plan-steps-word">Fixes</span>
+        {badge.status === "done" && <StatusGlyph status="ok" size={12} />}
+        {badge.progress !== null && (
+          <span
+            className="plan-steps-bar"
+            aria-hidden="true"
+            style={{ "--p": Math.round(badge.progress * 100) } as React.CSSProperties}
+          />
+        )}
+        {badge.text && <span className="plan-steps-count">{badge.text}</span>}
+        {badge.setAside > 0 && !badge.finished && (
+          <span className="fixes-note">{badge.setAside} set aside</span>
+        )}
+        {badge.word && <span className="fixes-note">{badge.word}</span>}
+      </span>
+    </button>
   );
 }

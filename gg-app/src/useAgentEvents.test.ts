@@ -1884,6 +1884,27 @@ describe("ready frame after switching back to a session", () => {
     expect(deps.setQueuedCount).toHaveBeenCalledWith(1);
     expect(deps.setQueuedMessages).toHaveBeenCalledWith(queued);
   });
+
+  it("keeps counting a live run's tokens from its real total, then adds each turn", () => {
+    const { hook, deps } = setup();
+    const ready = (running: boolean) =>
+      ev("ready", {
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        cwd: "/tmp/proj",
+        running,
+        runProgress: { startedAt: 1_000, outputTokens: 2_300, step: null },
+      });
+    act(() => hook.result.current.handleEvent(ready(true)));
+    expect(deps.setTokens).toHaveBeenLastCalledWith(2_300);
+    act(() => hook.result.current.handleEvent(ev("turn_end", { usage: { outputTokens: 100 } })));
+    expect(deps.setTokens).toHaveBeenLastCalledWith(2_400);
+
+    // Not running: nothing to pick up.
+    const idle = setup();
+    act(() => idle.hook.result.current.handleEvent(ready(false)));
+    expect(idle.deps.setTokens).not.toHaveBeenCalled();
+  });
 });
 
 describe("PR cards", () => {

@@ -101,6 +101,12 @@ export function handleShellRoutes(
         json(res, 403, { error: "commands run only in code mode" });
         return;
       }
+      // A command could change files the run is about to check, commit or undo.
+      const held = await ctx.fixAllHolds();
+      if (held) {
+        json(res, 409, { error: held });
+        return;
+      }
       const parsed = parseShellRunBody(raw);
       if (!parsed.ok) {
         json(res, 400, { error: parsed.error });

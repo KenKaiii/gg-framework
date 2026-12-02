@@ -19,6 +19,45 @@ export interface IconRailProps {
   readonly onSearch: () => void;
   readonly onMode: (mode: StartMode) => void;
   readonly onSettings: () => void;
+  /** The provider's usage window, a ring above Settings; null hides it. */
+  readonly usage?: RailUsage | null;
+}
+
+export interface RailUsage {
+  readonly label: string;
+  readonly percent: number;
+  /** The full readout: provider, window, percent and reset. */
+  readonly title: string;
+}
+
+/** Usage as a ring that fills like the Deck's meters; the numbers are in its tooltip. */
+function UsageRing({ label, percent, title }: RailUsage): React.ReactElement {
+  const p = Math.round(Math.min(100, Math.max(0, percent)));
+  return (
+    <div
+      className="rusage"
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={p}
+      aria-valuetext={title}
+      title={title}
+      data-hot={p >= 80 || undefined}
+    >
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <circle className="rusage-track" cx="12" cy="12" r="9" />
+        <circle
+          className="rusage-arc"
+          cx="12"
+          cy="12"
+          r="9"
+          pathLength={100}
+          strokeDasharray={`${p} 100`}
+        />
+      </svg>
+    </div>
+  );
 }
 
 function RailButton({
@@ -59,6 +98,7 @@ export function IconRail({
   onSearch,
   onMode,
   onSettings,
+  usage = null,
 }: IconRailProps): React.ReactElement {
   return (
     <nav className="rail" aria-label="Sections">
@@ -74,6 +114,7 @@ export function IconRail({
         />
       ))}
       <span className="rgrow" />
+      {usage && <UsageRing {...usage} />}
       <RailButton
         icon="gear"
         label="Settings"

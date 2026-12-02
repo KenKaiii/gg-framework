@@ -106,7 +106,7 @@ afterEach(async () => {
 });
 
 describe("AgentSession transcript marker anchors", () => {
-  it("anchors markers to the persisted prefix so a failed run's unpersisted messages cannot shift them to the bottom on resume", async () => {
+  it("anchors markers to the persisted prefix so a run's unflushed messages cannot shift them down on resume", async () => {
     const { AgentSession } = await import("./agent-session.js");
     const session = new AgentSession({
       provider: "anthropic",
@@ -128,10 +128,10 @@ describe("AgentSession transcript marker anchors", () => {
     await session.persistKenTurn("question", "reply");
     await session.persistAutopilotMarker("done", { reason: CORPUS_UNVERIFIED_REASON });
 
-    // Failed second run: the loop appends partial messages in place, then
-    // throws — they stay in memory but are NEVER persisted. The user message
-    // itself IS persisted (prompt persists it before the loop), so the
-    // persisted transcript is user1/assistant1/user2 = 3 non-system messages.
+    // Failed second run: the loop appends partial messages in place and an
+    // error row is recorded before they are flushed. The user message itself
+    // IS persisted (prompt persists it before the loop), so the persisted
+    // transcript is user1/assistant1/user2 = 3 non-system messages.
     agentLoopMock.mockImplementation(async function* (messages: Message[]) {
       messages.push(
         { role: "assistant", content: "partial draft" },
@@ -142,15 +142,13 @@ describe("AgentSession transcript marker anchors", () => {
         { role: "assistant", content: "more partial work" },
       );
       yield { type: "text_delta", text: "partial" };
+      // The in-memory list now runs 3 messages ahead of the file. Anchoring
+      // against it (old behavior) records 6; the persisted prefix gives 3:
+      // exactly where the error appeared live.
+      await session.persistAppMarker("error", { headline: "late error" });
       throw new Error("provider melted down");
     });
     await expect(session.prompt("second task")).rejects.toThrow("provider melted down");
-
-    // The in-memory list now runs 3 messages ahead of the file. Anchoring
-    // against the full in-memory list (old behavior) records 6 — past the end
-    // of the restored transcript. The persisted prefix gives 3: exactly where
-    // the error appeared live.
-    await session.persistAppMarker("error", { headline: "late error" });
 
     const markers = session.getAppMarkers().filter((m) => m.kind === "error");
     expect(markers.map((m) => m.afterMessageCount)).toEqual([2, 3]);
@@ -158,10 +156,10 @@ describe("AgentSession transcript marker anchors", () => {
     expect(session.getAutopilotMarkers().map((m) => m.afterMessageCount)).toEqual([2]);
     await session.dispose();
 
-    // Resume: a fresh session loads the file. The restored transcript has 3
-    // non-system messages; both error markers must survive normalization at
-    // their original positions (2 = mid-transcript, 3 = after the failed
-    // turn's user bubble) instead of being dropped as out-of-range.
+    // Resume: a fresh session loads the file. The failed run's messages were
+    // saved when it ended, so the restored transcript has 6 non-system
+    // messages; both error markers must keep their original positions (2 =
+    // mid-transcript, 3 = after the failed turn's user bubble).
     const sessionFile = await findSessionFile();
     const resumed = new AgentSession({
       provider: "anthropic",
@@ -173,7 +171,7 @@ describe("AgentSession transcript marker anchors", () => {
     await resumed.initialize();
 
     const restoredCount = resumed.getMessages().filter((m) => m.role !== "system").length;
-    expect(restoredCount).toBe(3);
+    expect(restoredCount).toBe(6);
     expect(
       normalizeAutopilotMarkersForHistory(resumed.getAutopilotMarkers(), restoredCount),
     ).toContainEqual(expect.objectContaining({ phase: "done", reason: CORPUS_UNVERIFIED_REASON }));

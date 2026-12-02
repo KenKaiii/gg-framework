@@ -145,12 +145,11 @@ export function AppPreview({
           short={short}
           toolsTarget={headTarget}
           lead={liveKey}
-          pane={sectionRef}
           onPick={onPick}
         />
       ) : (
         <>
-          {liveKey && <PaneHead target={headTarget} lead={liveKey} pane={sectionRef} />}
+          {liveKey && <PaneHead target={headTarget} lead={liveKey} />}
           <EmptyState preview={preview} project={project} onClose={onClose} />
         </>
       )}
@@ -161,70 +160,20 @@ export function AppPreview({
 /** Where the panel's head goes: a row of its own, the title row, or nowhere (panel closed). */
 export type HeadTarget = "inline" | HTMLElement | null;
 
-// The title row keeps this much of its title before the head may reach over it.
-const TITLE_ROOM = 160;
-// The head's own inset from the panel's edge (`.pv-bar`'s padding).
-const HEAD_INSET = 8;
-
-/**
- * In the title row, the head runs from the panel's left edge to the row's end,
- * so its first key (Live) lines up with the panel under it, whatever the
- * window's layout. Measured: the panel's edge moves with every resize.
- */
-function useAlignToPane(
-  ref: React.RefObject<HTMLElement | null>,
-  pane: React.RefObject<HTMLElement | null>,
-  on: boolean,
-): void {
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const panel = pane.current;
-    if (!el) return;
-    if (!on || !panel || typeof ResizeObserver === "undefined") {
-      el.style.width = "";
-      return;
-    }
-    const fit = (): void => {
-      const box = el.getBoundingClientRect();
-      const title = el.closest(".wtop")?.querySelector(".wtitle");
-      const floor = title ? title.getBoundingClientRect().left + TITLE_ROOM : -Infinity;
-      const left = Math.max(panel.getBoundingClientRect().left + HEAD_INSET, floor);
-      const width = Math.max(0, Math.round(box.right - left));
-      if (Math.abs(box.width - width) > 0.5) el.style.width = `${width}px`;
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(panel);
-    const row = el.closest(".wtop");
-    if (row) ro.observe(row);
-    window.addEventListener("resize", fit);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", fit);
-      el.style.width = "";
-    };
-  }, [ref, pane, on]);
-}
-
 /** The panel's head: its key (Live, Map) at its left, the panel's tools at its right. */
 export function PaneHead({
   target,
   lead,
-  pane,
   label = "Preview",
   children,
 }: {
   target: HeadTarget;
   label?: string;
   lead: React.ReactNode;
-  pane: React.RefObject<HTMLElement | null>;
   children?: React.ReactNode;
 }): React.ReactElement | null {
-  const ref = useRef<HTMLDivElement>(null);
-  useAlignToPane(ref, pane, target instanceof HTMLElement && Boolean(lead));
   const head = (
     <div
-      ref={ref}
       className="pv-tools"
       role="toolbar"
       aria-label={label}
@@ -341,7 +290,6 @@ function LiveView({
   short,
   toolsTarget,
   lead,
-  pane,
   onPick,
 }: {
   preview: Preview;
@@ -350,7 +298,6 @@ function LiveView({
   toolsTarget: HeadTarget;
   /** The Live key, ahead of the tools. */
   lead: React.ReactNode;
-  pane: React.RefObject<HTMLElement | null>;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
   const { pages, status, marks, updates } = preview;
@@ -652,7 +599,7 @@ function LiveView({
   );
   return (
     <>
-      <PaneHead target={toolsTarget} lead={lead} pane={pane}>
+      <PaneHead target={toolsTarget} lead={lead}>
         {tools}
       </PaneHead>
       <div

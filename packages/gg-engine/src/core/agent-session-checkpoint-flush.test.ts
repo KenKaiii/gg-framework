@@ -200,6 +200,28 @@ describe("step-boundary persistence", () => {
     await session.dispose();
   }, 15_000);
 
+  it("persists the messages of an aborted final step", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "test system prompt",
+    });
+    await session.initialize();
+    const sessionPath = session.getState().sessionPath;
+
+    agentLoopMock.mockImplementation(async function* (messages: Message[]) {
+      messages.push({ role: "assistant", content: "partial reply" });
+      yield { type: "text_delta", text: "partial reply" };
+      throw Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+    });
+
+    await session.prompt("do the thing");
+    expect(await persistedRoles(sessionPath)).toEqual(["user", "assistant"]);
+    await session.dispose();
+  }, 15_000);
+
   it("surfaces a crashed run on reload, once, without resuming it", async () => {
     const { AgentSession } = await import("./agent-session.js");
     const session = new AgentSession({

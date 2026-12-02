@@ -143,7 +143,12 @@ export function detectVerifyCommands(cwd: string, active: Set<LanguageId>): Veri
 
   // ── Bash — shellcheck when scripts present
   if (active.has("bash")) {
-    cmds.push({ label: "lint", command: "shellcheck **/*.sh", language: "bash" });
+    // Not `**/*.sh`: sh and bash without globstar pass that pattern through literally.
+    cmds.push({
+      label: "lint",
+      command: "git ls-files -z -- '*.sh' '*.bash' | xargs -0 -r shellcheck",
+      language: "bash",
+    });
   }
 
   // ── Terraform / OpenTofu

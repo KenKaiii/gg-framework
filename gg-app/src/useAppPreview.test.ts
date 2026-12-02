@@ -201,4 +201,29 @@ describe("useAppPreview", () => {
     });
     await waitFor(() => expect(agent.startLivePreview.mock.calls.length).toBe(before + 1));
   });
+
+  // Regression: a pick over the chat saved the preview as closed for the project.
+  it("hides for now without forgetting the project opens with it", async () => {
+    const { result } = setup();
+    act(() => result.current.setOpen(true));
+    await waitFor(() => expect(result.current.phase).toBe("off"));
+    act(() => result.current.hide());
+    expect(result.current.open).toBe(false);
+    expect(localStorage.getItem("gg-preview-open:/work/shop")).toBe("1");
+  });
+
+  // Regression: two windows on one project showed different panels until one switched project.
+  it("follows another window opening or closing the same project's preview", () => {
+    const { result } = setup();
+    const store = (key: string, newValue: string) =>
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+      });
+    store("gg-preview-open:/work/other", "1");
+    expect(result.current.open).toBe(false);
+    store("gg-preview-open:/work/shop", "1");
+    expect(result.current.open).toBe(true);
+    store("gg-preview-open:/work/shop", "0");
+    expect(result.current.open).toBe(false);
+  });
 });

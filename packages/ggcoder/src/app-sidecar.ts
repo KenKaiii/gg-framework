@@ -14,16 +14,17 @@
 import { startThreatFeedSync } from "@kenkaiiii/gg-engine/internal/core/threat-feed.js";
 import "./subagent-entry-path.js";
 import http from "node:http";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { environmentSecrets, formatChatError, redactValue } from "@kenkaiiii/gg-ai";
+import { environmentSecrets, formatChatError } from "@kenkaiiii/gg-ai";
 import type { AddressInfo } from "node:net";
 import { createAppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import { runSubagentWorkerMode } from "./modes/subagent-worker-mode.js";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
-import { setStreamDiagnostic } from "@kenkaiiii/gg-agent";
+import { isSteerInterrupted, setStreamDiagnostic } from "@kenkaiiii/gg-agent";
 import { streamDiagLevel } from "@kenkaiiii/gg-engine/internal/core/stream-diag-level.js";
 import { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecycle.js";
@@ -170,7 +171,7 @@ import {
   loadKenModelPref,
   loadAutopilot,
 } from "./app-sidecar/app-settings.js";
-import { KEN_ALLOWED_TOOLS } from "./app-sidecar/ken-context.js";
+import { KEN_ALLOWED_TOOLS, lastAssistantText } from "./app-sidecar/ken-context.js";
 import { type ProgressManager, createProgressManager } from "./app-sidecar/progress-manager.js";
 import { type TrophyManager, createTrophyManager } from "./app-sidecar/trophy-manager.js";
 import { localTrophyDate } from "@kenkaiiii/gg-engine/internal/core/trophies/engine.js";
@@ -227,7 +228,51 @@ import type { SessionRouteContext } from "./app-sidecar/route-context.js";
 import { PrCardQueue } from "./app-sidecar/pr-card.js";
 import { createHfPullManager } from "./app-sidecar/hf-pull-manager.js";
 import { keepAwake } from "./app-sidecar/keep-awake.js";
-import { createAutopilotRunner } from "./app-sidecar/autopilot-runner.js";
+import { AUTOMATION_PROVENANCE, createAutopilotRunner } from "./app-sidecar/autopilot-runner.js";
+import {
+  resolveFixChecks,
+  resolveSetupSteps,
+  runFixChecks,
+  scopeFixChecks,
+} from "./app-sidecar/fix-all-checks.js";
+import {
+  changedPaths,
+  commitStep,
+  createRunWorktree,
+  currentBranch,
+  discardRunWorktree,
+  filesToDiscard,
+  headCommit,
+  isAncestorOfHead,
+  preflightTree,
+  proposeRunBranch,
+  removeEmptyRunWorktree,
+  repoKey,
+  rollbackTo,
+} from "./app-sidecar/fix-all-git.js";
+import {
+  createFixAllCheckout,
+  createFixAllCleanup,
+  fixAllRunnerFor,
+  keepOnRelease,
+} from "./app-sidecar/fix-all-checkout.js";
+import { createFixAllLauncher } from "./app-sidecar/fix-all-launch.js";
+import { createRunProgress } from "./app-sidecar/run-progress.js";
+import { createSessionBroadcast } from "./app-sidecar/session-broadcast.js";
+import {
+  loadFixAllJournal,
+  removeFixAllJournal,
+  saveFixAllJournal,
+} from "./app-sidecar/fix-all-journal.js";
+import { handleFixAllRoutes } from "./app-sidecar/fix-all-routes.js";
+import {
+  createFixAllRunner,
+  FIX_ALL_SETTLE_MS,
+  fixAllHoldsAt,
+  type FixAllCheckout,
+  type FixAllLaunchRequest,
+  type FixAllRunner,
+} from "./app-sidecar/fix-all-runner.js";
 
 /** Limit for re-reading git state in the background when git missed the usual 2 s. */
 const SLOW_GIT_READ_TIMEOUT_MS = 15_000;
@@ -428,6 +473,14 @@ async function main(): Promise<void> {
       selfId,
       root,
     );
+  // Fix all runs belong to a repository, not one session: the background session running one (in
+  // its own worktree) registers it, so every session of the repository, on any branch or worktree,
+  // shows it and controls it. Only sessions on the run's own folder have their chat held.
+  const fixAllCheckout = createFixAllCheckout({ sessions: () => sessions.values() });
+  // Set once the session plumbing below exists.
+  let launchFixAll: ((request: FixAllLaunchRequest) => Promise<FixAllRunner>) | null = null;
+  const fixAllLaunch = (request: FixAllLaunchRequest): Promise<FixAllRunner> =>
+    launchFixAll ? launchFixAll(request) : Promise.reject(new Error("Fix all can't launch yet."));
   /** Whether any live window session in `cwd` is working right now. */
   const busyAt = (cwd: string): boolean => {
     const target = path.resolve(cwd);
@@ -507,6 +560,8 @@ async function main(): Promise<void> {
         busyAt,
         otherWindowsOnCheckout,
         otherWindowBusyOnCheckout,
+        fixAllCheckout,
+        fixAllLaunch,
         pendingMoveNotes,
         pendingSetups,
         worktreeSetups,
@@ -573,6 +628,31 @@ async function main(): Promise<void> {
       detachedSweep = undefined;
     }
   };
+  /** Keep a session working with no window (false: it's idle, close it). */
+  const detachSession = (id: string): boolean => {
+    if (!detached.detach(id)) return false;
+    if (!detachedSweep) {
+      detachedSweep = setInterval(sweepDetached, DETACHED_SWEEP_MS);
+      detachedSweep.unref?.();
+    }
+    return true;
+  };
+
+  // A Fix all run's own worktree and background session (fix-all-launch.ts).
+  launchFixAll = createFixAllLauncher({
+    worktreesRoot: path.join(paths.agentDir, "worktrees"),
+    createWorktree: createRunWorktree,
+    discardWorktree: (from, made) => discardRunWorktree(from, made.path, made.branch),
+    openSession: async (cwd) => {
+      const ctx = await openSession({ mode: "code", chatAgent: parseChatAgentId(undefined), cwd });
+      return { id: ctx.id, runner: ctx.fixAll?.() ?? null };
+    },
+    detach: detachSession,
+    close: closeSession,
+    live: (key) => fixAllCheckout.live(key),
+    exists: (dir) => existsSync(dir),
+    log: (level, message, data) => log(level, "fix-all", message, data),
+  });
 
   // Live preview: one per window, each with its own session in the window's project.
   const livePreview = createLivePreviewManager({
@@ -725,12 +805,9 @@ async function main(): Promise<void> {
     if (method === "DELETE" && url.startsWith("/session/")) {
       const [rawId, query = ""] = url.slice("/session/".length).split("?");
       const id = decodeURIComponent(rawId ?? "");
-      if (new URLSearchParams(query).get("detach") === "1" && detached.detach(id)) {
+      // A window closing on a Fix all run's session leaves the run working.
+      if (keepOnRelease(query, sessions.get(id)?.fixAll?.()) && detachSession(id)) {
         log("INFO", "app-sidecar", "session detached while working", { id });
-        if (!detachedSweep) {
-          detachedSweep = setInterval(sweepDetached, DETACHED_SWEEP_MS);
-          detachedSweep.unref?.();
-        }
         daemonJson(res, 200, { ok: true, detached: true });
         return;
       }
@@ -939,6 +1016,10 @@ async function createSession(
     otherWindowsOnCheckout: (root: string, selfId: string) => Promise<number>;
     /** Whether another live window on the checkout rooted at `root` is working. */
     otherWindowBusyOnCheckout: (root: string, selfId: string) => Promise<boolean>;
+    /** The Fix all run of each repository, shared by every session of it. */
+    fixAllCheckout: FixAllCheckout;
+    /** Run a Fix all run in a worktree and background session of its own. */
+    fixAllLaunch: (request: FixAllLaunchRequest) => Promise<FixAllRunner>;
     /** Notes for windows that moved into a worktree, keyed by conversation file. */
     pendingMoveNotes: Map<string, string>;
     /** New worktrees whose setup runs when a window opens in them. */
@@ -971,6 +1052,7 @@ async function createSession(
     syncMcpServer,
     otherWindowsOnCheckout,
     otherWindowBusyOnCheckout,
+    fixAllCheckout,
     pendingMoveNotes,
     pendingSetups,
     worktreeSetups,
@@ -1037,10 +1119,15 @@ async function createSession(
   const clients = new Set<SseClient>();
   let clientSeq = 0;
 
+  // The run in progress, for a window that switches back mid-run (run-progress.ts); it keeps
+  // only the redacted events.
+  const runProgress = createRunProgress();
+  const sendEvent = createSessionBroadcast({
+    clients,
+    onEvent: (type, data) => runProgress.note(type, data),
+  });
   function broadcast(type: string, data: unknown): void {
-    const safePayload = redactValue({ type, data }, { secrets: environmentSecrets(process.env) });
-    const frame = `data: ${JSON.stringify(safePayload)}\n\n`;
-    for (const c of clients) c.res.write(frame);
+    sendEvent(type, data);
   }
 
   /**
@@ -1130,6 +1217,15 @@ async function createSession(
   // when idle. The deadline is short when nobody is watching (autopilot, task
   // run-all, a scheduled prompt).
   let scheduledRunActive = false;
+  // Fix all on the Feature map (code windows); created once the run plumbing below exists.
+  let fixAll: FixAllRunner | null = null;
+  // An ended run's empty worktree: removed now, or once this session (in it) closes.
+  const fixAllCleanup = createFixAllCleanup({
+    cwd: () => gitCwd,
+    othersOn: (root) => otherWindowsOnCheckout(root, opts.id),
+    remove: (run) => removeEmptyRunWorktree(run, path.join(paths.agentDir, "worktrees")),
+    log: (level, message, data) => log(level, "fix-all", message, data),
+  });
   const asks = createAskUserBridge({
     broadcast: (prompt) => {
       broadcast("ask_user", prompt);
@@ -1137,7 +1233,13 @@ async function createSession(
       if (autopilot && mode !== "chat" && mode !== "motion" && !goal) kenAnswerAsk(prompt);
     },
     timeoutMs: () =>
-      askSoftDeadlineMs(autopilot || autopilotActive || taskRunAll || scheduledRunActive),
+      askSoftDeadlineMs(
+        autopilot ||
+          autopilotActive ||
+          taskRunAll ||
+          scheduledRunActive ||
+          (fixAll?.active() ?? false),
+      ),
     onTimeout: (prompt) => {
       log("WARN", "app-sidecar", "ask_user deadline passed; agent proceeding", { id: prompt.id });
       broadcast("ask_user_deferred", { id: prompt.id });
@@ -1860,7 +1962,9 @@ async function createSession(
   session.eventBus.on("tool_call_end", (d) => {
     const name = toolCallNames.get(d.toolCallId) ?? "unknown";
     toolCallNames.delete(d.toolCallId);
-    log(d.isError ? "ERROR" : "INFO", "tool", `Tool call ended: ${name}`, {
+    // A steer cutting a tool short is the user's choice, not a failure.
+    const level = !d.isError ? "INFO" : isSteerInterrupted(d.result) ? "DEBUG" : "ERROR";
+    log(level, "tool", `Tool call ended: ${name}`, {
       id: d.toolCallId,
       durationMs: String(d.durationMs),
       isError: String(d.isError),
@@ -2275,6 +2379,7 @@ async function createSession(
     return ken;
   }
 
+  let fixAllAbortingOwnAgent = false;
   function abortOwnedWork(): void {
     cancelGeneration++;
     // Stop means "stop acting on your own" — that includes background alerts.
@@ -2289,6 +2394,8 @@ async function createSession(
     taskRunAll = false;
     autopilotCancelled = true;
     kenAutoAbort.abort();
+    // The run aborting its own agent (to pause or roll back) is not the user's Stop.
+    if (!fixAllAbortingOwnAgent) void fixAll?.stop(true).catch(() => {});
   }
 
   function installFreshRunControllers(): void {
@@ -2659,6 +2766,137 @@ async function createSession(
       },
     },
   );
+
+  // ── Fix all (Feature map → one checked commit per fix) ──────
+  // The sidecar owns the order, checks, commits and rollbacks; the agent only fixes, one fresh
+  // session per group. See app-sidecar/fix-all-runner.ts.
+  if (featureMap && goal === null) {
+    const map = featureMap;
+    fixAll = createFixAllRunner({
+      cwd: gitCwd,
+      stateDir: path.join(paths.agentDir, "feature-maps"),
+      map,
+      session: {
+        begin: async (header) => {
+          await session.newSession();
+          deactivateApprovedPlan();
+          injectedAutopilotPrompts = [];
+          clearPendingPlan();
+          broadcast("session_reset", {
+            sessionPath: session.getState().sessionPath || undefined,
+          });
+          broadcast("fix_all_step", { title: header });
+          void session.persistAppMarker("task", { title: header }).catch(() => {});
+        },
+        prompt: async (text, label) => {
+          let failure: unknown = null;
+          await runAgent(label, async () => {
+            try {
+              await session.prompt(text, AUTOMATION_PROVENANCE);
+            } catch (error) {
+              failure = error;
+              throw error;
+            }
+          });
+          // A plan submitted mid-fix is set aside; nobody is there to review it.
+          const planSubmitted = pendingPlanPath !== null;
+          if (planSubmitted) clearPendingPlan();
+          return {
+            reply: lastAssistantText(session.getMessages()),
+            error: failure === null ? null : formatChatError(failure).headline,
+            planSubmitted,
+          };
+        },
+        abort: () => {
+          // `cancel` runs abortOwnedWork synchronously; the flag spans exactly that call.
+          fixAllAbortingOwnAgent = true;
+          try {
+            if (runLifecycle.running) void runLifecycle.cancel(CANCEL_TIMEOUT_MS);
+          } finally {
+            fixAllAbortingOwnAgent = false;
+          }
+          void session.interruptSubAgents().catch(() => {});
+        },
+        settle: async (signal, onWait) => {
+          const working = (): number =>
+            session.listSubAgents().filter((w) => w.state === "running" || w.state === "starting")
+              .length;
+          const deadline = Date.now() + FIX_ALL_SETTLE_MS;
+          for (let n = working(), told = -1; n > 0; n = working()) {
+            if (signal.aborted) return true;
+            if (Date.now() > deadline) {
+              await session.interruptSubAgents().catch(() => {});
+              return false;
+            }
+            if (n !== told) onWait((told = n));
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+          return true;
+        },
+      },
+      sessionPath: () => session.getState().sessionPath || null,
+      git: {
+        root: (dir) => checkoutRoot(dir),
+        repoKey,
+        preflight: preflightTree,
+        proposeBranch: proposeRunBranch,
+        currentBranch,
+        head: headCommit,
+        isAncestor: isAncestorOfHead,
+        changedPaths,
+        filesToDiscard,
+        commit: commitStep,
+        rollback: rollbackTo,
+      },
+      checks: {
+        resolve: resolveFixChecks,
+        setup: resolveSetupSteps,
+        scope: scopeFixChecks,
+        run: (root, commands, signal, onCommand) =>
+          runFixChecks(root, commands, { signal, onCommand }),
+      },
+      busyReason: () =>
+        running || runClaim.active
+          ? "The agent is working. Try again when it's done."
+          : taskRunAll
+            ? "A task run is in progress."
+            : autopilotActive || autopilotReviewing
+              ? "Autopilot is reviewing a run."
+              : pendingPlanPath !== null
+                ? "A plan is waiting for your review."
+                : session
+                      .listSubAgents()
+                      .some((w) => w.state === "running" || w.state === "starting")
+                  ? "Background agents are still working."
+                  : null,
+      othersOnCheckout: async (root) => {
+        const [count, busy] = await Promise.all([
+          otherWindowsOnCheckout(root, opts.id),
+          otherWindowBusyOnCheckout(root, opts.id),
+        ]);
+        return { count, busy };
+      },
+      claim: () => runClaim.claim(),
+      release: () => runClaim.release(),
+      broadcast: (state, key) =>
+        key ? fixAllCheckout.broadcast(key, "fix_all", state) : broadcast("fix_all", state),
+      onLive: (key, on) => {
+        if (fixAll) fixAllCheckout.setLive(key, fixAll, on);
+      },
+      launch: deps.fixAllLaunch,
+      // This session's own folder can't go while it's open: it goes once the session closes.
+      discardFolder: (run) => fixAllCleanup.discard(run),
+      journal: { load: loadFixAllJournal, save: saveFixAllJournal, remove: removeFixAllJournal },
+      log: (level, message, data) => log(level, "fix-all", message, data),
+    });
+  }
+
+  /**
+   * The run this session controls: the repository's, whichever session runs it, else ours. Start
+   * is always ours: it launches from this session's folder.
+   */
+  const fixAllFor = (action: string): Promise<FixAllRunner | null> =>
+    fixAllRunnerFor(fixAllCheckout, gitCwd, fixAll, action);
 
   // ── Idle wake for background alerts ────────────────────────
   // A background task that fails, or a child agent that finishes, after the
@@ -3119,9 +3357,13 @@ async function createSession(
       pendingCancelDrain = v;
     },
     CANCEL_TIMEOUT_MS,
+    stopFixAll: () => void fixAll?.stop(true).catch(() => {}),
+    // Only sessions on the run's own folder: the project's folder and other worktrees stay free.
+    fixAllHolds: async () => (fixAll ? fixAllHoldsAt(fixAllCheckout, gitCwd) : null),
     deactivateApprovedPlan,
     activateApprovedPlan,
     planProgressPayload,
+    runProgress: () => runProgress.snapshot(),
     authStatusPayload,
     broadcastAll,
     get oauthInFlight() {
@@ -3255,6 +3497,7 @@ async function createSession(
     if (handleIntegrationRoutes(routeCtx, req, res, url, method)) return;
     if (handleMcpRoutes(routeCtx, req, res, url, method)) return;
     if (handleShellRoutes(routeCtx, req, res, url, method)) return;
+    if (handleFixAllRoutes(fixAll ? fixAllFor : null, req, res, url, method)) return;
     if (handleFeatureMapRoutes(featureMap, req, res, url, method)) return;
 
     json(res, 404, { error: "not found" });
@@ -3280,6 +3523,9 @@ async function createSession(
     repoWatchStopped = true;
     repoWatch.unsubscribe();
     featureMap?.release();
+    // Its run (if any) is no longer driven from here: another session resumes it from the journal.
+    const runKey = fixAll?.owns() ? fixAll.key() : null;
+    if (runKey && fixAll) fixAllCheckout.setLive(runKey, fixAll, false);
     // Stop the Telegram serve loop + dispose its per-chat sessions.
     if (serveController) await serveController.stop().catch(() => {});
     for (const c of clients) c.res.end();
@@ -3288,6 +3534,7 @@ async function createSession(
     await kenSession?.dispose().catch(() => {});
     await kenAutoSession?.dispose().catch(() => {});
     await session.dispose().catch(() => {});
+    await fixAllCleanup.closed();
   }
 
   function stopBackgroundProcesses(): void {
@@ -3320,9 +3567,12 @@ async function createSession(
       approvedPlanPath !== null ||
       kenRunning ||
       asks.openIds().length > 0 ||
-      session.getPendingUserShellRunIds().length > 0,
+      session.getPendingUserShellRunIds().length > 0 ||
+      // A Fix all run's session lives until the run is stopped or dismissed.
+      (fixAll?.owns() ?? false),
     awaitsUser: () => pendingPlanPath !== null || asks.openPrompts().some((open) => !open.deferred),
     gitDir: () => gitCwd,
+    fixAll: () => fixAll,
   };
 }
 

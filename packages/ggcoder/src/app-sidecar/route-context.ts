@@ -1,3 +1,4 @@
+import type { RunProgress } from "@kenkaiiii/gg-protocol";
 import type { JiwaStore } from "../chat-agents/jiwa.js";
 import type { MemoryStore } from "../chat-agents/memory.js";
 import type {
@@ -134,9 +135,15 @@ export interface SessionRouteContext {
   kenAutoSession: AgentSession | null;
   pendingCancelDrain: { generation: number; text: string } | null;
   readonly CANCEL_TIMEOUT_MS: number;
+  /** The global Stop also ends a Fix all run (between steps too). */
+  readonly stopFixAll: () => void;
+  /** Why a typed prompt or `!` command can't run now (a Fix all run works this checkout), or null. */
+  readonly fixAllHolds: () => Promise<string | null>;
   readonly deactivateApprovedPlan: () => void;
   readonly activateApprovedPlan: (planPath: string | undefined) => Promise<number>;
   readonly planProgressPayload: () => { total: number; completed: number[] };
+  /** The run in progress (start, tokens, step), or null between runs. */
+  readonly runProgress: () => RunProgress | null;
   readonly authStatusPayload: () => Promise<{
     providers: (Omit<AuthProviderMeta, "methodDetails"> & {
       connected: boolean;

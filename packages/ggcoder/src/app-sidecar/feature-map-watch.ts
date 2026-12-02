@@ -52,6 +52,8 @@ export interface FeatureMapHandle {
   noteToolEnd(toolCallId: string, isError: boolean): void;
   /** A run ended: re-list the files and re-read history. */
   runEnded(): void;
+  /** Re-check everything now (after any check in flight) and return the new map. */
+  refresh(): Promise<FeatureMapSnapshot>;
   /** An action was sent to the agent: its history findings clear once its files change. */
   act(featureId: string, actionId: string): Promise<boolean>;
   release(): void;
@@ -295,6 +297,14 @@ export function createFeatureMapWatch(options: {
         return runNow("full", []);
       },
       queue,
+      refresh(): Promise<FeatureMapSnapshot> {
+        if (stopped) return Promise.resolve(current ?? emptyFeatureMapSnapshot("none", now(), ""));
+        // The full check covers whatever was waiting on the debounce.
+        if (timer) clearTimeout(timer);
+        timer = null;
+        pending = null;
+        return runNow("full", []);
+      },
       async act(featureId: string, actionId: string): Promise<boolean> {
         const feature = current?.features.find((f) => f.id === featureId);
         const found = feature?.actions.find((a) => a.id === actionId);
@@ -348,6 +358,7 @@ export function createFeatureMapWatch(options: {
           else if (name === "bash") shared.queue("sweep");
         },
         runEnded: () => shared.queue("full"),
+        refresh: () => shared.refresh(),
         act: (featureId, actionId) => shared.act(featureId, actionId),
         release() {
           if (released) return;

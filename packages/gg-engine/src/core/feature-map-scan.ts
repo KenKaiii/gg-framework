@@ -500,8 +500,10 @@ function uiFacts(text: string): UiFacts {
   let unnamedButtons = 0;
   for (const m of text.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)) {
     if (/aria-label|aria-labelledby|title=/.test(m[1] ?? "")) continue;
+    // Drop tags but keep their text: `<span>Save</span>` still names the button.
     const inner = (m[2] ?? "")
-      .replace(/<[^>]*\/>|<[^>]+>[^<]*<\/[^>]+>/g, "")
+      .replace(/<svg\b[\s\S]*?<\/svg>/g, "")
+      .replace(/<[^>]*>/g, "")
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
       .trim();
     if (!inner) unnamedButtons++;

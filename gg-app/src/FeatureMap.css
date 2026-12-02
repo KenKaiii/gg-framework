@@ -201,6 +201,18 @@
 .fm-finding-text > * {
   overflow-wrap: anywhere;
 }
+/* A long name or reason is cut, never pushed past its column: the whole text is in the title. */
+.fm-finding-text > .health-stat-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fm-finding-text > .health-category-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
 .fm-finding .badge {
   justify-self: start;
 }
@@ -278,4 +290,153 @@
   .fm-node[data-changed] {
     animation: none;
   }
+}
+
+/* ── Fix all: the Fixes panel ── */
+.modal.fixes-modal {
+  width: min(560px, 92vw);
+  /* Fits any window: the body scrolls, the title and buttons stay in view. */
+  max-height: calc(100dvh - 2 * var(--space-8));
+  display: flex;
+  flex-direction: column;
+}
+.fixes-modal .modal-head {
+  flex: 0 0 auto;
+}
+.fixes-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for focus rings at the edges, taken back from the layout. */
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 0 var(--space-3) var(--space-1);
+}
+/* Fix all's confirm: one of the map's boxes, in the map's ink. The box's top rule is the title. */
+.modal.fixes-confirm {
+  width: auto;
+  max-width: 92vw;
+}
+.fixes-confirm .modal-head {
+  display: none;
+}
+/* The box sets the width; notes and errors wrap inside it instead of widening the dialog. The box
+   is a fixed size, so nothing scrolls but a long refusal. */
+.fixes-confirm .fixes-modal-body {
+  width: min-content;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+.fixes-confirm .fixes-reason {
+  display: block;
+  max-height: 30vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fixes-box {
+  /* The map's metrics, so the box's rules join unbroken. */
+  --lh: 14.5px;
+  margin: 0;
+  font: 12.5px / var(--lh) var(--ascii);
+  font-variant-ligatures: none;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  color: var(--text);
+}
+.fixes-box-line {
+  display: block;
+}
+.fixes-box [data-ink="rule"] {
+  color: rgb(var(--ink-rgb) / 0.3);
+}
+.fixes-box [data-ink="dim"] {
+  color: var(--text-dim);
+}
+.fixes-box [data-ink="bright"] {
+  color: var(--bright);
+}
+.fixes-box [data-ink="heat"] {
+  color: var(--heat);
+}
+.fixes-box-foot {
+  margin: var(--space-6) 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+.fixes-box-foot[data-tone="ask"] {
+  color: var(--text-secondary);
+}
+.fixes-box-foot[data-tone="bad"] {
+  color: var(--error);
+}
+/* Why each set-aside fix was left: under the box, scrolling in place when there are many. */
+.fixes-aside {
+  max-height: 30vh;
+  margin: var(--space-6) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.fixes-aside li + li {
+  margin-top: var(--space-4);
+}
+.fixes-aside-title {
+  display: block;
+  font-family: var(--ascii);
+  color: var(--text);
+}
+.fixes-aside-why {
+  display: block;
+  color: var(--text-dim);
+}
+.fixes-box-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  margin-top: var(--space-8);
+}
+.fixes-lists {
+  max-height: min(52vh, 480px);
+  overflow-y: auto;
+}
+.fixes-list,
+.fixes-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fixes-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-6);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.07);
+  line-height: 1.35;
+}
+.fixes-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.fixes-row-meta {
+  flex: 0 1 45%;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.fixes-files {
+  margin-top: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.fixes-reason {
+  white-space: pre-wrap;
 }

@@ -1,4 +1,4 @@
-import type { SidecarEvent } from "./agent";
+import type { RunProgress, SidecarEvent } from "./agent";
 
 export type TaskPhase =
   "idle" | "working" | "reviewing" | "attention" | "done" | "unverified" | "failed" | "stopped";
@@ -192,6 +192,54 @@ function toolPhase(name: string, args: Record<string, unknown>): string {
   return "Working on your request…";
 }
 
+/** The sidecar's run in progress (`runProgress` on state and `ready`), checked; null when absent. */
+export function parseRunProgress(v: unknown): RunProgress | null {
+  if (typeof v !== "object" || v === null) return null;
+  const p = v as Record<string, unknown>;
+  if (typeof p.startedAt !== "number" || !Number.isFinite(p.startedAt) || p.startedAt <= 0)
+    return null;
+  const step = p.step as Record<string, unknown> | null | undefined;
+  return {
+    startedAt: p.startedAt,
+    outputTokens: finiteCount(p.outputTokens),
+    step:
+      step?.kind === "tool" && typeof step.name === "string"
+        ? {
+            kind: "tool",
+            name: step.name,
+            ...(typeof step.command === "string" ? { command: step.command } : {}),
+          }
+        : step?.kind === "thinking" || step?.kind === "writing"
+          ? { kind: step.kind }
+          : null,
+  };
+}
+
+/** A window opening a session mid-run: its real start, tokens and step, not "just started". */
+function resumedRun(s: TaskActivity, progress: RunProgress | null, now: number): TaskActivity {
+  const working: TaskActivity = {
+    ...s,
+    phase: "working",
+    label: "Working on your request…",
+    startedAt: progress?.startedAt ?? now,
+  };
+  if (!progress) return working;
+  const step = progress.step;
+  const base =
+    step?.kind === "tool"
+      ? toolPhase(step.name, step.command ? { command: step.command } : {})
+      : step?.kind === "thinking"
+        ? "Thinking…"
+        : step?.kind === "writing"
+          ? "Writing a response…"
+          : "Working on your request…";
+  return {
+    ...progressLabel({ ...working, label: "" }, base),
+    tokens: progress.outputTokens,
+    runTokens: progress.outputTokens,
+  };
+}
+
 const PROGRESS_EVENTS = new Set([
   "thinking_delta",
   "text_delta",
@@ -279,15 +327,10 @@ export function reduceTaskActivity(s: TaskActivity, e: SidecarEvent, now: number
     }
     case "ready": {
       const project = typeof d.cwd === "string" ? d.cwd : s.project;
+      const progress = parseRunProgress(d.runProgress);
       if (project !== s.project) {
         s = { ...INITIAL_ACTIVITY, project };
-        if (d.running === true)
-          return {
-            ...s,
-            phase: "working",
-            label: "Working on your request…",
-            startedAt: now,
-          };
+        if (d.running === true) return resumedRun(s, progress, now);
       }
       if (d.reviewPending === true && d.running !== true) {
         return {
@@ -301,15 +344,8 @@ export function reduceTaskActivity(s: TaskActivity, e: SidecarEvent, now: number
           startedAt: s.startedAt ?? now,
         };
       }
-      if (d.running === true && (settled || s.phase === "idle")) {
-        return {
-          ...INITIAL_ACTIVITY,
-          project,
-          phase: "working",
-          label: "Working on your request…",
-          startedAt: now,
-        };
-      }
+      if (d.running === true && (settled || s.phase === "idle"))
+        return resumedRun({ ...INITIAL_ACTIVITY, project }, progress, now);
       if (s.connectionLost && d.running === true) {
         return {
           ...s,

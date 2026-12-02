@@ -103,7 +103,7 @@ const GROUPS: readonly (readonly [string, readonly SettingsTabDef[]])[] = [
 const TABS = GROUPS.flatMap(([, tabs]) => tabs);
 
 /** Pure: the pages a search finds, by name or what's on them. */
-export function matchSettingsTabs(query: string): SettingsTabDef[] {
+function matchSettingsTabs(query: string): SettingsTabDef[] {
   const q = query.trim().toLowerCase();
   if (!q) return [...TABS];
   return TABS.filter((t) => `${t.label} ${t.keywords} ${t.sub}`.toLowerCase().includes(q));

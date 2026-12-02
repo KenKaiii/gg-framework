@@ -1,0 +1,1001 @@
+{
+  "features": [
+    {
+      "id": "coding-session",
+      "name": "Code Sessions",
+      "area": "Code",
+      "say": "Runs a coding agent in your project and streams its work into a live transcript.",
+      "files": [
+        "gg-app/src/TranscriptRow.tsx",
+        "gg-app/src/useAgentEvents.ts",
+        "gg-app/src/transcript-item.ts",
+        "gg-app/src/transcript-window.ts",
+        "gg-app/src/transcript-status.ts",
+        "gg-app/src/transcript-motion.ts",
+        "gg-app/src/transcript-pin.ts",
+        "gg-app/src/useTranscriptScroll.ts",
+        "gg-app/src/TranscriptJumpControls.tsx",
+        "gg-app/src/StreamingMarkdown.tsx",
+        "gg-app/src/streaming-markdown.ts",
+        "gg-app/src/Markdown.tsx",
+        "gg-app/src/tool-format.ts",
+        "gg-app/src/ActivityBar.tsx",
+        "gg-app/src/SubAgentFeed.tsx",
+        "gg-app/src/CompactionNotice.tsx",
+        "gg-app/src/ChatErrorNotice.tsx",
+        "gg-app/src/chat-error.ts",
+        "packages/ggcoder/src/app-sidecar/session-routes.ts",
+        "packages/ggcoder/src/app-sidecar/run-control-routes.ts",
+        "packages/ggcoder/src/app-sidecar-sessions.ts",
+        "packages/ggcoder/src/app-sidecar/detached-sessions.ts",
+        "packages/gg-engine/src/session.ts",
+        "packages/gg-engine/src/core/agent-session.ts",
+        "packages/gg-engine/src/core/agent-session/",
+        "packages/gg-engine/src/core/compaction/",
+        "packages/gg-engine/src/tools/",
+        "packages/gg-agent/src/",
+        "packages/gg-ai/src/"
+      ],
+      "links": [
+        "composer",
+        "session-history",
+        "plan-mode"
+      ],
+      "commands": [
+        "agent_state",
+        "agent_cancel",
+        "agent_new_session",
+        "agent_cancel_queued",
+        "agent_kill_task",
+        "agent_background_sessions"
+      ],
+      "logs": [
+        "session",
+        "agent-session",
+        "compaction",
+        "subagent",
+        "turn",
+        "tool",
+        "stream",
+        "agent"
+      ]
+    },
+    {
+      "id": "composer",
+      "name": "Prompt Composer",
+      "area": "Code",
+      "say": "Lets you type prompts with file mentions, slash commands and attached files or images.",
+      "files": [
+        "gg-app/src/Composer.tsx",
+        "gg-app/src/composer-autosize.ts",
+        "gg-app/src/SlashMenu.tsx",
+        "gg-app/src/FileMentionMenu.tsx",
+        "gg-app/src/AttachmentBar.tsx",
+        "gg-app/src/attachments.ts",
+        "gg-app/src/useAttachments.ts",
+        "gg-app/src/useFileDrop.ts",
+        "gg-app/src/session-attachments.ts",
+        "gg-app/src/session-drafts.ts",
+        "gg-app/src/usePromptHistory.ts",
+        "gg-app/src/send-key.ts",
+        "gg-app/src/submit-disposition.ts",
+        "gg-app/src/queued-bubble.ts",
+        "gg-app/src/ReferencedFiles.tsx",
+        "packages/ggcoder/src/app-sidecar/prompt-routes.ts",
+        "packages/ggcoder/src/app-sidecar/attachments.ts",
+        "packages/ggcoder/src/app-sidecar/file-search.ts",
+        "packages/ggcoder/src/app-sidecar/session-file-routes.ts",
+        "gg-app/src-tauri/src/commands/files.rs",
+        "packages/gg-engine/src/core/slash-commands.ts",
+        "packages/gg-engine/src/core/custom-commands.ts",
+        "packages/gg-engine/src/core/prompt-commands.ts",
+        "packages/gg-engine/src/core/prompt-command-expansion.ts"
+      ],
+      "links": [
+        "coding-session",
+        "prompt-enhance"
+      ],
+      "commands": [
+        "agent_prompt",
+        "agent_commands",
+        "agent_files",
+        "dropped_path_info",
+        "read_dropped_file_attachment",
+        "read_chat_image",
+        "save_chat_image"
+      ],
+      "logs": [
+        "input",
+        "command"
+      ]
+    },
+    {
+      "id": "prompt-enhance",
+      "name": "Prompt Enhance",
+      "area": "Code",
+      "say": "Rewrites a rough prompt into a clearer one before you send it.",
+      "files": [
+        "gg-app/src/PromptEnhancement.tsx",
+        "gg-app/src/usePromptEnhance.ts",
+        "gg-app/src/EnhanceDissolve.tsx",
+        "packages/gg-engine/src/utils/prompt-enhancer.ts"
+      ],
+      "links": [
+        "composer"
+      ],
+      "commands": [
+        "agent_enhance_prompt"
+      ]
+    },
+    {
+      "id": "plan-mode",
+      "name": "Plan Mode",
+      "area": "Code",
+      "say": "Has the agent research and write a plan you approve or reject before it changes code.",
+      "files": [
+        "gg-app/src/PlanReviewModal.tsx",
+        "gg-app/src/PlanDecisionNotice.tsx",
+        "gg-app/src/PlanCrew.tsx",
+        "gg-app/src/PlanModeLogo.tsx",
+        "gg-app/src/plan-outcome.ts",
+        "gg-app/src/plan-steps.ts",
+        "packages/gg-engine/src/tools/enter-plan.ts",
+        "packages/gg-engine/src/tools/exit-plan.ts",
+        "packages/gg-engine/src/core/plan-handoff.ts",
+        "packages/gg-engine/src/core/plan-delta.ts",
+        "packages/gg-engine/src/core/plan-submission-gate.ts",
+        "packages/gg-engine/src/utils/plan-steps.ts"
+      ],
+      "links": [
+        "coding-session"
+      ],
+      "commands": [
+        "agent_accept_plan"
+      ],
+      "logs": [
+        "plan-gate"
+      ]
+    },
+    {
+      "id": "ask-user",
+      "name": "Agent Questions",
+      "area": "Code",
+      "say": "Shows the agent's questions and MCP input requests as clickable cards you answer.",
+      "files": [
+        "gg-app/src/AskBand.tsx",
+        "gg-app/src/ask-user.ts",
+        "gg-app/src/McpElicitModal.tsx",
+        "packages/gg-engine/src/tools/ask-user.ts",
+        "packages/gg-engine/src/core/ask-user.ts"
+      ],
+      "links": [
+        "coding-session",
+        "mcp-servers"
+      ],
+      "commands": [
+        "agent_ask_user",
+        "agent_mcp_elicit"
+      ]
+    },
+    {
+      "id": "shell-commands",
+      "name": "Shell Commands",
+      "area": "Code",
+      "say": "Runs your own `!` shell commands in the project and shows their output inline.",
+      "files": [
+        "gg-app/src/ShellBlock.tsx",
+        "gg-app/src/ShellCommandMenu.tsx",
+        "gg-app/src/useShell.ts",
+        "gg-app/src/useShellRuns.ts",
+        "gg-app/src/shell-head.tsx",
+        "gg-app/src/shell-menu.ts",
+        "gg-app/src/shell-output.ts",
+        "packages/ggcoder/src/app-sidecar/shell-routes.ts",
+        "packages/ggcoder/src/app-sidecar/shell-runs.ts",
+        "packages/ggcoder/src/app-sidecar/shell-suggestions.ts",
+        "packages/gg-engine/src/core/user-shell-context.ts"
+      ],
+      "links": [
+        "coding-session"
+      ],
+      "commands": [
+        "agent_shell_run",
+        "agent_shell_cancel",
+        "agent_shell_trust",
+        "agent_shell_suggestions"
+      ]
+    },
+    {
+      "id": "git-ship",
+      "name": "Git Ship",
+      "area": "Project",
+      "say": "Commits, pushes and opens pull requests for your changes, and shows CI and PR status.",
+      "files": [
+        "gg-app/src/GitShipModal.tsx",
+        "gg-app/src/CIIndicator.tsx",
+        "gg-app/src/PrCard.tsx",
+        "gg-app/src/pr-card.ts",
+        "gg-app/src/InitGitModal.tsx",
+        "gg-app/src/init-git-prompt.ts",
+        "packages/ggcoder/src/app-sidecar/git-ship.ts",
+        "packages/ggcoder/src/app-sidecar/git-target.ts",
+        "packages/ggcoder/src/app-sidecar/pr-card.ts",
+        "packages/ggcoder/src/app-sidecar/repo-polls.ts",
+        "packages/ggcoder/src/utils/git-overview.ts",
+        "packages/gg-engine/src/utils/git.ts",
+        "packages/gg-engine/src/utils/github.ts",
+        "packages/gg-engine/src/utils/github-ci.ts",
+        "packages/gg-engine/src/utils/commit-message.ts",
+        "packages/gg-engine/src/core/pull-requests.ts",
+        "packages/gg-protocol/src/git.ts",
+        "packages/gg-protocol/src/pr.ts"
+      ],
+      "links": [
+        "branches",
+        "coding-session"
+      ],
+      "commands": [
+        "agent_git_overview",
+        "agent_git_ship_state",
+        "agent_git_ship_message",
+        "agent_git_ship",
+        "agent_pr_status"
+      ]
+    },
+    {
+      "id": "branches",
+      "name": "Branches & Worktrees",
+      "area": "Project",
+      "say": "Switches git branches and manages the worktrees sessions run in.",
+      "files": [
+        "gg-app/src/BranchPicker.tsx",
+        "gg-app/src/ProjectWorktrees.tsx",
+        "packages/ggcoder/src/app-sidecar/branch-routes.ts",
+        "packages/ggcoder/src/app-sidecar/git-branches.ts",
+        "packages/ggcoder/src/app-sidecar/worktrees.ts",
+        "packages/gg-engine/src/core/shared-checkout-guard.ts",
+        "packages/gg-engine/src/core/checkout-record.ts",
+        "packages/gg-engine/src/core/destructive-git-guard.ts"
+      ],
+      "links": [
+        "git-ship",
+        "projects"
+      ],
+      "commands": [
+        "agent_git_branches",
+        "agent_git_switch_branch",
+        "agent_git_worktrees",
+        "agent_git_remove_worktree"
+      ],
+      "logs": [
+        "git-guard"
+      ]
+    },
+    {
+      "id": "checklist",
+      "name": "Project Checklist",
+      "area": "Project",
+      "say": "Tracks the project's lint, test and health checks with evidence and a health score.",
+      "files": [
+        "gg-app/src/ChecklistScreen.tsx",
+        "gg-app/src/ChecklistScreen.css",
+        "gg-app/src/useChecklist.ts",
+        "gg-app/src/project-health.ts",
+        "gg-app/src/ProjectHealthBadge.tsx",
+        "packages/gg-engine/src/core/checklist-detection.ts",
+        "packages/gg-engine/src/core/checklist-git.ts",
+        "packages/gg-engine/src/core/checklist-items.ts",
+        "packages/gg-engine/src/core/checklist-prompt.ts",
+        "packages/gg-engine/src/core/checklist-snapshot.ts",
+        "packages/gg-engine/src/core/checklist-store.ts",
+        "packages/gg-engine/src/core/project-health-scan.ts",
+        "packages/gg-engine/src/core/project-health-score.ts",
+        "packages/gg-engine/src/core/verify-commands.ts",
+        "packages/gg-engine/src/core/verification-evidence.ts",
+        "packages/gg-engine/src/core/verification-gate.ts",
+        "packages/gg-engine/src/core/verification-snapshot.ts",
+        "packages/gg-engine/src/tools/checklist.ts",
+        "packages/gg-engine/src/tools/verification-review.ts",
+        "packages/gg-protocol/src/checklist.ts"
+      ],
+      "links": [
+        "coding-session",
+        "feature-map"
+      ],
+      "commands": [
+        "agent_checklist"
+      ],
+      "logs": [
+        "checklist",
+        "verification",
+        "verification-review",
+        "test-impact"
+      ]
+    },
+    {
+      "id": "feature-map",
+      "name": "Feature Map",
+      "area": "Project",
+      "say": "Draws the project's features and the files behind them as a live map.",
+      "files": [
+        "gg-app/src/FeatureMapPanel.tsx",
+        "gg-app/src/FeatureMap.css",
+        "gg-app/src/feature-map.ts",
+        "gg-app/src/feature-map-layout.ts",
+        "gg-app/src/useFeatureMap.ts",
+        "packages/ggcoder/src/app-sidecar/feature-map-routes.ts",
+        "packages/ggcoder/src/app-sidecar/feature-map-watch.ts",
+        "packages/gg-engine/src/core/feature-map-checks.ts",
+        "packages/gg-engine/src/core/feature-map-manifest.ts",
+        "packages/gg-engine/src/core/feature-map-prompt.ts",
+        "packages/gg-engine/src/core/feature-map-rules.ts",
+        "packages/gg-engine/src/core/feature-map-scan.ts",
+        "packages/gg-protocol/src/feature-map.ts"
+      ],
+      "links": [
+        "live-preview",
+        "checklist"
+      ],
+      "commands": [
+        "agent_feature_map",
+        "agent_feature_map_act"
+      ],
+      "logs": [
+        "feature-map"
+      ]
+    },
+    {
+      "id": "live-preview",
+      "name": "Live Preview",
+      "area": "Project",
+      "say": "Runs your web app in a built-in preview where you can point at elements and ask for changes.",
+      "files": [
+        "gg-app/src/LivePreviewPanel.tsx",
+        "gg-app/src/AppPreview.tsx",
+        "gg-app/src/AppPreview.css",
+        "gg-app/src/useLivePreview.ts",
+        "gg-app/src/useAppPreview.ts",
+        "gg-app/src/preview-pages.ts",
+        "gg-app/src/preview-start.ts",
+        "gg-app/src/livePreviewAvailable.ts",
+        "gg-app/live-preview/",
+        "gg-app/vite.live-preview.config.ts",
+        "gg-app/src-tauri/src/commands/live_preview.rs",
+        "packages/ggcoder/src/app-sidecar/live-preview/",
+        "packages/gg-engine/src/core/live-preview.ts",
+        "packages/gg-engine/src/tools/live-preview.ts"
+      ],
+      "links": [
+        "coding-session",
+        "feature-map"
+      ],
+      "commands": [
+        "live_preview_start",
+        "live_preview_stop",
+        "live_preview_status",
+        "live_preview_pages"
+      ],
+      "logs": [
+        "live-preview"
+      ]
+    },
+    {
+      "id": "tasks-schedules",
+      "name": "Tasks & Schedules",
+      "area": "Project",
+      "say": "Keeps a project task list and fires scheduled prompts on a timer.",
+      "files": [
+        "gg-app/src/TasksModal.tsx",
+        "gg-app/src/useSchedules.ts",
+        "gg-app/src/RunningSchedulesButton.tsx",
+        "gg-app/src/ScheduleHint.tsx",
+        "gg-app/src/scheduleCommand.ts",
+        "gg-app/src/schedule-labels.ts",
+        "gg-app/src/useTaskActivity.ts",
+        "gg-app/src/task-activity.ts",
+        "packages/ggcoder/src/app-sidecar/task-routes.ts",
+        "packages/gg-engine/src/core/tasks-store.ts",
+        "packages/gg-engine/src/tools/tasks.ts"
+      ],
+      "links": [
+        "coding-session"
+      ],
+      "commands": [
+        "agent_tasks",
+        "agent_run_tasks",
+        "agent_delete_task"
+      ],
+      "logs": [
+        "tasks"
+      ]
+    },
+    {
+      "id": "projects",
+      "name": "Projects & Folders",
+      "area": "Project",
+      "say": "Picks, creates and hides projects, adds extra folders, and keeps per-project notes.",
+      "files": [
+        "gg-app/src/ProjectPicker.tsx",
+        "gg-app/src/NewProjectModal.tsx",
+        "gg-app/src/FoldersPanel.tsx",
+        "gg-app/src/NotesModal.tsx",
+        "gg-app/src/useProjectNotes.ts",
+        "gg-app/src/source-style.ts",
+        "gg-app/src/workspace-title.ts",
+        "packages/ggcoder/src/app-sidecar/workspace-routes.ts",
+        "packages/gg-engine/src/core/project-discovery.ts",
+        "packages/gg-engine/src/core/project-files.ts",
+        "packages/gg-protocol/src/projects.ts"
+      ],
+      "links": [
+        "branches",
+        "session-history"
+      ],
+      "commands": [
+        "agent_projects",
+        "agent_set_project_hidden",
+        "agent_add_dir",
+        "agent_remove_dir",
+        "app_create_project",
+        "select_project",
+        "open_project_path"
+      ]
+    },
+    {
+      "id": "session-history",
+      "name": "Session History",
+      "area": "Project",
+      "say": "Lists past sessions in the sidebar to resume, rename, delete, export or import.",
+      "files": [
+        "gg-app/src/SessionSidebar.tsx",
+        "gg-app/src/SessionDialogs.tsx",
+        "gg-app/src/session-marks.ts",
+        "gg-app/src/session-unread.ts",
+        "gg-app/src/session-continuations.ts",
+        "gg-app/src/session-alerts.ts",
+        "gg-app/src/sidebar-routing.ts",
+        "gg-app/src/sidebar-glide.ts",
+        "gg-app/src/sidebar-depth.ts",
+        "gg-app/src/usePinDrag.ts",
+        "gg-app/src/useTranscriptExport.ts",
+        "gg-app/src/chat-title.ts",
+        "packages/ggcoder/src/app-sidecar/history-routes.ts",
+        "packages/ggcoder/src/app-sidecar/history.ts",
+        "packages/gg-engine/src/core/session-history.ts",
+        "packages/gg-engine/src/core/session-export.ts",
+        "packages/gg-engine/src/core/session-manager.ts",
+        "packages/gg-engine/src/core/session-storage.ts",
+        "packages/gg-engine/src/core/session-preview.ts",
+        "packages/gg-engine/src/core/session-summary-index.ts",
+        "packages/gg-engine/src/core/foreign-session-import.ts",
+        "packages/gg-engine/src/core/foreign-transcript-blocks.ts",
+        "packages/gg-protocol/src/session.ts"
+      ],
+      "links": [
+        "coding-session",
+        "projects"
+      ],
+      "commands": [
+        "agent_sessions",
+        "agent_history",
+        "agent_session_rename",
+        "agent_session_trash",
+        "agent_export_transcript",
+        "agent_import_transcript"
+      ],
+      "logs": [
+        "import",
+        "scrollback"
+      ]
+    },
+    {
+      "id": "home",
+      "name": "Home Screen",
+      "area": "Modes",
+      "say": "Opens on a home page with suggestions and a mode picker for Code, Chat, Goal or Motion.",
+      "files": [
+        "gg-app/src/HomeView.tsx",
+        "gg-app/src/HomeLead.tsx",
+        "gg-app/src/home-background.ts",
+        "gg-app/src/IconRail.tsx",
+        "gg-app/src/app-entry-view.ts",
+        "gg-app/src/AsciiHero.tsx",
+        "gg-app/src/AsciiDecode.tsx",
+        "gg-app/src/AsciiLane.tsx",
+        "gg-app/src/CritterParade.tsx",
+        "gg-app/src/floor-agents.ts"
+      ],
+      "links": [
+        "coding-session",
+        "chat-mode",
+        "goals",
+        "motion"
+      ]
+    },
+    {
+      "id": "chat-mode",
+      "name": "GG Chat",
+      "area": "Modes",
+      "say": "Chats with general, research or companion agents that remember things about you.",
+      "files": [
+        "gg-app/src/ChatPicker.tsx",
+        "gg-app/src/MemoryModal.tsx",
+        "gg-app/src/motion-workspace.ts",
+        "packages/ggcoder/src/chat-agents/"
+      ],
+      "links": [
+        "home"
+      ],
+      "commands": [
+        "agent_memories",
+        "agent_delete_memory",
+        "agent_jiwa",
+        "agent_delete_jiwa"
+      ]
+    },
+    {
+      "id": "goals",
+      "name": "Goals",
+      "area": "Modes",
+      "say": "Runs a long-lived goal with a team of agents that keep working until it's done.",
+      "files": [
+        "gg-app/src/GoalPicker.tsx",
+        "gg-app/src/NewGoalModal.tsx",
+        "gg-app/src/GoalSettingsModal.tsx",
+        "gg-app/src/GoalContextPicker.tsx",
+        "gg-app/src/GoalInstructionsField.tsx",
+        "gg-app/src/goal-progress.ts",
+        "gg-app/src/goal-ken-talk.ts",
+        "packages/ggcoder/src/app-sidecar/goal-routes.ts",
+        "packages/ggcoder/src/goals-agent/",
+        "packages/ggcoder/src/modes/acp-goals.ts",
+        "packages/gg-engine/src/core/goals-store.ts",
+        "packages/gg-engine/src/core/goal-summary.ts",
+        "packages/gg-engine/src/core/goal-run-marker.ts",
+        "packages/gg-protocol/src/goals.ts"
+      ],
+      "links": [
+        "coding-session",
+        "ken-mentor"
+      ],
+      "commands": [
+        "agent_goals",
+        "agent_create_goal",
+        "agent_goal_kickoff",
+        "agent_update_goal",
+        "agent_goal_pause",
+        "agent_goal_resume",
+        "agent_delete_goal",
+        "agent_set_critter_model"
+      ]
+    },
+    {
+      "id": "motion",
+      "name": "GG Motion",
+      "area": "Modes",
+      "say": "Makes videos and animations from a prompt using the Motion skills library.",
+      "files": [
+        "gg-app/src/MotionStarters.tsx",
+        "gg-app/src/motion-starters.ts",
+        "gg-app/src/motion-geometry.ts",
+        "packages/ggcoder/src/motion-agent/",
+        "packages/ggcoder/assets/motion/"
+      ],
+      "links": [
+        "home",
+        "image-gen"
+      ]
+    },
+    {
+      "id": "image-gen",
+      "name": "Image Generation",
+      "area": "Modes",
+      "say": "Generates pictures and GIFs and shows them as cards you can open full size.",
+      "files": [
+        "gg-app/src/image-gen/",
+        "gg-app/src/ImageCard.tsx",
+        "gg-app/src/ImageViewer.tsx",
+        "packages/gg-engine/src/tools/generate-image.ts",
+        "packages/ggcoder/src/modes/acp-images.ts"
+      ],
+      "links": [
+        "coding-session",
+        "motion"
+      ]
+    },
+    {
+      "id": "ken-mentor",
+      "name": "Ken & Autopilot",
+      "area": "Modes",
+      "say": "A second read-only agent, Ken, advises on the work and can auto-review it in an Autopilot loop.",
+      "files": [
+        "gg-app/src/useKenMentor.ts",
+        "gg-app/src/useAutopilot.ts",
+        "gg-app/src/KenActivityBar.tsx",
+        "gg-app/src/KenPowerBanner.tsx",
+        "packages/ggcoder/src/app-sidecar/ken-context.ts",
+        "packages/ggcoder/src/app-sidecar/autopilot-runner.ts",
+        "packages/ggcoder/src/modes/acp-autopilot.ts",
+        "packages/gg-engine/src/core/ken-context.ts",
+        "packages/gg-engine/src/core/ken-prompt.ts",
+        "packages/gg-engine/src/core/ken-model.ts",
+        "packages/gg-engine/src/core/ken-ask-answer.ts",
+        "packages/gg-engine/src/core/autopilot-cycle.ts",
+        "packages/gg-engine/src/core/autopilot-gate.ts",
+        "packages/gg-engine/src/core/autopilot-verdict.ts",
+        "packages/gg-engine/src/core/idle-wake.ts"
+      ],
+      "links": [
+        "coding-session",
+        "goals"
+      ],
+      "commands": [
+        "agent_ken_prompt",
+        "agent_ken_cancel",
+        "agent_autopilot_set",
+        "agent_switch_ken_model"
+      ]
+    },
+    {
+      "id": "models-providers",
+      "name": "Models & Providers",
+      "area": "Setup",
+      "say": "Signs you in to AI providers and lets you pick the model and thinking level, and shows your plan usage.",
+      "files": [
+        "gg-app/src/LoginScreen.tsx",
+        "gg-app/src/ProviderLoginModal.tsx",
+        "gg-app/src/ProvidersList.tsx",
+        "gg-app/src/ModelSelect.tsx",
+        "gg-app/src/ModelPanel.tsx",
+        "gg-app/src/model-name.ts",
+        "gg-app/src/model-search.ts",
+        "gg-app/src/provider-groups.ts",
+        "gg-app/src/provider-labels.ts",
+        "gg-app/src/thinking-display.tsx",
+        "gg-app/src/TitleUsageMeter.tsx",
+        "gg-app/src/usage-display.ts",
+        "gg-app/src/useSetupReady.ts",
+        "packages/ggcoder/src/app-sidecar/auth-routes.ts",
+        "packages/ggcoder/src/app-sidecar/usage.ts",
+        "gg-app/src-tauri/src/auth.rs",
+        "packages/gg-core/src/auth-providers.ts",
+        "packages/gg-core/src/auth-storage.ts",
+        "packages/gg-core/src/oauth/",
+        "packages/gg-core/src/claude-code/",
+        "packages/gg-core/src/model-registry.ts",
+        "packages/gg-core/src/provider-usage.ts",
+        "packages/gg-core/src/thinking-level.ts",
+        "packages/gg-core/src/hidden-providers.ts",
+        "packages/gg-core/src/opencode-catalog.ts",
+        "packages/gg-core/src/openrouter-catalog.ts",
+        "packages/gg-core/src/kimi-region.ts",
+        "packages/gg-core/src/minimax-region.ts",
+        "packages/gg-core/src/xiaomi-region.ts"
+      ],
+      "links": [
+        "local-models",
+        "coding-session"
+      ],
+      "commands": [
+        "agent_models",
+        "agent_switch_model",
+        "agent_set_thinking",
+        "agent_usage",
+        "agent_auth_oauth_start",
+        "agent_auth_oauth_code",
+        "agent_openrouter_catalog",
+        "app_auth_status",
+        "app_auth_apikey",
+        "app_auth_baseurl",
+        "app_auth_logout"
+      ],
+      "logs": [
+        "auth",
+        "claude-code",
+        "model",
+        "provider"
+      ]
+    },
+    {
+      "id": "local-models",
+      "name": "Local Models",
+      "area": "Setup",
+      "say": "Finds local model servers and downloads models from Hugging Face to run offline.",
+      "files": [
+        "gg-app/src/LocalModelsModal.tsx",
+        "gg-app/src/HfPullModal.tsx",
+        "packages/ggcoder/src/app-sidecar/hf-pull-manager.ts",
+        "packages/ggcoder/src/hf-pull.ts",
+        "packages/gg-core/src/local-models.ts",
+        "packages/gg-engine/src/core/local-endpoint-store.ts",
+        "packages/gg-agent/src/local-backend.ts"
+      ],
+      "links": [
+        "models-providers"
+      ],
+      "commands": [
+        "agent_local",
+        "agent_local_scan",
+        "agent_local_endpoint_add",
+        "agent_local_endpoint_remove",
+        "agent_hf_search",
+        "agent_hf_pull",
+        "agent_hf_pull_status",
+        "agent_hf_pull_cancel"
+      ],
+      "logs": [
+        "local-models"
+      ]
+    },
+    {
+      "id": "mcp-servers",
+      "name": "MCP Servers",
+      "area": "Setup",
+      "say": "Adds, signs in to and removes MCP servers that give the agent extra tools.",
+      "files": [
+        "gg-app/src/McpPage.tsx",
+        "packages/ggcoder/src/app-sidecar/mcp-routes.ts",
+        "packages/ggcoder/src/app-sidecar/mcp-rows.ts",
+        "packages/ggcoder/src/app-sidecar/mcp-shell-command.ts",
+        "packages/ggcoder/src/app-sidecar/mcp-sync.ts",
+        "packages/gg-engine/src/core/mcp/",
+        "packages/ggcoder/src/cli/mcp.ts"
+      ],
+      "links": [
+        "ask-user"
+      ],
+      "commands": [
+        "agent_mcp_list",
+        "agent_mcp_add",
+        "agent_mcp_remove",
+        "agent_mcp_login"
+      ],
+      "logs": [
+        "mcp"
+      ]
+    },
+    {
+      "id": "remote",
+      "name": "Remote Control",
+      "area": "Setup",
+      "say": "Lets you drive sessions from Telegram or another device while you're away.",
+      "files": [
+        "gg-app/src/RemotePage.tsx",
+        "packages/ggcoder/src/app-sidecar/integration-routes.ts",
+        "packages/ggcoder/src/modes/serve-mode.ts",
+        "packages/ggcoder/src/modes/agent-home-mode.ts",
+        "packages/gg-engine/src/core/telegram.ts",
+        "packages/gg-engine/src/core/telegram-config.ts"
+      ],
+      "links": [
+        "coding-session"
+      ],
+      "commands": [
+        "agent_telegram_get",
+        "agent_telegram_save",
+        "agent_serve_status",
+        "agent_serve_start",
+        "agent_serve_stop",
+        "set_remote_active"
+      ],
+      "logs": [
+        "telegram",
+        "serve",
+        "agent-home"
+      ]
+    },
+    {
+      "id": "steroids",
+      "name": "Steroids",
+      "area": "Setup",
+      "say": "Installs a helper that gives the agent up-to-date open-source code to read.",
+      "files": [
+        "gg-app/src/SteroidsPage.tsx",
+        "packages/gg-engine/src/core/steroids.ts",
+        "packages/gg-engine/src/tools/steroids.ts",
+        "packages/gg-engine/src/tools/source-path.ts"
+      ],
+      "links": [
+        "coding-session"
+      ],
+      "commands": [
+        "agent_steroids_status",
+        "agent_steroids_install"
+      ],
+      "logs": [
+        "source_path"
+      ]
+    },
+    {
+      "id": "app-settings",
+      "name": "General Settings",
+      "area": "Setup",
+      "say": "Sets theme, sounds, notifications, keep-awake, radio and other app preferences.",
+      "files": [
+        "gg-app/src/SettingsScreen.tsx",
+        "gg-app/src/SettingsModal.tsx",
+        "gg-app/src/SettingsTabBar.tsx",
+        "gg-app/src/GeneralPage.tsx",
+        "gg-app/src/settings-ui.tsx",
+        "gg-app/src/settings-ready.tsx",
+        "gg-app/src/color-scheme.ts",
+        "gg-app/src/theme.ts",
+        "gg-app/src/sounds.ts",
+        "gg-app/src/notifications.ts",
+        "gg-app/src/KeepAwakeButton.tsx",
+        "gg-app/src/useRadio.ts",
+        "packages/ggcoder/src/app-sidecar/app-settings.ts",
+        "packages/ggcoder/src/app-sidecar/keep-awake.ts",
+        "gg-app/src-tauri/src/settings.rs",
+        "packages/gg-engine/src/core/settings-manager.ts",
+        "packages/gg-engine/src/core/keep-awake.ts",
+        "packages/gg-engine/src/core/radio.ts",
+        "packages/gg-engine/src/core/radio-players.ts",
+        "packages/gg-engine/src/core/agent-notifications.ts"
+      ],
+      "links": [
+        "models-providers"
+      ],
+      "commands": [
+        "app_settings_get",
+        "app_settings_save",
+        "agent_keep_awake_get",
+        "agent_keep_awake_set",
+        "agent_radio_state",
+        "agent_radio_set",
+        "agent_radio_volume",
+        "permissions_status",
+        "open_permissions_settings"
+      ],
+      "logs": [
+        "radio",
+        "notifications"
+      ]
+    },
+    {
+      "id": "updates",
+      "name": "Updates & What's New",
+      "area": "Setup",
+      "say": "Installs app updates and shows release notes and the about page.",
+      "files": [
+        "gg-app/src/update.ts",
+        "gg-app/src/update-install.ts",
+        "gg-app/src/update-schedule.ts",
+        "gg-app/src/update-announce.ts",
+        "gg-app/src/SidebarUpdate.tsx",
+        "gg-app/src/WhatsNewModal.tsx",
+        "gg-app/src/WhatsNewWindow.tsx",
+        "gg-app/src/WhatsNewLounge.tsx",
+        "gg-app/src/WhatsNewParts.tsx",
+        "gg-app/src/whatsnew-content.ts",
+        "gg-app/src/changelog.ts",
+        "gg-app/src/AboutPage.tsx",
+        "gg-app/src/about-content.ts",
+        "gg-app/src/about-ship-log.ts",
+        "gg-app/src/useTrayIntents.ts",
+        "gg-app/src-tauri/src/commands/update.rs",
+        "gg-app/src-tauri/src/tray.rs",
+        "packages/gg-engine/src/core/auto-update.ts"
+      ],
+      "links": [
+        "app-settings"
+      ],
+      "commands": [
+        "update_installs_rpm",
+        "install_rpm_update",
+        "open_whatsnew_window",
+        "reveal_whatsnew_window",
+        "window_tray_intent",
+        "set_update_available"
+      ]
+    },
+    {
+      "id": "progress-trophies",
+      "name": "XP & Trophies",
+      "area": "Setup",
+      "say": "Awards XP, ranks and trophies as you ship work and shows them on a scorecard.",
+      "files": [
+        "gg-app/src/Scorecard.tsx",
+        "gg-app/src/TrophiesPanel.tsx",
+        "gg-app/src/TrophyUnlock.tsx",
+        "gg-app/src/useTrophies.ts",
+        "gg-app/src/useProgress.ts",
+        "gg-app/src/trophy-sound.ts",
+        "packages/ggcoder/src/app-sidecar/progress-manager.ts",
+        "packages/ggcoder/src/app-sidecar/trophy-manager.ts",
+        "packages/gg-engine/src/core/progress/",
+        "packages/gg-engine/src/core/trophies/",
+        "packages/gg-protocol/src/progress.ts",
+        "packages/gg-protocol/src/trophies.ts"
+      ],
+      "links": [
+        "git-ship"
+      ],
+      "commands": [
+        "agent_progress",
+        "agent_trophies"
+      ]
+    },
+    {
+      "id": "windows",
+      "name": "Multiple Windows",
+      "area": "Setup",
+      "say": "Opens sessions in separate windows, arranges them and restores them on relaunch.",
+      "files": [
+        "gg-app/src/useWindowSessions.ts",
+        "gg-app/src/useWindowOrder.ts",
+        "gg-app/src/WindowLayoutButton.tsx",
+        "gg-app/src/ZoomController.tsx",
+        "gg-app/src/title-bar.ts",
+        "gg-app/src-tauri/src/windows.rs",
+        "gg-app/src-tauri/src/window_sessions.rs",
+        "gg-app/src-tauri/src/window_zoom.rs",
+        "gg-app/src-tauri/src/window_drag.rs",
+        "gg-app/src-tauri/src/daemon.rs"
+      ],
+      "links": [
+        "session-history"
+      ],
+      "commands": [
+        "setup_windows",
+        "new_window",
+        "open_session_window",
+        "reveal_window",
+        "focus_window_by_offset",
+        "arrange_all",
+        "report_window_session",
+        "list_window_sessions",
+        "focus_window",
+        "app_focused",
+        "zoom_window",
+        "begin_window_drag",
+        "window_restore_target",
+        "sidecar_port",
+        "retry_window_session"
+      ]
+    },
+    {
+      "id": "terminal-cli",
+      "name": "Terminal CLI",
+      "area": "Code",
+      "say": "Runs the same coding agent in your terminal, plus print, JSON and editor (ACP) modes.",
+      "files": [
+        "packages/ggcoder/src/cli.ts",
+        "packages/ggcoder/src/cli/",
+        "packages/ggcoder/src/ui/",
+        "packages/ggcoder/src/modes/acp-mode.ts",
+        "packages/ggcoder/src/modes/print-mode.ts",
+        "packages/ggcoder/src/modes/json-mode.ts",
+        "packages/ggcoder/src/modes/rpc-mode.ts",
+        "packages/ggcoder/src/index.ts"
+      ],
+      "links": [
+        "coding-session"
+      ],
+      "logs": [
+        "ui",
+        "ui-error",
+        "startup"
+      ]
+    }
+  ],
+  "hubs": [
+    "gg-app/src/App.tsx",
+    "gg-app/src/agent.ts",
+    "gg-app/src-tauri/src/commands/agent.rs",
+    "packages/ggcoder/src/app-sidecar.ts"
+  ],
+  "ignore": [
+    "gg-app/mockups/",
+    "gg-app/dev/",
+    "gg-app/src/vendor/",
+    "gg-app/dist/",
+    "gg-app/dist-live-preview/",
+    "bench/",
+    "benchmarks/",
+    "experiments/",
+    "agent-race/",
+    "scripts/",
+    "docs/"
+  ]
+}

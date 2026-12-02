@@ -320,8 +320,13 @@ export async function resolveSetupCommand(root: string): Promise<SetupCommand | 
       // Malformed config: fall back to the lockfile rather than run nothing.
     }
   }
+  return lockfileSetup(root);
+}
+
+/** The install command for the lockfile in `dir`, or null when it has none. */
+export function lockfileSetup(dir: string): SetupCommand | null {
   for (const [lockfile, command] of LOCKFILE_SETUP) {
-    if (existsSync(path.join(root, lockfile))) return { command, source: lockfile };
+    if (existsSync(path.join(dir, lockfile))) return { command, source: lockfile };
   }
   return null;
 }

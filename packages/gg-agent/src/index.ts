@@ -12,6 +12,7 @@ export {
   markSteerInterrupted,
   PREEMPT_GRACE_MS,
   STEER_INTERRUPTED_TEXT,
+  isSteerInterrupted,
   isUsageLimitError,
   repairToolPairingAdjacent,
   setStreamDiagnostic,

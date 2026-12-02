@@ -25,12 +25,14 @@ import {
   type LayoutNode,
   type MapLayout,
 } from "./feature-map-layout";
+import { FixAllDialog, FixAllKey } from "./FixAllDialog";
 import { FloatingSurface } from "./FloatingSurface";
 import { useAnchoredPopover, useScrollEdges } from "./popover";
 import { Pill } from "./settings-ui";
 import { StatusGlyph } from "./StatusGlyph";
 import { StudioIcon } from "./studio-icons";
 import type { FeatureMap } from "./useFeatureMap";
+import type { FixAll } from "./useFixAll";
 import "./AppPreview.css";
 import "./FeatureMap.css";
 
@@ -52,9 +54,12 @@ export function FeatureMapPanel({
   toolsHost = null,
   mapKey = null,
   running,
+  fixAll = null,
   onClose,
 }: {
   map: FeatureMap;
+  /** Fix all (code windows): its key heads the map's tools. */
+  fixAll?: FixAll | null;
   /** The project's name, for the empty states. */
   project: string;
   /** The panel shows; it stays drawn while it closes, so the close animates the map. */
@@ -70,7 +75,6 @@ export function FeatureMapPanel({
   onClose: () => void;
 }): React.ReactElement {
   const { snapshot, error, building } = map;
-  const sectionRef = useRef<HTMLElement>(null);
   const target: HeadTarget = toolsHost ? (open ? toolsHost : null) : "inline";
   const ready = snapshot?.state === "ready" && snapshot.features.length > 0;
 
@@ -87,7 +91,6 @@ export function FeatureMapPanel({
   const stamp = building || map.working.size > 0 ? "Updating as GG works" : "";
   return (
     <section
-      ref={sectionRef}
       className="pv fm"
       aria-label="Feature map"
       data-fresh={map.fresh || undefined}
@@ -95,12 +98,17 @@ export function FeatureMapPanel({
     >
       {!overlay && <PreviewDivider label="Resize the map" />}
       {ready ? (
-        <MapView map={map} stamp={stamp} target={target} lead={mapKey} pane={sectionRef} />
+        <MapView
+          map={map}
+          stamp={stamp}
+          target={target}
+          lead={mapKey}
+          fixAll={fixAll}
+          running={running}
+        />
       ) : (
         <>
-          {mapKey && (
-            <PaneHead target={target} lead={mapKey} pane={sectionRef} label="Feature map" />
-          )}
+          {mapKey && <PaneHead target={target} lead={mapKey} label="Feature map" />}
           <Blank map={map} project={project} running={running} onClose={onClose} error={error} />
         </>
       )}
@@ -217,14 +225,25 @@ function MapView({
   stamp,
   target,
   lead,
-  pane,
+  fixAll = null,
+  running = false,
 }: {
   map: FeatureMap;
   stamp: string;
   target: HeadTarget;
   lead: React.ReactNode;
-  pane: React.RefObject<HTMLElement | null>;
+  fixAll?: FixAll | null;
+  running?: boolean;
 }): React.ReactElement {
+  const [confirming, setConfirming] = useState(false);
+  // Fix all's preview was read when the project opened, maybe before it was mapped: re-read it
+  // whenever the map is re-checked, so the key counts what the map shows now.
+  const checkedAt = map.snapshot?.checkedAt;
+  const fixAllIdle = fixAll?.state?.status === "idle";
+  const reloadFixAll = fixAll?.reload;
+  useEffect(() => {
+    if (fixAllIdle && checkedAt) reloadFixAll?.();
+  }, [checkedAt, fixAllIdle, reloadFixAll]);
   const listed = map.snapshot?.features;
   const features = useMemo(() => listed ?? [], [listed]);
   const byId = useMemo(() => new Map(features.map((f) => [f.id, f])), [features]);
@@ -418,7 +437,7 @@ function MapView({
 
   return (
     <>
-      <PaneHead target={target} lead={lead} pane={pane} label="Feature map">
+      <PaneHead target={target} lead={lead} label="Feature map">
         <span className="fm-stamp" role="status" data-tauri-drag-region>
           {stamp}
         </span>
@@ -460,7 +479,18 @@ function MapView({
         >
           Update map
         </button>
+        {fixAll && (
+          <FixAllKey
+            fixAll={fixAll}
+            ready={map.snapshot?.state === "ready" && !map.building}
+            running={running}
+            onOpen={() => setConfirming(true)}
+          />
+        )}
       </PaneHead>
+      {fixAll && confirming && (
+        <FixAllDialog fixAll={fixAll} onClose={() => setConfirming(false)} />
+      )}
       <div
         ref={stageRef}
         className="fm-stage"
@@ -643,8 +673,13 @@ function Actions({
                 style={{ "--i": i } as React.CSSProperties}
               >
                 <span className="fm-finding-text">
-                  <span className="health-stat-label">{a.subject}</span>
-                  <span className="health-category-summary" title={a.rule ?? undefined}>
+                  <span className="health-stat-label" title={a.subject}>
+                    {a.subject}
+                  </span>
+                  <span
+                    className="health-category-summary"
+                    title={a.rule ? `${a.why}\n\n${a.rule}` : a.why}
+                  >
                     {a.why}
                   </span>
                 </span>

@@ -27,6 +27,7 @@ function preview(over: Partial<Preview> = {}): Preview {
     open: true,
     opens: 0,
     setOpen: vi.fn(),
+    hide: vi.fn(),
     toggle: vi.fn(),
     width: null,
     setWidth: vi.fn(),

@@ -4,6 +4,7 @@ import type { ChatAgentId } from "../chat-agents/index.js";
 import type { ChildProcess } from "node:child_process";
 import type { RunOutcome } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import type { HfPullState, WorkspaceMode } from "@kenkaiiii/gg-protocol";
+import type { FixAllRunner } from "./fix-all-runner.js";
 
 export interface SseClient {
   id: number;
@@ -53,6 +54,8 @@ export interface SessionContext {
    * folder, not the goal folder). Absent for contexts without git state.
    */
   gitDir?: () => string;
+  /** Its Fix all runner (code windows on a project), or null. */
+  fixAll?: () => FixAllRunner | null;
 }
 
 /** The sidecar's running `ollama pull`: the wire state plus its process. */

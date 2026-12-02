@@ -14,6 +14,7 @@ import {
 } from "@tauri-apps/plugin-notification";
 import { isNotificationsEnabled } from "./notifications";
 import { parseFeatureMapSnapshot } from "./feature-map";
+import { parseFixAllState } from "./fix-all";
 import type {
   BackgroundSession,
   BackgroundSessionEnd,
@@ -32,12 +33,22 @@ import type {
   FeatureMapKind,
   FeatureMapSnapshot,
   FeatureMapTone,
+  FixAllActivity,
+  FixAllControlAction,
+  FixAllFinding,
+  FixAllGroup,
+  FixAllPhase,
+  FixAllPreview,
+  FixAllState,
+  FixAllStatus,
+  FixAllStep,
   GoalContextItem,
   GoalSummary,
   LevelUpEvent,
   RankLadderEntry,
   ProgressSnapshot,
   DiscoveredProject,
+  RunProgress,
   RecentSession,
   RadioStation,
   BlockedSkill,
@@ -90,12 +101,22 @@ export type {
   FeatureMapKind,
   FeatureMapSnapshot,
   FeatureMapTone,
+  FixAllActivity,
+  FixAllControlAction,
+  FixAllFinding,
+  FixAllGroup,
+  FixAllPhase,
+  FixAllPreview,
+  FixAllState,
+  FixAllStatus,
+  FixAllStep,
   GoalContextItem,
   GoalSummary,
   LevelUpEvent,
   RankLadderEntry,
   ProgressSnapshot,
   DiscoveredProject,
+  RunProgress,
   RecentSession,
   RadioStation,
   BlockedSkill,
@@ -306,6 +327,9 @@ export interface AgentState {
   planProgress?: unknown;
   /** Messages waiting for the agent's next turn (validate like a `queued` event). */
   queued?: unknown;
+  /** The run in progress, so a reopened window's activity bar picks up where it is
+   *  (validate with `parseRunProgress`). Absent on older sidecars. */
+  runProgress?: unknown;
 }
 
 /** A project task from the ~/.gg-tasks store (the agent's `tasks` tool). */
@@ -458,6 +482,59 @@ export async function markFeatureMapAction(featureId: string, actionId: string):
   }
 }
 
+function readFixAll(res: unknown, command: string): FixAllState {
+  const state = parseFixAllState((res as { state?: unknown } | null)?.state);
+  if (!state) {
+    void logError(`${command} returned an invalid state`);
+    throw new Error("Fix all's state came back unreadable.");
+  }
+  return state;
+}
+
+const sidecarReason = (e: unknown): Error => new Error(e instanceof Error ? e.message : String(e));
+
+/** The Fix all run, or (idle) what one would do. Throws with the reason when it can't be read. */
+export async function getFixAll(): Promise<FixAllState> {
+  await waitForReady();
+  let res: unknown;
+  try {
+    res = await invoke("agent_fix_all_state");
+  } catch (e) {
+    throw sidecarReason(e);
+  }
+  return readFixAll(res, "agent_fix_all_state");
+}
+
+/** Start Fix all. A refused start throws with the sidecar's reason, in plain words. */
+export async function startFixAll(): Promise<FixAllState> {
+  await waitForReady();
+  let res: unknown;
+  try {
+    res = await invoke("agent_fix_all_start");
+  } catch (e) {
+    throw sidecarReason(e);
+  }
+  return readFixAll(res, "agent_fix_all_start");
+}
+
+/** Pause, resume (`confirmRestructure` to continue past the pause before restructuring) or stop. */
+export async function controlFixAll(
+  action: FixAllControlAction,
+  opts: { confirmRestructure?: boolean } = {},
+): Promise<FixAllState> {
+  await waitForReady();
+  let res: unknown;
+  try {
+    res = await invoke("agent_fix_all_control", {
+      action,
+      confirmRestructure: opts.confirmRestructure ?? null,
+    });
+  } catch (e) {
+    throw sidecarReason(e);
+  }
+  return readFixAll(res, "agent_fix_all_control");
+}
+
 export async function listMemories(): Promise<MemorySnapshot> {
   await waitForReady();
   return invoke<MemorySnapshot>("agent_memories");
@@ -526,6 +603,7 @@ export interface SwitchKenModelResult {
 }
 
 export async function getState(): Promise<AgentState> {
+  await waitForReady();
   return invoke<AgentState>("agent_state");
 }
 
@@ -1000,6 +1078,7 @@ export function parseCancelFailure(error: unknown): CancelFailure {
 
 export async function cancel(): Promise<CancelResult> {
   try {
+    await waitForReady();
     return await invoke<CancelResult>("agent_cancel");
   } catch (error) {
     const failure = parseCancelFailure(error);
@@ -1441,6 +1520,7 @@ export async function authLogout(provider: string, method?: AuthMethod | "legacy
 /** Start a fresh session (clears history) for this window's current project. */
 export async function newSession(): Promise<void> {
   try {
+    await waitForReady();
     await invoke("agent_new_session");
   } catch (e) {
     await logError(`agent_new_session failed: ${String(e)}`);
@@ -1504,6 +1584,7 @@ export interface QueuedMessage {
  */
 export async function cancelQueued(id: string): Promise<boolean | null> {
   try {
+    await waitForReady();
     const res = await invoke<{ cancelled?: boolean; queued?: QueuedMessage[] }>(
       "agent_cancel_queued",
       { id },
@@ -1521,6 +1602,7 @@ export type KillTaskResult = { ok: true; message: string | null } | { ok: false;
 /** Stop a background task by id. */
 export async function killTask(id: string): Promise<KillTaskResult> {
   try {
+    await waitForReady();
     const res = await invoke<{ message?: string }>("agent_kill_task", { id });
     return { ok: true, message: res.message ?? null };
   } catch (e) {

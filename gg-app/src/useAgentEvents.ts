@@ -29,6 +29,7 @@ import {
   withOpenAsks,
 } from "./ask-user";
 import { formatTokenCount } from "./ActivityBar";
+import { parseRunProgress } from "./task-activity";
 import type { LiveToolEntry } from "./transcript-item";
 
 /** Pure: an approved plan's progress, from a `plan_progress` event or a state frame. */
@@ -631,6 +632,12 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // A session switched back to: its context, plan steps and queue come
           // with the frame, not only with its next turn.
           if (typeof d.contextTokens === "number") setContextTokens(d.contextTokens);
+          // ...and a run in progress keeps counting from its real total, not from 0.
+          const progress = readyState.running ? parseRunProgress(d.runProgress) : null;
+          if (progress && progress.outputTokens > tokensRef.current) {
+            tokensRef.current = progress.outputTokens;
+            setTokens(progress.outputTokens);
+          }
           if (d.planProgress !== undefined) {
             const { total, completed } = parsePlanProgress(d.planProgress);
             planTotalRef.current = total;
@@ -1338,6 +1345,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         case "task_start":
           // A task run just opened a fresh session; show its title at the top of
           // the (already-cleared) transcript so the user sees what's running.
+          pushItem({ kind: "task", id: nextId(), title: String(d.title ?? "") });
+          break;
+        case "fix_all_step":
+          // A Fix all step opened a fresh session: head it with "Fix 3 of 41 · …", as a task run does.
           pushItem({ kind: "task", id: nextId(), title: String(d.title ?? "") });
           break;
         case "tasks_run_done":
