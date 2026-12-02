@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.3.1
+
+### Patch Changes
+
+- Stop forcing more turns once the model answers the pre-stop gates without acting: a run whose helper agent never settled could keep replying "verified, no further changes" indefinitely (#180).
+  - @kenkaiiii/gg-ai@7.3.1
+  - @kenkaiiii/gg-agent@7.3.1
+  - @kenkaiiii/gg-core@7.3.1
+  - @kenkaiiii/gg-engine@7.3.1
+  - @kenkaiiii/gg-protocol@7.3.1
+
 ## 7.3.0
 
 ### Minor Changes
