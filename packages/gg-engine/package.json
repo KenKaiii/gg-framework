@@ -1,6 +1,6 @@
 {
   "name": "@kenkaiiii/gg-engine",
-  "version": "7.6.0",
+  "version": "7.7.0",
   "type": "module",
   "description": "The coding-agent engine behind GG Coder: agent sessions, tools, skills, MCP, compaction and safety guards. No UI.",
   "author": "Ken Kai",

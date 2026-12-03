@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.7.0
+
+### Minor Changes
+
+- Open saved sessions about twice as fast (parallel git reads, a skipped git probe outside repos, a cached `/history` preview and a kept-alive Feature map), keep archived sessions archived when opened, stop re-archiving from corrupting stored images, and start each app mode straight into work.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.7.0
+- @kenkaiiii/gg-agent@7.7.0
+- @kenkaiiii/gg-core@7.7.0
+- @kenkaiiii/gg-engine@7.7.0
+- @kenkaiiii/gg-protocol@7.7.0
+
 ## 7.6.0
 
 ### Minor Changes
