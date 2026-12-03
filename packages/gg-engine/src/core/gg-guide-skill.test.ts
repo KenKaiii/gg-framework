@@ -119,6 +119,7 @@ const COVERAGE: Record<string, string> = {
   ImageViewer: "sessions-and-history.md",
   StatusGlyph: "getting-started.md",
   PixelCheck: "getting-started.md",
+  BootSplash: "getting-started.md",
   HomeView: "getting-started.md",
   HomeLead: "getting-started.md",
   AsciiHero: "getting-started.md",

@@ -19,6 +19,7 @@
 
 ## First run and setup
 
+- While the app loads, a "GG" splash forms from coral dust, then dissolves as the window appears. With reduced motion, a background window or the **Home animation** switch off (**Settings** › **General** › **Effects**), it shows a still "GG" and swaps straight to the app.
 - A new window opens on Home, with "New session" in its title row.
 - Two things must be set up before you can start a session: a workspace folder and a connected AI provider. Until then, Home shows a suggestion card for the missing step:
   - **Choose the folder where your projects live.** opens **Settings** › **General**.
