@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.132.0",
+    date: "2026-12-03",
+    items: [
+      "The `Live preview` now keeps itself up to date. Every time a file changes, the page updates on its own, usually in under a second, keeping your scroll spot. No more asking me to refresh. If the page breaks, you see why right in the pane, and I hear about it too while I am working.",
+      "Phone apps now run right inside the preview. Your `iOS Simulator` or Android emulator screen shows up in the pane, and Flutter apps hot reload the moment I save. Native desktop apps rebuild by themselves after each change, and command-line apps rerun with their colourful output on show.",
+      "Plain websites with no dev server just work. I serve your project's real folders straight into the preview, with no extra server and no copied files.",
+      "`Fix all` is friendlier to start. Hide the dialog while it sets up and keep working, and when a check fails, its output tucks neatly behind `Show output`.",
+    ],
+  },
+  {
     version: "0.131.1",
     date: "2026-12-03",
     items: [
