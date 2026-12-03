@@ -133,6 +133,17 @@ const sessionDir = (p: string): string => sessionKey(p).replace(/[\\/][^\\/]*$/,
 
 const UNTITLED = "Untitled session";
 
+/**
+ * Pure: a saved session's mark from how its last run ended: × when it failed,
+ * was stopped, or never finished (a session working right now gets its live
+ * mark from its window instead).
+ */
+export function savedStatus(s: RecentSession): SessionStatus {
+  if (s.lastRun === "failed") return "bad";
+  if (s.lastRun === "aborted" || s.lastRun === "unfinished") return "stop";
+  return "ok";
+}
+
 function rowTitle(s: RecentSession): string {
   const line = s.preview.trim().split("\n")[0] ?? "";
   return line.length > 0 ? line : UNTITLED;
@@ -202,7 +213,7 @@ export function mergeSidebar(
         key: s.path,
         title: rowTitle(s),
         path: s.path,
-        status: "ok",
+        status: savedStatus(s),
         windowLabel: null,
         here: false,
         mode: "code",
@@ -819,10 +830,12 @@ export interface ModeRow {
 export const SIDEBAR_MODE_ROWS = 30;
 
 /** Pure: a goal's state as a session mark. */
-function goalStatus(goal: GoalSummary): SessionStatus {
+export function goalStatus(goal: GoalSummary): SessionStatus {
   if (goal.status === "running") return "run";
-  if (goal.status === "interrupted") return "ask";
-  return goal.status === "briefing" ? "idle" : "ok";
+  if (goal.stopped || goal.status === "interrupted") return "stop";
+  // Briefing: ✓ once GG Goals has replied (it has a conversation), else nothing yet.
+  if (goal.status === "briefing") return goal.latestSessionPath ? "ok" : "idle";
+  return "ok";
 }
 
 /**
@@ -853,7 +866,7 @@ export function mergeModeSessions(
       key: s.path,
       title: rowTitle(s),
       path: s.path,
-      status: "ok",
+      status: savedStatus(s),
       windowLabel: null,
       here: false,
       mode,

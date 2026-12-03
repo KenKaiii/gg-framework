@@ -4,6 +4,7 @@ import { error as logError, attachConsole } from "@tauri-apps/plugin-log";
 import App from "./App";
 import { revealWindow } from "./agent";
 import { AppErrorBoundary } from "./AppErrorBoundary";
+import { BootSplash } from "./BootSplash";
 import { ZoomController } from "./ZoomController";
 import { TooltipLayer } from "./TooltipLayer";
 import { ImageViewerHost } from "./ImageViewer";
@@ -77,6 +78,9 @@ if (params.get("whatsnew") === "1") {
   // window is transparent (see Rust `open_whatsnew_window`) so the rounded card's
   // corners show through instead of sitting on a hard rectangular window edge.
   document.documentElement.classList.add("whatsnew-root");
+  // The notes window has no launch splash.
+  document.getElementById("boot")?.remove();
+  document.documentElement.removeAttribute("data-booting");
   root.render(
     <Suspense fallback={null}>
       <WhatsNewWindow mode={parseMode(params.get("mode"))} />
@@ -98,4 +102,21 @@ if (params.get("whatsnew") === "1") {
       <RevealOnFirstFrame />
     </>,
   );
+  // The launch splash covers the app until its first page is ready (BootSplash.tsx).
+  const bootEl = document.getElementById("boot");
+  if (bootEl) {
+    const boot = ReactDOM.createRoot(bootEl);
+    boot.render(
+      <BootSplash
+        onDone={() => {
+          // Ready can be marked from the app root's commit; unmount outside it.
+          queueMicrotask(() => {
+            boot.unmount();
+            bootEl.remove();
+          });
+          document.documentElement.removeAttribute("data-booting");
+        }}
+      />,
+    );
+  } else document.documentElement.removeAttribute("data-booting");
 }

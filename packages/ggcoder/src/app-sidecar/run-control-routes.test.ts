@@ -1,6 +1,10 @@
 import type http from "node:http";
 import { describe, expect, it, vi } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
+import { createGoal, readGoal } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import type { SessionRouteContext } from "./route-context.js";
 import { handleRunControlRoutes, resolveThinkingRequest } from "./run-control-routes.js";
 
@@ -65,5 +69,49 @@ describe("POST /new-session", () => {
 
     expect(status).toBe(409);
     expect(newSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /cancel", () => {
+  // Regression: Esc on a goal's briefing question read as a crash, so the
+  // goal reran its turn every time it was reopened.
+  it("marks a goal the user stopped, so reopening it doesn't rerun the turn", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "gg-cancel-goal-"));
+    try {
+      const created = await createGoal(root, { name: "Esc", goal: "g" }, new Date());
+      if (!created.ok) throw new Error(created.error);
+      const ctx = {
+        taskRunAll: false,
+        autopilotCancelled: false,
+        stopFixAll: vi.fn(),
+        runLifecycle: {
+          running: true,
+          generation: 1,
+          state: "idle",
+          cancel: vi.fn(async () => ({ status: "cancelled" })),
+        },
+        pendingCancelDrain: null,
+        session: { drainQueue: () => "" },
+        broadcast: vi.fn(),
+        CANCEL_TIMEOUT_MS: 1000,
+        trophies: { count: vi.fn(async () => {}) },
+        sessionId: "s",
+        goal: { dir: created.value.dir, record: created.value.record },
+      };
+      const res = { writeHead: vi.fn(() => res), end: vi.fn(), headersSent: false };
+      handleRunControlRoutes(
+        ctx as unknown as SessionRouteContext,
+        {} as http.IncomingMessage,
+        res as unknown as http.ServerResponse,
+        "/cancel",
+        "POST",
+      );
+      await vi.waitFor(async () =>
+        expect((await readGoal(created.value.dir))?.stoppedAt).toBeTruthy(),
+      );
+      await vi.waitFor(() => expect(ctx.goal.record.stoppedAt).toBeTruthy());
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 });

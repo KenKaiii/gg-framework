@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { markAppReady } from "./boot";
 
 interface Props {
   children: ReactNode;
@@ -18,6 +19,11 @@ export class AppErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
     return { error: error instanceof Error ? error : new Error(String(error)) };
+  }
+
+  // Lift the launch splash so the crash card shows.
+  override componentDidCatch(): void {
+    markAppReady();
   }
 
   private copy = (): void => {

@@ -25,6 +25,8 @@ pub(crate) enum SessionStatus {
     Bad,
     /// The last run finished.
     Ok,
+    /// The last run was stopped (the user cancelled it, or it was cut off).
+    Stop,
     /// Nothing has run yet.
     Idle,
 }
@@ -345,5 +347,7 @@ mod tests {
         );
         let parsed: SessionStatus = serde_json::from_str("\"ask\"").unwrap();
         assert_eq!(parsed, SessionStatus::Ask);
+        let stopped: SessionStatus = serde_json::from_str("\"stop\"").unwrap();
+        assert_eq!(stopped, SessionStatus::Stop);
     }
 }

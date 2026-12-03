@@ -443,9 +443,12 @@ export function DeckMenu({
         </button>
       )}
       <WindowLayoutButton label="Arrange" />
-      <button type="button" className="key" title={backLabel} onClick={onBack}>
-        {workspaceMode === "chat" ? "All chats" : isGoal ? "All goals" : "Projects"}
-      </button>
+      {/* Chats, videos and goals are listed in the sidebar, so only code goes back. */}
+      {code && (
+        <button type="button" className="key" title={backLabel} onClick={onBack}>
+          All sessions
+        </button>
+      )}
     </>
   );
 }

@@ -1,14 +1,7 @@
-// @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import { MOTION_STARTERS } from "./motion-starters";
-import { MotionStarters } from "./MotionStarters";
 
-afterEach(() => {
-  cleanup();
-});
-
-describe("MotionStarters", () => {
+describe("MOTION_STARTERS", () => {
   it("offers plain, one-line from-scratch video ideas the user finishes in their own words", () => {
     // One chip per job skill; jobs without a job skill get no chip.
     expect(MOTION_STARTERS.map(({ label }) => label)).toEqual([
@@ -35,26 +28,4 @@ describe("MotionStarters", () => {
       expect(hint).not.toMatch(/\n|skill|template|render|fps|easing|CTA|LUFS/i);
     }
   });
-  it.each(MOTION_STARTERS)(
-    "fills the composer with $label without submitting",
-    ({ label, prompt, hint }) => {
-      const onPick = vi.fn();
-      const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
-      render(
-        <form onSubmit={onSubmit}>
-          <MotionStarters onPick={onPick} />
-        </form>,
-      );
-
-      expect(screen.getAllByRole("button")).toHaveLength(MOTION_STARTERS.length);
-      expect(onPick).not.toHaveBeenCalled();
-      const button = screen.getByRole("button", { name: label });
-      expect(button.getAttribute("title")).toBe(hint);
-      fireEvent.click(button);
-
-      expect(onPick).toHaveBeenCalledOnce();
-      expect(onPick).toHaveBeenCalledWith(prompt);
-      expect(onSubmit).not.toHaveBeenCalled();
-    },
-  );
 });

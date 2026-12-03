@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { HERO_PHRASES } from "../../AsciiHero";
-import { dissolve, dissolveTiming } from "./dissolve";
+import { CHAT_PHRASES, GOAL_WORDS, HERO_PHRASES, MOTION_PHRASES } from "../../AsciiHero";
+import { dissolve, dissolveIntro, dissolveTiming } from "./dissolve";
 
 describe("dissolve", () => {
   it("finishes forming each phrase before the next one takes over (regression: abrupt changes)", () => {
@@ -33,5 +33,39 @@ describe("dissolve", () => {
     const centred = dissolve({ words: ["PLAN MODE"], cols: 96, rows: 9 })(-0.5);
     expect(leading(start)).toBe(0);
     expect(leading(centred)).toBeGreaterThan(2);
+  });
+
+  it("rests with clean letters: no stray . or · around their edges", () => {
+    const words = [...HERO_PHRASES];
+    const frame = dissolve({ words, cols: 176, rows: 9 });
+    const { hold, trans } = dissolveTiming(words);
+    for (let n = 0; n < words.length; n++) {
+      const resting = frame(n * (hold + trans) - 1 + hold / 2);
+      expect(resting).toMatch(/█/);
+      expect(resting).not.toMatch(/[.·]/);
+    }
+  });
+});
+
+describe("dissolveIntro", () => {
+  const sets: { words: readonly string[]; cols: number; align?: "start" }[] = [
+    { words: HERO_PHRASES, cols: 176 },
+    { words: CHAT_PHRASES, cols: 176 },
+    { words: MOTION_PHRASES, cols: 176 },
+    { words: GOAL_WORDS, cols: 60, align: "start" },
+    { words: ["NEW SESSION"], cols: 176 },
+  ];
+
+  it("ends on the loop's first frame, so the hand-over doesn't jump", () => {
+    for (const { words, cols, align } of sets) {
+      const intro = dissolveIntro({ words, cols, rows: 9, align });
+      expect(intro.frame(intro.end)).toBe(dissolve({ words, cols, rows: 9, align })(0));
+    }
+  });
+
+  it("starts with the word still unformed", () => {
+    const intro = dissolveIntro({ words: HERO_PHRASES, cols: 176, rows: 9 });
+    expect(intro.end).toBeGreaterThan(intro.start);
+    expect(intro.frame(intro.start)).not.toMatch(/[█▓]/);
   });
 });

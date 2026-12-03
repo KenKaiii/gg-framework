@@ -8,6 +8,8 @@ export interface HomeCard {
   readonly id: string;
   readonly icon: PixelMarkName;
   readonly text: string;
+  /** A line more on what the card does, on hover. */
+  readonly title?: string;
   readonly onPick: () => void;
 }
 
@@ -18,11 +20,16 @@ export interface HomeCard {
  * fresh window.
  */
 export function HomeView({
+  phrases,
+  heading,
   walkers,
   cards,
   lead,
   children,
 }: {
+  /** The hero's phrases and heading, when this page isn't the code one (AsciiHero). */
+  readonly phrases?: readonly string[];
+  readonly heading?: string;
   readonly walkers: readonly ParadeWalker[];
   readonly cards: readonly HomeCard[];
   /** Left of the cards' header row (version, What's new). */
@@ -31,7 +38,7 @@ export function HomeView({
 }): React.ReactElement {
   return (
     <div className="home2">
-      <AsciiHero>
+      <AsciiHero phrases={phrases} heading={heading}>
         <CritterParade walkers={walkers} />
       </AsciiHero>
       <div className="bottom">
@@ -44,7 +51,7 @@ export function HomeView({
           <div className="sugg" role="list" aria-label="Suggestions">
             {cards.map((card) => (
               <div key={card.id} role="listitem" className="sugg-item">
-                <button type="button" className="card" onClick={card.onPick}>
+                <button type="button" className="card" title={card.title} onClick={card.onPick}>
                   <PixelMark name={card.icon} />
                   <span>{card.text}</span>
                 </button>

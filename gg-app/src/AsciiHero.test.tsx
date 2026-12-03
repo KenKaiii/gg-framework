@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AsciiHero } from "./AsciiHero";
+import { AsciiHero, HERO_PHRASES } from "./AsciiHero";
+import { dissolve, dissolveIntro } from "./vendor/ascii-rest/dissolve";
 
 afterEach(() => {
   cleanup();
@@ -56,5 +57,46 @@ describe("AsciiHero heat", () => {
     const [icosa, words] = [...container.querySelectorAll("pre")];
     expect(words?.querySelector(".ah-hot, .ah-warm")).toBeTruthy();
     expect(icosa?.querySelector("span")).toBeNull();
+  });
+});
+
+describe("AsciiHero intro", () => {
+  const motion = (reduce: boolean): void => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: reduce && media.includes("reduce"),
+      media,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  };
+  const settledFirst = dissolve({ words: HERO_PHRASES, cols: 176, rows: 9 })(0);
+
+  it("condenses the first phrase from dust on mount, then rests on it", () => {
+    motion(false);
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const { container } = render(<AsciiHero />);
+    const words = container.querySelectorAll("pre")[1];
+    // Unformed at first paint: no solid strokes yet.
+    expect(words?.textContent).not.toMatch(/[█▓]/);
+    const intro = dissolveIntro({ words: HERO_PHRASES, cols: 176, rows: 9 });
+    const lead = (intro.end - intro.start) * 1000;
+    for (let ms = 0; ms <= lead + 100; ms += 50) frames.shift()?.(ms);
+    expect(words?.textContent).toBe(settledFirst);
+  });
+
+  it("shows the first phrase already formed with reduced motion", () => {
+    motion(true);
+    const raf = vi.spyOn(window, "requestAnimationFrame");
+    const { container } = render(<AsciiHero />);
+    expect(container.querySelectorAll("pre")[1]?.textContent).toBe(settledFirst);
+    expect(raf).not.toHaveBeenCalled();
   });
 });

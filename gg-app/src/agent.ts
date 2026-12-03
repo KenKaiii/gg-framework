@@ -2159,6 +2159,14 @@ export async function selectWorkspace(
   });
 }
 
+/** Rust's answer to a switch that a newer one in the same window replaced. */
+const SUPERSEDED_SELECTION = "session selection was superseded";
+
+/** A switch dropped for a newer one: not a failure, the newer switch is what opens. */
+export function isSupersededSelection(e: unknown): boolean {
+  return (e instanceof Error ? e.message : String(e)) === SUPERSEDED_SELECTION;
+}
+
 /** Re-point this window at a coding project. */
 export async function selectProject(cwd: string, sessionPath?: string): Promise<void> {
   await selectWorkspace("code", cwd, sessionPath);
@@ -2324,7 +2332,7 @@ export async function onWindowOrder(cb: (e: WindowOrderEvent) => void): Promise<
 // ── Live sessions across windows (Rust's window_sessions.rs) ───────────────
 
 /** A session's state as the sidebar shows it. */
-export type SessionStatus = "run" | "ask" | "bad" | "ok" | "idle";
+export type SessionStatus = "run" | "ask" | "bad" | "ok" | "stop" | "idle";
 
 /** The kind of session a window holds; a Goal is a code window with a goal. */
 export type WindowSessionMode = "code" | "chat" | "goal" | "motion";

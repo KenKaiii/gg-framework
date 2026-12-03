@@ -53,6 +53,11 @@ const goalRecordSchema = z.object({
   instructions: z.string().max(GOAL_INSTRUCTIONS_MAX).optional(),
   /** Paused by the user: GG Goals stops at the next safe point and doesn't carry on by itself. */
   pausedAt: z.string().optional(),
+  /**
+   * The user stopped GG Goals' run (Esc, Stop): its unfinished turn is theirs,
+   * not a crash, so it doesn't pick itself back up. Cleared when it runs again.
+   */
+  stoppedAt: z.string().optional(),
 });
 
 /** What the app sends to create a goal. Context kinds are re-derived on disk. */
@@ -430,6 +435,23 @@ export async function setGoalPaused(
   });
 }
 
+/** Mark the user stopping GG Goals' run (true), or its running again (false). */
+export async function setGoalStopped(
+  dir: string,
+  stopped: boolean,
+  now: Date,
+): Promise<GoalRecord | null> {
+  return withGoalLock(dir, async () => {
+    const record = await readGoal(dir);
+    if (!record) return null;
+    if (Boolean(record.stoppedAt) === stopped) return record;
+    const { stoppedAt: _was, ...rest } = record;
+    const next: GoalRecord = stopped ? { ...rest, stoppedAt: now.toISOString() } : rest;
+    await writeGoal(dir, next);
+    return next;
+  });
+}
+
 /**
  * The goal's memory: what GG Goals has written down in its folder's
  * MEMORY.md (decisions, the user's preferences and corrections, what's done
@@ -607,6 +629,8 @@ export function goalWasInterrupted(
   workers: ReadonlyArray<{ state: string; recovered?: boolean }>,
 ): boolean {
   if (record.pausedAt) return false;
+  // The user stopped it themselves (Esc): left as they left it.
+  if (record.stoppedAt) return false;
   // Still briefing: only its first reply can be cut off (the window closed
   // or switched away mid-question), which leaves the user with no question
   // to answer and the goal stuck. Started: anything mid-work counts too.

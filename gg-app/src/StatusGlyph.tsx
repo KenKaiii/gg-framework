@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { hotInk, useThemeName } from "./studio-ink";
 import { subscribeTick } from "./studio-ticker";
 import type { SessionStatus } from "./agent";
-import { PixelCheck } from "./PixelCheck";
+import { PixelCheck, PixelCross } from "./PixelCheck";
 
 export type { SessionStatus };
 
@@ -11,12 +11,12 @@ export const STATUS_WORD: Readonly<Record<SessionStatus, string>> = {
   ask: "Needs you",
   bad: "Failed",
   ok: "Done",
+  stop: "Stopped",
   idle: "Idle",
 };
 
-const CHAR: Readonly<Record<Exclude<SessionStatus, "run" | "ok">, string>> = {
+const CHAR: Readonly<Record<Exclude<SessionStatus, "run" | "ok" | "bad" | "stop">, string>> = {
   ask: "?",
-  bad: "×",
   // Nothing has run: an empty column keeps the titles lined up.
   idle: "",
 };
@@ -73,7 +73,7 @@ function Ring({ size }: { readonly size: number }): React.ReactElement {
 
 /**
  * One monospace column in front of every session: a turning ring while it
- * works, `?` when it needs you, `×` failed, a pixel check when done. With `label`, the state
+ * works, `?` when it needs you, a pixel × when it failed or was stopped, a pixel check when done. With `label`, the state
  * is also spoken.
  */
 export function StatusGlyph({
@@ -103,7 +103,15 @@ export function StatusGlyph({
     return () => window.clearTimeout(t);
   }, [n, leaving]);
   const mark = (s: SessionStatus): React.ReactNode =>
-    s === "run" ? <Ring size={size} /> : s === "ok" ? <PixelCheck /> : CHAR[s];
+    s === "run" ? (
+      <Ring size={size} />
+    ) : s === "ok" ? (
+      <PixelCheck />
+    ) : s === "bad" || s === "stop" ? (
+      <PixelCross />
+    ) : (
+      CHAR[s]
+    );
   return (
     <span className="g" data-status={status}>
       {leaving !== null && (

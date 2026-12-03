@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PlanModeLogo, bannerTimeline } from "./PlanModeLogo";
+import { PlanModeLogo } from "./PlanModeLogo";
+import { bannerTimeline } from "./vendor/ascii-rest/dissolve";
 
 afterEach(() => {
   cleanup();

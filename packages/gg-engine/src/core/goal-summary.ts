@@ -114,6 +114,7 @@ export async function summarizeGoal(
     lastActiveDisplay: formatRelativeTime(lastActiveMs),
     latestSessionPath,
     latestSessionId,
+    ...(record.stoppedAt ? { stopped: true } : {}),
     status: goalListStatus(
       record,
       live,

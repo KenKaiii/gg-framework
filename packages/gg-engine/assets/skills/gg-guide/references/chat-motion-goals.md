@@ -7,7 +7,7 @@
 - Goals
 - Common questions
 
-The icon rail on the left has a button for each mode: **Code**, **Chat**, **Goal** and **Motion**. Each opens its own list (**Choose a project**, **Chats**, **Choose a goal** and **Motion**). Code is for working in a project folder. The other three are covered here. Chat and Motion both need a projects folder: set one in **Settings** first. You can switch modes while this window is working: the session you leave keeps working in the background.
+The icon rail on the left has a button for each mode: **Code**, **Chat**, **Goal** and **Motion**. **Code** shows its start page, with your projects in the sidebar. **Chat** and **Motion** open a fresh chat or video straight away, and **Goal** opens the **New goal** page. If this window already has a session of that mode open, its own mode button goes back to it. Earlier chats, videos and goals are listed in the sidebar. Code is for working in a project folder. The other three are covered here. Chat and Motion both need a projects folder: set one in **Settings** first. You can switch modes while this window is working: the session you leave keeps working in the background.
 
 ## Chat
 
@@ -15,9 +15,9 @@ Chat is for talking things through. You don't need a project.
 
 How do I open Chat?
 
-- Click **Chat** on the icon rail. The **Chats** list opens and shows your earlier chats, with a preview, when each was last active and how many messages it has.
-- Click **+ New chat** to start a new one, or click an earlier chat to pick it up again.
-- If no projects folder is set, the list says: "Choose a projects folder in Settings before starting a chat."
+- Click **Chat** on the icon rail, or **New chat** at the top of the sidebar. A fresh chat opens straight away. If this window already has a chat open, the button goes back to it; use **New chat** in the **More** panel to start another.
+- Earlier chats are listed in the sidebar while Chat is picked. Click one to pick it up again.
+- If no projects folder is set, you're taken to **Settings** to choose one first.
 
 What are the chat agents?
 
@@ -57,7 +57,6 @@ Other chat controls (the **More** panel):
 - **Remove folder** (shown once a folder is added) lists the added folders. Click **Remove** next to one to drop it.
 - **Notes** opens a notes pad that is saved on this computer.
 - **Radio** plays internet radio: pick a station, then press **Play** or **Pause** and set the volume.
-- **All chats** goes back to the **Chats** list.
 
 Where do chat files live?
 
@@ -74,8 +73,8 @@ Motion makes short videos and animations from a request: product launches, app w
 
 How do I start a video?
 
-- Click **Motion** on the icon rail. The **Motion** list shows earlier video sessions. Click **+ New video** to start a new one, or reopen an earlier session.
-- Starter chips fill in the start of a request, and you finish the sentence before sending:
+- Click **Motion** on the icon rail, or **New video** at the top of the sidebar. A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
+- On a fresh video's page, starter cards under the animated title fill in the start of a request, and you finish the sentence before sending (point at one to see what it's for):
   - **Make a product launch**
   - **Make an app walkthrough**
   - **Make a website video**
@@ -106,7 +105,7 @@ How is it made and rendered?
 
 Where are videos saved?
 
-- **Motion** sessions are listed like chats. The **More** panel has **New session**, **Notes**, **Radio**, **Export chat**, **Arrange** and **Projects** to go back to the list.
+- **Motion** sessions are listed like chats. The **More** panel has **New session**, **Notes**, **Radio**, **Export chat** and **Arrange**. Earlier videos are in the sidebar.
 
 - Each video gets its own folder inside the `GG Motion` folder in your projects folder.
 - Finished files go in that video's `renders/` folder as versioned `.mp4` files, such as `name-v1.mp4`. Earlier exports are never overwritten.
@@ -125,14 +124,13 @@ A goal is a long-running objective that's too big for one session, for example "
 
 How do I create a goal?
 
-- Click **Goal** on the icon rail. The **Choose a goal** list opens. You can search by name or goal text. Each row shows when the goal was last active and, when it matters, a status: **Running now**, **Paused** or **Interrupted**. Goals still in briefing or finished show no status.
-- Clicking a goal reopens its conversation. A goal is one ongoing conversation, so there's no session list.
-- Click **+ New goal**. In the **New goal** window, fill in:
+- Click **Goal** on the icon rail, or **New goal** at the top of the sidebar. The **New goal** page opens (if this window already has a goal open, the button goes back to it instead). Fill in:
   - **Name**: up to 15 characters.
   - **Goal**: the objective, up to 2000 characters.
   - **Context** (optional): click **Add**, then **Add folders** or **Add files**. Up to 20 items, such as repos, specs or mockups. Remove one with its x button.
   - **Instructions** (optional): rules for the whole goal, up to 4000 characters, for example "Ask before adding dependencies". GG Goals and its workers follow them throughout.
 - **Create goal** stays greyed out until Name and Goal are filled in. The goal opens straight away.
+- Your goals are listed in the sidebar while Goal is picked. Clicking one reopens its conversation. A goal is one ongoing conversation, so there's no session list.
 
 Briefing, then starting:
 
@@ -151,7 +149,7 @@ Goal settings:
 
 - In the **More** panel, click **Goal settings** to change the goal's standing instructions and its attached folders and files, then click **Save**.
 - You can't change settings while the goal is working. Pause it first. GG Goals picks up the change on its next step.
-- **All goals** in the **More** panel goes back to the goal list. Goals also have **Radio**, but no **Notes**, **New session** or **Export chat**.
+- Goals also have **Radio**, but no **Notes**, **New session** or **Export chat**. Use the sidebar to switch to another goal.
 
 Critters model:
 
@@ -159,7 +157,7 @@ Critters model:
 
 Deleting a goal:
 
-- In **Choose a goal**, hover a goal and click the bin icon (**Delete goal**), then **Delete**. This removes the goal and its conversation. Attached folders and files are not touched. It can't be undone. There's no archive.
+- In the sidebar, right-click a goal and choose **Delete…**, then **Delete**. This removes the goal and its conversation. Attached folders and files are not touched. It can't be undone. There's no archive.
 
 Where does goal data live?
 
@@ -169,9 +167,9 @@ Where does goal data live?
 ## Common questions
 
 Q: How do I start a new chat?
-A: Click **Chat** on the icon rail, then **+ New chat**. Inside a chat, use **New chat** in the **More** panel.
+A: Click **Chat** on the icon rail. Inside a chat, use **New chat** in the **More** panel.
 Q: How do I go back to an old chat?
-A: Click it in the sidebar, or click **Chat** on the icon rail and pick it from the **Chats** list. It reopens with the agent that was last active.
+A: Click it in the sidebar. It reopens with the agent that was last active.
 Q: How do I switch to the Therapist or Research agent?
 A: There's no picker. Ask in the chat, or just talk about what you need. The agent hands the whole conversation over when the need changes.
 Q: How do I make GG forget something?
@@ -187,15 +185,15 @@ A: In `GG Chat/.gg/skills/<name>/SKILL.md` inside your projects folder. They loa
 Q: Why can't I start a chat or a video?
 A: Chat and Motion need a projects folder. Choose one in **Settings** first.
 Q: How do I make a video?
-A: Click **Motion** on the icon rail, then **+ New video**. Pick a starter chip or type your request, attach any logo, screenshots or footage, and answer the short question card.
+A: Click **Motion** on the icon rail. Pick a starter card or type your request, attach any logo, screenshots or footage, and answer the short question card.
 Q: Where is my video saved?
 A: In that video's `renders/` folder, inside the `GG Motion` folder in your projects folder, as a versioned `.mp4`. Motion opens the file when it's done.
 Q: How do I change a video Motion made?
-A: Reopen its session from the **Motion** list and say what to change. Only that part changes, and the new render gets a new version number.
+A: Reopen its session from the sidebar and say what to change. Only that part changes, and the new render gets a new version number.
 Q: Can Motion make up images or facts?
 A: No. It uses your real product, words and assets, asks for missing ones, and only generates images if you ask.
 Q: How do I create a goal?
-A: Click **Goal** on the icon rail, then **+ New goal**. Fill in **Name** and **Goal**, optionally add context and instructions, and click **Create goal**.
+A: Click **Goal** on the icon rail. Fill in **Name** and **Goal**, optionally add context and instructions, and click **Create goal**.
 Q: Why isn't my goal doing any work?
 A: New goals start in briefing, where GG Goals only asks questions. Choose the start option or type "start the goal now".
 Q: How do I pause a goal?
@@ -207,7 +205,7 @@ A: In the goal's chat: each worker has a critter row, and the title row counts h
 Q: What happens when a goal is done?
 A: The title row's mark shows a pixel check, and GG Goals writes its summary in the chat.
 Q: How do I delete a goal?
-A: In **Choose a goal**, click the bin icon on its row, then **Delete**. Your attached files are kept, but this can't be undone.
+A: In the sidebar, right-click it, choose **Delete…**, then **Delete**. Your attached files are kept, but this can't be undone.
 Q: Can workers use a cheaper model?
 A: Yes. Set the **Critters** model in the goal's model picker. By default it follows GG Goals.
 Q: Where is goal data stored?

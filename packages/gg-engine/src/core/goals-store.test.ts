@@ -26,6 +26,7 @@ import {
   goalWasInterrupted,
   goalResumePrompt,
   setGoalPaused,
+  setGoalStopped,
   updateGoal,
   GOAL_MEMORY_FILE,
   GOAL_MEMORY_MAX,
@@ -442,6 +443,30 @@ describe("goals store", () => {
     expect(goalWasInterrupted(paused, [toolCall], [])).toBe(false);
     expect((await setGoalPaused(created.value.dir, false, NOW))?.pausedAt).toBeUndefined();
     expect(goalResumePrompt(started)).toMatch(/Don't redo finished work/);
+  });
+
+  // Regression: Esc on a goal's question made it rerun every time it was reopened.
+  it("doesn't pick a goal back up after the user stopped it, until it runs again", async () => {
+    const created = await createGoal(root, { name: "Esc", goal: "g" }, NOW);
+    if (!created.ok) throw new Error(created.error);
+    const briefing = { ...created.value.record, kickoffAt: NOW.toISOString() };
+    const asking = {
+      role: "assistant",
+      content: [{ type: "tool_call", id: "1", name: "ask_user" }],
+    };
+    expect(goalWasInterrupted(briefing, [asking], [])).toBe(true);
+
+    const stopped = await setGoalStopped(created.value.dir, true, NOW);
+    if (!stopped) throw new Error("not stopped");
+    expect(goalWasInterrupted({ ...stopped, kickoffAt: NOW.toISOString() }, [asking], [])).toBe(
+      false,
+    );
+    // Running again clears it, so a real crash later still resumes.
+    const running = await setGoalStopped(created.value.dir, false, NOW);
+    expect(running?.stoppedAt).toBeUndefined();
+    expect(goalWasInterrupted({ ...running!, kickoffAt: NOW.toISOString() }, [asking], [])).toBe(
+      true,
+    );
   });
 
   it("briefs before working and ends on a start question ask_user accepts", async () => {

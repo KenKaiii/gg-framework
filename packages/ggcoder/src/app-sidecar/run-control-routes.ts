@@ -15,6 +15,7 @@ import {
   log,
 } from "@kenkaiiii/gg-core";
 import { openCodeCatalogs } from "@kenkaiiii/gg-engine/internal/core/opencode-catalog-store.js";
+import { setGoalStopped } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import { readBody, json } from "./http.js";
 import {
   ALL_PROVIDERS,
@@ -509,6 +510,21 @@ export function handleRunControlRoutes(
         drained,
       });
       if (result.status === "cancelled") void ctx.trophies.count("cancels", ctx.sessionId);
+      // A goal the user stopped stays stopped: reopening it mustn't rerun
+      // the turn they cancelled as if the app had crashed mid-work.
+      const goal = ctx.goal;
+      if (result.status === "cancelled" && goal) {
+        void setGoalStopped(goal.dir, true, new Date())
+          .then((updated) => {
+            if (updated && ctx.goal?.dir === goal.dir)
+              ctx.goal = { dir: goal.dir, record: updated };
+          })
+          .catch((err: unknown) =>
+            log("WARN", "app-sidecar", "marking the goal stopped failed", {
+              message: err instanceof Error ? err.message : String(err),
+            }),
+          );
+      }
     })().catch((error) => {
       ctx.broadcast("cancel_failed", { error: "cancel_failed", runState: ctx.runLifecycle.state });
       json(res, 500, {

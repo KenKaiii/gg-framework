@@ -11,13 +11,15 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 
 import { NO_MARKS, sessionKey } from "./session-marks";
-import type { DiscoveredProject, RecentSession, WindowSession } from "./agent";
+import type { DiscoveredProject, GoalSummary, RecentSession, WindowSession } from "./agent";
 import {
   SIDEBAR_SESSIONS,
   continuedSidebar,
   prefetchLimit,
   withPage,
   mergeGoals,
+  goalStatus,
+  savedStatus,
   mergeModeSessions,
   mergeSidebar,
   handedOff,
@@ -468,7 +470,47 @@ describe("mode lists", () => {
       windowLabel: "project-3",
     });
     expect(rows[0]?.project.path).toBe("/Users/me/.gg/goals/a");
-    expect(rows[1]?.session.status).toBe("ask");
+    // Cut off mid-work: × like a stopped run, not a question.
+    expect(rows[1]?.session.status).toBe("stop");
+  });
+});
+
+// Regression: a stopped session showed ✓, and a goal's ✓ vanished on switching away.
+describe("saved session marks", () => {
+  const recent = (lastRun?: RecentSession["lastRun"]): RecentSession => ({
+    id: "s",
+    path: "/s/s.jsonl",
+    preview: "Hi",
+    lastActiveDisplay: "1h",
+    messageCount: 2,
+    ...(lastRun ? { lastRun } : {}),
+  });
+  it("marks a session by how its last run ended", () => {
+    expect(savedStatus(recent("completed"))).toBe("ok");
+    expect(savedStatus(recent("unverified"))).toBe("ok");
+    expect(savedStatus(recent())).toBe("ok");
+    expect(savedStatus(recent("failed"))).toBe("bad");
+    expect(savedStatus(recent("aborted"))).toBe("stop");
+    expect(savedStatus(recent("unfinished"))).toBe("stop");
+  });
+  it("keeps a briefing goal's ✓ once it has replied, and × once stopped", () => {
+    const goal = (over: Partial<GoalSummary>): GoalSummary => ({
+      id: "g",
+      name: "G",
+      goal: "g",
+      context: [],
+      path: "/g",
+      createdAt: "",
+      lastActiveMs: 0,
+      lastActiveDisplay: "",
+      latestSessionPath: null,
+      status: "briefing",
+      ...over,
+    });
+    expect(goalStatus(goal({}))).toBe("idle");
+    expect(goalStatus(goal({ latestSessionPath: "/g/s.jsonl" }))).toBe("ok");
+    expect(goalStatus(goal({ latestSessionPath: "/g/s.jsonl", stopped: true }))).toBe("stop");
+    expect(goalStatus(goal({ status: "running", stopped: true }))).toBe("run");
   });
 });
 

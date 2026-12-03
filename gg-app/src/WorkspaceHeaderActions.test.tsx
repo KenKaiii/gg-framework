@@ -189,7 +189,7 @@ describe("DeckMenu", () => {
       "Tasks1",
       "Radio",
       "Arrange",
-      "Projects",
+      "All sessions",
     ]) {
       expect(labels).toContain(label);
     }
@@ -216,6 +216,9 @@ describe("DeckMenu", () => {
     expect(screen.getByRole("button", { name: "New chat" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "Checklist" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Autopilot" })).toBeNull();
+    // Chats are listed in the sidebar, so there is no way back to a list.
+    expect(screen.queryByRole("button", { name: "All chats" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "All sessions" })).toBeNull();
   });
 
   it("offers Add folder fifth in a code window, and runs it from the button", () => {
@@ -258,7 +261,7 @@ describe("DeckMenu", () => {
   it("keeps a Goal window to its settings, radio, layout and the way back", () => {
     renderMenu("code", true);
     const labels = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(labels).toEqual(["Goal settings", "Radio", "Arrange", "All goals"]);
+    expect(labels).toEqual(["Goal settings", "Radio", "Arrange"]);
   });
 });
 

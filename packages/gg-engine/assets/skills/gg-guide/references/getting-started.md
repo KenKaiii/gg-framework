@@ -37,12 +37,12 @@ Every window has the same layout: a narrow icon rail on the left, the session si
 The icon rail, top to bottom (point at a button for its name):
 
 - **Search sessions**: opens the sidebar's search field.
-- A divider, then the four modes. Each opens its own list, where you start or reopen a session:
-  - **Code**: the **Choose a project** list.
-  - **Chat**: the **Chats** list.
-  - **Goal**: the **Choose a goal** list.
-  - **Motion**: the **Motion** list of video sessions.
-  - While a session is open, looking at another mode's list doesn't close it: clicking the session's own mode again (say **Code** after peeking at **Chat**) takes you straight back to it. Click that mode again from the session to see its list.
+- A divider, then the four modes:
+  - **Code**: its start page, with your projects in the sidebar.
+  - **Chat**: a fresh chat, straight away.
+  - **Goal**: the **New goal** page.
+  - **Motion**: a fresh video session, straight away.
+  - Each mode's earlier sessions are listed in the sidebar. If this window already has a session of that mode open, its own mode button goes back to it; a session you leave keeps working in the background.
 - A divider, then **Project checklist**: the open project's Checklist. It only works in a code project.
 - The rail looks the same whether the sidebar is shown or hidden. In a narrow window, the sidebar key slides the session sidebar out from the rail, over the chat; click outside it or press Esc to close it.
 - **Settings**, at the bottom. Pressing it again while in Settings goes back to the page you were on.
@@ -57,18 +57,18 @@ The session sidebar, top to bottom:
   - **Motion**: **Videos**, your video sessions.
   - **Code** (and Home or Settings): **Projects**, below.
     Each row opens like a session row. A window that has one open shows its live state on that row.
-- **Projects**, with a + button (**Open a project**) that opens the project list. Under it, each project shows its critter mark and its recent sessions. A project's critter walks while one of its sessions is working.
+- **Projects**, with a + button (**Open a project**) that asks for a project folder and starts a session in it. Under it, each project shows its critter mark and its recent sessions. A project's critter walks while one of its sessions is working.
 - Click the **Projects** heading to fold the whole list away, and click it again to bring it back. The sidebar remembers this.
 - **Pinned** appears at the top of the sidebar once you pin something, in every mode: pinned sessions and projects in Code, pinned chats in Chat, pinned goals in Goal, pinned videos in Motion. Pinned things stay there in the order you pinned them. A pinned session moves out of its project into **Pinned**, with its project's name beside it. The **Pinned** heading folds the same way as **Projects**, and so do the **Chats**, **Goals** and **Videos** headings.
 - Click a project's row to fold its sessions away, and click again to show them. A chevron on the row shows which way it is. The choice is remembered on this computer. A project with no sessions yet opens its session list instead.
 - Point at a project to see two buttons. The + (tooltip **New session here**; screen readers hear "New session in" and the project name) opens that project's session list, where you start a new session or pick an earlier one. The … (tooltip **More**) opens the project's menu.
 - The project's menu (the … button, or right-click the project) has **New session**, **Fold sessions** (or **Show sessions**), **Pin** (or **Unpin**), **Reveal in Finder** (**Open folder** on Windows and Linux), **Copy path** and **Remove from list**.
-- **Remove from list** takes the project off the sidebar and the project list. Its folder and files stay on your computer. To bring it back, open its folder again with **Open existing** in the project list.
+- **Remove from list** takes the project off the sidebar. Its folder and files stay on your computer. To bring it back, open its folder again with the + next to **Projects**.
 - Right-click a session for **Rename**, **Pin** (or **Unpin**), **Open** (or **Go to its window** when another window has it), **Open in new window**, **Copy title**, **Copy file path**, **Archive** (or **Unarchive**) and **Delete…**. Each item shows a letter you can press while the menu is open; Escape closes it.
 - **Rename** gives the session a title of your own, shown in the sidebar and the session lists.
 - **Pin** moves a session, chat, goal or video into **Pinned** at the top of the sidebar. Pins are remembered on this computer. Right-clicking a goal offers **Pin**, **Open**, **Copy title** and **Delete…**, which deletes the whole goal and its conversation after you confirm (your attached folders and files aren't touched, and it can't be undone). It's greyed out while the goal is open in another window or still working.
 - **Archive** hides a session from the sidebar without deleting anything. Once something is archived, the session and project menus offer **Show archived sessions** (archived rows show dimmed) and **Hide archived sessions**.
-- **Delete…** asks first, then moves the whole conversation, with its saved images, to GG Coder's trash folder (`~/.gg/trash/sessions`). To bring it back, move its files back where they were. You can delete the session open in this window: the window first moves to a fresh session in the same folder (for a goal, to the **Goals** list). It's greyed out while the session is open in another window ("Close its window first") or still working ("Stop it first").
+- **Delete…** asks first, then moves the whole conversation, with its saved images, to GG Coder's trash folder (`~/.gg/trash/sessions`). To bring it back, move its files back where they were. You can delete the session open in this window: the window first moves to a fresh session in the same folder (for a goal, to the **New goal** page). It's greyed out while the session is open in another window ("Close its window first") or still working ("Stop it first").
 - Opening a session keeps its done check until it starts working again, and a session's mark fades from one state to the next.
 - While you search, every match shows, even in folded projects.
 - Each open session is listed once, under its project. Its tooltip says "Open here" or "Open in another window".
@@ -119,7 +119,7 @@ On a fresh window:
 
 - The setup cards above if setup isn't done. Once it is, up to three "Pick up where you left off in <project>." cards, one per recent project.
 - The installed version (for example "v0.122.0"), a **What's new** link and, while an update is out, an "Update to v<version>" key.
-- A start key at the bottom, **Open a project to start a session**, which opens the project list.
+- A start key at the bottom, **Open a project to start a session**, which asks for a project folder.
 
 In an empty code session:
 
@@ -128,17 +128,13 @@ In an empty code session:
 
 ## Projects
 
-- **Code** on the icon rail, or the + next to **Projects** in the sidebar (**Open a project**), opens the **Choose a project** list. It shows every known project, including ones from Claude Code and Codex, each with a small source badge (**GG Coder**, **Claude Code**, **Codex** or **Folder**).
-- Type in the search box ("Search projects…") to filter the list.
-- Click a project to see its earlier sessions:
-  - **+ New session** starts fresh.
+- **Code** on the icon rail shows its start page (or goes back to the open code session). Your projects are listed in the sidebar: point at one and click its + to start a session there.
+- To open a folder that isn't listed, click the + next to **Projects** in the sidebar (**Open a project**) or the start key on Home, **Open a project to start a session**. Pick any folder and a fresh session starts in it. There's no separate project list.
+- A project's full session list: right-click it in the sidebar and choose **All sessions**, or use **All sessions** in the **More** panel of a code window.
+  - **+ New session** starts fresh, and "Search sessions…" searches its whole history.
   - Clicking an earlier session resumes it.
   - A Claude Code or Codex conversation is quietly imported and opens as a GG Coder session.
-  - To get back to the full list, click **Code** on the icon rail.
-- **Open existing** opens any folder on disk as a project.
-- **+ New project** opens the **New project** dialog. Type a name; it's turned into lowercase-with-dashes, and a hint shows the full path it will create inside your projects folder. Press Enter or **Create**, or **Cancel**.
-- The × on a project row (tooltip **Hide from this list**) hides that project. The folder itself is not deleted. Hidden projects stay hidden even if you change your projects folder.
-- If the list can't load, it says **Couldn't load your projects.** With nothing found, it says **No projects yet.**
+- To make a new project, create its folder in the folder picker (or in Finder or Explorer), then open it.
 - Each project also appears in the sidebar under **Projects** with its own critter mark and recent sessions. The critter is picked from the project's folder, so it stays the same in every window. Click the project's row to fold or show its sessions, or the + that appears when you point at it to open its session list.
 
 ## Windows
@@ -158,8 +154,8 @@ In an empty code session:
 - While sessions are live, the menu starts with up to eight of them: "Needs you · <title>" for ones waiting on you, then "Running · <title>" for ones working. Click one to bring its window forward, or to open a session working in the background in a new window. On macOS the number of live sessions shows next to the icon.
 - The menu items, top to bottom:
   - "Update now → v<version>" (only when an update is available; installs it and restarts)
-  - "New chat session" (opens the chat list)
-  - "New code session" (opens the project list)
+  - "New chat session" (opens a fresh chat)
+  - "New code session" (opens Code's start page)
   - "Remote" (turns Remote, the Telegram connection, on; reads "Remote · Turn off" while it's running, and then turns it off)
   - "Settings" (opens Settings)
 - With exactly one window open, the new-session items use it. With several open, they open a new window so no one's work is replaced. If no window is open, one is opened.
@@ -219,7 +215,7 @@ On macOS use Cmd; on Windows and Linux use Ctrl.
 | Tab or Enter          | Pick the highlighted item in the `/` or @ menu                                                           |
 | Escape                | Stop the running reply; close a menu, dialog, the sidebar opened over the chat, or the What's new window |
 | 1–9                   | Pick an answer on a question card (when the composer is empty)                                           |
-| Enter                 | Confirm in the New project and Initialize Git dialogs                                                    |
+| Enter                 | Confirm in the Initialize Git dialog                                                                     |
 | Cmd/Ctrl+Enter        | Create, in the new goal dialog                                                                           |
 | Arrow keys, Home, End | Move through dropdowns, the window layout menu and the About calendar                                    |
 | Up / Down             | Move through the Settings list                                                                           |
@@ -250,10 +246,10 @@ Q: Will my windows come back after I quit?
 A: Yes. Each window reopens with its mode, project, session, position and size, unless its folder was deleted.
 
 Q: How do I remove a project from the list?
-A: Click the × on its row (**Hide from this list**). This only hides it; the folder stays on disk.
+A: Right-click it in the sidebar and choose **Remove from list**. This only hides it; the folder stays on disk.
 
-Q: Where do new projects get created?
-A: In your projects folder, set under **Settings** › **General** › **Project folder**. The **New project** dialog shows the exact path before you create it.
+Q: How do I make a new project?
+A: Click the + next to **Projects** in the sidebar, create a folder in the folder picker, and open it.
 
 Q: How do I update the app?
 A: Click the "Update to v<version>" key on Home, the "Update ready" key at the foot of the sidebar, or "Update now" in the menu-bar menu. It installs and restarts.

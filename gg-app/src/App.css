@@ -2447,6 +2447,40 @@ select {
 .goal-modal .modal-head {
   flex: 0 0 auto;
 }
+/* The New goal page: the New goal form, as a modal-like panel centred on the page. */
+.goal-setup {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-12) var(--space-8);
+}
+.goal-setup-panel {
+  /* Auto margins centre it, and still let a tall form scroll from its top. */
+  margin: auto;
+  width: min(520px, 100%);
+  /* The banner sizes itself to this width (asciiFluidStyle). */
+  container-type: inline-size;
+  color: var(--text);
+}
+.goal-setup-title {
+  /* The banner keeps a blank row above and below for falling grains. */
+  margin: 0 0 var(--space-6);
+  color: var(--bright);
+  font-size: inherit;
+  font-weight: inherit;
+}
+.goal-setup-title .ascii {
+  /* Neighbouring █ glyphs can leave hairline seams at fractional advances. */
+  text-shadow: 0.4px 0 currentColor;
+}
+@media (max-width: 640px) {
+  .goal-setup {
+    padding: var(--space-8) var(--space-6);
+  }
+}
 .goal-add {
   position: relative;
 }
@@ -5617,20 +5651,6 @@ select {
   -webkit-mask-image: linear-gradient(to bottom, #000 60%, rgba(0, 0, 0, 0.25) 100%);
 }
 
-/* Motion's one-click starting points: a wrapping row just above the activity
-   bar, aligned to the same rail as the rest of the live region. */
-.motion-starters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--rail);
-}
-.motion-starter {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--bg) 70%, transparent);
-}
-
 /* Picker list reveal: the loaded rows fade up once when discovery finishes
    (the wrapper mounts once, so filtering doesn't re-trigger it). */
 .picker-reveal {
@@ -7009,4 +7029,57 @@ select {
 .shell-run-err {
   color: var(--warning);
   font-style: italic;
+}
+
+/* ── Launch splash (BootSplash.tsx; #boot is placed in index.html) ── */
+#boot {
+  isolation: isolate;
+}
+/* The shell's own backdrop, on a layer so it can fade while the dust falls. */
+#boot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--bg-wash), var(--bg);
+}
+#boot.boot-out {
+  pointer-events: none;
+}
+#boot.boot-out::before {
+  opacity: 0;
+  transition: opacity 360ms var(--ease-out);
+}
+.boot-gg {
+  color: var(--bright);
+}
+/* Waiting: a slow band of light across the settled letters. */
+.boot-gg.boot-shimmer {
+  background: linear-gradient(
+      100deg,
+      color-mix(in srgb, var(--bright) 62%, transparent) 40%,
+      var(--bright) 50%,
+      color-mix(in srgb, var(--bright) 62%, transparent) 60%
+    )
+    0 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: boot-shimmer 2.2s linear infinite;
+  animation-play-state: var(--loop-play-state, running);
+}
+@keyframes boot-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-gg.boot-shimmer {
+    animation: none;
+    background: none;
+    color: var(--bright);
+  }
 }

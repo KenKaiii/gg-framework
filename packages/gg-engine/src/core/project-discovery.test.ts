@@ -368,6 +368,27 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(projects.some((p) => p.path.endsWith("arbitrary-store-name"))).toBe(false);
   });
 
+  // Regression: every saved session showed ✓, even one whose run was stopped.
+  it("reports how each session's last run ended, from its run journal", async () => {
+    const projectPath = path.join(tmp, "projects", "runs");
+    const dir = path.join(state.sessionsDir, encodeCwd(projectPath));
+    await fs.mkdir(projectPath, { recursive: true });
+    await writeSession(dir, projectPath);
+    const file = path.join(dir, "session.jsonl");
+    const run = (kind: string, data: object): string =>
+      `${JSON.stringify({ type: "custom", kind, data: { version: 1, ...data } })}\n`;
+    const lastRun = async () => (await listRecentSessions(projectPath))[0]?.lastRun;
+
+    expect(await lastRun()).toBeUndefined();
+    await fs.appendFile(file, run("run_started", { generation: 1, afterMessageCount: 1 }));
+    expect(await lastRun()).toBe("unfinished");
+    await fs.appendFile(file, run("run_finished", { generation: 1, outcome: "aborted" }));
+    expect(await lastRun()).toBe("aborted");
+    await fs.appendFile(file, run("run_started", { generation: 2, afterMessageCount: 1 }));
+    await fs.appendFile(file, run("run_finished", { generation: 2, outcome: "completed" }));
+    expect(await lastRun()).toBe("completed");
+  });
+
   it("lists recent sessions only from an explicit agent session root", async () => {
     const projectPath = path.join(tmp, "projects", "shared-root");
     const chatSessionsDir = path.join(tmp, ".gg", "chat-sessions", "general");

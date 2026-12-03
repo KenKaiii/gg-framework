@@ -24,9 +24,9 @@ A session is one conversation with GG in one window. This page covers starting, 
 
 ## Starting a new session
 
-- Click a mode on the icon rail (**Code**, **Chat**, **Goal** or **Motion**). For Code, choose a project in **Choose a project** and click **+ New session**.
-- **New session** in the sidebar goes back to Home, where you can start fresh.
-- In the sidebar, point at a project and click its + (**New session here**) to open its session list, then click **+ New session**.
+- Click a mode on the icon rail (**Code**, **Chat**, **Goal** or **Motion**). For Code, click the + next to a project in the sidebar, or open a new folder with **Open a project**. **Chat** and **Motion** open a fresh session straight away, and **Goal** opens the **New goal** page.
+- **New session** at the top of the sidebar goes back to Home, where you can start fresh. While Chat is picked it reads **New chat** and opens a fresh chat; while Goal is picked it reads **New goal** and opens the **New goal** page.
+- In the sidebar, point at a project and click its + (**New session here**) to start a fresh session in it right away.
 - Inside a window, open the **More** panel and click **New session** (in a Chat window it reads **New chat**). It starts a fresh session in the same window and project.
 - New session is greyed out while GG is running. Stop the run or wait for it to finish first.
 - A new session starts with an empty context. Skills and MCP tools added since the last session are picked up.
@@ -34,14 +34,14 @@ A session is one conversation with GG in one window. This page covers starting, 
 ## Resuming an earlier session
 
 - The sidebar lists each project's recent sessions under **Projects**. Click one to reopen it. Each row starts with its status mark (see `getting-started.md`).
-- For the full list, point at the project in the sidebar and click its + (**New session here**), or click **Code** on the icon rail and pick the project. Its earlier sessions are listed.
+- For the full list, right-click the project in the sidebar and choose **All sessions**, or use **All sessions** in the **More** panel of a code window. Its earlier sessions are listed, with a search box and **+ New session**.
 - Clicking a project's row in the sidebar folds its sessions away, or shows them again. A chevron shows which way it is, and the choice is remembered on this computer. A search shows every match, even in folded projects.
 - A session that is open in a window is listed once, under its project, with "Open here" or "Open in another window" in its tooltip.
 - Each row shows a preview of the conversation, when it was last active, and how many messages it has (for example "42 msgs").
 - Click a row to reopen it. If the session is already open in another window, that window comes to the front instead. Otherwise it opens here, even while this window is working: the session you leave keeps working in the background, with a turning ring on its row, and clicking it again picks it back up. The transcript comes back as the real back-and-forth, including files you referenced.
 - If the project has none yet, the list says **No previous sessions yet.** If the list fails to load, click **Try again**.
 - To search, click **Search sessions** on the rail or at the top of the sidebar and type part of a session title or project name.
-- To go back to the list from an open window, use **Projects** in the **More** panel (**All chats** in a Chat window, **All goals** in a Goal window).
+- To go back to the project's sessions from an open code window, use **All sessions** in the **More** panel. Chats, videos and goals are listed in the sidebar.
 
 ## Claude Code and Codex conversations
 
@@ -51,7 +51,7 @@ A session is one conversation with GG in one window. This page covers starting, 
 
 ## Hiding and deleting
 
-- A project can be hidden from the **Choose a project** list with its x button (**Hide from this list**).
+- A project can be taken off the sidebar with **Remove from list** in its right-click menu.
 - The session list has no delete button. Saved sessions are files under `~/.gg/sessions`. Deleting files there removes that history; do it with GG Coder closed. See `troubleshooting-and-data.md`.
 - Old sessions are pruned at startup based on a retention setting. Chat agents' conversations and sub-agent transcripts keep 30 days. A goal's conversations are never pruned while the goal exists.
 - Pruned conversations, and files you attached (`<project>/.gg/uploads`) unused for 30 days, go to `~/.gg/trash/<date>/` first, under their original path, and are deleted for good after 7 days. To bring one back, move it from there to the same place under `~/.gg`.
@@ -79,7 +79,7 @@ The row at the top of every window's main panel. It is frosted, so the chat scro
 - Right, in Code windows: **Commit** with the number of uncommitted files, **Clean** when there is nothing to commit, or **Initialize Git** when the folder isn't a git repository yet.
 - Right, in a started Goal: one readout with a status mark, the working/done/failed counts that aren't zero, and the pause/play button.
 - XP gains float up briefly from the right of the row.
-- There's no back button in the title row. Use the sidebar, the rail, or **Projects** / **All chats** / **All goals** in the **More** panel.
+- There's no back button in the title row. Use the sidebar, the rail, or **All sessions** in the **More** panel (code windows).
 
 ## The More panel
 
@@ -98,7 +98,7 @@ The deck runs along the bottom of the window. Its **More** key (shown as ⋯) op
 - **Radio**: internet radio.
 - **Export chat**: save the conversation as Markdown.
 - **Arrange**: tidy the open windows on screen.
-- **Projects** / **All chats** / **All goals**: back to the list.
+- **All sessions** (Code): this project's full session list.
 
 ## Context usage and compaction
 

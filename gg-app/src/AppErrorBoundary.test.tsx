@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AppErrorBoundary } from "./AppErrorBoundary";
+import { isAppReady, resetAppReadyForTests } from "./boot";
 
 afterEach(() => {
   cleanup();
@@ -61,5 +62,16 @@ describe("AppErrorBoundary", () => {
     );
     expect(screen.getByText("fine")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("lifts the launch splash so the crash card shows", () => {
+    resetAppReadyForTests();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <AppErrorBoundary>
+        <Boom />
+      </AppErrorBoundary>,
+    );
+    expect(isAppReady()).toBe(true);
   });
 });

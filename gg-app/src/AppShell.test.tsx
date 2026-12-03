@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -657,5 +665,31 @@ describe("shellLayoutFor with the preview open", () => {
     act(() => result.current.setAsideOpen(false));
     expect(result.current.layout).toBe("open");
     expect(result.current.peek).toBe(false);
+  });
+});
+
+describe("the sidebar's new key", () => {
+  it.each([
+    ["chat", "New chat"],
+    ["goal", "New goal"],
+    ["motion", "New video"],
+    ["code", "New session"],
+  ] as const)("in %s is named %s", (view, name) => {
+    const base = props();
+    const onNewSession = vi.fn();
+    render(
+      <AppShell
+        {...base}
+        sidebar={{
+          ...base.sidebar,
+          view,
+          modeList: { rows: [], loading: false, error: null },
+          onNewSession,
+        }}
+      />,
+    );
+    const nav = screen.getByRole("navigation", { name: "Sessions" });
+    fireEvent.click(within(nav).getByRole("button", { name }));
+    expect(onNewSession).toHaveBeenCalledOnce();
   });
 });

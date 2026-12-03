@@ -30,4 +30,10 @@ export interface RecentSession {
   source?: ProjectSource;
   /** The chat agent a chat session belongs to; absent for coding sessions. */
   chatAgent?: ChatAgentId;
+  /**
+   * How its last run ended, from the session's run journal: "unfinished" when
+   * it started and never finished (stopped by a crash, or still running).
+   * Absent when it has never run.
+   */
+  lastRun?: "completed" | "failed" | "aborted" | "unverified" | "unfinished";
 }

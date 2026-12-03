@@ -23,4 +23,6 @@ export interface GoalSummary {
    * mid-work), or idle (started, not working: done, or waiting to be opened again).
    */
   status: "briefing" | "running" | "paused" | "interrupted" | "idle";
+  /** The user stopped its last run (Esc), and it hasn't run since. */
+  stopped?: boolean;
 }

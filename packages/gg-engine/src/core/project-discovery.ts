@@ -916,6 +916,10 @@ async function readSessionSummary(file: string): Promise<ParsedRecentSession | n
     let preview = "";
     let label = "";
     let valid = false;
+    // The run journal (session-manager's run_started / run_finished): how the
+    // last run ended, for the sidebar's mark.
+    let lastRun: RecentSession["lastRun"];
+    let openRun: number | null = null;
 
     try {
       for await (const line of rl) {
@@ -929,6 +933,8 @@ async function readSessionSummary(file: string): Promise<ParsedRecentSession | n
             timestamp?: string;
             label?: unknown;
             message?: { role?: string; content?: unknown };
+            kind?: string;
+            data?: { version?: number; generation?: number; outcome?: unknown };
           };
           if (!valid) {
             if (entry.type !== "session") return null;
@@ -941,7 +947,24 @@ async function readSessionSummary(file: string): Promise<ParsedRecentSession | n
             if (entry.timestamp) lastActivity = entry.timestamp;
             continue;
           }
-          if (entry.type === "label" && typeof entry.label === "string" && entry.label.trim()) {
+          if (entry.type === "custom" && entry.data?.version === 1) {
+            const generation = entry.data.generation;
+            if (entry.kind === "run_started" && typeof generation === "number") {
+              openRun = generation;
+              lastRun = "unfinished";
+            } else if (
+              entry.kind === "run_finished" &&
+              generation === openRun &&
+              isRunOutcome(entry.data.outcome)
+            ) {
+              openRun = null;
+              lastRun = entry.data.outcome;
+            }
+          } else if (
+            entry.type === "label" &&
+            typeof entry.label === "string" &&
+            entry.label.trim()
+          ) {
             label = entry.label.replace(/\s+/g, " ").trim().slice(0, 80);
           } else if (entry.type === "message") {
             messageCount += 1;
@@ -969,11 +992,22 @@ async function readSessionSummary(file: string): Promise<ParsedRecentSession | n
           lastActiveDisplay: rel(lastActivity),
           lastActiveMs: Date.parse(lastActivity) || 0,
           messageCount,
+          ...(lastRun ? { lastRun } : {}),
         }
       : null;
   } catch {
     return null;
   }
+}
+
+const RUN_OUTCOMES: ReadonlySet<unknown> = new Set([
+  "completed",
+  "failed",
+  "aborted",
+  "unverified",
+]);
+function isRunOutcome(v: unknown): v is "completed" | "failed" | "aborted" | "unverified" {
+  return RUN_OUTCOMES.has(v);
 }
 
 function rel(timestamp: string): string {

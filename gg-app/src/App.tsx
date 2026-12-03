@@ -67,11 +67,14 @@ import {
   type PromptSegment,
   answerAskUser,
   selectWorkspace,
+  isSupersededSelection,
+  getSettings,
   importTranscript,
   openProjectPath,
   focusWindow,
   openSessionWindow,
   setProjectHidden,
+  listSessionPage,
   reportWindowSession,
   type SessionStatus,
   type WindowSessionMode,
@@ -132,7 +135,7 @@ import { MemoryModal } from "./MemoryModal";
 import { GoalSettingsModal } from "./GoalSettingsModal";
 import { isHiddenScroller } from "./transcript-pin";
 import { emptyTranscriptStatus } from "./transcript-status";
-import { MotionStarters } from "./MotionStarters";
+import { MOTION_STARTERS } from "./motion-starters";
 import { ConfirmModal } from "./ConfirmModal";
 import { InitGitModal } from "./InitGitModal";
 import type { PlanDecision } from "./PlanDecisionNotice";
@@ -141,12 +144,12 @@ import { PlanReviewModal } from "./PlanReviewModal";
 import { McpElicitModal } from "./McpElicitModal";
 import { ProjectPicker } from "./ProjectPicker";
 import { type DraftEnhancement, followDraftEdit, rebaseSegments } from "./PromptEnhancement";
-import { ChatPicker } from "./ChatPicker";
-// The goal list and its New goal modal load on demand: they are only needed
-// once someone opens Goals.
-const GoalPicker = lazy(() =>
-  import("./GoalPicker").then((module) => ({ default: module.GoalPicker })),
+import { chatWorkspacePath, motionWorkspacePath } from "./motion-workspace";
+// The New goal page loads on demand: it is only needed once someone opens Goals.
+const GoalSetup = lazy(() =>
+  import("./GoalSetup").then((module) => ({ default: module.GoalSetup })),
 );
+import { CHAT_PHRASES, MOTION_PHRASES } from "./AsciiHero";
 import { HomeView, type HomeCard } from "./HomeView";
 import { HomeLead } from "./HomeLead";
 import { paradeOf } from "./CritterParade";
@@ -154,7 +157,7 @@ import { planOutcomes } from "./plan-outcome";
 import { projectCritter } from "./critter-silhouette";
 import { StudioIcon } from "./studio-icons";
 import { SettingsModal } from "./SettingsModal";
-import type { EntryView } from "./app-entry-view";
+import { railStart, type EntryView } from "./app-entry-view";
 import { peekIsOpen, useShell } from "./useShell";
 import { AppShell } from "./AppShell";
 import type { IconRailProps, StartMode } from "./IconRail";
@@ -236,6 +239,7 @@ import { usePromptHistory } from "./usePromptHistory";
 import { usePromptEnhance } from "./usePromptEnhance";
 import { shellCommandFromInput, shellItemFromHistory, useShellRuns } from "./useShellRuns";
 import { filterShellSuggestions, shellEnterPicks } from "./shell-menu";
+import { markAppReady } from "./boot";
 import "./App.css";
 import { queueIdsForBubbles } from "./queued-bubble";
 import "./Deck.css";
@@ -434,6 +438,8 @@ function App(): React.ReactElement {
   // "done" state, which PERSISTS until the next run starts — the window really
   // is finished until you ask for something else (see window-glow.ts).
   const [hasFinishedRun, setHasFinishedRun] = useState(false);
+  // That run was stopped (Esc, Stop): the sidebar marks it × rather than ✓.
+  const [lastRunStopped, setLastRunStopped] = useState(false);
 
   // Stable per window: seeded off the label, so a tiled grid never shows the
   // same glow twice, and a given window keeps its placement across reloads.
@@ -448,6 +454,7 @@ function App(): React.ReactElement {
     if (running) {
       wasRunning.current = true;
       setHasFinishedRun(false);
+      setLastRunStopped(false);
       return;
     }
     if (!wasRunning.current) return;
@@ -622,7 +629,11 @@ function App(): React.ReactElement {
     homeRefreshSignal,
     setHomeRefreshSignal,
     closeTraySettings,
-  } = useTrayIntents({ needsProject, setWorkspaceMode, setEntryView, setShowPicker });
+  } = useTrayIntents({
+    // Called only after mount, once these (below) exist.
+    onNewChat: () => openFresh("chat"),
+    onNewCode: () => showCodeHome(),
+  });
   // Initialize-git modal (shown via the top-right button when not yet a repo).
   const [showInitGit, setShowInitGit] = useState(false);
   // True once the initial hydrate (state + models + commands + history) has
@@ -1196,6 +1207,7 @@ function App(): React.ReactElement {
     stickToBottomRef,
     liveText,
     onGoalNeedsResume: resumeCutOffGoal,
+    onRunEnd: (run) => setLastRunStopped(run.outcome === "cancelled"),
   });
 
   // Run the connect/ready flow against the current sidecar and hydrate state,
@@ -1483,6 +1495,12 @@ function App(): React.ReactElement {
     // connected window (needsProject stays false there).
     if (!needsProject) void hydrate();
   }, [needsProject, hydrate, hydrateNonce]);
+
+  // The launch splash lifts once the first real page is showing: Home, or the
+  // restored session (or its connect error) once hydrated.
+  useEffect(() => {
+    if (restoreChecked && (needsProject || hydrated)) markAppReady();
+  }, [restoreChecked, needsProject, hydrated]);
 
   // Open Tasks in the deck, refreshing the list from the sidecar first so it
   // reflects any tasks the agent just added.
@@ -2707,13 +2725,9 @@ function App(): React.ReactElement {
   const pickedMode: SidebarView | null = needsProject
     ? entryView === "projects"
       ? "code"
-      : entryView === "chats"
-        ? "chat"
-        : entryView === "goals"
-          ? "goal"
-          : entryView === "motion"
-            ? "motion"
-            : null
+      : entryView === "goals"
+        ? "goal"
+        : null
     : showPicker
       ? pickerFor
       : null;
@@ -2742,7 +2756,9 @@ function App(): React.ReactElement {
         : currentErrorId !== null
           ? "bad"
           : hasFinishedRun
-            ? "ok"
+            ? lastRunStopped
+              ? "stop"
+              : "ok"
             : "idle";
   const firstPrompt = firstPromptTitle(items);
   const sessionTitle = state?.goal
@@ -2908,36 +2924,93 @@ function App(): React.ReactElement {
     }
     return false;
   };
-  const startMode = (mode: StartMode, project: string | null = null): void => {
-    // Browsing another mode's list over an open session, its own mode goes
-    // back to that session instead of opening its list.
-    const ownMode: StartMode = state?.goal ? "goal" : workspaceMode;
-    if (!needsProject && project === null && mode === ownMode && (showPicker || settingsOpen)) {
-      showScreen(() => {
-        setShowPicker(false);
-        setPickerFor(null);
-        setSettingsOpen(false);
+  // A fresh chat or video in the mode's own folder, as New session does for a project.
+  const openFresh = (mode: "chat" | "motion"): void => {
+    // A window the tray just built hasn't checked setup yet; the folder check
+    // below still catches a missing workspace folder.
+    if (setup.checked && !gateSetup()) return;
+    const agent = mode === "chat" ? (state?.chatAgent ?? "general") : "general";
+    void getSettings()
+      .then((settings) => {
+        const root = settings?.projectsRoot.trim() ?? "";
+        if (!root) throw new Error("set a workspace folder in Settings first");
+        const cwd = mode === "motion" ? motionWorkspacePath(root) : chatWorkspacePath(root);
+        return selectWorkspace(mode, cwd, undefined, agent);
+      })
+      .then(() =>
+        showScreen(() => {
+          setWorkspaceMode(mode);
+          setShowPicker(false);
+          setPickerFor(null);
+          setSettingsOpen(false);
+          resetForChosenProject();
+        }),
+      )
+      .catch((e: unknown) => {
+        if (isSupersededSelection(e)) return;
+        toast(
+          `Couldn't start a new ${mode === "motion" ? "video" : "chat"}: ${e instanceof Error ? e.message : String(e)}`,
+          "error",
+        );
       });
+  };
+  const startMode = (mode: StartMode, project: string | null = null): void => {
+    // A project's own list (sidebar "All sessions") always opens it.
+    if (project === null) {
+      const ownMode: StartMode = state?.goal ? "goal" : workspaceMode;
+      const start = railStart(mode, { ownMode, needsProject });
+      if (start === "return") {
+        showScreen(() => {
+          setShowPicker(false);
+          setPickerFor(null);
+          setSettingsOpen(false);
+        });
+      } else if (start === "fresh") {
+        if (mode === "chat" || mode === "motion") openFresh(mode);
+      } else if (start === "goal-setup") openGoalSetup();
+      else showCodeHome();
       return;
     }
     if (!gateSetup()) return;
-    const view: EntryView =
-      mode === "code"
-        ? "projects"
-        : mode === "chat"
-          ? "chats"
-          : mode === "goal"
-            ? "goals"
-            : "motion";
     showScreen(() => {
       setPickerProject(project);
       setPickerNonce((n) => n + 1);
       setSettingsOpen(false);
       if (needsProject) {
-        setWorkspaceMode(mode === "chat" ? "chat" : mode === "motion" ? "motion" : "code");
-        setEntryView(view);
+        setWorkspaceMode("code");
+        setEntryView("projects");
       } else {
-        setPickerFor(mode);
+        setPickerFor("code");
+        setShowPicker(true);
+      }
+    });
+  };
+  // Code's start page (hero, recent projects, Open a project), with the
+  // projects in the sidebar; over an open chat or goal it's an overlay.
+  const showCodeHome = (): void =>
+    showScreen(() => {
+      setSettingsOpen(false);
+      setPickerProject(null);
+      if (needsProject) {
+        setWorkspaceMode("code");
+        setEntryView("home");
+      } else {
+        setPickerFor("code");
+        setShowPicker(true);
+      }
+    });
+  // The New goal page, over an open session or in a fresh window.
+  const openGoalSetup = (): void => {
+    if (!gateSetup()) return;
+    showScreen(() => {
+      setPickerProject(null);
+      setPickerNonce((n) => n + 1);
+      setSettingsOpen(false);
+      if (needsProject) {
+        setWorkspaceMode("code");
+        setEntryView("goals");
+      } else {
+        setPickerFor("goal");
         setShowPicker(true);
       }
     });
@@ -2957,12 +3030,13 @@ function App(): React.ReactElement {
       const cwd = state.cwd;
       void selectWorkspace(workspaceMode, cwd, undefined, state.chatAgent ?? "general")
         .then(onProjectChosen)
-        .catch((e: unknown) =>
+        .catch((e: unknown) => {
+          if (isSupersededSelection(e)) return;
           toast(
             `Couldn't start a new session: ${e instanceof Error ? e.message : String(e)}`,
             "error",
-          ),
-        );
+          );
+        });
       return;
     }
     if (items.length > 0) void startNewSession();
@@ -3011,9 +3085,60 @@ function App(): React.ReactElement {
           resetForChosenProject();
         }),
       )
-      .catch((e: unknown) =>
+      .catch((e: unknown) => {
+        if (isSupersededSelection(e)) return;
         toast(
           `Couldn't start a new session: ${e instanceof Error ? e.message : String(e)}`,
+          "error",
+        );
+      });
+  };
+  // Code starts from a folder on disk: the folder picker, then a fresh session there.
+  const openProjectFolder = (): void => {
+    if (!gateSetup()) return;
+    void open({ directory: true, multiple: false, title: "Open a project" })
+      .then((picked) => {
+        if (typeof picked !== "string") return;
+        // Removed from the sidebar earlier? Opening it again brings it back.
+        void setProjectHidden(picked, false).catch(() => {});
+        newSessionIn(picked);
+      })
+      .catch((e: unknown) =>
+        toast(
+          `Couldn't open the folder picker: ${e instanceof Error ? e.message : String(e)}`,
+          "error",
+        ),
+      );
+  };
+  // "Pick up where you left off": the project's newest session, opened as a
+  // sidebar click would (its own window if it's open in one); none yet, a fresh one.
+  const resumeLatest = (project: SidebarProject): void => {
+    void listSessionPage(project.path, { limit: 1 })
+      .then(({ sessions: [latest] }) => {
+        if (!latest) {
+          newSessionIn(project.path);
+          return;
+        }
+        const listed = project.sessions.find((s) => s.path === latest.path);
+        onSidebarSession(
+          listed ?? {
+            key: latest.path,
+            title: latest.preview,
+            path: latest.path,
+            status: "ok",
+            windowLabel: null,
+            here: false,
+            mode: "code",
+            when: latest.lastActiveDisplay,
+            source: latest.source,
+            chatAgent: latest.chatAgent,
+          },
+          project,
+        );
+      })
+      .catch((e: unknown) =>
+        toast(
+          `Couldn't open ${project.name}: ${e instanceof Error ? e.message : String(e)}`,
           "error",
         ),
       );
@@ -3021,8 +3146,11 @@ function App(): React.ReactElement {
   const onSidebarSession = (session: SidebarSession, project: SidebarProject): void => {
     shell.closePeek();
     const route = routeSessionClick(session, windowLabel);
-    const fail = (verb: string) => (e: unknown) =>
+    const fail = (verb: string) => (e: unknown) => {
+      // Clicked another session before this one opened: that one wins, no error.
+      if (isSupersededSelection(e)) return;
       toast(`Couldn't ${verb}: ${e instanceof Error ? e.message : String(e)}`, "error");
+    };
     if (route.kind === "focus") {
       void focusWindow(route.label).catch(fail("switch to that window"));
     } else if (route.kind === "stay") {
@@ -3121,7 +3249,13 @@ function App(): React.ReactElement {
     homeCurrent: needsProject && entryView === "home",
     onNewSession: () => {
       shell.closePeek();
-      goNewSession();
+      // The key starts one of the mode the sidebar shows, which can differ
+      // from the open session's (a chat open under Code's start page).
+      const own: SidebarView | null = needsProject ? null : state?.goal ? "goal" : workspaceMode;
+      if (sidebarView === "goal") openGoalSetup();
+      else if (sidebarView === own) goNewSession();
+      else if (sidebarView === "code") showCodeHome();
+      else openFresh(sidebarView);
     },
     onSession: onSidebarSession,
     onProject: (project) => {
@@ -3134,7 +3268,7 @@ function App(): React.ReactElement {
     },
     onAddProject: () => {
       shell.closePeek();
-      startMode("code");
+      openProjectFolder();
     },
     onSessionNewWindow: (session, project) => {
       void openSessionWindow({
@@ -3218,7 +3352,7 @@ function App(): React.ReactElement {
             id: p.path,
             icon: "folder",
             text: `Pick up where you left off in ${p.name}.`,
-            onPick: () => startMode("code", p.path),
+            onPick: () => resumeLatest(p),
           }));
   const sessionCards: HomeCard[] = [];
   if (workspaceMode === "code" && !state?.goal) {
@@ -3259,6 +3393,17 @@ function App(): React.ReactElement {
       });
   }
 
+  // Motion's starting points: each fills the start of a request to finish.
+  if (workspaceMode === "motion")
+    for (const starter of MOTION_STARTERS)
+      sessionCards.push({
+        id: starter.label,
+        icon: "play",
+        text: starter.label,
+        title: starter.hint,
+        onPick: () => fillComposer(starter.prompt),
+      });
+
   const shellView = (
     view: {
       title: React.ReactNode;
@@ -3288,6 +3433,18 @@ function App(): React.ReactElement {
     </AppShell>
   );
 
+  // A fresh window's Home, and Code's start page over an open chat or goal.
+  const codeHome = (
+    <HomeView walkers={homeWalkers} cards={startCards} lead={<HomeLead appUpdate={appUpdate} />}>
+      <button type="button" className="start-deck" onClick={openProjectFolder}>
+        <span className="ph">Open a project to start a session</span>
+        <span className="send" aria-hidden="true">
+          <StudioIcon name="up" size={14} />
+        </span>
+      </button>
+    </HomeView>
+  );
+
   // Show explicit recovery feedback while Rust resolves this window's durable
   // target. This branch used to paint only the dark background, which looked
   // indistinguishable from a dead/black webview during a slow recovery.
@@ -3311,20 +3468,14 @@ function App(): React.ReactElement {
               ? { title: <span>New session</span>, mainLabel: "New session" }
               : entryView === "settings"
                 ? { title: null, mainLabel: "Settings", bareHead: true, side: settingsSide }
-                : { title: null, mainLabel: "Choose a session", overlayHead: true, headSlot: true },
+                : {
+                    title: null,
+                    mainLabel: entryView === "goals" ? "New goal" : "Choose a session",
+                    overlayHead: true,
+                    headSlot: true,
+                  },
             entryView === "home" ? (
-              <HomeView
-                walkers={homeWalkers}
-                cards={startCards}
-                lead={<HomeLead appUpdate={appUpdate} />}
-              >
-                <button type="button" className="start-deck" onClick={() => startMode("code")}>
-                  <span className="ph">Open a project to start a session</span>
-                  <span className="send" aria-hidden="true">
-                    <StudioIcon name="up" size={14} />
-                  </span>
-                </button>
-              </HomeView>
+              codeHome
             ) : entryView === "settings" ? (
               <SettingsScreen
                 initialTab={settingsTab}
@@ -3333,21 +3484,22 @@ function App(): React.ReactElement {
               />
             ) : entryView === "goals" ? (
               <Suspense fallback={null}>
-                <GoalPicker onChosen={onProjectChosen} />
+                <GoalSetup
+                  onChosen={() => {
+                    // The sidebar's goal list reloads to show the new goal.
+                    setHomeRefreshSignal((n) => n + 1);
+                    onProjectChosen();
+                  }}
+                />
               </Suspense>
-            ) : entryView === "chats" ? (
-              <ChatPicker onChosen={onProjectChosen} />
-            ) : entryView === "motion" ? (
-              <ChatPicker mode="motion" onChosen={onProjectChosen} />
             ) : (
-              <ProjectPicker
-                // A new start (no project asked for) is the project list,
-                // never the last project's sessions.
-                key={`${pickerProject ?? "projects"}:${pickerNonce}`}
-                initialProjectPath={pickerProject}
-                onChosen={onProjectChosen}
-                // Every window can return to the mode-neutral home screen.
-              />
+              pickerProject && (
+                <ProjectPicker
+                  key={`${pickerProject}:${pickerNonce}`}
+                  projectPath={pickerProject}
+                  onChosen={onProjectChosen}
+                />
+              )
             ),
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
@@ -3381,24 +3533,17 @@ function App(): React.ReactElement {
     );
   }
 
-  // Picker reopened over an already-open workspace (Back, or a sidebar mode).
-  // Choosing a session resets and re-hydrates this window; closing it goes
-  // back to the session.
+  // The project list or New goal page over an already-open workspace (Back,
+  // or a rail mode). Choosing a session or creating a goal resets and
+  // re-hydrates this window; closing it goes back to the session.
   if (showPicker) {
-    const picking: StartMode =
-      pickerFor ??
-      (workspaceMode === "chat"
-        ? "chat"
-        : workspaceMode === "motion"
-          ? "motion"
-          : state?.goal
-            ? "goal"
-            : "code");
+    // Chat and Motion open fresh instead of listing, so only these two show here.
+    const picking: "code" | "goal" = pickerFor === "goal" ? "goal" : "code";
     // The open session keeps its mode until another is actually chosen here.
     const pickerProps = {
       onChosen: () =>
         showScreen(() => {
-          setWorkspaceMode(picking === "chat" ? "chat" : picking === "motion" ? "motion" : "code");
+          setWorkspaceMode("code");
           setShowPicker(false);
           setPickerFor(null);
           resetForChosenProject();
@@ -3408,21 +3553,32 @@ function App(): React.ReactElement {
       <>
         <div className={`app${windowFocused ? " window-focused" : ""}`}>
           {shellView(
-            { title: null, mainLabel: "Choose a session", overlayHead: true, headSlot: true },
-            picking === "chat" ? (
-              <ChatPicker initialAgent={state?.chatAgent ?? "general"} {...pickerProps} />
-            ) : picking === "motion" ? (
-              <ChatPicker mode="motion" {...pickerProps} />
-            ) : picking === "goal" ? (
+            picking === "code" && !pickerProject
+              ? { title: <span>New session</span>, mainLabel: "New session" }
+              : {
+                  title: null,
+                  mainLabel: picking === "goal" ? "New goal" : "Choose a session",
+                  overlayHead: true,
+                  headSlot: true,
+                },
+            picking === "goal" ? (
               <Suspense fallback={null}>
-                <GoalPicker {...pickerProps} />
+                <GoalSetup
+                  onChosen={() => {
+                    // The sidebar's goal list reloads to show the new goal.
+                    setHomeRefreshSignal((n) => n + 1);
+                    pickerProps.onChosen();
+                  }}
+                />
               </Suspense>
-            ) : (
+            ) : pickerProject ? (
               <ProjectPicker
-                key={`${pickerProject ?? "projects"}:${pickerNonce}`}
-                initialProjectPath={pickerProject}
+                key={`${pickerProject}:${pickerNonce}`}
+                projectPath={pickerProject}
                 {...pickerProps}
               />
+            ) : (
+              codeHome
             ),
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
@@ -3479,12 +3635,8 @@ function App(): React.ReactElement {
     </>
   );
 
-  const backLabel =
-    workspaceMode === "chat"
-      ? "Back to chats"
-      : workspaceMode === "motion"
-        ? "Back to motion sessions"
-        : "Back to this project's sessions";
+  // Only code windows show the back key: chats, videos and goals are listed in the sidebar.
+  const backLabel = "Back to this project's sessions";
   const goBack = (): void => {
     const back = (): void => {
       // This project's sessions, by name: a picker opened without one is the
@@ -3661,7 +3813,15 @@ function App(): React.ReactElement {
                           </button>
                         </div>
                       ) : status === "ready" ? (
-                        <HomeView walkers={homeWalkers} cards={sessionCards} />
+                        <HomeView
+                          walkers={homeWalkers}
+                          cards={sessionCards}
+                          {...(workspaceMode === "chat"
+                            ? { phrases: CHAT_PHRASES, heading: "What's on your mind" }
+                            : workspaceMode === "motion"
+                              ? { phrases: MOTION_PHRASES, heading: "Let's make a video" }
+                              : {})}
+                        />
                       ) : emptyTranscriptStatus(status) ? (
                         <div className="line transcript-reveal" style={{ color: theme.textDim }}>
                           {`\u273b ${emptyTranscriptStatus(status)}`}
@@ -3768,13 +3928,7 @@ function App(): React.ReactElement {
               {/* Sub-agents walk on top of the pinned region as critters; the lane
           opens (pushing the chat up) only while one is out. */}
               <AsciiLane groups={critterGroups} />
-              <div ref={liveRegionRef} className="liveregion">
-                {/* Motion's starting points sit just above the deck and go away once
-            the conversation has its first message. */}
-                {workspaceMode === "motion" && hydrated && items.length === 0 && !running && (
-                  <MotionStarters onPick={fillComposer} />
-                )}
-              </div>
+              <div ref={liveRegionRef} className="liveregion"></div>
 
               <Deck
                 state={state}

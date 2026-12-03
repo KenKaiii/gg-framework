@@ -189,6 +189,7 @@ import {
   isGoalStartMessage,
   startGoalOnAnswer,
   readGoal,
+  setGoalStopped,
 } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import {
   createGoalsAgentSession,
@@ -2522,6 +2523,21 @@ async function createSession(
       ? runLifecycle.begin(abortOwnedWork).generation
       : runLifecycle.generation;
     if (ownsGeneration) pendingCancelDrain = null;
+    // A goal the user had stopped is running again: from here an unfinished
+    // turn is a real cut-off, which it picks back up after a restart.
+    const stoppedGoal = goal?.record.stoppedAt ? goal : null;
+    if (stoppedGoal) {
+      void setGoalStopped(stoppedGoal.dir, false, new Date())
+        .then((updated) => {
+          if (updated && goal?.dir === stoppedGoal.dir)
+            goal = { dir: stoppedGoal.dir, record: updated };
+        })
+        .catch((err: unknown) =>
+          log("WARN", "app-sidecar", "clearing the goal's stop failed", {
+            message: err instanceof Error ? err.message : String(err),
+          }),
+        );
+    }
     // Progress (Ranks): completed, non-canceled runs with ≥1 assistant turn earn
     // XP — prompt + any commits authored during the run window.
     const runStartedAt = Date.now();

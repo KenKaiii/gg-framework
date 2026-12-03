@@ -223,6 +223,14 @@ function copyText(text: string): void {
   });
 }
 
+/** The sidebar's top key, named for the mode it starts. */
+const NEW_KEY: Readonly<Record<SidebarView, string>> = {
+  code: "New session",
+  chat: "New chat",
+  goal: "New goal",
+  motion: "New video",
+};
+
 /** The session list beside the rail: New session, then every project and its sessions. */
 const MODE_LIST: Readonly<Record<Exclude<SidebarView, "code">, [string, string, string]>> = {
   chat: ["Chats", "No chats yet.", "chat"],
@@ -726,7 +734,7 @@ export function SessionSidebar({
           onClick={onNewSession}
         >
           <StudioIcon name="plus" />
-          <span>New session</span>
+          <span>{NEW_KEY[view]}</span>
         </button>
         {view !== "code" ? (
           <>

@@ -2103,7 +2103,7 @@ html.pin-grabbing * {
 .cs-val:is([data-tone="ask"], [data-tone="bad"]) .g {
   color: var(--bright);
 }
-.cs-val .g .pixel-check {
+.cs-val .g :is(.pixel-check, .pixel-cross) {
   display: block;
 }
 .cs-note {

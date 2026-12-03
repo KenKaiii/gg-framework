@@ -66,7 +66,6 @@ describe("CritterMark", () => {
 describe("StatusGlyph", () => {
   it.each([
     ["ask", "?"],
-    ["bad", "×"],
     ["idle", ""],
   ] as const)("shows %s as %s", (status, ch) => {
     const { container } = render(<StatusGlyph status={status} />);
@@ -81,6 +80,18 @@ describe("StatusGlyph", () => {
     expect(check).not.toBeNull();
     expect(Number(check?.getAttribute("width"))).toBeGreaterThan(
       Number(check?.getAttribute("height")),
+    );
+    expect(container.querySelector(".g")?.textContent).toBe("");
+  });
+
+  // Regression: × was a text glyph, off the check's line and size.
+  it.each(["bad", "stop"] as const)("draws %s as a pixel × as tall as the check", (status) => {
+    const { container } = render(<StatusGlyph status={status} />);
+    const cross = container.querySelector(".g svg.pixel-cross");
+    expect(cross?.getAttribute("height")).toBe(
+      render(<StatusGlyph status="ok" />)
+        .container.querySelector("svg.pixel-check")
+        ?.getAttribute("height"),
     );
     expect(container.querySelector(".g")?.textContent).toBe("");
   });
