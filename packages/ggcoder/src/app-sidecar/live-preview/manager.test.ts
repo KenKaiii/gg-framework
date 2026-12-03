@@ -598,8 +598,18 @@ describe("live preview keeps itself current", () => {
     const window = fakeCtx("w1", project, [], { busy: true, notes });
     await live.start(window, { url: devUrl, inApp: true });
     up = false;
-    await fs.writeFile(path.join(project, "public", "app.css"), "body{}");
-    await vi.waitFor(() => expect(notes).toHaveLength(1), { timeout: 3000 });
+    // macOS can drop a change made just as the watcher starts: save again until one lands.
+    let saves = 0;
+    await vi.waitFor(
+      async () => {
+        await fs.writeFile(path.join(project, "public", "app.css"), `body{${saves++}}`);
+        expect(notes.length).toBeGreaterThan(0);
+      },
+      // Spaced past the settle window, so each save gets to land.
+      { ...WAIT, interval: 500 },
+    );
+    // Told once, however many changes it took to notice.
+    expect(notes).toHaveLength(1);
     expect(notes[0]).toContain("stopped answering");
     expect(live.status("w1").activity).toMatchObject({ state: "failed" });
   });
