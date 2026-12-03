@@ -12,6 +12,7 @@ import {
   uncheckedKinds,
   type FixCheck,
   resolveFixChecks,
+  resolveBuildStep,
   resolveSetupSteps,
   runFixChecks,
   scopeFixChecks,
@@ -355,5 +356,27 @@ describe("scopeFixChecks", () => {
     expect(commands(["packages/b/t.js"], npm)).toEqual([
       "test: npm run test --workspace='packages/b'",
     ]);
+  });
+});
+
+describe("resolveBuildStep", () => {
+  const pkg = (rel: string, scripts: Record<string, string>): void => {
+    fs.mkdirSync(path.join(dir, rel), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel, "package.json"), JSON.stringify({ scripts }));
+  };
+
+  it("is the folder's build script, with its own runner", () => {
+    pkg(".", { build: "tsc", test: "vitest run" });
+    fs.writeFileSync(path.join(dir, "package-lock.json"), "{}");
+    expect(resolveBuildStep(dir)?.command).toBe("npm run build");
+    pkg("app", { build: "vite build" });
+    fs.writeFileSync(path.join(dir, "app", "bun.lockb"), "");
+    expect(resolveBuildStep(dir, "app")).toMatchObject({ command: "bun run build", dir: "app" });
+  });
+
+  it("is nothing without a build script", () => {
+    pkg(".", { test: "vitest run" });
+    expect(resolveBuildStep(dir)).toBeNull();
+    expect(resolveBuildStep(dir, "missing")).toBeNull();
   });
 });

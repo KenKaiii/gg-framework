@@ -307,3 +307,88 @@ export const router = createBrowserRouter([
     expect(result.pages.map((p) => [p.route, p.file])).toEqual([["/", "src/mainview/index.html"]]);
   });
 });
+
+describe("listProjectPages: phone, native and command-line apps", () => {
+  const stackOf = async () => (await listProjectPages(dir)).stack;
+  const pbx = (sdk: string) => `buildSettings = { SDKROOT = ${sdk}; };`;
+
+  it("spots phone apps", async () => {
+    await project({ "package.json": { dependencies: { expo: "52", "react-native": "0.76" } } });
+    expect(await stackOf()).toEqual({ kind: "mobile", framework: "Expo" });
+    await project({ "package.json": { dependencies: { "react-native": "0.76" } } });
+    expect(await stackOf()).toEqual({ kind: "mobile", framework: "React Native" });
+  });
+
+  it("spots Flutter, Xcode iOS, Gradle Android and Swift packages for iOS", async () => {
+    await project({ "pubspec.yaml": "name: app\nflutter:\n  uses-material-design: true\n" });
+    expect(await stackOf()).toEqual({ kind: "mobile", framework: "Flutter" });
+    await fs.rm(path.join(dir, "pubspec.yaml"));
+
+    await project({ "ios/App.xcodeproj/project.pbxproj": pbx("iphoneos") });
+    expect(await stackOf()).toEqual({ kind: "mobile", framework: "iOS" });
+    await fs.rm(path.join(dir, "ios"), { recursive: true });
+
+    await project({ "app/build.gradle.kts": `plugins { id("com.android.application") }` });
+    const android = await listProjectPages(dir);
+    expect(android.stack).toEqual({ kind: "mobile", framework: "Android" });
+    expect(android.hasWebApp).toBe(true);
+    await fs.rm(path.join(dir, "app"), { recursive: true });
+
+    await project({ "Package.swift": "platforms: [.iOS(.v17)]" });
+    expect(await stackOf()).toEqual({ kind: "mobile", framework: "iOS" });
+  });
+
+  it("spots native desktop apps", async () => {
+    await project({ "Mac.xcodeproj/project.pbxproj": pbx("macosx") });
+    expect(await stackOf()).toEqual({ kind: "native", toolkit: "macOS" });
+    await fs.rm(path.join(dir, "Mac.xcodeproj"), { recursive: true });
+
+    await project({
+      "Package.swift": 'platforms: [.macOS(.v14)], targets: [.executableTarget(name: "A")]',
+      "Sources/A/App.swift": "import SwiftUI\n@main struct A: App {}",
+    });
+    expect(await stackOf()).toEqual({ kind: "native", toolkit: "SwiftUI" });
+    await fs.rm(path.join(dir, "Package.swift"));
+
+    await project({ "CMakeLists.txt": "find_package(Qt6 REQUIRED COMPONENTS Widgets)" });
+    expect(await stackOf()).toEqual({ kind: "native", toolkit: "Qt" });
+    await fs.rm(path.join(dir, "CMakeLists.txt"));
+
+    await project({ "Cargo.toml": `[dependencies]\neframe = "0.29"\n` });
+    expect(await stackOf()).toEqual({ kind: "native", toolkit: "Rust (eframe)" });
+    await fs.rm(path.join(dir, "Cargo.toml"));
+
+    await project({ "requirements.txt": "PySide6>=6.7\n" });
+    expect(await stackOf()).toEqual({ kind: "native", toolkit: "Python" });
+  });
+
+  it("spots command-line apps, but not servers", async () => {
+    await project({
+      "Cargo.toml": `[package]\nname = "x"\n[dependencies]\nclap = "4"\n`,
+      "src/main.rs": "",
+    });
+    expect(await stackOf()).toEqual({ kind: "cli", language: "Rust" });
+    await project({ "Cargo.toml": `[package]\nname = "x"\n[dependencies]\naxum = "0.7"\n` });
+    expect(await stackOf()).toEqual({ kind: "web" });
+    await fs.rm(path.join(dir, "Cargo.toml"));
+    await fs.rm(path.join(dir, "src"), { recursive: true });
+
+    await project({
+      "pyproject.toml": `[project]\ndependencies = ["rich"]\n[project.scripts]\nx = "x:main"\n`,
+    });
+    expect(await stackOf()).toEqual({ kind: "cli", language: "Python" });
+    await project({
+      "pyproject.toml": `[project]\ndependencies = ["fastapi"]\n[project.scripts]\nx = "x:main"\n`,
+    });
+    expect(await stackOf()).toEqual({ kind: "web" });
+    await fs.rm(path.join(dir, "pyproject.toml"));
+
+    await project({
+      "package.json": { bin: { tool: "cli.js" }, scripts: { start: "node cli.js" } },
+    });
+    expect(await stackOf()).toEqual({ kind: "cli", language: "Node" });
+    // A web framework beside a bin is still a web app.
+    await project({ "package.json": { bin: "cli.js", dependencies: { vite: "6" } } });
+    expect(await stackOf()).toEqual({ kind: "web" });
+  });
+});

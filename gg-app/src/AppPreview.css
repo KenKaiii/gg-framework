@@ -158,6 +158,71 @@
   }
 }
 
+/* The stage plus what the preview did on its own, floating over its corner. */
+.pv-view {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pv-activity {
+  position: absolute;
+  left: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 2;
+  max-width: min(420px, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-2) var(--space-3);
+  border-radius: 8px;
+  background: var(--surface-3);
+  color: var(--text);
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    0 6px 18px -8px rgb(0 0 0 / 0.45);
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  animation: pv-act-in 160ms var(--ease-out);
+}
+.pv-act-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 22px;
+}
+.pv-act-head b {
+  flex: 1 1 auto;
+  font-weight: 600;
+}
+.pv-act-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.pv-activity[data-state="rebuilding"] .pv-act-dot {
+  background: var(--warning);
+}
+.pv-activity[data-state="failed"] .pv-act-dot {
+  background: var(--error);
+}
+.pv-act-msg {
+  margin: var(--space-2) 0 0;
+  max-height: 160px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+@keyframes pv-act-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* ── The page, scaled to fit, never cropped ── */
 /* Auto margins centre the page while it fits, and fall to 0 once it's zoomed
    past the stage, so every edge can be scrolled to. */
@@ -498,7 +563,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pv-ring,
-  .pv-empty {
+  .pv-empty,
+  .pv-activity {
     animation: none;
   }
   .pv-split::after,

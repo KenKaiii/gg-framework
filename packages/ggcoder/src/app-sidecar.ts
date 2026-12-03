@@ -220,6 +220,7 @@ import { handleLivePreviewRoutes } from "./app-sidecar/live-preview/routes.js";
 import { findProjectServers, probePort } from "./app-sidecar/live-preview/servers.js";
 import {
   createLivePreviewTool,
+  type LivePreviewArgs,
   type LivePreviewResult,
 } from "@kenkaiiii/gg-engine/internal/tools/live-preview.js";
 import { ShellRunner } from "./app-sidecar/shell-runs.js";
@@ -232,6 +233,7 @@ import { AUTOMATION_PROVENANCE, createAutopilotRunner } from "./app-sidecar/auto
 import {
   resolveFixChecks,
   resolveSetupSteps,
+  resolveBuildStep,
   runFixChecks,
   scopeFixChecks,
 } from "./app-sidecar/fix-all-checks.js";
@@ -573,10 +575,10 @@ async function main(): Promise<void> {
         ...(preview
           ? {}
           : {
-              livePreview: async (sessionId: string, url: string | undefined) => {
+              livePreview: async (sessionId: string, args: LivePreviewArgs) => {
                 const window = sessions.get(sessionId);
                 if (!window) throw new Error("This window's session is gone.");
-                return livePreview.start(window, url ? { url } : {});
+                return livePreview.start(window, args);
               },
             }),
       },
@@ -1011,7 +1013,7 @@ async function createSession(
     busyAt: (cwd: string) => boolean;
     syncMcpServer: SessionRouteContext["syncMcpServer"];
     /** Start this window's live preview (the `live_preview` tool); absent for the preview's own session. */
-    livePreview?: (sessionId: string, url: string | undefined) => Promise<LivePreviewResult>;
+    livePreview?: (sessionId: string, args: LivePreviewArgs) => Promise<LivePreviewResult>;
     /** How many live windows other than `selfId` use the git checkout rooted at `root`. */
     otherWindowsOnCheckout: (root: string, selfId: string) => Promise<number>;
     /** Whether another live window on the checkout rooted at `root` is working. */
@@ -1436,7 +1438,7 @@ async function createSession(
     session = new AgentSession({
       ...baseSessionOptions,
       additionalTools: startLivePreview
-        ? [askUserTool, createLivePreviewTool((url) => startLivePreview(opts.id, url))]
+        ? [askUserTool, createLivePreviewTool((args) => startLivePreview(opts.id, args))]
         : [askUserTool],
       // A run must not end mid-plan with nothing submitted: nobody could review it.
       planSubmissionGate: true,
@@ -2851,6 +2853,7 @@ async function createSession(
       checks: {
         resolve: resolveFixChecks,
         setup: resolveSetupSteps,
+        build: resolveBuildStep,
         scope: scopeFixChecks,
         run: (root, commands, signal, onCommand) =>
           runFixChecks(root, commands, { signal, onCommand }),

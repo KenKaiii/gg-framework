@@ -65,6 +65,7 @@ afterEach(async () => {
 /** Reach the private members the agent loop drives through its option hooks. */
 interface SessionInternals {
   notifications: AgentNotificationQueue;
+  trackHookEvent: (event: Record<string, unknown>) => Promise<void>;
   getHookSteeringMessages: () => Array<{ role: string; content: unknown }> | null;
 }
 
@@ -197,6 +198,52 @@ describe("AgentSession idle wake", () => {
   }, 15_000);
 });
 
+describe("AgentSession preview notifications", () => {
+  it("delivers mid-run and never wakes or lingers on an idle session", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      let alerts = 0;
+      session.onBackgroundAlert(() => {
+        alerts += 1;
+      });
+      // Idle: dropped outright, nothing to wake for.
+      expect(session.notifyPreview("Live preview: page error: boom")).toBe(false);
+      expect(internals.notifications.size).toBe(0);
+
+      let steered: Array<{ role: string; content: unknown }> | null = null;
+      let leftAfterRun = -1;
+      agentLoopMock.mockImplementation(async function* (
+        messages: Array<{ role: string; content: unknown }>,
+      ) {
+        expect(session.notifyPreview("Live preview: page error: first")).toBe(true);
+        expect(session.notifyPreview("Live preview: page error: second")).toBe(true);
+        steered = internals.getHookSteeringMessages();
+        session.notifyPreview("Live preview: page error: late");
+        messages.push({ role: "assistant", content: "ok" });
+        yield {
+          type: "agent_done",
+          totalTurns: 1,
+          totalUsage: { inputTokens: 0, outputTokens: 0 },
+        };
+      });
+      await session.prompt("go");
+      leftAfterRun = internals.notifications.size;
+
+      expect(alerts).toBe(0);
+      expect(steered).toHaveLength(1);
+      const content = String(steered![0]!.content);
+      // Latest wins: one short line, not a backlog.
+      expect(content).toContain("second");
+      expect(content).not.toContain("first");
+      // A note the run never saw is not carried into the next one.
+      expect(leftAfterRun).toBe(0);
+      expect(await session.continueFromNotifications()).toBe(false);
+    } finally {
+      await session.dispose();
+    }
+  }, 15_000);
+});
+
 describe("AgentSession user command output", () => {
   it("reaches the agent with the user's next message, hidden and only once", async () => {
     const { session } = await makeSession();
@@ -252,6 +299,38 @@ describe("AgentSession user command output", () => {
       expect(String(messages![0]!.content)).toContain("clean");
       expect(messages![1]!.content).toBe(`${STEERING_PREFIX}commit it`);
       expect(session.getPendingUserShellRunIds()).toEqual([]);
+    } finally {
+      await session.dispose();
+    }
+  }, 15_000);
+});
+
+describe("AgentSession file writes in flight", () => {
+  it("is writing only between an edit's start and end", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      expect(session.isWritingFiles()).toBe(false);
+      await internals.trackHookEvent({
+        type: "tool_call_start",
+        toolCallId: "t1",
+        name: "edit",
+        args: {},
+      });
+      await internals.trackHookEvent({
+        type: "tool_call_start",
+        toolCallId: "t2",
+        name: "read",
+        args: {},
+      });
+      expect(session.isWritingFiles()).toBe(true);
+      await internals.trackHookEvent({
+        type: "tool_call_end",
+        toolCallId: "t1",
+        result: "ok",
+        isError: false,
+        durationMs: 1,
+      });
+      expect(session.isWritingFiles()).toBe(false);
     } finally {
       await session.dispose();
     }

@@ -3,8 +3,14 @@ import type { FixAllPreview, FixAllState } from "./agent";
 import { Modal } from "./Modal";
 import { StatusGlyph } from "./StatusGlyph";
 import { useBoxClock } from "./fix-all-clock";
-import { PHASES, PHASE_NAMES, fixAllBoxNote, fixAllTally, type TallyLine } from "./fix-all";
-import { SetNote } from "./settings-ui";
+import {
+  PHASES,
+  PHASE_NAMES,
+  fixAllBoxNote,
+  fixAllTally,
+  splitFixAllReason,
+  type TallyLine,
+} from "./fix-all";
 import type { FixAll } from "./useFixAll";
 
 /**
@@ -76,9 +82,12 @@ export function FixAllDialog({
     if (starting || (refusal !== null && failedStart)) void fixAll.control("stop");
     onClose();
   };
+  // Clicking away or Escape after Start only hides the dialog: the start goes on, and the
+  // activity bar's Fixes key brings its progress back.
+  const dismiss = (): void => (starting ? onClose() : cancel());
 
   return (
-    <Modal title="Fix all" onClose={cancel} className="fixes-modal fixes-confirm">
+    <Modal title="Fix all" onClose={dismiss} className="fixes-modal fixes-confirm">
       <div className="fixes-modal-body">
         {preview ? (
           <>
@@ -115,8 +124,8 @@ export function FixAllDialog({
             </table>
             <p className="fixes-box-foot">
               Runs on a new branch in its own folder; this folder and branch stay as they are, so
-              you can keep working. The first checks there install and build from scratch.{" "}
-              {preview.unchecked ? `${preview.unchecked} ` : ""}
+              you can keep working. The first checks there install from scratch, and build when the
+              checks need it. {preview.unchecked ? `${preview.unchecked} ` : ""}
               Asks before restructuring. Nothing is pushed.
             </p>
           </>
@@ -137,26 +146,59 @@ export function FixAllDialog({
             {run?.activity ? `${run.activity.label}…` : "Running your checks…"}
           </p>
         )}
-        {refusal && (
-          <SetNote tone="bad">
-            <span className="fixes-reason">{refusal}</span>
-          </SetNote>
-        )}
+        {refusal && <FixAllReason reason={refusal} tone="bad" alert />}
       </div>
       <div className="fixes-box-actions">
         <button type="button" className="key" onClick={cancel}>
           Cancel
         </button>
-        <button
-          type="button"
-          className="key primary"
-          disabled={!preview || preview.fixable === 0 || starting}
-          onClick={start}
-        >
-          {starting ? "Starting…" : "Start"}
-        </button>
+        {starting ? (
+          <button
+            type="button"
+            className="key primary"
+            title="Keep going in the background. The Fixes key under the chat brings it back."
+            onClick={onClose}
+          >
+            Hide
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="key primary"
+            disabled={!preview || preview.fixable === 0}
+            onClick={start}
+          >
+            Start
+          </button>
+        )}
       </div>
     </Modal>
+  );
+}
+
+/** Why a run stopped or didn't start: one sentence, with any failing check's output folded away. */
+export function FixAllReason({
+  reason,
+  tone,
+  alert = false,
+}: {
+  reason: string;
+  tone?: "bad" | "ask";
+  alert?: boolean;
+}): React.ReactElement {
+  const { text, output } = splitFixAllReason(reason);
+  return (
+    <>
+      <p className="fixes-box-foot" data-tone={tone} role={alert ? "alert" : undefined}>
+        {text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}
+      </p>
+      {output && (
+        <details className="fixes-output">
+          <summary>Show output</summary>
+          <pre>{output}</pre>
+        </details>
+      )}
+    </>
   );
 }
 

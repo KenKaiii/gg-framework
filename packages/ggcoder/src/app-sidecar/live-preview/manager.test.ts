@@ -6,11 +6,16 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackgroundProcess } from "@kenkaiiii/gg-engine/internal/core/process-manager.js";
 import type { SessionContext, SseClient } from "../session-types.js";
+import type { DeviceDriver } from "./devices.js";
+import type { CommandRun, Spawner } from "./refresh.js";
 import {
+  appModeOf,
   createLivePreviewManager,
+  missingToolsNote,
   findLivePreviewAssets,
   parseDevUrl,
   type LivePreviewManager,
+  type LivePreviewStatus,
 } from "./manager.js";
 
 let dir: string;
@@ -20,14 +25,30 @@ let closed: string[];
 let dev: http.Server;
 let devUrl: string;
 
-function fakeCtx(id: string, cwd: string, processes: BackgroundProcess[] = []): SessionContext {
+function fakeCtx(
+  id: string,
+  cwd: string,
+  processes: BackgroundProcess[] = [],
+  opts: { busy?: boolean; notes?: string[]; inputs?: Array<[string, string]> } = {},
+): SessionContext {
   const clients = new Set<SseClient>();
   return {
     id,
     cwd,
     clients,
-    session: { listBackgroundProcesses: () => processes },
-    isBusy: () => false,
+    session: {
+      listBackgroundProcesses: () => processes,
+      notifyPreview: (text: string) => {
+        opts.notes?.push(text);
+        return true;
+      },
+      isWritingFiles: () => false,
+      sendBackgroundInput: async (id: string, input: string) => {
+        opts.inputs?.push([id, input]);
+        return `Sent input to ${id}.`;
+      },
+    },
+    isBusy: () => opts.busy === true,
     broadcast: (type: string, data: unknown) => {
       for (const c of clients) c.res.write(`data: ${JSON.stringify({ type, data })}\n\n`);
     },
@@ -427,5 +448,308 @@ describe("live preview in the app's own panel", () => {
     // afterEach closes it again.
     dev = http.createServer();
     await new Promise<void>((r) => dev.listen(0, "127.0.0.1", r));
+  });
+});
+
+// File watching can lag on a loaded machine.
+const WAIT = { timeout: 5000 };
+
+describe("live preview keeps itself current", () => {
+  let project: string;
+  let statuses: Array<{ windowId: string; status: LivePreviewStatus }>;
+  let live: LivePreviewManager;
+  let up: boolean;
+
+  beforeEach(async () => {
+    project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "gg-live-proj-")));
+    await fs.mkdir(path.join(project, "public"));
+    await fs.writeFile(
+      path.join(project, "public", "index.html"),
+      "<html><head></head><body>v1</body></html>",
+    );
+    statuses = [];
+    up = true;
+    live = createLivePreviewManager({
+      assetsDir: dir,
+      createSession: async (cwd) => fakeCtx("preview-x", cwd),
+      closeSession: async () => {},
+      usage: async () => ({}),
+      onChange: (windowId, status) => statuses.push({ windowId, status }),
+      settleMs: 60,
+      downCheckMs: 50,
+      isUp: async () => up,
+    });
+  });
+
+  afterEach(async () => {
+    await live.stopAll();
+    await fs.rm(project, { recursive: true, force: true });
+  });
+
+  // The page's reload channel: `ready` once open, `reloaded` on the first reload event.
+  function nextReload(port: number) {
+    let onOpen!: () => void;
+    let onReload!: () => void;
+    const ready = new Promise<void>((r) => (onOpen = r));
+    const reloaded = new Promise<void>((r) => (onReload = r));
+    const req = http.get(
+      {
+        host: "127.0.0.1",
+        port,
+        path: "/__gg_live/events",
+        headers: { host: `localhost:${port}` },
+      },
+      (res) => {
+        onOpen();
+        res.on("data", (c: Buffer) => {
+          if (c.toString().includes("event: reload")) onReload();
+        });
+      },
+    );
+    req.on("error", () => {});
+    return { ready, reloaded: () => reloaded, stop: () => req.destroy() };
+  }
+
+  it("serves project folders itself and reloads the page when they change", async () => {
+    const window = fakeCtx("w1", project);
+    const status = await live.start(window, { serve: ["public"], inApp: true });
+    expect(status.running).toBe(true);
+    const port = Number(new URL(status.url!).port);
+    expect(status.target).toBe(`http://localhost:${port}/`);
+    const page = await get(port, "/", { "sec-fetch-dest": "document" });
+    expect(page.body).toContain("v1");
+    expect(page.body).toContain("page.js");
+
+    const channel = nextReload(port);
+    await channel.ready;
+    await fs.writeFile(
+      path.join(project, "public", "index.html"),
+      "<html><head></head><body>v2</body></html>",
+    );
+    await channel.reloaded();
+    channel.stop();
+    expect((await get(port, "/", { "sec-fetch-dest": "document" })).body).toContain("v2");
+    await vi.waitFor(
+      () => expect(statuses.at(-1)?.status.activity).toMatchObject({ state: "reloaded" }),
+      WAIT,
+    );
+    // The same folders again keep the same preview.
+    expect((await live.start(window, { serve: ["public"] })).url).toBe(status.url);
+  });
+
+  it("refuses folders outside the project or missing", async () => {
+    const window = fakeCtx("w1", project);
+    expect(await live.start(window, { serve: ["../"] })).toMatchObject({
+      running: false,
+      error: expect.stringContaining("outside the project"),
+    });
+    expect(await live.start(window, { serve: ["nope"] })).toMatchObject({
+      error: expect.stringContaining("isn't a folder"),
+    });
+  });
+
+  it("tells working agents about a page error once, and never an idle one", async () => {
+    const busyNotes: string[] = [];
+    const idleNotes: string[] = [];
+    const window = fakeCtx("w1", project, [], { busy: true, notes: busyNotes });
+    const status = await live.start(window, { serve: ["public"], inApp: true });
+    const port = Number(new URL(status.url!).port);
+    const report = (message: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = http.request(
+          {
+            host: "127.0.0.1",
+            port,
+            path: "/__gg_live/report",
+            method: "POST",
+            // A kept-alive socket would outlive the restarted proxy.
+            agent: false,
+            headers: { host: `localhost:${port}`, origin: `http://localhost:${port}` },
+          },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          },
+        );
+        req.on("error", reject);
+        req.end(JSON.stringify({ kind: "error", message, page: "/" }));
+      });
+    expect(await report("TypeError: x is undefined")).toBe(204);
+    expect(await report("TypeError: x is undefined")).toBe(204);
+    await vi.waitFor(() => expect(busyNotes).toHaveLength(1), WAIT);
+    expect(busyNotes[0]).toContain("TypeError: x is undefined");
+    expect(live.status("w1").activity).toMatchObject({
+      state: "failed",
+      message: "TypeError: x is undefined",
+    });
+
+    await live.stop("w1");
+    const idle = fakeCtx("w2", project, [], { busy: false, notes: idleNotes });
+    const again = await live.start(idle, { serve: ["public"], inApp: true });
+    const port2 = Number(new URL(again.url!).port);
+    expect(port2).toBe(port);
+    expect(await report("ReferenceError: y")).toBe(204);
+    await vi.waitFor(() => expect(live.status("w2").activity?.state).toBe("failed"), WAIT);
+    expect(idleNotes).toEqual([]);
+  });
+
+  it("says when the dev server stopped answering after a change", async () => {
+    const notes: string[] = [];
+    const window = fakeCtx("w1", project, [], { busy: true, notes });
+    await live.start(window, { url: devUrl, inApp: true });
+    up = false;
+    await fs.writeFile(path.join(project, "public", "app.css"), "body{}");
+    await vi.waitFor(() => expect(notes).toHaveLength(1), { timeout: 3000 });
+    expect(notes[0]).toContain("stopped answering");
+    expect(live.status("w1").activity).toMatchObject({ state: "failed" });
+  });
+});
+
+describe("live preview of apps that aren't web pages", () => {
+  let project: string;
+  let live: LivePreviewManager;
+  let runs: Array<{
+    command: string;
+    finish: (code: number, output?: string) => void;
+    cancelled: boolean;
+  }>;
+  let devices: Array<{ platform: "ios" | "android"; id: string; name: string }>;
+  let taps: Array<[number, number]>;
+
+  const spawn: Spawner = (command, _cwd, onOutput) => {
+    let resolve!: (r: { code: number | null; output: string; cancelled: boolean }) => void;
+    const entry = {
+      command,
+      cancelled: false,
+      finish: (code: number, output = "") => {
+        if (output) onOutput(output);
+        resolve({ code, output, cancelled: entry.cancelled });
+      },
+    };
+    runs.push(entry);
+    const run: CommandRun = {
+      done: new Promise((r) => (resolve = r)),
+      cancel: () => {
+        entry.cancelled = true;
+        setTimeout(() => entry.finish(137), 1);
+      },
+    };
+    return run;
+  };
+
+  const driver = (): DeviceDriver => ({
+    device: devices[0]!,
+    canInput: true,
+    canInspect: false,
+    screenshot: async () => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]),
+    elements: async () => [],
+    tap: async (x, y) => void taps.push([x, y]),
+    swipe: async () => {},
+    type: async () => {},
+    key: async () => {},
+  });
+
+  beforeEach(async () => {
+    project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "gg-live-app-")));
+    await fs.mkdir(path.join(project, "lib"));
+    runs = [];
+    devices = [];
+    taps = [];
+    live = createLivePreviewManager({
+      assetsDir: dir,
+      createSession: async (cwd) => fakeCtx("preview-x", cwd),
+      closeSession: async () => {},
+      usage: async () => ({}),
+      settleMs: 60,
+      spawn,
+      devices: {
+        detect: async () => ({ simctl: true, idb: null, adb: null }),
+        list: async () => devices,
+        driver: () => driver(),
+      },
+    });
+  });
+
+  afterEach(async () => {
+    await live.stopAll();
+    await fs.rm(project, { recursive: true, force: true });
+  });
+
+  it("checks what an app start asks for", () => {
+    expect(appModeOf({})).toBeNull();
+    expect(appModeOf({ device: true, rebuild: " make " })).toEqual({
+      device: true,
+      rebuild: "make",
+    });
+    expect(appModeOf({ run: "x", device: true })).toMatchObject({ error: expect.any(String) });
+    expect(appModeOf({ run: "x".repeat(2001) })).toMatchObject({ error: expect.any(String) });
+  });
+
+  it("says plainly which device tools are missing", () => {
+    expect(missingToolsNote({ simctl: false, idb: null, adb: null }, "darwin")).toContain("Xcode");
+    expect(missingToolsNote({ simctl: true, idb: null, adb: "/adb" }, "darwin")).toBeNull();
+    expect(missingToolsNote({ simctl: false, idb: null, adb: null }, "linux")).toContain(
+      "needs a Mac",
+    );
+  });
+
+  it("re-runs a command-line app after each change and shows its output", async () => {
+    const window = fakeCtx("w1", project);
+    const status = await live.start(window, { run: "cargo run", inApp: true });
+    expect(status.running).toBe(true);
+    await vi.waitFor(() => expect(runs).toHaveLength(1), WAIT);
+    const port = Number(new URL(status.url!).port);
+    const page = await get(port, "/", { "sec-fetch-dest": "document" });
+    expect(page.body).toContain("/__mirror/events");
+    expect(page.body).toContain("page.js");
+
+    runs[0]!.finish(0, "hello\n");
+    await fs.writeFile(path.join(project, "lib", "main.rs"), "fn main() {}");
+    await vi.waitFor(() => expect(runs).toHaveLength(2), WAIT);
+    // A plain start later shows the same app the same way.
+    expect((await live.start(window, {})).url).toBe(status.url);
+    await live.stop("w1");
+    expect(runs[1]!.cancelled).toBe(true);
+  });
+
+  it("tells a working agent when the rebuild fails, with its last lines", async () => {
+    const notes: string[] = [];
+    const window = fakeCtx("w1", project, [], { busy: true, notes });
+    await live.start(window, { rebuild: "swift build", inApp: true });
+    await fs.writeFile(path.join(project, "lib", "App.swift"), "struct A {}");
+    await vi.waitFor(() => expect(runs).toHaveLength(1), WAIT);
+    expect(live.status("w1").activity?.state).toBe("rebuilding");
+    runs[0]!.finish(1, "error: cannot find 'Foo' in scope\n");
+    await vi.waitFor(() => expect(notes).toHaveLength(1), WAIT);
+    expect(notes[0]).toContain("rebuild failed");
+    expect(notes[0]).toContain("cannot find 'Foo' in scope");
+    expect(live.status("w1").activity).toMatchObject({ state: "failed" });
+  });
+
+  it("mirrors the simulator, and hot reloads Flutter through flutter run", async () => {
+    await fs.writeFile(path.join(project, "pubspec.yaml"), "name: app\nflutter:\n");
+    devices = [{ platform: "ios", id: "U1", name: "iPhone 17 Pro" }];
+    const inputs: Array<[string, string]> = [];
+    const flutter = {
+      id: "b1",
+      pid: 1,
+      command: "flutter run -d U1",
+      logFile: "/dev/null",
+      startedAt: 1,
+      exitCode: null,
+    } as BackgroundProcess;
+    const window = fakeCtx("w1", project, [flutter], { inputs });
+    const status = await live.start(window, { device: true, inApp: true });
+    const port = Number(new URL(status.url!).port);
+    const page = await get(port, "/", { "sec-fetch-dest": "document" });
+    expect(page.body).toContain("The device's screen");
+
+    await fs.writeFile(path.join(project, "lib", "main.dart"), "void main() {}");
+    await vi.waitFor(() => expect(inputs).toEqual([["b1", "r"]]), WAIT);
+    await vi.waitFor(() => expect(live.status("w1").activity?.state).toBe("reloaded"), WAIT);
+    // Not Dart: nothing to hot reload.
+    await fs.writeFile(path.join(project, "lib", "notes.md"), "x");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(inputs).toHaveLength(1);
   });
 });

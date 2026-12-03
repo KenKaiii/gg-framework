@@ -16,12 +16,26 @@ export interface ProjectPage {
   file: string;
 }
 
+export type MobileFramework = "Expo" | "React Native" | "Flutter" | "iOS" | "Android";
+
 /**
  * How the project shows its UI, so the app can say how GG will start it: a web
- * dev server, plain pages a static server can serve, or a desktop app whose
- * windows are web pages (Electron, Electrobun, Tauri...).
+ * dev server, plain pages GG can serve, a desktop app whose windows are web
+ * pages (Electron, Electrobun, Tauri...), a phone app shown from its simulator
+ * or emulator, a native desktop app with its own window, or a command-line app.
  */
-export type PreviewStack = { kind: "web" } | { kind: "site" } | { kind: "desktop"; shell: string };
+export type PreviewStack =
+  | { kind: "web" }
+  | { kind: "site" }
+  | { kind: "desktop"; shell: string }
+  | {
+      kind: "mobile";
+      framework: MobileFramework;
+      /** Which simulators can show here; added by the pages route. */
+      tools?: { ios: boolean; android: boolean; idb: boolean };
+    }
+  | { kind: "native"; toolkit: string }
+  | { kind: "cli"; language: string };
 
 export interface ProjectPages {
   pages: ProjectPage[];
@@ -106,6 +120,7 @@ const WEB_DEPS: ReadonlyArray<[string, Framework | null]> = [
 
 interface PackageJson {
   name?: string;
+  bin?: string | Record<string, string>;
   scripts?: Record<string, string>;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -183,6 +198,155 @@ async function desktopShell(cwd: string, pkg: PackageJson | null): Promise<strin
       for (const [name, shell] of SHELL_DEPS) if (name in subDeps) return shell;
     }
   }
+  return null;
+}
+
+const readText = (p: string): Promise<string | null> => fs.readFile(p, "utf8").catch(() => null);
+
+// Native desktop toolkits and command-line libraries, by what the project depends on.
+const RUST_GUI = [
+  "eframe",
+  "egui",
+  "iced",
+  "slint",
+  "gtk4",
+  "gtk",
+  "druid",
+  "fltk",
+  "bevy",
+  "winit",
+];
+const RUST_WEB = ["axum", "actix-web", "rocket", "warp", "poem", "tide", "leptos", "yew", "dioxus"];
+const PY_GUI = [
+  "pyqt5",
+  "pyqt6",
+  "pyside2",
+  "pyside6",
+  "kivy",
+  "wxpython",
+  "customtkinter",
+  "flet",
+];
+const PY_WEB = ["flask", "django", "fastapi", "streamlit", "gradio", "starlette", "aiohttp"];
+// Folders searched for a phone or native project, so a huge project can't stall the panel.
+const MAX_APP_DIRS = 40;
+
+/** A dependency named in a manifest's text (Cargo.toml, pyproject, requirements). */
+const mentions = (text: string, name: string): boolean =>
+  new RegExp(
+    `(^|[\\s"'\\[,])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*(=|[<>=~!]|\\[|$|,|")`,
+    "im",
+  ).test(text);
+
+async function xcodeTargets(dir: string): Promise<{ ios: boolean; mac: boolean }> {
+  const out = { ios: false, mac: false };
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => [] as Dirent[]);
+  for (const e of entries) {
+    if (!e.name.endsWith(".xcodeproj")) continue;
+    const pbx = (await readText(path.join(dir, e.name, "project.pbxproj"))) ?? "";
+    if (/SDKROOT = iphoneos/.test(pbx)) out.ios = true;
+    if (/SDKROOT = macosx/.test(pbx)) out.mac = true;
+  }
+  return out;
+}
+
+async function swiftImports(dir: string, names: readonly string[]): Promise<boolean> {
+  const files = await walk(dir, (r) => r.endsWith(".swift")).catch(() => [] as string[]);
+  for (const rel of files.slice(0, 60)) {
+    const text = (await readText(path.join(dir, rel))) ?? "";
+    if (names.some((n) => new RegExp(`^\\s*import\\s+${n}\\b`, "m").test(text))) return true;
+  }
+  return false;
+}
+
+/**
+ * A phone app, native desktop app or command-line app in the project (or a
+ * folder one down), or null for none of those.
+ */
+async function appStack(
+  cwd: string,
+  pkg: PackageJson | null,
+): Promise<Exclude<PreviewStack, { kind: "web" | "site" | "desktop" }> | null> {
+  const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
+  if ("expo" in deps) return { kind: "mobile", framework: "Expo" };
+  if ("react-native" in deps) return { kind: "mobile", framework: "React Native" };
+  const subdirs = (await fs.readdir(cwd, { withFileTypes: true }).catch(() => [] as Dirent[]))
+    .filter((e) => e.isDirectory() && !SKIP_DIRS.has(e.name) && !e.name.startsWith("."))
+    .map((e) => e.name)
+    .sort()
+    .slice(0, MAX_APP_DIRS);
+  const dirs = ["", ...subdirs];
+  const at = (dir: string, file: string) => path.join(cwd, dir, file);
+
+  if (/^flutter\s*:/m.test((await readText(at("", "pubspec.yaml"))) ?? ""))
+    return { kind: "mobile", framework: "Flutter" };
+  let mac = false;
+  for (const dir of dirs) {
+    const xcode = await xcodeTargets(path.join(cwd, dir));
+    if (xcode.ios) return { kind: "mobile", framework: "iOS" };
+    mac ||= xcode.mac;
+  }
+  for (const gradle of [
+    "app/build.gradle",
+    "app/build.gradle.kts",
+    "build.gradle",
+    "build.gradle.kts",
+  ]) {
+    if (/com\.android\.application/.test((await readText(at("", gradle))) ?? ""))
+      return { kind: "mobile", framework: "Android" };
+  }
+  const swiftPkg = await readText(at("", "Package.swift"));
+  if (swiftPkg !== null) {
+    if (/\.iOS\(/.test(swiftPkg) && !/\.macOS\(/.test(swiftPkg))
+      return { kind: "mobile", framework: "iOS" };
+    if (await swiftImports(at("", "Sources"), ["SwiftUI", "AppKit"]))
+      return { kind: "native", toolkit: "SwiftUI" };
+    if (/executableTarget/.test(swiftPkg)) return { kind: "cli", language: "Swift" };
+  }
+  if (mac) return { kind: "native", toolkit: "macOS" };
+
+  for (const file of ["CMakeLists.txt", "meson.build"]) {
+    const text = (await readText(at("", file))) ?? "";
+    if (/Qt[56]?\b/.test(text) && /find_package|dependency\(/.test(text))
+      return { kind: "native", toolkit: "Qt" };
+    if (/gtk[34]?\b|gtk4|gtkmm/i.test(text)) return { kind: "native", toolkit: "GTK" };
+  }
+  const rootFiles = await fs.readdir(cwd).catch(() => [] as string[]);
+  if (rootFiles.some((f) => f.endsWith(".pro"))) return { kind: "native", toolkit: "Qt" };
+  for (const f of rootFiles.filter((n) => n.endsWith(".csproj"))) {
+    const text = (await readText(at("", f))) ?? "";
+    if (/UseWPF|UseWindowsForms|Avalonia|Microsoft\.Maui/i.test(text))
+      return { kind: "native", toolkit: ".NET" };
+  }
+
+  const cargo = await readText(at("", "Cargo.toml"));
+  if (cargo !== null) {
+    const gui = RUST_GUI.find((n) => mentions(cargo, n));
+    if (gui) return { kind: "native", toolkit: `Rust (${gui})` };
+    const web = RUST_WEB.some((n) => mentions(cargo, n));
+    if (!web && (/\[\[bin\]\]/.test(cargo) || (await exists(at("", "src/main.rs")))))
+      return { kind: "cli", language: "Rust" };
+  }
+  const py = [
+    (await readText(at("", "pyproject.toml"))) ?? "",
+    (await readText(at("", "requirements.txt"))) ?? "",
+  ].join("\n");
+  if (py.trim()) {
+    const lower = py.toLowerCase();
+    if (PY_GUI.some((n) => mentions(lower, n))) return { kind: "native", toolkit: "Python" };
+    if (
+      !PY_WEB.some((n) => mentions(lower, n)) &&
+      /\[project\.scripts\]|\[tool\.poetry\.scripts\]/.test(py)
+    )
+      return { kind: "cli", language: "Python" };
+  }
+  const gomod = await readText(at("", "go.mod"));
+  if (gomod !== null) {
+    if (/fyne\.io\/fyne|gioui\.org/.test(gomod)) return { kind: "native", toolkit: "Go" };
+    if (/spf13\/cobra|urfave\/cli|charmbracelet\/|alecthomas\/kong/.test(gomod))
+      return { kind: "cli", language: "Go" };
+  }
+  if (pkg?.bin) return { kind: "cli", language: "Node" };
   return null;
 }
 
@@ -663,13 +827,19 @@ export async function listProjectPages(
     .slice(0, MAX_PAGES);
   const devCommand = await devCommandFor(cwd, appDir, pkg);
   const shell = await desktopShell(cwd, pkg);
+  const app = shell ? null : await appStack(cwd, await readPackage(cwd));
+  // A phone app wins over its web bits; a native or command-line app only when no web stack is in sight.
+  const shown = app && (app.kind === "mobile" || fw === undefined) ? app : null;
   const stack: PreviewStack = shell
     ? { kind: "desktop", shell }
-    : devCommand === null && (fw === undefined || fw === "html") && pages.length > 0
-      ? { kind: "site" }
-      : { kind: "web" };
+    : shown
+      ? shown
+      : devCommand === null && (fw === undefined || fw === "html") && pages.length > 0
+        ? { kind: "site" }
+        : { kind: "web" };
   const hasWebApp =
     shell !== null ||
+    shown !== null ||
     pages.length > 0 ||
     fw !== undefined ||
     typeof pkg?.scripts?.dev === "string" ||

@@ -14,6 +14,7 @@ import {
   type ShellResolution,
 } from "@kenkaiiii/gg-engine/internal/core/shell.js";
 import {
+  detectBuildCommand,
   detectVerifyCommands,
   type VerifyCommand,
 } from "@kenkaiiii/gg-engine/internal/core/verify-commands.js";
@@ -163,6 +164,15 @@ export async function resolveSetupSteps(
     steps.push({ label: "setup", command: own.command, language: of?.language ?? language, dir });
   }
   return steps;
+}
+
+/** The build a folder's checks may need first (its `build` script), run like a check, or null. */
+export function resolveBuildStep(root: string, dir?: string): FixCheck | null {
+  const folder = dir ? path.join(root, dir) : root;
+  const command = detectBuildCommand(folder);
+  if (!command) return null;
+  const language = detectLanguages(folder).has("typescript") ? "typescript" : "javascript";
+  return { label: "build", command, language, ...(dir ? { dir } : {}) };
 }
 
 /**

@@ -225,6 +225,7 @@ function harness(kinds: Array<[FeatureMapKind, string] | FeatureMapAction>) {
     checks: {
       resolve: async () => [{ label: "test", command: "pnpm test", language: "typescript" }],
       setup: async () => [],
+      build: () => null,
       scope: (_root, c) => [...c],
       run: async (root, c, signal, onCommand) => {
         touched.push(`checks ${root}`);
@@ -772,6 +773,44 @@ describe("Fix all runner", () => {
     expect(h.owners.size).toBe(0);
   });
 
+  it("builds a fresh folder once when its checks fail there, then checks again", async () => {
+    const h = harness([["errors", "a"]]);
+    h.deps.checks.build = (_root, dir) =>
+      dir ? null : { label: "build", command: "npm run build", language: "typescript" };
+    const runs: string[] = [];
+    let built = false;
+    h.deps.checks.run = async (_root, c) => {
+      runs.push(c.map((x) => x.command).join("+"));
+      if (c.some((x) => x.label === "build")) built = true;
+      return built ? ok : fail("run `npm run build` before this suite");
+    };
+    const end = await run(h);
+    expect(end.status).toBe("done");
+    expect(runs.slice(0, 3)).toEqual(["pnpm test", "npm run build", "pnpm test"]);
+    // Built once: the fix's own checks don't build again.
+    expect(runs.filter((r) => r === "npm run build")).toHaveLength(1);
+    expect(h.git.commits).toEqual(["c1"]);
+  });
+
+  it("says the build failed too when building doesn't let the checks run", async () => {
+    const h = harness([["errors", "a"]]);
+    h.deps.checks.build = () => ({
+      label: "build",
+      command: "npm run build",
+      language: "typescript",
+    });
+    h.checkResults.push(fail("dist missing"), {
+      ...(fail("network down") as Extract<CheckResult, { ok: false }>),
+      command: "npm run build",
+    });
+    const end = await run(h);
+    expect(end.status).toBe("stopped");
+    expect(end.reason).toMatch(
+      /checks fail before any fix \(`pnpm test`\), and building it first \(`npm run build`\) failed too[\s\S]*network down/,
+    );
+    expect(h.git.commits).toEqual([]);
+  });
+
   it("starts from a fresh map, not a cached one from before commits made elsewhere", async () => {
     const h = harness([["errors", "a"]]);
     const fresh = h.deps.map.refresh;
@@ -974,6 +1013,27 @@ describe("FixAllRunner coverage", () => {
     expect(end.unchecked).toBe(
       "`cargo test (in app)` already fails before any fix, so it isn't run. 1 fix is in Rust code no check runs on, so it's left for you.",
     );
+  });
+
+  it("keeps a subproject's check that only needed its folder built", async () => {
+    const h = harness([["errors", "a"], at("errors", "ui", "app/src/ui.ts")]);
+    h.deps.checks.resolve = async () => [
+      { label: "test", command: "pnpm test", language: "typescript" },
+      { label: "test", command: "npm test", language: "typescript", dir: "app" },
+    ];
+    h.deps.checks.build = (_root, dir) =>
+      dir === "app"
+        ? { label: "build", command: "npm run build", language: "typescript", dir }
+        : null;
+    let built = false;
+    h.deps.checks.run = async (_root, c) => {
+      if (c.some((x) => x.label === "build")) built = true;
+      return c.some((x) => x.dir) && !built ? fail("no dist") : ok;
+    };
+    const end = await run(h);
+    expect(end.status).toBe("done");
+    expect(end.unchecked).toBeNull();
+    expect(end.done.map((d) => d.group.id).sort()).toEqual(["errors:a", "errors:ui"]);
   });
 
   it("refuses when every check a fix needs fails before any fix", async () => {

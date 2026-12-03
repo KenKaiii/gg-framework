@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./agent", () => ({ openUrl: vi.fn(async () => {}) }));
 
-import { AppPreview, type PickedOnPage } from "./AppPreview";
+import { AppPreview, PreviewActivity, type PickedOnPage } from "./AppPreview";
 import { openUrl } from "./agent";
 import type { AppPreview as Preview } from "./useAppPreview";
 import { isDragRegion } from "./title-bar";
@@ -335,6 +335,29 @@ describe("AppPreview live", () => {
     expect(p.start).toHaveBeenCalled();
   });
 
+  it("offers to run a phone app, and says plainly when a tool is missing", () => {
+    const p = preview({
+      stack: {
+        kind: "mobile",
+        framework: "Flutter",
+        tools: { ios: true, android: false, idb: false },
+      },
+    });
+    show(p);
+    expect(screen.getByText(/view only/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run on simulator" }));
+    expect(p.start).toHaveBeenCalled();
+  });
+
+  it("offers to build a native app and to run a command-line app", () => {
+    show(preview({ stack: { kind: "native", toolkit: "SwiftUI" } }));
+    expect(screen.getByRole("button", { name: "Build and run" })).toBeTruthy();
+    expect(screen.getByText(/opens in its own window/)).toBeTruthy();
+    cleanup();
+    show(preview({ stack: { kind: "cli", language: "Rust" } }));
+    expect(screen.getByRole("button", { name: "Run it" })).toBeTruthy();
+  });
+
   it("disconnects and hides from its tools", () => {
     const p = live();
     show(p);
@@ -380,5 +403,54 @@ describe("AppPreview live", () => {
     // Not running yet: the head still carries the key, with no page tools.
     expect(host.querySelector("[role=toolbar]")?.textContent).toBe("Live key");
     host.remove();
+  });
+});
+
+describe("PreviewActivity", () => {
+  it("says the page updated, then gets out of the way", () => {
+    vi.useFakeTimers();
+    try {
+      render(<PreviewActivity activity={{ state: "reloaded", at: 1 }} />);
+      expect(screen.getByRole("status").textContent).toContain("Updated");
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(screen.queryByRole("status")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a rebuild in progress until the next activity", () => {
+    const { rerender } = render(<PreviewActivity activity={{ state: "rebuilding", at: 1 }} />);
+    expect(screen.getByRole("status").textContent).toContain("Rebuilding");
+    rerender(
+      <PreviewActivity
+        activity={{ state: "failed", message: "error: cannot find 'Foo' in scope", at: 2 }}
+      />,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("cannot find 'Foo' in scope");
+  });
+
+  it("keeps a failure up until it's dismissed, and shows the next one", () => {
+    const { rerender } = render(
+      <PreviewActivity activity={{ state: "failed", message: "TypeError: x", at: 1 }} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(<PreviewActivity activity={{ state: "failed", message: "TypeError: y", at: 2 }} />);
+    expect(screen.getByRole("alert").textContent).toContain("TypeError: y");
+  });
+
+  it("shows in the live pane from the preview's status", () => {
+    show(
+      preview({
+        phase: "live",
+        status: { ...LIVE_STATUS, activity: { state: "rebuilding", at: 5 } },
+        pages: PAGES,
+      }),
+    );
+    expect(screen.getByRole("status").textContent).toContain("Rebuilding");
   });
 });

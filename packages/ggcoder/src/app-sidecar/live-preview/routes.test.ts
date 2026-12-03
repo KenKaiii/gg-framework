@@ -138,3 +138,68 @@ describe("live preview routes", () => {
     expect(await answers("/index.html")).toBe(false);
   });
 });
+
+describe("live preview start: serving folders", () => {
+  it("passes valid folders on and refuses anything else", async () => {
+    const ok = await call("/live-preview/start", "POST", JSON.stringify({ serve: ["public"] }));
+    expect(ok.status).toBe(200);
+    expect(manager.start).toHaveBeenCalledWith(ctx, { serve: ["public"] });
+    for (const serve of ["public", [1], [""], Array(11).fill("a"), ["x".repeat(501)]]) {
+      const bad = await call("/live-preview/start", "POST", JSON.stringify({ serve }));
+      expect(bad.status).toBe(400);
+    }
+    expect(manager.start).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("live preview start: apps that aren't web pages", () => {
+  it("passes device, rebuild and run on, and refuses the wrong types", async () => {
+    const ok = await call(
+      "/live-preview/start",
+      "POST",
+      JSON.stringify({ device: true, rebuild: "xcodebuild build" }),
+    );
+    expect(ok.status).toBe(200);
+    expect(manager.start).toHaveBeenCalledWith(ctx, { device: true, rebuild: "xcodebuild build" });
+    for (const body of [{ device: "yes" }, { run: 5 }, { rebuild: "x".repeat(2001) }]) {
+      expect((await call("/live-preview/start", "POST", JSON.stringify(body))).status).toBe(400);
+    }
+  });
+});
+
+describe("live preview pages: phone apps", () => {
+  it("says which simulators can show here", async () => {
+    const mobile = http.createServer((req, res) => {
+      handleLivePreviewRoutes(
+        manager,
+        ctx,
+        req,
+        res,
+        req.url ?? "/",
+        req.method ?? "GET",
+        async () => ({
+          pages: [],
+          stack: { kind: "mobile", framework: "Flutter" },
+          hasWebApp: true,
+          devCommand: null,
+          appDir: "",
+        }),
+        async () => ({ simctl: true, idb: null, adb: null }),
+      );
+    });
+    await new Promise<void>((r) => mobile.listen(0, "127.0.0.1", r));
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:${(mobile.address() as AddressInfo).port}/live-preview/pages`,
+      );
+      const body = (await res.json()) as { stack: unknown };
+      expect(body.stack).toEqual({
+        kind: "mobile",
+        framework: "Flutter",
+        tools: { ios: true, android: false, idb: false },
+      });
+    } finally {
+      await new Promise<void>((r) => mobile.close(() => r()));
+    }
+  });
+});

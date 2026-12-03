@@ -51,6 +51,16 @@ export interface LivePreviewStatus {
   /** From the status check only: whether the dev server still answers. */
   up?: boolean;
   error?: string;
+  /** The latest automatic refresh: the page reloaded, an app is rebuilding, or it failed (with why). */
+  activity?: LivePreviewActivity;
+}
+
+export interface LivePreviewActivity {
+  state: "reloaded" | "rebuilding" | "failed";
+  /** For "failed": the page error, or the last lines of a failed build. */
+  message?: string;
+  /** Unix epoch ms. */
+  at: number;
 }
 
 /** A `!` picker entry: a command the user ran here, or one that fits the project. */

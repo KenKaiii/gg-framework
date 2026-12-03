@@ -334,6 +334,46 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.fixes-box-foot code {
+  font-family: var(--mono);
+  font-size: 0.95em;
+}
+/* A failing check's last lines, folded under its sentence. */
+.fixes-output {
+  margin: var(--space-4) 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+.fixes-output summary {
+  width: fit-content;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+.fixes-output summary:hover {
+  color: var(--text-secondary);
+}
+.fixes-output pre {
+  /* No width of its own, so long lines scroll inside the box instead of widening the dialog. */
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  max-height: 24vh;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) var(--space-5);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-sm);
+  background: rgb(var(--ink-rgb) / 0.05);
+  color: var(--text-dim);
+  font: var(--fs-xs) / 1.5 var(--mono);
+  white-space: pre;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fixes-output summary {
+    transition: none;
+  }
+}
 .fixes-box {
   /* The map's metrics, so the box's rules join unbroken. */
   --lh: 14.5px;

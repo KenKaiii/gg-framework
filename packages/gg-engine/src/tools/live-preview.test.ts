@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { createLivePreviewTool } from "./live-preview.js";
 
-const run = (tool: ReturnType<typeof createLivePreviewTool>, args: { url?: string }) =>
-  tool.execute(args, {} as never);
+const run = (
+  tool: ReturnType<typeof createLivePreviewTool>,
+  args: { url?: string; serve?: string[] },
+) => tool.execute(args, {} as never);
 
 describe("live_preview tool", () => {
   it("starts the preview and opens it in the browser", async () => {
@@ -14,7 +16,7 @@ describe("live_preview tool", () => {
     const open = vi.fn();
     const tool = createLivePreviewTool(start, open);
     const out = await run(tool, { url: " localhost:5173 " });
-    expect(start).toHaveBeenCalledWith("localhost:5173");
+    expect(start).toHaveBeenCalledWith({ url: "localhost:5173" });
     expect(open).toHaveBeenCalledWith("http://localhost:4100/");
     expect(out).toContain("http://localhost:4100/");
   });
@@ -47,5 +49,41 @@ describe("live_preview tool", () => {
     );
     expect(await run(https, {})).toBe("Error: https isn't supported");
     expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe("live_preview tool: serving folders", () => {
+  it("passes the folders, trimmed, and says it keeps itself current", async () => {
+    const start = vi.fn(async () => ({
+      running: true,
+      url: "http://localhost:4100/",
+      target: "http://localhost:4100/",
+      inApp: true,
+    }));
+    const tool = createLivePreviewTool(start, vi.fn());
+    const out = await run(tool, { serve: [" public ", "", "dist"] });
+    expect(start).toHaveBeenCalledWith({ serve: ["public", "dist"] });
+    expect(out).toContain("on its own");
+    expect(tool.description).toContain("serve");
+    expect(tool.description).not.toContain("Python");
+  });
+});
+
+describe("live_preview tool: apps that aren't web pages", () => {
+  it("passes device, rebuild and run on and says GG keeps them current", async () => {
+    const start = vi.fn(async () => ({
+      running: true,
+      url: "http://localhost:4100/",
+      target: "http://127.0.0.1:5000/",
+      inApp: true,
+    }));
+    const tool = createLivePreviewTool(start, vi.fn());
+    const device = await tool.execute({ device: true, rebuild: " xcodebuild " }, {} as never);
+    expect(start).toHaveBeenLastCalledWith({ device: true, rebuild: "xcodebuild" });
+    expect(device).toContain("simulator or emulator");
+    expect(device).toContain("you don't need to");
+    const cli = await tool.execute({ run: "cargo run" }, {} as never);
+    expect(start).toHaveBeenLastCalledWith({ run: "cargo run" });
+    expect(cli).toContain("re-runs it");
   });
 });

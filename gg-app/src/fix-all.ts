@@ -60,8 +60,6 @@ export function fixAllSummary(s: FixAllState): string {
 /** What the activity bar shows for a run, or null when there's none. */
 export function fixAllBadge(s: FixAllState | null): FixAllBadge | null {
   if (!s || s.status === "idle") return null;
-  // A start refused by its first checks says why in the Fix all dialog; nothing to track here.
-  if (s.status === "stopped" && s.branch === null) return null;
   const phase = s.phase ? PHASE_NAMES[s.phase] : null;
   const finishedCount = s.done.length + s.setAside.length;
   const progress = s.total > 0 ? Math.min(1, finishedCount / s.total) : 0;
@@ -305,6 +303,19 @@ export function fixAllProgress(s: FixAllState, clock: BoxClock): TallyLine[] {
   // A start that ended before its branch says so inside; otherwise the bottom rule carries the word.
   if (!started && !working) rows.push(boxRow([{ text: `  ${word}`, ink: "dim" }]), blank);
   return [...rows, boxBottom(started && word ? fit(word, 24) : null, s.branch)];
+}
+
+/** A reason's sentence apart from the command output after it (a failing check's last lines). */
+export function splitFixAllReason(reason: string): { text: string; output: string | null } {
+  const at = reason.indexOf("\n\n");
+  if (at < 0) return { text: reason.trim(), output: null };
+  const output = reason
+    .slice(at + 2)
+    // eslint-disable-next-line no-control-regex
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replace(/^(?:[ \t]*\n)+/, "")
+    .trimEnd();
+  return { text: reason.slice(0, at).trim(), output: output || null };
 }
 
 /** The same box holding one message, word-wrapped: while the map loads, or why it can't. */

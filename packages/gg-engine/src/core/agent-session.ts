@@ -251,6 +251,9 @@ import { VerificationTracker } from "./agent-session/verification-tracker.js";
 import { McpToolRegistry } from "./agent-session/mcp-tools.js";
 import { TranscriptMarkers } from "./agent-session/transcript-markers.js";
 
+/** Tools that change files in place: a preview rebuild waits until none is mid-call. */
+const FILE_WRITE_TOOLS = new Set(["edit", "write", "ui_adopt"]);
+
 // ── Output cap ─────────────────────────────────────────────
 
 /**
@@ -262,6 +265,7 @@ import { TranscriptMarkers } from "./agent-session/transcript-markers.js";
  * up. The total window, not the route's: the ChatGPT/Codex route's 272K
  * window is an input budget, and GPT-6's 128K output sits outside it.
  */
+
 export function outputCapForRequest(options: {
   provider: Provider;
   model: string;
@@ -2283,12 +2287,14 @@ export class AgentSession {
         break;
       case "tool_call_start": {
         this.runToolCalls += 1;
+        if (FILE_WRITE_TOOLS.has(event.name)) this.writingToolCalls.add(event.toolCallId);
         if (await this.verificationTracker.recordToolCallStart(event)) {
           await this.persistVerificationState();
         }
         break;
       }
       case "tool_call_end": {
+        this.writingToolCalls.delete(event.toolCallId);
         const call = this.verificationTracker.getToolCall(event.toolCallId);
         const name = call?.name ?? "";
         const args = call?.args;
@@ -2908,7 +2914,12 @@ export class AgentSession {
     } finally {
       this.runLoopDepth--;
       this.lastRealRequestAt = Date.now();
-      if (this.runLoopDepth === 0) this.notifyRunActive(false);
+      if (this.runLoopDepth === 0) {
+        // Undelivered preview news is about a run that has ended.
+        this.notifications.clear("preview", "live");
+        this.writingToolCalls.clear();
+        this.notifyRunActive(false);
+      }
     }
   }
 
@@ -4492,6 +4503,17 @@ export class AgentSession {
   }
 
   /**
+   * Tell a mid-run agent what the live preview just showed (a page error, a
+   * failed rebuild). Never urgent, so it cannot wake an idle session, and
+   * dropped when no run is active: a stale preview error is noise next turn.
+   * Returns whether it was queued.
+   */
+  notifyPreview(text: string): boolean {
+    if (this.runLoopDepth === 0) return false;
+    return this.notifications.enqueue("preview", "live", text);
+  }
+
+  /**
    * Observe urgent background alerts — a background task failed or exited
    * non-zero, or a child agent finished — as they are queued. Hosts use this to
    * wake an idle session (see {@link continueFromNotifications}); a live run
@@ -4586,6 +4608,20 @@ export class AgentSession {
     if (!this.processManager) return null;
     const started = await this.processManager.start(command, cwd);
     return { id: started.id, pid: started.pid };
+  }
+
+  /**
+   * Type into a background process (a `flutter run` taking `r` for hot reload).
+   * Returns a human-readable status string.
+   */
+  async sendBackgroundInput(id: string, input: string): Promise<string> {
+    if (!this.processManager) return `No background process with id "${id}"`;
+    return this.processManager.sendInput(id, input);
+  }
+
+  /** True while an edit or write tool call is running: files may be half-changed. */
+  isWritingFiles(): boolean {
+    return this.writingToolCalls.size > 0;
   }
 
   /** Stop a background process by id. Returns a human-readable status string. */
@@ -5389,6 +5425,8 @@ export class AgentSession {
   }
 
   private runLoopDepth = 0;
+  /** File-writing tool calls in flight (edit, write), by call id. */
+  private readonly writingToolCalls = new Set<string>();
   private lastRealRequestAt = 0;
   private lastPrewarmAt = 0;
   /** Last connection pre-open per provider origin (see {@link preconnect}). */

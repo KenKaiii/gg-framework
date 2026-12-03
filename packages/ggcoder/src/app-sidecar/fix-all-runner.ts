@@ -125,6 +125,8 @@ export interface FixAllRunnerDeps {
     resolve(root: string): Promise<FixCheck[]>;
     /** What a fresh folder runs before its first checks (installs), each like a check. */
     setup(root: string, checks: readonly FixCheck[]): Promise<FixCheck[]>;
+    /** A folder's build (its `build` script), for checks that need its output; null without one. */
+    build(root: string, dir?: string): FixCheck | null;
     /** The checks for one fix, given the files it changed (the full set when it can't narrow). */
     scope(root: string, commands: readonly FixCheck[], changed: readonly string[]): FixCheck[];
     run(
@@ -594,15 +596,42 @@ export function createFixAllRunner(deps: FixAllRunnerDeps): FixAllRunner {
         }
         unready.add(step.dir);
       }
+      // A fresh folder has no build output (dist/, bundles, downloaded files) that tests may need:
+      // when a folder's checks fail, build it once and check again before calling them broken.
+      const buildThenRecheck = async (
+        dir: string | undefined,
+        recheck: () => Promise<CheckResult>,
+      ): Promise<{ r: CheckResult | null; build: CheckResult | null; cancelled: boolean }> => {
+        const step = deps.checks.build(pre.root, dir);
+        if (!step) return { r: null, build: null, cancelled: false };
+        doing(`building · ${checkLabel(step)}`);
+        const b = await deps.checks.run(pre.root, [step], checksAbort.signal);
+        if (stopRequested || (!b.ok && b.aborted)) return { r: null, build: b, cancelled: true };
+        if (!b.ok) return { r: null, build: b, cancelled: false };
+        const r = await recheck();
+        return { r, build: b, cancelled: stopRequested || (!r.ok && !!r.aborted) };
+      };
       doing("running your checks");
       const all = commands.length;
-      const r = await deps.checks.run(
-        pre.root,
-        commands.filter((c) => !c.dir),
-        checksAbort.signal,
-        onCheck(all),
-      );
+      const rootChecks = (): Promise<CheckResult> =>
+        deps.checks.run(
+          pre.root,
+          commands.filter((c) => !c.dir),
+          checksAbort.signal,
+          onCheck(all),
+        );
+      let r = await rootChecks();
       if (stopRequested || (!r.ok && r.aborted)) return cancelled();
+      if (!r.ok) {
+        const again = await buildThenRecheck(undefined, rootChecks);
+        if (again.cancelled) return cancelled();
+        if (again.build && !again.build.ok) {
+          return giveUp(
+            `The project's checks fail before any fix (\`${r.command}\`), and building it first (\`${again.build.command}\`) failed too, so every fix would be rolled back. Fix that first.\n\n${tail(again.build.tail)}`,
+          );
+        }
+        if (again.r) r = again.r;
+      }
       if (!r.ok) {
         return giveUp(
           `The project's checks fail before any fix (\`${r.command}\`), so every fix would be rolled back. Fix that first.\n\n${tail(r.tail)}`,
@@ -611,6 +640,7 @@ export function createFixAllRunner(deps: FixAllRunnerDeps): FixAllRunner {
       // A subproject's check that already fails (or whose setup failed) is left out: what it
       // alone covered is left for you.
       const dropped: FixCheck[] = [];
+      const builtDirs = new Set<string>();
       const nested = commands.filter((c) => c.dir);
       for (const [i, check] of nested.entries()) {
         if (check.dir && unready.has(check.dir)) {
@@ -618,10 +648,18 @@ export function createFixAllRunner(deps: FixAllRunnerDeps): FixAllRunner {
           continue;
         }
         const offset = all - nested.length + i;
-        const n = await deps.checks.run(pre.root, [check], checksAbort.signal, (_, c) =>
-          doing(`check ${offset + 1} of ${all} · ${checkLabel(c)}`),
-        );
+        const runNested = (): Promise<CheckResult> =>
+          deps.checks.run(pre.root, [check], checksAbort.signal, (_, c) =>
+            doing(`check ${offset + 1} of ${all} · ${checkLabel(c)}`),
+          );
+        let n = await runNested();
         if (stopRequested || (!n.ok && n.aborted)) return cancelled();
+        if (!n.ok && check.dir && !builtDirs.has(check.dir)) {
+          builtDirs.add(check.dir);
+          const again = await buildThenRecheck(check.dir, runNested);
+          if (again.cancelled) return cancelled();
+          if (again.r) n = again.r;
+        }
         if (!n.ok) dropped.push(check);
       }
       if (dropped.length > 0) {

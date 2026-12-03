@@ -537,8 +537,10 @@ describe("ActivityBar Fixes badge", () => {
     expect(container.querySelector(".fixes-badge .plan-steps-bar")).toBeNull();
     expect(container.querySelector(".fixes-badge .g")).toBeTruthy();
     expect(fixAllBadge({ ...FIX_RUNNING, status: "idle" })).toBeNull();
-    // A start its first checks refused: the dialog says why; no badge lingers.
-    expect(fixAllBadge({ ...FIX_RUNNING, status: "stopped", branch: null })).toBeNull();
+    // A start its first checks refused stays findable, even with the dialog hidden.
+    expect(fixAllBadge({ ...FIX_RUNNING, status: "stopped", branch: null })?.text).toBe(
+      "Didn't start",
+    );
     rerender(<ActivityBar {...baseProps} running={false} fixes={null} />);
     expect(screen.queryByRole("button", { name: /^Fixes/ })).toBeNull();
   });

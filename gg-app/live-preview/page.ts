@@ -689,6 +689,229 @@ function mountEmbedded(): void {
   setInterval(picker.checkUrl, 500);
 }
 
+// ── Staying current: GG's reload channel, scroll restore and error reports ──
+
+export const LIVE_EVENTS_PATH = "/__gg_live/events";
+export const LIVE_REPORT_PATH = "/__gg_live/report";
+const SCROLL_KEY = "__gg_live_scroll";
+const SCROLL_TTL_MS = 10_000;
+const REPORT_MAX_CHARS = 300;
+const REPORT_REPEAT_MS = 10_000;
+const REPORT_MIN_GAP_MS = 2_000;
+// One connection per origin: the panel and every thumbnail would otherwise use up
+// the browser's six connections to the page's server.
+const LEADER_LOCK = "__gg_live_events";
+const RELOAD_CHANNEL = "__gg_live_reload";
+
+export interface LiveReport {
+  kind: "error" | "overlay";
+  message: string;
+  page: string;
+}
+
+// The panel and thumbnails share session storage: the top page and frames keep separate spots.
+const scrollKey = (where: string, top: boolean): string =>
+  `${SCROLL_KEY}:${top ? "top" : "frame"}:${where}`;
+
+export function saveScroll(
+  storage: Storage,
+  where: string,
+  top: boolean,
+  x: number,
+  y: number,
+  now = Date.now(),
+): void {
+  try {
+    storage.setItem(scrollKey(where, top), JSON.stringify({ x, y, at: now }));
+  } catch {
+    /* storage full or blocked: the reload just starts at the top */
+  }
+}
+
+/** Where this page was scrolled before GG reloaded it, if that was just now. */
+export function readScroll(
+  storage: Storage,
+  where: string,
+  top: boolean,
+  now = Date.now(),
+): { x: number; y: number } | null {
+  try {
+    const raw = storage.getItem(scrollKey(where, top));
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { x?: unknown; y?: unknown; at?: unknown };
+    if (typeof v.x !== "number" || typeof v.y !== "number" || typeof v.at !== "number") return null;
+    return now - v.at <= SCROLL_TTL_MS ? { x: v.x, y: v.y } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The text of a dev server's error overlay on the page (Vite, Next), or null. */
+export function overlayMessage(doc: Document = document): string | null {
+  const vite = doc.querySelector("vite-error-overlay");
+  if (vite) {
+    const root = vite.shadowRoot;
+    const text = root?.querySelector(".message")?.textContent ?? root?.textContent ?? "";
+    return text.trim() || "Vite shows a build error.";
+  }
+  for (const portal of doc.querySelectorAll("nextjs-portal")) {
+    const dialog = portal.shadowRoot?.querySelector("[data-nextjs-dialog]");
+    if (!dialog) continue;
+    const desc =
+      dialog.querySelector("#nextjs__container_errors_desc, [data-nextjs-dialog-header] p") ??
+      dialog;
+    return (desc.textContent ?? "").trim() || "Next.js shows an error.";
+  }
+  return null;
+}
+
+/** Sends page errors, one line each, never the same one twice in a row or too often. */
+export function createReporter(send: (r: LiveReport) => void, now: () => number = Date.now) {
+  let last: { text: string; at: number } | null = null;
+  let lastSentAt = -Infinity;
+  return (kind: LiveReport["kind"], raw: string, page: string): boolean => {
+    let message = raw.replace(/\s+/g, " ").trim();
+    if (!message) return false;
+    if (message.length > REPORT_MAX_CHARS)
+      message = `${message.slice(0, REPORT_MAX_CHARS - 1)}\u2026`;
+    const t = now();
+    if (last && last.text === message && t - last.at < REPORT_REPEAT_MS) return false;
+    if (t - lastSentAt < REPORT_MIN_GAP_MS) return false;
+    last = { text: message, at: t };
+    lastSentAt = t;
+    send({ kind, message, page });
+    return true;
+  };
+}
+
+const errorText = (value: unknown): string => {
+  if (value instanceof Error) return `${value.name}: ${value.message}`;
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+};
+
+export interface LiveChannelDeps {
+  /** Reload this page (after saving where it was scrolled). */
+  reload: () => void;
+  EventSourceCtor?: typeof EventSource | undefined;
+  locks?: LockManager | undefined;
+  BroadcastChannelCtor?: typeof BroadcastChannel | undefined;
+}
+
+/**
+ * Listen for GG's "reload". With Web Locks, one page per origin holds the
+ * connection and passes reloads on to the others through a BroadcastChannel.
+ */
+export function connectLiveChannel(deps: LiveChannelDeps): () => void {
+  const ES = deps.EventSourceCtor;
+  if (!ES) return () => {};
+  const BC = deps.BroadcastChannelCtor;
+  const channel = BC ? new BC(RELOAD_CHANNEL) : null;
+  let source: EventSource | null = null;
+  let release: (() => void) | null = null;
+  let closed = false;
+  channel?.addEventListener("message", (e: MessageEvent) => {
+    if (e.data === "reload") deps.reload();
+  });
+  const open = () => {
+    source = new ES(LIVE_EVENTS_PATH);
+    source.addEventListener("reload", () => {
+      channel?.postMessage("reload");
+      deps.reload();
+    });
+  };
+  if (deps.locks && channel) {
+    void deps.locks
+      .request(
+        LEADER_LOCK,
+        () =>
+          new Promise<void>((resolve) => {
+            if (closed) {
+              resolve();
+              return;
+            }
+            release = resolve;
+            open();
+          }),
+      )
+      .catch(() => {
+        if (!closed && !source) open();
+      });
+  } else {
+    open();
+  }
+  return () => {
+    closed = true;
+    source?.close();
+    channel?.close();
+    release?.();
+  };
+}
+
+function startLive(): void {
+  const top = window.top === window;
+  const where = () => location.pathname + location.search;
+  let storage: Storage | null = null;
+  try {
+    storage = sessionStorage;
+  } catch {
+    storage = null;
+  }
+
+  // Back where it was: retried while a client-rendered page is still growing.
+  const saved = storage ? readScroll(storage, where(), top) : null;
+  if (saved && (saved.x || saved.y)) {
+    let tries = 0;
+    let stopped = false;
+    const stop = () => (stopped = true);
+    for (const k of ["wheel", "touchstart", "keydown"])
+      addEventListener(k, stop, { once: true, passive: true });
+    const tick = () => {
+      if (stopped || tries++ > 30) return;
+      scrollTo(saved.x, saved.y);
+      if (Math.abs(scrollY - saved.y) > 2 || Math.abs(scrollX - saved.x) > 2) setTimeout(tick, 100);
+    };
+    tick();
+  }
+
+  connectLiveChannel({
+    reload: () => {
+      if (storage) saveScroll(storage, where(), top, scrollX, scrollY);
+      location.reload();
+    },
+    EventSourceCtor: typeof EventSource === "function" ? EventSource : undefined,
+    locks: typeof navigator !== "undefined" ? navigator.locks : undefined,
+    BroadcastChannelCtor: typeof BroadcastChannel === "function" ? BroadcastChannel : undefined,
+  });
+
+  const report = createReporter((r) => {
+    void fetch(LIVE_REPORT_PATH, {
+      method: "POST",
+      body: JSON.stringify(r),
+      headers: { "content-type": "text/plain" },
+      keepalive: true,
+    }).catch(() => {});
+  });
+  addEventListener("error", (e) => {
+    // A failed image or script load bubbles here too, with no message: not a page error.
+    if (!(e instanceof ErrorEvent)) return;
+    report("error", e.error ? errorText(e.error) : e.message, location.pathname);
+  });
+  addEventListener("unhandledrejection", (e) => {
+    report("error", `Unhandled rejection: ${errorText(e.reason)}`, location.pathname);
+  });
+  let shown: string | null = null;
+  setInterval(() => {
+    const text = overlayMessage();
+    if (text && text !== shown) report("overlay", text, location.pathname);
+    shown = text;
+  }, 1000);
+}
+
 declare global {
   interface Window {
     __ggLivePreview?: boolean;
@@ -701,7 +924,11 @@ if (script instanceof HTMLScriptElement && script.src && !window.__ggLivePreview
   window.__ggLivePreview = true;
   const frameOrigin = new URL(script.src).origin;
   // In a frame (the app's preview panel, or a thumbnail): the picker only, never a chat.
-  const start = () => (window.top === window ? mount(frameOrigin) : mountEmbedded());
+  const start = () => {
+    startLive();
+    if (window.top === window) mount(frameOrigin);
+    else mountEmbedded();
+  };
   if (document.body) start();
   else document.addEventListener("DOMContentLoaded", start, { once: true });
 }

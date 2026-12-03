@@ -18,6 +18,7 @@ import { parseFixAllState } from "./fix-all";
 import type {
   BackgroundSession,
   BackgroundSessionEnd,
+  LivePreviewActivity,
   LivePreviewStatus,
   HfPullState,
   ShellSuggestion,
@@ -86,6 +87,7 @@ export type {
   PrStatus,
   BackgroundSession,
   BackgroundSessionEnd,
+  LivePreviewActivity,
   LivePreviewStatus,
   HfPullState,
   ShellSuggestion,
@@ -2651,8 +2653,22 @@ export interface LivePreviewPage {
   file: string;
 }
 
-/** How a project shows its UI: a web dev server, plain pages, or a desktop app's web windows. */
-export type PreviewStack = { kind: "web" } | { kind: "site" } | { kind: "desktop"; shell: string };
+/**
+ * How a project shows its UI: a web dev server, plain pages, a desktop app's
+ * web windows, a phone app, a native desktop app, or a command-line app.
+ */
+export type PreviewStack =
+  | { kind: "web" }
+  | { kind: "site" }
+  | { kind: "desktop"; shell: string }
+  | {
+      kind: "mobile";
+      framework: "Expo" | "React Native" | "Flutter" | "iOS" | "Android";
+      /** Which simulators can show here (absent from an older sidecar). */
+      tools?: { ios: boolean; android: boolean; idb: boolean };
+    }
+  | { kind: "native"; toolkit: string }
+  | { kind: "cli"; language: string };
 
 export interface LivePreviewPages {
   pages: LivePreviewPage[];

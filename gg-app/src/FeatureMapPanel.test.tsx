@@ -354,7 +354,7 @@ describe("FeatureMapPanel Fix all", () => {
     fireEvent.click(fixKey());
     const dialog = screen.getByRole("dialog", { name: "Fix all" });
     expect(dialog.textContent).toMatch(
-      /Runs on a new branch in its own folder; this folder and branch stay as they are, so you can keep working\. The first checks there install and build from scratch\./,
+      /Runs on a new branch in its own folder; this folder and branch stay as they are, so you can keep working\. The first checks there install from scratch, and build when the checks need it\./,
     );
   });
 
@@ -451,6 +451,37 @@ describe("FeatureMapPanel Fix all", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(f.control).toHaveBeenCalledWith("stop");
     expect(screen.queryByRole("dialog", { name: "Fix all" })).toBeNull();
+  });
+
+  it("hides without stopping when clicked away after Start, and keeps the run going", async () => {
+    const f = fixAll({ start: vi.fn(() => new Promise<string | null>(() => {})) });
+    withFixAll(f);
+    fireEvent.click(fixKey());
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText("Running your checks…")).toBeDefined();
+    const backdrop = document.querySelector(".modal-backdrop")!;
+    fireEvent.mouseDown(backdrop, { target: backdrop });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Fix all" })).toBeNull());
+    expect(f.control).not.toHaveBeenCalled();
+  });
+
+  it("folds a failing check's output under one readable sentence", async () => {
+    const reason =
+      "The project's checks fail before any fix (`npm run test`), so every fix would be rolled back. Fix that first.\n\n\n Test Files  2 failed | 397 passed (399)";
+    const f = fixAll({ start: vi.fn(async () => reason) });
+    withFixAll(f);
+    fireEvent.click(fixKey());
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "The project's checks fail before any fix (npm run test), so every fix would be rolled back. Fix that first.",
+    );
+    expect(alert.querySelector("code")?.textContent).toBe("npm run test");
+    const details = document.querySelector(".fixes-output")!;
+    expect(details.hasAttribute("open")).toBe(false);
+    expect(details.querySelector("pre")?.textContent).toBe(
+      " Test Files  2 failed | 397 passed (399)",
+    );
   });
 
   it("only closes when cancelled before Start", () => {

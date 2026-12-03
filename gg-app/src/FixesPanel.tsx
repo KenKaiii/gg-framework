@@ -1,7 +1,7 @@
 import { useState } from "react";
 import "./FeatureMap.css";
 import type { FixAllControlAction, FixAllState } from "./agent";
-import { FixAllBox } from "./FixAllDialog";
+import { FixAllBox, FixAllReason } from "./FixAllDialog";
 import { Modal } from "./Modal";
 import { PAUSING, PHASE_NAMES, fixAllProgress, fixAllSummary } from "./fix-all";
 import { useBoxClock } from "./fix-all-clock";
@@ -88,9 +88,7 @@ export function FixesPanel({ state, onControl, onClose, onOpen }: Props): React.
           {headline(s)}
         </p>
         {s.reason && !pausing && (
-          <p className="fixes-box-foot" data-tone={s.status === "stopped" ? "ask" : undefined}>
-            <span className="fixes-reason">{s.reason}</span>
-          </p>
+          <FixAllReason reason={s.reason} tone={s.status === "stopped" ? "ask" : undefined} />
         )}
         {s.unchecked && (
           <p className="fixes-box-foot">
@@ -124,11 +122,7 @@ export function FixesPanel({ state, onControl, onClose, onOpen }: Props): React.
             ))}
           </ul>
         )}
-        {refusal && (
-          <p className="fixes-box-foot" data-tone="bad" role="alert">
-            {refusal}
-          </p>
-        )}
+        {refusal && <FixAllReason reason={refusal} tone="bad" alert />}
       </div>
       <div className="fixes-box-actions">
         {key("Close", onClose)}
