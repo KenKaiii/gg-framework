@@ -769,11 +769,20 @@ export class SessionManager {
     entries: SessionEntry[];
     path: string;
   }> {
-    // Resuming is a write operation, so transparently thaw a gzip archive and
-    // return the effective plain path every future append must use.
     const canonicalPath = options?.canonical
       ? sessionPath
       : ((await this.resolveCanonicalSession(sessionPath)) ?? sessionPath);
+    // An archived conversation is read in place and stays archived until
+    // something is written to it: every write (appendEntry, updateLeaf) thaws
+    // first, through the plain path returned here, whose redirect leads to the
+    // archive. Thawing on open kept the old mtime, so maintenance archived the
+    // file again and every reopen paid for both.
+    const resolved = await resolveSessionPath(canonicalPath);
+    const plain = plainSessionPath(resolved);
+    if (plain !== resolved && (await resolveSessionPath(plain).catch(() => null)) === resolved) {
+      return { ...(await this.loadPhysicalCheckpoint(resolved)), path: plain };
+    }
+    // No redirect leads to the archive: thaw now so writes have a plain file.
     const effectivePath = await thawSessionArchive(canonicalPath);
     return this.loadPhysicalCheckpoint(effectivePath);
   }

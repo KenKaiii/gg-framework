@@ -1,4 +1,4 @@
-import { runBackgroundGit } from "../utils/git.js";
+import { mayBeInGitRepo, runBackgroundGit } from "../utils/git.js";
 
 /** Most files the prompt's Environment section lists, shallowest first. */
 export const PROJECT_FILES_SHOWN = 60;
@@ -23,6 +23,7 @@ export async function listProjectFiles(
   cwd: string,
   signal?: AbortSignal,
 ): Promise<ProjectFileList | null> {
+  if (!(await mayBeInGitRepo(cwd))) return null;
   let stdout: string;
   try {
     ({ stdout } = await runBackgroundGit(

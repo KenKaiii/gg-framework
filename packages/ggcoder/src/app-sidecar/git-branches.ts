@@ -57,6 +57,18 @@ async function realRoot(dir: string): Promise<string> {
   return realpathNative(stdout.trim());
 }
 
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  return promise.then(
+    (value) => ({ ok: true, value }),
+    (error: unknown) => ({ ok: false, error }),
+  );
+}
+function unwrap<T>(settled: Settled<T>): T {
+  if (!settled.ok) throw settled.error;
+  return settled.value;
+}
+
 async function currentBranch(dir: string): Promise<string | null> {
   try {
     const { stdout } = await runBackgroundGit(["symbolic-ref", "--quiet", "--short", "HEAD"], {
@@ -317,16 +329,29 @@ export async function resolveResumeCheckout(
   record: CheckoutRecord,
 ): Promise<ResumeCheckout> {
   const unchanged: ResumeCheckout = { cwd: requestedCwd, note: null };
-  const common = await commonGitDir(requestedCwd);
+  // Every read below is independent: run them in one round instead of five in
+  // a row (each is a git process). A failed root only throws where it's used.
+  const recordedExists = existsSync(record.cwd);
+  const sameDir = path.resolve(record.cwd) === path.resolve(requestedCwd);
+  const commonP = commonGitDir(requestedCwd);
+  const rootP = settle(realRoot(requestedCwd));
+  const [common, requestedRootR, recordedCommon, recordedBranch, recordedRootR] = await Promise.all(
+    [
+      commonP,
+      rootP,
+      recordedExists ? (sameDir ? commonP : commonGitDir(record.cwd)) : null,
+      recordedExists ? currentBranch(record.cwd) : null,
+      recordedExists ? (sameDir ? rootP : settle(realRoot(record.cwd))) : null,
+    ],
+  );
   if (!common) return unchanged;
-  const requestedRoot = await realRoot(requestedCwd);
+  const requestedRoot = unwrap(requestedRootR);
 
-  const recordedCommon = existsSync(record.cwd) ? await commonGitDir(record.cwd) : null;
   // The conversation was in another repository: nothing here to restore.
   if (recordedCommon && recordedCommon !== common) return unchanged;
   // Still where it was, on its branch: go back there.
-  if (recordedCommon && (await currentBranch(record.cwd)) === record.branch) {
-    const recordedRoot = await realRoot(record.cwd);
+  if (recordedCommon && recordedRootR && recordedBranch === record.branch) {
+    const recordedRoot = unwrap(recordedRootR);
     return recordedRoot === requestedRoot ? unchanged : { cwd: recordedRoot, note: null };
   }
 

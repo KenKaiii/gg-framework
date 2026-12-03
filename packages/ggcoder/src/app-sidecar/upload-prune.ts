@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import zlib from "node:zlib";
 import { encodeCwd } from "@kenkaiiii/gg-engine/internal/core/encode-cwd.js";
 import { moveToTrash } from "@kenkaiiii/gg-engine/internal/core/trash.js";
+import { resolveSessionPath } from "@kenkaiiii/gg-engine/internal/core/session-storage.js";
 
 const gunzip = promisify(zlib.gunzip);
 const DAY_MS = 86_400_000;
@@ -25,8 +26,11 @@ export async function projectSessionDirs(sessionsDir: string, cwd: string): Prom
 }
 
 async function readSession(file: string): Promise<string> {
-  const raw = await fs.readFile(file);
-  return file.endsWith(".gz") ? (await gunzip(raw)).toString("utf8") : raw.toString("utf8");
+  // An archived conversation's .jsonl is only a redirect to its .gz (an opened
+  // one stays archived until written to): read what it points at.
+  const resolved = await resolveSessionPath(file);
+  const raw = await fs.readFile(resolved);
+  return resolved.endsWith(".gz") ? (await gunzip(raw)).toString("utf8") : raw.toString("utf8");
 }
 
 export async function pruneUploads(options: {
@@ -61,6 +65,8 @@ export async function pruneUploads(options: {
   }
   for (const file of scan) {
     if (stale.size === 0) break;
+    // Long conversations make each search slow: let other requests in between.
+    await new Promise((resolve) => setImmediate(resolve));
     const text = await readSession(file).catch(() => null);
     // An unreadable conversation might name any of them: keep them all.
     if (text === null) return { trashed: 0 };

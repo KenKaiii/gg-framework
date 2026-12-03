@@ -31,6 +31,12 @@ import { runBackgroundGit } from "@kenkaiiii/gg-engine/internal/utils/git.js";
 // time, after the write has landed, and only the files that changed are read again.
 
 export const RECHECK_DEBOUNCE_MS = 800;
+/**
+ * How long a project's map is kept after its last window leaves it. Switching
+ * sessions releases and re-acquires it; without this every return re-ran the
+ * full check (it parses the whole project) on top of the session's own load.
+ */
+export const RELEASE_KEEP_MS = 5 * 60_000;
 /** An action nobody followed up within this long stops waiting for its files to change. */
 const ADDRESS_WAIT_MS = 7 * 86_400_000;
 
@@ -96,11 +102,16 @@ export function createFeatureMapWatch(options: {
   /** Where addressed actions are kept (`~/.gg/feature-maps`). */
   readonly stateDir: string;
   readonly debounceMs?: number;
+  /** How long a released project's map is kept (see {@link RELEASE_KEEP_MS}). */
+  readonly keepMs?: number;
   readonly now?: () => Date;
 }): FeatureMapWatch {
   const now = options.now ?? (() => new Date());
   const debounceMs = options.debounceMs ?? RECHECK_DEBOUNCE_MS;
+  const keepMs = options.keepMs ?? RELEASE_KEEP_MS;
   const entries = new Map<string, ReturnType<typeof createEntry>>();
+  /** Released projects waiting out {@link keepMs} before they're dropped. */
+  const dropping = new Map<string, ReturnType<typeof setTimeout>>();
 
   function createEntry(cwd: string) {
     const scanner = createFeatureMapScanner();
@@ -327,10 +338,17 @@ export function createFeatureMapWatch(options: {
   }
 
   return {
-    size: () => entries.size,
+    size: () => [...entries.values()].filter((e) => e.listeners.size > 0).length,
     acquire(cwd, onChange) {
       const key = path.resolve(cwd);
       let entry = entries.get(key);
+      const kept = dropping.get(key);
+      if (kept) {
+        clearTimeout(kept);
+        dropping.delete(key);
+        // Files may have changed while nobody watched: the cheap re-check catches up.
+        entry?.queue("sweep");
+      }
       if (!entry) {
         entry = createEntry(key);
         entries.set(key, entry);
@@ -365,8 +383,16 @@ export function createFeatureMapWatch(options: {
           released = true;
           shared.listeners.delete(onChange);
           if (shared.listeners.size > 0 || entries.get(key) !== shared) return;
-          shared.stop();
-          entries.delete(key);
+          const drop = (): void => {
+            dropping.delete(key);
+            if (shared.listeners.size > 0 || entries.get(key) !== shared) return;
+            shared.stop();
+            entries.delete(key);
+          };
+          if (keepMs <= 0) return drop();
+          const timer = setTimeout(drop, keepMs);
+          timer.unref?.();
+          dropping.set(key, timer);
         },
       };
     },

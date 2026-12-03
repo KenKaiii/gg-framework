@@ -462,7 +462,10 @@ async function normalizeMediaBlocks(
 ): Promise<unknown[]> {
   const normalized: unknown[] = [];
   for (const value of blocks) {
-    if (!isMediaBlock(value)) {
+    // Already a stored-asset reference (a thawed archive being archived again):
+    // keep it. Storing the reference text as if it were the image wrote a junk
+    // asset and lost the picture, one more layer on every re-archive.
+    if (!isMediaBlock(value) || parseMediaMarker(value.data)) {
       normalized.push(value);
       continue;
     }

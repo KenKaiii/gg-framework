@@ -2,7 +2,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOOT_FALLBACK_MS, BootSplash, bootFrames } from "./BootSplash";
-import { markAppReady, resetAppReadyForTests } from "./boot";
+import { markAppReady, markWindowShown, resetAppReadyForTests } from "./boot";
 
 let frames: FrameRequestCallback[] = [];
 
@@ -87,6 +87,7 @@ describe("BootSplash", () => {
     manualFrames();
     const onDone = vi.fn();
     const { container } = render(<BootSplash onDone={onDone} />);
+    await act(async () => markWindowShown());
     runFrames(16, 1700);
     expect(art(container)?.textContent).toBe(bootFrames().settled);
     expect(art(container)?.classList.contains("boot-shimmer")).toBe(true);
@@ -109,12 +110,47 @@ describe("BootSplash", () => {
     manualFrames();
     const onDone = vi.fn();
     const { container } = render(<BootSplash onDone={onDone} />);
+    await act(async () => markWindowShown());
     runFrames(16, 200);
     await act(async () => markAppReady());
     expect(document.documentElement.hasAttribute("data-booting")).toBe(true);
     runFrames(216, 900);
     expect(container.classList.contains("boot-out")).toBe(true);
     runFrames(916, 1600);
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  // Regression: windows start hidden, so a splash that decided at mount stood GG
+  // still and swapped instantly; it now waits blank for the window to show.
+  it("waits blank until the window is shown, then condenses", async () => {
+    motion(false);
+    manualFrames();
+    const { container } = render(<BootSplash onDone={() => {}} />);
+    runFrames(16, 500);
+    expect(art(container)?.textContent).toBe("");
+    await act(async () => markWindowShown());
+    runFrames(516, 700);
+    expect(art(container)?.querySelector(".ah-hot, .ah-warm")).toBeTruthy();
+  });
+
+  it("doesn't skip the condense when frames stall", async () => {
+    motion(false);
+    manualFrames();
+    const { container } = render(<BootSplash onDone={() => {}} />);
+    await act(async () => markWindowShown());
+    runFrames(16, 16);
+    runFrames(5000, 5000);
+    expect(art(container)?.textContent).not.toBe(bootFrames().settled);
+  });
+
+  it("swaps at once when the app is ready before the window is shown", async () => {
+    motion(false);
+    manualFrames();
+    const onDone = vi.fn();
+    const { container } = render(<BootSplash onDone={onDone} />);
+    await act(async () => markAppReady());
+    expect(document.documentElement.hasAttribute("data-booting")).toBe(false);
+    expect(container.classList.contains("boot-out")).toBe(false);
     expect(onDone).toHaveBeenCalledOnce();
   });
 

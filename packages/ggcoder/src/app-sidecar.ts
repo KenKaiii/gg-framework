@@ -116,6 +116,7 @@ import { trashDirFor } from "@kenkaiiii/gg-engine/internal/core/trash.js";
 import { SettingsManager } from "@kenkaiiii/gg-engine/internal/core/settings-manager.js";
 import { resolveStartOrFallback } from "@kenkaiiii/gg-engine/internal/core/resolve-start.js";
 import {
+  mayBeInGitRepo,
   getGitBranch,
   getGitDirtyFileCount,
   isGitRepo,
@@ -287,6 +288,9 @@ import {
 const SLOW_GIT_READ_TIMEOUT_MS = 15_000;
 /** How often a detached session is checked for having gone idle. */
 const DETACHED_SWEEP_MS = 1000;
+
+/** How long after a project's first open its old uploads are swept. */
+const UPLOAD_PRUNE_DELAY_MS = 20_000;
 
 /** Projects whose old uploads were already swept this launch. */
 const uploadsPrunedFor = new Set<string>();
@@ -1034,6 +1038,33 @@ async function main(): Promise<void> {
   parentWatch.unref?.();
 }
 
+/**
+ * A window's starting git state: the folder it reads (a Goal's attached repo),
+ * that folder's state, and the repository's main folder when it's a linked
+ * worktree (so Home opens on the project, not the worktree). Never rejects.
+ */
+async function readWindowGit(
+  cwd: string,
+  goal: Parameters<typeof resolveGitCwd>[1],
+): Promise<{
+  target: Awaited<ReturnType<typeof resolveGitCwd>>;
+  git: Awaited<ReturnType<typeof readGitState>>;
+  worktreeOf: string | null;
+}> {
+  const target = await resolveGitCwd(cwd, goal);
+  // Outside a repo the state read spawns nothing; inside one, the worktree
+  // probes run with it (and share its git config probe).
+  if (!(await mayBeInGitRepo(target.dir))) {
+    return { target, git: await readGitState(target.dir), worktreeOf: null };
+  }
+  const [git, main, own] = await Promise.all([
+    readGitState(target.dir),
+    mainCheckoutOf(target.dir),
+    checkoutRoot(target.dir),
+  ]);
+  return { target, git, worktreeOf: git.isRepo && main && own && main !== own ? main : null };
+}
+
 /** Daemon-wide: the last local-model scan result that was logged. */
 let lastLocalScanSummary: string | undefined;
 
@@ -1130,6 +1161,15 @@ async function createSession(
     mode === "code" && isGoalDir(goalsRoot(paths.agentDir), cwd)
       ? await readGoal(cwd).then((record) => (record ? { dir: cwd, record } : null))
       : null;
+  // Git state needs only the folder: its git processes run alongside the
+  // session's own setup instead of after it.
+  const initialGitPending = readWindowGit(cwd, goal?.record ?? null);
+  // This project's autopilot and Ken settings, read while the session is set up.
+  const autopilotPending = mode === "code" ? loadAutopilot(cwd) : Promise.resolve(false);
+  const kenPrefPending = loadKenModelPref(cwd);
+  // Awaited below; these only keep a failure before then from going unhandled.
+  autopilotPending.catch(() => {});
+  kenPrefPending.catch(() => {});
   // Base host for parsing request-URL query params (value is irrelevant to
   // parsing); the daemon owns the real listen host.
   const host = "127.0.0.1";
@@ -1138,12 +1178,11 @@ async function createSession(
   // Native login/logout and other live sessions share auth.json. Refresh the
   // daemon-level snapshot before choosing this session's provider so a project
   // never boots against credentials that were just replaced or disconnected.
-  await auth.load();
   // Per-project model/thinking prefs win over the shared global settings.json:
   // each window (one project cwd) restores its own selection instead of every
   // window reading the same single global slot that the last writer clobbered
   // (the old bug — switching models in one window reset every other window).
-  const projectPrefs = await loadProjectModelPrefs(cwd);
+  const [, projectPrefs] = await Promise.all([auth.load(), loadProjectModelPrefs(cwd)]);
   const preferred: Provider = projectPrefs?.provider ?? saved.provider ?? "anthropic";
   const savedModel = projectPrefs?.model ?? saved.model;
   // Boot-tolerant: when no provider is configured this returns a logged-out
@@ -1521,28 +1560,33 @@ async function createSession(
     });
   }
   await session.initialize();
-  // Old uploads of this project go to the trash, once per project per launch.
+  // Old uploads of this project go to the trash, once per project per launch,
+  // a while after the open: it reads the project's recent conversations, which
+  // would hold up this window's transcript load.
   if (!uploadsPrunedFor.has(cwd)) {
     uploadsPrunedFor.add(cwd);
     const openedPath = session.getState().sessionPath;
-    void projectSessionDirs(paths.sessionsDir, cwd)
-      .then((sessionDirs) =>
-        pruneUploads({
-          cwd,
-          sessionDirs,
-          alsoScan: openedPath ? [openedPath] : [],
-          trashDir: trashDirFor(paths.agentDir),
-        }),
-      )
-      .then(({ trashed }) => {
-        if (trashed > 0)
-          log("INFO", "storage", "Trashed old uploads", { trashed: String(trashed) });
-      })
-      .catch((error: unknown) => {
-        log("WARN", "storage", "Upload cleanup failed", {
-          message: error instanceof Error ? error.message : String(error),
+    const pruneTimer = setTimeout(() => {
+      void projectSessionDirs(paths.sessionsDir, cwd)
+        .then((sessionDirs) =>
+          pruneUploads({
+            cwd,
+            sessionDirs,
+            alsoScan: openedPath ? [openedPath] : [],
+            trashDir: trashDirFor(paths.agentDir),
+          }),
+        )
+        .then(({ trashed }) => {
+          if (trashed > 0)
+            log("INFO", "storage", "Trashed old uploads", { trashed: String(trashed) });
+        })
+        .catch((error: unknown) => {
+          log("WARN", "storage", "Upload cleanup failed", {
+            message: error instanceof Error ? error.message : String(error),
+          });
         });
-      });
+    }, UPLOAD_PRUNE_DELAY_MS);
+    pruneTimer.unref?.();
   }
   // This window just moved into a worktree (Git panel branch picker): tell the
   // agent where it now works before its next turn.
@@ -1776,16 +1820,8 @@ async function createSession(
   // follows the active model. A Goal window reads git from its attached
   // project folder, not the goal folder (see resolveGitCwd), and re-targets
   // when the goal's folders change (`retargetGit`).
-  const initialTarget = await resolveGitCwd(cwd, goal?.record ?? null);
+  const { target: initialTarget, git: initialGit, worktreeOf } = await initialGitPending;
   let gitCwd = initialTarget.dir;
-  const initialGit = await readGitState(gitCwd);
-  // Which repository this checkout belongs to when it is a linked worktree,
-  // so Home opens on the project rather than the worktree folder.
-  const worktreeOf: string | null = initialGit.isRepo
-    ? await Promise.all([mainCheckoutOf(gitCwd), checkoutRoot(gitCwd)]).then(([main, own]) =>
-        main && own && main !== own ? main : null,
-      )
-    : null;
   const ggWorktreeOf = ggWorktreeProject(cwd, worktreeOf, path.join(paths.agentDir, "worktrees"));
   let gitBranch: string | null = initialGit.branch;
   /** The repository's main folder when this window works in a linked worktree. */
@@ -2188,7 +2224,7 @@ async function createSession(
   // gg-app.json on boot; flipped via POST /autopilot. When on, POST /prompt runs
   // runAutopilotCycle after the user's turn settles — Ken auto-reviews the work
   // and drives the review→prompt→review loop.
-  let autopilot = mode === "code" && (await loadAutopilot(cwd));
+  let autopilot = mode === "code" && (await autopilotPending);
   // True while an autopilot review is in flight (used to defer kenAuto model
   // switches, like kenRunning does for chat Ken, and to drive the spinner).
   let autopilotReviewing = false;
@@ -2312,7 +2348,7 @@ async function createSession(
   // is pinned to his own model and GG Coder switches no longer touch him. A
   // stale persisted pin (model dropped from the registry / provider logged
   // out) validates to null so Ken degrades to following instead of erroring.
-  let kenModelOverride: KenModelPref | null = validateKenModelPref(await loadKenModelPref(cwd), {
+  let kenModelOverride: KenModelPref | null = validateKenModelPref(await kenPrefPending, {
     modelExists: (id) => getModel(id) !== undefined,
     providerConnected: () => true, // async auth checked below
   });

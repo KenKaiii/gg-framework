@@ -13,6 +13,12 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 import { NO_MARKS, sessionKey } from "./session-marks";
 import type { DiscoveredProject, GoalSummary, RecentSession, WindowSession } from "./agent";
 import {
+  pendingOpenLanded,
+  withPendingOpen,
+  withPendingOpenRows,
+  type PendingOpen,
+  type SidebarProject,
+  type SidebarSession,
   SIDEBAR_SESSIONS,
   continuedSidebar,
   prefetchLimit,
@@ -836,5 +842,70 @@ describe("reading ahead for Show more", () => {
     expect(next.sessions.get("/b")).toBe(b);
     expect(next.known.has(sessionKey(fresh[1]!.path))).toBe(true);
     expect(next.more.has("/a")).toBe(false);
+  });
+});
+
+describe("withPendingOpen (a clicked session lights up before it has opened)", () => {
+  const row = (path: string, here = false): SidebarSession => ({
+    key: path,
+    title: path,
+    path,
+    status: "ok",
+    windowLabel: null,
+    here,
+    mode: "code",
+    when: "now",
+  });
+  const project = (path: string, sessions: SidebarSession[]): SidebarProject => ({
+    name: path,
+    path,
+    sessions,
+    busy: false,
+  });
+  const pending = (session: SidebarSession, projectPath = "/p"): PendingOpen => ({
+    session,
+    projectPath,
+  });
+
+  it("makes the clicked row this window's own, and opening; no other row is", () => {
+    const projects = [project("/p", [row("/s/a", true), row("/s/b")])];
+    const out = withPendingOpen(projects, pending(row("/s/b")));
+    expect(out[0]!.sessions.map((s) => [s.path, s.here, s.opening ?? false])).toEqual([
+      ["/s/a", false, false],
+      ["/s/b", true, true],
+    ]);
+    // The lists it was given are left as they were.
+    expect(projects[0]!.sessions[0]!.here).toBe(true);
+  });
+
+  it("lists a clicked session its project doesn't show yet at the top", () => {
+    const out = withPendingOpen([project("/p", [row("/s/a", true)])], pending(row("/s/old")));
+    expect(out[0]!.sessions.map((s) => [s.path, s.here])).toEqual([
+      ["/s/old", true],
+      ["/s/a", false],
+    ]);
+  });
+
+  it("marks Chat, Motion and Goal rows too", () => {
+    const p = project("/chats", []);
+    const rows = [
+      { session: { ...row("/c/1", true), mode: "chat" as const }, project: p },
+      { session: { ...row("/c/2"), mode: "chat" as const }, project: p },
+    ];
+    const out = withPendingOpenRows(rows, pending(rows[1]!.session, "/chats"));
+    expect(out.map((r) => [r.session.path, r.session.here, r.session.opening ?? false])).toEqual([
+      ["/c/1", false, false],
+      ["/c/2", true, true],
+    ]);
+  });
+
+  it("is done once the window reports the clicked session as its own", () => {
+    const clicked = pending(row("/s/b"));
+    expect(pendingOpenLanded([project("/p", [row("/s/a", true), row("/s/b")])], [], clicked)).toBe(
+      false,
+    );
+    expect(pendingOpenLanded([project("/p", [row("/s/a"), row("/s/b", true)])], [], clicked)).toBe(
+      true,
+    );
   });
 });

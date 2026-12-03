@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { asciiStyle } from "./ascii-metrics";
 import { createHeat, isWarm, paintHeat } from "./ascii-heat";
-import { onAppReady } from "./boot";
+import { onAppReady, onWindowShown } from "./boot";
 import { isHomeBackgroundEnabled } from "./home-background";
 import { studioMotionAllowed } from "./studio-ticker";
 import { bannerTimeline, dissolve, dissolveIntro } from "./vendor/ascii-rest/dissolve";
@@ -75,13 +75,16 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
     if (!el) return;
     const host = el.parentElement;
     const frames = bootFrames();
-    const animated = (): boolean =>
-      studioMotionAllowed() && isHomeBackgroundEnabled() && readMotionLevel() === "full";
-    let phase: "in" | "idle" | "out" | "done" = animated() ? "in" : "idle";
+    const allowed = studioMotionAllowed() && isHomeBackgroundEnabled();
+    const visible = (): boolean => readMotionLevel() !== "off";
+    // Windows are built hidden and shown on the app's first frame: GG waits
+    // blank until then, so it doesn't form (or decide to stand still) unseen.
+    let phase: "wait" | "in" | "idle" | "out" | "done" = allowed ? "wait" : "idle";
     let wantOut = false;
     let raf = 0;
-    let origin = performance.now();
-    let last = origin;
+    // Seconds of painted frames in this phase; a stalled frame counts as at most 50ms.
+    let clock = 0;
+    let last = 0;
     const warmth = createHeat();
 
     const finish = (): void => {
@@ -91,37 +94,43 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
       cleanup();
       onDone();
     };
+    const instant = (): void => {
+      unboot(host, false);
+      finish();
+    };
+    const run = (next: "in" | "out"): void => {
+      phase = next;
+      clock = 0;
+      last = 0;
+      if (!raf) raf = requestAnimationFrame(step);
+    };
     const settle = (): void => {
       phase = "idle";
       el.textContent = frames.settled;
       el.classList.add("boot-shimmer");
     };
-    const startOut = (now: number): void => {
-      phase = "out";
-      origin = now;
-      last = now;
+    const startOut = (): void => {
       el.classList.remove("boot-shimmer");
       unboot(host, true);
-      if (!raf) raf = requestAnimationFrame(step);
+      run("out");
     };
-    const play = (clip: Clip, seconds: number, now: number): number => {
-      const t = Math.min(
-        clip.end,
-        clip.start + ((now - origin) / 1000) * ((clip.end - clip.start) / seconds),
-      );
-      const text = clip.frame(t);
-      paintHeat(el, text, warmth, Math.min(0.1, Math.max(0, now - last) / 1000));
+    const play = (clip: Clip, seconds: number, now: number): boolean => {
+      const dt = last ? Math.min(0.05, Math.max(0, now - last) / 1000) : 0;
       last = now;
-      return t >= clip.end || (clip === frames.out && !text.trim()) ? 1 : 0;
+      clock += dt;
+      const t = Math.min(clip.end, clip.start + (clock / seconds) * (clip.end - clip.start));
+      const text = clip.frame(t);
+      paintHeat(el, text, warmth, dt);
+      return t >= clip.end || (clip === frames.out && !text.trim());
     };
     function step(now: number): void {
       raf = 0;
       if (phase === "in") {
-        const formed = play(frames.in, BOOT_IN_S, now) === 1;
-        if (formed && wantOut) startOut(now);
+        const formed = play(frames.in, BOOT_IN_S, now);
+        if (formed && wantOut) startOut();
         else if (formed && !isWarm(warmth)) return settle();
       } else if (phase === "out") {
-        if (play(frames.out, BOOT_OUT_S, now) === 1) return finish();
+        if (play(frames.out, BOOT_OUT_S, now)) return finish();
       } else return;
       raf = requestAnimationFrame(step);
     }
@@ -129,37 +138,41 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
     const reveal = (): void => {
       if (phase === "done" || wantOut) return;
       wantOut = true;
-      if (!animated()) {
-        unboot(host, false);
-        return finish();
-      }
-      if (phase === "idle") startOut(performance.now());
+      // Never shown, or nothing to play: just swap.
+      if (!allowed || phase === "wait" || !visible()) return instant();
+      if (phase === "idle") startOut();
     };
+    const settleStill = (): void => {
+      phase = "idle";
+      el.textContent = frames.settled;
+    };
+    const begin = (): void => {
+      if (phase !== "wait") return;
+      if (visible()) run("in");
+      else settleStill();
+    };
+    const unsubscribeShown = allowed ? onWindowShown(begin) : () => {};
     const unsubscribeReady = onAppReady(reveal);
     const fallback = window.setTimeout(reveal, BOOT_FALLBACK_MS);
-    // A window sent to the back mid-swap would stall its frames: finish at once.
+    // Hidden mid-play, frames stop: swap at once, or stand GG still.
     const unsubscribeMotion = subscribeMotion((level) => {
-      if (level === "full" || phase === "done") return;
-      if (wantOut) {
-        unboot(host, false);
-        finish();
-      } else if (phase === "in") {
+      if (phase === "done") return;
+      if (level !== "off") return begin();
+      if (wantOut) return instant();
+      if (phase === "in") {
         cancelAnimationFrame(raf);
         raf = 0;
-        el.textContent = frames.settled;
-        phase = "idle";
+        settleStill();
       }
     });
     function cleanup(): void {
+      unsubscribeShown();
       unsubscribeReady();
       unsubscribeMotion();
       window.clearTimeout(fallback);
     }
 
-    if (phase === "in") {
-      el.textContent = "";
-      raf = requestAnimationFrame(step);
-    } else el.textContent = frames.settled;
+    el.textContent = phase === "wait" ? "" : frames.settled;
     return () => {
       cancelAnimationFrame(raf);
       cleanup();

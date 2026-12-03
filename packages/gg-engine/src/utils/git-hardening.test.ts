@@ -277,6 +277,9 @@ describe("hardened argv", () => {
     expect(show.slice(-4)).toEqual(["show", "--no-ext-diff", "--no-textconv", "HEAD"]);
     // Read-only plumbing that never touches work-tree content skips the probe.
     expect(show.some((arg) => arg.startsWith("filter."))).toBe(false);
+    // Reading HEAD's branch name is ref plumbing too: no probe (session opens ran two per call).
+    const branch = await hardenedGitArgs(["symbolic-ref", "--short", "HEAD"], { cwd: repo });
+    expect(branch.some((arg) => arg.startsWith("filter."))).toBe(false);
   });
 
   it("refuses driver names an `-c` override cannot express", () => {

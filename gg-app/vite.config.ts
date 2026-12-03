@@ -1,5 +1,34 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import fs from "node:fs";
+import path from "node:path";
+
+// Dev-only session-open bench (src/bench-open.ts): serves the targets file and
+// appends the webview's [bench-open] lines to a log the report script reads.
+function benchOpenPlugin(): Plugin | null {
+  const targets = process.env.VITE_GG_BENCH_OPEN;
+  if (!targets) return null;
+  const label = process.env.VITE_GG_BENCH_LABEL ?? "app";
+  const log = path.resolve(path.dirname(targets), `app-${label}.log`);
+  return {
+    name: "gg-bench-open",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use("/__gg-bench-open/targets", (_req, res) => {
+        res.setHeader("content-type", "application/json");
+        res.end(fs.readFileSync(targets, "utf8"));
+      });
+      server.middlewares.use("/__gg-bench-open/log", (req, res) => {
+        let body = "";
+        req.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+        req.on("end", () => {
+          fs.appendFileSync(log, `${new Date().toISOString()} ${body.replace(/\n/g, " ")}\n`);
+          res.end("ok");
+        });
+      });
+    },
+  };
+}
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -19,7 +48,7 @@ const VENDOR_CHUNKS = [
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-  plugins: [react()],
+  plugins: [react(), benchOpenPlugin()],
   // Scan only the app's own entry for dependencies. Without this Vite also scans every .html under gg-app, including
   // the bundled Motion previews in src-tauri/sidecar (they import three from a CDN map), the scan fails, deps are found
   // late, and the dev page reloads mid-load with "504 Outdated Optimize Dep".

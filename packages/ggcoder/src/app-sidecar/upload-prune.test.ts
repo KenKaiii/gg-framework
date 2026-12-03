@@ -78,6 +78,26 @@ describe("pruneUploads", () => {
     expect(await exists(b)).toBe(true);
   });
 
+  it("reads the conversation just opened through its archive redirect", async () => {
+    // An opened archived conversation now stays archived: its .jsonl is only a
+    // redirect, so reading it raw would leave its uploads unprotected.
+    const { cwd, sessions, upload, trashDir } = await setup();
+    const cited = await upload("m5-cited.png", 40);
+    const opened = path.join(sessions, "opened.jsonl");
+    await fs.writeFile(`${opened}.gz`, zlib.gzipSync(`{"text":"${path.basename(cited)}"}\n`));
+    await fs.writeFile(
+      opened,
+      `${JSON.stringify({ type: "gg_session_redirect", version: 1, target: "opened.jsonl.gz" })}\n`,
+    );
+    const past = new Date(Date.now() - 60 * DAY);
+    await fs.utimes(opened, past, past);
+    await fs.utimes(`${opened}.gz`, past, past);
+
+    await pruneUploads({ cwd, sessionDirs: [sessions], alsoScan: [opened], trashDir });
+
+    expect(await exists(cited)).toBe(true);
+  });
+
   it("does nothing when the project has no uploads folder", async () => {
     const { base, trashDir } = await setup();
     expect(await pruneUploads({ cwd: path.join(base, "none"), sessionDirs: [], trashDir })).toEqual(

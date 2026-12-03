@@ -5,6 +5,7 @@ import App from "./App";
 import { revealWindow } from "./agent";
 import { AppErrorBoundary } from "./AppErrorBoundary";
 import { BootSplash } from "./BootSplash";
+import { markWindowShown } from "./boot";
 import { ZoomController } from "./ZoomController";
 import { TooltipLayer } from "./TooltipLayer";
 import { ImageViewerHost } from "./ImageViewer";
@@ -57,7 +58,7 @@ function captureReactError(culprit: string, error: unknown, componentStack?: str
  * timer: a hidden window's timers can be throttled. */
 function RevealOnFirstFrame(): null {
   useEffect(() => {
-    void revealWindow();
+    void revealWindow().finally(markWindowShown);
   }, []);
   return null;
 }

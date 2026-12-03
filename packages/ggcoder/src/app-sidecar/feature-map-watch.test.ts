@@ -103,6 +103,40 @@ describe("createFeatureMapWatch", () => {
     expect(watch.size()).toBe(0);
   });
 
+  it("keeps a released project's map a while, so a switch back skips the full check", async () => {
+    // Switching sessions released and re-acquired the map; each return re-ran
+    // the full check (it parses the whole project) on top of the session's load.
+    await put("src/a.ts", "export const a = 1;\n");
+    await put(".gg-feature-map.json", MAP);
+    git("add", ".");
+    git("commit", "-qm", "init");
+    const watch = createFeatureMapWatch({ stateDir, debounceMs: 5, keepMs: 60_000 });
+    const first = watch.acquire(root, () => {});
+    const before = await first.snapshot();
+    first.release();
+    expect(watch.size()).toBe(0);
+
+    // Changed while nobody watched: the return answers at once, then catches up.
+    await put("src/a.ts", "export const a = 1;\n// FIXME\n");
+    const seen: FeatureMapSnapshot[] = [];
+    const again = watch.acquire(root, (s) => seen.push(s));
+    expect(await again.snapshot()).toBe(before);
+    await until(() => kinds(seen.at(-1)).includes("todo"));
+    again.release();
+  });
+
+  it("drops a released project's map once the keep time is up", async () => {
+    await put(".gg-feature-map.json", MAP);
+    const watch = createFeatureMapWatch({ stateDir, debounceMs: 5, keepMs: 20 });
+    const handle = watch.acquire(root, () => {});
+    const before = await handle.snapshot();
+    handle.release();
+    await new Promise((r) => setTimeout(r, 60));
+    const fresh = watch.acquire(root, () => {});
+    expect(await fresh.snapshot()).not.toBe(before);
+    fresh.release();
+  });
+
   it("refresh re-checks at once, queued behind a check in flight, and returns the new map", async () => {
     await put("src/a.ts", "export const a = 1;\n");
     await put(".gg-feature-map.json", MAP);

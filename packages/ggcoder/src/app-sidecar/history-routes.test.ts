@@ -171,3 +171,123 @@ describe("/history times", () => {
     ]);
   });
 });
+
+describe("/history image previews", () => {
+  async function png(width: number, color: { r: number; g: number; b: number }) {
+    return sharp({
+      create: { width, height: Math.round(width / 2), channels: 3, background: color },
+    })
+      .png()
+      .toBuffer();
+  }
+
+  async function getHistory(messages: unknown[]): Promise<string> {
+    const { handleHistoryRoutes } = await import("./history-routes.js");
+    const ctx = {
+      session: {
+        getMessages: () => messages,
+        getMessageTime: () => undefined,
+        getKenTurns: () => [],
+        getAutopilotMarkers: () => [],
+        getAppMarkers: () => [],
+        loadCustomCommands: async () => [],
+      },
+    } as unknown as Parameters<typeof handleHistoryRoutes>[0];
+    return new Promise<string>((resolve) => {
+      const res = { writeHead: () => {}, end: resolve } as unknown as Parameters<
+        typeof handleHistoryRoutes
+      >[2];
+      handleHistoryRoutes(
+        ctx,
+        {} as Parameters<typeof handleHistoryRoutes>[1],
+        res,
+        "/history",
+        "GET",
+      );
+    });
+  }
+
+  it("sends the same rows, in order, as resizing each image one by one", async () => {
+    // Regression for the concurrent + cached restore: output must not change.
+    const { downscaleForPreview } = await import("@kenkaiiii/gg-engine/internal/utils/image.js");
+    const dir = await mkdtemp(path.join(os.tmpdir(), "gg-history-img-"));
+    try {
+      const big = await png(1600, { r: 200, g: 30, b: 30 });
+      const small = await png(200, { r: 30, g: 200, b: 30 });
+      const wide = await png(900, { r: 30, g: 30, b: 200 });
+      const extra = path.join(dir, "second.png");
+      await writeFile(extra, await png(1200, { r: 90, g: 90, b: 0 }));
+      const img = (buf: Buffer) => ({
+        type: "image",
+        data: buf.toString("base64"),
+        mediaType: "image/png",
+      });
+      const call = (id: string, name: string) => ({
+        role: "assistant",
+        content: [{ type: "tool_call", id, name, args: {} }],
+      });
+      const result = (id: string, text: string, images: Buffer[]) => ({
+        role: "tool",
+        content: [{ toolCallId: id, content: [{ type: "text", text }, ...images.map(img)] }],
+      });
+      const messages = [
+        { role: "user", content: "look" },
+        call("a", "browser"),
+        // A slow (large) image first, then quick ones: order must still hold.
+        result("a", "Screenshots → /s/1.png, /s/2.png, /s/3.png", [big, small, wide]),
+        call("b", "generate_image"),
+        result("b", `Generated 2 images → /gone/first.png, ${extra}`, [wide]),
+        call("c", "read"),
+        result("c", "Read image file /s/again.png [image/png]", [big]),
+        { role: "assistant", content: [{ type: "text", text: "Done." }] },
+      ];
+
+      const b64 = async (buf: Buffer) => (await downscaleForPreview(buf)).toString("base64");
+      const expected = JSON.stringify({
+        history: [
+          { role: "user", text: "look", images: [], hook: null, command: false, compacted: false },
+          {
+            role: "assistant",
+            text: "",
+            toolImages: [
+              { src: `data:image/png;base64,${await b64(big)}`, path: "/s/1.png" },
+              { src: `data:image/png;base64,${await b64(small)}`, path: "/s/2.png" },
+              { src: `data:image/png;base64,${await b64(wide)}`, path: "/s/3.png" },
+            ],
+          },
+          {
+            role: "assistant",
+            text: "",
+            toolImages: [
+              { src: `data:image/png;base64,${await b64(wide)}`, path: "/gone/first.png" },
+              {
+                src: `data:image/png;base64,${await b64(await png(1200, { r: 90, g: 90, b: 0 }))}`,
+                path: extra,
+              },
+            ],
+          },
+          {
+            role: "assistant",
+            text: "",
+            toolImages: [{ src: `data:image/png;base64,${await b64(big)}`, path: "/s/again.png" }],
+          },
+          {
+            role: "assistant",
+            text: "Done.",
+            images: [],
+            hook: null,
+            command: false,
+            compacted: false,
+          },
+        ],
+      });
+
+      const first = await getHistory(messages);
+      expect(first).toBe(expected);
+      // Reopened: previews come from the cache, byte for byte the same.
+      expect(await getHistory(messages)).toBe(first);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

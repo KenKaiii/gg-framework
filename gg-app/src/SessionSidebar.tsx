@@ -99,7 +99,13 @@ function SessionRow({
   readonly onContextMenu?: (event: React.MouseEvent) => void;
 }): React.ReactElement {
   const meta = session.status === "ask" ? "Needs you" : session.status === "bad" ? "Failed" : null;
-  const where = session.here ? "Open here" : session.windowLabel ? "Open in another window" : null;
+  const where = session.opening
+    ? "Opening"
+    : session.here
+      ? "Open here"
+      : session.windowLabel
+        ? "Open in another window"
+        : null;
   const unreadSet = useUnreadSessions();
   const unread =
     (session.status === "ok" || session.status === "bad") &&
@@ -116,6 +122,8 @@ function SessionRow({
       data-archived={session.archived || undefined}
       data-unread={unread || undefined}
       aria-current={session.here ? "true" : undefined}
+      aria-busy={session.opening || undefined}
+      data-opening={session.opening || undefined}
       title={where ? `${session.title} · ${where}` : session.title}
       onClick={onClick}
       onContextMenu={onContextMenu}

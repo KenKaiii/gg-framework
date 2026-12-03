@@ -232,6 +232,71 @@ describe("cold session archive safety", () => {
     expect(fromStaleArchivePath.header.id).toBe(created.id);
   });
 
+  it("opens an archived conversation in place, and thaws it only on the first write", async () => {
+    // Regression: every reopen thawed the archive (keeping its old mtime), so
+    // maintenance archived it again; switching back to it paid both each time.
+    const root = await makeTempDir();
+    const manager = new SessionManager(root);
+    const created = await manager.create("/project/reopen", "anthropic", "test-model");
+    await manager.appendEntry(created.path, messageEntry({ role: "user", content: "first" }));
+    const oldTime = new Date(Date.now() - 10 * 86_400_000);
+    await utimes(created.path, oldTime, oldTime);
+    expect((await archiveColdSession(created.path)).archived).toBe(true);
+    const archivePath = archiveSessionPath(created.path);
+    const archiveBytes = await readFile(archivePath);
+
+    const opened = await manager.load(archivePath);
+    expect(opened.path).toBe(created.path);
+    expect(manager.getMessages(opened.entries).map((m) => m.content)).toEqual(["first"]);
+    // Opening wrote nothing: still a redirect to the untouched archive.
+    expect(await resolveSessionPath(created.path)).toBe(archivePath);
+    expect((await readFile(archivePath)).equals(archiveBytes)).toBe(true);
+
+    await manager.appendEntry(opened.path, messageEntry({ role: "user", content: "second" }));
+    expect(await resolveSessionPath(created.path)).toBe(created.path);
+    const reopened = await manager.load(created.path);
+    expect(manager.getMessages(reopened.entries).map((m) => m.content)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
+  it("keeps stored images through a thaw and a second archive", async () => {
+    // Regression: re-archiving a thawed session stored each asset reference as
+    // if it were image data, so the picture became a 61-byte junk asset.
+    const root = await makeTempDir();
+    const manager = new SessionManager(root);
+    const created = await manager.create("/project/rearchive", "anthropic", "test-model");
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    await manager.appendEntry(created.path, {
+      ...messageEntry({ role: "user", content: "look" }),
+      message: {
+        role: "user",
+        content: [{ type: "image", mediaType: "image/png", data: png.toString("base64") }],
+      },
+    } as MessageEntry);
+    const age = async () => {
+      const old = new Date(Date.now() - 10 * 86_400_000);
+      await utimes(await resolveSessionPath(created.path), old, old);
+    };
+    await age();
+    expect((await archiveColdSession(created.path)).archived).toBe(true);
+    // A write thaws it; later it goes cold and is archived again.
+    await manager.appendEntry(created.path, messageEntry({ role: "user", content: "again" }));
+    await age();
+    expect((await archiveColdSession(created.path)).archived).toBe(true);
+
+    const reopened = await manager.load(archiveSessionPath(created.path));
+    const [first] = manager.getMessages(reopened.entries);
+    const image = (first!.content as Array<{ type: string; data?: string }>).find(
+      (c) => c.type === "image",
+    );
+    expect(Buffer.from(image!.data!, "base64").equals(png)).toBe(true);
+  });
+
   it("never swaps an archive over a source that changes during compression and cleans partial temps", async () => {
     const root = await makeTempDir();
     const manager = new SessionManager(root);

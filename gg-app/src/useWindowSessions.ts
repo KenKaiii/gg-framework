@@ -93,6 +93,75 @@ export interface SidebarSession {
   archived?: boolean;
   /** A goal's row: pinned by the goal, not its session file, which isn't renamed or deleted here. */
   goal?: boolean;
+  /** Clicked open in this window and still loading. */
+  opening?: boolean;
+}
+
+/** A sidebar click whose session is still opening in this window. */
+export interface PendingOpen {
+  session: SidebarSession;
+  /** The folder it opens in (its row's project). */
+  projectPath: string;
+}
+
+function isPendingRow(s: SidebarSession, pending: PendingOpen): boolean {
+  if (s.key === pending.session.key) return true;
+  return (
+    s.path !== null &&
+    pending.session.path !== null &&
+    sessionKey(s.path) === sessionKey(pending.session.path)
+  );
+}
+
+/**
+ * Pure: the sidebar as it looks the moment a session is clicked, before the
+ * window has switched: the clicked row is this window's own (and opening),
+ * no other row is. A clicked code session its project doesn't list yet joins
+ * the top of that project.
+ */
+export function withPendingOpen(
+  projects: SidebarProject[],
+  pending: PendingOpen | null,
+): SidebarProject[] {
+  if (!pending) return projects;
+  let placed = false;
+  const out = projects.map((p) => ({
+    ...p,
+    sessions: p.sessions.map((s) => {
+      if (isPendingRow(s, pending)) {
+        placed = true;
+        return { ...s, here: true, opening: true };
+      }
+      return s.here ? { ...s, here: false } : s;
+    }),
+  }));
+  if (!placed && pending.session.mode === "code" && !pending.session.goal) {
+    const home = out.find((p) => p.path === norm(pending.projectPath));
+    if (home) home.sessions.unshift({ ...pending.session, here: true, opening: true });
+  }
+  return out;
+}
+
+/** Pure: {@link withPendingOpen} for the Chat, Motion and Goal lists. */
+export function withPendingOpenRows(rows: ModeRow[], pending: PendingOpen | null): ModeRow[] {
+  if (!pending) return rows;
+  return rows.map((r) =>
+    isPendingRow(r.session, pending)
+      ? { ...r, session: { ...r.session, here: true, opening: true } }
+      : r.session.here
+        ? { ...r, session: { ...r.session, here: false } }
+        : r,
+  );
+}
+
+/** Pure: the window now reports the clicked session as its own, so the pending mark can go. */
+export function pendingOpenLanded(
+  projects: readonly SidebarProject[],
+  rows: readonly ModeRow[],
+  pending: PendingOpen,
+): boolean {
+  const all = [...projects.flatMap((p) => p.sessions), ...rows.map((r) => r.session)];
+  return all.some((s) => s.here && isPendingRow(s, pending));
 }
 
 /** One project (or chats / motion group) with its sessions. */

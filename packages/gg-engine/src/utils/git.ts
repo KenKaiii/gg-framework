@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { realpath, statSync } from "node:fs";
+import { access, stat } from "node:fs/promises";
 import path from "node:path";
 
 // ── Hardened runner for GG's own (background) git calls ─────────────────────
@@ -85,7 +86,14 @@ export const GIT_STATUS_SUBMODULE_ARGS: readonly string[] = ["--ignore-submodule
  * Subcommands that never hash or check out work-tree content, so no
  * clean/smudge/process filter can run — the per-driver probe is skipped.
  */
-const NO_FILTER_SUBCOMMANDS = new Set(["rev-parse", "remote", "rev-list", "patch-id", "show"]);
+const NO_FILTER_SUBCOMMANDS = new Set([
+  "rev-parse",
+  "remote",
+  "rev-list",
+  "patch-id",
+  "show",
+  "symbolic-ref",
+]);
 
 const PROBE_TIMEOUT_MS = 2_000;
 
@@ -248,8 +256,22 @@ function spawnGit(
   });
 }
 
+/** Probes running now, by folder and git setup: calls made together share one. */
+const probesInFlight = new Map<string, Promise<string[] | null>>();
+
 /** Repo-local filter/merge driver overrides, or null when they cannot be expressed. */
-async function probeDriverOverrides(options: BackgroundGitOptions): Promise<string[] | null> {
+function probeDriverOverrides(options: BackgroundGitOptions): Promise<string[] | null> {
+  // A caller's abort must not cancel another caller's probe.
+  if (options.signal) return probeDriverOverridesNow(options);
+  const key = JSON.stringify([options.cwd, options.globalArgs ?? [], options.env ?? null]);
+  const running = probesInFlight.get(key);
+  if (running) return running;
+  const probe = probeDriverOverridesNow(options).finally(() => probesInFlight.delete(key));
+  probesInFlight.set(key, probe);
+  return probe;
+}
+
+async function probeDriverOverridesNow(options: BackgroundGitOptions): Promise<string[] | null> {
   const outputs = await Promise.all(
     ["--local", "--worktree"].map(async (scope) => {
       try {
@@ -337,6 +359,32 @@ export async function runBackgroundGit(
 }
 
 // ── Background helpers ──────────────────────────────────────────────────────
+
+/**
+ * Whether git could see `dir` as inside a work tree: a `.git` in it or a
+ * parent, or git told where to look. False lets a caller skip spawning git for
+ * a folder that can't be a repo (Chat and Motion folders). A missing folder is
+ * left for git to report.
+ */
+export async function mayBeInGitRepo(dir: string): Promise<boolean> {
+  if (process.env.GIT_DIR || process.env.GIT_WORK_TREE) return true;
+  const isDir = await stat(dir).then(
+    (s) => s.isDirectory(),
+    () => false,
+  );
+  if (!isDir) return true;
+  let current = path.resolve(dir);
+  for (;;) {
+    const found = await access(path.join(current, ".git")).then(
+      () => true,
+      () => false,
+    );
+    if (found) return true;
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
 
 /** Options for GG's read-only git status helpers. */
 export interface GitReadOptions {
