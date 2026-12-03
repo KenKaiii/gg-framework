@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.133.0",
+    date: "2026-12-03",
+    items: [
+      "Your chats now know what time it is. A quiet marker shows when a conversation `Started`, and when you come back hours later it tells you, like `3 hours later`. Hover or tab onto any message to see exactly when it was sent.",
+      "`Fix all` is smarter and more honest. Anything that needs your eye now sits right inside the Fixes box under `needs a look`, one tidy row each with its reason in a line or two. I also stopped chasing false alarms: tests named after a file count, config files are left alone, and side projects with their own setup get their own checks.",
+      "Cleaning up is safe now. Old conversations and stale uploads go to a `7-day` trash instead of vanishing, so anything tidied away by mistake can still come back.",
+      "Sessions running in a GG worktree now show up under their project in the sidebar, right where you expect them.",
+    ],
+  },
+  {
     version: "0.132.0",
     date: "2026-12-03",
     items: [
