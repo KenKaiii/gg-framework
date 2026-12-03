@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.134.0",
+    date: "2026-12-04",
+    items: [
+      "Opening a saved session is now about twice as fast, and the row lights up the instant you click it. With the `Feature map` open, hopping between Code sessions went from nearly half a second to about `70 ms`, and long conversations show their newest messages first so you are reading right away.",
+      "Every mode now drops you straight into work. `Chat` and `Motion` open a fresh session the moment you click, `Code` greets you with your recent projects, and `Goal` opens a clean setup page. Stopped runs now show a clear cross in the sidebar too.",
+      "Your screenshots stay put. I fixed a sneaky bug that could turn images in older conversations into broken pictures after you came back and kept chatting.",
+      "If an update ever fails to install, I now tell you straight away with `Retry` and a direct `Download` link, instead of quietly restarting on the old version.",
+      "GG Coder now opens with a little flourish: `GG` condenses out of coral dust while everything loads, then melts away into your workspace.",
+    ],
+  },
+  {
     version: "0.133.0",
     date: "2026-12-03",
     items: [
