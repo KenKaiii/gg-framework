@@ -2660,16 +2660,29 @@ select {
   position: relative;
   width: 100vw;
   height: 100vh;
-  padding: 22px 24px;
+  padding: 22px 24px 20px;
   border-radius: var(--radius-card);
-  /* Clip the confetti canvas to the rounded corners. */
+  /* Clip the confetti canvas and the glow to the rounded corners. */
   overflow: hidden;
   /* The window root sets the base font so the heading + body inherit our sans
-     stack (the `.modal-title` class only sizes/weights, it never sets family,
-     and this window has no `.modal` ancestor to inherit from). */
+     stack (this window has no `.modal` ancestor to inherit from). */
   font-family: var(--sans);
-  /* Match the in-app modal's scrollbar treatment (those rules are scoped to
-     `.modal`, which this window doesn't use). */
+}
+/* Soft brand glow behind the header; sits under the content, never clickable. */
+.whatsnew-window::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 220px;
+  background: radial-gradient(
+    120% 100% at 50% 0%,
+    color-mix(in srgb, var(--primary) 16%, transparent) 0%,
+    transparent 70%
+  );
+  pointer-events: none;
+}
+.whatsnew-window > :not(.confetti-canvas) {
+  position: relative;
 }
 /* One-shot confetti overlay — covers the whole modal, never intercepts clicks,
    sits above the content while the burst plays then clears itself. */
@@ -2689,6 +2702,37 @@ select {
   background: var(--border);
   border-radius: var(--radius-sm);
 }
+.whatsnew-head {
+  align-items: flex-start;
+  margin-bottom: 18px;
+}
+.whatsnew-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.whatsnew-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.whatsnew-title {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.whatsnew-meta {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
 /* Scroll container takes the remaining height and engages once the notes outgrow
    it — short release lists sit at their natural height, long ones scroll. */
 .whatsnew-scroll {
@@ -2699,41 +2743,34 @@ select {
   padding-right: 8px;
   margin-right: -4px;
 }
-.whatsnew-section {
-  margin-bottom: 22px;
-}
-.whatsnew-section:last-child {
-  margin-bottom: 0;
-}
 .whatsnew-section.latest {
-  margin-bottom: 20px;
-  padding: 16px 16px 18px;
-  border: 1px solid var(--border-strong);
+  margin-bottom: 22px;
+  padding: 16px 18px 18px;
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border-strong));
   border-radius: var(--radius-card);
-  background: var(--surface-1);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--primary) 7%, transparent) 0%, transparent 60%),
+    var(--surface-1);
+  box-shadow:
+    0 10px 30px -18px color-mix(in srgb, var(--primary) 55%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .whatsnew-version {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: var(--sans);
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-  margin-bottom: 12px;
-}
-.whatsnew-section.latest .whatsnew-version {
+  letter-spacing: 0.01em;
   color: var(--text-secondary);
+  margin-bottom: 14px;
 }
 .whatsnew-history-divider {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 2px 0 18px;
+  margin: 0 0 8px;
   color: var(--text-muted);
-  font-family: var(--sans);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -2752,28 +2789,130 @@ select {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 .whatsnew-item {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   padding-left: 18px;
-  font-family: var(--sans);
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.55;
+}
+/* Small brand dot aligned to the headline's first line. */
+.whatsnew-item::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0.62em;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.whatsnew-item-headline {
+  font-size: 14px;
+  font-weight: 600;
   color: var(--text);
 }
-.whatsnew-item::before {
-  content: "\203a";
-  position: absolute;
-  left: 4px;
-  top: -0.5px;
-  color: var(--primary);
-  font-weight: 700;
+.whatsnew-item-body {
+  color: var(--text-muted);
 }
 .whatsnew-highlight {
   color: color-mix(in srgb, var(--secondary) 72%, var(--text));
   font: inherit;
   font-weight: 700;
+}
+/* Past releases fold into one row each; the native <details> keeps keyboard
+   and screen-reader support for free. */
+.whatsnew-past {
+  border-bottom: 1px solid var(--border);
+}
+.whatsnew-past:last-child {
+  border-bottom: none;
+}
+.whatsnew-past-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px;
+  margin: 0 -8px;
+  border-radius: var(--radius-button);
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-secondary);
+  transition:
+    background var(--t-fast),
+    color var(--t-fast);
+}
+.whatsnew-past-summary::-webkit-details-marker {
+  display: none;
+}
+.whatsnew-past-summary:hover {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+}
+.whatsnew-past-summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.whatsnew-past-caret {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  transition: transform var(--t-fast);
+}
+.whatsnew-past[open] .whatsnew-past-caret {
+  transform: rotate(90deg);
+}
+.whatsnew-past-version {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.whatsnew-past-date {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.whatsnew-past-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.whatsnew-past-body {
+  padding: 4px 0 16px 22px;
+}
+.whatsnew-actions {
+  margin-top: 16px;
+}
+/* Content eases in after the window appears, header first. */
+@keyframes whatsnew-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.whatsnew-head,
+.whatsnew-section.latest,
+.whatsnew-history {
+  animation: whatsnew-rise 0.42s var(--ease-expo) both;
+}
+.whatsnew-section.latest {
+  animation-delay: 0.08s;
+}
+.whatsnew-history {
+  animation-delay: 0.16s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .whatsnew-head,
+  .whatsnew-section.latest,
+  .whatsnew-history {
+    animation: none;
+  }
+  .whatsnew-past-caret {
+    transition: none;
+  }
 }
 
 /* ── Tasks modal (project task list → run one / run all) ── */
