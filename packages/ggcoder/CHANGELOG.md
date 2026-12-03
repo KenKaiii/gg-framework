@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.7.1
+
+### Patch Changes
+
+- Republish 7.7.0's changes: the registry held 7.7.0 back, so it never went live.
+  - @kenkaiiii/gg-ai@7.7.1
+  - @kenkaiiii/gg-agent@7.7.1
+  - @kenkaiiii/gg-core@7.7.1
+  - @kenkaiiii/gg-engine@7.7.1
+  - @kenkaiiii/gg-protocol@7.7.1
+
 ## 7.7.0
 
 ### Minor Changes
