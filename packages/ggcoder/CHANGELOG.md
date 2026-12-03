@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.6.0
+
+### Minor Changes
+
+- Chat messages record when they were sent, and old conversations and uploads move to a 7-day trash instead of being deleted. Fix all keeps a fix the map still flags with a note instead of retrying it blindly, counts tests named after a file, stops flagging config files and entry points as untested, accepts a `:focus-visible` ring on any matching class, and runs a subproject's own checks when the root's checks don't reach it.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.6.0
+- @kenkaiiii/gg-agent@7.6.0
+- @kenkaiiii/gg-core@7.6.0
+- @kenkaiiii/gg-engine@7.6.0
+- @kenkaiiii/gg-protocol@7.6.0
+
 ## 7.5.0
 
 ### Minor Changes
