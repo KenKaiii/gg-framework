@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.5.0
+
+### Minor Changes
+
+- Live preview keeps itself current: web pages reload or hot-reload on their own, project folders are served directly with no file server, phone apps show from the iOS Simulator or Android emulator, native apps rebuild after each change and command-line apps re-run with their output shown. Fix all can be hidden while it starts and folds a failing check's output away.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.5.0
+- @kenkaiiii/gg-agent@7.5.0
+- @kenkaiiii/gg-core@7.5.0
+- @kenkaiiii/gg-engine@7.5.0
+- @kenkaiiii/gg-protocol@7.5.0
+
 ## 7.4.1
 
 ### Patch Changes

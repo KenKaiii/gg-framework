@@ -1,5 +1,14 @@
 # @kenkaiiii/gg-engine
 
+## 7.5.0
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.5.0
+- @kenkaiiii/gg-agent@7.5.0
+- @kenkaiiii/gg-core@7.5.0
+- @kenkaiiii/gg-protocol@7.5.0
+
 ## 7.4.1
 
 ### Patch Changes

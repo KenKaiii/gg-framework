@@ -1,5 +1,11 @@
 # @kenkaiiii/gg-agent
 
+## 7.5.0
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.5.0
+
 ## 7.4.1
 
 ### Patch Changes
