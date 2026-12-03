@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Message } from "@kenkaiiii/gg-ai";
-import { SessionManager } from "./session-manager.js";
+import { SessionManager, messageTime, stampMessage } from "./session-manager.js";
 import {
   appendMessagesToSession,
   createCompactedSessionCheckpoint,
@@ -115,5 +115,43 @@ describe("session compaction persistence", () => {
       "↻ Restored compacted session (20 → 2 messages)",
     );
     expect(formatRestoreInfoText(2, 2)).toBe("↻ Restored session (2 messages)");
+  });
+
+  it("keeps each message's original time through a reload and a compaction checkpoint", async () => {
+    const sessionsDir = await makeTempDir();
+    const manager = new SessionManager(sessionsDir);
+    const session = await manager.create("/repo", "anthropic", "claude-sonnet-4-5");
+    const first = message("user", "old request");
+    const reply = message("assistant", "old answer");
+    const original = Date.parse("2026-11-30T09:41:00.000Z");
+    stampMessage(first, original);
+    stampMessage(reply, original + 5_000);
+    await appendMessagesToSession(manager, session.path, [first, reply]);
+
+    const reloaded = manager.getMessages((await manager.load(session.path)).entries);
+    expect(reloaded.map((m) => messageTime(m))).toEqual([original, original + 5_000]);
+
+    const checkpoint = await createCompactedSessionCheckpoint(manager, {
+      cwd: "/repo",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      messages: reloaded,
+    });
+    const fresh = new SessionManager(sessionsDir);
+    const restored = fresh.getMessages((await fresh.load(checkpoint.path)).entries);
+    expect(restored.map((m) => messageTime(m))).toEqual([original, original + 5_000]);
+  });
+
+  it("stamps a message without a time at the moment it is first written", async () => {
+    const sessionsDir = await makeTempDir();
+    const manager = new SessionManager(sessionsDir);
+    const session = await manager.create("/repo", "anthropic", "claude-sonnet-4-5");
+    const live = message("user", "new request");
+    const before = Date.now();
+    await appendMessagesToSession(manager, session.path, [live]);
+    const at = messageTime(live);
+    expect(at).toBeGreaterThanOrEqual(before);
+    const restored = manager.getMessages((await manager.load(session.path)).entries);
+    expect(messageTime(restored[0]!)).toBe(at);
   });
 });

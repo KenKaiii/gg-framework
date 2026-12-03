@@ -12,6 +12,8 @@ import {
   type PersistedSubAgentRecord,
 } from "./subagent-store.js";
 import { SessionManager } from "./session-manager.js";
+import { liveGoalDirs } from "./goals-store.js";
+import { trashFor } from "./trash.js";
 import { withContextFiles } from "./context-files.js";
 import type { AgentNotificationQueue } from "./agent-notifications.js";
 import type { AcceptanceCheck } from "./acceptance-checks.js";
@@ -299,13 +301,16 @@ export class SubAgentManager {
     // (hydrate is awaited by session initialize, i.e. every window open).
     // Old records go first, so the child transcripts only they referenced are
     // free to age out with the rest.
+    const { agentDir } = getAppPaths();
     this.retention = this.store
       .pruneDaily(SUBAGENT_RECORD_RETENTION_DAYS)
-      .then(() => this.store.listChildSessionPaths())
-      .then((referencedChildSessions) =>
+      .then(() => Promise.all([this.store.listChildSessionPaths(), liveGoalDirs(agentDir)]))
+      .then(([referencedChildSessions, keepCwds]) =>
         new SessionManager(this.sessionRootDir).pruneOldSessions({
           maxAgeDays: 30,
           keepPaths: referencedChildSessions,
+          keepCwds,
+          trashDir: trashFor(agentDir, this.sessionRootDir),
         }),
       )
       .then(

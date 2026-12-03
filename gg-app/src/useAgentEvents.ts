@@ -334,7 +334,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         const id = nextId();
         streamingIdRef.current = id;
         liveText.begin(id, text);
-        setItems((prev) => [...prev, { kind: "assistant", id, text }]);
+        setItems((prev) => [...prev, { kind: "assistant", id, text, at: Date.now() }]);
       } else {
         // Subsequent tokens: buffer and flush on the 100ms timer
         pendingChunksRef.current += text;
@@ -357,7 +357,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     const id = nextId();
     streamingIdRef.current = id;
     liveText.begin(id, held);
-    setItems((prev) => [...prev, { kind: "assistant", id, text: held }]);
+    setItems((prev) => [...prev, { kind: "assistant", id, text: held, at: Date.now() }]);
   }, [liveText, nextId, setItems]);
 
   // Flush any pending buffered text and end the current streaming section.
@@ -702,6 +702,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             kind: "user",
             id: nextId(),
             text,
+            at: Date.now(),
             ...(images.length > 0 ? { images } : {}),
             ...(chips.length > 0 ? { attachments: chips } : {}),
           });

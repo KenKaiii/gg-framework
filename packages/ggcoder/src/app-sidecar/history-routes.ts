@@ -426,6 +426,7 @@ export function handleHistoryRoutes(
             // would fill a reopened session with machine-facing status lines
             // the user never saw while working.
             const prAnswer = parsePrAnswer(hint?.prAnswer);
+            const at = ctx.session.getMessageTime(msg);
             if (
               (!msg.provenance || (!restored.autopilotInjected && !restored.notification)) &&
               (text.trim() || restored.images.length > 0 || restored.attachments.length > 0)
@@ -433,6 +434,7 @@ export function handleHistoryRoutes(
               history.push({
                 role: "user",
                 text: command ?? text,
+                ...(at !== undefined && !compacted ? { at } : {}),
                 images: restored.images,
                 ...(restored.attachments.length > 0 ? { attachments: restored.attachments } : {}),
                 hook,
@@ -458,10 +460,12 @@ export function handleHistoryRoutes(
             // splits bubbles at server_tool_call boundaries, and the persisted
             // content keeps those blocks separate. Ideal-review candidate drafts
             // are intentionally omitted to match the live pre-final hook flow.
+            const at = ctx.session.getMessageTime(msg);
             for (const blockText of restoreAssistantTexts(msg.content)) {
               history.push({
                 role: "assistant",
                 text: blockText,
+                ...(at !== undefined ? { at } : {}),
                 images: [],
                 hook: null,
                 command: false,

@@ -198,6 +198,7 @@ import {
   type PendingAttachment,
 } from "./attachments";
 import { TranscriptRow } from "./TranscriptRow";
+import { useFinalReplies, useTimeMarkers } from "./TimeMarker";
 import { nextId, lastIssuedId, type Item, type LiveToolEntry } from "./transcript-item";
 import { useTranscriptScroll } from "./useTranscriptScroll";
 import { useTrayIntents } from "./useTrayIntents";
@@ -680,6 +681,8 @@ function App(): React.ReactElement {
   } = useTranscriptScroll({ items, scrollRef, chatLayout });
   // Each plan row's decision, so its PLAN MODE banner can turn into the outcome.
   const planOutcomeById = useMemo(() => planOutcomes(items), [items]);
+  const timeMarkerById = useTimeMarkers(items);
+  const finalReplyIds = useFinalReplies(items, running);
   const prAnswerById = useMemo(() => prCardAnswers(items), [items]);
 
   const setDragOverActive = useDragOverlay({ isFileDragOver, setIsFileDragOver });
@@ -1329,7 +1332,7 @@ function App(): React.ReactElement {
               // Ken "Send to GG Coder" prompts: restore the shimmer label, not the
               // full prompt body (matches live).
               if (h.kenSent && h.role === "user")
-                return { kind: "user", id: nextId(), text: h.text, kenSent: true };
+                return { kind: "user", id: nextId(), text: h.text, at: h.at, kenSent: true };
               // Persisted Ken (mentor) turns: his reply restores as a Ken bubble,
               // the `@Ken` question as a Ken-tinted user bubble (matches live).
               if (h.ken && h.role === "assistant")
@@ -1348,7 +1351,7 @@ function App(): React.ReactElement {
                   body: h.autopilot.body,
                   copySeed: h.autopilot.copySeed,
                 };
-              if (h.role !== "user") return { kind: h.role, id: nextId(), text: h.text };
+              if (h.role !== "user") return { kind: h.role, id: nextId(), text: h.text, at: h.at };
               // App-button prompts (e.g. "Initialize Git") were shown live as a
               // friendly shimmer label, not the expanded body. The label is
               // webview-only, so recover it from the restored prompt text. Slash
@@ -1361,6 +1364,7 @@ function App(): React.ReactElement {
                 kind: "user",
                 id: nextId(),
                 text: parsed ? parsed.text : h.text,
+                ...(h.at !== undefined ? { at: h.at } : {}),
                 command: h.command || label !== null,
                 ...(label !== null ? { label } : {}),
                 images: h.images && h.images.length > 0 ? h.images : undefined,
@@ -1902,6 +1906,7 @@ function App(): React.ReactElement {
       kind: "user",
       id: nextId(),
       text: trimmed,
+      at: Date.now(),
       command: label !== undefined || isWorkflowCommand(trimmed),
       ...(label !== undefined ? { label } : {}),
       ...(queued ? { queued: true } : {}),
@@ -2040,7 +2045,7 @@ function App(): React.ReactElement {
       stickToBottomRef.current = true;
       dismissOpenAsks();
       const bubbleId = nextId();
-      pushItem({ kind: "user", id: bubbleId, text: trimmed, kenSent: true });
+      pushItem({ kind: "user", id: bubbleId, text: trimmed, at: Date.now(), kenSent: true });
       endStreamingText();
       try {
         await sendPrompt(trimmed, [], { kenSent: true });
@@ -2470,6 +2475,7 @@ function App(): React.ReactElement {
         kind: "user",
         id: bubbleId,
         text: trimmed,
+        at: Date.now(),
         command: isWorkflowCommand(trimmed),
         images: queuedImgs.length > 0 ? queuedImgs : undefined,
         attachments: withPick(attachmentChips(attachments)),
@@ -2494,6 +2500,7 @@ function App(): React.ReactElement {
       kind: "user",
       id: bubbleId,
       text: trimmed,
+      at: Date.now(),
       command: isWorkflowCommand(trimmed),
       images: imgPreviews.length > 0 ? imgPreviews : undefined,
       attachments: withPick(attachmentChips(attachments)),
@@ -3672,6 +3679,9 @@ function App(): React.ReactElement {
                               planOutcome={
                                 it.kind === "plan" ? planOutcomeById.get(it.id) : undefined
                               }
+                              timeMarkerLong={timeMarkerById.get(it.id)?.long}
+                              timeMarkerShort={timeMarkerById.get(it.id)?.short}
+                              replyTime={finalReplyIds.has(it.id)}
                               errorActive={it.id === currentErrorId}
                               errorModelPicker={
                                 it.kind === "error" && it.id === currentErrorId ? (

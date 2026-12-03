@@ -174,7 +174,14 @@ export function dissolve({
   words = ["hello", "hola", "ciao", "salut"],
   cols = meta.cols,
   rows = meta.rows,
-}: { words?: readonly string[]; cols?: number; rows?: number } = {}): Frame {
+  align = "center",
+}: {
+  words?: readonly string[];
+  cols?: number;
+  rows?: number;
+  /** GG Coder: "start" sets each word on the left edge instead of centring it. */
+  align?: "center" | "start";
+} = {}): Frame {
   const given = words.filter(Boolean);
   const list = (given.length ? given : ["hello"]).map((w) => [...w.toUpperCase()]);
   const glyph = (ch: string): Glyph => STROKES[ch] ?? (ch === " " ? [] : (STROKES["?"] ?? []));
@@ -199,7 +206,8 @@ export function dissolve({
     const cover = new Float32Array(cols * rows);
     const slot = new Int8Array(cols);
     const y0 = rows / 2 - 3 * unit;
-    let pen = Math.round((cols - wide(w, unit)) / 2 + 2 * unit * R);
+    const lead = align === "start" ? 0 : (cols - wide(w, unit)) / 2;
+    let pen = Math.round(lead + 2 * unit * R);
     const centres: number[] = [];
     for (const ch of w) {
       const g = glyph(ch);

@@ -15,6 +15,7 @@ import { log } from "@kenkaiiii/gg-core";
 /** Sibling turn record a sub-agent writes next to its child transcript. */
 const TURN_RECORD_SUFFIX = ".turn.json";
 import { encodeCwd } from "./encode-cwd.js";
+import { discard } from "./trash.js";
 import { getUserSessionPrompt } from "./session-preview.js";
 import {
   SESSION_INFO_INDEX_FILE,
@@ -40,6 +41,24 @@ import {
   thawSessionArchive,
   type StorageNormalizationMetrics,
 } from "./session-storage.js";
+
+// ── Message times ──────────────────────────────────────────
+
+// When each message was recorded, kept beside the message so provider payloads never change.
+const messageTimes = new WeakMap<Message, number>();
+
+/** Epoch ms a message was first recorded, when known. */
+export function messageTime(message: Message): number | undefined {
+  return messageTimes.get(message);
+}
+
+/** Remember when a message was recorded. An existing time is kept. */
+export function stampMessage(message: Message, at: number): number {
+  const known = messageTimes.get(message);
+  if (known !== undefined) return known;
+  if (Number.isFinite(at)) messageTimes.set(message, at);
+  return at;
+}
 
 // ── Entry Types ────────────────────────────────────────────
 
@@ -1285,6 +1304,10 @@ export class SessionManager {
   async pruneOldSessions(options: {
     maxAgeDays: number;
     keepPaths?: string[];
+    /** Projects whose conversations are never aged out (live goals' folders). */
+    keepCwds?: readonly string[];
+    /** Send pruned files here (see trash.ts) instead of deleting them. */
+    trashDir?: string;
   }): Promise<{ deletedFiles: number; freedBytes: number }> {
     const result = { deletedFiles: 0, freedBytes: 0 };
     if (options.maxAgeDays <= 0) return result;
@@ -1292,7 +1315,17 @@ export class SessionManager {
     // Resolved once per pass: re-resolving every keep path for every file was
     // quadratic (1,200 keeps x 4,000 sessions held the event loop ~0.8s).
     const keepBases = SessionManager.resolveKeepBases(options.keepPaths);
+    const keepDirs = new Set((options.keepCwds ?? []).map((cwd) => encodeCwd(cwd)));
+    // Trashed files keep their path under the trash's parent (`~/.gg`), so
+    // sessions/, chat-sessions/ and subagent-sessions/ never collide there.
+    const trashParent = options.trashDir ? path.dirname(options.trashDir) : this.sessionsDir;
+    const underParent = path.relative(trashParent, this.sessionsDir);
+    const trashRoot =
+      underParent && !underParent.startsWith("..") && !path.isAbsolute(underParent)
+        ? trashParent
+        : this.sessionsDir;
     for (const directory of await this.storageDirectories()) {
+      if (keepDirs.has(path.basename(directory))) continue;
       for (const basePath of await this.logicalSessionBases(directory)) {
         if (this.isProtectedSessionBase(basePath, keepBases)) continue;
         try {
@@ -1310,6 +1343,15 @@ export class SessionManager {
             sessionAssetDir(basePath),
             `${basePath}${TURN_RECORD_SUFFIX}`,
           ]) {
+            if (options.trashDir) {
+              const moved = await discard(target, {
+                trashDir: options.trashDir,
+                root: trashRoot,
+              });
+              result.deletedFiles += moved.files;
+              result.freedBytes += moved.bytes;
+              continue;
+            }
             const removed = await this.removeStoragePath(target);
             result.deletedFiles += removed.deletedFiles;
             result.freedBytes += removed.deletedBytes;
@@ -1331,9 +1373,54 @@ export class SessionManager {
     return result;
   }
 
+  /**
+   * Clear compaction bookkeeping nobody will read again: attempt states and
+   * temp files older than the retention period, and leases whose owner
+   * process is gone and that are over a day old.
+   */
+  private async pruneCompactionCoordination(
+    retentionDays: number,
+    now: number,
+  ): Promise<{ deletedFiles: number; deletedBytes: number }> {
+    const result = { deletedFiles: 0, deletedBytes: 0 };
+    if (retentionDays <= 0) return result;
+    const root = this.coordinationRoot();
+    let names: string[];
+    try {
+      names = await fs.readdir(root);
+    } catch {
+      return result;
+    }
+    const staleBefore = now - retentionDays * 86_400_000;
+    for (const name of names) {
+      const target = path.join(root, name);
+      try {
+        const stat = await fs.lstat(target);
+        let remove = false;
+        if (name.endsWith(".lock") && stat.isDirectory()) {
+          const owner = await this.leaseOwner(target);
+          remove = now - stat.mtimeMs > 86_400_000 && (!owner || !this.processIsAlive(owner.pid));
+        } else if (name.endsWith(".state.json") || name.endsWith(".tmp")) {
+          remove = stat.mtimeMs < staleBefore;
+        }
+        if (!remove) continue;
+        const removed = await this.removeStoragePath(target);
+        result.deletedFiles += removed.deletedFiles;
+        result.deletedBytes += removed.deletedBytes;
+      } catch {
+        // Raced by a live compaction, or held on Windows: the next pass retries.
+      }
+    }
+    return result;
+  }
+
   async runMaintenance(options: {
     retentionDays: number;
     keepPaths?: string[];
+    /** Projects whose conversations are never aged out (live goals' folders). */
+    keepCwds?: readonly string[];
+    /** Send pruned sessions here (see trash.ts) instead of deleting them. */
+    trashDir?: string;
     now?: number;
   }): Promise<SessionMaintenanceMetrics> {
     const existing = SessionManager.maintenanceByRoot.get(this.sessionsDir);
@@ -1349,6 +1436,8 @@ export class SessionManager {
   private async runMaintenanceUnsafe(options: {
     retentionDays: number;
     keepPaths?: string[];
+    keepCwds?: readonly string[];
+    trashDir?: string;
     now?: number;
   }): Promise<SessionMaintenanceMetrics> {
     const metrics: SessionMaintenanceMetrics = {
@@ -1364,11 +1453,16 @@ export class SessionManager {
     const pruned = await this.pruneOldSessions({
       maxAgeDays: options.retentionDays,
       keepPaths: options.keepPaths,
+      keepCwds: options.keepCwds,
+      trashDir: options.trashDir,
     });
     metrics.deletedFiles = pruned.deletedFiles;
     metrics.deletedBytes = pruned.freedBytes;
 
     const now = options.now ?? Date.now();
+    const coordination = await this.pruneCompactionCoordination(options.retentionDays, now);
+    metrics.deletedFiles += coordination.deletedFiles;
+    metrics.deletedBytes += coordination.deletedBytes;
     const coldCutoff = now - COLD_SESSION_AGE_DAYS * 86_400_000;
     const keepBases = SessionManager.resolveKeepBases(options.keepPaths);
     for (const directory of await this.storageDirectories()) {
@@ -1562,7 +1656,11 @@ export class SessionManager {
     const branch = leafId ? this.getBranch(entries, leafId) : entries;
     const messages = branch
       .filter((e): e is MessageEntry => e.type === "message")
-      .map((e) => e.message)
+      .map((e) => {
+        const at = Date.parse(e.timestamp);
+        if (Number.isFinite(at)) stampMessage(e.message, at);
+        return e.message;
+      })
       .filter((m) => m.role !== "system");
 
     // Repair orphaned tool_use blocks that lack matching tool_result messages.

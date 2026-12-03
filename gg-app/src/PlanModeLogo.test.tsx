@@ -33,6 +33,18 @@ describe("PlanModeLogo", () => {
     expect(container.querySelector(".plan-logo-reason")?.textContent).toBe("It touches billing");
   });
 
+  // Regression: the banner was centred in 96 columns, so it sat indented from
+  // the chat's left edge while every other row starts on it.
+  it("starts the settled banner on the left edge, with no blank leading column", () => {
+    motion(true);
+    for (const outcome of [undefined, "accepted", "rejected"] as const) {
+      const { container, unmount } = render(<PlanModeLogo reason="" outcome={outcome} />);
+      const lines = banner(container)?.textContent?.split("\n") ?? [];
+      expect(lines.some((line) => (line[0] ?? " ") !== " ")).toBe(true);
+      unmount();
+    }
+  });
+
   it("shows a row from history settled, without playing", () => {
     motion(false);
     const raf = vi.spyOn(window, "requestAnimationFrame");

@@ -110,6 +110,9 @@ import { loadOpenRouterCatalog } from "@kenkaiiii/gg-engine/internal/core/openro
 import { openCodeCatalogs } from "@kenkaiiii/gg-engine/internal/core/opencode-catalog-store.js";
 import type { OAuthLoginCallbacks } from "@kenkaiiii/gg-core";
 import { ensureAppDirs, loadSavedSettings } from "@kenkaiiii/gg-engine/internal/config.js";
+import { sweepStorageDaily } from "./app-sidecar/storage-sweep.js";
+import { projectSessionDirs, pruneUploads } from "./app-sidecar/upload-prune.js";
+import { trashDirFor } from "@kenkaiiii/gg-engine/internal/core/trash.js";
 import { SettingsManager } from "@kenkaiiii/gg-engine/internal/core/settings-manager.js";
 import { resolveStartOrFallback } from "@kenkaiiii/gg-engine/internal/core/resolve-start.js";
 import {
@@ -203,6 +206,7 @@ import { resolveResumeCheckout } from "./app-sidecar/git-branches.js";
 import {
   WorktreeSetups,
   mainCheckoutOf,
+  pruneIdleWorktrees,
   resolveSetupCommand,
   setupNote,
 } from "./app-sidecar/worktrees.js";
@@ -262,6 +266,7 @@ import { createFixAllLauncher } from "./app-sidecar/fix-all-launch.js";
 import { createRunProgress } from "./app-sidecar/run-progress.js";
 import { createSessionBroadcast } from "./app-sidecar/session-broadcast.js";
 import {
+  activeFixAllRoots,
   loadFixAllJournal,
   removeFixAllJournal,
   saveFixAllJournal,
@@ -280,6 +285,9 @@ import {
 const SLOW_GIT_READ_TIMEOUT_MS = 15_000;
 /** How often a detached session is checked for having gone idle. */
 const DETACHED_SWEEP_MS = 1000;
+
+/** Projects whose old uploads were already swept this launch. */
+const uploadsPrunedFor = new Set<string>();
 
 async function main(): Promise<void> {
   // Hidden persistent-worker dispatch must win before strict JSON/server parsing.
@@ -398,6 +406,31 @@ async function main(): Promise<void> {
     })
     .catch(() => {});
 
+  // Once a day: old conversations in every store go to the 7-day trash (live
+  // goals' are kept), and trash days past their week are emptied.
+  void sweepStorageDaily({
+    agentDir: paths.agentDir,
+    sessionsDir: paths.sessionsDir,
+    subagentSessionsDir: paths.subagentSessionsDir,
+    subagentsDir: paths.subagentsDir,
+    sessionRetentionDays: loadSavedSettings(paths.settingsFile).sessionRetentionDays,
+  })
+    .then((report) => {
+      if (report && (report.trashedFiles > 0 || report.emptiedTrashDays > 0)) {
+        log("INFO", "storage", "Storage sweep complete", {
+          trashedFiles: String(report.trashedFiles),
+          trashedMB: (report.trashedBytes / 1024 / 1024).toFixed(1),
+          archivedFiles: String(report.archivedFiles),
+          emptiedTrashDays: String(report.emptiedTrashDays),
+        });
+      }
+    })
+    .catch((error: unknown) => {
+      log("WARN", "storage", "Storage sweep failed", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    });
+
   // Daily malicious-package feed (OSV MAL-, npm + PyPI): deferred, background,
   // fail-silent; at most one sync a day (core/threat-feed.ts).
   startThreatFeedSync();
@@ -475,6 +508,26 @@ async function main(): Promise<void> {
       selfId,
       root,
     );
+  // GG-made worktrees idle for 14 days go (clean ones only; the branch stays).
+  void activeFixAllRoots(path.join(paths.agentDir, "feature-maps"))
+    .then((busyRoots) =>
+      pruneIdleWorktrees({
+        managedRoot: path.join(paths.agentDir, "worktrees"),
+        openWindowsIn: (root) => otherWindowsOnCheckout(root, ""),
+        setupRunningIn: (worktree) => worktreeSetups.stillRunning(worktree, 0),
+        busyRoots,
+      }),
+    )
+    .then(({ removed }) => {
+      if (removed.length > 0) {
+        log("INFO", "storage", "Removed idle worktrees", { count: String(removed.length) });
+      }
+    })
+    .catch((error: unknown) => {
+      log("WARN", "storage", "Idle worktree cleanup failed", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    });
   // Fix all runs belong to a repository, not one session: the background session running one (in
   // its own worktree) registers it, so every session of the repository, on any branch or worktree,
   // shows it and controls it. Only sessions on the run's own folder have their chat held.
@@ -1465,6 +1518,29 @@ async function createSession(
     });
   }
   await session.initialize();
+  // Old uploads of this project go to the trash, once per project per launch.
+  if (!uploadsPrunedFor.has(cwd)) {
+    uploadsPrunedFor.add(cwd);
+    const openedPath = session.getState().sessionPath;
+    void projectSessionDirs(paths.sessionsDir, cwd)
+      .then((sessionDirs) =>
+        pruneUploads({
+          cwd,
+          sessionDirs,
+          alsoScan: openedPath ? [openedPath] : [],
+          trashDir: trashDirFor(paths.agentDir),
+        }),
+      )
+      .then(({ trashed }) => {
+        if (trashed > 0)
+          log("INFO", "storage", "Trashed old uploads", { trashed: String(trashed) });
+      })
+      .catch((error: unknown) => {
+        log("WARN", "storage", "Upload cleanup failed", {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
+  }
   // This window just moved into a worktree (Git panel branch picker): tell the
   // agent where it now works before its next turn.
   const moveNote = resumeSessionPath ? pendingMoveNotes.get(resumeSessionPath) : undefined;

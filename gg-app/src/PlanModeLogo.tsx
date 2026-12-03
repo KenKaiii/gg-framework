@@ -31,7 +31,7 @@ export function bannerTimeline(from: string, to: string): { start: number; end: 
 
 /** One word, settled. */
 function settled(word: string): string {
-  return dissolve({ words: [word], cols: COLS, rows: ROWS })(-0.5);
+  return dissolve({ words: [word], cols: COLS, rows: ROWS, align: "start" })(-0.5);
 }
 
 export function PlanModeLogo({
@@ -61,7 +61,7 @@ export function PlanModeLogo({
       el.textContent = settled(word);
       return;
     }
-    const frame = dissolve({ words: [from, word], cols: COLS, rows: ROWS });
+    const frame = dissolve({ words: [from, word], cols: COLS, rows: ROWS, align: "start" });
     const { start, end } = bannerTimeline(from, word);
     const warmth = createHeat();
     const origin = performance.now();

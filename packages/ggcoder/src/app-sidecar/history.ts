@@ -6,6 +6,8 @@ import type { PrAnswer, PrCardData } from "@kenkaiiii/gg-protocol";
 export interface HistoryEntryForWire {
   role: "user" | "assistant";
   text: string;
+  /** Epoch ms the message was recorded (user and assistant text rows only). */
+  at?: number;
   images?: string[];
   /** Attached files and videos, by name (images ride `images`). */
   attachments?: Array<{ kind: "file" | "video"; name: string }>;

@@ -15,12 +15,6 @@ export const bridge = {
   unknown: [] as string[],
   prompts: [] as unknown[],
   checklist: "loaded",
-  toggleTools: (): void =>
-    flushSync(() => {
-      const button = document.querySelector<HTMLButtonElement>(".tools-toggle");
-      if (!button) throw new Error("Fixture tool toggle is missing");
-      button.click();
-    }),
   // Mock IPC delivers listeners synchronously. Commit those updates before
   // returning so the runner can inspect WAAPI before its first frame.
   emit: (event: SidecarEvent): Promise<void> => flushSync(() => emit("agent-event", event)),
@@ -133,6 +127,66 @@ mockIPC(
         return { cancelled: true };
       case "agent_ask_user":
         return null;
+      case "app_settings_get":
+        return { projectsRoot: "/fictional", configured: true };
+      case "app_auth_status":
+        return { providers: [], localConnected: false };
+      case "agent_projects":
+        return { projects: [] };
+      case "agent_background_sessions":
+        return { sessions: [] };
+      case "list_window_sessions":
+        return [];
+      case "report_window_session":
+      case "set_tray_background":
+        return null;
+      case "agent_fix_all_state":
+        return {
+          state: {
+            status: "idle",
+            step: null,
+            reason: null,
+            branch: null,
+            phase: null,
+            index: 0,
+            total: 0,
+            current: null,
+            done: [],
+            setAside: [],
+            needsYou: [],
+            next: [],
+            discard: [],
+            startedAt: null,
+            updatedAt: null,
+            preview: null,
+          },
+        };
+      case "agent_git_ship_state":
+        return {
+          state: {
+            branch: "main",
+            defaultBranch: "main",
+            hasRemote: false,
+            upstream: null,
+            ahead: 0,
+            behind: 0,
+            changes: 0,
+            gh: false,
+            pr: null,
+          },
+          action: {
+            kind: "none",
+            label: "Nothing to ship",
+            target: null,
+            reason: "Fixture",
+            canBranch: false,
+          },
+          locked: null,
+        };
+      case "live_preview_status":
+        return { running: false, url: null, target: null };
+      case "live_preview_pages":
+        return { pages: [], hasWebApp: false, devCommand: null, appDir: "" };
       case "plugin:app|version":
         return "0.0.0";
       case "plugin:log|log":

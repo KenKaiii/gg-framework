@@ -20,4 +20,18 @@ describe("dissolve", () => {
     expect(stagger).toBe(0.2);
     expect(trans).toBeLessThan(3);
   });
+
+  it("sets a word on the left edge with align start, and centres it by default", () => {
+    const leading = (frame: string): number =>
+      Math.min(
+        ...frame
+          .split("\n")
+          .map((line) => line.search(/\S/))
+          .filter((i) => i >= 0),
+      );
+    const start = dissolve({ words: ["PLAN MODE"], cols: 96, rows: 9, align: "start" })(-0.5);
+    const centred = dissolve({ words: ["PLAN MODE"], cols: 96, rows: 9 })(-0.5);
+    expect(leading(start)).toBe(0);
+    expect(leading(centred)).toBeGreaterThan(2);
+  });
 });

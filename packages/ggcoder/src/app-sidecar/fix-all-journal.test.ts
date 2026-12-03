@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  activeFixAllRoots,
   fixAllJournalPath,
   loadFixAllJournal,
   markJournalLive,
@@ -83,5 +84,21 @@ describe("fix all journal", () => {
     fs.writeFileSync(path.join(file, "keep"), "1");
     await expect(saveFixAllJournal(file, journal())).rejects.toThrow();
     expect(fs.readdirSync(dir)).toEqual(["blocked.fix-all.json"]);
+  });
+});
+
+describe("activeFixAllRoots", () => {
+  it("lists the roots of runs going or waiting, not finished or stopped ones", async () => {
+    for (const [root, status] of [
+      ["/a", "running"],
+      ["/b", "paused"],
+      ["/c", "gate"],
+      ["/d", "done"],
+      ["/e", "stopped"],
+    ] as const) {
+      await saveFixAllJournal(fixAllJournalPath(dir, root), journal({ root, status }));
+    }
+    expect((await activeFixAllRoots(dir)).sort()).toEqual(["/a", "/b", "/c"]);
+    expect(await activeFixAllRoots(path.join(dir, "missing"))).toEqual([]);
   });
 });

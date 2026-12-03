@@ -53,7 +53,9 @@ A session is one conversation with GG in one window. This page covers starting, 
 
 - A project can be hidden from the **Choose a project** list with its x button (**Hide from this list**).
 - The session list has no delete button. Saved sessions are files under `~/.gg/sessions`. Deleting files there removes that history; do it with GG Coder closed. See `troubleshooting-and-data.md`.
-- Old sessions are pruned at startup based on a retention setting.
+- Old sessions are pruned at startup based on a retention setting. Chat agents' conversations and sub-agent transcripts keep 30 days. A goal's conversations are never pruned while the goal exists.
+- Pruned conversations, and files you attached (`<project>/.gg/uploads`) unused for 30 days, go to `~/.gg/trash/<date>/` first, under their original path, and are deleted for good after 7 days. To bring one back, move it from there to the same place under `~/.gg`.
+- GG-made worktrees (`~/.gg/worktrees`) untouched for 14 days are removed at launch when they have no uncommitted changes, no commits outside a branch, no open window and no Fix all run in them. Their branch stays, so the worktree can be made again.
 
 ## Undo, checkpoints and rewind
 
@@ -109,6 +111,7 @@ The deck runs along the bottom of the window. Its **More** key (shown as ⋯) op
 
 ## The transcript
 
+- Time markers: a thin line with the time sits above the first message ("Started 9:41 AM") and above any message sent 2 hours or more after the one before, or on a new day ("3 hours later · 11:18 AM"). Point at your message, or at the end of GG's answer, to see the time. Older conversations from before times were recorded show none.
 - Your messages and GG's replies, rendered as Markdown. Replies stream in as they are written; new words resolve out of ░▒▓ dust.
 - Code blocks have a **Copy** button (it shows **Copied** after clicking).
 - Files you referenced with `@` are listed with the message they were sent with.
@@ -178,6 +181,12 @@ A: Yes. Those sessions appear in the project's list with a **Claude Code** or **
 
 Q: How do I delete a session?
 A: There's no delete button in the app. Saved sessions are files in `~/.gg/sessions`; delete them there with GG Coder closed.
+
+Q: When did I send this message?
+A: Point at it: its time shows beside your message, or under the end of GG's answer. Lines like "3 hours later · 11:18 AM" mark longer breaks.
+
+Q: A conversation or attachment disappeared after a while. Can I get it back?
+A: For 7 days, yes: it's in `~/.gg/trash/<date>/` under its original path. Move it back with GG Coder closed.
 
 Q: Can I undo what the agent did or rewind the chat?
 A: The app has no rewind or undo button. Use git to revert file changes, or start a **New session**.

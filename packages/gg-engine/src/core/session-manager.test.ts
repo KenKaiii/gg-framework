@@ -965,4 +965,76 @@ describe("SessionManager.pruneOldSessions", () => {
     expect(existsSync(oldPath)).toBe(false);
     expect(await readdir(sessionsDir)).toHaveLength(0);
   });
+
+  it("never ages out a live goal's conversations", async () => {
+    const sessionsDir = await makeTempDir();
+    const manager = new SessionManager(sessionsDir);
+    const goalDir = path.join(sessionsDir, "..", "goals", "ship-it");
+    const goalSession = await makeAgedSession(manager, goalDir, 90);
+    const other = await makeAgedSession(manager, "/proj/d", 90);
+
+    await manager.pruneOldSessions({ maxAgeDays: 30, keepCwds: [goalDir] });
+
+    expect(existsSync(goalSession)).toBe(true);
+    expect(existsSync(other)).toBe(false);
+  });
+
+  it("sends pruned sessions to the trash, keeping their place under the sessions folder", async () => {
+    const base = await makeTempDir();
+    const sessionsDir = path.join(base, "sessions");
+    const trashDir = path.join(base, "trash");
+    const manager = new SessionManager(sessionsDir);
+    const oldPath = await makeAgedSession(manager, "/proj/e", 45);
+
+    const result = await manager.pruneOldSessions({ maxAgeDays: 30, trashDir });
+
+    expect(result.deletedFiles).toBe(1);
+    expect(existsSync(oldPath)).toBe(false);
+    const [day] = await readdir(trashDir);
+    const trashed = path.join(trashDir, day!, path.relative(base, oldPath));
+    expect(trashed.startsWith(path.join(trashDir, day!, "sessions"))).toBe(true);
+    expect(existsSync(trashed)).toBe(true);
+  });
+});
+
+describe("SessionManager.runMaintenance compaction leftovers", () => {
+  it("clears old attempt states and temp files, and dead leases over a day old", async () => {
+    const sessionsDir = await makeTempDir();
+    const manager = new SessionManager(sessionsDir);
+    const root = path.join(sessionsDir, ".compaction-coordination");
+    await mkdir(root, { recursive: true });
+    const old = new Date(Date.now() - 45 * 86_400_000);
+    const twoDays = new Date(Date.now() - 2 * 86_400_000);
+    const write = async (name: string, when?: Date): Promise<string> => {
+      const target = path.join(root, name);
+      await writeFile(target, "{}");
+      if (when) await utimes(target, when, when);
+      return target;
+    };
+    const oldState = await write("a.state.json", old);
+    const freshState = await write("b.state.json");
+    const oldTmp = await write("a.state.json.1.x.tmp", old);
+    const lease = async (name: string, pid: number, when: Date): Promise<string> => {
+      const dir = path.join(root, name);
+      await mkdir(dir);
+      await writeFile(
+        path.join(dir, "owner.json"),
+        JSON.stringify({ token: "t", pid, createdAt: when.toISOString() }),
+      );
+      await utimes(dir, when, when);
+      return dir;
+    };
+    const deadOld = await lease("dead.lock", 2 ** 22 + 12345, twoDays);
+    const deadNew = await lease("new.lock", 2 ** 22 + 12346, new Date());
+    const live = await lease("live.lock", process.pid, twoDays);
+
+    await manager.runMaintenance({ retentionDays: 30 });
+
+    expect(existsSync(oldState)).toBe(false);
+    expect(existsSync(oldTmp)).toBe(false);
+    expect(existsSync(freshState)).toBe(true);
+    expect(existsSync(deadOld)).toBe(false);
+    expect(existsSync(deadNew)).toBe(true);
+    expect(existsSync(live)).toBe(true);
+  });
 });

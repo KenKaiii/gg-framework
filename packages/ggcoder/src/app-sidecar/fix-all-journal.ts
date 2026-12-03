@@ -133,3 +133,23 @@ export async function saveFixAllJournal(file: string, journal: FixAllJournal): P
 export async function removeFixAllJournal(file: string): Promise<void> {
   await fs.rm(file, { force: true });
 }
+
+/** Checkout roots of every Fix all run still going or waiting on the user (running, paused, gate). */
+export async function activeFixAllRoots(stateDir: string): Promise<string[]> {
+  let names: string[];
+  try {
+    names = await fs.readdir(stateDir);
+  } catch {
+    return [];
+  }
+  const roots: string[] = [];
+  for (const name of names) {
+    if (!name.endsWith(".fix-all.json")) continue;
+    const got = await loadFixAllJournal(path.join(stateDir, name));
+    const status = got?.journal.status;
+    if (got && (status === "running" || status === "paused" || status === "gate")) {
+      roots.push(got.journal.root);
+    }
+  }
+  return roots;
+}

@@ -73,56 +73,60 @@ async function zoomTabs(page, traces) {
       document.documentElement.style.zoom = String(zoom);
     }, zoom);
     await page.evaluate(() => new Promise(requestAnimationFrame));
+    // The Studio shell hides the travelling pill: a selection only washes
+    // its tab, so the tabs themselves must neither jump nor land off place.
     const result = await page.evaluate(async () => {
-      const pill = document.querySelector(".settings-tabs-pill");
-      const tabs = [...document.querySelectorAll(".settings-tab")];
-      const rect = (el) => {
-        const r = el.getBoundingClientRect();
-        return { x: r.x, y: r.y, width: r.width, height: r.height };
-      };
+      const bar = document.querySelector(".settings-tabs");
+      const tabs = [...bar.querySelectorAll(".settings-tab")];
+      const rects = () =>
+        tabs.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        });
+      const owned = () =>
+        document.getAnimations().filter((a) => bar.contains(a.effect?.target ?? null));
       const samples = [];
       for (const tab of [tabs[1], tabs[2], tabs[0]]) {
-        const before = rect(pill);
+        const before = rects();
         tab.click();
         await new Promise(requestAnimationFrame);
-        const animations = document
-          .getAnimations()
-          .filter(
-            (a) => a.effect?.target === pill || a.effect?.target?.closest?.(".settings-tabs"),
-          );
+        const animations = owned();
         for (const a of animations) {
           a.pause();
           a.currentTime = 0;
         }
-        const first = rect(pill);
-        for (const a of animations) a.currentTime = 75;
-        const middle = rect(pill);
-        const moving = pill.getAnimations()[0];
-        const last = moving?.effect?.getKeyframes().at(-1);
-        samples.push({ before, first, middle, last, count: pill.getAnimations().length });
-        // Next selection reverses the currently displayed 75ms frame.
+        const first = rects();
+        for (const a of animations) a.finish();
+        const final = rects();
+        for (const a of animations) a.cancel();
+        samples.push({
+          before,
+          first,
+          final,
+          rest: rects(),
+          selected: tab.getAttribute("aria-selected"),
+        });
       }
-      for (const a of document.getAnimations()) {
-        if (a.effect?.target?.closest?.(".settings-tabs")) a.finish();
-      }
-      await new Promise(requestAnimationFrame);
-      return { samples, final: rect(pill), target: rect(tabs[0]) };
+      const pill = bar.querySelector(".settings-tabs-pill");
+      return { samples, pill: pill ? getComputedStyle(pill).display : null };
     });
     traces.push({ name: "settings-zoom", zoom, ...result });
     if (!record) {
+      assert.equal(result.pill, "none", `The tab pill stays hidden at ${zoom}`);
       for (const sample of result.samples) {
-        assert(sample.count > 0, `Pill animates at zoom ${zoom}`);
-        for (const key of ["x", "y", "width", "height"])
-          assert(
-            Math.abs(sample.first[key] - sample.before[key]) / zoom <= 1,
-            `Pill starts continuously at ${zoom}: ${JSON.stringify(sample)}`,
-          );
+        assert.equal(sample.selected, "true", `The clicked tab is selected at ${zoom}`);
+        for (const [i, before] of sample.before.entries())
+          for (const key of ["x", "y", "width", "height"]) {
+            assert(
+              Math.abs(sample.first[i][key] - before[key]) / zoom <= 1,
+              `Tabs start continuously at ${zoom}: ${JSON.stringify(sample)}`,
+            );
+            assert(
+              Math.abs(sample.final[i][key] - sample.rest[i][key]) / zoom <= 1,
+              `Tabs land within one layout pixel at ${zoom}: ${JSON.stringify(sample)}`,
+            );
+          }
       }
-      for (const key of ["x", "y", "width", "height"])
-        assert(
-          Math.abs(result.final[key] - result.target[key]) / zoom <= 1,
-          `Pill lands within one layout pixel at ${zoom}`,
-        );
     }
   }
   await page.evaluate(() => {
@@ -346,13 +350,12 @@ async function dockGlide(page, name, act, traces, duration = 600) {
   assert(Math.abs((await chatGeometry(page)).bottom) <= 2, `${name}: ends pinned to the bottom`);
 }
 
-async function toolTransaction(page, events, traces, moves = true) {
+async function toolTransaction(page, events, traces) {
   const result = await page.evaluate(async (events) => {
     const transcript = document.querySelector(".transcript");
     const row = transcript.lastElementChild;
     const before = row.getBoundingClientRect().top;
-    if (events === "toggle") window.motionBridge.toggleTools();
-    else for (const event of events) await window.motionBridge.emit(event);
+    for (const event of events) await window.motionBridge.emit(event);
     const animations = document
       .getAnimations()
       .filter((a) => a.effect?.getKeyframes().some((frame) => frame.translate !== undefined));
@@ -382,10 +385,8 @@ async function toolTransaction(page, events, traces, moves = true) {
   }, events);
   traces.push({ name: "tool-layout", ...result });
   if (!record) {
-    // The tool line is one row that changes in place: only its arrival, its
-    // leaving and the tools toggle move the chat.
-    if (moves) assert(result.count > 0, "Tool geometry uses a coordinated transition");
-    else assert(Math.abs(result.last - result.before) <= 1, "A later tool leaves the chat still");
+    // Tools have no row in the chat, so a tool call leaves it still.
+    assert(Math.abs(result.last - result.before) <= 1, "A tool call leaves the chat still");
     // Never back from where it was, and at most a frame's worth on toward
     // where it is going: a snap covers the whole way at once.
     const ahead = (result.first - result.before) * Math.sign(result.last - result.before || 1);
@@ -405,7 +406,11 @@ try {
     original.replace("/src/main.tsx", "/scripts/fixtures/motion-continuity.tsx"),
   );
   const outDir = path.join(temporary, "dist");
-  await build({ root, build: { outDir, rolldownOptions: { input: entry } } });
+  // The fixture's Tauri mocks must run before app modules; chunking alone can reorder them.
+  await build({
+    root,
+    build: { outDir, rolldownOptions: { input: entry, output: { strictExecutionOrder: true } } },
+  });
   server = await preview({ root, build: { outDir }, preview: { host: "127.0.0.1", port: 0 } });
   const address = server.httpServer.address();
   assert(address && typeof address !== "string");
@@ -495,10 +500,7 @@ try {
               },
             })),
             traces,
-            false,
           );
-          await toolTransaction(page, "toggle", traces);
-          await toolTransaction(page, "toggle", traces);
           // A message sent mid-run: its glide is under way when the sidecar's
           // answer marks the bubble queued.
           const queuedPrompt = { id: "queued-1", text: "Fictional queued prompt" };
@@ -742,9 +744,10 @@ try {
                   const animations = document
                     .getAnimations()
                     .filter((a) => a.effect?.pseudoElement?.includes("view-transition"));
-                  // Menus shrink back toward their trigger (pop-out); dialogs fade (surface-out).
+                  // Menus shrink back toward their trigger (pop-out), the composer's
+                  // menus sink (menu-sink); dialogs fade (surface-out).
                   const exits = animations.filter((a) =>
-                    ["surface-out", "pop-out"].includes(a.animationName),
+                    ["surface-out", "pop-out", "menu-sink"].includes(a.animationName),
                   );
                   for (const a of exits) {
                     a.pause();

@@ -45,23 +45,35 @@ export function isWarm(state: HeatState): boolean {
   return state.heat.some((h) => h > 0.01);
 }
 
-/** Paint a frame into `el`, hot and warm runs as `.ah-hot` / `.ah-warm` spans. */
-export function paintHeat(el: HTMLElement, text: string, state: HeatState, dt: number): void {
-  const levels = stepHeat(text, state, dt);
+/** Class for each paint level: 0 plain ink, 1 warm, 2 hot. */
+export const HEAT_CLASS: readonly string[] = ["", "ah-warm", "ah-hot"];
+
+/** Paint `text` into `el`, each run of one level as a span of its class (level 0 as text). */
+export function paintLevels(
+  el: HTMLElement,
+  text: string,
+  levels: ArrayLike<number>,
+  classes: readonly string[] = HEAT_CLASS,
+): void {
   const nodes: Node[] = [];
   let start = 0;
   for (let i = 1; i <= text.length; i++) {
     if (i < text.length && levels[i] === levels[start]) continue;
     const run = text.slice(start, i);
-    const level = levels[start] ?? 0;
-    if (level === 0) nodes.push(document.createTextNode(run));
+    const cls = classes[levels[start] ?? 0] ?? "";
+    if (!cls) nodes.push(document.createTextNode(run));
     else {
       const span = document.createElement("span");
-      span.className = level === 2 ? "ah-hot" : "ah-warm";
+      span.className = cls;
       span.textContent = run;
       nodes.push(span);
     }
     start = i;
   }
   el.replaceChildren(...nodes);
+}
+
+/** Paint a frame into `el`, hot and warm runs as `.ah-hot` / `.ah-warm` spans. */
+export function paintHeat(el: HTMLElement, text: string, state: HeatState, dt: number): void {
+  paintLevels(el, text, stepHeat(text, state, dt));
 }

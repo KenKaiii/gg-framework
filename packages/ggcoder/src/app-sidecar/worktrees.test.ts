@@ -9,6 +9,7 @@ import {
   listWorktrees,
   mainCheckoutOf,
   parseWorktreePorcelain,
+  pruneIdleWorktrees,
   removeWorktree,
   resolveSetupCommand,
   setupNote,
@@ -171,6 +172,69 @@ describe("removeWorktree", () => {
     expect((await listWorktrees(repo, managed))?.worktrees[0]?.missing).toBe(true);
     await removeWorktree(options(mine));
     expect((await listWorktrees(repo, managed))?.worktrees.map((w) => w.branch)).toEqual(["own"]);
+  });
+});
+
+describe("pruneIdleWorktrees", () => {
+  const MONTH_LATER = Date.now() + 30 * 86_400_000;
+  const prune = (over: Partial<Parameters<typeof pruneIdleWorktrees>[0]> = {}) =>
+    pruneIdleWorktrees({
+      managedRoot: managed,
+      openWindowsIn: async () => 0,
+      setupRunningIn: async () => false,
+      busyRoots: [],
+      now: MONTH_LATER,
+      ...over,
+    });
+
+  it("removes a clean GG worktree idle for 14 days, keeping its branch and the user's own", async () => {
+    const result = await prune();
+    expect(result.removed).toEqual([mine]);
+    expect(fs.existsSync(mine)).toBe(false);
+    expect(fs.existsSync(own)).toBe(true);
+    expect(git(repo, "branch", "--list", "feature").trim()).toContain("feature");
+  });
+
+  it("leaves one touched within 14 days alone", async () => {
+    const result = await prune({ now: Date.now() });
+    expect(result).toEqual({ removed: [], kept: [] });
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+
+  it("keeps one with uncommitted changes", async () => {
+    fs.writeFileSync(path.join(mine, "dirty.txt"), "x\n");
+    const result = await prune();
+    expect(result.removed).toEqual([]);
+    expect(result.kept[0]?.reason).toMatch(/uncommitted/);
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+
+  it("keeps one on a detached HEAD with commits no branch has", async () => {
+    git(mine, "checkout", "-q", "--detach");
+    fs.writeFileSync(path.join(mine, "c.txt"), "c\n");
+    git(mine, "add", "-A");
+    git(mine, "commit", "-q", "-m", "loose");
+    const result = await prune();
+    expect(result.kept[0]?.reason).toMatch(/detached HEAD/);
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+
+  it("keeps one a window is open in", async () => {
+    const result = await prune({ openWindowsIn: async (root) => (root === mine ? 1 : 0) });
+    expect(result.kept[0]?.reason).toMatch(/window is open/);
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+
+  it("keeps one whose setup is still running", async () => {
+    const result = await prune({ setupRunningIn: async () => true });
+    expect(result.kept[0]?.reason).toMatch(/setup is still running/);
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+
+  it("keeps the root of a Fix all run in progress", async () => {
+    const result = await prune({ busyRoots: [mine] });
+    expect(result.kept).toEqual([{ path: mine, reason: "A Fix all run is using it." }]);
+    expect(fs.existsSync(mine)).toBe(true);
   });
 });
 

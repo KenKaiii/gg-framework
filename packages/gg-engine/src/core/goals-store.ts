@@ -222,6 +222,11 @@ export async function createGoal(
   return { ok: false, error: "Too many goals share that name" };
 }
 
+/** Folders of every goal that still exists: cleanup never ages out their conversations. */
+export async function liveGoalDirs(agentDir: string): Promise<string[]> {
+  return (await listGoals(goalsRoot(agentDir))).map((goal) => goal.dir);
+}
+
 /** Every valid goal under `root` with its folder. Unreadable folders are skipped. */
 export async function listGoals(root: string): Promise<Array<{ dir: string; record: GoalRecord }>> {
   let entries: string[];

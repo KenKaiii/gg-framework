@@ -79,7 +79,9 @@ import {
 } from "../tools/side-web-search.js";
 import {
   SessionManager,
+  messageTime,
   processIsAlive,
+  stampMessage,
   type MessageEntry,
   type BranchInfo,
   type CustomEntry,
@@ -103,6 +105,8 @@ import { getHistoryMessageVisibility } from "./session-history.js";
 import { sourceFingerprint as computeSourceFingerprint } from "./session-compaction.js";
 import { discoverSkillsWithBlocked, type BlockedSkill, type Skill } from "./skills.js";
 import { ensureAppDirs } from "../config.js";
+import { liveGoalDirs } from "./goals-store.js";
+import { trashFor } from "./trash.js";
 import {
   buildSubAgentSystemPrompt,
   buildSystemPrompt,
@@ -1285,11 +1289,14 @@ export class AgentSession {
     // awaited, so retention/compression cannot delay sidecar or CLI readiness.
     if (!this.opts.transient) {
       const retentionDays = this.settingsManager.get("sessionRetentionDays");
-      void Promise.resolve()
-        .then(() =>
+      const sessionsRoot = this.opts.sessionRootDir ?? paths.sessionsDir;
+      void liveGoalDirs(paths.agentDir)
+        .then((keepCwds) =>
           this.sessionManager.runMaintenance({
             retentionDays,
             keepPaths: this.sessionPath ? [this.sessionPath] : [],
+            keepCwds,
+            trashDir: trashFor(paths.agentDir, sessionsRoot),
           }),
         )
         .then((metrics) => {
@@ -5062,6 +5069,11 @@ export class AgentSession {
     return this.messages;
   }
 
+  /** Epoch ms the message was recorded, when known. */
+  getMessageTime(message: Message): number | undefined {
+    return messageTime(message);
+  }
+
   getTurnMetrics(): TurnMetricPayload[] {
     return this.markers.getTurnMetrics();
   }
@@ -6042,7 +6054,8 @@ export class AgentSession {
       type: "message",
       id: entryId,
       parentId: this.currentLeafId,
-      timestamp: new Date().toISOString(),
+      // Re-persisting (compaction checkpoint) keeps the message's original time.
+      timestamp: new Date(stampMessage(message, Date.now())).toISOString(),
       message: stored as Message,
     };
     await this.sessionManager.appendEntry(this.sessionPath, entry);

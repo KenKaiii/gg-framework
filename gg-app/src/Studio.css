@@ -2701,6 +2701,72 @@ textarea.modal-input {
 .user-turn > .user-msg {
   margin: var(--space-4) 0 0 auto;
 }
+/* A timed message: its time sits left of the bubble, shown on hover. */
+.user-turn > .user-line {
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+.user-turn > .user-line:first-child,
+.user-turn > .time-mark + :is(.user-line, .user-msg, .user-img-row) {
+  margin-top: 0;
+}
+.user-line > .user-msg {
+  margin: 0;
+}
+.transcript > .user-turn:first-child {
+  margin-top: var(--space-4);
+}
+
+/* Time markers (TimeMarker.tsx): the words on a thin ASCII rule, taking the
+   turn's gap above them with the bubble's own gap below. */
+.user-turn > .time-mark {
+  align-self: stretch;
+  margin-bottom: var(--space-8);
+}
+.time-marker {
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.time-marker .lbl {
+  color: var(--text-muted);
+}
+
+/* Message times: the session list's time (.srow .when), shown on hover or
+   keyboard focus; screen readers always have it. */
+.msg-time {
+  flex: none;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--dur-enter) var(--ease-out);
+}
+.user-line > .msg-time {
+  padding-bottom: var(--space-5);
+}
+.assistant-text > .msg-time {
+  display: block;
+  margin-top: var(--space-2);
+}
+.user-turn:hover .msg-time,
+.user-turn:has(:focus-visible) .msg-time,
+.assistant-msg:hover .msg-time,
+.assistant-msg:has(:focus-visible) .msg-time {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .msg-time {
+    transition: none;
+  }
+}
 .user-turn .user-img-row {
   justify-content: flex-end;
   margin: 0;

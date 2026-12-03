@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { HEAT_COOL_S, createHeat, isWarm, paintHeat, stepHeat } from "./ascii-heat";
+import { HEAT_COOL_S, createHeat, isWarm, paintHeat, paintLevels, stepHeat } from "./ascii-heat";
 
 describe("ascii heat", () => {
   it("starts cool, lights cells that grow denser, and cools them back", () => {
@@ -24,5 +24,14 @@ describe("ascii heat", () => {
     const hot = el.querySelectorAll(".ah-hot");
     expect(hot).toHaveLength(1);
     expect(hot[0]?.textContent).toBe("▓▓");
+  });
+
+  it("paints given levels with the caller's classes", () => {
+    const el = document.createElement("pre");
+    paintLevels(el, "──ab──", [0, 0, 3, 3, 2, 0], ["", "ah-warm", "ah-hot", "lbl"]);
+    expect(el.textContent).toBe("──ab──");
+    expect(el.querySelector(".lbl")?.textContent).toBe("ab");
+    expect(el.querySelector(".ah-hot")?.textContent).toBe("─");
+    expect(el.childNodes).toHaveLength(4);
   });
 });

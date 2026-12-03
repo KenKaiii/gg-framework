@@ -1191,6 +1191,8 @@ export async function acceptPlan(
 export interface HistoryEntry {
   role: "user" | "assistant";
   text: string;
+  /** Epoch ms the message was recorded, when known. */
+  at?: number;
   /** Attached image data URLs, reconstructed so they re-render on resume. */
   images?: string[];
   /** Attached files and videos, by name. */

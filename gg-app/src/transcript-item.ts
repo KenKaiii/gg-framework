@@ -27,6 +27,8 @@ export type Item =
       kind: "user";
       id: number;
       text: string;
+      // Epoch ms the message was sent; drives time markers and the hover time.
+      at?: number;
       command?: boolean;
       label?: string;
       images?: string[];
@@ -54,7 +56,7 @@ export type Item =
       // Sent from a PR card's Ship it / Request changes: the card it answered.
       prAnswer?: PrAnswer;
     }
-  | { kind: "assistant"; id: number; text: string }
+  | { kind: "assistant"; id: number; text: string; at?: number }
   // Ken Kai (mentor agent) reply — magenta-tinted bubble + "Ken Kai" badge,
   // streamed from the ken_* SSE events. Never mistaken for GG Coder.
   | { kind: "ken"; id: number; text: string }
