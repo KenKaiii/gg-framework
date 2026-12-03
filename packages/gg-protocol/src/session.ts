@@ -13,6 +13,8 @@ export interface BackgroundSession {
   title: string | null;
   /** Working, or waiting on the user (a plan to review, a question). Absent from older sidecars: working. */
   status?: "run" | "ask";
+  /** The project it belongs to when it works in a GG-made worktree of it (a Fix all run). */
+  ggWorktreeOf?: string | null;
 }
 
 /** How a background session's run ended, sent once as it leaves the list (`ended` on background_sessions). */

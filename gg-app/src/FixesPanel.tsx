@@ -1,9 +1,17 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./FeatureMap.css";
 import type { FixAllControlAction, FixAllState } from "./agent";
-import { FixAllBox, FixAllReason } from "./FixAllDialog";
+import { FixAllBox, FixAllBoxLine, FixAllReason } from "./FixAllDialog";
 import { Modal } from "./Modal";
-import { PAUSING, PHASE_NAMES, fixAllProgress, fixAllSummary } from "./fix-all";
+import {
+  LOOK_SHOWN,
+  PAUSING,
+  PHASE_NAMES,
+  fixAllProgress,
+  fixAllSummary,
+  type FixAllLook,
+  type TallyLine,
+} from "./fix-all";
 import { useBoxClock } from "./fix-all-clock";
 
 interface Props {
@@ -44,14 +52,100 @@ function headline(s: FixAllState): string {
   }
 }
 
-/** Fix all's progress and controls, in the confirm's box: counts, the fix in hand, why any were set aside. */
+/** A row's cells inside the box's two rules, so its wash and focus never cross them. */
+function LookCells({ lines }: { lines: readonly TallyLine[] }): React.ReactElement {
+  const edge = lines.map(() => "│").join("\n");
+  return (
+    <span className="fixes-look-cells" aria-hidden="true">
+      <span data-ink="rule">{edge}</span>
+      <span className="fixes-look-in">
+        {lines.map((line, i) => (
+          <FixAllBoxLine key={i} line={line.slice(1, -1)} />
+        ))}
+      </span>
+      <span data-ink="rule">{edge}</span>
+    </span>
+  );
+}
+
+/** What needs a look, in the box: a button per fix that unfolds its full reason. */
+function LookSection({
+  look,
+  onToggle,
+  onShowAll,
+}: {
+  look: FixAllLook;
+  onToggle: (key: string) => void;
+  onShowAll: () => void;
+}): React.ReactElement {
+  const list = useRef<HTMLUListElement>(null);
+  const revealed = useRef(false);
+  // "Show all" goes away once pressed: focus moves to the first row it revealed.
+  useEffect(() => {
+    if (!revealed.current || look.more) return;
+    revealed.current = false;
+    list.current?.querySelectorAll("button")[LOOK_SHOWN]?.focus();
+  }, [look.more]);
+  return (
+    <div className="fixes-box fixes-look">
+      <div aria-hidden="true">
+        {look.head.map((line, i) => (
+          <FixAllBoxLine key={i} line={line} />
+        ))}
+      </div>
+      <ul ref={list} className="fixes-look-rows" aria-label="Needs a look">
+        {look.rows.map((r) => (
+          <li key={r.key}>
+            <button
+              type="button"
+              className="fixes-look-row"
+              data-mark={r.mark === "✓" ? "kept" : "aside"}
+              aria-expanded={r.open}
+              onClick={() => onToggle(r.key)}
+            >
+              <span className="sr-only">
+                {r.mark === "✓" ? "Fixed, still flagged" : "Set aside"}: {r.title}. {r.reason}
+              </span>
+              <LookCells lines={r.lines} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {/* Outside the scrolling rows, so an open row never pushes it out of view. */}
+      {look.more && (
+        <button
+          type="button"
+          className="fixes-look-row"
+          onClick={() => {
+            revealed.current = true;
+            onShowAll();
+          }}
+        >
+          <span className="sr-only">Show all {look.more.count}</span>
+          <LookCells lines={look.more.lines} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Fix all's progress and controls, in the confirm's box: counts, the fix in hand, what needs a look. */
 export function FixesPanel({ state, onControl, onClose, onOpen }: Props): React.ReactElement {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [all, setAll] = useState(false);
   const s = state;
   const finished = s.status === "done" || s.status === "stopped";
   const pausing = s.status === "running" && s.reason === PAUSING;
   const clock = useBoxClock(s.status === "running");
+  const box = fixAllProgress(s, clock, { open, all });
+  const toggle = (key: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const watch =
     s.worktree && s.sessionPath ? { worktree: s.worktree, sessionPath: s.sessionPath } : null;
 
@@ -83,7 +177,11 @@ export function FixesPanel({ state, onControl, onClose, onOpen }: Props): React.
   return (
     <Modal title="Fixes" onClose={onClose} className="fixes-modal fixes-confirm">
       <div className="fixes-modal-body">
-        <FixAllBox lines={fixAllProgress(s, clock)} />
+        <FixAllBox lines={box.head} />
+        {box.look && (
+          <LookSection look={box.look} onToggle={toggle} onShowAll={() => setAll(true)} />
+        )}
+        <FixAllBox lines={box.foot} />
         <p className="sr-only" role="status">
           {headline(s)}
         </p>
@@ -110,16 +208,6 @@ export function FixesPanel({ state, onControl, onClose, onOpen }: Props): React.
               </li>
             ))}
             {s.discard.length > SHOWN_FILES && <li>and {s.discard.length - SHOWN_FILES} more</li>}
-          </ul>
-        )}
-        {s.setAside.length > 0 && (
-          <ul className="fixes-aside" aria-label="Set aside">
-            {s.setAside.map((a, i) => (
-              <li key={`${a.group.id}:${i}`}>
-                <span className="fixes-aside-title">× {a.group.title}</span>
-                <span className="fixes-aside-why">{a.reason}</span>
-              </li>
-            ))}
           </ul>
         )}
         {refusal && <FixAllReason reason={refusal} tone="bad" alert />}

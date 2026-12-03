@@ -1635,6 +1635,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                   additionalRoots: (d.additionalRoots as string[] | undefined) ?? s.additionalRoots,
                   worktreeOf:
                     d.worktreeOf !== undefined ? (d.worktreeOf as string | null) : s.worktreeOf,
+                  ggWorktreeOf:
+                    d.ggWorktreeOf !== undefined
+                      ? (d.ggWorktreeOf as string | null)
+                      : s.ggWorktreeOf,
                   sessionPath: (d.sessionPath as string | undefined) ?? s.sessionPath,
                 }
               : s,

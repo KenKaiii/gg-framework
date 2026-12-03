@@ -3,7 +3,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { FixAllGroup, FixAllState } from "./agent";
 import { FixesPanel } from "./FixesPanel";
-import { findingWhere, fixAllProgress, fixAllTally, needsYouRows, sweepCells } from "./fix-all";
+import {
+  findingWhere,
+  fixAllBoxLines,
+  fixAllLook,
+  fixAllProgress,
+  fixAllTally,
+  needsYouRows,
+  sweepCells,
+} from "./fix-all";
 
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
   getCurrentWebviewWindow: () => ({ label: "main", setTitle: vi.fn() }),
@@ -61,13 +69,17 @@ const RUNNING: FixAllState = {
   preview: null,
 };
 
-/** The drawn box's lines, as text; the working mark (a canvas) reads as its two cells, "◌ ". */
+/**
+ * The drawn box's lines, as text; the working mark (a canvas) reads as its two cells, "◌ ". A look
+ * row draws its sides beside its cells, so they're put back.
+ */
 const boxLines = (root: HTMLElement) =>
-  [...root.querySelectorAll(".fixes-box-line")].map((l) =>
-    [...l.childNodes]
+  [...root.querySelectorAll(".fixes-box-line")].map((l) => {
+    const text = [...l.childNodes]
       .map((n) => ((n as HTMLElement).classList?.contains("fm-g") ? "◌ " : n.textContent))
-      .join(""),
-  );
+      .join("");
+    return l.closest(".fixes-look-in") ? `│${text}│` : text;
+  });
 
 function open(state: FixAllState, onOpen?: (worktree: string, sessionPath: string | null) => void) {
   const onControl = vi.fn(async () => null as string | null);
@@ -92,15 +104,49 @@ describe("FixesPanel", () => {
     expect(lines[lines.length - 1]).toMatch(/^└─ fixing ─+ gg\/fix-all-20261202-0905 ─┘$/);
     // It's working: the turning mark, what it's doing, and a clock.
     expect(lines.find((l) => l.includes("◌"))).toMatch(/^│ {2}◌ {3}fixing +\d+[smh][\dms ]* {2}│$/);
-    // Screen readers get it in words; why a fix was set aside is listed under the box.
+    // Screen readers get it in words; why a fix was set aside is a row in the box.
     expect(within(dialog).getByRole("status").textContent).toBe(
       "Fix 3 of 5, correctness on gg/fix-all-20261202-0905: Handle errors in c.ts.",
     );
-    const aside = within(dialog).getByRole("list", { name: "Set aside" });
-    expect(aside.textContent).toMatch(/Fix the startup race in b\.ts.*needs a product call/);
+    expect(lines.some((l) => /^├─ needs a look ─+┤$/.test(l))).toBe(true);
+    const look = within(dialog).getByRole("list", { name: "Needs a look" });
+    expect(within(look).getByRole("button", { expanded: false }).textContent).toMatch(
+      /Set aside: Fix the startup race in b\.ts · a\.ts\. needs a product call/,
+    );
     // No lists of everything: done and next are counts only.
     expect(within(dialog).queryByText(/abc1234/)).toBeNull();
     expect(within(dialog).queryByText(/Merge the copies/)).toBeNull();
+  });
+
+  it("unfolds a row's reason to two lines inside the box, and shows the rest on request", async () => {
+    const long = "This needs a decision about the product that only you can make, ".repeat(2);
+    open({
+      ...RUNNING,
+      setAside: Array.from({ length: 6 }, (_, i) => ({
+        group: group(`race:${i}`, `Fix the race in r${i}.ts`),
+        reason: i === 5 ? long : "needs a product call",
+      })),
+    });
+    const dialog = screen.getByRole("dialog", { name: "Fixes" });
+    const look = within(dialog).getByRole("list", { name: "Needs a look" });
+    const rows = within(look).getAllByRole("button");
+    expect(rows).toHaveLength(4);
+    const width = boxLines(dialog)[0]!.length;
+    const tall = boxLines(dialog).length;
+    fireEvent.click(rows[0]!);
+    expect(rows[0]!.getAttribute("aria-expanded")).toBe("true");
+    const lines = boxLines(dialog);
+    // Never more than two lines: the rest of a long reason is for screen readers.
+    expect(lines.length).toBe(tall + 1);
+    expect(new Set(lines.map((l) => l.length))).toEqual(new Set([width]));
+    const at = lines.findIndex((l) => /^│ {5}This needs a decision about the product +│$/.test(l));
+    expect(lines[at + 1]).toMatch(/^│ {5}that only you can make, This needs a… +│$/);
+    expect(rows[0]!.textContent).toContain(long.trim());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show all 6" }));
+    expect(within(look).getAllByRole("button")).toHaveLength(6);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(look).getAllByRole("button")[4]),
+    );
   });
 
   it("shows only what it's doing before the branch exists", () => {
@@ -301,17 +347,107 @@ describe("fixAllProgress", () => {
       updatedAt: null,
       preview: null,
     };
+    const long = "a reason that goes on and on, ".repeat(9);
     for (const status of ["running", "paused", "gate", "interrupted", "done", "stopped"] as const) {
-      const lines = fixAllProgress(
-        {
+      for (const aside of [[], [{ group: base.current!, reason: long }]]) {
+        const state = {
           ...base,
           status,
+          setAside: aside,
           activity: { label: "a very long activity label ".repeat(4), since: "" },
-        },
-        { t: 3.3, elapsed: () => "1m 42s" },
-      ).map((l) => l.map((s) => s.text).join(""));
-      expect(new Set(lines.map((l) => l.length)).size, status).toBe(1);
+        };
+        const parts = fixAllProgress(
+          state,
+          { t: 3.3, elapsed: () => "1m 42s" },
+          { open: new Set(fixAllLook(state)?.rows.map((r) => r.key)) },
+        );
+        const lines = fixAllBoxLines(parts).map((l) => l.map((s) => s.text).join(""));
+        expect(new Set(lines.map((l) => l.length)).size, status).toBe(1);
+      }
     }
+  });
+});
+
+describe("fixAllLook", () => {
+  const a11y = (i: number): FixAllGroup => ({
+    ...group(`a11y:f${i}`, "Fix for keyboard and screen readers"),
+    findings: [
+      {
+        featureId: `f${i}`,
+        actionId: `a11y:f${i}`,
+        kind: "a11y",
+        label: "Fix for keyboard and screen readers",
+        subject: "1 hidden focus ring",
+        files: [`src/f${i}/style${i}.css`],
+      },
+    ],
+  });
+  const text = (l: readonly { text: string }[]): string => l.map((s) => s.text).join("");
+  // The yaatuber run: 7 set aside, 3 kept while the map still flags them.
+  const RUN: FixAllState = {
+    ...RUNNING,
+    status: "done",
+    setAside: Array.from({ length: 7 }, (_, i) => ({
+      group: a11y(i),
+      reason: `The checks still failed after a retry (\`pnpm test\`).\n\nFAIL ${i}`,
+    })),
+    done: [
+      ...RUNNING.done,
+      ...Array.from({ length: 3 }, (_, i) => ({
+        group: {
+          ...group(`unused:u${i}`, `Remove unused exports in u${i}.ts`),
+          findings: [{ ...group("x", "x").findings[0]!, files: [`src/u${i}.ts`] }],
+        },
+        commit: `c${i}`,
+        note: "The map still flags it.",
+      })),
+    ],
+  };
+
+  it("lists set-aside fixes, then kept ones the map still flags, newest first, four at a time", () => {
+    const look = fixAllLook(RUN)!;
+    expect(text(look.head[0]!)).toMatch(/^├─ needs a look ─+┤$/);
+    expect(look.rows.map((r) => r.key)).toEqual([
+      "aside:a11y:f6:6",
+      "aside:a11y:f5:5",
+      "aside:a11y:f4:4",
+      "aside:a11y:f3:3",
+    ]);
+    expect(look.more?.count).toBe(10);
+    expect(look.more!.lines.map(text)).toEqual([
+      expect.stringMatching(/^│ +│$/),
+      expect.stringMatching(/^│ {5}show all 10 +│$/),
+    ]);
+    const all = fixAllLook(RUN, { all: true })!;
+    expect(all.more).toBeNull();
+    expect(all.rows.map((r) => r.mark).join("")).toBe("×××××××✓✓✓");
+    expect(all.rows[7]).toMatchObject({
+      title: "Remove unused exports in u2.ts",
+      reason: "The map still flags it.",
+    });
+  });
+
+  it("names the file when the title doesn't, and fits the reason to a line until opened", () => {
+    const row = fixAllLook(RUN)!.rows[0]!;
+    // Six rows titled alike tell apart by their file; the command output stays out.
+    expect(row.title).toBe("Fix for keyboard and screen readers · style6.css");
+    expect(row.reason).toBe("The checks still failed after a retry (pnpm test).");
+    expect(row.lines.map(text)).toEqual([
+      expect.stringMatching(/^│ {2}× {2}Fix for keyboard and screen readers · st… {2}│$/),
+      expect.stringMatching(/^│ {5}The checks still failed after a retry… +│$/),
+    ]);
+    const open = fixAllLook(RUN, { open: new Set([row.key]) })!.rows[0]!;
+    expect(open.open).toBe(true);
+    expect(open.lines.map(text).slice(1)).toEqual([
+      expect.stringMatching(/^│ {5}The checks still failed after a retry +│$/),
+      expect.stringMatching(/^│ {5}\(pnpm test\)\. +│$/),
+    ]);
+    // A title that names its file keeps as it is.
+    expect(fixAllLook(RUN, { all: true })!.rows[9]!.title).toBe("Remove unused exports in u0.ts");
+  });
+
+  it("has nothing to show when nothing was set aside or kept flagged", () => {
+    expect(fixAllLook({ ...RUNNING, setAside: [] })).toBeNull();
   });
 });
 

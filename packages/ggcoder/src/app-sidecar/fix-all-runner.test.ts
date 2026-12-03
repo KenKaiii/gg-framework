@@ -506,18 +506,39 @@ describe("Fix all runner", () => {
     expect(h.isClaimed()).toBe(false);
   });
 
-  it("retries a finding still flagged after a passing fix once, then sets it aside", async () => {
+  it("keeps a fix the map still flags with the same subject, without a retry", async () => {
     const h = harness([["errors", "e"]]);
+    let calls = 0;
     h.setAgent(async () => {
+      calls++;
       h.git.dirty.push("src/e.ts");
       return { reply: "Fixed.", error: null, planSubmitted: false };
     });
     const end = await run(h);
-    expect(h.git.commits).toEqual(["c1", "c2"]);
-    expect(end.setAside).toEqual([
-      expect.objectContaining({ reason: "The map still flags it after two passing fixes." }),
+    expect(calls).toBe(1);
+    expect(h.git.commits).toEqual(["c1"]);
+    expect(end.done).toEqual([
+      expect.objectContaining({ commit: "c1", note: "The map still flags it." }),
     ]);
+    expect(end.setAside).toEqual([]);
     expect(end.status).toBe("done");
+  });
+
+  it("retries a still-flagged fix that made progress, then keeps the second", async () => {
+    const h = harness([["unused", "a"]]);
+    let calls = 0;
+    h.setAgent(async () => {
+      calls++;
+      h.git.dirty.push("src/a.ts");
+      // 9 exports down to 1 (progress, so a retry), then still 1 (no progress, so kept).
+      h.findings.set("unused:a", { ...action("unused", "a"), subject: "1 export" });
+      return { reply: "Fixed.", error: null, planSubmitted: false };
+    });
+    const end = await run(h);
+    expect(calls).toBe(2);
+    expect(h.git.commits).toEqual(["c1", "c2"]);
+    expect(end.done.map((d) => d.note)).toEqual([undefined, "The map still flags it."]);
+    expect(end.setAside).toEqual([]);
   });
 
   it("puts a new finding into its phase", async () => {

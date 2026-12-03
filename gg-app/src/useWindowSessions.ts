@@ -128,6 +128,8 @@ function withPinned<T>(rows: readonly T[], isPinned: (row: T) => boolean, limit:
 
 const norm = (p: string): string => p.replace(/[\\/]+$/, "");
 const baseName = (p: string): string => norm(p).split(/[\\/]/).pop() || p;
+/** A session file's folder: one per working folder. */
+const sessionDir = (p: string): string => sessionKey(p).replace(/[\\/][^\\/]*$/, "");
 
 const UNTITLED = "Untitled session";
 
@@ -212,11 +214,30 @@ export function mergeSidebar(
     byPath.set(project.path, project);
     order.push(project);
   }
+  // A project also lists its GG-made worktrees' sessions (Fix all, the branch
+  // picker), whose folder is no listed project. Work there belongs to the
+  // project it names, else the one listing a session from its sessions folder
+  // (older sidecars and windows don't name one).
+  const listedIn = new Map<string, SidebarProject>();
+  for (const p of projects) {
+    const project = byPath.get(norm(p.path));
+    for (const s of sessionsByPath.get(p.path) ?? []) {
+      if (project && !listedIn.has(sessionDir(s.path))) listedIn.set(sessionDir(s.path), project);
+    }
+  }
+  const projectFor = (at: {
+    cwd: string;
+    sessionPath: string | null;
+    ggWorktreeOf?: string | null;
+  }): SidebarProject | undefined =>
+    byPath.get(norm(at.cwd)) ??
+    (at.ggWorktreeOf ? byPath.get(norm(at.ggWorktreeOf)) : undefined) ??
+    (at.sessionPath ? listedIn.get(sessionDir(at.sessionPath)) : undefined);
   for (const w of windows) {
     // Chat, Motion and Goal windows belong to their own lists, not to projects.
     if (!w.cwd || w.mode !== "code") continue;
     const dir = norm(w.cwd);
-    let project = byPath.get(dir);
+    let project = projectFor({ ...w, cwd: dir });
     if (!project) {
       project = { name: baseName(dir), path: dir, sessions: [], busy: false };
       byPath.set(dir, project);
@@ -240,7 +261,7 @@ export function mergeSidebar(
     else project.sessions.unshift(live);
   }
   for (const project of order) {
-    addBackgroundRows(project, background, "code");
+    addBackgroundRows(project, background, "code", (b) => projectFor(b) === project);
     markBackground(project.sessions, background);
     project.busy = project.sessions.some((s) => s.status === "run");
   }
@@ -256,10 +277,11 @@ export function addBackgroundRows(
   project: SidebarProject,
   background: readonly BackgroundSession[],
   mode: "code" | "chat" | "motion",
+  belongs: (b: BackgroundSession) => boolean = (b) => norm(b.cwd) === project.path,
 ): void {
   const listed = new Set(project.sessions.flatMap((s) => (s.path ? [sessionKey(s.path)] : [])));
   for (const b of background) {
-    if (b.mode !== mode || !b.sessionPath || norm(b.cwd) !== project.path) continue;
+    if (b.mode !== mode || !b.sessionPath || !belongs(b)) continue;
     const key = sessionKey(b.sessionPath);
     if (listed.has(key)) continue;
     listed.add(key);
@@ -289,12 +311,18 @@ export function unlistedKey(
   listedProjects: Iterable<string>,
 ): string {
   const projects = new Set([...listedProjects].map(norm));
+  const knownDirs = new Set([...known].map(sessionDir));
+  // A window in a listed project's worktree (a Fix all run) counts too.
+  const listed = (w: WindowSession): boolean =>
+    projects.has(norm(w.cwd!)) ||
+    (!!w.ggWorktreeOf && projects.has(norm(w.ggWorktreeOf))) ||
+    knownDirs.has(sessionDir(w.sessionPath!));
   return windows
     .flatMap((w) =>
       w.mode === "code" &&
       w.sessionPath &&
       w.cwd &&
-      projects.has(norm(w.cwd)) &&
+      listed(w) &&
       !known.has(sessionKey(w.sessionPath))
         ? [`${sessionKey(w.sessionPath)}\u0000${w.status}`]
         : [],
@@ -373,6 +401,7 @@ export function handedOff(
             sessionId: w.sessionPath,
             sessionPath: w.sessionPath,
             cwd: w.cwd,
+            ...(w.ggWorktreeOf ? { ggWorktreeOf: w.ggWorktreeOf } : {}),
             mode: w.mode,
             chatAgent: "general" as const,
             title: w.title,

@@ -139,7 +139,7 @@ describe("buildFeatureMapSnapshot", () => {
     for (let i = 1; i <= 7; i++)
       await commit(`fix: panel bug ${i}`, {
         "src/panel/p.ts": `export const p = ${i};\n`,
-        "src/store/s.ts": `export const s = ${i};\n`,
+        "src/store/s.ts": `import "../panel/p.js";\nexport const s = ${i};\n`,
       });
     const s = await snapshot(manifest(MAP));
     const panel = s.features.find((f) => f.id === "panel");
@@ -221,5 +221,58 @@ describe("buildFeatureMapSnapshot", () => {
   it("has an empty snapshot for a project with no map", () => {
     const s = emptyFeatureMapSnapshot("unavailable", new Date(0), "build", "Not a repo");
     expect(s).toMatchObject({ state: "unavailable", reason: "Not a repo", features: [] });
+  });
+});
+
+describe("untested files", () => {
+  const ALL = { features: [{ id: "all", name: "All", files: ["src/", "vitest.config.ts"] }] };
+  const busy = async (edits: (i: number) => Record<string, string>): Promise<void> => {
+    for (let i = 0; i < 5; i++) await commit(`change ${i}`, edits(i));
+  };
+  const untested = (s: FeatureMapSnapshot): string[] =>
+    s.features[0]?.actions.filter((a) => a.kind === "untested").map((a) => a.id) ?? [];
+
+  it("counts a test named after the file, even when it never imports it", async () => {
+    await busy((i) => ({
+      "package.json": "{}",
+      "src/main.ts": `import { gate } from "./gate.js";\nimport { paint } from "./paint.js";\nimport { bare } from "./bare.js";\ngate(${i});\npaint();\nbare();\n`,
+      "src/bare.ts": `export const bare = () => ${i};\n`,
+      "src/gate.ts": `export const gate = (n: number) => n + ${i};\n`,
+      "src/paint.ts": `export const paint = () => ${i};\n`,
+      "src/gate.test.ts": `import { paint } from "./paint.js";\npaint();\n`,
+    }));
+    const ids = untested(await snapshot(manifest(ALL)));
+    expect(ids).not.toContain("untested:src/gate.ts");
+    expect(ids).not.toContain("untested:src/paint.ts");
+    expect(ids).toContain("untested:src/bare.ts");
+  });
+
+  it("asks for no tests on config files or entry points nothing imports", async () => {
+    await busy((i) => ({
+      "package.json": "{}",
+      "vitest.config.ts": `export default { n: ${i} };\n`,
+      "src/main.ts": `import { start } from "./start.js";\nstart(${i});\n`,
+      "src/start.ts": `export const start = (n: number) => n + ${i};\n`,
+    }));
+    const ids = untested(await snapshot(manifest(ALL)));
+    expect(ids).not.toContain("untested:vitest.config.ts");
+    expect(ids).not.toContain("untested:src/main.ts");
+    expect(ids).toContain("untested:src/start.ts");
+  });
+});
+
+describe("hidden focus rings", () => {
+  it("clears once a :focus-visible rule covers the reset, with or without React", async () => {
+    await commit("init", {
+      "package.json": "{}",
+      "src/main.ts": `document.body.className = "field";\n`,
+      "src/style.css": `.field { outline: none; }\n.field:focus-visible { outline: 2px solid; }\ninput[type='email'] { outline: 0; }\ninput[type='email']:focus-visible { outline: 2px solid; }\n.bare { outline: none; }\n`,
+    });
+    const s = await snapshot(manifest({ features: [{ id: "all", name: "All", files: ["src/"] }] }));
+    const a11y = s.features[0]?.actions.find((a) => a.kind === "a11y");
+    expect(a11y?.why).toBe("1 rule hides the focus ring");
+    expect(a11y?.ask).toContain("style.css:5");
+    expect(a11y?.ask).not.toContain("style.css:1");
+    expect(a11y?.ask).not.toContain("style.css:3");
   });
 });

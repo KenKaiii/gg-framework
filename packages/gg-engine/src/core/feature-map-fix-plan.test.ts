@@ -266,7 +266,7 @@ describe("fixGroupPrompt", () => {
     expect(p).toContain("Please fix unused in a.");
     expect(p).toContain("Please fix unused in b.");
     expect(p).toMatch(/Don't commit, don't create or switch branches, and don't push/);
-    expect(p).toMatch(/SET_ASIDE: </);
+    expect(p).toMatch(/SET_ASIDE: <the reason, in one short sentence/);
   });
 
   it("caps its length but keeps the rules", () => {
@@ -296,6 +296,12 @@ describe("parseSetAside", () => {
     expect(parseSetAside("SET_ASIDE:")).toMatch(/without saying why/);
     expect(parseSetAside("All fixed, checks pass.")).toBeNull();
     expect(parseSetAside("I won't reply SET_ASIDE: here")).toBeNull();
+  });
+
+  it("cuts a long reason at a word break", () => {
+    const reason = parseSetAside(`SET_ASIDE: ${"removing it cascades, ".repeat(30)}`) ?? "";
+    expect(reason.length).toBeLessThanOrEqual(300);
+    expect(reason).toMatch(/cascades, removing it…$/);
   });
 });
 

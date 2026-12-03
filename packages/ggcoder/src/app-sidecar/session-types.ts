@@ -54,6 +54,8 @@ export interface SessionContext {
    * folder, not the goal folder). Absent for contexts without git state.
    */
   gitDir?: () => string;
+  /** The project it belongs to when it works in a GG-made worktree of it, else null. */
+  ggWorktreeOf?: () => string | null;
   /** Its Fix all runner (code windows on a project), or null. */
   fixAll?: () => FixAllRunner | null;
 }

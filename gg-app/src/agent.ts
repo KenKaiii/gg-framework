@@ -285,6 +285,8 @@ export interface AgentState {
   gitBranch?: string | null;
   /** The repository's main folder when this window works in one of its worktrees. */
   worktreeOf?: string | null;
+  /** The same, only for a GG-made worktree (`~/.gg/worktrees`): the sidebar lists it under that project. */
+  ggWorktreeOf?: string | null;
   /** True when the project cwd is inside a git work tree. */
   isGitRepo?: boolean;
   /** Tracked, staged, and untracked files not yet committed. */
@@ -2335,6 +2337,8 @@ export interface WindowSession {
   sessionPath: string | null;
   title: string | null;
   status: SessionStatus;
+  /** The project it belongs to when it works in a GG-made worktree of it (Fix all). */
+  ggWorktreeOf?: string | null;
   /** Its finished run left checks or a plan open (the activity bar's "unverified"). */
   unverified?: boolean;
 }

@@ -202,25 +202,32 @@ export function FixAllReason({
   );
 }
 
+/** One drawn line of a box, a cell run per segment. */
+export function FixAllBoxLine({ line }: { line: TallyLine }): React.ReactElement {
+  return (
+    <span className="fixes-box-line">
+      {line.map((seg, j) =>
+        seg.ring ? (
+          // The working mark, two cells wide, as the map's boxes carry it.
+          <span key={j} className="fm-g">
+            <StatusGlyph status="run" size={12} />
+          </span>
+        ) : (
+          <span key={j} data-ink={seg.ink}>
+            {seg.text}
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
+
 /** A drawn box; its words reach screen readers another way. */
-export function FixAllBox({ lines }: { lines: TallyLine[] }): React.ReactElement {
+export function FixAllBox({ lines }: { lines: readonly TallyLine[] }): React.ReactElement {
   return (
     <pre className="fixes-box" aria-hidden="true">
       {lines.map((line, i) => (
-        <span key={i} className="fixes-box-line">
-          {line.map((seg, j) =>
-            seg.ring ? (
-              // The working mark, two cells wide, as the map's boxes carry it.
-              <span key={j} className="fm-g">
-                <StatusGlyph status="run" size={12} />
-              </span>
-            ) : (
-              <span key={j} data-ink={seg.ink}>
-                {seg.text}
-              </span>
-            ),
-          )}
-        </span>
+        <FixAllBoxLine key={i} line={line} />
       ))}
     </pre>
   );

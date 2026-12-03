@@ -411,28 +411,70 @@
 .fixes-box-foot[data-tone="bad"] {
   color: var(--error);
 }
-/* Why each set-aside fix was left: under the box, scrolling in place when there are many. */
-.fixes-aside {
-  max-height: 30vh;
-  margin: var(--space-6) 0 0;
+/* What needs a look, inside the box: each row a button drawn as box lines, unfolding its reason. */
+.fixes-look-rows {
+  /* Half a line past whole rows: a cut-off line says there's more to scroll to. */
+  max-height: min(calc(var(--lh) * 15.5), 36vh);
+  margin: 0;
   padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* No bar: it would take cells from the box. Each row draws the box's sides, so they scroll intact. */
+  scrollbar-width: none;
   list-style: none;
-  font-size: var(--fs-sm);
-  line-height: 1.4;
 }
-.fixes-aside li + li {
-  margin-top: var(--space-4);
+.fixes-look-rows::-webkit-scrollbar {
+  display: none;
 }
-.fixes-aside-title {
+/* Drawn text, not a padded control: it keeps the box's line height so the rules join. */
+.fixes-look-row {
   display: block;
-  font-family: var(--ascii);
-  color: var(--text);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: pre;
+  cursor: pointer;
 }
-.fixes-aside-why {
-  display: block;
-  color: var(--text-dim);
+.fixes-look-cells {
+  display: flex;
+}
+/* The map node's wash, inside the rules. */
+.fixes-look-in {
+  flex: 1 1 auto;
+  border-radius: 2px;
+  transition: background-color 0.15s ease;
+}
+.fixes-look-row:hover .fixes-look-in {
+  background: rgb(var(--ink-rgb) / 0.05);
+}
+/* Dim ink loses contrast on the wash, so a washed row lifts it, as a map node does. */
+.fixes-look-row:hover [data-ink="dim"],
+.fixes-look-row:focus-visible [data-ink="dim"],
+.fixes-look-row[aria-expanded="true"] [data-ink="dim"] {
+  color: var(--text-secondary);
+}
+.fixes-look-row[aria-expanded="true"] .fixes-look-in,
+.fixes-look-row:active .fixes-look-in {
+  background: rgb(var(--ink-rgb) / 0.1);
+}
+/* Transparent: the ring below stays inside the rules, and forced colors still draw this one. */
+.fixes-look-row:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+.fixes-look-row:focus-visible .fixes-look-in {
+  background: rgb(var(--ink-rgb) / 0.1);
+  box-shadow: inset 0 0 0 1px var(--bright);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fixes-look-in {
+    transition: none;
+  }
 }
 .fixes-box-actions {
   display: flex;

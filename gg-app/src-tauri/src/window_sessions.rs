@@ -38,6 +38,9 @@ pub(crate) struct WindowSessionReport {
     pub session_path: Option<String>,
     pub title: Option<String>,
     pub status: SessionStatus,
+    /// The project it belongs to when it works in a GG-made worktree of it.
+    #[serde(default)]
+    pub gg_worktree_of: Option<String>,
     /// Its finished run left checks or a plan open.
     #[serde(default)]
     pub unverified: bool,
@@ -61,6 +64,8 @@ pub(crate) struct WindowSession {
     pub session_path: Option<String>,
     pub title: Option<String>,
     pub status: SessionStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gg_worktree_of: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unverified: bool,
 }
@@ -94,6 +99,7 @@ pub(crate) fn entry_for(label: &str, report: WindowSessionReport) -> Result<Wind
         session_path: clip(report.session_path, MAX_PATH),
         title: clip(report.title, MAX_TITLE),
         status: report.status,
+        gg_worktree_of: clip(report.gg_worktree_of, MAX_PATH),
         unverified: report.unverified && report.status == SessionStatus::Ok,
     })
 }
@@ -225,6 +231,7 @@ mod tests {
             session_path: Some("/Users/me/.gg/sessions/a.jsonl".into()),
             title: Some("  Checkout screens  ".into()),
             status,
+            gg_worktree_of: None,
             unverified: false,
             open: true,
         }
@@ -236,6 +243,24 @@ mod tests {
         assert_eq!(entry.label, "project-2");
         assert_eq!(entry.title.as_deref(), Some("Checkout screens"));
         assert!(entry_for("whatsnew", report("code", SessionStatus::Run)).is_err());
+    }
+
+    #[test]
+    fn a_gg_worktree_window_names_its_project() {
+        let mut r = report("code", SessionStatus::Run);
+        r.gg_worktree_of = Some(" /Users/me/aurora-store ".into());
+        let entry = entry_for("main", r).unwrap();
+        assert_eq!(
+            entry.gg_worktree_of.as_deref(),
+            Some("/Users/me/aurora-store")
+        );
+        let json = serde_json::to_value(&entry).unwrap();
+        assert_eq!(json["ggWorktreeOf"], "/Users/me/aurora-store");
+        let plain = entry_for("main", report("code", SessionStatus::Run)).unwrap();
+        assert!(serde_json::to_value(&plain)
+            .unwrap()
+            .get("ggWorktreeOf")
+            .is_none());
     }
 
     #[test]

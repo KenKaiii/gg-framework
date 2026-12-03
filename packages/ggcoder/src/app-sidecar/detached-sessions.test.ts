@@ -50,6 +50,16 @@ describe("detached sessions", () => {
     expect(announce).toHaveBeenLastCalledWith(reg.list());
   });
 
+  // A Fix all run works in a worktree: the sidebar lists it under the project it names.
+  it("names the project of a session working in one of its worktrees", () => {
+    const { add, reg } = setup();
+    const a = add("a", "/s/a.jsonl", true);
+    reg.detach("a");
+    expect(reg.list()[0]).not.toHaveProperty("ggWorktreeOf");
+    Object.assign(a, { ggWorktreeOf: () => "/repo" });
+    expect(reg.list()[0]?.ggWorktreeOf).toBe("/repo");
+  });
+
   // Regression: a left session waiting on a plan decision listed nothing, so its row showed done.
   it("lists a session waiting on the user as waiting, and drops it once answered", () => {
     const { add, reg, close, announce } = setup();

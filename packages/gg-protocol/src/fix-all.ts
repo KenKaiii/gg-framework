@@ -39,6 +39,8 @@ export interface FixAllDone {
   readonly group: FixAllGroup;
   /** Short hash of its commit. */
   readonly commit: string;
+  /** Kept, but the map still flags it (e.g. "The map still flags it."). */
+  readonly note?: string;
 }
 
 export interface FixAllSetAside {

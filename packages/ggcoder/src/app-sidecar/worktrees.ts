@@ -88,6 +88,18 @@ function isInside(child: string, parent: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+/**
+ * The project a GG-made worktree belongs to, or null for any other folder. The
+ * sidebar lists only these under their project, as the session lists do.
+ */
+export function ggWorktreeProject(
+  cwd: string,
+  worktreeOf: string | null,
+  managedRoot: string,
+): string | null {
+  return worktreeOf && isInside(path.resolve(cwd), path.resolve(managedRoot)) ? worktreeOf : null;
+}
+
 /** The repository's main folder for any checkout of it (itself for the main one), or null. */
 export async function mainCheckoutOf(dir: string): Promise<string | null> {
   try {

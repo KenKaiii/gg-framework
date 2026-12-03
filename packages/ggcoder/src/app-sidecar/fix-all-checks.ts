@@ -112,22 +112,31 @@ async function trackedFiles(root: string): Promise<string[]> {
 
 /**
  * The project's checks: the root's, then each subproject's (a tracked manifest in a subfolder) for
- * the languages nothing above it checks yet. Throws a FixAllGuardError when there are none at all.
+ * the languages nothing above it checks yet. A package.json outside the root's workspace is a
+ * project of its own: the root's JavaScript checks don't reach it, so it runs its own.
+ * Throws a FixAllGuardError when there are none at all.
  */
 export async function resolveFixChecks(cwd: string): Promise<FixCheck[]> {
   const commands: FixCheck[] = detectVerifyCommands(cwd, detectLanguages(cwd));
+  const manifests = (await trackedFiles(cwd)).filter(
+    (f) => f.includes("/") && SUBPROJECT_MANIFESTS.has(path.posix.basename(f)),
+  );
   const dirs = [
-    ...new Set(
-      (await trackedFiles(cwd))
-        .filter((f) => f.includes("/") && SUBPROJECT_MANIFESTS.has(path.posix.basename(f)))
-        .map((f) => path.posix.dirname(f))
-        .filter((d) => !NOT_SUBPROJECTS.test(d)),
-    ),
+    ...new Set(manifests.map((f) => path.posix.dirname(f)).filter((d) => !NOT_SUBPROJECTS.test(d))),
   ].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
+  const packages = new Set(
+    manifests.filter((f) => path.posix.basename(f) === "package.json").map(path.posix.dirname),
+  );
+  const workspace = workspaceDirs(cwd, workspacePatterns(cwd));
+  const standalone = (dir: string): boolean =>
+    packages.has(dir) && !workspace.some((w) => within(dir, w));
   let subprojects = 0;
   for (const dir of dirs) {
     if (subprojects >= MAX_SUBPROJECTS) break;
-    const above = commands.filter((c) => within(dir, c.dir)).map((c) => family(c.language));
+    const above = commands
+      .filter((c) => within(dir, c.dir))
+      .filter((c) => c.dir || !standalone(dir) || family(c.language) !== "typescript")
+      .map((c) => family(c.language));
     const own = detectVerifyCommands(path.join(cwd, dir), detectLanguages(path.join(cwd, dir)))
       .filter((c) => !above.includes(family(c.language)))
       .map((c): FixCheck => ({ ...c, dir }));

@@ -60,6 +60,128 @@ describe("mergeSidebar", () => {
     ["/Users/me/rusty-parser", [session("r", "1", "Nested comment tokenizer\nmore")]],
   ]);
 
+  // Regression: a Fix all session runs in a GG-made worktree that its project
+  // lists. Opening one left its row a plain ✓, never highlighted, because the
+  // window's folder (the worktree) is no listed project.
+  describe("a session in the project's worktree", () => {
+    const tree = "/Users/me/.gg/worktrees/aurora-1a2b/gg-fix-all-1155";
+    const step = session("wt", "step1");
+    const listed = new Map([["/Users/me/aurora-store", [step, session("a", "1")]]]);
+    const only = (out: ReturnType<typeof mergeSidebar>) => {
+      expect(out.map((p) => p.path)).toEqual(["/Users/me/aurora-store"]);
+      return out[0]!.sessions;
+    };
+
+    it("highlights the row this window opened", () => {
+      const out = mergeSidebar(
+        [project("aurora-store")],
+        listed,
+        [win("main", { cwd: tree, sessionPath: step.path, status: "run" })],
+        "main",
+      );
+      const row = only(out).find((s) => s.path === step.path);
+      expect(row).toMatchObject({ here: true, status: "run", windowLabel: "main" });
+    });
+
+    it("puts the run's next, unlisted session at the top of its project", () => {
+      const next = "/Users/me/.gg/sessions/wt/step2.jsonl";
+      const out = mergeSidebar(
+        [project("aurora-store")],
+        listed,
+        [win("main", { cwd: tree, sessionPath: next, status: "run" })],
+        "main",
+      );
+      expect(only(out)[0]).toMatchObject({ path: next, here: true, status: "run" });
+    });
+
+    it("places a run's first session by the project it names, before any is listed", () => {
+      const first = "/Users/me/.gg/sessions/wt2/first.jsonl";
+      const fresh = "/Users/me/.gg/worktrees/aurora-1a2b/gg-fix-all-1300";
+      const named = { ggWorktreeOf: "/Users/me/aurora-store/" };
+      const bgRun = {
+        sessionId: "fix",
+        sessionPath: first,
+        cwd: fresh,
+        mode: "code" as const,
+        chatAgent: "general" as const,
+        title: "Fix all",
+        ...named,
+      };
+      const left = mergeSidebar([project("aurora-store")], listed, [], "main", undefined, [bgRun]);
+      expect(only(left)[0]).toMatchObject({ path: first, status: "run" });
+      const opened = mergeSidebar(
+        [project("aurora-store")],
+        listed,
+        [win("main", { cwd: fresh, sessionPath: first, status: "run", ...named })],
+        "main",
+      );
+      expect(only(opened)[0]).toMatchObject({ path: first, here: true, status: "run" });
+    });
+
+    it("leaves a worktree of the user's own in a group of its own", () => {
+      const own = "/Users/me/aurora-feature";
+      const out = mergeSidebar(
+        [project("aurora-store")],
+        listed,
+        [win("main", { cwd: own, sessionPath: "/Users/me/.gg/sessions/own/1.jsonl" })],
+        "main",
+      );
+      expect(out.map((p) => p.path)).toEqual([own, "/Users/me/aurora-store"]);
+      expect(out[0]!.sessions[0]?.here).toBe(true);
+    });
+
+    it("finds the project from a session past the rows shown", () => {
+      const shownFirst = new Map([
+        ["/Users/me/aurora-store", [session("a", "1"), session("a", "2"), step]],
+      ]);
+      const next = "/Users/me/.gg/sessions/wt/step2.jsonl";
+      const out = mergeSidebar(
+        [project("aurora-store")],
+        shownFirst,
+        [win("main", { cwd: tree, sessionPath: next, status: "run" })],
+        "main",
+        undefined,
+        [],
+        () => 2,
+      );
+      expect(only(out)[0]).toMatchObject({ path: next, here: true });
+    });
+
+    it("reads the lists again for the run's new session, and hands it off with its project", () => {
+      const next = "/Users/me/.gg/sessions/wt/step2.jsonl";
+      const known = new Set([sessionKey(step.path)]);
+      const w = win("main", { cwd: tree, sessionPath: next, status: "run" });
+      expect(unlistedKey([w], known, ["/Users/me/aurora-store"])).toContain("step2.jsonl");
+      const named = {
+        ...w,
+        sessionPath: "/elsewhere/x.jsonl",
+        ggWorktreeOf: "/Users/me/aurora-store",
+      };
+      expect(unlistedKey([named], known, ["/Users/me/aurora-store"])).toContain("x.jsonl");
+      expect(
+        unlistedKey([{ ...named, ggWorktreeOf: null }], known, ["/Users/me/aurora-store"]),
+      ).toBe("");
+      expect(
+        handedOff([{ ...w, ggWorktreeOf: "/Users/me/aurora-store" }], [])[0]?.ggWorktreeOf,
+      ).toBe("/Users/me/aurora-store");
+    });
+
+    it("lists its unlisted background session under the project", () => {
+      const next = "/Users/me/.gg/sessions/wt/step2.jsonl";
+      const out = mergeSidebar([project("aurora-store")], listed, [], "main", undefined, [
+        {
+          sessionId: "fix",
+          sessionPath: next,
+          cwd: tree,
+          mode: "code",
+          chatAgent: "general",
+          title: "Fix all",
+        },
+      ]);
+      expect(only(out)[0]).toMatchObject({ path: next, status: "run", here: false });
+    });
+  });
+
   // Regression: reopening a session still working in the background flashed
   // its saved ✓ until the window's first status came in.
   it("keeps a reopened working session's spinner while its window still says idle", () => {

@@ -797,32 +797,33 @@ export function createFixAllRunner(deps: FixAllRunnerDeps): FixAllRunner {
     }
   }
 
+  // A committed fix the map still flags is kept. It's retried only when it made progress (its
+  // subject changed, e.g. 9 unused exports down to 1); otherwise a fresh try repeats the first.
   function noteStillFlagged(snap: FeatureMapSnapshot, settled: Set<string>): void {
     const group = lastCommitted;
     lastCommitted = null;
     if (!group || !j) return;
-    const flagged = new Set(collectFixFindings(snap).map((c) => c.actionId));
+    const now = new Map(collectFixFindings(snap).map((c) => [c.actionId, c]));
+    let kept = 0;
     for (const f of group.findings) {
-      if (!flagged.has(f.actionId)) continue;
+      const still = now.get(f.actionId);
+      if (!still) continue;
       const tries = (j.retried[f.actionId] ?? 0) + 1;
       j.retried = { ...j.retried, [f.actionId]: tries };
-      if (tries >= STILL_FLAGGED_TRIES) {
-        settled.add(f.actionId);
-        j.settled = [...j.settled, f.actionId];
-        j.setAside = [
-          ...j.setAside,
-          {
-            group: {
-              id: f.actionId,
-              phase: group.phase,
-              title: f.label,
-              findings: [toFixFinding(f)],
-            },
-            reason: "The map still flags it after two passing fixes.",
-          },
-        ];
-      }
+      if (still.subject !== f.subject && tries < STILL_FLAGGED_TRIES) continue;
+      settled.add(f.actionId);
+      j.settled = [...j.settled, f.actionId];
+      kept++;
     }
+    if (!kept) return;
+    const at = j.done.map((d) => d.group.id).lastIndexOf(group.id);
+    const entry = j.done[at];
+    if (!entry) return;
+    const note =
+      kept === group.findings.length
+        ? "The map still flags it."
+        : `The map still flags ${kept} of its ${group.findings.length} findings.`;
+    j.done = j.done.map((d, i) => (i === at ? { ...entry, note } : d));
   }
 
   async function stepGuard(): Promise<string | null> {

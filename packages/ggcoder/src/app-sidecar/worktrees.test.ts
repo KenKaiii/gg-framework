@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   WorktreeRemoveError,
   WorktreeSetups,
+  ggWorktreeProject,
   listWorktrees,
   mainCheckoutOf,
   parseWorktreePorcelain,
@@ -309,5 +310,17 @@ describe("WorktreeSetups (removal waits for a worktree's setup)", () => {
     expect(await setups.stillRunning(mine, 10_000, 20)).toBe(false);
     await exited(child);
     expect(child.exitCode).toBe(0);
+  });
+});
+
+describe("ggWorktreeProject", () => {
+  const root = path.join(os.tmpdir(), ".gg", "worktrees");
+  it("names the project only for a GG-made worktree", () => {
+    const made = path.join(root, "app-1a2b", "gg-fix-all-1155");
+    expect(ggWorktreeProject(made, "/code/app", root)).toBe("/code/app");
+    // The user's own worktree, and a project's main folder, are left alone.
+    expect(ggWorktreeProject(path.join(os.tmpdir(), "app-feature"), "/code/app", root)).toBeNull();
+    expect(ggWorktreeProject(made, null, root)).toBeNull();
+    expect(ggWorktreeProject(`${root}-other/x`, "/code/app", root)).toBeNull();
   });
 });

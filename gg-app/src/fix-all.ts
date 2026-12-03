@@ -231,11 +231,176 @@ function runWord(s: FixAllState): string {
   }
 }
 
+/** One row under "needs a look": a fix set aside (×) or kept while the map still flags it (✓). */
+export interface FixAllLookRow {
+  readonly key: string;
+  readonly mark: "×" | "✓";
+  /** Its title, with its file when the title doesn't name it. */
+  readonly title: string;
+  /** Why, in full. */
+  readonly reason: string;
+  readonly open: boolean;
+  /** Box rows: the title, then the reason fitted to one line or, open, to two. */
+  readonly lines: readonly TallyLine[];
+}
+
+export interface FixAllLook {
+  /** The `├─ needs a look ─┤` divider and a blank row. */
+  readonly head: readonly TallyLine[];
+  /** Newest first. */
+  readonly rows: readonly FixAllLookRow[];
+  /** The row that shows the rest, while some are hidden: a blank line, so it's a full-size target. */
+  readonly more: { readonly count: number; readonly lines: readonly TallyLine[] } | null;
+}
+
+/** Fix all's box in three parts, so the middle one can hold buttons; every line is `TALLY_W` cells. */
+export interface FixAllBoxParts {
+  readonly head: TallyLine[];
+  readonly look: FixAllLook | null;
+  readonly foot: TallyLine[];
+}
+
+/** Which look rows are unfolded, and whether all of them show. */
+export interface FixAllLookView {
+  readonly open?: ReadonlySet<string>;
+  readonly all?: boolean;
+}
+
+/** Lines an open row's reason may take; longer ones end in "…" (screen readers get all of it). */
+const LOOK_OPEN_LINES = 2;
+/** Look rows shown before "show all". */
+export const LOOK_SHOWN = 4;
+const LOOK_ROOM = INNER - 7;
+
+/** Words in lines of at most `room` cells; a word longer than a line is cut at the edge. */
+function wrapWords(text: string, room: number): string[] {
+  const lines: string[] = [];
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && last.length + 1 + word.length <= room) {
+      lines[lines.length - 1] = `${last} ${word}`;
+    } else {
+      for (let i = 0; i < Math.max(1, word.length); i += room) lines.push(word.slice(i, i + room));
+    }
+  }
+  return lines;
+}
+
+/** `fit`, but cut at a word break when there's one in the second half, so a reason never ends mid-word. */
+function fitWords(text: string, room: number): string {
+  if (text.length <= room) return text;
+  const cut = text.slice(0, room - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > room / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.-]+$/, "")}…`;
+}
+
+/** A group's title, with where it is when the title doesn't say: six "Fix for keyboard…" tell apart. */
+function lookTitle(g: FixAllGroup): string {
+  const first = g.findings[0];
+  if (!first) return g.title;
+  const where = findingWhere({ ...first, files: [...new Set(g.findings.flatMap((f) => f.files))] });
+  return g.title.includes(where.replace(/ \+\d+$/, "")) ? g.title : `${g.title} · ${where}`;
+}
+
+function lookRow(
+  key: string,
+  mark: "×" | "✓",
+  group: FixAllGroup,
+  why: string,
+  open: boolean,
+): FixAllLookRow {
+  const title = lookTitle(group);
+  const reason = splitFixAllReason(why).text.replace(/`/g, "") || "No reason given.";
+  const kept = mark === "✓";
+  const wrapped = wrapWords(reason, LOOK_ROOM);
+  const said = !open
+    ? [fitWords(reason, LOOK_ROOM)]
+    : wrapped.length <= LOOK_OPEN_LINES
+      ? wrapped
+      : [
+          ...wrapped.slice(0, LOOK_OPEN_LINES - 1),
+          // The next word didn't fit on this line, so this always cuts and ends in "…".
+          fitWords(wrapped.slice(LOOK_OPEN_LINES - 1).join(" "), LOOK_ROOM),
+        ];
+  return {
+    key,
+    mark,
+    title,
+    reason,
+    open,
+    lines: [
+      boxRow([
+        { text: `  ${mark}  `, ink: "dim" },
+        { text: fit(title, LOOK_ROOM), ink: kept ? "dim" : "text" },
+      ]),
+      ...said.map((l) =>
+        boxRow([
+          { text: "     ", ink: "dim" },
+          { text: l, ink: "dim" },
+        ]),
+      ),
+    ],
+  };
+}
+
+/** What needs a look: fixes set aside, then fixes kept that the map still flags, newest first. */
+export function fixAllLook(s: FixAllState, view: FixAllLookView = {}): FixAllLook | null {
+  const open = view.open ?? new Set<string>();
+  const rows = [
+    ...s.setAside
+      .map((a, i) => ({
+        key: `aside:${a.group.id}:${i}`,
+        mark: "×" as const,
+        g: a.group,
+        why: a.reason,
+      }))
+      .reverse(),
+    ...s.done
+      .flatMap((d, i) =>
+        d.note
+          ? [{ key: `kept:${d.group.id}:${i}`, mark: "✓" as const, g: d.group, why: d.note }]
+          : [],
+      )
+      .reverse(),
+  ];
+  if (rows.length === 0) return null;
+  const shown = view.all ? rows : rows.slice(0, LOOK_SHOWN);
+  const label = " needs a look ";
+  return {
+    head: [
+      [
+        { text: "├─", ink: "rule" },
+        { text: label, ink: "dim" },
+        { text: "─".repeat(TALLY_W - 3 - label.length) + "┤", ink: "rule" },
+      ],
+      boxRow([]),
+    ],
+    rows: shown.map((r) => lookRow(r.key, r.mark, r.g, r.why, open.has(r.key))),
+    more:
+      shown.length < rows.length
+        ? {
+            count: rows.length,
+            lines: [
+              boxRow([]),
+              boxRow([
+                { text: "     ", ink: "dim" },
+                { text: `show all ${rows.length}`, ink: "text" },
+              ]),
+            ],
+          }
+        : null,
+  };
+}
+
 /**
  * Fix all's progress, drawn as the confirm's box: the bar and count, the fix in hand and its
- * phase, then fixed, set aside and left for you. Every line is exactly `TALLY_W` cells.
+ * phase, fixed, set aside and left for you, then what needs a look. Every line is `TALLY_W` cells.
  */
-export function fixAllProgress(s: FixAllState, clock: BoxClock): TallyLine[] {
+export function fixAllProgress(
+  s: FixAllState,
+  clock: BoxClock,
+  view: FixAllLookView = {},
+): FixAllBoxParts {
   const blank = boxRow([]);
   const finished = s.done.length + s.setAside.length;
   const started = s.branch !== null;
@@ -300,9 +465,24 @@ export function fixAllProgress(s: FixAllState, clock: BoxClock): TallyLine[] {
     rows.push(blank);
   }
   const word = runWord(s);
+  const look = fixAllLook(s, view);
+  const foot: TallyLine[] = look ? [blank] : [];
   // A start that ended before its branch says so inside; otherwise the bottom rule carries the word.
-  if (!started && !working) rows.push(boxRow([{ text: `  ${word}`, ink: "dim" }]), blank);
-  return [...rows, boxBottom(started && word ? fit(word, 24) : null, s.branch)];
+  if (!started && !working) foot.push(boxRow([{ text: `  ${word}`, ink: "dim" }]), blank);
+  foot.push(boxBottom(started && word ? fit(word, 24) : null, s.branch));
+  return { head: rows, look, foot };
+}
+
+/** Every line of the box, top to bottom, as drawn. */
+export function fixAllBoxLines(parts: FixAllBoxParts): TallyLine[] {
+  const look = parts.look
+    ? [
+        ...parts.look.head,
+        ...parts.look.rows.flatMap((r) => r.lines),
+        ...(parts.look.more?.lines ?? []),
+      ]
+    : [];
+  return [...parts.head, ...look, ...parts.foot];
 }
 
 /** A reason's sentence apart from the command output after it (a failing check's last lines). */
@@ -329,17 +509,7 @@ export function fixAllBoxNote(text: string, working = false): TallyLine[] {
       [{ text: `└${"─".repeat(TALLY_W - 2)}┘`, ink: "rule" }],
     ];
   }
-  const room = INNER - 4;
-  const lines: string[] = [];
-  for (const word of text.split(/\s+/).filter(Boolean)) {
-    const last = lines[lines.length - 1];
-    if (last !== undefined && last.length + 1 + word.length <= room) {
-      lines[lines.length - 1] = `${last} ${word}`;
-    } else {
-      // A word longer than a line is cut at the edge, so the box keeps its width.
-      for (let i = 0; i < Math.max(1, word.length); i += room) lines.push(word.slice(i, i + room));
-    }
-  }
+  const lines = wrapWords(text, INNER - 4);
   return [
     boxTop,
     boxRow([]),
@@ -485,7 +655,8 @@ const isDone = (v: unknown): boolean =>
   typeof v === "object" &&
   v !== null &&
   isGroup((v as { group?: unknown }).group) &&
-  str((v as { commit?: unknown }).commit, 64);
+  str((v as { commit?: unknown }).commit, 64) &&
+  note((v as { note?: unknown }).note);
 const isAside = (v: unknown): boolean =>
   typeof v === "object" &&
   v !== null &&

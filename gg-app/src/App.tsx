@@ -2772,6 +2772,7 @@ function App(): React.ReactElement {
       // Without it the sidebar can't match this window to its listed session:
       // it showed the session twice, and clicking the copy reopened it.
       sessionPath: sessionOpen ? state?.sessionPath || null : null,
+      ggWorktreeOf: sessionOpen ? (state?.ggWorktreeOf ?? null) : null,
       title: sessionOpen ? reportTitle : null,
       status: sessionOpen ? selfStatus : "idle",
       unverified: sessionOpen && selfStatus === "ok" && activity.phase === "unverified",
@@ -2782,6 +2783,7 @@ function App(): React.ReactElement {
     sessionOpen,
     state?.cwd,
     state?.sessionPath,
+    state?.ggWorktreeOf,
     reportTitle,
     selfStatus,
     activity.phase,

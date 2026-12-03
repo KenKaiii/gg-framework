@@ -237,7 +237,7 @@ const RULES = [
   "- Change only what the request above needs. Leave unrelated code, formatting and files alone.",
   "- Don't commit, don't create or switch branches, and don't push: the app checks your work and commits it.",
   "- Nobody is watching this run. Don't ask questions or write a plan; where a request says to propose or show something first, put it in your reply and go ahead.",
-  "- If it needs a decision only the user can make, or is much bigger than described, change nothing and reply with one line: `SET_ASIDE: <the reason, in plain words>`.",
+  "- If it needs a decision only the user can make, or is much bigger than described, change nothing and reply with one line: `SET_ASIDE: <the reason, in one short sentence of plain words>`.",
   "- Run the project's checks before you finish; the app runs them again afterwards.",
 ].join("\n");
 
@@ -274,7 +274,12 @@ export function parseSetAside(reply: string): string | null {
   const m = /^[ \t>*_`]*SET_ASIDE:[ \t]*(.*)$/m.exec(reply);
   if (!m) return null;
   const reason = (m[1] ?? "").replace(/[`*_ \t]+$/, "").trim();
-  return cap(reason || "The agent set it aside without saying why.", REASON_MAX);
+  const text = reason || "The agent set it aside without saying why.";
+  if (text.length <= REASON_MAX) return text;
+  // At a word break, so a long reason never ends mid-word.
+  const cut = text.slice(0, REASON_MAX - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > REASON_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.-]+$/, "")}…`;
 }
 
 /** The commit for a group that passed: a one-line subject (≤72), then what it fixed. */

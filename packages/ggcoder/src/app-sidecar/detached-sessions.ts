@@ -11,6 +11,8 @@ export interface DetachableSession {
   mode: WorkspaceMode;
   chatAgent: ChatAgentId;
   sessionPath: () => string | undefined;
+  /** The project it belongs to when it works in a GG-made worktree of it. */
+  ggWorktreeOf?: () => string | null;
   title?: () => string;
   isBusy: () => boolean;
   /** Something it started is still running (a dev server): kept alive, but not listed as working. */
@@ -53,6 +55,7 @@ export function createDetachedSessions(deps: {
       if (!s) return [];
       // Waiting on the user wins: a question mid-run blocks the run on them.
       const status = s.awaitsUser?.() ? "ask" : s.isBusy() ? "run" : null;
+      const ggWorktreeOf = s.ggWorktreeOf?.() ?? null;
       return status
         ? [
             {
@@ -63,6 +66,7 @@ export function createDetachedSessions(deps: {
               chatAgent: s.chatAgent,
               title: s.title?.().trim() || null,
               status,
+              ...(ggWorktreeOf ? { ggWorktreeOf } : {}),
             },
           ]
         : [];

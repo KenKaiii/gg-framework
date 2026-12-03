@@ -205,6 +205,8 @@ const size = (bytes: number): string =>
 interface Indexes {
   readonly pkgOf: (rel: string) => string;
   readonly hasTest: (rel: string) => boolean | null;
+  /** Code a test can load and is worth testing: not a config, and imported by other code. */
+  readonly testable: (rel: string) => boolean;
   /** A package's published entry or a framework's convention file: its exports are public. */
   readonly published: (rel: string) => boolean;
   readonly usedElsewhere: (name: string, rel: string) => boolean;
@@ -212,6 +214,8 @@ interface Indexes {
   readonly helpers: ReadonlyMap<string, readonly string[]>;
   readonly rules: readonly (CssRule & { readonly file: string })[];
   readonly lightSelectors: ReadonlySet<string>;
+  /** An outline reset with a `:focus-visible` rule for one of its classes or its own selector. */
+  readonly hasRing: (r: CssRule) => boolean;
   readonly usersOf: ReadonlyMap<string, readonly string[]>;
   readonly tokens: ReadonlySet<string>;
   readonly pauseVar: string | null;
@@ -238,9 +242,16 @@ function buildIndexes(ctx: CheckContext): Indexes {
 
   const stems = new Map<string, Set<string>>();
   for (const [rel, f] of files) {
-    if (!f.testStems.length) continue;
+    if (!f.testStems.length && !(f.lang === "js" && isTestPath(rel))) continue;
     const set = stems.get(pkgOf(rel)) ?? new Set();
     for (const s of f.testStems) set.add(s);
+    // `gate.test.ts` covers `gate.ts` even when it reaches it through another module or as text.
+    if (f.lang === "js")
+      set.add(
+        base(rel)
+          .replace(/\.(?:test|spec)(?=\.[^.]+$)/, "")
+          .replace(/\.[^.]+$/, ""),
+      );
     stems.set(pkgOf(rel), set);
   }
   const hasTest = (rel: string): boolean | null => {
@@ -249,6 +260,24 @@ function buildIndexes(ctx: CheckContext): Indexes {
     if (f.lang === "rs") return f.hasTestModule;
     const stem = base(rel).replace(/\.[^.]+$/, "");
     return stems.get(pkgOf(rel))?.has(stem) ?? false;
+  };
+
+  // Files other code imports. An alias (`@/lib/x`) can't be resolved here, so its name counts.
+  const imported = new Set<string>();
+  const aliasStems = new Set<string>();
+  for (const [rel, f] of files) {
+    if (f.lang !== "js" || isTestPath(rel)) continue;
+    for (const spec of f.imports) {
+      const to = resolveImport(rel, spec, model.files);
+      if (to) imported.add(to);
+      else if (!spec.startsWith(".")) aliasStems.add(base(spec).replace(/\.[^.]+$/, ""));
+    }
+  }
+  const testable = (rel: string): boolean => {
+    if (/\.config\.[cm]?[jt]sx?$/.test(rel)) return false;
+    if (model.files.get(rel)?.lang !== "js") return true;
+    // Nothing imports an entry point: loading it starts the app, so a test can't.
+    return imported.has(rel) || aliasStems.has(base(rel).replace(/\.[^.]+$/, ""));
   };
 
   // What each package publishes, as source paths: `./dist/x.js` may be built from `src/x.ts`.
@@ -346,6 +375,14 @@ function buildIndexes(ctx: CheckContext): Indexes {
   const lightSelectors = new Set(
     rules.filter((r) => r.light).flatMap((r) => r.selector.split(",").map(bare)),
   );
+  const rings = rules.filter((r) => r.selector.includes(":focus-visible"));
+  const ringClasses = new Set(rings.flatMap((r) => r.classes));
+  const ringSelectors = new Set(
+    rings.flatMap((r) => r.selector.split(",").map((p) => bare(p.replace(/:focus-visible/g, "")))),
+  );
+  const hasRing = (r: CssRule): boolean =>
+    r.classes.some((c) => ringClasses.has(c)) ||
+    r.selector.split(",").every((p) => ringSelectors.has(bare(p)));
   const components = new Set(
     [...model.files.keys()]
       .filter((rel) => /\.(tsx|jsx)$/.test(rel))
@@ -354,12 +391,14 @@ function buildIndexes(ctx: CheckContext): Indexes {
   return {
     pkgOf,
     hasTest,
+    testable,
     published,
     usedElsewhere,
     copied,
     helpers,
     rules,
     lightSelectors,
+    hasRing,
     usersOf,
     tokens,
     pauseVar,
@@ -419,7 +458,7 @@ function fileChecks(ctx: CheckContext, ix: Indexes, rel: string, f: FileFacts): 
     );
 
   const all = fileHistory(history, rel, ctx.now);
-  if (ix.hasTest(rel) === false && all && all.recent >= 4)
+  if (ix.hasTest(rel) === false && all && all.recent >= 4 && ix.testable(rel))
     acts.push(
       action(
         "untested",
@@ -798,11 +837,7 @@ function styleChecks(
 
   const unnamed = ui.filter((rel) => (facts(rel)?.ui?.unnamedButtons ?? 0) > 0);
   const unnamedN = unnamed.reduce((n, rel) => n + (facts(rel)?.ui?.unnamedButtons ?? 0), 0);
-  const hasRing = (c: string): boolean =>
-    ix.rules.some((q) => q.classes.includes(c) && /focus-visible/.test(q.selector));
-  const noRing = myRules.filter(
-    (r) => r.outlineNone && !r.classes.some((c) => owned.has(c) && hasRing(c)),
-  );
+  const noRing = myRules.filter((r) => r.outlineNone && !ix.hasRing(r));
   if (unnamedN || noRing.length)
     acts.push(
       action(

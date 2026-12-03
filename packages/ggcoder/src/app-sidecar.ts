@@ -205,6 +205,7 @@ import { handleBranchRoutes, type BranchRouteContext } from "./app-sidecar/branc
 import { resolveResumeCheckout } from "./app-sidecar/git-branches.js";
 import {
   WorktreeSetups,
+  ggWorktreeProject,
   mainCheckoutOf,
   pruneIdleWorktrees,
   resolveSetupCommand,
@@ -662,6 +663,7 @@ async function main(): Promise<void> {
         ctx && {
           ...ctx,
           sessionPath: () => ctx.session.getState().sessionPath,
+          ggWorktreeOf: () => ctx.ggWorktreeOf?.() ?? null,
           title: () => ctx.session.getSessionPreview(),
           hasLiveProcesses: () =>
             ctx.session.listBackgroundProcesses().some((p) => p.exitCode === null),
@@ -1783,6 +1785,7 @@ async function createSession(
         main && own && main !== own ? main : null,
       )
     : null;
+  const ggWorktreeOf = ggWorktreeProject(cwd, worktreeOf, path.join(paths.agentDir, "worktrees"));
   let gitBranch: string | null = initialGit.branch;
   /** The repository's main folder when this window works in a linked worktree. */
   let gitIsRepo: boolean = initialGit.isRepo;
@@ -1832,6 +1835,7 @@ async function createSession(
     tasks: ReturnType<typeof session.listBackgroundProcesses>;
     additionalRoots: string[];
     worktreeOf: string | null;
+    ggWorktreeOf: string | null;
     sessionPath: string;
   } {
     return {
@@ -1848,6 +1852,8 @@ async function createSession(
       // Roots added with /add-dir — the header shows a badge when non-empty.
       additionalRoots: session.getAdditionalRoots(),
       worktreeOf,
+      // The sidebar lists a GG worktree's sessions under its project.
+      ggWorktreeOf,
       // A new session's file appears with its first message; the app's sidebar
       // matches its window to the listed session by it.
       sessionPath: session.getState().sessionPath,
@@ -3651,6 +3657,7 @@ async function createSession(
       (fixAll?.owns() ?? false),
     awaitsUser: () => pendingPlanPath !== null || asks.openPrompts().some((open) => !open.deferred),
     gitDir: () => gitCwd,
+    ggWorktreeOf: () => ggWorktreeOf,
     fixAll: () => fixAll,
   };
 }

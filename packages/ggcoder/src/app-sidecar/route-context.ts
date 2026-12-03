@@ -62,6 +62,7 @@ export interface SessionRouteContext {
     tasks: BackgroundProcess[];
     additionalRoots: string[];
     worktreeOf: string | null;
+    ggWorktreeOf: string | null;
   };
   readonly progress: ProgressManager;
   /** Commands the user runs themselves (`!cmd`). */

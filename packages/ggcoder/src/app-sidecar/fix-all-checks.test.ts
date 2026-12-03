@@ -88,11 +88,27 @@ describe("resolveFixChecks", () => {
   it("leaves workspace packages to the root's checks", async () => {
     put("package.json", JSON.stringify({ scripts: { test: "pnpm -r test" } }));
     put("pnpm-lock.yaml", "");
+    put("pnpm-workspace.yaml", "packages:\n  - packages/*\n");
     put("tsconfig.json", "{}");
     put("packages/a/package.json", JSON.stringify({ scripts: { test: "vitest run" } }));
     put("packages/a/tsconfig.json", "{}");
     track();
     expect(await listed()).toEqual([".: pnpm test"]);
+  });
+
+  it("checks a package outside the root's workspace with its own checks", async () => {
+    put("package.json", JSON.stringify({ scripts: { typecheck: "tsc", test: "vitest run" } }));
+    put("pnpm-lock.yaml", "");
+    put("tsconfig.json", "{}");
+    put("src/a.ts", "1;\n");
+    put("server/package.json", JSON.stringify({ scripts: { test: "vitest run" } }));
+    put("server/package-lock.json", "{}");
+    put("server/tsconfig.json", "{}");
+    put("server/src/b.ts", "1;\n");
+    track();
+    const all = await listed();
+    expect(all.filter((c) => c.startsWith(".:"))).toEqual([".: pnpm typecheck", ".: pnpm test"]);
+    expect(all).toContain("server: npm run test");
   });
 
   it("counts a subproject's checks when the root has none", async () => {
