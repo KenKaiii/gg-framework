@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { distinctRoots, isWatchedPath, watchProject, type ProjectWatcher } from "./watcher.js";
 
 let dir: string;
@@ -34,6 +34,25 @@ function collect(roots: string[], settleMs = 120) {
 async function until(check: () => boolean, ms = 3000) {
   const end = Date.now() + ms;
   while (!check() && Date.now() < end) await wait(25);
+}
+
+/**
+ * macOS can drop a change made just as the watcher starts. Save a file until
+ * one lands, then forget those batches: the change under test comes after the
+ * watcher is known to be listening, and can't be repeated the way a save can.
+ */
+async function listening(batches: string[][]) {
+  let saves = 0;
+  await vi.waitFor(
+    async () => {
+      await fs.writeFile(path.join(dir, "src", "a.ts"), `warm ${saves++}`);
+      expect(batches.length).toBeGreaterThan(0);
+    },
+    // Spaced past the settle window, so each save gets to land.
+    { timeout: 10_000, interval: 400 },
+  );
+  await wait(300);
+  batches.length = 0;
 }
 
 describe("isWatchedPath", () => {
@@ -75,10 +94,12 @@ describe("watchProject", () => {
 
   it("reports deletes", async () => {
     const batches = collect([dir]);
+    await listening(batches);
     await fs.rm(path.join(dir, "src", "gone.css"));
     await until(() => batches.flat().some((f) => f.endsWith("gone.css")));
     expect(batches.flat()).toContain(path.join(dir, "src", "gone.css"));
-  });
+    // Room for the warm-up's retries on a loaded machine.
+  }, 20_000);
 
   it("ignores skipped folders and non-source files", async () => {
     const batches = collect([dir]);
