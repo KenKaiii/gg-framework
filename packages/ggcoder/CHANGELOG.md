@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.7.3
+
+### Patch Changes
+
+- Update the GG Coder guide for the + new-item button on the icon rail and sidebar-only session search.
+  - @kenkaiiii/gg-ai@7.7.3
+  - @kenkaiiii/gg-agent@7.7.3
+  - @kenkaiiii/gg-core@7.7.3
+  - @kenkaiiii/gg-engine@7.7.3
+  - @kenkaiiii/gg-protocol@7.7.3
+
 ## 7.7.2
 
 ### Patch Changes
