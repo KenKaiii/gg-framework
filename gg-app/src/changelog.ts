@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.136.1",
+    date: "2026-12-04",
+    items: [
+      "Your send key finally has a pulse. The pixel arrow fills up as you type, shoots out of the key with a coral trail the moment you hit send, and folds into the `Stop` square while I work. `Enhance` got the same treatment: it decodes into view, scrambles its letters when you hover, and shimmers while it rewrites your prompt.",
+      "The sidebar got a cleaner top. The `GG Coder` name now sits right beside the sidebar toggle in every layout, and session search is always open as a quiet `Search` field lined up with the `+`, so finding an old chat is just a click and a few letters.",
+    ],
+  },
+  {
     version: "0.136.0",
     date: "2026-12-04",
     items: [
