@@ -1101,11 +1101,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_running_process_reports_when_it_started() {
+        let started = process_started_ms(std::process::id() as i32).expect("ps answers for self");
+        // Read the clock after it: the start is "its now minus the elapsed
+        // seconds", so a clock read first lands a few ms before a 0 s answer.
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis() as i64;
-        let started = process_started_ms(std::process::id() as i32).expect("ps answers for self");
         // This test process started moments ago.
         assert!(
             started <= now && now - started < 600_000,
