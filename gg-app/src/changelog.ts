@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.136.0",
+    date: "2026-12-04",
+    items: [
+      "The whole app got a pixel makeover. Every icon, from the rail to the composer, menus and toasts, is now drawn in crisp square pixels to match the ASCII look, and the sidebar's title is set in `pixel` letters with a coral shimmer running through it.",
+      "Starting fresh is one click from anywhere. A `+` now sits at the top of the left rail and turns into `New chat`, `New goal` or `New video` to match the mode you are in, which hands the sidebar back to your actual sessions.",
+      "Hover hints finally look the part. Your plan usage, branch, model and level now show a bold headline over a softer detail line instead of one cramped sentence, and the usage ring became a little `░▓` meter with the exact percent right on it.",
+    ],
+  },
+  {
     version: "0.135.0",
     date: "2026-12-04",
     items: [
