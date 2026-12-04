@@ -154,35 +154,62 @@
 .rgrow {
   flex: 1 1 auto;
 }
-/* Usage above Settings: the Deck meters' fill, bent into a ring. */
+/* Usage above Settings: the percent over the scorecard's ░ row with the used
+   part printed over it in ▓, cut to whole cells so no block is ever split. */
 .rusage {
   flex: none;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
   width: var(--icon-rail-btn);
-  height: var(--icon-rail-btn);
+  padding: var(--space-2) 0;
+  font-family: var(--ascii);
+  color: var(--text-secondary);
+  user-select: none;
 }
-.rusage svg {
-  transform: rotate(-90deg);
+.rusage-v {
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
-.rusage circle {
-  fill: none;
-  stroke-width: 3;
+.rusage-v small {
+  font-size: 0.8em;
+  color: var(--text-dim);
 }
-.rusage-track {
-  /* The rail's hairline ink: the Deck's well vanishes on some themes' rail. */
-  stroke: rgb(var(--ink-rgb) / 0.12);
+.rusage-bar {
+  position: relative;
+  display: block;
+  width: 6ch;
+  overflow: hidden;
+  /* A whole 5px cell (Cascadia's advance is 1200/2048 em). */
+  font-size: calc(5px / 0.5859375);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--text-dim);
 }
-.rusage-arc {
-  stroke: var(--primary-fill);
-  transition: stroke-dasharray var(--t-out);
+.rusage-bar::after {
+  content: "░░░░░░";
+  display: block;
+  opacity: 0.6;
+}
+.rusage-bar::before {
+  content: "▓▓▓▓▓▓";
+  position: absolute;
+  inset: 0 auto 0 0;
+  overflow: hidden;
+  color: var(--text);
+  width: calc(100% * var(--p, 0) / 100);
+  width: round(nearest, calc(100% * var(--p, 0) / 100), 1ch);
+  transition: width var(--t-out);
 }
 /* Nearly full reads in the brightest ink, as the Deck's meters do. */
-.rusage[data-hot] .rusage-arc {
-  stroke: var(--bright);
+.rusage[data-hot] .rusage-v,
+.rusage[data-hot] .rusage-bar::before {
+  color: var(--bright);
 }
 @media (prefers-reduced-motion: reduce) {
-  .rusage-arc {
+  .rusage-bar::before {
     transition: none;
   }
 }
@@ -205,16 +232,37 @@
   margin-bottom: var(--space-4);
   padding: 0 var(--space-4) 0 var(--space-8);
 }
-.shead b {
-  font-size: var(--fs-xl);
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--bright);
+/* The product name in pixel capitals, coral sweeping through the ink. */
+.pixel-brand {
+  flex: none;
+  display: flex;
+}
+.pixel-brand-art {
+  display: block;
+  background: linear-gradient(
+    100deg,
+    var(--bright) 0%,
+    var(--bright) 38%,
+    var(--heat) 50%,
+    var(--bright) 62%,
+    var(--bright) 100%
+  );
+  background-size: 220% 100%;
+  background-position: 180% 0;
+  -webkit-mask: var(--brand-mask) 0 0 / 100% 100% no-repeat;
+  mask: var(--brand-mask) 0 0 / 100% 100% no-repeat;
+  animation: ggshimmer 3.2s linear infinite;
+  animation-play-state: var(--loop-play-state, running);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pixel-brand-art {
+    animation: none;
+  }
 }
 /* Dev builds only: coral, so it's never mistaken for the installed app. */
 .dev-pill {
   flex: none;
-  margin-left: var(--space-2);
+  margin-left: var(--space-3);
   padding: 1px var(--space-3);
   border-radius: var(--radius-pill);
   background: var(--heat);
@@ -969,6 +1017,20 @@ html.pin-grabbing * {
 }
 .gg-tooltip[data-side="right"] {
   --enter-y: 0px;
+}
+/* A readout: a headline over quieter detail lines. */
+.gg-tooltip[data-split] {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 320px;
+  padding: var(--space-4) var(--space-5);
+  line-height: 1.3;
+}
+.gg-tooltip-head {
+  font-weight: 600;
+}
+.gg-tooltip-detail {
+  color: var(--text-secondary);
 }
 
 /* ── Title row over the conversation: text scrolls up beneath it and stays
@@ -2864,6 +2926,13 @@ textarea.modal-input {
     inset 0 0 0 1px rgb(var(--ink-rgb) / 0.1),
     0 18px 48px -12px rgb(0 0 0 / 0.55);
   color: var(--text);
+}
+/* The commit menu floats with no edge, just its shadow. */
+.pop-panel.ship-menu {
+  box-shadow: 0 18px 48px -12px rgb(0 0 0 / 0.55);
+}
+:root[data-theme="light"] .pop-panel.ship-menu {
+  box-shadow: 0 18px 48px -12px rgb(30 45 70 / 0.22);
 }
 /* A closing menu is captured solid, without its blur: WebKit leaves a
    backdrop-filter out of the snapshot's fade, so a blurred patch would sit

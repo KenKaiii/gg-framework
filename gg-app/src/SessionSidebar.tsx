@@ -1,25 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  AppWindowIcon,
-  ArchiveIcon,
-  ArrowDownIcon,
-  ArrowRightIcon,
-  ArrowUpIcon,
-  CaretDownIcon,
-  CaretRightIcon,
-  CopyIcon,
-  EyeIcon,
-  EyeSlashIcon,
-  FileTextIcon,
-  FolderOpenIcon,
-  ListBulletsIcon,
-  PencilSimpleIcon,
-  PlusIcon,
-  PushPinIcon,
-  PushPinSlashIcon,
-  TrashIcon,
-} from "@phosphor-icons/react";
-import {
   movePinned,
   moveProjectPinned,
   setArchived,
@@ -35,10 +15,11 @@ import { CritterMark } from "./CritterMark";
 import { projectCritter } from "./critter-silhouette";
 import { StatusGlyph, STATUS_WORD } from "./StatusGlyph";
 import { useUnreadSessions } from "./session-unread";
-import { StudioIcon } from "./studio-icons";
+import { PixelIcon } from "./PixelIcon";
 import type { ModeRow, SidebarProject, SidebarSession, SidebarView } from "./useWindowSessions";
 import { RowsSkeleton } from "./Skeleton";
 import { workspaceProductName } from "./agent";
+import { PixelBrand } from "./PixelBrand";
 import { usePinDrag, type PinHandleProps, type PinItemProps } from "./usePinDrag";
 import { useSidebarGlide } from "./sidebar-glide";
 import {
@@ -60,9 +41,6 @@ export interface SessionSidebarProps {
     readonly loading: boolean;
     readonly error: string | null;
   };
-  /** Home is showing. */
-  readonly homeCurrent: boolean;
-  readonly onNewSession: () => void;
   readonly onSession: (session: SidebarSession, project: SidebarProject) => void;
   /** Start a new session in this project (its +, its menu, a project with none yet). */
   readonly onProject: (project: SidebarProject) => void;
@@ -124,7 +102,8 @@ function SessionRow({
       aria-current={session.here ? "true" : undefined}
       aria-busy={session.opening || undefined}
       data-opening={session.opening || undefined}
-      title={where ? `${session.title} · ${where}` : session.title}
+      title={where ? `${session.title}\n${where}` : session.title}
+      data-tip="split"
       onClick={onClick}
       onContextMenu={onContextMenu}
     >
@@ -214,7 +193,7 @@ function SectionLabel({
       >
         <span>{label}</span>
         <span className="side-fold-chev" aria-hidden="true">
-          <StudioIcon name="chev" size={12} />
+          <PixelIcon name="chev" />
         </span>
       </button>
       {children && <span className="tools">{children}</span>}
@@ -222,7 +201,6 @@ function SectionLabel({
   );
 }
 
-const ICON = { size: 16 } as const;
 const isMac = (): boolean => document.documentElement.classList.contains("platform-macos");
 
 function copyText(text: string): void {
@@ -231,15 +209,7 @@ function copyText(text: string): void {
   });
 }
 
-/** The sidebar's top key, named for the mode it starts. */
-const NEW_KEY: Readonly<Record<SidebarView, string>> = {
-  code: "New session",
-  chat: "New chat",
-  goal: "New goal",
-  motion: "New video",
-};
-
-/** The session list beside the rail: New session, then every project and its sessions. */
+/** The session list beside the rail: every project and its sessions, or the mode's list. */
 const MODE_LIST: Readonly<Record<Exclude<SidebarView, "code">, [string, string, string]>> = {
   chat: ["Chats", "No chats yet.", "chat"],
   goal: ["Goals", "No goals yet.", "goal"],
@@ -285,7 +255,7 @@ function moveEntries(
   if (i > 0) {
     out.push({
       label: "Move up",
-      icon: <ArrowUpIcon {...ICON} />,
+      icon: <PixelIcon name="send" />,
       keyHint: "U",
       onSelect: () => move(key, list[i - 1]!, false),
     });
@@ -293,7 +263,7 @@ function moveEntries(
   if (i < list.length - 1) {
     out.push({
       label: "Move down",
-      icon: <ArrowDownIcon {...ICON} />,
+      icon: <PixelIcon name="down" />,
       keyHint: "J",
       onSelect: () => move(key, list[i + 1]!, true),
     });
@@ -306,8 +276,6 @@ export function SessionSidebar({
   modeList,
   projects,
   loading,
-  homeCurrent,
-  onNewSession,
   onSession,
   onProject,
   onAllSessions,
@@ -340,7 +308,7 @@ export function SessionSidebar({
       ? [
           {
             label: marks.showArchived ? "Hide archived sessions" : "Show archived sessions",
-            icon: marks.showArchived ? <EyeSlashIcon {...ICON} /> : <EyeIcon {...ICON} />,
+            icon: marks.showArchived ? <PixelIcon name="hide" /> : <PixelIcon name="eye" />,
             keyHint: "V",
             onSelect: () => setShowArchived(!marks.showArchived),
           },
@@ -360,7 +328,7 @@ export function SessionSidebar({
         if (onRenameSession) {
           entries.push({
             label: "Rename",
-            icon: <PencilSimpleIcon {...ICON} />,
+            icon: <PixelIcon name="pen" />,
             keyHint: "R",
             onSelect: () => onRenameSession(session),
           });
@@ -370,7 +338,7 @@ export function SessionSidebar({
         entries.push(
           {
             label: session.pinned ? "Unpin" : "Pin",
-            icon: session.pinned ? <PushPinSlashIcon {...ICON} /> : <PushPinIcon {...ICON} />,
+            icon: session.pinned ? <PixelIcon name="unpin" /> : <PixelIcon name="pin" />,
             keyHint: "P",
             onSelect: () => setPinned(pinKey, !session.pinned),
           },
@@ -381,7 +349,7 @@ export function SessionSidebar({
       if (!session.here) {
         entries.push({
           label: elsewhere ? "Go to its window" : "Open",
-          icon: <ArrowRightIcon {...ICON} />,
+          icon: <PixelIcon name="right" />,
           keyHint: "O",
           onSelect: () => onSession(session, project),
         });
@@ -389,7 +357,7 @@ export function SessionSidebar({
       if (onSessionNewWindow && !session.windowLabel && session.path && !session.goal) {
         entries.push({
           label: "Open in new window",
-          icon: <AppWindowIcon {...ICON} />,
+          icon: <PixelIcon name="window" />,
           keyHint: "W",
           onSelect: () => onSessionNewWindow(session, project),
         });
@@ -397,14 +365,14 @@ export function SessionSidebar({
       if (entries.length > 0 && entries[entries.length - 1] !== "sep") entries.push("sep");
       entries.push({
         label: "Copy title",
-        icon: <CopyIcon {...ICON} />,
+        icon: <PixelIcon name="copy" />,
         keyHint: "C",
         onSelect: () => copyText(session.title),
       });
       if (file) {
         entries.push({
           label: "Copy file path",
-          icon: <FileTextIcon {...ICON} />,
+          icon: <PixelIcon name="file" />,
           keyHint: "F",
           onSelect: () => copyText(file),
         });
@@ -413,7 +381,7 @@ export function SessionSidebar({
         const blocked = deleteBlocked(session);
         entries.push("sep", {
           label: "Delete\u2026",
-          icon: <TrashIcon {...ICON} />,
+          icon: <PixelIcon name="trash" />,
           keyHint: "D",
           disabled: blocked !== null,
           title: blocked ?? undefined,
@@ -424,14 +392,14 @@ export function SessionSidebar({
         const blocked = deleteBlocked(session);
         entries.push("sep", {
           label: session.archived ? "Unarchive" : "Archive",
-          icon: <ArchiveIcon {...ICON} />,
+          icon: <PixelIcon name="archive" />,
           keyHint: "A",
           onSelect: () => setArchived(file, !session.archived),
         });
         if (onDeleteSession) {
           entries.push({
             label: "Delete\u2026",
-            icon: <TrashIcon {...ICON} />,
+            icon: <PixelIcon name="trash" />,
             keyHint: "D",
             disabled: blocked !== null,
             title: blocked ?? undefined,
@@ -450,7 +418,7 @@ export function SessionSidebar({
       const entries: MenuEntry[] = [
         {
           label: "New session",
-          icon: <PlusIcon {...ICON} />,
+          icon: <PixelIcon name="add" />,
           keyHint: "N",
           onSelect: () => onProject(p),
         },
@@ -458,7 +426,7 @@ export function SessionSidebar({
       if (onAllSessions) {
         entries.push({
           label: "All sessions",
-          icon: <ListBulletsIcon {...ICON} />,
+          icon: <PixelIcon name="list" />,
           keyHint: "L",
           onSelect: () => onAllSessions(p),
         });
@@ -466,7 +434,7 @@ export function SessionSidebar({
       if (p.sessions.length > 0 && !query.trim()) {
         entries.push({
           label: open ? "Fold sessions" : "Show sessions",
-          icon: open ? <CaretRightIcon {...ICON} /> : <CaretDownIcon {...ICON} />,
+          icon: open ? <PixelIcon name="chevr" /> : <PixelIcon name="chev" />,
           keyHint: "F",
           onSelect: () => toggle(p.path),
         });
@@ -474,7 +442,7 @@ export function SessionSidebar({
       const pinned = marks.pinnedProjects.includes(p.path);
       entries.push({
         label: pinned ? "Unpin" : "Pin",
-        icon: pinned ? <PushPinSlashIcon {...ICON} /> : <PushPinIcon {...ICON} />,
+        icon: pinned ? <PixelIcon name="unpin" /> : <PixelIcon name="pin" />,
         keyHint: "P",
         onSelect: () => setProjectPinned(p.path, !pinned),
       });
@@ -482,14 +450,14 @@ export function SessionSidebar({
       if (onRevealProject) {
         entries.push({
           label: isMac() ? "Reveal in Finder" : "Open folder",
-          icon: <FolderOpenIcon {...ICON} />,
+          icon: <PixelIcon name="folder" />,
           keyHint: "R",
           onSelect: () => onRevealProject(p),
         });
       }
       entries.push({
         label: "Copy path",
-        icon: <CopyIcon {...ICON} />,
+        icon: <PixelIcon name="copy" />,
         keyHint: "C",
         onSelect: () => copyText(p.path),
       });
@@ -499,7 +467,7 @@ export function SessionSidebar({
       if (onHideProject) {
         entries.push("sep", {
           label: "Remove from list",
-          icon: <EyeSlashIcon {...ICON} />,
+          icon: <PixelIcon name="hide" />,
           keyHint: "X",
           title: "Its folder and files stay on your computer",
           onSelect: () => onHideProject(p),
@@ -573,7 +541,7 @@ export function SessionSidebar({
             <span className="trunc">{p.name}</span>
             {p.sessions.length > 0 && (
               <span className="proj-chev" aria-hidden="true">
-                <StudioIcon name="chev" size={14} />
+                <PixelIcon name="chev" />
               </span>
             )}
           </button>
@@ -586,7 +554,7 @@ export function SessionSidebar({
               aria-haspopup="menu"
               onClick={menu}
             >
-              <StudioIcon name="dots" size={14} />
+              <PixelIcon name="dots" />
             </button>
             <button
               type="button"
@@ -595,7 +563,7 @@ export function SessionSidebar({
               title="New session here"
               onClick={() => onProject(p)}
             >
-              <StudioIcon name="plus" size={14} />
+              <PixelIcon name="add" />
             </button>
           </span>
         </div>
@@ -696,7 +664,7 @@ export function SessionSidebar({
   return (
     <nav className="side slist" aria-label="Sessions">
       <div className="shead">
-        <b>{workspaceProductName(view === "goal" ? "code" : view, view === "goal")}</b>
+        <PixelBrand name={workspaceProductName(view === "goal" ? "code" : view, view === "goal")} />
         {/* Tells a dev build apart from the installed app running beside it. */}
         {import.meta.env.DEV && (
           <span className="dev-pill" title="Development build">
@@ -712,12 +680,12 @@ export function SessionSidebar({
           aria-expanded={searchOpen}
           onClick={() => onSearchOpen(!searchOpen)}
         >
-          <StudioIcon name="search" />
+          <PixelIcon name="find" />
         </button>
       </div>
       {searchOpen && (
         <label className="side-search">
-          <StudioIcon name="search" size={14} />
+          <PixelIcon name="find" />
           <span className="sr-only">Search sessions</span>
           <input
             ref={searchRef}
@@ -735,15 +703,6 @@ export function SessionSidebar({
         </label>
       )}
       <div className="side-scroll" ref={scrollRef}>
-        <button
-          type="button"
-          className="side-row"
-          aria-current={homeCurrent ? "true" : undefined}
-          onClick={onNewSession}
-        >
-          <StudioIcon name="plus" />
-          <span>{NEW_KEY[view]}</span>
-        </button>
         {view !== "code" ? (
           <>
             {pinnedSection(modePinned)}
@@ -798,7 +757,7 @@ export function SessionSidebar({
                 title="Open a project"
                 onClick={onAddProject}
               >
-                <StudioIcon name="plus" size={14} />
+                <PixelIcon name="add" />
               </button>
             </SectionLabel>
             {sectionOpen("projects") && (

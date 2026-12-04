@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useLayoutEffect, useEffect, useState } from "react";
+import { PixelIcon, type PixelIconName } from "./PixelIcon";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
-import { StudioIcon, type StudioIconName } from "./studio-icons";
 import { GeneralPage } from "./GeneralPage";
 import { LoginScreen } from "./LoginScreen";
 import { RemotePage } from "./RemotePage";
@@ -33,7 +33,7 @@ interface Props {
 interface SettingsTabDef {
   readonly id: SettingsTabId;
   readonly label: string;
-  readonly icon: StudioIconName;
+  readonly icon: PixelIconName;
   /** What the page is for, under its title. */
   readonly sub: string;
   /** Extra words the search matches. */
@@ -48,7 +48,7 @@ const GROUPS: readonly (readonly [string, readonly SettingsTabDef[]])[] = [
       {
         id: "general",
         label: "General",
-        icon: "gear",
+        icon: "cog",
         sub: "How GG Coder looks and behaves",
         keywords: "appearance theme dark light sound keep awake project folder disk access window",
       },
@@ -137,13 +137,13 @@ function SettingsNav({
     <nav className="side cs-side" aria-label="Settings">
       <div className="cs-top">
         <button type="button" className="ghost" aria-label="Back" title="Back" onClick={onBack}>
-          <StudioIcon name="back" />
+          <PixelIcon name="back" />
         </button>
       </div>
       <div className="side-scroll">
         <h2 className="cs-title">Settings</h2>
         <label className="cs-search">
-          <StudioIcon name="search" size={14} />
+          <PixelIcon name="find" />
           <input
             type="search"
             placeholder="Search"
@@ -192,7 +192,7 @@ function SettingsNav({
                       document.getElementById(`settings-tab-${next.id}`)?.focus();
                     }}
                   >
-                    <StudioIcon name={t.icon} />
+                    <PixelIcon name={t.icon} />
                     <span>{t.label}</span>
                     {alert.has(t.id) && (
                       <span className="cs-alert" aria-label="needs attention">

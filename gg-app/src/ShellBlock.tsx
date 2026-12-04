@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import { formatElapsed } from "./ActivityBar";
 import {
   SHELL_PREVIEW_LINES,
@@ -192,7 +192,7 @@ function ShellRun({
               onClick={copy}
               aria-label={copied ? "Copied" : "Copy output"}
             >
-              {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+              {copied ? <PixelIcon name="check" /> : <PixelIcon name="copy" />}
               {copied ? "Copied" : "Copy"}
             </button>
           )

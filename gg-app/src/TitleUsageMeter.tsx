@@ -93,13 +93,21 @@ export function TitleUsageMeter({ currentProvider }: { currentProvider: string }
   // provider's quota endpoint is failing (usually a 429). The bar deliberately
   // stays put rather than flickering out, so say so on hover instead of
   // presenting old numbers as live ones.
-  const title = `${snapshot.displayName} ${selectedWindow.label}: ${roundedPercent}% used · ${fullResetLabel(selectedWindow.resetsAt, now)}${snapshot.stale ? " · last known — usage is temporarily unavailable" : ""}${canToggle ? ` · Click for ${nextKind} usage` : ""}`;
+  const title = [
+    `${selectedWindow.label} usage · ${roundedPercent}% used`,
+    `${snapshot.displayName} · ${fullResetLabel(selectedWindow.resetsAt, now)}`,
+    snapshot.stale ? "Last known: usage is temporarily unavailable" : "",
+    canToggle ? `Click for ${nextKind} usage` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   return (
     <button
       className={`title-usage-meter${snapshot.stale ? " is-stale" : ""}`}
       type="button"
       title={title}
+      data-tip="split"
       aria-label={title}
       aria-pressed={selectedWindow.kind === "weekly"}
       // A provider can report a single window (Codex commonly returns

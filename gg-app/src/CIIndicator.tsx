@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { openUrl, type GitHubCI } from "./agent";
 import { ShimmerText } from "./ShimmerText";
+import { PixelIcon } from "./PixelIcon";
 
 /** Only runs observed in flight get a completion indicator; old history stays hidden. */
 export function CIIndicator({ ci }: { ci?: GitHubCI | null }): React.ReactElement | null {
@@ -70,17 +71,7 @@ export function CIIndicator({ ci }: { ci?: GitHubCI | null }): React.ReactElemen
           aria-label="Dismiss CI failure"
           onClick={() => setHiddenKey(key)}
         >
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <path d="m6 6 12 12M18 6 6 18" />
-          </svg>
+          <PixelIcon name="close" />
         </button>
       )}
     </span>

@@ -1,4 +1,4 @@
-import { XIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import { Modal } from "./Modal";
 import type { ProjectTask } from "./agent";
 import { FormActions, Pill, SetNote, SetRow, Val } from "./settings-ui";
@@ -74,7 +74,7 @@ export function TasksModal({
                   title="Delete task"
                   onClick={() => onDelete(task.id)}
                 >
-                  <XIcon size={12} weight="bold" aria-hidden="true" />
+                  <PixelIcon name="close" />
                 </Pill>
               </SetRow>
             );

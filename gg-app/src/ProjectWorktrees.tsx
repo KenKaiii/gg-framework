@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { XIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import { theme } from "./theme";
 import { Badge } from "./Badge";
 import { ConfirmModal } from "./ConfirmModal";
@@ -130,7 +130,7 @@ export function ProjectWorktrees({
                 disabled={removing !== null}
                 onClick={() => (atRisk(w) ? setConfirm(w) : void remove(w, false))}
               >
-                <XIcon size={12} weight="bold" aria-hidden="true" />
+                <PixelIcon name="close" />
               </button>
             )}
           </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { PixelIcon } from "./PixelIcon";
 import { createPortal } from "react-dom";
 import type { FeatureMapAction, FeatureMapFeature } from "./agent";
 import { PaneHead, PreviewDivider, type HeadTarget } from "./AppPreview";
@@ -30,7 +31,6 @@ import { FloatingSurface } from "./FloatingSurface";
 import { useAnchoredPopover, useScrollEdges } from "./popover";
 import { Pill } from "./settings-ui";
 import { StatusGlyph } from "./StatusGlyph";
-import { StudioIcon } from "./studio-icons";
 import type { FeatureMap } from "./useFeatureMap";
 import type { FixAll } from "./useFixAll";
 import "./AppPreview.css";
@@ -449,7 +449,7 @@ function MapView({
             title="Zoom out (−)"
             onClick={() => zoomBy(1 / ZOOM_STEP)}
           >
-            <StudioIcon name="minus" size={14} />
+            <PixelIcon name="minus" />
           </button>
           <button
             ref={zoomRef}
@@ -467,7 +467,7 @@ function MapView({
             title="Zoom in (+)"
             onClick={() => zoomBy(ZOOM_STEP)}
           >
-            <StudioIcon name="plus" size={14} />
+            <PixelIcon name="add" />
           </button>
         </div>
         <button

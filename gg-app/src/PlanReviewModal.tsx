@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import { useDialogFocus } from "./dialog-focus";
 import { theme } from "./theme";
 import { Markdown } from "./Markdown";
@@ -295,7 +295,7 @@ export function PlanReviewModal({
                       disabled={!trimmed || locked}
                       onClick={sendFeedback}
                     >
-                      <ArrowUpIcon size={16} />
+                      <PixelIcon name="send" />
                     </button>
                   </div>
                 </div>

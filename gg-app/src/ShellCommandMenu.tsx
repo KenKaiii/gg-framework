@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { ClockCounterClockwiseIcon, TerminalIcon } from "@phosphor-icons/react";
 import type { ShellSuggestion } from "./agent";
 import { useScrollEdges } from "./popover";
 import { shellSuggestionNote } from "./shell-menu";
+import { PixelIcon, type PixelIconName } from "./PixelIcon";
 
 interface Props {
   suggestions: readonly ShellSuggestion[];
@@ -47,7 +47,7 @@ export function ShellCommandMenu({
         {suggestions.map((s, i) => {
           const active = i === activeIndex;
           const note = shellSuggestionNote(s);
-          const Icon = s.count > 0 ? ClockCounterClockwiseIcon : TerminalIcon;
+          const icon: PixelIconName = s.count > 0 ? "history" : "prompt";
           return (
             <button
               key={s.command}
@@ -60,7 +60,7 @@ export function ShellCommandMenu({
               onClick={() => onSelect(s)}
             >
               <span className="mention-icon">
-                <Icon size={14} />
+                <PixelIcon name={icon} />
               </span>
               <span className="shell-menu-command">{s.command}</span>
               {note && <span className="shell-menu-note">{note}</span>}

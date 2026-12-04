@@ -20,6 +20,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 
 import { AppShell, type AppShellProps } from "./AppShell";
+import { NEW_LABEL } from "./IconRail";
 import { shellLayoutFor, usePeekOpen, useShell } from "./useShell";
 import type { SidebarProject } from "./useWindowSessions";
 import { setPinned, setProjectPinned } from "./session-marks";
@@ -61,15 +62,12 @@ function props(over: Partial<AppShellProps> = {}): AppShellProps {
     rail: {
       current: "new",
       onNewSession: vi.fn(),
-      onSearch: vi.fn(),
       onMode: vi.fn(),
       onSettings: vi.fn(),
     },
     sidebar: {
       projects: [project],
       loading: false,
-      homeCurrent: true,
-      onNewSession: vi.fn(),
       onSession: vi.fn(),
       onProject: vi.fn(),
       onAddProject: vi.fn(),
@@ -113,11 +111,10 @@ describe("AppShell", () => {
     const live = screen.getByRole("button", { name: /Checkout screens/ });
     expect(live.getAttribute("data-state")).toBe("run");
     expect(live.textContent).toContain("Open in another window");
-    // Home is current on both the rail and the list.
-    // New session is in the sidebar only, not on the rail.
+    // New session is on the rail only, not in the list, and current on Home.
     const fresh = screen.getAllByRole("button", { name: "New session", current: true });
     expect(fresh).toHaveLength(1);
-    expect(fresh[0]?.closest(".rail")).toBeNull();
+    expect(fresh[0]?.closest(".rail")).not.toBeNull();
   });
 
   // Regression: the hidden sidebar's rail listed every project, and the sidebar
@@ -668,28 +665,36 @@ describe("shellLayoutFor with the preview open", () => {
   });
 });
 
-describe("the sidebar's new key", () => {
+describe("the rail's new key", () => {
   it.each([
     ["chat", "New chat"],
     ["goal", "New goal"],
     ["motion", "New video"],
     ["code", "New session"],
-  ] as const)("in %s is named %s", (view, name) => {
+  ] as const)("in %s is named %s, and the list has none", (view, name) => {
     const base = props();
     const onNewSession = vi.fn();
     render(
       <AppShell
         {...base}
-        sidebar={{
-          ...base.sidebar,
-          view,
-          modeList: { rows: [], loading: false, error: null },
-          onNewSession,
-        }}
+        rail={{ ...base.rail, newLabel: NEW_LABEL[view], onNewSession }}
+        sidebar={{ ...base.sidebar, view, modeList: { rows: [], loading: false, error: null } }}
       />,
     );
-    const nav = screen.getByRole("navigation", { name: "Sessions" });
-    fireEvent.click(within(nav).getByRole("button", { name }));
+    const rail = screen.getByRole("navigation", { name: "Sections" });
+    fireEvent.click(within(rail).getByRole("button", { name }));
     expect(onNewSession).toHaveBeenCalledOnce();
+    const nav = screen.getByRole("navigation", { name: "Sessions" });
+    expect(within(nav).queryByRole("button", { name })).toBeNull();
+  });
+});
+
+describe("the title row's new key", () => {
+  it("is left to the rail when the rail shows, and kept in a solo window", () => {
+    const { rerender } = render(<AppShell {...props({ layout: "rail" })} />);
+    const top = (): HTMLElement => document.querySelector<HTMLElement>(".wtop")!;
+    expect(within(top()).queryByRole("button", { name: "New session" })).toBeNull();
+    rerender(<AppShell {...props({ layout: "solo" })} />);
+    expect(within(top()).getByRole("button", { name: "New session" })).toBeTruthy();
   });
 });

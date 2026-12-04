@@ -143,7 +143,7 @@ export function ModelSelect({
   const activeLocal = models.find((model) => model.id === currentModel && model.local);
   // Which machine/server is answering matters when a local model is active.
   const triggerTitle =
-    unavailableReason ?? (activeLocal?.endpoint ? `${title} — ${activeLocal.endpoint}` : title);
+    unavailableReason ?? (activeLocal?.endpoint ? `${title}\n${activeLocal.endpoint}` : title);
   // Dim to match every other disabled control in the footer, so "you can't use
   // this right now" is visible before the click rather than after it.
   //
@@ -254,6 +254,7 @@ export function ModelSelect({
           value={value}
           disabled={unavailable}
           title={triggerTitle}
+          data-tip="split"
           aria-label={title}
           onChange={(event) => {
             const next = event.target.value;
@@ -304,6 +305,7 @@ export function ModelSelect({
         style={{ color: controlColor }}
         disabled={unavailable}
         title={triggerTitle}
+        data-tip="split"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}

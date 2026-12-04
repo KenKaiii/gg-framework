@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DownloadSimpleIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import { saveChatImage } from "./agent";
 import { toast } from "./toast";
 import { openImage } from "./ImageViewer";
@@ -63,7 +63,7 @@ function SaveImageButton({
         void saveImage();
       }}
     >
-      <DownloadSimpleIcon size={14} weight="bold" aria-hidden />
+      <PixelIcon name="download" />
     </button>
   );
 }

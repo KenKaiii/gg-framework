@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { getVersion } from "@tauri-apps/api/app";
+import { useAppVersion } from "./useAppVersion";
 import { openWhatsNewWindow } from "./agent";
 import type { UpdateInfo } from "./update";
 
@@ -8,16 +7,7 @@ import type { UpdateInfo } from "./update";
  * it, and the update key while one is out.
  */
 export function HomeLead({ appUpdate }: { readonly appUpdate: UpdateInfo }): React.ReactElement {
-  const [version, setVersion] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void getVersion()
-      .then((v) => alive && setVersion(v))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const version = useAppVersion();
   const updating = appUpdate.phase === "installing";
   return (
     <>

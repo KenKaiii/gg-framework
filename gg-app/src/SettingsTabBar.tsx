@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
-import type { Icon } from "@phosphor-icons/react";
 import { viewportScale } from "./motion-geometry";
+import { PixelIcon, type PixelIconName } from "./PixelIcon";
 
 /**
  * The Settings screen's floating capsule of tabs, ported from yaatuber's
@@ -17,7 +17,7 @@ import { viewportScale } from "./motion-geometry";
 export interface SettingsTab<Id extends string> {
   id: Id;
   label: string;
-  icon: Icon;
+  icon: PixelIconName;
   /** A small red dot on the icon: something on this tab needs attention. */
   alert?: boolean;
 }
@@ -318,7 +318,6 @@ export function SettingsTabBar<Id extends string>({
       <div className="settings-tabs" ref={barRef} role="tablist" aria-label={label}>
         <span className="settings-tabs-pill" ref={pillRef} aria-hidden="true" />
         {tabs.map((tab, index) => {
-          const TabIcon = tab.icon;
           const active = tab.id === selected;
           return (
             <button
@@ -336,7 +335,7 @@ export function SettingsTabBar<Id extends string>({
               onClick={() => select(tab.id)}
             >
               <span className="settings-tab-icon">
-                <TabIcon size={19} weight={active ? "fill" : "regular"} aria-hidden="true" />
+                <PixelIcon name={tab.icon} />
                 {tab.alert && <span className="settings-tab-alert" aria-hidden="true" />}
               </span>
               <span className="settings-tab-label">

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { CheckIcon, CaretDownIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import { FloatingSurface } from "./FloatingSurface";
 import { useScrollEdges } from "./popover";
 
@@ -189,7 +189,7 @@ export function Dropdown({
         onKeyDown={onTriggerKeyDown}
       >
         <span className="dropdown-value">{selected?.label ?? placeholder}</span>
-        <CaretDownIcon className="dropdown-chevron" size={16} aria-hidden="true" />
+        <PixelIcon name="chev" className="dropdown-chevron" />
       </button>
       <FloatingSurface>
         {open && !unavailable && (
@@ -223,7 +223,7 @@ export function Dropdown({
                     )}
                   </span>
                   {option.value === value && (
-                    <CheckIcon className="dropdown-option-check" size={14} aria-hidden="true" />
+                    <PixelIcon name="check" className="dropdown-option-check" />
                   )}
                 </div>
               ))}

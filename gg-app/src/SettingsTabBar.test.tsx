@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { GearSixIcon, KeyIcon, SyringeIcon } from "@phosphor-icons/react";
 import { SettingsTabBar, type SettingsTab } from "./SettingsTabBar";
 
 afterEach(() => {
@@ -18,9 +17,9 @@ afterEach(() => {
 type Id = "general" | "providers" | "steroids";
 
 const TABS: SettingsTab<Id>[] = [
-  { id: "general", label: "General", icon: GearSixIcon },
-  { id: "providers", label: "AI Providers", icon: KeyIcon },
-  { id: "steroids", label: "Steroids", icon: SyringeIcon, alert: true },
+  { id: "general", label: "General", icon: "cog" },
+  { id: "providers", label: "AI Providers", icon: "key" },
+  { id: "steroids", label: "Steroids", icon: "bolt", alert: true },
 ];
 
 function Harness({ onSelect }: { onSelect?: (id: Id) => void }): React.ReactElement {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
 import { ListSkeleton } from "./Skeleton";
@@ -51,7 +51,7 @@ function contextLabel(model: LocalModelRow): string {
  * — why it's disabled.
  */
 function modelTooltip(model: LocalModelRow, endpoint: LocalEndpointRow): string {
-  const lines = [`${model.rawId} — ${endpoint.label}`];
+  const lines = [model.rawId, endpoint.label];
   lines.push(
     endpoint.contextLength
       ? `Context: ${model.contextWindow.toLocaleString()} tokens (set by you)`
@@ -251,7 +251,12 @@ export function LocalModelsModal({ onClose }: Props): React.ReactElement {
                   // footer model selector. A row is too narrow for a chip per
                   // capability, so one quiet context figure sits inline and the
                   // full detail is in the tooltip.
-                  <div key={model.id} role="listitem" title={modelTooltip(model, endpoint)}>
+                  <div
+                    key={model.id}
+                    role="listitem"
+                    title={modelTooltip(model, endpoint)}
+                    data-tip="split"
+                  >
                     <SetRow
                       name={model.rawId}
                       desc={model.supportsTools ? contextLabel(model) : "no tool calling"}
@@ -351,7 +356,7 @@ export function LocalModelsModal({ onClose }: Props): React.ReactElement {
               onClick={() => void scan()}
               title="Re-check every local endpoint"
             >
-              <ArrowsClockwiseIcon size={13} aria-hidden="true" />
+              <PixelIcon name="reload" />
               {scanning ? "Scanning\u2026" : "Scan"}
             </Pill>
           </>

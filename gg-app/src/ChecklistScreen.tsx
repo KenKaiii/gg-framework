@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { ClockClockwiseIcon, ListChecksIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import type { ChecklistEntry, ChecklistSnapshot } from "./agent";
 import { SettingsTabBar, type SettingsTab } from "./SettingsTabBar";
 import { PixelCheck } from "./PixelCheck";
@@ -28,9 +27,9 @@ interface ChecklistScreenProps {
 type Filter = "all" | "review" | "findings";
 const PANEL_ID = "checklist-panel";
 const TABS: readonly SettingsTab<Filter>[] = [
-  { id: "all", label: "All checks", icon: ListChecksIcon },
-  { id: "review", label: "Needs review", icon: ClockClockwiseIcon },
-  { id: "findings", label: "Findings", icon: WarningCircleIcon },
+  { id: "all", label: "All checks", icon: "list" },
+  { id: "review", label: "Needs review", icon: "history" },
+  { id: "findings", label: "Findings", icon: "warn" },
 ];
 /** The sidebar's marks: ? waits on you (findings, a due review), – not for this project; a passed check draws PixelCheck. */
 const STATUS_MARK = {

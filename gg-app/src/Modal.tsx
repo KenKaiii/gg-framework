@@ -1,6 +1,6 @@
 import { useId, useRef } from "react";
+import { PixelIcon } from "./PixelIcon";
 import { createPortal } from "react-dom";
-import { XIcon } from "@phosphor-icons/react";
 import { useDialogFocus } from "./dialog-focus";
 import { withViewTransition } from "./view-transition";
 import { ModalEmbedProvider, useModalEmbedState } from "./modal-embed";
@@ -95,7 +95,7 @@ function ModalDialog({
             title="Close"
             onClick={dismiss}
           >
-            <XIcon size={14} weight="bold" aria-hidden="true" />
+            <PixelIcon name="close" />
           </button>
         </div>
         {/* A dialog's own contents are never embedded, even when a page

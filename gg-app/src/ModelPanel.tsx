@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { PixelIcon } from "./PixelIcon";
 import { authStatus, openUrl, setThinkingLevel, type AgentState, type ModelOption } from "./agent";
 import { CHATGPT_USAGE_URL } from "./chat-error";
 import { PanelHead } from "./DeckPanelHead";
-import { Icon } from "./icons";
 import { modelDisplayName } from "./model-name";
 import { searchModels } from "./model-search";
 import { modelSourceLabel } from "./provider-labels";
@@ -395,7 +395,7 @@ export function ModelPanel({
         )}
       </div>
       <label className="deck-field" hidden={pendingPaid !== null}>
-        <Icon name="search" size={15} />
+        <PixelIcon name="find" />
         <input
           ref={inputRef}
           type="text"

@@ -1,22 +1,31 @@
-import { StudioIcon, type StudioIconName } from "./studio-icons";
+import { PixelIcon, type PixelIconName } from "./PixelIcon";
 
 /** The kinds of session; each opens its own picker. */
 export type StartMode = "code" | "chat" | "goal" | "motion";
 
-const MODES: readonly (readonly [StartMode, StudioIconName, string])[] = [
+const MODES: readonly (readonly [StartMode, PixelIconName, string])[] = [
   ["code", "term", "Code"],
   ["chat", "comment", "Chat"],
   ["goal", "goal", "Goal"],
   ["motion", "frame", "Motion"],
 ];
 
+/** The rail's + key, named for the mode it starts. */
+export const NEW_LABEL: Readonly<Record<StartMode, string>> = {
+  code: "New session",
+  chat: "New chat",
+  goal: "New goal",
+  motion: "New video",
+};
+
 export type RailPlace = "new" | StartMode | "settings" | null;
 
 export interface IconRailProps {
   readonly current: RailPlace;
-  /** The narrow window's title row offers it; the rail itself doesn't. */
+  /** Starts one of the mode the sidebar shows; the narrow title row offers it too. */
   readonly onNewSession: () => void;
-  readonly onSearch: () => void;
+  /** The + key's name for that mode (NEW_LABEL). */
+  readonly newLabel?: string;
   readonly onMode: (mode: StartMode) => void;
   readonly onSettings: () => void;
   /** The provider's usage window, a ring above Settings; null hides it. */
@@ -26,11 +35,11 @@ export interface IconRailProps {
 export interface RailUsage {
   readonly label: string;
   readonly percent: number;
-  /** The full readout: provider, window, percent and reset. */
+  /** The full readout: window and percent, then a line with provider and reset. */
   readonly title: string;
 }
 
-/** Usage as a ring that fills like the Deck's meters; the numbers are in its tooltip. */
+/** Usage as the Deck's ░▓ meter: the percent over a row of cells; the rest is in its tooltip. */
 function UsageRing({ label, percent, title }: RailUsage): React.ReactElement {
   const p = Math.round(Math.min(100, Math.max(0, percent)));
   return (
@@ -43,19 +52,14 @@ function UsageRing({ label, percent, title }: RailUsage): React.ReactElement {
       aria-valuenow={p}
       aria-valuetext={title}
       title={title}
+      data-tip="split"
       data-hot={p >= 80 || undefined}
     >
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-        <circle className="rusage-track" cx="12" cy="12" r="9" />
-        <circle
-          className="rusage-arc"
-          cx="12"
-          cy="12"
-          r="9"
-          pathLength={100}
-          strokeDasharray={`${p} 100`}
-        />
-      </svg>
+      <span className="rusage-v" aria-hidden="true">
+        {p}
+        <small>%</small>
+      </span>
+      <span className="rusage-bar" aria-hidden="true" style={{ "--p": p } as React.CSSProperties} />
     </div>
   );
 }
@@ -67,7 +71,7 @@ function RailButton({
   onClick,
   disabled,
 }: {
-  readonly icon: StudioIconName;
+  readonly icon: PixelIconName;
   readonly label: string;
   readonly current?: boolean;
   readonly onClick?: () => void;
@@ -83,26 +87,27 @@ function RailButton({
       disabled={disabled}
       onClick={onClick}
     >
-      <StudioIcon name={icon} size={18} />
+      <PixelIcon name={icon} />
     </button>
   );
 }
 
 /**
  * The 52px rail on the left: its 36px buttons sit centred under the traffic
- * lights. Search, the four kinds of session, and Settings at
- * the foot. New session lives in the sidebar (and the narrow title row).
+ * lights. New (named for the mode), the four kinds of session, and Settings
+ * at the foot. Search lives in the sidebar's header.
  */
 export function IconRail({
   current,
-  onSearch,
+  onNewSession,
+  newLabel = NEW_LABEL.code,
   onMode,
   onSettings,
   usage = null,
 }: IconRailProps): React.ReactElement {
   return (
     <nav className="rail" aria-label="Sections">
-      <RailButton icon="search" label="Search sessions" onClick={onSearch} />
+      <RailButton icon="plus" label={newLabel} current={current === "new"} onClick={onNewSession} />
       <i className="rsep" aria-hidden="true" />
       {MODES.map(([mode, icon, name]) => (
         <RailButton

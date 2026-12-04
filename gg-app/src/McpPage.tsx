@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { PixelIcon } from "./PixelIcon";
 import { open } from "@tauri-apps/plugin-dialog";
 import { theme } from "./theme";
 import { useSettingsPageReady } from "./settings-ready";
 import { Choice, Field, Pill, SetActions, SetRow, SetSection, SetWide, Val } from "./settings-ui";
-import { StudioIcon } from "./studio-icons";
 import {
   openUrl,
   listMcpServers,
@@ -269,7 +269,7 @@ export function McpPage(): React.ReactElement {
                 title={`Remove "${s.name}"`}
                 onClick={() => void remove(s.name, s.scope)}
               >
-                <StudioIcon name="x" size={14} />
+                <PixelIcon name="close" />
               </Pill>
             </SetRow>
           ))

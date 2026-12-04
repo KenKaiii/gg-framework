@@ -325,6 +325,9 @@ export function TooltipLayer(): React.ReactElement | null {
   // already dropped the aria-describedby pointing at it, so it gives up its
   // role and id (the next hint may claim that id) and hides from assistive tech.
   const { leaving } = active;
+  // `data-tip="split"`: the first line is the headline, the rest a quieter detail.
+  const split = active.target.getAttribute("data-tip") === "split" && active.text.includes("\n");
+  const [head = "", ...rest] = split ? active.text.split("\n") : [];
   return createPortal(
     <div
       ref={tipRef}
@@ -333,8 +336,16 @@ export function TooltipLayer(): React.ReactElement | null {
       role={leaving ? undefined : "tooltip"}
       aria-hidden={leaving ? true : undefined}
       data-leaving={leaving ? "" : undefined}
+      data-split={split || undefined}
     >
-      {active.text}
+      {split ? (
+        <>
+          <span className="gg-tooltip-head">{head}</span>
+          {rest.length > 0 && <span className="gg-tooltip-detail">{rest.join("\n")}</span>}
+        </>
+      ) : (
+        active.text
+      )}
     </div>,
     document.body,
   );

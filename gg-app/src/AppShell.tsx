@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ShellHeadContext } from "./shell-head";
-import { IconRail, type IconRailProps } from "./IconRail";
+import { IconRail, NEW_LABEL, type IconRailProps } from "./IconRail";
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
-import { StudioIcon } from "./studio-icons";
+import { PixelIcon } from "./PixelIcon";
 import { usePeekOpen, type ShellLayout } from "./useShell";
 import { useDust } from "./useDust";
 
@@ -67,7 +67,7 @@ function SideToggle({
   const label = `${shown ? "Hide" : "Show"} sidebar (⌘B)`;
   return (
     <button type="button" className="ghost" aria-label={label} title={label} onClick={onClick}>
-      <StudioIcon name="side" />
+      <PixelIcon name="side" />
     </button>
   );
 }
@@ -199,15 +199,18 @@ export function AppShell({
       {!open ? (
         <div className="wtop" data-tauri-drag-region>
           {!side && <SideToggle shown={peek} onClick={onToggleSidebar} />}
-          <button
-            type="button"
-            className="ghost"
-            aria-label="New session"
-            title="New session"
-            onClick={rail.onNewSession}
-          >
-            <StudioIcon name="plus" />
-          </button>
+          {/* The rail has its own + beside the panel; only a solo window needs one up here. */}
+          {layout === "solo" && (
+            <button
+              type="button"
+              className="ghost"
+              aria-label={rail.newLabel ?? NEW_LABEL.code}
+              title={rail.newLabel ?? NEW_LABEL.code}
+              onClick={rail.onNewSession}
+            >
+              <PixelIcon name="add" />
+            </button>
+          )}
           <div className="wtitle" data-tauri-drag-region ref={headSlot ? setTitleSlot : undefined}>
             {title}
           </div>

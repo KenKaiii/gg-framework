@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { PixelIcon } from "./PixelIcon";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { FileTextIcon, FolderSimpleIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import { FormField, Pill } from "./settings-ui";
 
 /** Mirrors the sidecar's limit in ggcoder `core/goals-store.ts`. */
@@ -122,7 +122,7 @@ export function GoalContextPicker({
             aria-controls={menuOpen ? menuId : undefined}
             onClick={() => setMenuOpen((v) => !v)}
           >
-            <PlusIcon size={12} weight="bold" aria-hidden="true" />
+            <PixelIcon name="add" />
             Add
           </Pill>
           {menuOpen && (
@@ -139,7 +139,7 @@ export function GoalContextPicker({
                 className="winlayout-item"
                 onClick={() => void add("folder")}
               >
-                <FolderSimpleIcon size={16} aria-hidden="true" />
+                <PixelIcon name="folder" />
                 Add folders
               </button>
               <button
@@ -148,7 +148,7 @@ export function GoalContextPicker({
                 className="winlayout-item"
                 onClick={() => void add("file")}
               >
-                <FileTextIcon size={16} aria-hidden="true" />
+                <PixelIcon name="file" />
                 Add files
               </button>
             </div>
@@ -163,9 +163,9 @@ export function GoalContextPicker({
             {value.map((item) => (
               <li key={item.path} className="goal-context-chip" title={item.path}>
                 {item.kind === "folder" ? (
-                  <FolderSimpleIcon size={14} aria-hidden="true" className="goal-context-icon" />
+                  <PixelIcon name="folder" className="goal-context-icon" />
                 ) : (
-                  <FileTextIcon size={14} aria-hidden="true" className="goal-context-icon" />
+                  <PixelIcon name="file" className="goal-context-icon" />
                 )}
                 <span className="goal-context-name">{baseName(item.path)}</span>
                 <button
@@ -176,7 +176,7 @@ export function GoalContextPicker({
                   disabled={disabled}
                   onClick={() => onChange(value.filter((c) => c.path !== item.path))}
                 >
-                  <XIcon size={12} weight="bold" aria-hidden="true" />
+                  <PixelIcon name="close" />
                 </button>
               </li>
             ))}

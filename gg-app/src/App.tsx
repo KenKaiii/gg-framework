@@ -1,4 +1,5 @@
 import { stoppedText, type StopSource } from "./run-stopped";
+import { PixelIcon } from "./PixelIcon";
 import {
   Suspense,
   lazy,
@@ -156,12 +157,11 @@ import { HomeLead } from "./HomeLead";
 import { paradeOf } from "./CritterParade";
 import { planOutcomes } from "./plan-outcome";
 import { projectCritter } from "./critter-silhouette";
-import { StudioIcon } from "./studio-icons";
 import { SettingsModal } from "./SettingsModal";
 import { railStart, type EntryView } from "./app-entry-view";
-import { peekIsOpen, useShell } from "./useShell";
+import { useShell } from "./useShell";
 import { AppShell } from "./AppShell";
-import type { IconRailProps, StartMode } from "./IconRail";
+import { NEW_LABEL, type IconRailProps, type StartMode } from "./IconRail";
 import type { SessionSidebarProps } from "./SessionSidebar";
 import { StatusGlyph } from "./StatusGlyph";
 import {
@@ -3241,14 +3241,20 @@ function App(): React.ReactElement {
         ? {
             label: `${railUsageWindow.label} usage`,
             percent: railUsageWindow.usedPercent,
-            title: `${usage.snapshot.displayName} ${railUsageWindow.label} usage: ${Math.round(railUsageWindow.usedPercent)}% used · ${fullResetLabel(railUsageWindow.resetsAt, usage.now)}${usage.snapshot.stale ? " · last known" : ""}`,
+            title: `${railUsageWindow.label} usage · ${Math.round(railUsageWindow.usedPercent)}% used\n${usage.snapshot.displayName} · ${fullResetLabel(railUsageWindow.resetsAt, usage.now)}${usage.snapshot.stale ? " · last known" : ""}`,
           }
         : null,
     current: needsProject && entryView === "home" ? "new" : settingsShown ? "settings" : pickedMode,
-    onNewSession: goNewSession,
-    onSearch: () => {
-      setSideSearchOpen(true);
-      if (shell.layout !== "open" && !peekIsOpen()) shell.toggleSidebar();
+    newLabel: NEW_LABEL[sidebarView],
+    onNewSession: () => {
+      shell.closePeek();
+      // The key starts one of the mode the sidebar shows, which can differ
+      // from the open session's (a chat open under Code's start page).
+      const own: SidebarView | null = needsProject ? null : state?.goal ? "goal" : workspaceMode;
+      if (sidebarView === "goal") openGoalSetup();
+      else if (sidebarView === own) goNewSession();
+      else if (sidebarView === "code") showCodeHome();
+      else openFresh(sidebarView);
     },
     onMode: (mode) => {
       shell.closePeek();
@@ -3318,17 +3324,6 @@ function App(): React.ReactElement {
     modeList: sideModeList,
     projects: sideProjects,
     loading: sidebarData.loading,
-    homeCurrent: needsProject && entryView === "home",
-    onNewSession: () => {
-      shell.closePeek();
-      // The key starts one of the mode the sidebar shows, which can differ
-      // from the open session's (a chat open under Code's start page).
-      const own: SidebarView | null = needsProject ? null : state?.goal ? "goal" : workspaceMode;
-      if (sidebarView === "goal") openGoalSetup();
-      else if (sidebarView === own) goNewSession();
-      else if (sidebarView === "code") showCodeHome();
-      else openFresh(sidebarView);
-    },
     onSession: onSidebarSession,
     onProject: (project) => {
       shell.closePeek();
@@ -3511,7 +3506,7 @@ function App(): React.ReactElement {
       <button type="button" className="start-deck" onClick={openProjectFolder}>
         <span className="ph">Open a project to start a session</span>
         <span className="send" aria-hidden="true">
-          <StudioIcon name="up" size={14} />
+          <PixelIcon name="send" />
         </span>
       </button>
     </HomeView>
@@ -4192,7 +4187,8 @@ function App(): React.ReactElement {
                   windowIndex !== null && (
                     <span
                       className="deck-pm"
-                      title={`Window ${windowIndex} of ${windowTotal} · ⌘\` to cycle`}
+                      title={`Window ${windowIndex} of ${windowTotal}\n⌘\` to cycle`}
+                      data-tip="split"
                     >
                       Window {windowIndex} of {windowTotal}
                     </span>

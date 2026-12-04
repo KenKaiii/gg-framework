@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { InfoIcon, CheckCircleIcon, WarningIcon, XCircleIcon, XIcon } from "@phosphor-icons/react";
+import { PixelIcon, type PixelIconName } from "./PixelIcon";
 import { theme } from "./theme";
 import {
   subscribeToasts,
@@ -21,11 +21,11 @@ const TONE_COLOR: Record<ToastTone, string> = {
   error: theme.text,
 };
 
-const TONE_ICON: Record<ToastTone, React.ComponentType<{ size?: number }>> = {
-  info: InfoIcon,
-  success: CheckCircleIcon,
-  warning: WarningIcon,
-  error: XCircleIcon,
+const TONE_ICON: Record<ToastTone, PixelIconName> = {
+  info: "info",
+  success: "check",
+  warning: "warn",
+  error: "error",
 };
 
 /**
@@ -98,7 +98,6 @@ export function Toaster(): React.ReactElement {
       </div>
       {rendered.map((t) => {
         const color = TONE_COLOR[t.tone];
-        const Icon = TONE_ICON[t.tone];
         return (
           // Hovering or focusing a toast holds its countdown so it can be read.
           <div
@@ -123,7 +122,7 @@ export function Toaster(): React.ReactElement {
                 display: "inline-flex",
               }}
             >
-              <Icon size={14} />
+              <PixelIcon name={TONE_ICON[t.tone]} />
             </span>
             <span className="toast-msg">{t.message}</span>
             {t.action && (
@@ -139,7 +138,7 @@ export function Toaster(): React.ReactElement {
               </button>
             )}
             <button className="toast-close" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
-              <XIcon size={13} />
+              <PixelIcon name="close" />
             </button>
           </div>
         );

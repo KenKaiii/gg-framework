@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
+import { PixelIcon } from "./PixelIcon";
 import type { Trophy, TrophySnapshot } from "./agent";
 import { asciiStyle } from "./ascii-metrics";
-import { Icon } from "./icons";
 import { viewportScale } from "./motion-geometry";
 import { PIXEL_MARKS, pixelText } from "./PixelMark";
 import { prefersReducedMotion } from "./transcript-motion";
@@ -210,7 +210,7 @@ export function TrophyUnlock({
               title="Dismiss"
               onClick={() => leaveRef.current()}
             >
-              <Icon name="xmark" size={13} />
+              <PixelIcon name="close" />
             </button>
           </div>
           <p className="tu-desc">{trophy.description}</p>

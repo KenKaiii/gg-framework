@@ -146,7 +146,8 @@ export function ProjectHealthBadge({
         aria-label={`Project health ${health.score}%, ${tierLabel}. Show breakdown`}
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
-        title={`Project health: ${health.score}% (${tierLabel})`}
+        title={`Project health · ${health.score}%\n${tierLabel}`}
+        data-tip="split"
         onClick={() => setOpen((value) => !value)}
       >
         {`${health.score}%`}

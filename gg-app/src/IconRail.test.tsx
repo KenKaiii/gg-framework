@@ -6,7 +6,7 @@ import { IconRail } from "./IconRail";
 afterEach(cleanup);
 
 const noop = () => {};
-const base = { current: null, onNewSession: noop, onSearch: noop, onMode: noop, onSettings: noop };
+const base = { current: null, onNewSession: noop, onMode: noop, onSettings: noop };
 
 describe("IconRail usage ring", () => {
   it("fills to the usage and keeps the full readout in its tooltip", () => {
@@ -20,7 +20,9 @@ describe("IconRail usage ring", () => {
     expect(ring.getAttribute("aria-valuenow")).toBe("58");
     expect(ring.getAttribute("title")).toBe("Claude Weekly usage: 58% used");
     expect(ring.hasAttribute("data-hot")).toBe(false);
-    expect(ring.querySelector(".rusage-arc")?.getAttribute("stroke-dasharray")).toBe("58 100");
+    expect(ring.textContent).toBe("58%");
+    const bar = ring.querySelector<HTMLElement>(".rusage-bar");
+    expect(bar?.style.getPropertyValue("--p")).toBe("58");
   });
 
   it("reads hot when nearly full, and isn't there without usage", () => {
@@ -30,5 +32,13 @@ describe("IconRail usage ring", () => {
     expect(screen.getByRole("meter").hasAttribute("data-hot")).toBe(true);
     rerender(<IconRail {...base} usage={null} />);
     expect(screen.queryByRole("meter")).toBeNull();
+  });
+});
+
+describe("IconRail keys", () => {
+  it("offers New, the four modes and Settings, but no search", () => {
+    render(<IconRail {...base} />);
+    const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual(["New session", "Code", "Chat", "Goal", "Motion", "Settings"]);
   });
 });

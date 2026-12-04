@@ -237,4 +237,43 @@ describe("TooltipLayer", () => {
     });
     expect(screen.getByRole("tooltip").textContent).toBe("Installs and restarts");
   });
+
+  it("splits a data-tip=split hint into a headline and a detail line", () => {
+    render(
+      <>
+        <TooltipLayer />
+        <div
+          role="meter"
+          aria-label="Weekly usage"
+          data-tip="split"
+          title={"Weekly usage · 79% used\nAnthropic · Resets in 4h"}
+        />
+      </>,
+    );
+    hover(screen.getByRole("meter"));
+    act(() => {
+      vi.advanceTimersByTime(450);
+    });
+    const tip = screen.getByRole("tooltip");
+    expect(tip.querySelector(".gg-tooltip-head")?.textContent).toBe("Weekly usage · 79% used");
+    expect(tip.querySelector(".gg-tooltip-detail")?.textContent).toBe("Anthropic · Resets in 4h");
+  });
+
+  it("keeps a one-line split hint plain", () => {
+    render(
+      <>
+        <TooltipLayer />
+        <button type="button" data-tip="split" title="Pricing table">
+          Row
+        </button>
+      </>,
+    );
+    hover(screen.getByRole("button", { name: "Row" }));
+    act(() => {
+      vi.advanceTimersByTime(450);
+    });
+    const tip = screen.getByRole("tooltip");
+    expect(tip.hasAttribute("data-split")).toBe(false);
+    expect(tip.textContent).toBe("Pricing table");
+  });
 });

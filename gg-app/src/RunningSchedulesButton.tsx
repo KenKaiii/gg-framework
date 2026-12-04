@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { StopIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import { createPortal } from "react-dom";
 import { theme } from "./theme";
 import { FloatingSurface } from "./FloatingSurface";
@@ -144,7 +144,7 @@ export function RunningSchedulesButton({ schedules, onStop }: Props): React.Reac
                         aria-label={`Stop schedule: ${shortPrompt(s.prompt)}`}
                         onClick={() => onStop(s.id)}
                       >
-                        <StopIcon size={12} weight="fill" aria-hidden="true" />
+                        <PixelIcon name="stop" />
                         Stop
                       </button>
                     </li>

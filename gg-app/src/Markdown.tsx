@@ -11,7 +11,6 @@ import {
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { CheckIcon, CopyIcon, ArrowElbowDownLeftIcon } from "@phosphor-icons/react";
 import { openProjectPath, openUrl, readChatImage, sendPrompt } from "./agent";
 import { toast } from "./toast";
 import { ImageCard } from "./ImageCard";
@@ -23,6 +22,7 @@ import { rehypeAnimateWords } from "./rehype-animate-words";
 import { rehypeArrows } from "./rehype-arrows";
 import { useAnimatedHeight } from "./animated-height";
 import "highlight.js/styles/github-dark.css";
+import { PixelIcon } from "./PixelIcon";
 
 interface Props {
   children: string;
@@ -334,7 +334,7 @@ function PromptBlock({ body }: { body: string }): React.ReactElement {
   return (
     <div className="chat-card ken-prompt" role="group" aria-label="Prompt for GG Coder">
       <div className="chat-card-head">
-        <ArrowElbowDownLeftIcon size={14} aria-hidden="true" />
+        <PixelIcon name="enter" />
         <span>Prompt for GG Coder</span>
       </div>
       <div className="chat-card-text">{body.replace(/\n$/, "")}</div>
@@ -342,7 +342,7 @@ function PromptBlock({ body }: { body: string }): React.ReactElement {
         <div className="chat-card-foot">
           {sent ? (
             <span className="chat-card-state" role="status">
-              <CheckIcon size={12} aria-hidden="true" /> <b>Sent to GG Coder</b>
+              <PixelIcon name="check" /> <b>Sent to GG Coder</b>
             </span>
           ) : (
             <>
@@ -421,7 +421,7 @@ function CodeBlock({ children }: { children?: React.ReactNode }): React.ReactEle
         aria-label={copied ? "Copied" : "Copy code"}
         title={copied ? "Copied" : "Copy code"}
       >
-        {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+        {copied ? <PixelIcon name="check" /> : <PixelIcon name="copy" />}
         {copied ? "Copied" : "Copy"}
       </button>
       <pre

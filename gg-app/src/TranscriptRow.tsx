@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useRef, useState } from "react";
-import { AtIcon, FileTextIcon, FilmStripIcon, XIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import { theme } from "./theme";
 import { ChatErrorNotice } from "./ChatErrorNotice";
 import { openImage } from "./ImageViewer";
@@ -333,7 +333,7 @@ function userBubble(
               aria-label="Cancel queued message"
               onClick={() => onCancelQueued(queueId)}
             >
-              <XIcon size={12} weight="bold" aria-hidden="true" />
+              <PixelIcon name="close" />
             </button>
           )}
         </span>
@@ -348,17 +348,13 @@ function userBubble(
         <div className="user-files-row">
           {item.attachments?.map((a, i) => (
             <span key={`attachment-${i}`} className="user-file-chip" title={a.name}>
-              {a.kind === "video" ? (
-                <FilmStripIcon size={12} aria-hidden />
-              ) : (
-                <FileTextIcon size={12} aria-hidden />
-              )}
+              {a.kind === "video" ? <PixelIcon name="film" /> : <PixelIcon name="file" />}
               <span>{a.name}</span>
             </span>
           ))}
           {item.files?.map((p) => (
             <span key={p} className="user-file-chip" title={p}>
-              <AtIcon size={12} aria-hidden />
+              <PixelIcon name="at" />
               <span>{p}</span>
             </span>
           ))}

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { FileTextIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import type { FileHit } from "./agent";
 import { useScrollEdges } from "./popover";
 
@@ -56,7 +56,7 @@ export function FileMentionMenu({
               onClick={() => onSelect(file)}
             >
               <span className="mention-icon">
-                <FileTextIcon size={14} />
+                <PixelIcon name="file" />
               </span>
               <span className="mention-name">{file.name}</span>
               {dir && <span className="mention-dir">{dir}</span>}

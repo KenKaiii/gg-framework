@@ -1,9 +1,8 @@
 import type { ProjectTask, WorkspaceMode } from "./agent";
-import { Icon } from "./icons";
 import { WindowLayoutButton } from "./WindowLayoutButton";
 import { describeTally, tallyParts, type GoalRunState, type GoalTally } from "./goal-progress";
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
-import { StudioIcon } from "./studio-icons";
+import { PixelIcon } from "./PixelIcon";
 import "./AppPreview.css";
 import "./FeatureMap.css";
 
@@ -43,7 +42,7 @@ export function LiveKey({
       onClick={onToggle}
     >
       {state === "none" ? (
-        <StudioIcon name="panel" size={14} />
+        <PixelIcon name="panel" />
       ) : (
         <span className="lk-dot" aria-hidden="true" />
       )}
@@ -221,7 +220,7 @@ function GoalReadout({
           aria-label={GOAL_STATE_LABEL[state]}
           onClick={() => onPauseChange(state === "running")}
         >
-          <Icon name={state === "running" ? "pause" : "play"} size={12} />
+          <PixelIcon name={state === "running" ? "pause" : "play"} />
         </button>
       )}
     </div>

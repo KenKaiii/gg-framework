@@ -36,7 +36,7 @@ describe("TitleUsageMeter", () => {
 
     render(<TitleUsageMeter currentProvider="moonshot" />);
 
-    const meter = await screen.findByRole("button", { name: /Kimi 5-hour: 22% used/ });
+    const meter = await screen.findByRole("button", { name: /5-hour usage · 22% used\s+Kimi/ });
     expect(screen.getByText("5h")).toBeDefined();
     expect(meter.querySelector<HTMLElement>(".title-usage-fill")?.style.width).toBe("22%");
     fireEvent.click(meter);
@@ -106,7 +106,7 @@ describe("TitleUsageMeter", () => {
 
     render(<TitleUsageMeter currentProvider="moonshot" />);
 
-    const meter = await screen.findByRole("button", { name: /Kimi Weekly: 11% used/ });
+    const meter = await screen.findByRole("button", { name: /Weekly usage · 11% used\s+Kimi/ });
     expect(screen.getByText("week")).toBeDefined();
     expect(screen.queryByText("168h")).toBeNull();
     expect(meter.querySelector<HTMLElement>(".title-usage-fill")?.style.width).toBe("11%");
@@ -126,7 +126,7 @@ describe("TitleUsageMeter", () => {
 
     render(<TitleUsageMeter currentProvider="moonshot" />);
 
-    const meter = await screen.findByRole("button", { name: /Kimi Weekly: 11% used/ });
+    const meter = await screen.findByRole("button", { name: /Weekly usage · 11% used\s+Kimi/ });
     expect(meter.getAttribute("aria-disabled")).toBe("true");
     // Nothing to switch to, so the label must not advertise a toggle.
     expect(meter.getAttribute("title")).not.toContain("Click for");
@@ -156,10 +156,10 @@ describe("TitleUsageMeter", () => {
 
     render(<TitleUsageMeter currentProvider="moonshot" />);
 
-    await screen.findByRole("button", { name: /Kimi 5-hour: 22% used/ });
+    await screen.findByRole("button", { name: /5-hour usage · 22% used\s+Kimi/ });
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(getUsageMock).toHaveBeenCalledTimes(2));
-    expect(screen.getByRole("button", { name: /Kimi 5-hour: 22% used/ })).toBeDefined();
+    expect(screen.getByRole("button", { name: /5-hour usage · 22% used\s+Kimi/ })).toBeDefined();
   });
 
   it("marks a replayed snapshot as last-known rather than live", async () => {
@@ -174,7 +174,7 @@ describe("TitleUsageMeter", () => {
 
     render(<TitleUsageMeter currentProvider="moonshot" />);
 
-    const meter = await screen.findByRole("button", { name: /last known/ });
+    const meter = await screen.findByRole("button", { name: /Last known/ });
     expect(meter.className).toContain("is-stale");
   });
 
@@ -196,7 +196,7 @@ describe("TitleUsageMeter", () => {
       });
 
     const { container } = render(<TitleUsageMeter currentProvider="moonshot" />);
-    await screen.findByRole("button", { name: /Kimi 5-hour: 22% used/ });
+    await screen.findByRole("button", { name: /5-hour usage · 22% used\s+Kimi/ });
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(container.firstChild).toBeNull());
   });

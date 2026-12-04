@@ -115,8 +115,8 @@ describe("switching modes over an open session", () => {
     fireEvent.click(rail("Code"));
     await screen.findByRole("region", { name: "New session" });
 
-    const sessions = screen.getByRole("navigation", { name: "Sessions" });
-    fireEvent.click(within(sessions).getByRole("button", { name: "New session" }));
+    const sections = screen.getByRole("navigation", { name: "Sections" });
+    fireEvent.click(within(sections).getByRole("button", { name: "New session" }));
     expect(await screen.findByRole("region", { name: "New session" })).toBeTruthy();
     expect(select).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
@@ -216,7 +216,7 @@ describe("an empty video", () => {
   });
 });
 
-describe("the sidebar's New goal key", () => {
+describe("the rail's New goal key", () => {
   it("opens the New goal page instead of a new session", async () => {
     openCodeSession();
     const select = vi.spyOn(agent, "selectWorkspace").mockResolvedValue(undefined);
@@ -225,8 +225,8 @@ describe("the sidebar's New goal key", () => {
     fireEvent.click(rail("Goal"));
     await screen.findByRole("region", { name: "New goal" });
 
-    const sessions = screen.getByRole("navigation", { name: "Sessions" });
-    fireEvent.click(await within(sessions).findByRole("button", { name: "New goal" }));
+    const sections = screen.getByRole("navigation", { name: "Sections" });
+    fireEvent.click(await within(sections).findByRole("button", { name: "New goal" }));
     expect(await screen.findByRole("region", { name: "New goal" })).toBeTruthy();
     expect(select).not.toHaveBeenCalled();
   });

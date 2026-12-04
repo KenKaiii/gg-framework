@@ -1,6 +1,6 @@
 import type { StopSource } from "./run-stopped";
 import type { Dispatch, MutableRefObject, ReactNode, RefObject, SetStateAction } from "react";
-import { ArrowUpIcon, SquareIcon } from "@phosphor-icons/react";
+import { PixelIcon } from "./PixelIcon";
 import { ShellCommandMenu } from "./ShellCommandMenu";
 import type { ShellSuggestion } from "./agent";
 import { openImage } from "./ImageViewer";
@@ -418,7 +418,7 @@ export function Composer({
               else submit();
             }}
           >
-            {stopping ? <SquareIcon size={12} weight="fill" /> : <ArrowUpIcon size={16} />}
+            {stopping ? <PixelIcon name="stop" /> : <PixelIcon name="send" />}
           </button>
         </div>
       </div>
