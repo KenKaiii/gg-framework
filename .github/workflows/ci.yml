@@ -146,8 +146,28 @@ jobs:
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             case "$RUNNER_OS" in
               Linux)
-                sudo apt-get update
-                sudo apt-get install -y --no-install-recommends ffmpeg
+                # The runner's Azure apt mirror sometimes crawls (9 MB took 6
+                # minutes, where this normally takes under 30 seconds) and ran
+                # the job into its time limit. Bound each attempt; after a slow
+                # one, drop that mirror so apt uses the main archive.
+                for attempt in 1 2 3; do
+                  if sudo timeout 60 apt-get update &&
+                    sudo timeout 120 apt-get install -y --no-install-recommends ffmpeg; then
+                    break
+                  fi
+                  if [ "$attempt" -eq 3 ]; then
+                    echo "apt-get install ffmpeg failed after $attempt attempts" >&2
+                    exit 1
+                  fi
+                  echo "apt was too slow or failed (attempt $attempt); retrying off the Azure mirror" >&2
+                  mirrors=/etc/apt/apt-mirrors.txt
+                  # Only when another mirror is listed, so the list is never left empty.
+                  if [ -f "$mirrors" ] && grep -v 'azure\.archive\.ubuntu\.com' "$mirrors" | grep -q .; then
+                    sudo sed -i '/azure\.archive\.ubuntu\.com/d' "$mirrors"
+                  fi
+                  # An install stopped mid-unpack leaves packages half set up.
+                  sudo dpkg --configure -a || true
+                done
                 ;;
               macOS) HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg ;;
               Windows)
