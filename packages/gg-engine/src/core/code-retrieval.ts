@@ -15,7 +15,7 @@
  * BM25 ranking is already tolerant of.
  */
 import path from "node:path";
-import ts from "typescript";
+import { typescript } from "./lazy-typescript.js";
 import {
   chunkByBraces,
   chunkByIndentation,
@@ -65,6 +65,7 @@ export function chunkFile(rel: string, source: string): Chunk[] {
   if (language === undefined) return [];
   if (language === "python") return chunkByIndentation(rel, source);
   if (language !== "tsjs") return chunkByBraces(rel, source, language as BraceLanguage);
+  const ts = typescript();
   const sf = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true);
   const chunks: Chunk[] = [];
   sf.forEachChild((node) => {

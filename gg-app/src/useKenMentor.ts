@@ -116,6 +116,19 @@ export function useKenMentor(opts: {
         // ── Ken Kai (mentor agent) ──────────────────────────────
         // Separate event family so Ken's reply renders in its own magenta
         // bubble and never touches GG Coder's streaming bubble / tool feed.
+        // Opening or reconnecting to a session: Ken's state is that session's.
+        // Not consumed: the rest of the app reads `ready` too.
+        case "ready":
+          if (d.kenRunning === true) {
+            setKenRunning(true);
+            setKenRunStartTs((start) => start ?? Date.now());
+          } else {
+            setKenRunning(false);
+            endKenStreaming();
+            finalizeKenThinking();
+            setKenRunStartTs(null);
+          }
+          return false;
         case "ken_run_start":
           setKenRunning(true);
           endKenStreaming();

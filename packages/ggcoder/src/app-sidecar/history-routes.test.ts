@@ -291,3 +291,45 @@ describe("/history image previews", () => {
     }
   });
 });
+
+describe("/history stopped runs", () => {
+  it("puts back the 'stopped' row where the user stopped the run", async () => {
+    const { handleHistoryRoutes } = await import("./history-routes.js");
+    const messages = [
+      { role: "user", content: "measure it" },
+      { role: "assistant", content: [{ type: "text", text: "Measuring now." }] },
+    ];
+    const ctx = {
+      session: {
+        getMessages: () => messages,
+        getMessageTime: () => undefined,
+        getKenTurns: () => [],
+        getAutopilotMarkers: () => [],
+        getAppMarkers: () => [
+          { version: 1, kind: "run_stopped", afterMessageCount: 2, data: { source: "esc" } },
+        ],
+        loadCustomCommands: async () => [],
+      },
+    } as unknown as Parameters<typeof handleHistoryRoutes>[0];
+    const body = await new Promise<string>((resolve) => {
+      const res = { writeHead: () => {}, end: resolve } as unknown as Parameters<
+        typeof handleHistoryRoutes
+      >[2];
+      handleHistoryRoutes(
+        ctx,
+        {} as Parameters<typeof handleHistoryRoutes>[1],
+        res,
+        "/history",
+        "GET",
+      );
+    });
+    const rows = (JSON.parse(body) as { history: Array<{ text: string; stopped?: unknown }> })
+      .history;
+    expect(rows.map((r) => (r.stopped ? "stopped" : r.text))).toEqual([
+      "measure it",
+      "Measuring now.",
+      "stopped",
+    ]);
+    expect(rows[2]?.stopped).toEqual({ source: "esc" });
+  });
+});

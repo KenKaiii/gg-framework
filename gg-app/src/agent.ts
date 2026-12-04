@@ -3,6 +3,7 @@
 // sidecar's plain-HTTP endpoints directly (mixed-content). Rust proxies for us:
 //   - invoke("agent_state" | "agent_prompt" | "agent_cancel")
 //   - listen("agent-event")  ← forwarded SSE frames
+import type { StopSource } from "./run-stopped";
 import { invoke } from "@tauri-apps/api/core";
 import type { ChatErrorData } from "./chat-error";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -1080,10 +1081,10 @@ export function parseCancelFailure(error: unknown): CancelFailure {
   return { error: "cancel_failed", message: text };
 }
 
-export async function cancel(): Promise<CancelResult> {
+export async function cancel(source: StopSource): Promise<CancelResult> {
   try {
     await waitForReady();
-    return await invoke<CancelResult>("agent_cancel");
+    return await invoke<CancelResult>("agent_cancel", { source });
   } catch (error) {
     const failure = parseCancelFailure(error);
     await logError(`agent_cancel failed: ${JSON.stringify(failure)}`);
@@ -1252,6 +1253,8 @@ export interface HistoryEntry {
   };
   /** Where the conversation reopened for its branch. */
   checkoutNotice?: string;
+  /** The user stopped the run here, and with what. */
+  stopped?: { source: string | null };
   /** A PR card, at the place the live card went. */
   prCard?: PrCardData;
   /** On a user row: the PR card this message answered. */

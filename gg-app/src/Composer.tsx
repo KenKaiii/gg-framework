@@ -1,3 +1,4 @@
+import type { StopSource } from "./run-stopped";
 import type { Dispatch, MutableRefObject, ReactNode, RefObject, SetStateAction } from "react";
 import { ArrowUpIcon, SquareIcon } from "@phosphor-icons/react";
 import { ShellCommandMenu } from "./ShellCommandMenu";
@@ -85,7 +86,7 @@ export interface ComposerProps {
   setHistoryIndex: Dispatch<SetStateAction<number | null>>;
   navigateHistory: (dir: -1 | 1, el: HTMLTextAreaElement) => boolean;
   submit: () => void;
-  requestCancel: () => void;
+  requestCancel: (source: StopSource) => void;
   // An extra button after the attach button (the live preview's element picker).
   leadAction?: ReactNode;
 }
@@ -368,7 +369,7 @@ export function Composer({
               } else if (e.key === "Escape") {
                 // Escape stops whatever the send key would stop.
                 if (slashOpen) setInput("");
-                else if (keyAction === "stop-run" && !cancelling) requestCancel();
+                else if (keyAction === "stop-run" && !cancelling) requestCancel("esc");
                 else if (keyAction === "stop-ken") void cancelKen();
               }
             }}
@@ -412,7 +413,7 @@ export function Composer({
             aria-label={shellMode ? "Run command" : undefined}
             disabled={shellMode ? sendDisabled : cancelling || (!stopping && sendDisabled)}
             onClick={() => {
-              if (keyAction === "stop-run") requestCancel();
+              if (keyAction === "stop-run") requestCancel("button");
               else if (keyAction === "stop-ken") void cancelKen();
               else submit();
             }}

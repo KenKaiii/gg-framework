@@ -6,7 +6,15 @@ import path from "node:path";
 import { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
 import { createGoal, readGoal } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import type { SessionRouteContext } from "./route-context.js";
-import { handleRunControlRoutes, resolveThinkingRequest } from "./run-control-routes.js";
+import { Readable } from "node:stream";
+import {
+  handleRunControlRoutes,
+  resolveThinkingRequest,
+  stopSource,
+} from "./run-control-routes.js";
+
+const request = (body = ""): http.IncomingMessage =>
+  Readable.from(body ? [Buffer.from(body)] : []) as unknown as http.IncomingMessage;
 
 // Claude Sonnet 5.5 cycles low → medium → high → xhigh → off.
 const PROVIDER = "anthropic";
@@ -91,7 +99,7 @@ describe("POST /cancel", () => {
           cancel: vi.fn(async () => ({ status: "cancelled" })),
         },
         pendingCancelDrain: null,
-        session: { drainQueue: () => "" },
+        session: { drainQueue: () => "", persistAppMarker: vi.fn(async () => {}) },
         broadcast: vi.fn(),
         CANCEL_TIMEOUT_MS: 1000,
         trophies: { count: vi.fn(async () => {}) },
@@ -101,7 +109,7 @@ describe("POST /cancel", () => {
       const res = { writeHead: vi.fn(() => res), end: vi.fn(), headersSent: false };
       handleRunControlRoutes(
         ctx as unknown as SessionRouteContext,
-        {} as http.IncomingMessage,
+        request(),
         res as unknown as http.ServerResponse,
         "/cancel",
         "POST",
@@ -113,5 +121,84 @@ describe("POST /cancel", () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("stopping a run", () => {
+  // Regression: a stopped run left no trace in the chat, so it looked like the
+  // agent just quit, and nothing said what had stopped it.
+  it("keeps a 'stopped' row in the transcript saying what stopped it", async () => {
+    const persistAppMarker = vi.fn(async () => {});
+    const ctx = {
+      taskRunAll: false,
+      autopilotCancelled: false,
+      stopFixAll: vi.fn(),
+      runLifecycle: {
+        running: true,
+        generation: 1,
+        state: "idle",
+        cancel: vi.fn(async () => ({ status: "cancelled" })),
+      },
+      pendingCancelDrain: null,
+      session: { drainQueue: () => "", persistAppMarker },
+      broadcast: vi.fn(),
+      CANCEL_TIMEOUT_MS: 1000,
+      trophies: { count: vi.fn(async () => {}) },
+      sessionId: "s",
+      goal: null,
+    };
+    const res = { writeHead: vi.fn(() => res), end: vi.fn(), headersSent: false };
+    handleRunControlRoutes(
+      ctx as unknown as SessionRouteContext,
+      request('{"source":"esc"}'),
+      res as unknown as http.ServerResponse,
+      "/cancel",
+      "POST",
+    );
+    await vi.waitFor(() =>
+      expect(persistAppMarker).toHaveBeenCalledWith("run_stopped", { source: "esc" }),
+    );
+    expect(ctx.broadcast).toHaveBeenCalledWith("run_stopped", { source: "esc" });
+  });
+
+  it("leaves no row when there was nothing to stop", async () => {
+    const persistAppMarker = vi.fn(async () => {});
+    const ctx = {
+      taskRunAll: false,
+      autopilotCancelled: false,
+      stopFixAll: vi.fn(),
+      runLifecycle: {
+        running: false,
+        generation: 1,
+        state: "idle",
+        cancel: vi.fn(async () => ({ status: "idle" })),
+      },
+      kenAutoAbort: new AbortController(),
+      kenAutoSession: null,
+      pendingCancelDrain: null,
+      session: { drainQueue: () => "", persistAppMarker },
+      broadcast: vi.fn(),
+      CANCEL_TIMEOUT_MS: 1000,
+      trophies: { count: vi.fn(async () => {}) },
+      sessionId: "s",
+      goal: null,
+    };
+    const res = { writeHead: vi.fn(() => res), end: vi.fn(), headersSent: false };
+    handleRunControlRoutes(
+      ctx as unknown as SessionRouteContext,
+      request('{"source":"button"}'),
+      res as unknown as http.ServerResponse,
+      "/cancel",
+      "POST",
+    );
+    await vi.waitFor(() => expect(res.end).toHaveBeenCalled());
+    expect(persistAppMarker).not.toHaveBeenCalled();
+  });
+
+  it("only takes the sources it knows", () => {
+    expect(stopSource('{"source":"goal_pause"}')).toBe("goal_pause");
+    expect(stopSource('{"source":"<script>"}')).toBeNull();
+    expect(stopSource("")).toBeNull();
+    expect(stopSource("{nope")).toBeNull();
   });
 });

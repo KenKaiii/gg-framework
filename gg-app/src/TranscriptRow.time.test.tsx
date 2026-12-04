@@ -85,3 +85,41 @@ describe("message times", () => {
     expect(container.querySelector(".user-turn, time")).toBeNull();
   });
 });
+
+describe("a reply that ends in plan step rows", () => {
+  // Regression: `…text [DONE:6] [DONE:8]` put the time under the text and the
+  // step rows after it, so the steps read as work done after the reply.
+  it("keeps its time last, after the step rows", () => {
+    const { container } = render(
+      <TranscriptRow
+        {...row(
+          { id: 4, kind: "assistant", text: "Status report.\n\n[DONE:6] [DONE:8]", at: AT },
+          { replyTime: true },
+        )}
+      />,
+    );
+    const order = [...container.querySelectorAll(".plan-step-label, time.msg-time")].map(
+      (el) => el.textContent,
+    );
+    expect(order).toHaveLength(3);
+    expect(order.slice(0, 2)).toEqual(["Step 6 completed", "Step 8 completed"]);
+    expect(container.querySelectorAll("time.msg-time")).toHaveLength(1);
+    // All of it is one block, so hovering any part shows the time.
+    expect(container.querySelectorAll(".assistant-msg")).toHaveLength(1);
+  });
+
+  it("leaves step rows between paragraphs where they are", () => {
+    const { container } = render(
+      <TranscriptRow
+        {...row(
+          { id: 5, kind: "assistant", text: "Did one. [DONE:1] Now two.", at: AT },
+          { replyTime: true },
+        )}
+      />,
+    );
+    const parts = [...container.querySelectorAll(".assistant-msg, .plan-step-done")].map(
+      (el) => el.className.split(" ")[0],
+    );
+    expect(parts).toEqual(["assistant-msg", "plan-step-done", "assistant-msg"]);
+  });
+});

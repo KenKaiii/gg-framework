@@ -399,6 +399,12 @@ export function handleHistoryRoutes(
                 text: "",
                 prCard: { ...ref, ...(after ? { after } : {}) },
               });
+          } else if (marker.kind === "run_stopped") {
+            history.push({
+              role: "assistant",
+              text: "",
+              stopped: { source: typeof d.source === "string" ? d.source : null },
+            });
           } else if (marker.kind === "checkout" && typeof d.text === "string") {
             history.push({ role: "assistant", text: "", checkoutNotice: d.text });
           } else if (marker.kind === "error" && typeof d.headline === "string") {

@@ -51,6 +51,15 @@ export interface ReadOutputResult {
 const BG_DIR = path.join(os.homedir(), ".gg", "bg");
 
 /**
+ * Folder under the bg dir holding one small file per manager: this process's
+ * pid and the background commands it has running. They run in their own
+ * process groups, so if this process is killed nothing else could find them;
+ * the desktop app reads these files and stops what a dead owner left behind
+ * (gg-app `process.rs`, `bg_killset`). Keep the shape in step with it.
+ */
+export const BG_LEDGER_DIR = "ledger";
+
+/**
  * How long a background process log survives after its last write.
  *
  * Every `start()` opens a new `<id>.log` and nothing ever removed them, so the
@@ -328,11 +337,34 @@ export class ProcessManager {
   private stopping = new Set<string>();
   /** Timestamp of the last retention sweep; 0 means "never swept". */
   private lastPruneAt = 0;
+  private readonly ledgerId = crypto.randomUUID().slice(0, 8);
 
   constructor(private readonly ops: ProcessManagerOps = {}) {}
 
   private get bgDir(): string {
     return this.ops.bgDir ?? BG_DIR;
+  }
+
+  /** Rewrite this manager's ledger file with what is running right now. */
+  private writeLedger(): void {
+    const dir = path.join(this.bgDir, BG_LEDGER_DIR);
+    const file = path.join(dir, `${process.pid}-${this.ledgerId}.json`);
+    const running = [...this.children.keys()].flatMap((id) => {
+      const proc = this.processes.get(id);
+      return proc && proc.pid > 0 ? [{ pid: proc.pid, startedAt: proc.startedAt }] : [];
+    });
+    try {
+      if (running.length === 0) {
+        fs.rmSync(file, { force: true });
+        return;
+      }
+      fs.mkdirSync(dir, { recursive: true });
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ owner: process.pid, processes: running }));
+      fs.renameSync(tmp, file);
+    } catch {
+      // Best-effort: the ledger only matters if this process is killed.
+    }
   }
 
   /**
@@ -485,6 +517,7 @@ export class ProcessManager {
     const { id, pid, logFile } = proc;
     this.processes.set(id, proc);
     this.children.set(id, child);
+    this.writeLedger();
 
     // A child that fails to spawn emits 'error', and an 'error' with no listener
     // is thrown as an uncaught exception that takes the whole CLI down. 'close'
@@ -496,6 +529,7 @@ export class ProcessManager {
     child.on("close", (code) => {
       proc.exitCode = code ?? 1;
       this.children.delete(id);
+      this.writeLedger();
       this.disposeWatcher(id);
       // Refresh unconditionally: the gate needs a final size even when no
       // notification queue is wired and notifyExit is a no-op.
@@ -1090,5 +1124,6 @@ export class ProcessManager {
       }
       this.disposeWatcher(id);
     }
+    this.writeLedger();
   }
 }

@@ -189,6 +189,8 @@ interface Props {
   /** The Fixes panel is open. */
   fixesOpen?: boolean;
   onOpenFixes?: () => void;
+  /** The session is still opening: hold the row's space, show nothing yet. */
+  opening?: boolean;
 }
 
 // Keep the visible rail terse without discarding the event model's richer context.
@@ -246,9 +248,26 @@ export function ActivityBar({
   fixes = null,
   fixesOpen = false,
   onOpenFixes,
+  opening = false,
 }: Props): React.ReactElement {
-  const [now, setNow] = useState(0);
-  const [fallbackStart, setFallbackStart] = useState(0);
+  // Real times from the first frame: a restored run never flashes "0s".
+  const [now, setNow] = useState(() => Date.now());
+  const [fallbackStart, setFallbackStart] = useState(
+    () => activity?.startedAt ?? runStartedAt ?? Date.now(),
+  );
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Appearing with a session: the bar fades in once, as a whole, while its
+  // label, timer and plan badge show as they are instead of replaying their
+  // entrances. Endless loops (the working ring, the shimmer) carry on.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (opening || !root || typeof root.getAnimations !== "function") return;
+    for (const animation of root.getAnimations({ subtree: true })) {
+      const effect = animation.effect;
+      if (!effect || (effect instanceof KeyframeEffect && effect.target === root)) continue;
+      if (Number.isFinite(effect.getComputedTiming().endTime)) animation.finish();
+    }
+  }, [opening]);
   const [readyPhrase, setReadyPhrase] = useState(() => pickReadyPhrase());
   const hasActivity = activity !== undefined && activity.phase !== "idle";
   const starting = running && typeof activity?.endedAt === "number";
@@ -321,7 +340,13 @@ export function ActivityBar({
     fullLabel;
 
   return (
-    <div className="task-activity" data-phase={activity?.phase ?? (running ? "working" : "idle")}>
+    <div
+      ref={rootRef}
+      className={opening ? "task-activity" : "task-activity dissolve-in"}
+      data-phase={activity?.phase ?? (running ? "working" : "idle")}
+      aria-hidden={opening || undefined}
+      style={opening ? { visibility: "hidden" } : undefined}
+    >
       <div className={`statusrow${active ? " running" : ""}`}>
         <div className="activity-summary">
           <span

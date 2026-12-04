@@ -1,3 +1,4 @@
+import { stoppedText, type StopSource } from "./run-stopped";
 import {
   Suspense,
   lazy,
@@ -471,18 +472,21 @@ function App(): React.ReactElement {
     setHasFinishedRun(true);
   }, [running]);
   const cancelling = state?.runState === "cancelling";
-  const requestCancel = useCallback(() => {
-    if (cancelling) return;
-    void cancel().catch(() => {
-      // Native/sidecar transport failures may prevent the SSE cancel_failed
-      // frame; restore the owned-running affordance so retry remains possible.
-      setState((previous) =>
-        previous ? { ...previous, running: true, runState: "running" } : previous,
-      );
-      setRunning(true);
-      setStatus("cancellation failed; agent still running");
-    });
-  }, [cancelling]);
+  const requestCancel = useCallback(
+    (source: StopSource) => {
+      if (cancelling) return;
+      void cancel(source).catch(() => {
+        // Native/sidecar transport failures may prevent the SSE cancel_failed
+        // frame; restore the owned-running affordance so retry remains possible.
+        setState((previous) =>
+          previous ? { ...previous, running: true, runState: "running" } : previous,
+        );
+        setRunning(true);
+        setStatus("cancellation failed; agent still running");
+      });
+    },
+    [cancelling],
+  );
   const [status, setStatus] = useState("connecting to agent\u2026");
   const [liveToolFeed, updateLiveToolFeed] = useState<LiveToolEntry[]>([]);
   const setLiveToolFeed = useCallback(
@@ -1221,6 +1225,13 @@ function App(): React.ReactElement {
     onRunEnd: (run) => setLastRunStopped(run.outcome === "cancelled"),
   });
 
+  // The latest event handler, for hydrate: depending on it directly would
+  // re-run hydrate (and reload the session) every time the handler changes.
+  const handleEventRef = useRef(handleEvent);
+  useLayoutEffect(() => {
+    handleEventRef.current = handleEvent;
+  }, [handleEvent]);
+
   // Run the connect/ready flow against the current sidecar and hydrate state,
   // models, and commands. Re-invoked after a project switch respawns the
   // sidecar (its port changes, so we re-wait for readiness).
@@ -1270,6 +1281,12 @@ function App(): React.ReactElement {
         }
         setRunning(st.running);
         setStatus(st.runState === "cancelling" ? "cancelling..." : "ready");
+        // The stream's `ready` frame usually lands before a switch clears this
+        // window's view, so this answer is applied the same way: run progress,
+        // plan steps, plan review, Ken, background processes.
+        if (hydrateGenerationRef.current === generation) {
+          handleEventRef.current({ type: "ready", data: { ...st, fromState: true } });
+        }
       } else {
         setConnectError("Couldn't read this session from the agent.");
       }
@@ -1355,6 +1372,8 @@ function App(): React.ReactElement {
                 return { kind: "info", id: nextId(), text: VIDEO_CAPABILITY_WARNING };
               if (h.shell) return shellItemFromHistory(h.shell, nextId(), pendingShellRuns);
               if (h.checkoutNotice) return { kind: "info", id: nextId(), text: h.checkoutNotice };
+              if (h.stopped)
+                return { kind: "info", id: nextId(), text: stoppedText(h.stopped.source) };
               if (h.prCard) return prCardItem(h.prCard, nextId());
               // Ken "Send to GG Coder" prompts: restore the shimmer label, not the
               // full prompt body (matches live).
@@ -2175,7 +2194,7 @@ function App(): React.ReactElement {
     (paused: boolean) => {
       const act = paused
         ? pauseGoal().then(() => {
-            if (running) requestCancel();
+            if (running) requestCancel("goal_pause");
           })
         : resumeGoal().then((resumed) => {
             // Nothing was cut short: the goal had simply finished.
@@ -2704,6 +2723,11 @@ function App(): React.ReactElement {
     // "Brewed up a response in 14s · 800 tokens".
     setTokens(0);
     setDoneStatus(null);
+    // How the last run here ended belongs to that session, not the next one.
+    setRunning(false);
+    wasRunning.current = false;
+    setHasFinishedRun(false);
+    setLastRunStopped(false);
     setPlanReview(null);
     setClosingPlan(null);
     pendingPlanDecisionRef.current = null;
@@ -3746,6 +3770,9 @@ function App(): React.ReactElement {
                         url ? { label: "Open", onClick: () => void openUrl(url) } : undefined,
                       );
                     }}
+                    onReview={
+                      hasCommit ? () => askAgentFromGit("/commit", "Committing\u2026") : undefined
+                    }
                     onAskAgent={askAgentFromGit}
                     onShowChanges={() => setDeckPanel("git")}
                   />
@@ -4225,6 +4252,10 @@ function App(): React.ReactElement {
                     <KenActivityBar runStartTs={kenRunStartTs} tokens={kenTokens} />
                   ) : (
                     <ActivityBar
+                      // Mounted afresh once the session has loaded, with its
+                      // real progress already in hand.
+                      key={hydrated ? "session" : "opening"}
+                      opening={!hydrated}
                       running={running}
                       runStartedAt={runStartedAt}
                       activity={barActivity}

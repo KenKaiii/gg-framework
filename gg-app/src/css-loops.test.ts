@@ -121,6 +121,34 @@ describe("looping CSS animations", () => {
   });
 });
 
+// Guard: the preview/map slot keeps its panel mounted while closed (opacity 0,
+// zero width). Its loops must rest there and play again once it opens.
+describe("closed side panel", () => {
+  const css = (SHEETS["./Studio.css"] ?? "").replace(/\/\*[\s\S]*?\*\//g, "");
+  const bodies = (selector: string): string[] =>
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => (m[1] ?? "").split(",").some((s) => s.trim() === selector))
+      .map((m) => m[2] ?? "");
+
+  it("pauses its loops while it is closed", () => {
+    expect(bodies(".studio-aside:not([data-open])").join("\n")).toMatch(
+      /--loop-play-state:\s*paused;/,
+    );
+  });
+
+  it("lets them play again once it is open", () => {
+    // Open, nothing overrides the window's own level, so focus resumes them.
+    for (const selector of [".studio-aside", ".studio-aside[data-open]", ".studio-aside-panel"]) {
+      expect(bodies(selector).join("\n"), selector).not.toContain("--loop-play-state");
+    }
+    // The loop it was added for reads the switch.
+    const preview = SHEETS["./AppPreview.css"] ?? "";
+    const sweep = /\.pv-progress::before \{([^}]*)\}/.exec(preview)?.[1] ?? "";
+    expect(sweep).toContain("pv-sweep");
+    expect(sweep).toContain(`animation-play-state: ${LOOP_STATE}`);
+  });
+});
+
 // Guard: the What's new window follows the Studio: the app's sans and the
 // theme's tokens, so it reads right in light and dark alike.
 describe("What's new window", () => {

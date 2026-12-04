@@ -269,6 +269,7 @@ export function mergeSidebar(
   background: readonly BackgroundSession[] = [],
   /** How many of a project's listed sessions to show (pinned ones always show). */
   limitOf: (project: string) => number = () => SIDEBAR_SESSIONS,
+  settled: readonly SettledSession[] = [],
 ): SidebarProject[] {
   const byPath = new Map<string, SidebarProject>();
   const order: SidebarProject[] = [];
@@ -342,6 +343,7 @@ export function mergeSidebar(
   }
   for (const project of order) {
     addBackgroundRows(project, background, "code", (b) => projectFor(b) === project);
+    markSettled(project, settled, "code", (b) => projectFor(b) === project);
     markBackground(project.sessions, background);
     project.busy = project.sessions.some((s) => s.status === "run");
   }
@@ -435,6 +437,94 @@ export function backgroundKey(background: readonly BackgroundSession[]): string 
  * switched away mid-run) show as working, or as waiting on you; opening one
  * picks it back up.
  */
+/** A background session whose run just ended, with the mark for how it ended. */
+export interface SettledSession {
+  session: BackgroundSession;
+  status: SessionStatus;
+}
+
+/** Pure: the mark for how a background run ended. */
+export function outcomeStatus(outcome: BackgroundSessionEnd["outcome"]): SessionStatus {
+  if (outcome === "failed") return "bad";
+  if (outcome === "aborted") return "stop";
+  return "ok";
+}
+
+/**
+ * Pure: a background session whose run just ended keeps its row, marked with
+ * how it ended, until the lists are read again. Without this it vanished (a
+ * new session not listed yet) or flashed ✗ (its listing still said unfinished).
+ */
+export function markSettled(
+  project: SidebarProject,
+  settled: readonly SettledSession[],
+  mode: "code" | "chat" | "motion",
+  belongs: (b: BackgroundSession) => boolean = (b) => norm(b.cwd) === project.path,
+): void {
+  for (const { session: b, status } of settled) {
+    if (b.mode !== mode || !b.sessionPath || !belongs(b)) continue;
+    const key = sessionKey(b.sessionPath);
+    const row = project.sessions.find((r) => r.path !== null && sessionKey(r.path) === key);
+    if (row) {
+      // A window that has it open knows best.
+      if (row.windowLabel === null) row.status = status;
+      continue;
+    }
+    project.sessions.unshift({
+      key: b.sessionPath,
+      title: b.title?.trim() || UNTITLED,
+      path: b.sessionPath,
+      status,
+      windowLabel: null,
+      here: false,
+      mode,
+      when: "now",
+      ...(mode === "chat" ? { chatAgent: b.chatAgent } : {}),
+    });
+  }
+}
+
+/** Long enough for the lists to be read again after a background run ends. */
+const SETTLE_MS = 15_000;
+
+/** Background sessions whose runs just ended, held briefly so their rows stay put (see markSettled). */
+export function useSettledSessions(
+  background: readonly BackgroundSession[],
+): readonly SettledSession[] {
+  const [settled, setSettled] = useState<SettledSession[]>([]);
+  // What the sidebar showed as working, including sessions it only fetched.
+  const shown = useRef(background);
+  useEffect(() => {
+    shown.current = background;
+  }, [background]);
+  useEffect(
+    () =>
+      subscribe((e) => {
+        if (e.type !== "background_sessions") return;
+        const data = e.data as { ended?: unknown } | null;
+        if (!Array.isArray(data?.ended)) return;
+        const now = (data.ended as BackgroundSessionEnd[]).flatMap((end) => {
+          const key = sessionKey(end.sessionPath);
+          const b = shown.current.find((x) => x.sessionPath && sessionKey(x.sessionPath) === key);
+          return b ? [{ session: b, status: outcomeStatus(end.outcome) }] : [];
+        });
+        if (now.length === 0) return;
+        const keys = new Set(now.map((x) => sessionKey(x.session.sessionPath!)));
+        setSettled((cur) => [
+          ...cur.filter((x) => !keys.has(sessionKey(x.session.sessionPath!))),
+          ...now,
+        ]);
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (settled.length === 0) return;
+    const timer = setTimeout(() => setSettled([]), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [settled]);
+  return settled;
+}
+
 export function markBackground(
   rows: readonly SidebarSession[],
   background: readonly BackgroundSession[],
@@ -636,6 +726,7 @@ export function continuedSidebar(
   continued: ReadonlyMap<string, string>,
   self: string = windowLabel,
   limitOf?: (project: string) => number,
+  settled: readonly SettledSession[] = [],
 ): SidebarProject[] {
   const sessions = new Map(
     [...(lists?.sessions ?? new Map<string, readonly RecentSession[]>())].map(([path, rows]) => [
@@ -647,7 +738,9 @@ export function continuedSidebar(
     x.sessionPath ? { ...x, sessionPath: latestFile(x.sessionPath, continued) } : x;
   const live = continued.size === 0 ? windows : windows.map(latest);
   const held = continued.size === 0 ? background : background.map(latest);
-  const out = mergeSidebar(lists?.projects ?? [], sessions, live, self, marks, held, limitOf);
+  const done =
+    continued.size === 0 ? settled : settled.map((x) => ({ ...x, session: latest(x.session) }));
+  const out = mergeSidebar(lists?.projects ?? [], sessions, live, self, marks, held, limitOf, done);
   for (const project of out) if (lists?.more?.has(project.path)) project.more = true;
   if (continued.size > 0) {
     for (const project of out)
@@ -673,6 +766,7 @@ export function useSidebarProjects(
 } {
   const windows = useWindowSessions();
   const background = useBackgroundSessions(windows);
+  const settled = useSettledSessions(background);
   useUnreadTracking(windows, background, windowLabel);
   useSessionAlerts(windows, background, windowLabel, onAlerts);
   const marks = useSessionMarks();
@@ -794,6 +888,7 @@ export function useSidebarProjects(
         continued,
         windowLabel,
         (p) => depthOf(depths, p),
+        settled,
       );
     }
     // A project whose name matches keeps its usual list; the rest show their matches.
@@ -807,8 +902,9 @@ export function useSidebarProjects(
       continued,
       windowLabel,
       (p) => (search.has(p) ? SEARCH_RESULTS : depthOf(depths, p)),
+      settled,
     );
-  }, [lists, windows, marks, background, continued, depths, search]);
+  }, [lists, windows, marks, background, settled, continued, depths, search]);
   return { projects, windows, loading: lists === null, reload };
 }
 
@@ -920,6 +1016,7 @@ export function mergeModeSessions(
   self: string,
   marks: SessionMarks = NO_MARKS,
   background: readonly BackgroundSession[] = [],
+  settled: readonly SettledSession[] = [],
 ): ModeRow[] {
   const project: SidebarProject = {
     name: mode === "chat" ? "Chats" : "Videos",
@@ -964,6 +1061,7 @@ export function mergeModeSessions(
     else project.sessions.unshift(live);
   }
   addBackgroundRows(project, background, mode);
+  markSettled(project, settled, mode);
   markBackground(project.sessions, background);
   project.busy = project.sessions.some((s) => s.status === "run");
   return project.sessions.map((session) => ({ session, project }));
@@ -1029,6 +1127,7 @@ export function useModeList(
   const [error, setError] = useState<string | null>(null);
   const marks = useSessionMarks();
   const background = useBackgroundSessions(windows);
+  const settled = useSettledSessions(background);
   // A goal's saved state, or a chat's or video's file, moves on when its
   // session goes to or stops in the background.
   const backgroundSignal = view === "code" ? "" : backgroundKey(background);
@@ -1071,8 +1170,9 @@ export function useModeList(
       windowLabel,
       marks,
       background,
+      settled,
     );
-  }, [lists, view, windows, marks, background]);
+  }, [lists, view, windows, marks, background, settled]);
   const loading = view !== "code" && error === null && lists?.view !== view;
   return { rows, loading, error };
 }

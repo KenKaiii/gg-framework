@@ -1,3 +1,4 @@
+import { stoppedText } from "./run-stopped";
 import { useCallback, useEffect, useRef } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { isHookKind, type HookKind } from "./HookNotice";
@@ -609,6 +610,54 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     [planReviewPathRef, planReviewContentRef, setPlanReview],
   );
 
+  // A session switched back to: its context, plan steps, queue and the run's
+  // token total come from the sidecar (`ready`, or the state a window fetches
+  // when it opens the session), not only with its next turn. `fresh`: the
+  // window just cleared its view, so the run's total replaces what it showed.
+  const restoreSessionProgress = useCallback(
+    (d: Record<string, unknown>, fresh: boolean) => {
+      if (typeof d.contextTokens === "number") setContextTokens(d.contextTokens);
+      const progress = d.running === true ? parseRunProgress(d.runProgress) : null;
+      if (fresh) {
+        tokensRef.current = progress?.outputTokens ?? 0;
+        setTokens(tokensRef.current);
+      } else if (progress && progress.outputTokens > tokensRef.current) {
+        tokensRef.current = progress.outputTokens;
+        setTokens(progress.outputTokens);
+      }
+      if (d.planProgress !== undefined) {
+        const { total, completed } = parsePlanProgress(d.planProgress);
+        planTotalRef.current = total;
+        planDoneRef.current = completed;
+        setPlanTotal(total);
+        setPlanDone(completed);
+      }
+      const queue = parseQueued(d.queued);
+      if (queue) {
+        setQueuedCount(queue.count);
+        setQueuedMessages(queue.messages);
+        queueSnapshotRef.current = queue.messages;
+        // The window rebuilds these bubbles from the same list, so they
+        // clear as the agent takes them, like ones sent from here.
+        for (const m of queue.messages) {
+          const seen = queue.messages.filter((q) => q.text === m.text).length;
+          if (seen > (ackedQueueTextsRef.current.get(m.text) ?? 0))
+            ackedQueueTextsRef.current.set(m.text, seen);
+        }
+      }
+    },
+    [
+      setContextTokens,
+      setTokens,
+      setPlanTotal,
+      setPlanDone,
+      setQueuedCount,
+      setQueuedMessages,
+      planTotalRef,
+      planDoneRef,
+    ],
+  );
+
   const handleEvent = useCallback(
     (e: SidecarEvent) => {
       handleActivityEvent?.(e);
@@ -628,36 +677,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // A reconnecting window picks the review box back up for a plan the
           // sidecar is still holding for the user.
           openPlanReview(d.pendingPlan);
-          setTasks((d.tasks as BackgroundTask[] | undefined) ?? []);
-          // A session switched back to: its context, plan steps and queue come
-          // with the frame, not only with its next turn.
-          if (typeof d.contextTokens === "number") setContextTokens(d.contextTokens);
-          // ...and a run in progress keeps counting from its real total, not from 0.
-          const progress = readyState.running ? parseRunProgress(d.runProgress) : null;
-          if (progress && progress.outputTokens > tokensRef.current) {
-            tokensRef.current = progress.outputTokens;
-            setTokens(progress.outputTokens);
-          }
-          if (d.planProgress !== undefined) {
-            const { total, completed } = parsePlanProgress(d.planProgress);
-            planTotalRef.current = total;
-            planDoneRef.current = completed;
-            setPlanTotal(total);
-            setPlanDone(completed);
-          }
-          const queue = parseQueued(d.queued);
-          if (queue) {
-            setQueuedCount(queue.count);
-            setQueuedMessages(queue.messages);
-            queueSnapshotRef.current = queue.messages;
-            // The window rebuilds these bubbles from the same list, so they
-            // clear as the agent takes them, like ones sent from here.
-            for (const m of queue.messages) {
-              const seen = queue.messages.filter((q) => q.text === m.text).length;
-              if (seen > (ackedQueueTextsRef.current.get(m.text) ?? 0))
-                ackedQueueTextsRef.current.set(m.text, seen);
-            }
-          }
+          setTasks(Array.isArray(d.tasks) ? (d.tasks as BackgroundTask[]) : []);
+          restoreSessionProgress(d, d.fromState === true);
           setStatus(readyState.runState === "cancelling" ? "cancelling..." : "ready");
           // Close question cards this daemon can't answer (a restart killed
           // their run), so none is left as a dead button.
@@ -677,9 +698,13 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           }
           // A goal cut off by the restart picks itself back up (a briefing
           // asks its question again), as it does when its window opens.
-          if (readyState.goal?.needsResume) onGoalNeedsResume?.();
+          // (Opening the session resumes it itself; this is for a reconnect.)
+          if (readyState.goal?.needsResume && d.fromState !== true) onGoalNeedsResume?.();
           break;
         }
+        case "run_stopped":
+          pushItem({ kind: "info", id: nextId(), text: stoppedText(d.source as string | null) });
+          break;
         case "live_preview_prompt": {
           // Sent from the live preview chat on the running web app: show the
           // typed words and the picked element, not the context block the agent
@@ -1695,6 +1720,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       stickToBottomRef,
       liveText,
       openPlanReview,
+      restoreSessionProgress,
       onGoalNeedsResume,
       onRunEnd,
     ],

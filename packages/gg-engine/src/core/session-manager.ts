@@ -258,7 +258,9 @@ export interface AppMarkerPayload extends RecordedPosition {
     /** The conversation opened somewhere new for its branch; `data` carries { text }. */
     | "checkout"
     /** A PR card; `data` carries { owner, repo, number, url, after? }. */
-    | "pr_card";
+    | "pr_card"
+    /** The user stopped a run; `data` carries { source } (esc, button, goal_pause, live_preview). */
+    | "run_stopped";
   afterMessageCount: number;
   /** Kind-specific display fields (reason/title/headline/kenSent/counts/…). */
   data: Record<string, unknown>;
@@ -1767,7 +1769,8 @@ export class SessionManager {
             kind === "security" ||
             kind === "shell" ||
             kind === "checkout" ||
-            kind === "pr_card")
+            kind === "pr_card" ||
+            kind === "run_stopped")
         ) {
           return [
             {

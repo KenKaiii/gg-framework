@@ -208,3 +208,21 @@ describe("detached sessions: how a run ended", () => {
     expect(announce).toHaveBeenLastCalledWith([]);
   });
 });
+
+describe("why a session stays without a window", () => {
+  // Regression: an idle session kept only for its dev server was logged as
+  // "working", which read as a live run after it had stopped.
+  it("says working only while it works", () => {
+    const { add, reg } = setup();
+    const a = add("a", "/s/a.jsonl", true);
+    expect(reg.reasonFor("a")).toBe("working");
+    a.busy = false;
+    a.apps = true;
+    expect(reg.reasonFor("a")).toBe("background processes");
+    a.apps = false;
+    a.waiting = true;
+    expect(reg.reasonFor("a")).toBe("waiting on the user");
+    a.waiting = false;
+    expect(reg.reasonFor("a")).toBeNull();
+  });
+});

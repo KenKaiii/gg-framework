@@ -2,18 +2,14 @@
 // for clicks and short, muffled square/triangle notes (an old terminal heard
 // through a wall) for outcomes. Quiet and short on purpose: nothing rings on.
 
+import { restAfter, soundContext } from "./sound-context";
+
 export type SynthSound =
   "click" | "hover" | "done" | "warning" | "error" | "updateReady" | "xp" | "levelUp";
 
-let shared: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
-
-function context(): AudioContext | null {
-  if (typeof window === "undefined" || typeof window.AudioContext !== "function") return null;
-  shared ??= new window.AudioContext();
-  if (shared.state === "suspended") void shared.resume().catch(() => {});
-  return shared;
-}
+/** When the last source scheduled stops, in context seconds. */
+let lastStop = 0;
 
 function noiseBuffer(ac: AudioContext): AudioBuffer {
   if (noise) return noise;
@@ -38,6 +34,7 @@ function tick(ac: AudioContext, out: AudioNode, at: number, freq: number, gain: 
   src.connect(band).connect(env).connect(out);
   src.start(at);
   src.stop(at + 0.04);
+  lastStop = Math.max(lastStop, at + 0.04);
 }
 
 /** One muffled note: soft attack, quick exponential fall. */
@@ -65,6 +62,7 @@ function note(
   osc.connect(low).connect(env).connect(out);
   osc.start(at);
   osc.stop(at + length + 0.02);
+  lastStop = Math.max(lastStop, at + length + 0.02);
 }
 
 const C5 = 523.25;
@@ -79,7 +77,7 @@ const A3 = 220;
 
 /** Play one cue at `volume` (0–1). Silent where Web Audio isn't available. */
 export function playSynth(sound: SynthSound, volume: number): void {
-  const ac = context();
+  const ac = soundContext();
   if (!ac) return;
   const out = ac.createGain();
   out.gain.value = volume;
@@ -128,4 +126,5 @@ export function playSynth(sound: SynthSound, volume: number): void {
       note(ac, out, t + 0.375, A5 * 2, 0.4, 0.06, "triangle", 3000);
       break;
   }
+  restAfter(ac, lastStop);
 }

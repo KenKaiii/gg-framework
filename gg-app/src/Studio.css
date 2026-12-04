@@ -2126,8 +2126,9 @@ html.pin-grabbing * {
   padding: 0 var(--space-6);
   border: 0;
   border-radius: var(--radius-button);
-  background: rgb(var(--ink-rgb) / 0.03);
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
+  /* The message box's well: a darker fill and no border. The ring is for focus. */
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px transparent;
   color: var(--text);
   font-family: var(--sans);
   font-size: var(--fs-base);
@@ -2144,7 +2145,7 @@ html.pin-grabbing * {
   opacity: 1;
 }
 .cs-field:hover {
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.22);
+  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 .cs-field:focus-visible {
   box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.45);
@@ -2438,8 +2439,8 @@ button.ilink {
   padding: 0 var(--space-6);
   border: 0;
   border-radius: var(--radius-button);
-  background: rgb(var(--ink-rgb) / 0.03);
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px transparent;
   font-family: var(--sans);
   font-size: var(--fs-base);
 }
@@ -2451,7 +2452,7 @@ textarea.modal-input {
   font: inherit;
 }
 .modal-input:hover {
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.22);
+  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 .modal-input:focus {
   border-color: transparent;
@@ -4077,6 +4078,10 @@ textarea.modal-input {
    grows over it; its nudge back to the opening start waits until it's gone. */
 .studio-aside:not([data-open]) {
   justify-content: flex-end;
+  /* The closed slot keeps its panel mounted at opacity 0, and a loop in it
+     (the preview's "looking for a dev server" sweep) kept every focused window
+     drawing 60 frames a second for nothing. Unseen loops rest. */
+  --loop-play-state: paused;
 }
 .studio-aside:not([data-open]) > .studio-aside-panel {
   opacity: 0;

@@ -1090,5 +1090,8 @@ describe("renderApprovedPlanSection", () => {
     const section = await renderApprovedPlanSection(path.join(cwd, "plan.md"));
     expect(section).toContain("write `[DONE:n]` (e.g. `[DONE:1]`) in your reply text");
     expect(section).toContain("a marker inside a tool call");
+    // Regression: steps finished without a marker were caught up at the end
+    // of a later status reply, reading as work done after it.
+    expect(section).toContain("Write it the moment that step is finished");
   });
 });

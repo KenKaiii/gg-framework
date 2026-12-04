@@ -1120,12 +1120,14 @@ pub(crate) fn parse_cancel_response(
 pub(crate) async fn agent_cancel(
     webview: WebviewWindow,
     client: State<'_, reqwest::Client>,
+    source: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
     let gg_sid = session_for(&webview).ok_or("session not ready")?;
     let response = client
         .post(format!("{}/cancel", sidecar_base(port)))
         .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({ "source": source }))
         .send()
         .await
         .map_err(|e| e.to_string())?;

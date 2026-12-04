@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import {
   getGitShipState,
   shipGitChanges,
@@ -7,11 +8,12 @@ import {
   type GitShipResult,
   type GitShipStatus,
 } from "./agent";
+import { FloatingSurface } from "./FloatingSurface";
 import { Modal } from "./Modal";
 import { PixelCheck } from "./PixelCheck";
-import { ShimmerText } from "./ShimmerText";
 import { ModalDismissButton } from "./modal-embed";
-import { FormActions, FormField, Pill, SetNote, TextArea } from "./settings-ui";
+import { useAnchoredPopover, useScrollEdges } from "./popover";
+import { FormActions, Pill, SetNote, TextArea } from "./settings-ui";
 import { toast } from "./toast";
 import { pluralize } from "./workspace-title";
 
@@ -20,7 +22,6 @@ const COMMITS: ReadonlySet<GitShipActionKind> = new Set([
   "commit_push",
   "commit_push_pr",
 ]);
-const PRS: ReadonlySet<GitShipActionKind> = new Set(["commit_push_pr", "push_pr"]);
 const AGENT_BUSY = "Committing and pushing waits until the agent finishes.";
 
 export interface ShipFailure {
@@ -67,6 +68,29 @@ export function shipSummary({ state, action }: GitShipStatus): string {
   }
 }
 
+/** The menu's heading: what is waiting to go out. */
+export function shipHeading({ state, action }: GitShipStatus): string {
+  if (COMMITS.has(action.kind)) return pluralize(state.changes, "changed file", "changed files");
+  return pluralize(state.ahead, "unpushed commit", "unpushed commits");
+}
+
+// A commit keeps running after its menu closes, and the title row remounts
+// when a panel opens: the step in flight lives here so the key never offers a
+// second commit over the first.
+const shipRuns = new Map<string, string>();
+const runListeners = new Set<() => void>();
+
+function setShipRun(key: string, step: string | null): void {
+  if (step === null) shipRuns.delete(key);
+  else shipRuns.set(key, step);
+  for (const listener of runListeners) listener();
+}
+
+function subscribeRuns(listener: () => void): () => void {
+  runListeners.add(listener);
+  return () => runListeners.delete(listener);
+}
+
 /** What the agent is asked when shipping is blocked or failed. */
 export function shipFixPrompt(label: string, problem: string, detail = ""): string {
   const said = detail.trim() ? `\n\nGit said:\n\`\`\`\n${detail.trim()}\n\`\`\`` : "";
@@ -94,174 +118,236 @@ export function shippedToast(
 
 interface ModalProps {
   status: GitShipStatus;
-  /** Opens with this error showing (a pull that failed without a modal). */
-  initialFailure?: ShipFailure | null;
+  /** A commit, push or pull that failed; without one the action is blocked. */
+  failure?: ShipFailure | null;
   onClose: () => void;
-  onShipped: (result: GitShipResult) => void;
   onAskAgent?: AskAgent;
-  onShowChanges: () => void;
 }
 
 /**
- * Confirm before the ship button commits, pushes or opens a PR: where it
- * goes, an AI-written commit message the user can edit (even while it is
- * being written), and the file count. Git's own error shows here on failure,
- * with a way to hand it to the agent.
+ * Why the ship key can't go through: the blocked reason, or git's own error
+ * after a failed commit, push or pull, with a way to hand it to the agent.
  */
 export function GitShipModal({
   status,
-  initialFailure = null,
+  failure = null,
   onClose,
-  onShipped,
   onAskAgent,
-  onShowChanges,
 }: ModalProps): React.ReactElement {
-  const { action, state } = status;
-  const commits = COMMITS.has(action.kind);
-  const [message, setMessage] = useState("");
-  const [writing, setWriting] = useState(commits && !initialFailure);
-  const [fallback, setFallback] = useState(false);
-  const touched = useRef(false);
-  const [running, setRunning] = useState(false);
-  const [failure, setFailure] = useState<ShipFailure | null>(initialFailure);
-  const messageId = useId();
-  const hintId = useId();
+  const { action } = status;
+  const problem = failure?.error ?? action.reason ?? "";
+  const detail = failure?.detail ?? "";
 
-  useEffect(() => {
-    if (!commits || initialFailure) return;
-    let cancelled = false;
-    writeGitCommitMessage()
-      .then((written) => {
-        if (cancelled) return;
-        // Never replace what the user already typed.
-        if (!touched.current) {
-          setMessage(written.body ? `${written.subject}\n\n${written.body}` : written.subject);
-        }
-        setFallback(!written.generated);
-      })
-      .catch(() => {
-        if (!cancelled) setFallback(true);
-      })
-      .finally(() => {
-        if (!cancelled) setWriting(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [commits, initialFailure]);
-
-  async function run(newBranch: boolean): Promise<void> {
-    setRunning(true);
-    try {
-      const response = await shipGitChanges(action.kind, message.trim(), newBranch);
-      if (response.ok) {
-        onShipped(response.result);
-        return;
-      }
-      setFailure({ error: response.error, detail: response.detail });
-    } catch (error) {
-      setFailure({ error: error instanceof Error ? error.message : String(error), detail: "" });
-    }
-    setRunning(false);
-  }
-
-  function ask(problem: string, detail: string): void {
+  function ask(): void {
     if (onAskAgent?.(shipFixPrompt(action.label, problem, detail), `Fix: ${action.label}`)) {
       onClose();
     }
   }
 
-  const close = (): void => {
-    if (!running) onClose();
-  };
-
-  if (action.kind === "blocked" || failure) {
-    const problem = failure?.error ?? action.reason ?? "";
-    const detail = failure?.detail ?? "";
-    return (
-      <Modal title={action.label} onClose={close}>
-        <SetNote tone={failure ? "bad" : undefined}>{problem}</SetNote>
-        {detail && <pre className="git-ship-detail">{detail}</pre>}
-        <FormActions>
-          <ModalDismissButton onClick={close}>Close</ModalDismissButton>
-          {onAskAgent && (
-            <Pill primary onClick={() => ask(problem, detail)}>
-              Ask GG to fix
-            </Pill>
-          )}
-        </FormActions>
-      </Modal>
-    );
-  }
-
-  const ready = !running && (!commits || message.trim().length > 0);
-  const hint = fallback
-    ? "Couldn't write one with AI. Edit it before committing."
-    : PRS.has(action.kind)
-      ? "The first line is the commit subject and the pull request title."
-      : "The first line is the commit subject.";
-
   return (
-    <Modal title={action.label} onClose={close}>
-      <SetNote>
-        {shipSummary(status)}
-        {commits && state.changes > 0 && (
-          <>
-            {" "}
-            <button type="button" className="ilink" onClick={onShowChanges}>
-              Review the changes
-            </button>
-          </>
-        )}
-      </SetNote>
-      {commits && (
-        <FormField label="Commit message" htmlFor={messageId} hint={hint} hintId={hintId}>
-          <div className="git-ship-msg">
-            <TextArea
-              id={messageId}
-              value={message}
-              rows={6}
-              disabled={running}
-              aria-busy={writing}
-              aria-describedby={hintId}
-              placeholder={writing ? "" : "What changed, and why"}
-              onChange={(e) => {
-                touched.current = true;
-                setMessage(e.target.value);
-              }}
-            />
-            {/* Sits in the empty field; typing over it still works and hides it. */}
-            {writing && !message && (
-              <span className="git-ship-writing" aria-hidden="true">
-                <ShimmerText base="var(--text-dim)" bright="var(--text)">
-                  GG is reading your changes and writing a commit message…
-                </ShimmerText>
-              </span>
-            )}
-          </div>
-          <span className="sr-only" role="status">
-            {writing ? "Writing a commit message from your changes." : ""}
-          </span>
-        </FormField>
-      )}
+    <Modal title={action.label} onClose={onClose}>
+      <SetNote tone={failure ? "bad" : undefined}>{problem}</SetNote>
+      {detail && <pre className="git-ship-detail">{detail}</pre>}
       <FormActions>
-        <ModalDismissButton onClick={close} disabled={running}>
-          Cancel
-        </ModalDismissButton>
-        {action.canBranch && (
-          <Pill
-            disabled={!ready}
-            title={`Commit on a new branch and open a pull request instead of pushing to ${state.branch ?? "this branch"}`}
-            onClick={() => void run(true)}
-          >
-            Open a PR instead
+        <ModalDismissButton onClick={onClose}>Close</ModalDismissButton>
+        {onAskAgent && (
+          <Pill primary onClick={ask}>
+            Ask GG to fix
           </Pill>
         )}
-        <Pill primary disabled={!ready} onClick={() => void run(false)}>
-          {running ? busyWord(action.kind) : action.label}
-        </Pill>
       </FormActions>
     </Modal>
+  );
+}
+
+/** Its place in the menu's entrance: rows follow the panel in, one beat apart. */
+const beat = (i: number): React.CSSProperties => ({ "--i": i }) as React.CSSProperties;
+
+function ShipRow({
+  label,
+  note,
+  index,
+  disabled = false,
+  focus = false,
+  onClick,
+}: {
+  label: string;
+  note: string;
+  index: number;
+  disabled?: boolean;
+  /** Takes focus when the menu opens, so Enter runs it. */
+  focus?: boolean;
+  onClick: () => void;
+}): React.ReactElement {
+  return (
+    <button
+      type="button"
+      className="ship-row pop-row"
+      style={beat(index)}
+      disabled={disabled}
+      // The keys' ░▒▓ fill on hover and press (dust.ts).
+      data-dust=""
+      data-pop-focus={focus || undefined}
+      onClick={onClick}
+    >
+      <span className="ship-row-label">{label}</span>
+      <span className="ship-row-note">{note}</span>
+    </button>
+  );
+}
+
+interface MenuProps {
+  status: GitShipStatus;
+  /** The message couldn't be written with AI: ask for one instead of offering blank. */
+  unwritten?: boolean;
+  /** Opened from the keyboard: focus lands on the first row, lit. A click leaves the rows unlit. */
+  keyboard?: boolean;
+  id: string;
+  ref: React.Ref<HTMLDivElement>;
+  style: React.CSSProperties;
+  /** Run the action with plain git; a blank message is written from the changes first. */
+  onRun: (message: string, newBranch: boolean) => void;
+  /** Hand the commit to the agent (checks, review, commit, push). */
+  onReview?: () => void;
+  onShowChanges: () => void;
+}
+
+/**
+ * The ship key's menu: a row per way out. The agent checks and reviews first,
+ * or plain git goes now, with a message the user types or leaves blank for GG
+ * to write. Nothing is written while it is open; a press closes it and the key
+ * carries the progress.
+ */
+export function ShipMenu({
+  status,
+  unwritten = false,
+  keyboard = false,
+  id,
+  ref,
+  style,
+  onRun,
+  onReview,
+  onShowChanges,
+}: MenuProps): React.ReactElement {
+  const { action, state } = status;
+  const commits = COMMITS.has(action.kind);
+  const canReview = commits && onReview !== undefined;
+  const [message, setMessage] = useState("");
+  const titleId = useId();
+  const noteId = useId();
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const onScroll = useScrollEdges(rowsRef, true);
+  const ready = !commits || !unwritten || message.trim().length > 0;
+  // Enter goes to the review when there is one; otherwise straight to typing.
+  const typing = commits && (unwritten || !canReview);
+
+  // Arrow keys walk the rows; inside the message they stay the caret's. Opened
+  // by a click, focus rests on the list itself: Enter still runs the first row.
+  function walkRows(event: React.KeyboardEvent<HTMLDivElement>): void {
+    const rows = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(".ship-row:not(:disabled)"),
+    );
+    const down = event.key === "ArrowDown";
+    if (event.target === rowsRef.current) {
+      if (event.key === "Enter") rows[0]?.click();
+      else if (down || event.key === "ArrowUp") rows[down ? 0 : rows.length - 1]?.focus();
+      else return;
+      event.preventDefault();
+      return;
+    }
+    if (!down && event.key !== "ArrowUp") return;
+    if (!(event.target instanceof HTMLButtonElement)) return;
+    const at = rows.indexOf(event.target);
+    if (at < 0) return;
+    event.preventDefault();
+    rows[(at + (down ? 1 : -1) + rows.length) % rows.length]?.focus();
+  }
+
+  return (
+    <div
+      ref={ref}
+      id={id}
+      // `studio` puts the rows in reach of the dust fill, which the shell scopes.
+      className="studio pop-panel ship-menu"
+      data-side="below"
+      role="dialog"
+      aria-labelledby={titleId}
+      style={style}
+      onKeyDown={walkRows}
+    >
+      <header className="pop-head">
+        <h2 id={titleId} className="pop-title">
+          {shipHeading(status)}
+        </h2>
+        {commits && state.changes > 0 && (
+          <button type="button" className="ilink pop-count" onClick={onShowChanges}>
+            View changes
+          </button>
+        )}
+      </header>
+      <div
+        ref={rowsRef}
+        className="pop-scroll pop-body ship-rows"
+        tabIndex={-1}
+        data-pop-focus={!typing && !keyboard ? true : undefined}
+        onScroll={onScroll}
+      >
+        {canReview && (
+          <>
+            <ShipRow
+              label="Review & commit"
+              note={`GG checks and reviews it, then ${state.hasRemote ? "pushes" : "commits"}`}
+              index={0}
+              focus={!typing && keyboard}
+              onClick={onReview}
+            />
+            <div className="ship-divider pop-row" style={beat(1)} role="separator" />
+          </>
+        )}
+        {commits && (
+          <TextArea
+            className="ship-msg pop-row"
+            style={beat(1)}
+            value={message}
+            rows={2}
+            aria-label="Commit message"
+            aria-describedby={unwritten ? noteId : undefined}
+            placeholder={
+              unwritten ? "What changed, and why" : "Message, or leave blank and GG writes it"
+            }
+            data-pop-focus={typing || undefined}
+            onChange={(e) => setMessage(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || !ready) return;
+              e.preventDefault();
+              onRun(message, false);
+            }}
+          />
+        )}
+        {unwritten && (
+          <p id={noteId} className="ship-note" role="alert">
+            Couldn&apos;t write one with AI. Type one to commit.
+          </p>
+        )}
+        <ShipRow
+          label={action.label}
+          note={commits ? "Straight away, with no review" : shipSummary(status).replace(/\.$/, "")}
+          index={2}
+          disabled={!ready}
+          focus={!commits && keyboard}
+          onClick={() => onRun(message, false)}
+        />
+        {action.canBranch && (
+          <ShipRow
+            label="Open a PR instead"
+            note={`From a new branch, leaving ${state.branch ?? "this branch"} as it is`}
+            index={3}
+            disabled={!ready}
+            onClick={() => onRun(message, true)}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -275,29 +361,48 @@ interface ButtonProps {
   /** The project: a remount (the title row moving when a panel opens) shows its last status at once. */
   project?: string | null;
   onShipped: (result: GitShipResult) => void;
+  /** Hand the commit to the agent (`/commit`); absent when the project has no such command. */
+  onReview?: () => boolean;
   onAskAgent?: AskAgent;
   onShowChanges: () => void;
 }
 
 /**
  * The title bar's one ship key. Its label follows the repo (Commit & push,
- * Push, Pull); a pull runs at once, everything else confirms first.
+ * Push, Pull); a pull runs at once, everything else opens a menu under the key,
+ * then runs here with the menu closed and the key naming the step in flight.
  */
 export function ShipButton({
   running,
   refreshKey,
   project = null,
   onShipped,
+  onReview,
   onAskAgent,
   onShowChanges,
 }: ButtonProps): React.ReactElement | null {
   const [status, setStatus] = useState<GitShipStatus | null>(() =>
     project ? (lastShipStatus.get(project) ?? null) : null,
   );
-  const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState<{ unwritten: boolean; keyboard: boolean } | null>(null);
+  const [problem, setProblem] = useState<{ failure: ShipFailure | null } | null>(null);
   const [pulling, setPulling] = useState(false);
-  const [pullFailure, setPullFailure] = useState<ShipFailure | null>(null);
+  const { anchorRef, popoverRef, style } = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>(
+    menu !== null,
+    () => setMenu(null),
+    "below",
+  );
+  const menuId = useId();
   const [version, setVersion] = useState(0);
+  const runKey = project ?? "";
+  const step = useSyncExternalStore(subscribeRuns, () => shipRuns.get(runKey) ?? null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // The repo can move outside GG (a push from a terminal): re-read on focus.
   useEffect(() => {
@@ -327,21 +432,51 @@ export function ShipButton({
   const locked = running ? AGENT_BUSY : status.locked;
 
   const shipped = (result: GitShipResult): void => {
-    setOpen(false);
-    setPullFailure(null);
+    setProblem(null);
     setVersion((v) => v + 1);
     onShipped(result);
   };
+
+  // The menu is closed by now: a failure opens a dialog, or toasts when this key
+  // was remounted meanwhile and can no longer show one.
+  const failed = (failure: ShipFailure): void => {
+    if (mounted.current) setProblem({ failure });
+    else toast(failure.error, "error");
+  };
+
+  async function run(message: string, newBranch: boolean): Promise<void> {
+    const kind = action.kind;
+    setMenu(null);
+    let text = message.trim();
+    try {
+      if (COMMITS.has(kind) && !text) {
+        setShipRun(runKey, "Writing…");
+        const written = await writeGitCommitMessage().catch(() => null);
+        if (!written?.generated) {
+          if (mounted.current) setMenu({ unwritten: true, keyboard: false });
+          else toast("Couldn't write a commit message. Nothing was committed.", "error");
+          return;
+        }
+        text = written.body ? `${written.subject}\n\n${written.body}` : written.subject;
+      }
+      setShipRun(runKey, busyWord(kind));
+      const response = await shipGitChanges(kind, text, newBranch);
+      if (response.ok) shipped(response.result);
+      else failed({ error: response.error, detail: response.detail });
+    } catch (error) {
+      failed({ error: error instanceof Error ? error.message : String(error), detail: "" });
+    } finally {
+      setShipRun(runKey, null);
+      if (mounted.current) setVersion((v) => v + 1);
+    }
+  }
 
   async function pull(): Promise<void> {
     setPulling(true);
     try {
       const response = await shipGitChanges("pull", "");
       if (response.ok) shipped(response.result);
-      else {
-        setPullFailure({ error: response.error, detail: response.detail });
-        setOpen(true);
-      }
+      else setProblem({ failure: { error: response.error, detail: response.detail } });
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), "error");
       setVersion((v) => v + 1);
@@ -361,37 +496,74 @@ export function ShipButton({
 
   const blocked = action.kind === "blocked";
   const files = COMMITS.has(action.kind) ? status.state.changes : 0;
-  const label = pulling ? "Pulling…" : shipKeyWord(action.kind);
+  const busy = pulling ? "Pulling…" : step;
+  const label = busy ?? shipKeyWord(action.kind);
   return (
     <>
       <button
+        ref={anchorRef}
         type="button"
         className={`key key-sm git-ship${blocked ? "" : " primary"}`}
         // Blocked stays focusable: clicking it explains why and offers a fix.
         aria-disabled={blocked || undefined}
-        aria-label={files > 0 ? `${label} ${pluralize(files, "file", "files")}` : undefined}
-        disabled={locked !== null || pulling}
-        title={locked ?? action.reason ?? action.label}
-        onClick={() => (action.kind === "pull" ? void pull() : setOpen(true))}
+        aria-label={
+          files > 0 && !busy ? `${label} ${pluralize(files, "file", "files")}` : undefined
+        }
+        aria-busy={busy !== null}
+        aria-haspopup={blocked || action.kind === "pull" ? undefined : "dialog"}
+        aria-expanded={menu !== null || undefined}
+        aria-controls={menu ? menuId : undefined}
+        disabled={locked !== null || busy !== null}
+        title={busy || menu ? undefined : (locked ?? action.reason ?? action.label)}
+        onClick={(event) => {
+          // A click from the keyboard carries no click count.
+          const keyboard = event.detail === 0;
+          if (action.kind === "pull") void pull();
+          else if (blocked) setProblem({ failure: null });
+          else setMenu((current) => (current ? null : { unwritten: false, keyboard }));
+        }}
       >
         <span className="lb">{label}</span>
-        {files > 0 && <span className="well">{files}</span>}
+        {files > 0 && !busy && <span className="well">{files}</span>}
       </button>
-      {open && (
+      <span className="sr-only" role="status">
+        {step === "Writing…" ? "Writing a commit message from your changes." : (busy ?? "")}
+      </span>
+      {createPortal(
+        <FloatingSurface>
+          {menu && !blocked && (
+            <ShipMenu
+              ref={popoverRef}
+              id={menuId}
+              style={style}
+              status={status}
+              unwritten={menu.unwritten}
+              keyboard={menu.keyboard}
+              onRun={(message, newBranch) => void run(message, newBranch)}
+              onReview={
+                onReview &&
+                (() => {
+                  if (onReview()) setMenu(null);
+                })
+              }
+              onShowChanges={() => {
+                setMenu(null);
+                onShowChanges();
+              }}
+            />
+          )}
+        </FloatingSurface>,
+        document.body,
+      )}
+      {problem && (
         <GitShipModal
           status={status}
-          initialFailure={pullFailure}
+          failure={problem.failure}
           onClose={() => {
-            setOpen(false);
-            setPullFailure(null);
+            setProblem(null);
             setVersion((v) => v + 1);
           }}
-          onShipped={shipped}
           onAskAgent={onAskAgent}
-          onShowChanges={() => {
-            setOpen(false);
-            onShowChanges();
-          }}
         />
       )}
     </>

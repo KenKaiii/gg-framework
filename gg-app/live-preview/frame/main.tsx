@@ -415,7 +415,7 @@ function LiveApp() {
   };
   const requestCancel = () => {
     setCancelling(true);
-    void cancel().catch(() => setCancelling(false));
+    void cancel("live_preview").catch(() => setCancelling(false));
   };
   const onSelectModel = (modelId: string) => {
     void switchModel(modelId).then(() => {

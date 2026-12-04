@@ -49,6 +49,7 @@ export function resumeExtras(ctx: SessionRouteContext) {
     contextTokens: ctx.session.getContextUsage().used,
     planProgress: ctx.planProgressPayload(),
     runProgress: ctx.runProgress(),
+    kenRunning: ctx.kenRunning,
     queued: { count: ctx.session.getQueuedCount(), messages: ctx.session.listQueuedMessages() },
   };
 }
@@ -83,6 +84,9 @@ export function handleSessionRoutes(
       ...resumeExtras(ctx),
       running: ctx.running,
       runState: ctx.runLifecycle.state,
+      // As on `ready`: a window opening this session puts these back too.
+      reviewPending: ctx.autopilotActive,
+      pendingPlan: ctx.pendingPlanForHuman(-1),
       ready: true,
       thinkingLevel: ctx.session.getThinkingLevel() ?? null,
       supportedThinkingLevels: getSupportedThinkingLevels(st.provider, st.model),

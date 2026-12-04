@@ -28,12 +28,20 @@ export interface DetachableSession {
   lastRunOutcome?: () => BackgroundSessionEnd["outcome"] | null;
 }
 
-/** Worth keeping with no window: working, or owning something (a running app, state only in memory) that closing it would lose. */
-function keep(s: DetachableSession): boolean {
-  if (s.isBusy()) return true;
-  if (s.sessionPath() === undefined) return false;
-  return s.hasLiveProcesses?.() === true || s.holdsState?.() === true || s.awaitsUser?.() === true;
+export type KeepReason =
+  "working" | "waiting on the user" | "background processes" | "unsaved state";
+
+/** Why it's worth keeping with no window: working, or owning something (a running app, state only in memory) that closing it would lose. Null: close it. */
+export function keepReason(s: DetachableSession): KeepReason | null {
+  if (s.isBusy()) return "working";
+  if (s.sessionPath() === undefined) return null;
+  if (s.awaitsUser?.() === true) return "waiting on the user";
+  if (s.hasLiveProcesses?.() === true) return "background processes";
+  if (s.holdsState?.() === true) return "unsaved state";
+  return null;
 }
+
+const keep = (s: DetachableSession): boolean => keepReason(s) !== null;
 
 /**
  * Sessions a window switched away from mid-run, or with an app still running. They keep working with no
@@ -83,6 +91,11 @@ export function createDetachedSessions(deps: {
     list,
     get size(): number {
       return detached.size;
+    },
+    /** Why a session would stay alive with no window (null: it would close). */
+    reasonFor(id: string): KeepReason | null {
+      const s = deps.get(id);
+      return s ? keepReason(s) : null;
     },
     /** Keep a working session alive with no window. False: it's idle, close it. */
     detach(id: string): boolean {

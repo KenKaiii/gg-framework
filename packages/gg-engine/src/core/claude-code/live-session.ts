@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import {
-  query as sdkQuery,
-  type EffortLevel,
-  type Options as SdkOptions,
-  type Query,
-  type SDKMessage,
-  type SDKRateLimitInfo,
-  type SDKUserMessage,
+import type {
+  EffortLevel,
+  Options as SdkOptions,
+  Query,
+  SDKMessage,
+  SDKRateLimitInfo,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { AssistantMessage, Message, ThinkingLevel, UserMessage } from "@kenkaiiii/gg-ai";
 import type { AgentEvent, AgentOptions, AgentResult } from "@kenkaiiii/gg-agent";
@@ -19,6 +18,7 @@ import {
   toSdkUserMessage,
 } from "./events.js";
 import type { ClaudeCodeProcess } from "./complete.js";
+import { claudeAgentSdk } from "./lazy-sdk.js";
 import {
   CLAUDE_CODE_MCP_SERVER,
   createToolBridge,
@@ -313,7 +313,7 @@ export class ClaudeCodeLiveSession {
     this.runs++;
     this.sink = channel;
     if (fresh) {
-      this.start(messages, options);
+      await this.start(messages, options);
     } else {
       log("INFO", "claude-code", "process reused", { run: this.runs });
       if (this.claudeSessionId) cc.onSessionId?.(this.claudeSessionId);
@@ -495,7 +495,7 @@ export class ClaudeCodeLiveSession {
     return { message, totalTurns: mapper.turn, totalUsage: { ...mapper.totalUsage } };
   }
 
-  private start(messages: readonly Message[], options: ClaudeCodeLoopOptions): void {
+  private async start(messages: readonly Message[], options: ClaudeCodeLoopOptions): Promise<void> {
     const cc = options.claudeCode;
     const bridge = this.bridge!;
     this.effort = effortForThinking(options.thinking);
@@ -532,7 +532,10 @@ export class ClaudeCodeLiveSession {
           }
         : { thinking: { type: "disabled" as const } }),
     };
-    const q = (cc.query ?? sdkQuery)({ prompt: this.input, options: sdkOptions });
+    const q = (cc.query ?? (await claudeAgentSdk()).query)({
+      prompt: this.input,
+      options: sdkOptions,
+    });
     this.q = q;
     log("INFO", "claude-code", "process started", {
       model: options.model,

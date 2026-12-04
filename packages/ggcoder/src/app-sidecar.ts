@@ -869,7 +869,10 @@ async function main(): Promise<void> {
       const id = decodeURIComponent(rawId ?? "");
       // A window closing on a Fix all run's session leaves the run working.
       if (keepOnRelease(query, sessions.get(id)?.fixAll?.()) && detachSession(id)) {
-        log("INFO", "app-sidecar", "session detached while working", { id });
+        log("INFO", "app-sidecar", "session kept in the background", {
+          id,
+          reason: detached.reasonFor(id) ?? "fix all",
+        });
         daemonJson(res, 200, { ok: true, detached: true });
         return;
       }

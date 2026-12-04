@@ -26,6 +26,19 @@ import {
 } from "./app-settings.js";
 import type { SessionRouteContext } from "./route-context.js";
 
+const STOP_SOURCES = new Set(["esc", "button", "goal_pause", "live_preview"]);
+
+/** What the user stopped the run with, from the /cancel body; null when unsaid. */
+export function stopSource(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const source = (JSON.parse(raw) as { source?: unknown }).source;
+    return typeof source === "string" && STOP_SOURCES.has(source) ? source : null;
+  } catch {
+    return null;
+  }
+}
+
 /** How long the ChatGPT plan's model list is trusted before it is read again. */
 const PLAN_MODELS_TTL_MS = 10 * 60_000;
 const planModelCache = new Map<string, { at: number; models: Promise<string[] | undefined> }>();
@@ -472,6 +485,13 @@ export function handleRunControlRoutes(
 
   if (method === "POST" && url === "/cancel") {
     void (async () => {
+      const raw = await readBody(req, res);
+      if (raw === null) return;
+      const source = stopSource(raw);
+      log("INFO", "run-control", "stop requested", {
+        source: source ?? "unknown",
+        running: String(ctx.runLifecycle.running),
+      });
       // Even between task runs, cancellation stops the sweep. Active provider
       // ownership invokes the full abort hook exactly once through lifecycle.
       ctx.taskRunAll = false;
@@ -509,7 +529,12 @@ export function handleRunControlRoutes(
         runState: ctx.runLifecycle.state,
         drained,
       });
-      if (result.status === "cancelled") void ctx.trophies.count("cancels", ctx.sessionId);
+      if (result.status === "cancelled") {
+        void ctx.trophies.count("cancels", ctx.sessionId);
+        // The transcript says the run was stopped, and how, now and on reopen.
+        void ctx.session.persistAppMarker("run_stopped", { source }).catch(() => {});
+        ctx.broadcast("run_stopped", { source });
+      }
       // A goal the user stopped stays stopped: reopening it mustn't rerun
       // the turn they cancelled as if the app had crashed mid-work.
       const goal = ctx.goal;

@@ -28,6 +28,7 @@ import {
   savedStatus,
   mergeModeSessions,
   mergeSidebar,
+  outcomeStatus,
   handedOff,
   reopened,
   shouldReread,
@@ -907,5 +908,64 @@ describe("withPendingOpen (a clicked session lights up before it has opened)", (
     expect(pendingOpenLanded([project("/p", [row("/s/a"), row("/s/b", true)])], [], clicked)).toBe(
       true,
     );
+  });
+});
+
+describe("a background run that just ended", () => {
+  // Regression: a new session left mid-run vanished from the sidebar when its
+  // run ended before the lists had read it, and a listed one flashed ✗ (its
+  // listing still said unfinished) until the lists were read again.
+  const p = project("aurora-store");
+  const ended = (path: string, status: "ok" | "bad" | "stop") => ({
+    session: {
+      sessionId: "s1",
+      sessionPath: path,
+      cwd: p.path,
+      mode: "code" as const,
+      chatAgent: "general" as const,
+      title: "yo",
+      status: "run" as const,
+    },
+    status,
+  });
+
+  it("keeps an unlisted session's row, marked with how it ended", () => {
+    const [proj] = mergeSidebar(
+      [p],
+      new Map([[p.path, []]]),
+      [],
+      "main",
+      undefined,
+      [],
+      undefined,
+      [ended("/s/new.jsonl", "ok")],
+    );
+    expect(proj!.sessions.map((s) => [s.title, s.status])).toEqual([["yo", "ok"]]);
+  });
+
+  it("marks a listed row with how it ended, not its stale unfinished listing", () => {
+    const listed: RecentSession = {
+      ...session("old", "x"),
+      path: "/s/old.jsonl",
+      lastRun: "unfinished",
+    };
+    const [proj] = mergeSidebar(
+      [p],
+      new Map([[p.path, [listed]]]),
+      [],
+      "main",
+      undefined,
+      [],
+      undefined,
+      [ended("/s/old.jsonl", "ok")],
+    );
+    expect(proj!.sessions[0]!.status).toBe("ok");
+  });
+
+  it("maps each ending to its mark", () => {
+    expect(outcomeStatus("completed")).toBe("ok");
+    expect(outcomeStatus("unverified")).toBe("ok");
+    expect(outcomeStatus("failed")).toBe("bad");
+    expect(outcomeStatus("aborted")).toBe("stop");
   });
 });

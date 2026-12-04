@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AgentState, HistoryEntry } from "./agent";
 
 mockWindows("main");
@@ -70,6 +70,23 @@ function openSession(answer: (command: string, args: unknown) => unknown = () =>
       default:
         return new Promise(() => {});
     }
+  });
+}
+
+/** A working window draws its beam, which asks for the motion preference (jsdom has none). */
+function stubMotionQuery(): void {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    })),
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
   });
 }
 
@@ -197,5 +214,136 @@ describe("reopening a long conversation", () => {
     flushFrame();
     await waitFor(() => expect(questions()).toHaveLength(20));
     expect(questions()[0]).toBe("question 0");
+  });
+});
+
+describe("switching back to a session mid-run", () => {
+  it("shows its run's time, tokens, step and plan from the state it fetches", async () => {
+    stubMotionQuery();
+    // Regression: the stream's `ready` frame landed before the switch cleared
+    // the window, so plan steps, tokens, elapsed time and "Working…" vanished.
+    const working = {
+      ...state,
+      running: true,
+      runState: "running",
+      runProgress: {
+        startedAt: Date.now() - 125_000,
+        outputTokens: 4321,
+        step: { kind: "tool", name: "bash", command: "pnpm test" },
+      },
+      planProgress: { total: 3, completed: [1] },
+    } as AgentState;
+    let answerState!: () => void;
+    const stateHeld = new Promise<AgentState>((resolve) => (answerState = () => resolve(working)));
+    openSession((command) => (command === "agent_state" ? stateHeld : undefined));
+    render(<App />);
+    // While it opens, the bar holds its space and shows nothing (no blank "0s" run).
+    const bar = () => document.querySelector(".task-activity");
+    await waitFor(() => expect(bar()?.getAttribute("aria-hidden")).toBe("true"));
+    answerState();
+    await waitFor(() => expect(bar()?.getAttribute("aria-hidden")).toBeNull());
+    await waitFor(() =>
+      expect(document.querySelector(".plan-steps-running")?.getAttribute("title")).toBe(
+        "Plan: step 2 of 3",
+      ),
+    );
+    expect(document.querySelector(".task-activity")?.getAttribute("data-phase")).toBe("working");
+    expect(document.querySelector(".activity-elapsed")?.textContent).toMatch(/^2m/);
+    expect(document.querySelector(".activity-token-count")?.textContent).toMatch(/4,321/);
+  });
+});
+
+describe("reopening a session shows how it stands", () => {
+  // Regression: these came only with the stream's `ready` frame, which a switch
+  // cleared, so the plan box vanished and a stopped run left no trace.
+  it("puts back a plan waiting for review", async () => {
+    const waiting = {
+      ...state,
+      pendingPlan: { planPath: "/p/plan.md", content: "1. Do the thing\n2. Check it" },
+    } as AgentState;
+    openSession((command) => (command === "agent_state" ? waiting : undefined));
+    render(<App />);
+    await waitFor(() => expect(document.querySelector(".plan-review")).not.toBeNull());
+  });
+
+  it("says where the user stopped a run, and with what", async () => {
+    const stopped: HistoryEntry = { ...row("", "assistant"), stopped: { source: "esc" } };
+    openSession((command) =>
+      command === "agent_history"
+        ? { history: [row("measure it"), row("Measuring now.", "assistant"), stopped] }
+        : undefined,
+    );
+    render(<App />);
+    expect(await screen.findByText("You stopped this run with Esc.")).toBeTruthy();
+  });
+});
+
+describe("switching sessions", () => {
+  // Regression: coming from a working session marked the next one ✓ (a run
+  // "finished" as the flag fell), and a stopped run's ✗ followed you too.
+  it("reports the opened session as idle, not as a run that just finished", async () => {
+    stubMotionQuery();
+    let current: AgentState = { ...state, running: true, runState: "running" };
+    const reports: Array<{ status: string; sessionPath: string | null }> = [];
+    openSession((command, args) => {
+      switch (command) {
+        case "agent_state":
+          return current;
+        case "report_window_session":
+          reports.push((args as { report: { status: string; sessionPath: string | null } }).report);
+          return null;
+        case "agent_projects":
+          return {
+            projects: [
+              {
+                name: "app",
+                path: state.cwd,
+                lastActiveMs: 1,
+                lastActiveDisplay: "now",
+                sources: ["ggcoder"],
+              },
+            ],
+          };
+        case "agent_sessions":
+          return {
+            sessions: [
+              {
+                id: "busy",
+                path: "/s/busy.jsonl",
+                preview: "Busy work",
+                lastActiveDisplay: "now",
+                messageCount: 4,
+              },
+              {
+                id: "quiet",
+                path: "/s/quiet.jsonl",
+                preview: "Quiet work",
+                lastActiveDisplay: "now",
+                messageCount: 4,
+              },
+            ],
+            hasMore: false,
+          };
+        case "list_window_sessions":
+          return [];
+        case "select_project":
+          current = { ...state, running: false, runState: "idle", sessionPath: "/s/quiet.jsonl" };
+          return null;
+        default:
+          return undefined;
+      }
+    });
+    render(<App />);
+    await waitFor(() => expect(reports.some((r) => r.status === "run")).toBe(true));
+    const quiet = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('.srow[title^="Quiet work"]');
+      if (!el) throw new Error("no row yet");
+      return el;
+    });
+    fireEvent.click(quiet);
+    await waitFor(() => expect(reports.some((r) => r.sessionPath === "/s/quiet.jsonl")).toBe(true));
+    const opened = reports.filter((r) => r.sessionPath === "/s/quiet.jsonl");
+    expect(opened.map((r) => r.status)).not.toContain("ok");
+    expect(opened[opened.length - 1]?.status).toBe("idle");
   });
 });

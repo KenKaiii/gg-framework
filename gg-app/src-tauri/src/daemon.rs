@@ -297,7 +297,9 @@ pub(crate) fn spawn_daemon(app: tauri::AppHandle, is_respawn: bool) {
             let attempt = {
                 let daemon: State<Daemon> = app2.state();
                 *daemon.port.lock_or_recover() = None;
+                let mut dead_daemon = None;
                 if let Some(mut old_child) = daemon.child.lock_or_recover().take() {
+                    dead_daemon = Some(old_child.id() as i32);
                     match old_child.try_wait() {
                         Ok(Some(_)) => {
                             let _ = old_child.wait();
@@ -309,8 +311,10 @@ pub(crate) fn spawn_daemon(app: tauri::AppHandle, is_respawn: bool) {
                 // running in its (now leaderless) process group, and on Windows
                 // `taskkill /T` can no longer reach them through the dead
                 // parent. The ledger sweep kills dead-leader groups, so run it
-                // now rather than waiting for the next app launch.
-                sweep_orphan_sidecars();
+                // now rather than waiting for the next app launch. It also stops
+                // the background commands the dead daemon had running: they are
+                // in their own process groups, so nothing else would.
+                sweep_orphan_sidecars(dead_daemon);
                 let mut attempts = daemon.respawn_attempts.lock_or_recover();
                 if started_at.elapsed() >= DAEMON_STABLE_UPTIME {
                     *attempts = 0;

@@ -38,15 +38,16 @@ describe("cancel bridge", () => {
   it("waits for the sidecar before invoking agent_cancel", async () => {
     vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockResolvedValueOnce(1234).mockResolvedValueOnce({ ok: true });
-    await expect(cancel()).resolves.toEqual({ ok: true });
+    await expect(cancel("esc")).resolves.toEqual({ ok: true });
     expect(invoke).toHaveBeenNthCalledWith(1, "sidecar_port");
-    expect(invoke).toHaveBeenNthCalledWith(2, "agent_cancel");
+    // What stopped it goes along, for the transcript's "stopped" line.
+    expect(invoke).toHaveBeenNthCalledWith(2, "agent_cancel", { source: "esc" });
   });
 
   it("reports a failed startup as a cancel failure", async () => {
     vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockRejectedValueOnce("sidecar crashed");
-    await expect(cancel()).rejects.toBeInstanceOf(AgentCancelError);
-    expect(invoke).not.toHaveBeenCalledWith("agent_cancel");
+    await expect(cancel("button")).rejects.toBeInstanceOf(AgentCancelError);
+    expect(invoke).not.toHaveBeenCalledWith("agent_cancel", expect.anything());
   });
 });

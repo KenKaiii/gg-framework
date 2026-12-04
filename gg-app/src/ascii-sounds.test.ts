@@ -27,6 +27,8 @@ function fakeAudio(): { stops: number[]; started: () => number } {
     sampleRate = 8000;
     state = "running";
     destination = {};
+    suspend = () => Promise.resolve();
+    resume = () => Promise.resolve();
     createGain = node;
     createBiquadFilter = node;
     createOscillator = source;
