@@ -225,8 +225,27 @@ jobs:
       - name: Linux system deps (tauri)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev
+          # The runner's Azure apt mirror sometimes crawls and has hung this step
+          # for 20+ minutes. Bound each attempt; after a slow one, drop that
+          # mirror so apt uses the main archive (as the FFmpeg step does).
+          for attempt in 1 2 3; do
+            if sudo timeout 90 apt-get update &&
+              sudo timeout 300 apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "apt-get install of the Tauri deps failed after $attempt attempts" >&2
+              exit 1
+            fi
+            echo "apt was too slow or failed (attempt $attempt); retrying off the Azure mirror" >&2
+            mirrors=/etc/apt/apt-mirrors.txt
+            # Only when another mirror is listed, so the list is never left empty.
+            if [ -f "$mirrors" ] && grep -v 'azure\.archive\.ubuntu\.com' "$mirrors" | grep -q .; then
+              sudo sed -i '/azure\.archive\.ubuntu\.com/d' "$mirrors"
+            fi
+            # An install stopped mid-unpack leaves packages half set up.
+            sudo dpkg --configure -a || true
+          done
 
       - name: Install
         run: pnpm install --frozen-lockfile
