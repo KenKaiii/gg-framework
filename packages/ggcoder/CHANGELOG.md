@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.7.4
+
+### Patch Changes
+
+- Update the in-app guide for the redesigned sidebar: the mode name beside the sidebar toggle and an always-open session search.
+  - @kenkaiiii/gg-ai@7.7.4
+  - @kenkaiiii/gg-agent@7.7.4
+  - @kenkaiiii/gg-core@7.7.4
+  - @kenkaiiii/gg-engine@7.7.4
+  - @kenkaiiii/gg-protocol@7.7.4
+
 ## 7.7.3
 
 ### Patch Changes
