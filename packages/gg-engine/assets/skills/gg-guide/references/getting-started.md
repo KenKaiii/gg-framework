@@ -50,7 +50,8 @@ The icon rail, top to bottom (point at a button for its name):
 
 The session sidebar, top to bottom:
 
-- The mode's name: **GG Coder**, **GG Chat**, **GG Goals** or **GG Motion**, in pixel letters, following the mode the sidebar shows. Beside it, a search button (**Search sessions**). It shows a search field that filters projects and sessions by name. Escape clears it, and a second Escape closes it.
+- The mode's name sits in the title row, just right of the sidebar toggle: **GG Coder**, **GG Chat**, **GG Goals** or **GG Motion**, in pixel letters, following the mode the sidebar shows. In a very narrow window it hides while the sidebar is hidden, to leave room for the session's title.
+- A **Search** field (**Search sessions**), always open, level with the **+** on the icon rail. It filters projects and sessions by name. Escape clears it, and a second Escape leaves the field.
 - To start something new, use the **+** at the top of the icon rail. A window too narrow for the rail has the same **+** in its title row.
 - What follows depends on the mode picked on the icon rail, or the open session's mode:
   - **Chat**: **Chats**, your chats newest first.

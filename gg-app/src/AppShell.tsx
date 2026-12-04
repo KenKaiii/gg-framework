@@ -3,6 +3,8 @@ import { ShellHeadContext } from "./shell-head";
 import { IconRail, NEW_LABEL, type IconRailProps } from "./IconRail";
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
 import { PixelIcon } from "./PixelIcon";
+import { PixelBrand } from "./PixelBrand";
+import { workspaceProductName } from "./agent";
 import { usePeekOpen, type ShellLayout } from "./useShell";
 import { useDust } from "./useDust";
 
@@ -69,6 +71,26 @@ function SideToggle({
     <button type="button" className="ghost" aria-label={label} title={label} onClick={onClick}>
       <PixelIcon name="side" />
     </button>
+  );
+}
+
+/** The product name beside the sidebar toggle, named for the mode the sidebar shows. */
+function Brand({
+  view = "code",
+}: {
+  readonly view?: SessionSidebarProps["view"];
+}): React.ReactElement {
+  // One box, so the spacing around it never sits between the name and the Dev pill.
+  return (
+    <span className="brand" data-tauri-drag-region>
+      <PixelBrand name={workspaceProductName(view === "goal" ? "code" : view, view === "goal")} />
+      {/* Tells a dev build apart from the installed app running beside it. */}
+      {import.meta.env.DEV && (
+        <span className="dev-pill" title="Development build">
+          Dev
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -155,7 +177,12 @@ export function AppShell({
     <div className="lcol">
       <div className="lstrip" data-tauri-drag-region>
         {/* A screen's own list (Settings) stays put: nothing to fold away. */}
-        {!side && <SideToggle shown onClick={onToggleSidebar} />}
+        {!side && (
+          <>
+            <SideToggle shown onClick={onToggleSidebar} />
+            <Brand view={sidebar.view} />
+          </>
+        )}
         <span className="grow" data-tauri-drag-region />
       </div>
       <div className="lbody">
@@ -198,7 +225,12 @@ export function AppShell({
       {open ? left : null}
       {!open ? (
         <div className="wtop" data-tauri-drag-region>
-          {!side && <SideToggle shown={peek} onClick={onToggleSidebar} />}
+          {!side && (
+            <>
+              <SideToggle shown={peek} onClick={onToggleSidebar} />
+              <Brand view={sidebar.view} />
+            </>
+          )}
           {/* The rail has its own + beside the panel; only a solo window needs one up here. */}
           {layout === "solo" && (
             <button

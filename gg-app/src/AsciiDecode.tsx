@@ -46,14 +46,57 @@ export function useAsciiDecode<T extends HTMLElement>(text: string): React.RefOb
   return ref;
 }
 
-/** A decorative label that decodes in; give its control the accessible name. */
+/**
+ * Pure: `text` with every letter from `settled` on swapped for a ramp glyph,
+ * the same length, spaces and punctuation kept, so a label never changes size.
+ */
+export function stirFrame(text: string, settled: number, glyph = randomGlyph): string {
+  return [...text]
+    .map((ch, i) => (i < settled || !/[\p{L}\p{N}]/u.test(ch) ? ch : glyph()))
+    .join("");
+}
+
+/** Each time `stir` goes up, scrambles the label in place and settles it left to right. */
+function useAsciiStir(ref: React.RefObject<HTMLElement | null>, text: string, stir: number): void {
+  const textRef = useRef(text);
+  useEffect(() => {
+    textRef.current = text;
+  }, [text]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || stir === 0) return;
+    if (!studioMotionAllowed() || typeof requestAnimationFrame !== "function") return;
+    const label = textRef.current;
+    const dur = decodeMs(label.length);
+    const start = performance.now();
+    let raf = 0;
+    const tick = (now: number): void => {
+      const settled = Math.floor(label.length * Math.min(1, (now - start) / dur));
+      el.textContent = stirFrame(label, settled);
+      if (settled < label.length) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.textContent = textRef.current;
+    };
+  }, [ref, stir]);
+}
+
+/**
+ * A decorative label that decodes in; give its control the accessible name.
+ * Raising `stir` scrambles it in place (a hover's nudge).
+ */
 export function DecodeText({
   text,
   className,
+  stir = 0,
 }: {
   readonly text: string;
   readonly className?: string;
+  readonly stir?: number;
 }): React.ReactElement {
   const ref = useAsciiDecode<HTMLSpanElement>(text);
+  useAsciiStir(ref, text, stir);
   return <span ref={ref} className={className} aria-hidden="true" />;
 }

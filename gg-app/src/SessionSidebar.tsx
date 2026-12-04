@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   movePinned,
   moveProjectPinned,
@@ -18,8 +18,6 @@ import { useUnreadSessions } from "./session-unread";
 import { PixelIcon } from "./PixelIcon";
 import type { ModeRow, SidebarProject, SidebarSession, SidebarView } from "./useWindowSessions";
 import { RowsSkeleton } from "./Skeleton";
-import { workspaceProductName } from "./agent";
-import { PixelBrand } from "./PixelBrand";
 import { usePinDrag, type PinHandleProps, type PinItemProps } from "./usePinDrag";
 import { useSidebarGlide } from "./sidebar-glide";
 import {
@@ -55,9 +53,6 @@ export interface SessionSidebarProps {
   readonly onHideProject?: (project: SidebarProject) => void;
   readonly query: string;
   readonly onQuery: (query: string) => void;
-  /** The search field shows once asked for (here, or from the rail). */
-  readonly searchOpen: boolean;
-  readonly onSearchOpen: (open: boolean) => void;
   readonly footer?: ReactNode;
 }
 
@@ -287,8 +282,6 @@ export function SessionSidebar({
   onHideProject,
   query,
   onQuery,
-  searchOpen,
-  onSearchOpen,
   footer,
 }: SessionSidebarProps): React.ReactElement {
   const searchRef = useRef<HTMLInputElement>(null);
@@ -475,9 +468,6 @@ export function SessionSidebar({
       }
       ctx.open(event, p.name, entries);
     };
-  useEffect(() => {
-    if (searchOpen) searchRef.current?.focus();
-  }, [searchOpen]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return projects;
@@ -663,45 +653,23 @@ export function SessionSidebar({
 
   return (
     <nav className="side slist" aria-label="Sessions">
-      <div className="shead">
-        <PixelBrand name={workspaceProductName(view === "goal" ? "code" : view, view === "goal")} />
-        {/* Tells a dev build apart from the installed app running beside it. */}
-        {import.meta.env.DEV && (
-          <span className="dev-pill" title="Development build">
-            Dev
-          </span>
-        )}
-        <span className="grow" />
-        <button
-          type="button"
-          className="ghost"
-          aria-label="Search sessions"
-          title="Search sessions"
-          aria-expanded={searchOpen}
-          onClick={() => onSearchOpen(!searchOpen)}
-        >
-          <PixelIcon name="find" />
-        </button>
-      </div>
-      {searchOpen && (
-        <label className="side-search">
-          <PixelIcon name="find" />
-          <span className="sr-only">Search sessions</span>
-          <input
-            ref={searchRef}
-            type="search"
-            placeholder="Search sessions"
-            value={query}
-            onChange={(e) => onQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return;
-              e.stopPropagation();
-              if (query) onQuery("");
-              else onSearchOpen(false);
-            }}
-          />
-        </label>
-      )}
+      <label className="side-search">
+        <PixelIcon name="find" />
+        <span className="sr-only">Search sessions</span>
+        <input
+          ref={searchRef}
+          type="search"
+          placeholder="Search"
+          value={query}
+          onChange={(e) => onQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.stopPropagation();
+            if (query) onQuery("");
+            else searchRef.current?.blur();
+          }}
+        />
+      </label>
       <div className="side-scroll" ref={scrollRef}>
         {view !== "code" ? (
           <>

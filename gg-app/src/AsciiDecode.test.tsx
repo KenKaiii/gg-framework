@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DECODE_GLYPHS, DecodeText, decodeMs } from "./AsciiDecode";
+import { DECODE_GLYPHS, DecodeText, decodeMs, stirFrame } from "./AsciiDecode";
 
 afterEach(() => {
   cleanup();
@@ -32,5 +32,13 @@ describe("DecodeText", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce") }));
     const { container } = render(<DecodeText text="v1.2.0" />);
     expect(container.querySelector("span")?.textContent).toBe("v1.2.0");
+  });
+});
+
+describe("stirFrame", () => {
+  it("scrambles only the unsettled letters and keeps the label's length", () => {
+    expect(stirFrame("Enhancing…", 3, () => "#")).toBe("Enh######…");
+    expect(stirFrame("Enhance", 7, () => "#")).toBe("Enhance");
+    expect(stirFrame("a b", 0, () => "#")).toBe("# #");
   });
 });

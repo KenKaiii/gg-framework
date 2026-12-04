@@ -2751,7 +2751,6 @@ function App(): React.ReactElement {
   const setup = useSetupReady(homeRefreshSignal);
   const [sideQuery, setSideQuery] = useState("");
   const sidebarData = useSidebarProjects(homeRefreshSignal, sideQuery);
-  const [sideSearchOpen, setSideSearchOpen] = useState(false);
   // Settings and a picker can open over a live workspace and close back to it.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pickerFor, setPickerFor] = useState<StartMode | null>(null);
@@ -3377,11 +3376,6 @@ function App(): React.ReactElement {
     },
     query: sideQuery,
     onQuery: setSideQuery,
-    searchOpen: sideSearchOpen,
-    onSearchOpen: (open) => {
-      setSideSearchOpen(open);
-      if (!open) setSideQuery("");
-    },
     // Usage is a ring in the rail; the foot only shows an update that's out.
     footer:
       appUpdate.version && (appUpdate.phase === "available" || appUpdate.phase === "installing") ? (

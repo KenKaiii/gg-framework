@@ -73,8 +73,6 @@ function props(over: Partial<AppShellProps> = {}): AppShellProps {
       onAddProject: vi.fn(),
       query: "",
       onQuery: vi.fn(),
-      searchOpen: false,
-      onSearchOpen: vi.fn(),
     },
     title: <span>New session</span>,
     mainLabel: "New session",
@@ -276,6 +274,51 @@ describe("AppShell", () => {
       );
       expect(screen.getByText(name)).toBeTruthy();
     }
+  });
+
+  it("puts the product name right of the sidebar toggle in every layout", () => {
+    const brandAfterToggle = (): void => {
+      const brand = document.querySelector(".brand");
+      expect(brand?.querySelector(".pixel-brand")).toBeTruthy();
+      expect(brand?.previousElementSibling?.getAttribute("aria-label")).toMatch(/sidebar \(⌘B\)$/);
+      expect(document.querySelectorAll(".pixel-brand")).toHaveLength(1);
+      expect(document.querySelector(".shead .pixel-brand")).toBeNull();
+    };
+    const p = props();
+    const { rerender } = render(<AppShell {...p} />);
+    expect(document.querySelector(".lstrip .pixel-brand")).toBeTruthy();
+    brandAfterToggle();
+    for (const [layout, peek] of [
+      ["rail", false],
+      ["rail", true],
+      ["solo", false],
+      ["solo", true],
+    ] as const) {
+      rerender(<AppShell {...p} layout={layout} peek={peek} />);
+      expect(document.querySelector(".wtop .pixel-brand")).toBeTruthy();
+      brandAfterToggle();
+    }
+    // A screen with its own list (Settings) has no toggle, so no name beside one.
+    rerender(<AppShell {...p} side={<nav aria-label="Settings" />} />);
+    expect(document.querySelector(".pixel-brand")).toBeNull();
+  });
+
+  it("keeps the session search open, and Escape clears it", () => {
+    const onQuery = vi.fn();
+    const p = props();
+    const { rerender } = render(
+      <AppShell {...p} sidebar={{ ...p.sidebar, query: "pri", onQuery }} />,
+    );
+    const box = screen.getByRole("searchbox", { name: "Search sessions" });
+    expect(screen.queryByRole("button", { name: "Search sessions" })).toBeNull();
+    fireEvent.change(box, { target: { value: "pricing" } });
+    expect(onQuery).toHaveBeenCalledWith("pricing");
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(onQuery).toHaveBeenCalledWith("");
+    rerender(<AppShell {...p} sidebar={{ ...p.sidebar, query: "", onQuery }} />);
+    box.focus();
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(document.activeElement).not.toBe(box);
   });
 
   it("lists the picked mode's own rows instead of the projects", () => {

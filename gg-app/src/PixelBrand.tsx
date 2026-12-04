@@ -19,8 +19,8 @@ const FONT: Readonly<Record<string, readonly string[]>> = {
   T: ["###", ".#.", ".#.", ".#.", ".#."],
   " ": ["..", "..", "..", "..", ".."],
 };
-/** One pixel, in CSS px: whole device pixels on Retina, a touch over the icons' 2. */
-export const PX = 2.5;
+/** One pixel, in CSS px: the icons' own 2, so the name sits on the sidebar toggle's grid. */
+export const PX = 2;
 
 /** Pure: a word laid out in the pixel font, a pixel apart, as # and . rows. */
 export function pixelWord(text: string): string[] {
