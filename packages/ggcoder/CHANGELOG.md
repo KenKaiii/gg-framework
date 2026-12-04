@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.7.2
+
+### Patch Changes
+
+- Background commands left running after a crash or force quit are now recorded and cleaned up. The daemon and subagent workers start lighter: the TypeScript compiler and the Claude agent SDK load on first use. A stopped run now records how it was stopped, and a session's run state is restored when it is reopened.
+  - @kenkaiiii/gg-ai@7.7.2
+  - @kenkaiiii/gg-agent@7.7.2
+  - @kenkaiiii/gg-core@7.7.2
+  - @kenkaiiii/gg-engine@7.7.2
+  - @kenkaiiii/gg-protocol@7.7.2
+
 ## 7.7.1
 
 ### Patch Changes
