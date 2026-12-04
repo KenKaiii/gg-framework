@@ -15,7 +15,7 @@ Chat is for talking things through. You don't need a project.
 
 How do I open Chat?
 
-- Click **Chat** on the icon rail, or **New chat** at the top of the sidebar. A fresh chat opens straight away. If this window already has a chat open, the button goes back to it; use **New chat** in the **More** panel to start another.
+- Click **Chat** on the icon rail, or the **+** (**New chat**) at the top of the icon rail. A fresh chat opens straight away. If this window already has a chat open, the button goes back to it; use **New chat** in the **More** panel to start another.
 - Earlier chats are listed in the sidebar while Chat is picked. Click one to pick it up again.
 - If no projects folder is set, you're taken to **Settings** to choose one first.
 
@@ -73,7 +73,7 @@ Motion makes short videos and animations from a request: product launches, app w
 
 How do I start a video?
 
-- Click **Motion** on the icon rail, or **New video** at the top of the sidebar. A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
+- Click **Motion** on the icon rail, or the **+** (**New video**) at the top of the icon rail. A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
 - On a fresh video's page, starter cards under the animated title fill in the start of a request, and you finish the sentence before sending (point at one to see what it's for):
   - **Make a product launch**
   - **Make an app walkthrough**
@@ -124,7 +124,7 @@ A goal is a long-running objective that's too big for one session, for example "
 
 How do I create a goal?
 
-- Click **Goal** on the icon rail, or **New goal** at the top of the sidebar. The **New goal** page opens (if this window already has a goal open, the button goes back to it instead). Fill in:
+- Click **Goal** on the icon rail, or the **+** (**New goal**) at the top of the icon rail. The **New goal** page opens (if this window already has a goal open, the button goes back to it instead). Fill in:
   - **Name**: up to 15 characters.
   - **Goal**: the objective, up to 2000 characters.
   - **Context** (optional): click **Add**, then **Add folders** or **Add files**. Up to 20 items, such as repos, specs or mockups. Remove one with its x button.

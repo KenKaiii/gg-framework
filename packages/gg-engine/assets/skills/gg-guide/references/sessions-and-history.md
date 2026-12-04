@@ -25,7 +25,7 @@ A session is one conversation with GG in one window. This page covers starting, 
 ## Starting a new session
 
 - Click a mode on the icon rail (**Code**, **Chat**, **Goal** or **Motion**). For Code, click the + next to a project in the sidebar, or open a new folder with **Open a project**. **Chat** and **Motion** open a fresh session straight away, and **Goal** opens the **New goal** page.
-- **New session** at the top of the sidebar goes back to Home, where you can start fresh. While Chat is picked it reads **New chat** and opens a fresh chat; while Goal is picked it reads **New goal** and opens the **New goal** page.
+- The **+** at the top of the icon rail (**New session**) goes back to Home, where you can start fresh. While Chat is picked it reads **New chat** and opens a fresh chat; while Goal is picked it reads **New goal** and opens the **New goal** page; while Motion is picked it reads **New video**.
 - In the sidebar, point at a project and click its + (**New session here**) to start a fresh session in it right away.
 - Inside a window, open the **More** panel and click **New session** (in a Chat window it reads **New chat**). It starts a fresh session in the same window and project.
 - New session is greyed out while GG is running. Stop the run or wait for it to finish first.
@@ -40,7 +40,7 @@ A session is one conversation with GG in one window. This page covers starting, 
 - Each row shows a preview of the conversation, when it was last active, and how many messages it has (for example "42 msgs").
 - Click a row to reopen it. If the session is already open in another window, that window comes to the front instead. Otherwise it opens here, even while this window is working: the session you leave keeps working in the background, with a turning ring on its row, and clicking it again picks it back up. The transcript comes back as the real back-and-forth, including files you referenced.
 - If the project has none yet, the list says **No previous sessions yet.** If the list fails to load, click **Try again**.
-- To search, click **Search sessions** on the rail or at the top of the sidebar and type part of a session title or project name.
+- To search, click **Search sessions** at the top of the sidebar and type part of a session title or project name.
 - To go back to the project's sessions from an open code window, use **All sessions** in the **More** panel. Chats, videos and goals are listed in the sidebar.
 
 ## Claude Code and Codex conversations
@@ -171,7 +171,7 @@ Q: Can I go back to an old conversation?
 A: Yes. Click it in the sidebar under its project, or click the + that appears when you point at the project to see all its sessions. It reopens with the full transcript.
 
 Q: How do I find an old session?
-A: Click **Search sessions** on the rail or at the top of the sidebar and type part of its title or the project name.
+A: Click **Search sessions** at the top of the sidebar and type part of its title or the project name.
 
 Q: What happens to a working session when I open another one?
 A: It keeps working in the background, with a turning ring on its row. Click the row to go back to it. If it was already open in another window, that window comes to the front instead.

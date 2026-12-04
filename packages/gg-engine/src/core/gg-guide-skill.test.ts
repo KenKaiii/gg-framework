@@ -231,6 +231,8 @@ const COVERAGE: Record<string, string> = {
   main: "internal",
   icons: "internal",
   "studio-icons": "internal",
+  PixelIcon: "internal",
+  PixelBrand: "internal",
   "shell-head": "internal",
   Badge: "internal",
   Dropdown: "internal",
