@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.7.6
+
+### Patch Changes
+
+- Session lists now include each session's last-active time (`lastActiveMs`), so the desktop sidebar can group recent work, and the in-app guide covers the new sidebar layout.
+  - @kenkaiiii/gg-ai@7.7.6
+  - @kenkaiiii/gg-agent@7.7.6
+  - @kenkaiiii/gg-core@7.7.6
+  - @kenkaiiii/gg-engine@7.7.6
+  - @kenkaiiii/gg-protocol@7.7.6
+
 ## 7.7.5
 
 ### Patch Changes
