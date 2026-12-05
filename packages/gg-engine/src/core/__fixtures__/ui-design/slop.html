@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+<head>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root { --bg: #f9fafb; --accent: #2563eb; --font-sans: "Inter", sans-serif; }
+body { background: var(--bg); color: #111827; font-family: var(--font-sans); }
+.card { background: #fff; transition: all .2s; }
+.card:hover { transform: translateY(-4px); }
+.eyebrow { text-transform: uppercase; letter-spacing: 0.12em; }
+.glass { backdrop-filter: blur(12px); }
+.grad { background: linear-gradient(90deg, #7c3aed, #2563eb); -webkit-background-clip: text; color: transparent; }
+.badge { background: rgba(37, 99, 235, 0.1); color: #2563eb; }
+button:focus { outline: none; }
+@keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+.in { animation: fade 1s; }
+</style>
+</head>
+<body>
+<h1>Ship <em>faster</em> today</h1>
+<p>Fast · Private · Free</p>
+<a href="#">Learn more →</a>
+<button class="bg-blue-600 text-white hover:scale-105 uppercase tracking-wider">🚀 Go</button>
+<span class="bg-green-100 text-green-700">Active</span>
+</body>
+</html>

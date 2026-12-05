@@ -42,6 +42,7 @@ Sources: https://agentskills.io/specification and https://platform.claude.com/do
 | durable | Postgres / Prisma / Drizzle versions and EOL, PgBouncer, provider backup and PITR defaults | release notes, provider docs |
 | lean | Node release schedule, Core Web Vitals and soft navigations, framework majors | nodejs.org, web.dev, developer.chrome.com |
 | gg-guide | On-screen labels and features from `gg-app/src/changelog.ts` since the last pass | app source (`gg-guide-skill.test.ts` checks labels) |
+| ui-design | `references/spent.md`: the looks models currently ship (accent hues, palettes, fonts, label and motion tells) and the matching `slop-lint.mjs` rules and hex anchors; the Tailwind palette table in `scripts/css.mjs` | Anthropic `frontend-design`, Hallmark and Impeccable repos; fresh accent-hue counts from the UI eval (`~/.gg/evals/evidence-led-ui`); Tailwind `theme.css` |
 
 For every changed fact: verify against a primary source, set the marker, and add a dated
 entry to that skill's `references/provenance.md` (or its Sources line) listing what was and
