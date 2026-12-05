@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.7.5
+
+### Patch Changes
+
+- Document the desktop app's close guard and hold-⌘Q-to-quit in the gg-guide skill
+  - @kenkaiiii/gg-ai@7.7.5
+  - @kenkaiiii/gg-agent@7.7.5
+  - @kenkaiiii/gg-core@7.7.5
+  - @kenkaiiii/gg-engine@7.7.5
+  - @kenkaiiii/gg-protocol@7.7.5
+
 ## 7.7.4
 
 ### Patch Changes
