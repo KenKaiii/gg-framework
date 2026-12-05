@@ -51,7 +51,8 @@ function Ring({ size }: { readonly size: number }): React.ReactElement {
     const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
     cv.width = size * dpr;
     cv.height = size * dpr;
-    const seed = Math.random() * 6;
+    // Off the clock alone, so a ring drawn afresh (its row moved, say) carries on where it was.
+    const seed = 0;
     const paint = (t: number): void => {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);

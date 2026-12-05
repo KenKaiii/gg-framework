@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { reservedImageProps } from "./image-size";
 import { PixelIcon } from "./PixelIcon";
 import { saveChatImage } from "./agent";
 import { toast } from "./toast";
@@ -103,7 +104,10 @@ export function ImageCard({
   const Root = inline ? "span" : "figure";
   const name = caption ?? path?.split(/[/\\]/).pop() ?? "image";
   // Just the picture, like a photo in a message: its name is the tooltip.
-  const image = <img className="img-thumb" src={src} alt={alt} onLoad={onLoad} onError={onError} />;
+  const sized = useMemo(() => reservedImageProps(src), [src]);
+  const image = (
+    <img className="img-thumb" src={src} alt={alt} onLoad={onLoad} onError={onError} {...sized} />
+  );
   return (
     <Root className={`img-card img-card-clickable${className ? ` ${className}` : ""}`}>
       <button

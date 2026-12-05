@@ -211,6 +211,7 @@ pub fn run() {
             commands::agent::agent_accept_plan,
             commands::agent::agent_new_session,
             commands::agent::agent_history,
+            commands::agent::agent_history_preview,
             commands::agent::agent_export_transcript,
             commands::agent::agent_auth_oauth_start,
             commands::agent::agent_auth_oauth_code,

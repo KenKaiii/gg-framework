@@ -247,3 +247,21 @@ describe("compactResetLabel", () => {
     expect(compactResetLabel(now + (2 * 24 + 3) * 60 * 60_000, now)).toBe("2d 3h");
   });
 });
+
+describe("useSubscriptionUsage", () => {
+  it("keeps the meter up while a session switch blanks the provider", async () => {
+    getUsageMock.mockResolvedValue({
+      provider: "anthropic",
+      displayName: "Anthropic",
+      connected: true,
+      windows: [{ kind: "current", label: "5-hour", usedPercent: 10 }],
+      fetchedAt: Date.now(),
+    });
+    const { rerender } = render(<TitleUsageMeter currentProvider="anthropic" />);
+    await screen.findByRole("button", { name: /5-hour usage · 10% used/ });
+    rerender(<TitleUsageMeter currentProvider="" />);
+    expect(screen.getByRole("button", { name: /5-hour usage · 10% used/ })).toBeDefined();
+    rerender(<TitleUsageMeter currentProvider="anthropic" />);
+    expect(screen.getByRole("button", { name: /5-hour usage · 10% used/ })).toBeDefined();
+  });
+});

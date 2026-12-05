@@ -6,6 +6,7 @@ import {
   useState,
   useRef,
   useEffect,
+  startTransition,
   useLayoutEffect,
   useCallback,
   useMemo,
@@ -59,6 +60,7 @@ import {
   setWindowTitle,
   workspaceProductName,
   type AgentState,
+  type HistoryEntry,
   type WorkspaceMode,
   type ModelOption,
   type SlashCommand,
@@ -168,7 +170,9 @@ import {
   pendingOpenLanded,
   useModeList,
   useSidebarProjects,
+  withParkedNew,
   withPendingOpen,
+  type ParkedSession,
   withPendingOpenRows,
   type PendingOpen,
   type SidebarProject,
@@ -178,11 +182,17 @@ import {
 import { routeSessionClick, sessionView, sidebarViewFor } from "./sidebar-routing";
 import { useSetupReady } from "./useSetupReady";
 import { benchOpenMark, useBenchOpen } from "./bench-open";
-import { useTailFirst } from "./useTailFirst";
+import { TAIL_FIRST_ROWS, useTailFirst } from "./useTailFirst";
 
 /** How long a clicked row stays marked opening after its session opened, at most. */
 const PENDING_OPEN_GRACE_MS = 3000;
+/** How long after a session opens the dock's growth is followed, not glided (past revealWhenSettled's cap). */
+const DOCK_OPEN_SETTLE_MS = 800;
+/** How long after a session starts opening each frame re-checks the chat sits at the bottom. */
+const OPEN_PIN_MS = 1200;
 import { useSubscriptionUsage } from "./TitleUsageMeter";
+import { prefetchPreview, readyPreview } from "./session-preview";
+import { useStableProps } from "./stable-props";
 import { fullResetLabel } from "./usage-display";
 import { showsQueuedBubble, submitDisposition } from "./submit-disposition";
 import { Toaster } from "./Toaster";
@@ -194,7 +204,7 @@ import { useProgress } from "./useProgress";
 import { useTrophies } from "./useTrophies";
 import { TrophyUnlock } from "./TrophyUnlock";
 import { SettingsScreen, type SettingsTabId } from "./SettingsScreen";
-import { PromptSendProvider } from "./Markdown";
+import { PromptSendProvider, warmMarkdown } from "./Markdown";
 import { TranscriptSkeleton } from "./Skeleton";
 import { DeleteGoalModal, DeleteSessionModal, RenameSessionModal } from "./SessionDialogs";
 import { recoverPromptLabel } from "./prompt-labels";
@@ -237,7 +247,7 @@ import { sessionKey, setProjectPinned } from "./session-marks";
 import { useUnreadViews } from "./session-unread";
 import { draftKey, useSessionDrafts } from "./session-drafts";
 import { useSessionAttachments } from "./session-attachments";
-import { dockStepped, nextDockHeight } from "./dock-height";
+import { dockGlides, nextDockHeight } from "./dock-height";
 import { captureAnchor, restoreAnchor } from "./scroll-anchor";
 import { Deck, type DeckPanelId } from "./Deck";
 import { ProjectHealthPanel } from "./ProjectHealthBadge";
@@ -338,6 +348,125 @@ interface LastModeSession {
 /** The last few sessions this window showed, painted at once when switched back to. */
 const transcriptCache = createTranscriptCache<Item>(5);
 
+/**
+ * The transcript rows for a session's saved history (the agent's /history, or a
+ * preview of it read before the session opens): what reopening shows, 1:1 with live.
+ */
+function itemsFromHistory(
+  history: readonly HistoryEntry[],
+  pendingShellRuns: Parameters<typeof shellItemFromHistory>[2],
+): Item[] {
+  const rows = collapseSecurityRows(
+    history.map((h): Item => {
+      // Tool-produced images (screenshots, generate_image) — reconstructed
+      // from persisted ImageContent blocks, downsampled by the sidecar.
+      if (h.toolImages && h.toolImages.length > 0)
+        return {
+          kind: "images",
+          id: nextId(),
+          images: h.toolImages.map((img) => ({ src: img.src, path: img.path })),
+        };
+      // Sub-agent delegation group — reconstructed from persisted tool_call
+      // + tool_result pairing. toolUseCount/activities aren't persisted, so
+      // the resumed feed shows agent name + status only.
+      if (h.subagentGroup && h.subagentGroup.length > 0)
+        return {
+          kind: "subagent_group",
+          id: nextId(),
+          agents: h.subagentGroup.map((a, i) => ({
+            toolCallId: `history-${i}`,
+            agentName: a.agentName,
+            status: a.status,
+            activities: [],
+            toolUseCount: a.toolUseCount,
+            tokenUsage: { input: 0, output: 0 },
+          })),
+        };
+      if (h.hook) return { kind: "hook", id: nextId(), hook: h.hook };
+      // A resumed compacted session shows the quiet compaction notice in
+      // place of the raw summary body (counts aren't persisted).
+      if (h.compacted)
+        return {
+          kind: "compaction",
+          id: nextId(),
+          status: "done",
+          originalCount: h.compactionCounts?.originalCount,
+          newCount: h.compactionCounts?.newCount,
+        };
+      // Persisted display-only markers: plan-mode banner, task header,
+      // error rows, and the video-capability info row — all rendered
+      // identically to their live counterparts.
+      if (h.plan) return { kind: "plan", id: nextId(), reason: h.plan.reason };
+      if (h.task) return { kind: "task", id: nextId(), title: h.task.title };
+      if (h.error) {
+        return {
+          kind: "error",
+          id: nextId(),
+          ...readChatError({ ...h.error }, h.error.scope, true),
+        };
+      }
+      if (h.security)
+        return {
+          kind: "security",
+          id: nextId(),
+          rule: h.security.rule,
+          target: h.security.target,
+        };
+      if (h.infoKind === "video_warning")
+        return { kind: "info", id: nextId(), text: VIDEO_CAPABILITY_WARNING };
+      if (h.shell) return shellItemFromHistory(h.shell, nextId(), pendingShellRuns);
+      if (h.checkoutNotice) return { kind: "info", id: nextId(), text: h.checkoutNotice };
+      if (h.stopped) return { kind: "info", id: nextId(), text: stoppedText(h.stopped.source) };
+      if (h.prCard) return prCardItem(h.prCard, nextId());
+      // Ken "Send to GG Coder" prompts: restore the shimmer label, not the
+      // full prompt body (matches live).
+      if (h.kenSent && h.role === "user")
+        return { kind: "user", id: nextId(), text: h.text, at: h.at, kenSent: true };
+      // Persisted Ken (mentor) turns: his reply restores as a Ken bubble,
+      // the `@Ken` question as a Ken-tinted user bubble (matches live).
+      if (h.ken && h.role === "assistant") return { kind: "ken", id: nextId(), text: h.text };
+      if (h.ken && h.role === "user")
+        return { kind: "user", id: nextId(), text: h.text, ken: true };
+      // Persisted autopilot verdict marker: render identically to the
+      // live item so a resumed session never shows the raw verdict text
+      // (e.g. "ALL_CLEAR") the model actually replied with.
+      if (h.autopilot)
+        return {
+          kind: "autopilot",
+          id: nextId(),
+          phase: h.autopilot.phase,
+          reason: h.autopilot.reason,
+          body: h.autopilot.body,
+          copySeed: h.autopilot.copySeed,
+        };
+      if (h.role !== "user") return { kind: h.role, id: nextId(), text: h.text, at: h.at };
+      // App-button prompts (e.g. "Initialize Git") were shown live as a
+      // friendly shimmer label, not the expanded body. The label is
+      // webview-only, so recover it from the restored prompt text. Slash
+      // commands are already collapsed to `/name` by the sidecar (h.command).
+      const label = !h.command ? recoverPromptLabel(h.text) : null;
+      // Recover @-referenced files appended to the prompt so resumed
+      // sessions show the same file chips (and clean text) as when sent.
+      const parsed = !h.command && label === null ? parseReferencedFiles(h.text) : null;
+      return {
+        kind: "user",
+        id: nextId(),
+        text: parsed ? parsed.text : h.text,
+        ...(h.at !== undefined ? { at: h.at } : {}),
+        command: h.command || label !== null,
+        ...(label !== null ? { label } : {}),
+        images: h.images && h.images.length > 0 ? h.images : undefined,
+        ...(h.attachments && h.attachments.length > 0 ? { attachments: h.attachments } : {}),
+        ...(parsed && parsed.files.length > 0 ? { files: parsed.files } : {}),
+        ...(h.enhancements && h.enhancements.length > 0 ? { enhancements: h.enhancements } : {}),
+        ...(h.prAnswer ? { prAnswer: h.prAnswer } : {}),
+      };
+    }),
+  );
+  // The same PR opened again in a later run keeps only its newest card.
+  return latestPrCards(rows);
+}
+
 function App(): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const liveRegionRef = useRef<HTMLDivElement>(null);
@@ -351,12 +480,15 @@ function App(): React.ReactElement {
     [],
   );
   const [items, updateItems] = useState<Item[]>([]);
+  // Until a session opening has settled (Infinity while it loads), its rows
+  // land where they belong: nothing on screen is news yet, so nothing glides.
+  const openSettleUntilRef = useRef(Infinity);
   // Every change to the rows is captured first, whoever makes it (the agent,
   // Ken, autopilot, a shell run, an answered question), so the rows it moves
   // glide to their new place instead of landing there in one frame.
   const setItems = useCallback(
     (update: Parameters<typeof updateItems>[0]) => {
-      chatLayout.capture();
+      if (performance.now() >= openSettleUntilRef.current) chatLayout.capture();
       updateItems(update);
     },
     [chatLayout],
@@ -505,14 +637,14 @@ function App(): React.ReactElement {
   const [liveToolFeed, updateLiveToolFeed] = useState<LiveToolEntry[]>([]);
   const setLiveToolFeed = useCallback(
     (update: Parameters<typeof updateLiveToolFeed>[0]) => {
-      chatLayout.capture();
+      if (performance.now() >= openSettleUntilRef.current) chatLayout.capture();
       updateLiveToolFeed(update);
     },
     [chatLayout],
   );
   const setQueuedMessages = useCallback(
     (update: Parameters<typeof updateQueuedMessages>[0]) => {
-      chatLayout.capture();
+      if (performance.now() >= openSettleUntilRef.current) chatLayout.capture();
       updateQueuedMessages(update);
     },
     [chatLayout],
@@ -668,6 +800,39 @@ function App(): React.ReactElement {
   // reveal fully-formed in one pass instead of popping in piecemeal (cwd, git,
   // thinking, model each arriving separately would reflow the bar mid-load).
   const [hydrated, setHydrated] = useState(false);
+  // The session opening has no messages (its preview said so): its empty view
+  // shows at once instead of a skeleton.
+  const [openingEmpty, setOpeningEmpty] = useState(false);
+  // The restored session's chat is on screen from its preview (the splash can lift).
+  const [bootShown, setBootShown] = useState(false);
+  const hydratedRef = useRef(false);
+  useLayoutEffect(() => {
+    hydratedRef.current = hydrated;
+  }, [hydrated]);
+  // This window's code session while nothing's been sent in it: its file has no
+  // messages yet, so no sidebar list has it once the window leaves.
+  const unsentSession: ParkedSession | null =
+    hydrated &&
+    !needsProject &&
+    workspaceMode === "code" &&
+    state &&
+    !state.goal &&
+    state.sessionPath &&
+    items.length === 0
+      ? { cwd: state.cwd, sessionPath: state.sessionPath }
+      : null;
+  // Those this window left, still listed in the sidebar; opened again here, one
+  // is this window's own row once more.
+  const [parkedNew, setParkedNew] = useState<readonly ParkedSession[]>([]);
+  const openSessionPath = state?.sessionPath;
+  useEffect(() => {
+    if (openSessionPath)
+      setParkedNew((p) =>
+        p.some((s) => s.sessionPath === openSessionPath)
+          ? p.filter((s) => s.sessionPath !== openSessionPath)
+          : p,
+      );
+  }, [openSessionPath]);
   // First transcript id that should animate in. Everything restored by a
   // hydrate gets a lower id, so reopening a session (or switching projects)
   // lands instantly and only rows that arrive live afterwards rise into place.
@@ -718,7 +883,17 @@ function App(): React.ReactElement {
     jumpToAsk,
   } = useTranscriptScroll({ items, scrollRef, chatLayout });
   // A long reopened conversation paints its newest rows first.
-  const mountedItems = useTailFirst(visibleItems, transcriptEpoch, maybeScrollToBottom);
+  // The newest rows fill the view once they reach a screen past its top (an unmeasured view counts as full).
+  const transcriptFilled = useCallback((): boolean => {
+    const el = scrollRef.current;
+    return !el || el.clientHeight === 0 || el.scrollHeight >= el.clientHeight * 1.5;
+  }, [scrollRef]);
+  const mountedItems = useTailFirst(
+    visibleItems,
+    transcriptEpoch,
+    maybeScrollToBottom,
+    transcriptFilled,
+  );
   // Each plan row's decision, so its PLAN MODE banner can turn into the outcome.
   const planOutcomeById = useMemo(() => planOutcomes(items), [items]);
   const timeMarkerById = useTimeMarkers(items);
@@ -841,7 +1016,23 @@ function App(): React.ReactElement {
       });
       ro.observe(el);
       transcriptRoRef.current = ro;
-      transcriptAnchorOffRef.current = () => el.removeEventListener("scroll", remember);
+      // A row that grows after the pin (a late layout, an effect's render, an
+      // image) re-pins before that frame paints, so a chat at the bottom never
+      // shows a frame short of it and then slides up.
+      const rows = new ResizeObserver(() => maybeScrollToBottom());
+      for (const child of el.children) rows.observe(child);
+      const added = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) if (node instanceof Element) rows.observe(node);
+          for (const node of record.removedNodes) if (node instanceof Element) rows.unobserve(node);
+        }
+      });
+      added.observe(el, { childList: true });
+      transcriptAnchorOffRef.current = () => {
+        el.removeEventListener("scroll", remember);
+        rows.disconnect();
+        added.disconnect();
+      };
     },
     [maybeScrollToBottom, chatLayout, lastScrollTopRef, noteTranscriptViewport, stickToBottomRef],
   );
@@ -857,6 +1048,11 @@ function App(): React.ReactElement {
   const transcriptFrameRef = useRef<HTMLDivElement>(null);
   const dockElRef = useRef<HTMLDivElement | null>(null);
   const dockRoRef = useRef<ResizeObserver | null>(null);
+  // A session opening grows the dock as its live run lands (tool feed, activity
+  // bar): that's the chat arriving, followed in place, never glided up from below.
+  useLayoutEffect(() => {
+    openSettleUntilRef.current = hydrated ? performance.now() + DOCK_OPEN_SETTLE_MS : Infinity;
+  }, [hydrated, hydrateNonce]);
   const syncDockHeight = useCallback((): boolean => {
     const dock = dockElRef.current;
     const frame = transcriptFrameRef.current;
@@ -883,10 +1079,11 @@ function App(): React.ReactElement {
         // where they were: capture them here and glide, instead of following.
         // Mid-resize the box just follows: gliding rows on every frame of a
         // drag made the whole chat jitter.
-        const glide =
-          dockStepped(current, next) &&
-          !chatLayout.capturing() &&
-          !document.documentElement.hasAttribute("data-resizing");
+        const glide = dockGlides(current, next, {
+          settling: performance.now() < openSettleUntilRef.current,
+          capturing: chatLayout.capturing(),
+          resizing: document.documentElement.hasAttribute("data-resizing"),
+        });
         if (glide) chatLayout.capture();
         frame.style.setProperty("--dock-h", next);
         if (!glide) maybeScrollToBottom();
@@ -915,6 +1112,24 @@ function App(): React.ReactElement {
   useLayoutEffect(() => {
     tailPendingRef.current = mountedItems.length < visibleItems.length;
   }, [mountedItems, visibleItems]);
+
+  // While a session opens (its preview, then its load, then its older rows
+  // mounting), every frame checks the chat is still at the bottom before it
+  // paints. Growth the observers can't see (a margin, a marker settling) would
+  // otherwise show one frame short of the bottom, then slide. Only for the
+  // opening's first moments, so an idle chat costs nothing.
+  useEffect(() => {
+    let frame = 0;
+    const until = performance.now() + OPEN_PIN_MS;
+    const guard = (): void => {
+      const el = scrollRef.current;
+      if (el && stickToBottomRef.current && el.scrollHeight - el.clientHeight - el.scrollTop > 1)
+        scrollToBottom();
+      if (performance.now() < until) frame = requestAnimationFrame(guard);
+    };
+    frame = requestAnimationFrame(guard);
+    return () => cancelAnimationFrame(frame);
+  }, [hydrateNonce, transcriptEpoch, hydrated, scrollRef, stickToBottomRef, scrollToBottom]);
 
   // Settle the scroll position after a session hydrates. The single layout-effect
   // scroll above runs the instant `items` is set, but the transcript keeps
@@ -966,7 +1181,13 @@ function App(): React.ReactElement {
   const sendDisabled =
     attachmentsLoading ||
     (!input.trim() && attachments.length === 0 && mentionedPaths.length === 0);
-  const canLivePreview = livePreviewAvailable(workspaceMode, needsProject, state);
+  // While a session opens (its state cleared until it loads) the preview and
+  // map keep their place: unmounting and remounting them on every switch
+  // stalled the very frame the new session appeared in.
+  const previewNow = livePreviewAvailable(workspaceMode, needsProject, state);
+  const opening = state === null && !needsProject && workspaceMode === "code";
+  const [canLivePreview, setCanLivePreview] = useState(previewNow);
+  if (!opening && previewNow !== canLivePreview) setCanLivePreview(previewNow);
   const livePreview = useLivePreview(canLivePreview);
   // Cosmetic work only belongs to a focused, visible, empty code composer.
   const animatePlaceholder =
@@ -1314,207 +1535,106 @@ function App(): React.ReactElement {
         listTasks(),
         listHistory(),
       ]);
-      if (st) {
-        setState(st);
-        for (const message of takeNewBlockedSkillMessages(st.blockedSkills, localStorage)) {
-          toast(message, "warning", 8000);
+      // Everything the session brought, applied as one transition with the
+      // reveal in `finally`: one commit (rows, state and chrome together, so
+      // nothing paints half-loaded), its render split across frames.
+      startTransition(() => {
+        if (st) {
+          setState(st);
+          for (const message of takeNewBlockedSkillMessages(st.blockedSkills, localStorage)) {
+            toast(message, "warning", 8000);
+          }
+          for (const message of takeNewSecurityNotices(st.installedThreats, localStorage)) {
+            toast(message, "warning", 12000);
+          }
+          setRunning(st.running);
+          setStatus(st.runState === "cancelling" ? "cancelling..." : "ready");
+          // The stream's `ready` frame usually lands before a switch clears this
+          // window's view, so this answer is applied the same way: run progress,
+          // plan steps, plan review, Ken, background processes.
+          if (hydrateGenerationRef.current === generation) {
+            handleEventRef.current({ type: "ready", data: { ...st, fromState: true } });
+          }
+        } else {
+          setConnectError("Couldn't read this session from the agent.");
         }
-        for (const message of takeNewSecurityNotices(st.installedThreats, localStorage)) {
-          toast(message, "warning", 12000);
+        if (cmds.length > 0) setCommands(cmds);
+        setProjectTasks(projectTasks);
+        const pendingShellRuns = Array.isArray(st?.pendingShellRuns) ? st.pendingShellRuns : [];
+        void refreshShellTrust();
+        if (history.length > 0) {
+          // A freshly hydrated session lands at the bottom (newest message).
+          stickToBottomRef.current = true;
+          // Seed ↑/↓ recall from the resumed prompts (chronological), so history
+          // works after reopening a session — not just within the live one. App-
+          // button prompts (shimmer labels) weren't typed by the user, so skip
+          // them; everything else the user actually entered is included.
+          promptHistoryRef.current = history
+            .filter((h) => h.role === "user" && !(!h.command && recoverPromptLabel(h.text)))
+            .map((h) => {
+              const parsed = !h.command ? parseReferencedFiles(h.text) : null;
+              return (parsed ? parsed.text : h.text).trim();
+            })
+            .filter((t, i, a) => t.length > 0 && a[i - 1] !== t);
+          // Already on screen from its preview, unchanged: keep those rows, so
+          // nothing redraws (or moves) as the session finishes opening.
+          const shown = shownHistoryRef.current;
+          shownHistoryRef.current = null;
+          const unchanged =
+            shown !== null &&
+            pendingShellRuns.length === 0 &&
+            JSON.stringify(shown) === JSON.stringify(history);
+          if (!unchanged) {
+            // A reloaded transcript gives every worker a new row key; the goal
+            // header's tally starts again from it (see tallySource).
+            setTranscriptEpoch((epoch) => epoch + 1);
+            setItems(itemsFromHistory(history, pendingShellRuns));
+          }
+        } else if (cachedViewRef.current) {
+          setItems([]);
         }
-        setRunning(st.running);
-        setStatus(st.runState === "cancelling" ? "cancelling..." : "ready");
-        // The stream's `ready` frame usually lands before a switch clears this
-        // window's view, so this answer is applied the same way: run progress,
-        // plan steps, plan review, Ken, background processes.
-        if (hydrateGenerationRef.current === generation) {
-          handleEventRef.current({ type: "ready", data: { ...st, fromState: true } });
+        // History keeps a question's tool call but not its card: put back the
+        // ones the agent is still waiting on.
+        const openAsks = parseOpenAskPrompts(st?.openAskPrompts);
+        if (openAsks.length > 0 && hydrateGenerationRef.current === generation) {
+          setItems((prev) => withOpenAsks(prev, openAsks, (ask) => askItemFor(ask, nextId())));
         }
-      } else {
-        setConnectError("Couldn't read this session from the agent.");
-      }
-      if (cmds.length > 0) setCommands(cmds);
-      setProjectTasks(projectTasks);
-      const pendingShellRuns = Array.isArray(st?.pendingShellRuns) ? st.pendingShellRuns : [];
-      void refreshShellTrust();
-      if (history.length > 0) {
-        // A freshly hydrated session lands at the bottom (newest message).
-        stickToBottomRef.current = true;
-        // Seed ↑/↓ recall from the resumed prompts (chronological), so history
-        // works after reopening a session — not just within the live one. App-
-        // button prompts (shimmer labels) weren't typed by the user, so skip
-        // them; everything else the user actually entered is included.
-        promptHistoryRef.current = history
-          .filter((h) => h.role === "user" && !(!h.command && recoverPromptLabel(h.text)))
-          .map((h) => {
-            const parsed = !h.command ? parseReferencedFiles(h.text) : null;
-            return (parsed ? parsed.text : h.text).trim();
-          })
-          .filter((t, i, a) => t.length > 0 && a[i - 1] !== t);
-        // A reloaded transcript gives every worker a new row key; the goal
-        // header's tally starts again from it (see tallySource).
-        setTranscriptEpoch((epoch) => epoch + 1);
-        setItems(
-          collapseSecurityRows(
-            history.map((h): Item => {
-              // Tool-produced images (screenshots, generate_image) — reconstructed
-              // from persisted ImageContent blocks, downsampled by the sidecar.
-              if (h.toolImages && h.toolImages.length > 0)
-                return {
-                  kind: "images",
-                  id: nextId(),
-                  images: h.toolImages.map((img) => ({ src: img.src, path: img.path })),
-                };
-              // Sub-agent delegation group — reconstructed from persisted tool_call
-              // + tool_result pairing. toolUseCount/activities aren't persisted, so
-              // the resumed feed shows agent name + status only.
-              if (h.subagentGroup && h.subagentGroup.length > 0)
-                return {
-                  kind: "subagent_group",
-                  id: nextId(),
-                  agents: h.subagentGroup.map((a, i) => ({
-                    toolCallId: `history-${i}`,
-                    agentName: a.agentName,
-                    status: a.status,
-                    activities: [],
-                    toolUseCount: a.toolUseCount,
-                    tokenUsage: { input: 0, output: 0 },
-                  })),
-                };
-              if (h.hook) return { kind: "hook", id: nextId(), hook: h.hook };
-              // A resumed compacted session shows the quiet compaction notice in
-              // place of the raw summary body (counts aren't persisted).
-              if (h.compacted)
-                return {
-                  kind: "compaction",
-                  id: nextId(),
-                  status: "done",
-                  originalCount: h.compactionCounts?.originalCount,
-                  newCount: h.compactionCounts?.newCount,
-                };
-              // Persisted display-only markers: plan-mode banner, task header,
-              // error rows, and the video-capability info row — all rendered
-              // identically to their live counterparts.
-              if (h.plan) return { kind: "plan", id: nextId(), reason: h.plan.reason };
-              if (h.task) return { kind: "task", id: nextId(), title: h.task.title };
-              if (h.error) {
-                return {
-                  kind: "error",
-                  id: nextId(),
-                  ...readChatError({ ...h.error }, h.error.scope, true),
-                };
-              }
-              if (h.security)
-                return {
-                  kind: "security",
-                  id: nextId(),
-                  rule: h.security.rule,
-                  target: h.security.target,
-                };
-              if (h.infoKind === "video_warning")
-                return { kind: "info", id: nextId(), text: VIDEO_CAPABILITY_WARNING };
-              if (h.shell) return shellItemFromHistory(h.shell, nextId(), pendingShellRuns);
-              if (h.checkoutNotice) return { kind: "info", id: nextId(), text: h.checkoutNotice };
-              if (h.stopped)
-                return { kind: "info", id: nextId(), text: stoppedText(h.stopped.source) };
-              if (h.prCard) return prCardItem(h.prCard, nextId());
-              // Ken "Send to GG Coder" prompts: restore the shimmer label, not the
-              // full prompt body (matches live).
-              if (h.kenSent && h.role === "user")
-                return { kind: "user", id: nextId(), text: h.text, at: h.at, kenSent: true };
-              // Persisted Ken (mentor) turns: his reply restores as a Ken bubble,
-              // the `@Ken` question as a Ken-tinted user bubble (matches live).
-              if (h.ken && h.role === "assistant")
-                return { kind: "ken", id: nextId(), text: h.text };
-              if (h.ken && h.role === "user")
-                return { kind: "user", id: nextId(), text: h.text, ken: true };
-              // Persisted autopilot verdict marker: render identically to the
-              // live item so a resumed session never shows the raw verdict text
-              // (e.g. "ALL_CLEAR") the model actually replied with.
-              if (h.autopilot)
-                return {
-                  kind: "autopilot",
-                  id: nextId(),
-                  phase: h.autopilot.phase,
-                  reason: h.autopilot.reason,
-                  body: h.autopilot.body,
-                  copySeed: h.autopilot.copySeed,
-                };
-              if (h.role !== "user") return { kind: h.role, id: nextId(), text: h.text, at: h.at };
-              // App-button prompts (e.g. "Initialize Git") were shown live as a
-              // friendly shimmer label, not the expanded body. The label is
-              // webview-only, so recover it from the restored prompt text. Slash
-              // commands are already collapsed to `/name` by the sidecar (h.command).
-              const label = !h.command ? recoverPromptLabel(h.text) : null;
-              // Recover @-referenced files appended to the prompt so resumed
-              // sessions show the same file chips (and clean text) as when sent.
-              const parsed = !h.command && label === null ? parseReferencedFiles(h.text) : null;
-              return {
-                kind: "user",
-                id: nextId(),
-                text: parsed ? parsed.text : h.text,
-                ...(h.at !== undefined ? { at: h.at } : {}),
-                command: h.command || label !== null,
-                ...(label !== null ? { label } : {}),
-                images: h.images && h.images.length > 0 ? h.images : undefined,
-                ...(h.attachments && h.attachments.length > 0
-                  ? { attachments: h.attachments }
-                  : {}),
-                ...(parsed && parsed.files.length > 0 ? { files: parsed.files } : {}),
-                ...(h.enhancements && h.enhancements.length > 0
-                  ? { enhancements: h.enhancements }
-                  : {}),
-                ...(h.prAnswer ? { prAnswer: h.prAnswer } : {}),
-              };
-            }),
-          ),
-        );
-        // The same PR opened again in a later run keeps only its newest card.
-        setItems(latestPrCards);
-      } else if (cachedViewRef.current) {
-        setItems([]);
-      }
-      // History keeps a question's tool call but not its card: put back the
-      // ones the agent is still waiting on.
-      const openAsks = parseOpenAskPrompts(st?.openAskPrompts);
-      if (openAsks.length > 0 && hydrateGenerationRef.current === generation) {
-        setItems((prev) => withOpenAsks(prev, openAsks, (ask) => askItemFor(ask, nextId())));
-      }
-      // Messages still queued for the agent aren't in history yet: show them
-      // as queued bubbles again, as they were before the window switched away.
-      const queue = parseQueued(st?.queued);
-      if (queue && queue.messages.length > 0 && hydrateGenerationRef.current === generation) {
-        setItems((prev) => [
-          ...prev,
-          ...queue.messages.map((m): Item => ({
-            kind: "user",
-            id: nextId(),
-            text: m.text,
-            command: false,
-            queued: true,
-          })),
-        ]);
-      }
-      // A goal's coordinator speaks first: the sidecar starts its reply once,
-      // the first time the new goal is opened, and streams it like any turn.
-      if (st?.goal?.needsKickoff && hydrateGenerationRef.current === generation) {
-        void kickoffGoal().catch((e: unknown) =>
-          toast(
-            `Couldn't start the goal's first reply: ${e instanceof Error ? e.message : String(e)}`,
-            "error",
-          ),
-        );
-      }
-      // A goal cut off mid-work (the app closed while it worked) carries on
-      // by itself when its window opens again.
-      if (st?.goal?.needsResume && hydrateGenerationRef.current === generation) {
-        void resumeGoal().catch((e: unknown) =>
-          toast(
-            `Couldn't pick the goal back up: ${e instanceof Error ? e.message : String(e)}`,
-            "error",
-          ),
-        );
-      }
+        // Messages still queued for the agent aren't in history yet: show them
+        // as queued bubbles again, as they were before the window switched away.
+        const queue = parseQueued(st?.queued);
+        if (queue && queue.messages.length > 0 && hydrateGenerationRef.current === generation) {
+          setItems((prev) => [
+            ...prev,
+            ...queue.messages.map((m): Item => ({
+              kind: "user",
+              id: nextId(),
+              text: m.text,
+              command: false,
+              queued: true,
+            })),
+          ]);
+        }
+        // A goal's coordinator speaks first: the sidecar starts its reply once,
+        // the first time the new goal is opened, and streams it like any turn.
+        if (st?.goal?.needsKickoff && hydrateGenerationRef.current === generation) {
+          void kickoffGoal().catch((e: unknown) =>
+            toast(
+              `Couldn't start the goal's first reply: ${e instanceof Error ? e.message : String(e)}`,
+              "error",
+            ),
+          );
+        }
+        // A goal cut off mid-work (the app closed while it worked) carries on
+        // by itself when its window opens again.
+        if (st?.goal?.needsResume && hydrateGenerationRef.current === generation) {
+          void resumeGoal().catch((e: unknown) =>
+            toast(
+              `Couldn't pick the goal back up: ${e instanceof Error ? e.message : String(e)}`,
+              "error",
+            ),
+          );
+        }
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setStatus(`agent failed to start: ${message}`);
@@ -1523,14 +1643,27 @@ function App(): React.ReactElement {
       if (cachedViewRef.current) setItems([]);
     } finally {
       // Reveal the footer + chrome now that everything we know about the
-      // session is in hand — one fade-in, no staggered reflow.
-      setLiveFromId(lastIssuedId() + 1);
-      setHydrated(true);
+      // session is in hand — one fade-in, no staggered reflow. A transition:
+      // its render (the whole chrome) is split across frames instead of
+      // freezing one, so nothing on screen stutters as a session finishes opening.
+      startTransition(() => {
+        setLiveFromId(lastIssuedId() + 1);
+        setOpeningEmpty(false);
+        setHydrated(true);
+      });
     }
   }, [stickToBottomRef, refreshShellTrust, setItems]);
 
+  // A switch underway (its id): the view already shows the session being
+  // opened, so the old session's last events are not this view's.
+  const switchingRef = useRef<number | null>(null);
+  const switchSeqRef = useRef(0);
+  // The preview history on screen while its session opens, to compare with what loads.
+  const shownHistoryRef = useRef<readonly HistoryEntry[] | null>(null);
   useEffect(() => {
-    const unsub = subscribe(handleEvent);
+    const unsub = subscribe((event) => {
+      if (switchingRef.current === null) handleEvent(event);
+    });
     return () => unsub();
   }, [handleEvent]);
 
@@ -1562,6 +1695,18 @@ function App(): React.ReactElement {
           setWorkspaceMode(target.mode);
           // No crossfade on boot: there's no previous screen to fade from.
           resetForChosenProject();
+          // Its chat shows as soon as the daemon can read it, before the
+          // window's own session has started.
+          const restored = target.sessionPath;
+          if (restored)
+            void prefetchPreview(restored, target.cwd, false).then((history) => {
+              if (!history || history.length === 0 || hydratedRef.current) return;
+              cachedViewRef.current = true;
+              shownHistoryRef.current = history;
+              setTranscriptEpoch((epoch) => epoch + 1);
+              setItems((prev) => (prev.length === 0 ? itemsFromHistory(history, []) : prev));
+              setBootShown(true);
+            });
         }
       })
       .finally(() => setRestoreChecked(true));
@@ -1580,8 +1725,8 @@ function App(): React.ReactElement {
   // The launch splash lifts once the first real page is showing: Home, or the
   // restored session (or its connect error) once hydrated.
   useEffect(() => {
-    if (restoreChecked && (needsProject || hydrated)) markAppReady();
-  }, [restoreChecked, needsProject, hydrated]);
+    if (restoreChecked && (needsProject || hydrated || bootShown)) markAppReady();
+  }, [restoreChecked, needsProject, hydrated, bootShown]);
 
   // Open Tasks in the deck, refreshing the list from the sidecar first so it
   // reflects any tasks the agent just added.
@@ -2751,11 +2896,26 @@ function App(): React.ReactElement {
     onProjectChosen();
   }
   /** `nextSessionPath`: the session opening, painted at once if this window showed it lately. */
-  function resetForChosenProject(nextSessionPath?: string): void {
+  function resetForChosenProject(
+    nextSessionPath?: string,
+    /** `preview`: the transcript to show at once; `deferLoad`: the caller loads it once the switch lands. */
+    opts: { preview?: readonly Item[]; deferLoad?: boolean } = {},
+  ): void {
+    const left = unsentSession;
+    if (left && left.sessionPath !== nextSessionPath)
+      setParkedNew((p) => (p.some((s) => s.sessionPath === left.sessionPath) ? p : [...p, left]));
     if (hydrated && state?.sessionPath && items.length > 0)
       transcriptCache.remember(state.sessionPath, items);
-    const cached = nextSessionPath ? transcriptCache.recall(nextSessionPath) : undefined;
+    const cached =
+      opts.preview ?? (nextSessionPath ? transcriptCache.recall(nextSessionPath) : undefined);
     cachedViewRef.current = cached !== undefined;
+    shownHistoryRef.current = null;
+    openSettleUntilRef.current = Infinity;
+    setOpeningEmpty(false);
+    // Rows shown before the session loads are history, not news: none rise in,
+    // and a long one mounts its newest rows first.
+    setLiveFromId(Number.POSITIVE_INFINITY);
+    if (cached && cached.length > 0) setTranscriptEpoch((epoch) => epoch + 1);
     checklistFetchRef.current++;
     checklistRunRef.current = null;
     setShowChecklist(false);
@@ -2796,7 +2956,7 @@ function App(): React.ReactElement {
     updateQueuedMessages([]);
     setHydrated(false);
     setNeedsProject(false);
-    setHydrateNonce((n) => n + 1);
+    if (!opts.deferLoad) setHydrateNonce((n) => n + 1);
   }
 
   // ── The Studio shell: sidebar, rail, and this window's live status ──
@@ -3108,11 +3268,17 @@ function App(): React.ReactElement {
       (w) => w.label !== windowLabel && w.sessionPath && sessionKey(w.sessionPath) === key,
     );
     if (elsewhere) return false;
+    // Its row as the sidebar has it: a session still working in the background
+    // must open as working (its row stays "Working", its chat comes fresh).
+    const listed = [
+      ...sidebarData.projects.flatMap((p) => p.sessions),
+      ...modeList.rows.map((r) => r.session),
+    ].find((s) => s.path !== null && sessionKey(s.path) === key);
     const session: SidebarSession = {
-      key: last.sessionPath,
-      title: "",
+      key: listed?.key ?? last.sessionPath,
+      title: listed?.title ?? "",
       path: last.sessionPath,
-      status: "ok",
+      status: listed?.status ?? "ok",
       windowLabel: null,
       here: false,
       mode: last.mode,
@@ -3121,12 +3287,25 @@ function App(): React.ReactElement {
       ...(mode === "goal" ? { goal: true } : {}),
     };
     const project: SidebarProject = { name: "", path: last.cwd, sessions: [session], busy: false };
-    void openHere(session, project).catch((e: unknown) => {
-      if (isSupersededSelection(e)) return;
-      // Gone since (deleted or moved): forget it and start as usual.
-      if (lastSessions.current[mode] === last) delete lastSessions.current[mode];
-      fallback();
-    });
+    // Marked opening like a sidebar click: its row stays as it is (lit, and
+    // "Working" if it works) until the window reports it.
+    const pending: PendingOpen = { session, projectPath: last.cwd };
+    const settle = (): void => setPendingOpen((p) => (p === pending ? null : p));
+    setPendingOpen(pending);
+    void openHere(session, project)
+      .then(
+        () => window.setTimeout(settle, PENDING_OPEN_GRACE_MS),
+        (e: unknown) => {
+          settle();
+          throw e;
+        },
+      )
+      .catch((e: unknown) => {
+        if (isSupersededSelection(e)) return;
+        // Gone since (deleted or moved): forget it and start as usual.
+        if (lastSessions.current[mode] === last) delete lastSessions.current[mode];
+        fallback();
+      });
     return true;
   };
   // Code's start page (hero, recent projects, Open a project), with the
@@ -3186,6 +3365,7 @@ function App(): React.ReactElement {
     if (items.length > 0) void startNewSession();
   };
   const openHere = async (session: SidebarSession, project: SidebarProject): Promise<void> => {
+    if (await openAtOnce(session, project)) return;
     let sessionPath = session.path ?? undefined;
     if (sessionPath && session.source && session.source !== "ggcoder") {
       const imported = await importTranscript(sessionPath, project.path);
@@ -3200,9 +3380,91 @@ function App(): React.ReactElement {
       setWorkspaceMode(mode);
       setShowPicker(false);
       setSettingsOpen(false);
-      resetForChosenProject(sessionPath);
+      // A session still working in the background has moved on since this
+      // window last showed it: its remembered copy would paint, then shift.
+      const working = session.status === "run" || session.status === "ask";
+      resetForChosenProject(working ? undefined : sessionPath);
       setLoadingView(sessionView(session));
     });
+  };
+  /**
+   * Open a saved session with its chat on screen at once: a preview read ahead
+   * of the click, or this window's own copy of a finished session; else the
+   * skeleton until the preview lands. The session itself opens behind it and
+   * then loads as usual. False when it can't (not on a session view, a goal,
+   * an imported transcript): the caller opens it the usual way.
+   */
+  const openAtOnce = async (session: SidebarSession, project: SidebarProject): Promise<boolean> => {
+    const sessionPath = session.path;
+    if (
+      needsProject ||
+      !sessionPath ||
+      session.goal ||
+      (session.source !== undefined && session.source !== "ggcoder")
+    )
+      return false;
+    const mode: WorkspaceMode =
+      session.mode === "chat" ? "chat" : session.mode === "motion" ? "motion" : "code";
+    const working = session.status === "run" || session.status === "ask";
+    const id = ++switchSeqRef.current;
+    switchingRef.current = id;
+    const load = (): void => {
+      if (switchingRef.current !== id) return;
+      switchingRef.current = null;
+      setHydrateNonce((n) => n + 1);
+    };
+    // The session starts opening now; the view switches once the clicked row
+    // has painted its highlight, so the click answers in the very next frame.
+    const selecting = selectWorkspace(
+      mode,
+      project.path,
+      sessionPath,
+      session.chatAgent ?? "general",
+    );
+    selecting.catch(() => {});
+    await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    if (switchingRef.current === id) {
+      // A working session has moved on since this window showed it: only a fresh preview will do.
+      const ahead = readyPreview(sessionPath, working);
+      const shown = ahead
+        ? itemsFromHistory(ahead, [])
+        : working
+          ? undefined
+          : transcriptCache.recall(sessionPath);
+      showScreen(() => {
+        setWorkspaceMode(mode);
+        setShowPicker(false);
+        setSettingsOpen(false);
+        resetForChosenProject(sessionPath, { preview: shown ?? [], deferLoad: true });
+        if (ahead) shownHistoryRef.current = ahead;
+        if (ahead?.length === 0) setOpeningEmpty(true);
+        if (!shown) cachedViewRef.current = false;
+        setLoadingView(sessionView(session));
+      });
+      if (!shown) {
+        void prefetchPreview(sessionPath, project.path, working).then((history) => {
+          if (!history || switchingRef.current !== id) return;
+          if (history.length === 0) {
+            setOpeningEmpty(true);
+            return;
+          }
+          cachedViewRef.current = true;
+          shownHistoryRef.current = history;
+          setTranscriptEpoch((epoch) => epoch + 1);
+          setItems((prev) => (prev.length === 0 ? itemsFromHistory(history, []) : prev));
+        });
+      }
+    }
+    try {
+      await selecting;
+    } catch (e) {
+      // Still on the session it had (or a newer click's): load what's there.
+      load();
+      throw e;
+    }
+    benchOpenMark("ready");
+    load();
+    return true;
   };
   // A project's + in the sidebar: a fresh session there right away, not its list.
   const newSessionIn = (cwd: string): void => {
@@ -3324,8 +3586,8 @@ function App(): React.ReactElement {
       setPendingOpen(null);
   }, [pendingOpen, sidebarData.projects, modeList.rows]);
   const sideProjects = useMemo(
-    () => withPendingOpen(sidebarData.projects, pendingOpen),
-    [sidebarData.projects, pendingOpen],
+    () => withPendingOpen(withParkedNew(sidebarData.projects, parkedNew), pendingOpen),
+    [sidebarData.projects, parkedNew, pendingOpen],
   );
   const sideModeList = useMemo(
     () => ({ ...modeList, rows: withPendingOpenRows(modeList.rows, pendingOpen) }),
@@ -3339,16 +3601,22 @@ function App(): React.ReactElement {
   });
   const railUsageWindow = usage.snapshot?.windows[0];
   const unreadViews = useUnreadViews();
-  const railProps: IconRailProps = {
-    unread: unreadViews,
-    usage:
-      usage.snapshot && railUsageWindow
-        ? {
-            label: `${railUsageWindow.label} usage`,
-            percent: railUsageWindow.usedPercent,
-            title: `${railUsageWindow.label} usage · ${Math.round(railUsageWindow.usedPercent)}% used\n${usage.snapshot.displayName} · ${fullResetLabel(railUsageWindow.resetsAt, usage.now)}${usage.snapshot.stale ? " · last known" : ""}`,
-          }
+  const railUsageLabel = railUsageWindow ? `${railUsageWindow.label} usage` : null;
+  const railUsagePercent = railUsageWindow?.usedPercent ?? 0;
+  const railUsageTitle =
+    usage.snapshot && railUsageWindow
+      ? `${railUsageWindow.label} usage · ${Math.round(railUsageWindow.usedPercent)}% used\n${usage.snapshot.displayName} · ${fullResetLabel(railUsageWindow.resetsAt, usage.now)}${usage.snapshot.stale ? " · last known" : ""}`
+      : null;
+  const railUsage = useMemo(
+    () =>
+      railUsageLabel && railUsageTitle
+        ? { label: railUsageLabel, percent: railUsagePercent, title: railUsageTitle }
         : null,
+    [railUsageLabel, railUsagePercent, railUsageTitle],
+  );
+  const railProps = useStableProps<IconRailProps>({
+    unread: unreadViews,
+    usage: railUsage,
     current: needsProject && entryView === "home" ? "new" : settingsShown ? "settings" : pickedMode,
     newLabel: NEW_LABEL[sidebarView],
     onNewSession: () => {
@@ -3370,7 +3638,7 @@ function App(): React.ReactElement {
       if (settingsShown) closeSettings();
       else openSettings();
     },
-  };
+  });
   const [sessionDialog, setSessionDialog] = useState<{
     kind: "rename" | "delete" | "delete-goal";
     /** The session file, or the goal's id. */
@@ -3434,12 +3702,38 @@ function App(): React.ReactElement {
         beforeDelete={sessionDialog.here ? leaveSession : undefined}
       />
     );
-  const sidebarProps: SessionSidebarProps = {
+  const sidebarFooter = useMemo(
+    () =>
+      appUpdate.version && (appUpdate.phase === "available" || appUpdate.phase === "installing") ? (
+        <SidebarUpdate appUpdate={appUpdate} />
+      ) : undefined,
+    [appUpdate],
+  );
+  const sidebarProps = useStableProps<SessionSidebarProps>({
     view: sidebarView,
     modeList: sideModeList,
     projects: sideProjects,
     loading: sidebarData.loading,
     onSession: onSidebarSession,
+    onSessionIntent: (session, project) => {
+      if (!session.path || session.here || session.windowLabel || session.goal) return;
+      if (session.source !== undefined && session.source !== "ggcoder") return;
+      void prefetchPreview(
+        session.path,
+        project.path,
+        session.status === "run" || session.status === "ask",
+      ).then((history) => {
+        // Its newest replies' markdown rendered between frames now, so the
+        // click that likely follows reuses it instead of stalling on it.
+        if (history)
+          warmMarkdown(
+            history
+              .slice(-TAIL_FIRST_ROWS * 2)
+              .filter((h) => h.role === "assistant" && h.text)
+              .map((h) => h.text),
+          );
+      });
+    },
     onProject: (project) => {
       shell.closePeek();
       newSessionIn(project.path);
@@ -3470,6 +3764,9 @@ function App(): React.ReactElement {
       if (session.path)
         setSessionDialog({ kind: "rename", path: session.path, title: session.title });
     },
+    onCloseParked: (session) => {
+      setParkedNew((p) => p.filter((s) => s.sessionPath !== session.path));
+    },
     onDeleteSession: (session) => {
       const here = session.here;
       if (session.goal)
@@ -3497,11 +3794,8 @@ function App(): React.ReactElement {
     query: sideQuery,
     onQuery: setSideQuery,
     // Usage is a ring in the rail; the foot only shows an update that's out.
-    footer:
-      appUpdate.version && (appUpdate.phase === "available" || appUpdate.phase === "installing") ? (
-        <SidebarUpdate appUpdate={appUpdate} />
-      ) : undefined,
-  };
+    footer: sidebarFooter,
+  });
   // Home: the parade is the projects' own critters; suggestions come from
   // what the app already knows, and are hidden when there's nothing to say.
   const homeWalkers = paradeOf(
@@ -3631,7 +3925,7 @@ function App(): React.ReactElement {
   // indistinguishable from a dead/black webview during a slow recovery.
   if (needsProject && !restoreChecked) {
     return (
-      <div className="app app-restoring">
+      <div className="app app-restoring" style={glowStyle}>
         <div className="app-restoring-status" role="status" aria-live="polite">
           <span className="app-restoring-dot" aria-hidden="true" />
           Restoring workspace…
@@ -3643,7 +3937,7 @@ function App(): React.ReactElement {
   if (needsProject) {
     return (
       <>
-        <div className={`app${windowFocused ? " window-focused" : ""}`}>
+        <div className={`app${windowFocused ? " window-focused" : ""}`} style={glowStyle}>
           {shellView(
             entryView === "home"
               ? { title: <span>New session</span>, mainLabel: "New session" }
@@ -3698,7 +3992,7 @@ function App(): React.ReactElement {
   if (settingsOpen) {
     return (
       <>
-        <div className={`app${windowFocused ? " window-focused" : ""}`}>
+        <div className={`app${windowFocused ? " window-focused" : ""}`} style={glowStyle}>
           {shellView(
             { title: null, mainLabel: "Settings", bareHead: true, side: settingsSide },
             <SettingsScreen
@@ -3734,7 +4028,7 @@ function App(): React.ReactElement {
     };
     return (
       <>
-        <div className={`app${windowFocused ? " window-focused" : ""}`}>
+        <div className={`app${windowFocused ? " window-focused" : ""}`} style={glowStyle}>
           {shellView(
             picking === "code" && !pickerProject
               ? { title: <span>New session</span>, mainLabel: "New session" }
@@ -3971,7 +4265,7 @@ function App(): React.ReactElement {
                 onScroll={onTranscriptScroll}
                 onWheel={onTranscriptWheel}
               >
-                {!hydrated && items.length === 0 ? (
+                {!hydrated && items.length === 0 && !openingEmpty ? (
                   <TranscriptSkeleton />
                 ) : (
                   <>
@@ -3999,7 +4293,7 @@ function App(): React.ReactElement {
                             Try again
                           </button>
                         </div>
-                      ) : status === "ready" ? (
+                      ) : status === "ready" || openingEmpty ? (
                         <HomeView
                           walkers={homeWalkers}
                           cards={sessionCards}

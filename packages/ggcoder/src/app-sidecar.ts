@@ -198,7 +198,8 @@ import {
   loadGoalBriefExtras,
 } from "./goals-agent/goals-agent.js";
 import { handleWorkspaceRoutes } from "./app-sidecar/workspace-routes.js";
-import { handleHistoryRoutes } from "./app-sidecar/history-routes.js";
+import { buildHistory, handleHistoryRoutes } from "./app-sidecar/history-routes.js";
+import { readHistorySource, samePath } from "./app-sidecar/history-preview.js";
 import { handlePromptRoutes } from "./app-sidecar/prompt-routes.js";
 import { handleTaskRoutes } from "./app-sidecar/task-routes.js";
 import { handleFeatureMapRoutes } from "./app-sidecar/feature-map-routes.js";
@@ -880,6 +881,35 @@ async function main(): Promise<void> {
       void livePreview.onSessionClosed(id);
       void closeSession(id);
       daemonJson(res, 200, { ok: true });
+      return;
+    }
+
+    // A session's transcript before a window has opened it (hovered, or just
+    // clicked): from the session when the daemon has it open, else its file.
+    if (method === "GET" && url.startsWith("/history-preview?")) {
+      const query = new URLSearchParams(url.slice("/history-preview?".length));
+      const sessionPath = query.get("path");
+      if (!sessionPath) {
+        daemonJson(res, 400, { error: "path is required" });
+        return;
+      }
+      void (async () => {
+        const source = await readHistorySource(
+          sessionPath,
+          query.get("cwd") ?? path.dirname(sessionPath),
+          paths.sessionsDir,
+          (canonical) =>
+            Array.from(sessions.values()).find((ctx) => {
+              const own = ctx.session.getState().sessionPath;
+              return own !== undefined && samePath(own, canonical);
+            })?.session,
+        );
+        if (!source) {
+          daemonJson(res, 404, { error: "this session can't be previewed" });
+          return;
+        }
+        daemonJson(res, 200, { history: await buildHistory(source) });
+      })().catch((error: unknown) => daemonJson(res, 500, { error: String(error) }));
       return;
     }
 

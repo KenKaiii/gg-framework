@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AgentState, HistoryEntry } from "./agent";
+import { TAIL_FIRST_ROWS } from "./useTailFirst";
 
 mockWindows("main");
 mockIPC(() => new Promise(() => {}));
@@ -277,10 +278,17 @@ describe("reopening a long conversation", () => {
     render(<App />);
     const questions = () => [...document.querySelectorAll(".user-msg")].map((el) => el.textContent);
     await waitFor(() => expect(questions()).toContain("question 19"));
-    // The newest 40 rows: the last 8 turns.
-    expect(questions()).toEqual(Array.from({ length: 8 }, (_, i) => `question ${12 + i}`));
+    // Only the newest rows first (jsdom has no layout, so the view counts as full).
+    expect(questions()).toEqual(
+      history
+        .slice(-TAIL_FIRST_ROWS)
+        .filter((h) => h.role === "user")
+        .map((h) => h.text),
+    );
+    // Then a few older rows each frame, never all in one.
     flushFrame();
-    flushFrame();
+    expect(questions().length).toBeLessThan(20);
+    for (let i = 0; i < 12; i++) flushFrame();
     await waitFor(() => expect(questions()).toHaveLength(20));
     expect(questions()[0]).toBe("question 0");
   });

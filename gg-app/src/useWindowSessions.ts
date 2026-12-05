@@ -97,6 +97,8 @@ export interface SidebarSession {
   goal?: boolean;
   /** Clicked open in this window and still loading. */
   opening?: boolean;
+  /** A new session this window left before sending anything: opening it starts one there again. */
+  parked?: boolean;
 }
 
 /** A sidebar click whose session is still opening in this window. */
@@ -132,7 +134,7 @@ export function withPendingOpen(
     sessions: p.sessions.map((s) => {
       if (isPendingRow(s, pending)) {
         placed = true;
-        return { ...s, here: true, opening: true };
+        return { ...s, here: true, opening: true, status: openingStatus(s, pending) };
       }
       return s.here ? { ...s, here: false } : s;
     }),
@@ -144,12 +146,33 @@ export function withPendingOpen(
   return out;
 }
 
+const working = (status: SessionStatus): boolean => status === "run" || status === "ask";
+
+/**
+ * A working session leaves the background list as it attaches here, before
+ * this window reports it: until then it keeps the status it was clicked with,
+ * instead of flashing its saved ✓ and spinning back up.
+ */
+function openingStatus(row: SidebarSession, pending: PendingOpen): SessionStatus {
+  return row.windowLabel === null && working(pending.session.status) && !working(row.status)
+    ? pending.session.status
+    : row.status;
+}
+
 /** Pure: {@link withPendingOpen} for the Chat, Motion and Goal lists. */
 export function withPendingOpenRows(rows: ModeRow[], pending: PendingOpen | null): ModeRow[] {
   if (!pending) return rows;
   return rows.map((r) =>
     isPendingRow(r.session, pending)
-      ? { ...r, session: { ...r.session, here: true, opening: true } }
+      ? {
+          ...r,
+          session: {
+            ...r.session,
+            here: true,
+            opening: true,
+            status: openingStatus(r.session, pending),
+          },
+        }
       : r.session.here
         ? { ...r, session: { ...r.session, here: false } }
         : r,
@@ -164,6 +187,48 @@ export function pendingOpenLanded(
 ): boolean {
   const all = [...projects.flatMap((p) => p.sessions), ...rows.map((r) => r.session)];
   return all.some((s) => s.here && isPendingRow(s, pending));
+}
+
+/** A new session this window left before sending anything: its file has no messages, so no list has it. */
+export interface ParkedSession {
+  cwd: string;
+  sessionPath: string;
+}
+
+/**
+ * Pure: a "New session" row, at the top of its project as it was while open,
+ * for each session this window left unsent, so switching away doesn't lose it
+ * (or its draft). Not once a list or a window has it.
+ */
+export function withParkedNew(
+  projects: SidebarProject[],
+  parked: readonly ParkedSession[],
+): SidebarProject[] {
+  let out = projects;
+  for (const { cwd, sessionPath } of parked) {
+    const dir = norm(cwd);
+    const key = sessionKey(sessionPath);
+    if (out.some((p) => p.sessions.some((s) => s.path !== null && sessionKey(s.path) === key)))
+      continue;
+    const row: SidebarSession = {
+      key: sessionPath,
+      title: "New session",
+      path: sessionPath,
+      status: "idle",
+      windowLabel: null,
+      here: false,
+      mode: "code",
+      when: "",
+      parked: true,
+    };
+    const at = out.findIndex((p) => p.path === dir);
+    if (at < 0) {
+      out = [{ name: baseName(dir), path: dir, sessions: [row], busy: false }, ...out];
+      continue;
+    }
+    out = out.map((p, i) => (i === at ? { ...p, sessions: [row, ...p.sessions] } : p));
+  }
+  return out;
 }
 
 /** One project (or chats / motion group) with its sessions. */
@@ -663,7 +728,8 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
         const ended = Array.isArray(data?.ended) ? (data.ended as BackgroundSessionEnd[]) : [];
         noteBackgroundSessions(sessions as BackgroundSession[], ended);
         heard.current = true;
-        setList(sessions as BackgroundSession[]);
+        const next = sessions as BackgroundSession[];
+        setList((prev) => (sameJson(prev, next) ? prev : next));
       }),
     [],
   );
@@ -678,7 +744,7 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
       .then((sessions) => {
         if (!alive) return;
         heard.current = true;
-        setList(sessions);
+        setList((prev) => (sameJson(prev, sessions) ? prev : sessions));
         setPending([]);
       })
       .catch(() => alive && setPending([]));
@@ -705,11 +771,16 @@ export function useWindowSessions(): WindowSession[] {
   useEffect(() => {
     let alive = true;
     let unlisten: (() => void) | null = null;
-    void onWindowSessions((list) => alive && setWindows(list)).then((un) => {
+    // The same list again (a window re-reporting what it already said) keeps
+    // its identity, so nothing downstream rebuilds or re-renders for it.
+    const take = (list: WindowSession[]): void => {
+      if (alive) setWindows((prev) => (sameJson(prev, list) ? prev : list));
+    };
+    void onWindowSessions(take).then((un) => {
       if (alive) unlisten = un;
       else un();
     });
-    void listWindowSessions().then((list) => alive && setWindows(list));
+    void listWindowSessions().then(take);
     return () => {
       alive = false;
       unlisten?.();
@@ -1171,7 +1242,7 @@ export function useModeList(
   }, [view, refreshSignal, backgroundSignal]);
 
   const rows = useMemo(() => {
-    if (!lists || lists.view !== view || view === "code") return [];
+    if (!lists || lists.view !== view || view === "code") return NO_ROWS;
     if (view === "goal") return mergeGoals(lists.goals, windows, windowLabel, marks, background);
     return mergeModeSessions(
       view,
@@ -1185,5 +1256,13 @@ export function useModeList(
     );
   }, [lists, view, windows, marks, background, settled]);
   const loading = view !== "code" && error === null && lists?.view !== view;
-  return { rows, loading, error };
+  // One object while nothing in it changed: the sidebar re-renders on a new one.
+  return useMemo(() => ({ rows, loading, error }), [rows, loading, error]);
+}
+
+const NO_ROWS: ModeRow[] = [];
+
+/** Pure: two plain-data values with the same content. */
+export function sameJson(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
 }

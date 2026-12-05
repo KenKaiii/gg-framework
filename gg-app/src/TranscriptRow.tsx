@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useRef, useState } from "react";
+import { reservedImageProps } from "./image-size";
 import { PixelIcon } from "./PixelIcon";
 import { theme } from "./theme";
 import { ChatErrorNotice } from "./ChatErrorNotice";
@@ -444,7 +445,13 @@ function TranscriptRowBody({
                   title="Open image"
                   onClick={(e) => openImage(src, e.currentTarget)}
                 >
-                  <img className="user-img" src={src} alt="" onLoad={onContentGrow} />
+                  <img
+                    className="user-img"
+                    src={src}
+                    alt=""
+                    onLoad={onContentGrow}
+                    {...reservedImageProps(src)}
+                  />
                 </button>
               ))}
             </div>

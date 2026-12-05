@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { PixelIcon, type PixelIconName } from "./PixelIcon";
 
 /** The kinds of session; each opens its own picker. */
@@ -104,7 +105,8 @@ function RailButton({
  * lights. New (named for the mode), the four kinds of session, and Settings
  * at the foot. Search lives in the sidebar's header.
  */
-export function IconRail({
+/** Memoized, like the sidebar: it changes far less often than the app re-renders. */
+export const IconRail = memo(function IconRail({
   current,
   onNewSession,
   newLabel = NEW_LABEL.code,
@@ -137,4 +139,4 @@ export function IconRail({
       />
     </nav>
   );
-}
+});

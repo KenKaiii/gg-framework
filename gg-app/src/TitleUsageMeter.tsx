@@ -16,20 +16,33 @@ function shortWindowLabel(window: SubscriptionUsageWindow): string {
   return window.label.replace(/-hour$/i, "h").replace(/\s+/g, "");
 }
 
+/** Each provider's last reading, so switching to a session on another provider shows it at once. */
+const lastSnapshots = new Map<string, SubscriptionUsageProviderSnapshot>();
+
 /**
  * The current provider's subscription usage (5-hour and weekly windows), kept
  * fresh while the window has focus. Null when the provider has no quota to
  * show, isn't connected, or the last fetch failed with nothing to fall back on.
  */
-export function useSubscriptionUsage(currentProvider: string): {
+export function useSubscriptionUsage(nextProvider: string): {
   snapshot: SubscriptionUsageProviderSnapshot | null;
   now: number;
 } {
-  const [snapshot, setSnapshot] = useState<SubscriptionUsageProviderSnapshot | null>(null);
+  // A session switch blanks the provider while the next one loads: keep the
+  // last one, so the meter doesn't drop out and redraw on every switch.
+  const [currentProvider, setCurrentProvider] = useState(nextProvider);
+  if (nextProvider && nextProvider !== currentProvider) setCurrentProvider(nextProvider);
+  const [snapshot, setSnapshot] = useState<SubscriptionUsageProviderSnapshot | null>(
+    () => lastSnapshots.get(currentProvider) ?? null,
+  );
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    setSnapshot((previous) => (previous?.provider === currentProvider ? previous : null));
+    setSnapshot((previous) =>
+      previous?.provider === currentProvider
+        ? previous
+        : (lastSnapshots.get(currentProvider) ?? null),
+    );
   }, [currentProvider]);
 
   useEffect(() => {
@@ -43,7 +56,10 @@ export function useSubscriptionUsage(currentProvider: string): {
         // Keep the last good snapshot when a refresh comes back unusable while
         // still connected; a disconnect clears it.
         const usable = response.connected && !response.error && response.windows.length > 0;
-        if (usable || !response.connected) setSnapshot(response);
+        if (usable || !response.connected) {
+          lastSnapshots.set(currentProvider, response);
+          setSnapshot(response);
+        }
       } catch {
         // Transient: keep what we had.
       }

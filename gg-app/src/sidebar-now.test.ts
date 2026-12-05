@@ -152,6 +152,18 @@ describe("nextHeld", () => {
     expect(nextHeld(working, [{ ...opened, here: false, status: "run" }], place).size).toBe(0);
   });
 
+  it("keeps a session left unsent listed in its project, past the recent cap", () => {
+    const old = Date.now() - RECENT_MS * 2;
+    const sessions = [1, 2, 3, 4].map((n) => row(`s${n}`, { activeMs: Date.now() - n }));
+    const parked = row("new", { status: "idle", parked: true, activeMs: old });
+    const { now, active } = arrangeSidebar({
+      projects: [project("p", [parked, ...sessions])],
+      unread: new Set(),
+    });
+    expect(now).toEqual([]);
+    expect(active[0]!.recent.map((s) => s.key)).toContain("new");
+  });
+
   it("treats a new unsaved window session as live", () => {
     expect(isLive(row("w", { path: null, status: "idle", windowLabel: "w" }), new Set())).toBe(
       true,

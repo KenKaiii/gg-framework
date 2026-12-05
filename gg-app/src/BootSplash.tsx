@@ -19,6 +19,8 @@ const ROWS = 9;
 const CW = 6;
 /** Seconds GG takes to condense. */
 export const BOOT_IN_S = 0.8;
+/** Seconds the rest of GG's forming takes once the app is ready: it never holds the app back. */
+export const BOOT_IN_HURRY_S = 0.25;
 /** Seconds GG takes to dissolve away. */
 export const BOOT_OUT_S = 0.6;
 /** The app fading in under the dust, in ms. */
@@ -84,6 +86,8 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
     let raf = 0;
     // Seconds of painted frames in this phase; a stalled frame counts as at most 50ms.
     let clock = 0;
+    // How long forming takes: shortened, from where it is, once the app is ready.
+    let inSeconds = BOOT_IN_S;
     let last = 0;
     const warmth = createHeat();
 
@@ -126,7 +130,7 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
     function step(now: number): void {
       raf = 0;
       if (phase === "in") {
-        const formed = play(frames.in, BOOT_IN_S, now);
+        const formed = play(frames.in, inSeconds, now);
         if (formed && wantOut) startOut();
         else if (formed && !isWarm(warmth)) return settle();
       } else if (phase === "out") {
@@ -141,6 +145,11 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
       // Never shown, or nothing to play: just swap.
       if (!allowed || phase === "wait" || !visible()) return instant();
       if (phase === "idle") startOut();
+      // Still forming: finish it quickly, carrying on from the frame it's at.
+      if (phase === "in" && inSeconds > BOOT_IN_HURRY_S) {
+        clock *= BOOT_IN_HURRY_S / inSeconds;
+        inSeconds = BOOT_IN_HURRY_S;
+      }
     };
     const settleStill = (): void => {
       phase = "idle";

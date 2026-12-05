@@ -38,3 +38,16 @@ export function dockStepped(current: string, next: string): boolean {
   const to = parseFloat(next);
   return Number.isFinite(from) && Number.isFinite(to) && Math.abs(to - from) >= DOCK_STEP_PX;
 }
+
+/**
+ * Whether a dock height change glides the chat. Only a step does, and not while
+ * a session is still opening (`settling`): its live run landing in the dock is
+ * the chat arriving, which a glide shows as rows rising from below.
+ */
+export function dockGlides(
+  current: string,
+  next: string,
+  at: { settling: boolean; capturing: boolean; resizing: boolean },
+): boolean {
+  return dockStepped(current, next) && !at.settling && !at.capturing && !at.resizing;
+}

@@ -14,6 +14,7 @@ import { NO_MARKS, sessionKey } from "./session-marks";
 import type { DiscoveredProject, GoalSummary, RecentSession, WindowSession } from "./agent";
 import {
   pendingOpenLanded,
+  withParkedNew,
   withPendingOpen,
   withPendingOpenRows,
   type PendingOpen,
@@ -877,6 +878,33 @@ describe("withPendingOpen (a clicked session lights up before it has opened)", (
     ]);
     // The lists it was given are left as they were.
     expect(projects[0]!.sessions[0]!.here).toBe(true);
+  });
+
+  it("keeps a clicked working session working while it attaches here", () => {
+    const clicked = { ...row("/s/b"), status: "run" as const };
+    // Gone from the background list, not yet reported by this window: its saved ✓.
+    const between = withPendingOpen([project("/p", [row("/s/b")])], pending(clicked));
+    expect(between[0]!.sessions[0]!.status).toBe("run");
+    // Once the window reports it, the window's word wins.
+    const reported = { ...row("/s/b"), windowLabel: "main", status: "ok" as const };
+    const landed = withPendingOpen([project("/p", [reported])], pending(clicked));
+    expect(landed[0]!.sessions[0]!.status).toBe("ok");
+  });
+
+  it("lists a session this window left unsent at the top of its project, until a list or window has it", () => {
+    const left = { cwd: "/p/", sessionPath: "/s/new" };
+    const parked = withParkedNew([project("/p", [row("/s/a", true)])], [left]);
+    expect(parked[0]!.sessions.map((s) => [s.path, s.title, s.parked ?? false])).toEqual([
+      ["/s/new", "New session", true],
+      ["/s/a", "/s/a", false],
+    ]);
+    // Clicked, it reopens that same session (its draft is keyed by it).
+    const pend = pending(parked[0]!.sessions[0]!);
+    const back = { ...row("/s/new", true), windowLabel: "main" };
+    expect(withParkedNew([project("/p", [back])], [left])[0]!.sessions).toEqual([back]);
+    expect(pendingOpenLanded([project("/p", [back])], [], pend)).toBe(true);
+    // Its folder no longer listed: it gets a group of its own.
+    expect(withParkedNew([], [{ cwd: "/q", sessionPath: "/s/q" }])[0]!.path).toBe("/q");
   });
 
   it("lists a clicked session its project doesn't show yet at the top", () => {

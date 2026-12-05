@@ -499,6 +499,58 @@ const COMPONENTS = {
   td: TableCell,
 };
 
+const REMARK_PLUGINS = [remarkGfm];
+/** Blocks rendered once, by their text: a chat opened again skips the markdown pipeline. */
+const BLOCK_CACHE_MAX = 1500;
+const blockCache = new Map<string, React.ReactElement>();
+
+const normalizeBlock = (content: string): string =>
+  content.replace(/\\n/g, "\n").replace(/^\n+|\n+$/g, "");
+
+/** A settled block's rendering, from the cache when it has been rendered before. */
+function settledBlock(normalized: string): React.ReactElement {
+  const hit = blockCache.get(normalized);
+  if (hit) {
+    blockCache.delete(normalized);
+    blockCache.set(normalized, hit);
+    return hit;
+  }
+  // react-markdown's sync renderer is a plain function (no hooks), so its
+  // element tree can be kept and handed to React again on the next mount.
+  const element = ReactMarkdown({
+    children: normalized,
+    remarkPlugins: REMARK_PLUGINS,
+    rehypePlugins: PLUGINS,
+    components: COMPONENTS,
+    urlTransform,
+  });
+  blockCache.set(normalized, element);
+  while (blockCache.size > BLOCK_CACHE_MAX) blockCache.delete(blockCache.keys().next().value!);
+  return element;
+}
+
+/**
+ * Render a reply's markdown ahead of time (a session about to open), a little
+ * at a time between frames, so showing it later reuses the work. Stops early
+ * when `cancelled` says so.
+ */
+export function warmMarkdown(
+  texts: readonly string[],
+  cancelled: () => boolean = () => false,
+): void {
+  const blocks = texts.flatMap((text) => parseMarkdownIntoBlocks(text)).map(normalizeBlock);
+  let at = 0;
+  const step = (): void => {
+    const until = performance.now() + 6;
+    while (at < blocks.length && performance.now() < until && !cancelled()) {
+      settledBlock(blocks[at]!);
+      at++;
+    }
+    if (at < blocks.length && !cancelled()) setTimeout(step, 0);
+  };
+  setTimeout(step, 0);
+}
+
 const MemoizedMarkdownBlock = memo(
   function MarkdownBlock({
     content,
@@ -509,17 +561,21 @@ const MemoizedMarkdownBlock = memo(
     promptReady: boolean;
     animate: boolean;
   }): React.ReactElement {
-    const normalized = content.replace(/\\n/g, "\n").replace(/^\n+|\n+$/g, "");
+    const normalized = normalizeBlock(content);
     return (
       <PromptReadyContext.Provider value={promptReady}>
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          rehypePlugins={animate ? ANIMATED_PLUGINS : PLUGINS}
-          components={COMPONENTS}
-          urlTransform={urlTransform}
-        >
-          {normalized}
-        </ReactMarkdown>
+        {animate ? (
+          <ReactMarkdown
+            remarkPlugins={REMARK_PLUGINS}
+            rehypePlugins={ANIMATED_PLUGINS}
+            components={COMPONENTS}
+            urlTransform={urlTransform}
+          >
+            {normalized}
+          </ReactMarkdown>
+        ) : (
+          settledBlock(normalized)
+        )}
       </PromptReadyContext.Provider>
     );
   },

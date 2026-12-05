@@ -30,6 +30,7 @@ import { readFileBounded } from "@kenkaiiii/gg-engine/internal/tools/operations.
 import { json } from "./http.js";
 import { type HistoryEntryForWire, detectHookKind } from "./history.js";
 import type { SessionRouteContext } from "./route-context.js";
+import type { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import { parsePrAnswer, prRefFromUrl } from "./pr-card.js";
 
 /**
@@ -220,393 +221,409 @@ export function handleHistoryRoutes(
     // event-only and never persisted — we reconstruct from the raw
     // ImageContent in the tool result, downsampling on the sidecar side and
     // extracting the path from the text block ("Generated image → /path").
-    void (async () => {
-      const commandCandidates = [...PROMPT_COMMANDS, ...(await ctx.session.loadCustomCommands())];
-      const messages = ctx.session.getMessages();
-
-      // An Ideal hook is injected immediately after the assistant's candidate
-      // no-tool response. That response is review scratch, not a user-visible
-      // final answer. Live SSE drops it when the hook event arrives; mark the
-      // same assistant message here so resumed history stays identical.
-      const hiddenIdealDrafts = new Set<(typeof messages)[number]>();
-      for (let i = 0; i < messages.length - 1; i++) {
-        const draft = messages[i];
-        const hookPrompt = messages[i + 1];
-        if (draft?.role !== "assistant" || hookPrompt?.role !== "user") continue;
-        const restored = restoreUserRow(hookPrompt.content);
-        if (detectHookKind(restored.text) === "ideal") hiddenIdealDrafts.add(draft);
-      }
-
-      // Pre-index tool results by toolCallId so we can pair tool calls with
-      // their results (for sub-agent status + image extraction).
-      const toolResultMap = new Map<string, { content: ToolResultContent; isError: boolean }>();
-      // Tool name per call, so restore only trusts generate_image's own text
-      // when it reads extra images from disk (an MCP server could fake it).
-      const toolNameById = new Map<string, string>();
-      for (const msg of messages) {
-        if (msg.role === "assistant" && typeof msg.content !== "string") {
-          for (const c of msg.content) {
-            if (c.type === "tool_call") toolNameById.set(c.id, c.name);
-          }
-        }
-        if (msg.role !== "tool") continue;
-        for (const tr of msg.content) {
-          toolResultMap.set(tr.toolCallId, {
-            content: tr.content,
-            isError: tr.isError ?? false,
-          });
-        }
-      }
-
-      // Start every image preview now, a few at a time; the replay below
-      // awaits each in transcript order, so the rows come out as before.
-      const limit = createLimiter(PREVIEW_CONCURRENCY);
-      const imagesByResult = new Map<object, Promise<ToolImage[]>>();
-      for (const msg of messages) {
-        if (msg.role !== "tool" || getHistoryMessageVisibility(msg) === "hidden") continue;
-        for (const tr of msg.content) {
-          const images = toolResultImages(tr, toolNameById.get(tr.toolCallId), limit);
-          if (!images) continue;
-          // Awaited in the replay; this only keeps an early failure from going unhandled.
-          images.catch(() => {});
-          imagesByResult.set(tr, images);
-        }
-      }
-
-      const history: HistoryEntryForWire[] = [];
-
-      // Ken (mentor) turns to interleave: group by the non-system message count
-      // they were recorded after, so each lands right after that message. A
-      // turn becomes two wire rows: the `@Ken` question (user) + Ken's reply
-      // (assistant), both flagged `ken` so the webview tints them.
-      // Deduped; stale anchors are clamped to the last message (Ken turns
-      // carry real conversation, so they render at the end instead of
-      // vanishing).
-      const kenByCount = new Map<number, KenTurnPayload[]>();
-      for (const turn of normalizeKenTurnsForHistory(
-        ctx.session.getKenTurns(),
-        messages.filter((m) => m.role !== "system").length,
-      )) {
-        const list = kenByCount.get(turn.afterMessageCount) ?? [];
-        list.push(turn);
-        kenByCount.set(turn.afterMessageCount, list);
-      }
-      const flushKen = (count: number): void => {
-        const turns = kenByCount.get(count);
-        if (!turns) return;
-        kenByCount.delete(count);
-        for (const turn of turns) {
-          history.push({ role: "user", text: `@Ken ${turn.question}`, ken: true });
-          history.push({ role: "assistant", text: turn.reply, ken: true });
-        }
-      };
-
-      // Autopilot verdict markers to interleave, same anchor scheme as Ken
-      // turns — each becomes a single assistant row the webview renders
-      // exactly like the live `autopilot` item (never a raw verdict string).
-      // Normalization pulls anchors left over from an unrebased compaction
-      // back to where the marker was actually written, so stale all-clear
-      // bubbles no longer bunch at the bottom of a reopened session.
-      const restoredMessageCount = messages.filter((m) => m.role !== "system").length;
-      const autopilotByCount = new Map<
-        number,
-        ReturnType<typeof normalizeAutopilotMarkersForHistory>
-      >();
-      for (const marker of normalizeAutopilotMarkersForHistory(
-        ctx.session.getAutopilotMarkers(),
-        restoredMessageCount,
-      )) {
-        const list = autopilotByCount.get(marker.afterMessageCount) ?? [];
-        list.push(marker);
-        autopilotByCount.set(marker.afterMessageCount, list);
-      }
-      const flushAutopilot = (count: number): void => {
-        const markers = autopilotByCount.get(count);
-        if (!markers) return;
-        autopilotByCount.delete(count);
-        for (const marker of markers) {
-          history.push({
-            role: "assistant",
-            text: "",
-            autopilot: {
-              phase: marker.phase,
-              ...(marker.reason !== undefined ? { reason: marker.reason } : {}),
-              ...(marker.body !== undefined ? { body: marker.body } : {}),
-              copySeed: marker.copySeed,
-            },
-          });
-        }
-      };
-
-      // App transcript markers (plan banner / task header / error rows /
-      // user-bubble hints), same anchor scheme. user_hint markers don't
-      // become rows — they decorate the user row at their anchor instead.
-      const appMarkersByCount = new Map<number, AppMarkerPayload[]>();
-      const userHintByCount = new Map<number, Record<string, unknown>>();
-      // Compaction-count markers pair with compacted summary rows in file
-      // order (FIFO), not by anchor — the summary user message is what
-      // positions the notice.
-      const compactionCounts: Array<{ originalCount: number; newCount: number }> = [];
-      for (const marker of normalizeAppMarkersForHistory(
-        ctx.session.getAppMarkers(),
-        restoredMessageCount,
-      )) {
-        if (marker.kind === "user_hint") {
-          userHintByCount.set(marker.afterMessageCount, marker.data);
-          continue;
-        }
-        if (marker.kind === "compaction") {
-          const d = marker.data;
-          if (typeof d.originalCount === "number" && typeof d.newCount === "number") {
-            compactionCounts.push({ originalCount: d.originalCount, newCount: d.newCount });
-          }
-          continue;
-        }
-        const list = appMarkersByCount.get(marker.afterMessageCount) ?? [];
-        list.push(marker);
-        appMarkersByCount.set(marker.afterMessageCount, list);
-      }
-      const flushAppMarkers = (count: number): void => {
-        const markers = appMarkersByCount.get(count);
-        if (!markers) return;
-        appMarkersByCount.delete(count);
-        for (const marker of markers) {
-          const d = marker.data;
-          if (marker.kind === "plan") {
-            history.push({
-              role: "assistant",
-              text: "",
-              plan: { reason: typeof d.reason === "string" ? d.reason : "" },
-            });
-          } else if (marker.kind === "task") {
-            history.push({
-              role: "assistant",
-              text: "",
-              task: { title: typeof d.title === "string" ? d.title : "" },
-            });
-          } else if (marker.kind === "security" && typeof d.rule === "string") {
-            history.push({
-              role: "assistant",
-              text: "",
-              security: { rule: d.rule, target: typeof d.target === "string" ? d.target : "" },
-            });
-          } else if (marker.kind === "pr_card") {
-            const ref = typeof d.url === "string" ? prRefFromUrl(d.url) : null;
-            const after = d.after === "ship" || d.after === "changes" ? d.after : undefined;
-            if (ref)
-              history.push({
-                role: "assistant",
-                text: "",
-                prCard: { ...ref, ...(after ? { after } : {}) },
-              });
-          } else if (marker.kind === "run_stopped") {
-            history.push({
-              role: "assistant",
-              text: "",
-              stopped: { source: typeof d.source === "string" ? d.source : null },
-            });
-          } else if (marker.kind === "checkout" && typeof d.text === "string") {
-            history.push({ role: "assistant", text: "", checkoutNotice: d.text });
-          } else if (marker.kind === "error" && typeof d.headline === "string") {
-            const error = restoreAppErrorPayload(d);
-            if (error) history.push({ role: "assistant", text: "", error });
-          } else if (marker.kind === "shell" && typeof d.command === "string") {
-            history.push({
-              role: "assistant",
-              text: "",
-              shell: {
-                runId: typeof d.runId === "string" ? d.runId : "",
-                command: d.command,
-                cwd: typeof d.cwd === "string" ? d.cwd : "",
-                exitCode: typeof d.exitCode === "number" ? d.exitCode : null,
-                durationMs: typeof d.durationMs === "number" ? d.durationMs : 0,
-                cancelled: d.cancelled === true,
-                output: typeof d.output === "string" ? d.output : "",
-                truncated: d.truncated === true,
-                ...(typeof d.error === "string" ? { error: d.error } : {}),
-              },
-            });
-          } else if (marker.kind === "interrupted_run") {
-            // Rendered as an error row: the run's tools already changed the
-            // repo, so the user needs to see it and decide what to do. We
-            // never replay it — that would duplicate those changes.
-            history.push({
-              role: "assistant",
-              text: "",
-              error: {
-                scope: "interrupted_run",
-                headline: "A run was interrupted",
-                message:
-                  "GG Coder stopped mid-run, so this turn is incomplete. Any files its tools already changed are still on disk.",
-                guidance: "Review the working tree, then re-send the request if you still want it.",
-              },
-            });
-          }
-        }
-      };
-      let nonSystemCount = 0;
-      // Turns/markers recorded before any build message (anchor 0) render at
-      // the top.
-      flushKen(0);
-      flushAutopilot(0);
-      flushAppMarkers(0);
-
-      await replayMessagesInOrder(
-        messages,
-        async (msg, count) => {
-          nonSystemCount = count;
-          const visibility = getHistoryMessageVisibility(msg);
-          if (visibility === "hidden") return;
-
-          if (msg.role === "tool") {
-            // Tool result messages: check for ImageContent blocks (screenshots,
-            // generated images) and emit a toolImages entry.
-            for (const tr of msg.content) {
-              const pending = imagesByResult.get(tr);
-              if (!pending) continue;
-              const toolImages = await pending;
-              if (toolImages.length > 0) {
-                history.push({
-                  role: "assistant",
-                  text: "",
-                  toolImages,
-                });
-              }
-            }
-            return;
-          }
-
-          // User or assistant message — text/hook/command/compacted extraction,
-          // plus sub-agent group detection for assistant tool_calls.
-          if (msg.role === "user") {
-            // Rebuild the live bubble: strip the steering wrapper, drop
-            // attachment/file notes the model saw but the bubble never showed.
-            const restored = restoreUserRow(msg.content, msg.provenance);
-            const text = restored.text;
-            const hook = msg.provenance ? null : detectHookKind(text);
-            const compacted =
-              visibility === "summary" ||
-              (!msg.provenance && !hook && text.startsWith("[Previous conversation summary]"));
-            const hint = userHintByCount.get(nonSystemCount);
-            // The typed invocation persisted alongside the prompt is
-            // authoritative. Reversing the expanded body only works while the
-            // template is byte-identical, and templates drift (edited
-            // `.gg/commands/*.md`, reworded built-ins, app-vs-CLI phrasing) —
-            // after which the resumed session dumped the raw multi-KB body
-            // instead of the `/name` chip. Older sessions have no hint, so the
-            // body match stays as the fallback.
-            const command =
-              !hook && !compacted
-                ? resolveRestoredCommand(
-                    typeof hint?.command === "string" ? hint.command : null,
-                    text,
-                    commandCandidates,
-                  )
-                : null;
-            // Autopilot injected this turn — live showed only the Ken-tinted
-            // marker for it, never a user bubble. Emitting one here would print
-            // the injected instruction a second time, unstyled.
-            //
-            // Pushed background-status updates are skipped for the same reason:
-            // the live run rendered no bubble for them, so showing them here
-            // would fill a reopened session with machine-facing status lines
-            // the user never saw while working.
-            const prAnswer = parsePrAnswer(hint?.prAnswer);
-            const at = ctx.session.getMessageTime(msg);
-            if (
-              (!msg.provenance || (!restored.autopilotInjected && !restored.notification)) &&
-              (text.trim() || restored.images.length > 0 || restored.attachments.length > 0)
-            ) {
-              history.push({
-                role: "user",
-                text: command ?? text,
-                ...(at !== undefined && !compacted ? { at } : {}),
-                images: restored.images,
-                ...(restored.attachments.length > 0 ? { attachments: restored.attachments } : {}),
-                hook,
-                command: command !== null,
-                compacted,
-                // Markers accumulate across continuation files (each rewrite
-                // re-persists prior ones) but only the LATEST summary row
-                // survives compaction — so consume from the newest end.
-                ...(compacted && compactionCounts.length > 0
-                  ? { compactionCounts: compactionCounts.pop() }
-                  : {}),
-                ...(hint?.kenSent === true ? { kenSent: true } : {}),
-                ...(Array.isArray(hint?.enhancements) ? { enhancements: hint.enhancements } : {}),
-                ...(prAnswer ? { prAnswer } : {}),
-              });
-              // Live showed the video-capability warning right after the bubble.
-              if (restored.videoWarning) {
-                history.push({ role: "assistant", text: "", infoKind: "video_warning" });
-              }
-            }
-          } else if (!hiddenIdealDrafts.has(msg)) {
-            // Assistant: one wire row per persisted text block — live streaming
-            // splits bubbles at server_tool_call boundaries, and the persisted
-            // content keeps those blocks separate. Ideal-review candidate drafts
-            // are intentionally omitted to match the live pre-final hook flow.
-            const at = ctx.session.getMessageTime(msg);
-            for (const blockText of restoreAssistantTexts(msg.content)) {
-              history.push({
-                role: "assistant",
-                text: blockText,
-                ...(at !== undefined ? { at } : {}),
-                images: [],
-                hook: null,
-                command: false,
-                compacted: false,
-              });
-            }
-          }
-
-          // Assistant tool_call blocks: detect sub-agent delegations.
-          if (msg.role === "assistant" && typeof msg.content !== "string") {
-            const subagentCalls = msg.content.filter(
-              (
-                c,
-              ): c is typeof c & {
-                type: "tool_call";
-                id: string;
-                name: string;
-                args: Record<string, unknown>;
-              } => c.type === "tool_call" && (c.name === "subagent" || c.name === "spawn_agent"),
-            );
-            if (subagentCalls.length > 0) {
-              const agents = subagentCalls.flatMap((c) =>
-                restoredWorkerRows(c, toolResultMap.get(c.id)?.isError ?? null),
-              );
-              if (agents.length > 0) {
-                history.push({
-                  role: "assistant",
-                  text: "",
-                  subagentGroup: agents,
-                });
-              }
-            }
-          }
-        },
-        (count) => {
-          // Markers flush after every physical message, including tools and
-          // provenance-hidden runtime context.
-          flushKen(count);
-          flushAutopilot(count);
-          flushAppMarkers(count);
-        },
-      );
-
-      // Flush remaining Ken turns whose anchor is at/after the message count so
-      // none are dropped. Autopilot/app markers beyond the restored message
-      // count were already filtered above; any remaining marker here is valid.
-      for (const count of [...kenByCount.keys()].sort((a, b) => a - b)) flushKen(count);
-      for (const count of [...autopilotByCount.keys()].sort((a, b) => a - b)) flushAutopilot(count);
-      for (const count of [...appMarkersByCount.keys()].sort((a, b) => a - b))
-        flushAppMarkers(count);
-
-      json(res, 200, { history });
-    })();
+    void buildHistory(ctx.session).then(
+      (history) => json(res, 200, { history }),
+      (error: unknown) => json(res, 500, { error: String(error) }),
+    );
     return true;
   }
 
   return false;
+}
+
+/** What a transcript is rebuilt from: a live session, or a saved one read without starting it. */
+export type HistorySource = Pick<
+  AgentSession,
+  | "loadCustomCommands"
+  | "getMessages"
+  | "getKenTurns"
+  | "getAutopilotMarkers"
+  | "getAppMarkers"
+  | "getMessageTime"
+>;
+
+/** The transcript rows a session reopens with, 1:1 with what the live stream showed. */
+export async function buildHistory(source: HistorySource): Promise<HistoryEntryForWire[]> {
+  const commandCandidates = [...PROMPT_COMMANDS, ...(await source.loadCustomCommands())];
+  const messages = source.getMessages();
+
+  // An Ideal hook is injected immediately after the assistant's candidate
+  // no-tool response. That response is review scratch, not a user-visible
+  // final answer. Live SSE drops it when the hook event arrives; mark the
+  // same assistant message here so resumed history stays identical.
+  const hiddenIdealDrafts = new Set<(typeof messages)[number]>();
+  for (let i = 0; i < messages.length - 1; i++) {
+    const draft = messages[i];
+    const hookPrompt = messages[i + 1];
+    if (draft?.role !== "assistant" || hookPrompt?.role !== "user") continue;
+    const restored = restoreUserRow(hookPrompt.content);
+    if (detectHookKind(restored.text) === "ideal") hiddenIdealDrafts.add(draft);
+  }
+
+  // Pre-index tool results by toolCallId so we can pair tool calls with
+  // their results (for sub-agent status + image extraction).
+  const toolResultMap = new Map<string, { content: ToolResultContent; isError: boolean }>();
+  // Tool name per call, so restore only trusts generate_image's own text
+  // when it reads extra images from disk (an MCP server could fake it).
+  const toolNameById = new Map<string, string>();
+  for (const msg of messages) {
+    if (msg.role === "assistant" && typeof msg.content !== "string") {
+      for (const c of msg.content) {
+        if (c.type === "tool_call") toolNameById.set(c.id, c.name);
+      }
+    }
+    if (msg.role !== "tool") continue;
+    for (const tr of msg.content) {
+      toolResultMap.set(tr.toolCallId, {
+        content: tr.content,
+        isError: tr.isError ?? false,
+      });
+    }
+  }
+
+  // Start every image preview now, a few at a time; the replay below
+  // awaits each in transcript order, so the rows come out as before.
+  const limit = createLimiter(PREVIEW_CONCURRENCY);
+  const imagesByResult = new Map<object, Promise<ToolImage[]>>();
+  for (const msg of messages) {
+    if (msg.role !== "tool" || getHistoryMessageVisibility(msg) === "hidden") continue;
+    for (const tr of msg.content) {
+      const images = toolResultImages(tr, toolNameById.get(tr.toolCallId), limit);
+      if (!images) continue;
+      // Awaited in the replay; this only keeps an early failure from going unhandled.
+      images.catch(() => {});
+      imagesByResult.set(tr, images);
+    }
+  }
+
+  const history: HistoryEntryForWire[] = [];
+
+  // Ken (mentor) turns to interleave: group by the non-system message count
+  // they were recorded after, so each lands right after that message. A
+  // turn becomes two wire rows: the `@Ken` question (user) + Ken's reply
+  // (assistant), both flagged `ken` so the webview tints them.
+  // Deduped; stale anchors are clamped to the last message (Ken turns
+  // carry real conversation, so they render at the end instead of
+  // vanishing).
+  const kenByCount = new Map<number, KenTurnPayload[]>();
+  for (const turn of normalizeKenTurnsForHistory(
+    source.getKenTurns(),
+    messages.filter((m) => m.role !== "system").length,
+  )) {
+    const list = kenByCount.get(turn.afterMessageCount) ?? [];
+    list.push(turn);
+    kenByCount.set(turn.afterMessageCount, list);
+  }
+  const flushKen = (count: number): void => {
+    const turns = kenByCount.get(count);
+    if (!turns) return;
+    kenByCount.delete(count);
+    for (const turn of turns) {
+      history.push({ role: "user", text: `@Ken ${turn.question}`, ken: true });
+      history.push({ role: "assistant", text: turn.reply, ken: true });
+    }
+  };
+
+  // Autopilot verdict markers to interleave, same anchor scheme as Ken
+  // turns — each becomes a single assistant row the webview renders
+  // exactly like the live `autopilot` item (never a raw verdict string).
+  // Normalization pulls anchors left over from an unrebased compaction
+  // back to where the marker was actually written, so stale all-clear
+  // bubbles no longer bunch at the bottom of a reopened session.
+  const restoredMessageCount = messages.filter((m) => m.role !== "system").length;
+  const autopilotByCount = new Map<
+    number,
+    ReturnType<typeof normalizeAutopilotMarkersForHistory>
+  >();
+  for (const marker of normalizeAutopilotMarkersForHistory(
+    source.getAutopilotMarkers(),
+    restoredMessageCount,
+  )) {
+    const list = autopilotByCount.get(marker.afterMessageCount) ?? [];
+    list.push(marker);
+    autopilotByCount.set(marker.afterMessageCount, list);
+  }
+  const flushAutopilot = (count: number): void => {
+    const markers = autopilotByCount.get(count);
+    if (!markers) return;
+    autopilotByCount.delete(count);
+    for (const marker of markers) {
+      history.push({
+        role: "assistant",
+        text: "",
+        autopilot: {
+          phase: marker.phase,
+          ...(marker.reason !== undefined ? { reason: marker.reason } : {}),
+          ...(marker.body !== undefined ? { body: marker.body } : {}),
+          copySeed: marker.copySeed,
+        },
+      });
+    }
+  };
+
+  // App transcript markers (plan banner / task header / error rows /
+  // user-bubble hints), same anchor scheme. user_hint markers don't
+  // become rows — they decorate the user row at their anchor instead.
+  const appMarkersByCount = new Map<number, AppMarkerPayload[]>();
+  const userHintByCount = new Map<number, Record<string, unknown>>();
+  // Compaction-count markers pair with compacted summary rows in file
+  // order (FIFO), not by anchor — the summary user message is what
+  // positions the notice.
+  const compactionCounts: Array<{ originalCount: number; newCount: number }> = [];
+  for (const marker of normalizeAppMarkersForHistory(
+    source.getAppMarkers(),
+    restoredMessageCount,
+  )) {
+    if (marker.kind === "user_hint") {
+      userHintByCount.set(marker.afterMessageCount, marker.data);
+      continue;
+    }
+    if (marker.kind === "compaction") {
+      const d = marker.data;
+      if (typeof d.originalCount === "number" && typeof d.newCount === "number") {
+        compactionCounts.push({ originalCount: d.originalCount, newCount: d.newCount });
+      }
+      continue;
+    }
+    const list = appMarkersByCount.get(marker.afterMessageCount) ?? [];
+    list.push(marker);
+    appMarkersByCount.set(marker.afterMessageCount, list);
+  }
+  const flushAppMarkers = (count: number): void => {
+    const markers = appMarkersByCount.get(count);
+    if (!markers) return;
+    appMarkersByCount.delete(count);
+    for (const marker of markers) {
+      const d = marker.data;
+      if (marker.kind === "plan") {
+        history.push({
+          role: "assistant",
+          text: "",
+          plan: { reason: typeof d.reason === "string" ? d.reason : "" },
+        });
+      } else if (marker.kind === "task") {
+        history.push({
+          role: "assistant",
+          text: "",
+          task: { title: typeof d.title === "string" ? d.title : "" },
+        });
+      } else if (marker.kind === "security" && typeof d.rule === "string") {
+        history.push({
+          role: "assistant",
+          text: "",
+          security: { rule: d.rule, target: typeof d.target === "string" ? d.target : "" },
+        });
+      } else if (marker.kind === "pr_card") {
+        const ref = typeof d.url === "string" ? prRefFromUrl(d.url) : null;
+        const after = d.after === "ship" || d.after === "changes" ? d.after : undefined;
+        if (ref)
+          history.push({
+            role: "assistant",
+            text: "",
+            prCard: { ...ref, ...(after ? { after } : {}) },
+          });
+      } else if (marker.kind === "run_stopped") {
+        history.push({
+          role: "assistant",
+          text: "",
+          stopped: { source: typeof d.source === "string" ? d.source : null },
+        });
+      } else if (marker.kind === "checkout" && typeof d.text === "string") {
+        history.push({ role: "assistant", text: "", checkoutNotice: d.text });
+      } else if (marker.kind === "error" && typeof d.headline === "string") {
+        const error = restoreAppErrorPayload(d);
+        if (error) history.push({ role: "assistant", text: "", error });
+      } else if (marker.kind === "shell" && typeof d.command === "string") {
+        history.push({
+          role: "assistant",
+          text: "",
+          shell: {
+            runId: typeof d.runId === "string" ? d.runId : "",
+            command: d.command,
+            cwd: typeof d.cwd === "string" ? d.cwd : "",
+            exitCode: typeof d.exitCode === "number" ? d.exitCode : null,
+            durationMs: typeof d.durationMs === "number" ? d.durationMs : 0,
+            cancelled: d.cancelled === true,
+            output: typeof d.output === "string" ? d.output : "",
+            truncated: d.truncated === true,
+            ...(typeof d.error === "string" ? { error: d.error } : {}),
+          },
+        });
+      } else if (marker.kind === "interrupted_run") {
+        // Rendered as an error row: the run's tools already changed the
+        // repo, so the user needs to see it and decide what to do. We
+        // never replay it — that would duplicate those changes.
+        history.push({
+          role: "assistant",
+          text: "",
+          error: {
+            scope: "interrupted_run",
+            headline: "A run was interrupted",
+            message:
+              "GG Coder stopped mid-run, so this turn is incomplete. Any files its tools already changed are still on disk.",
+            guidance: "Review the working tree, then re-send the request if you still want it.",
+          },
+        });
+      }
+    }
+  };
+  let nonSystemCount = 0;
+  // Turns/markers recorded before any build message (anchor 0) render at
+  // the top.
+  flushKen(0);
+  flushAutopilot(0);
+  flushAppMarkers(0);
+
+  await replayMessagesInOrder(
+    messages,
+    async (msg, count) => {
+      nonSystemCount = count;
+      const visibility = getHistoryMessageVisibility(msg);
+      if (visibility === "hidden") return;
+
+      if (msg.role === "tool") {
+        // Tool result messages: check for ImageContent blocks (screenshots,
+        // generated images) and emit a toolImages entry.
+        for (const tr of msg.content) {
+          const pending = imagesByResult.get(tr);
+          if (!pending) continue;
+          const toolImages = await pending;
+          if (toolImages.length > 0) {
+            history.push({
+              role: "assistant",
+              text: "",
+              toolImages,
+            });
+          }
+        }
+        return;
+      }
+
+      // User or assistant message — text/hook/command/compacted extraction,
+      // plus sub-agent group detection for assistant tool_calls.
+      if (msg.role === "user") {
+        // Rebuild the live bubble: strip the steering wrapper, drop
+        // attachment/file notes the model saw but the bubble never showed.
+        const restored = restoreUserRow(msg.content, msg.provenance);
+        const text = restored.text;
+        const hook = msg.provenance ? null : detectHookKind(text);
+        const compacted =
+          visibility === "summary" ||
+          (!msg.provenance && !hook && text.startsWith("[Previous conversation summary]"));
+        const hint = userHintByCount.get(nonSystemCount);
+        // The typed invocation persisted alongside the prompt is
+        // authoritative. Reversing the expanded body only works while the
+        // template is byte-identical, and templates drift (edited
+        // `.gg/commands/*.md`, reworded built-ins, app-vs-CLI phrasing) —
+        // after which the resumed session dumped the raw multi-KB body
+        // instead of the `/name` chip. Older sessions have no hint, so the
+        // body match stays as the fallback.
+        const command =
+          !hook && !compacted
+            ? resolveRestoredCommand(
+                typeof hint?.command === "string" ? hint.command : null,
+                text,
+                commandCandidates,
+              )
+            : null;
+        // Autopilot injected this turn — live showed only the Ken-tinted
+        // marker for it, never a user bubble. Emitting one here would print
+        // the injected instruction a second time, unstyled.
+        //
+        // Pushed background-status updates are skipped for the same reason:
+        // the live run rendered no bubble for them, so showing them here
+        // would fill a reopened session with machine-facing status lines
+        // the user never saw while working.
+        const prAnswer = parsePrAnswer(hint?.prAnswer);
+        const at = source.getMessageTime(msg);
+        if (
+          (!msg.provenance || (!restored.autopilotInjected && !restored.notification)) &&
+          (text.trim() || restored.images.length > 0 || restored.attachments.length > 0)
+        ) {
+          history.push({
+            role: "user",
+            text: command ?? text,
+            ...(at !== undefined && !compacted ? { at } : {}),
+            images: restored.images,
+            ...(restored.attachments.length > 0 ? { attachments: restored.attachments } : {}),
+            hook,
+            command: command !== null,
+            compacted,
+            // Markers accumulate across continuation files (each rewrite
+            // re-persists prior ones) but only the LATEST summary row
+            // survives compaction — so consume from the newest end.
+            ...(compacted && compactionCounts.length > 0
+              ? { compactionCounts: compactionCounts.pop() }
+              : {}),
+            ...(hint?.kenSent === true ? { kenSent: true } : {}),
+            ...(Array.isArray(hint?.enhancements) ? { enhancements: hint.enhancements } : {}),
+            ...(prAnswer ? { prAnswer } : {}),
+          });
+          // Live showed the video-capability warning right after the bubble.
+          if (restored.videoWarning) {
+            history.push({ role: "assistant", text: "", infoKind: "video_warning" });
+          }
+        }
+      } else if (!hiddenIdealDrafts.has(msg)) {
+        // Assistant: one wire row per persisted text block — live streaming
+        // splits bubbles at server_tool_call boundaries, and the persisted
+        // content keeps those blocks separate. Ideal-review candidate drafts
+        // are intentionally omitted to match the live pre-final hook flow.
+        const at = source.getMessageTime(msg);
+        for (const blockText of restoreAssistantTexts(msg.content)) {
+          history.push({
+            role: "assistant",
+            text: blockText,
+            ...(at !== undefined ? { at } : {}),
+            images: [],
+            hook: null,
+            command: false,
+            compacted: false,
+          });
+        }
+      }
+
+      // Assistant tool_call blocks: detect sub-agent delegations.
+      if (msg.role === "assistant" && typeof msg.content !== "string") {
+        const subagentCalls = msg.content.filter(
+          (
+            c,
+          ): c is typeof c & {
+            type: "tool_call";
+            id: string;
+            name: string;
+            args: Record<string, unknown>;
+          } => c.type === "tool_call" && (c.name === "subagent" || c.name === "spawn_agent"),
+        );
+        if (subagentCalls.length > 0) {
+          const agents = subagentCalls.flatMap((c) =>
+            restoredWorkerRows(c, toolResultMap.get(c.id)?.isError ?? null),
+          );
+          if (agents.length > 0) {
+            history.push({
+              role: "assistant",
+              text: "",
+              subagentGroup: agents,
+            });
+          }
+        }
+      }
+    },
+    (count) => {
+      // Markers flush after every physical message, including tools and
+      // provenance-hidden runtime context.
+      flushKen(count);
+      flushAutopilot(count);
+      flushAppMarkers(count);
+    },
+  );
+
+  // Flush remaining Ken turns whose anchor is at/after the message count so
+  // none are dropped. Autopilot/app markers beyond the restored message
+  // count were already filtered above; any remaining marker here is valid.
+  for (const count of [...kenByCount.keys()].sort((a, b) => a - b)) flushKen(count);
+  for (const count of [...autopilotByCount.keys()].sort((a, b) => a - b)) flushAutopilot(count);
+  for (const count of [...appMarkersByCount.keys()].sort((a, b) => a - b)) flushAppMarkers(count);
+
+  return history;
 }

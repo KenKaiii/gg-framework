@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planGlides, type GlideSpot } from "./sidebar-glide";
+import { planExits, planGlides, type GlideSpot } from "./sidebar-glide";
 
 const spots = (entries: [string, string, number][]): Map<string, GlideSpot> =>
   new Map(entries.map(([key, scope, top]) => [key, { scope, top }]));
@@ -78,5 +78,26 @@ describe("planGlides", () => {
       ...Array.from({ length: 8 }, (_, i) => [`k${i}`, "p", i * 30] as [string, string, number]),
     ]);
     expect(planGlides(prev, many).enters).toEqual([]);
+  });
+});
+
+describe("planExits", () => {
+  const spot = (top: number, parent?: string) => ({
+    scope: "root",
+    top,
+    ...(parent ? { parent } : {}),
+  });
+  it("fades out an item that left, once, and not one whose parent left with it", () => {
+    const prev = new Map([
+      ["p:a", spot(0)],
+      ["s:1", spot(10, "p:a")],
+      ["s:2", spot(20)],
+      ["s:3", spot(30)],
+    ]);
+    expect(planExits(prev, new Map([["s:3", spot(0)]]))).toEqual(["p:a", "s:2"]);
+  });
+  it("leaves a whole list replaced alone", () => {
+    const prev = new Map(Array.from({ length: 8 }, (_, i) => [`s:${i}`, spot(i * 10)] as const));
+    expect(planExits(prev, new Map())).toEqual([]);
   });
 });

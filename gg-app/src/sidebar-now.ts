@@ -145,8 +145,9 @@ export function arrangeSidebar({
       } else if (place === "pinned") pinned.push({ session, project });
       else home.push(session);
     }
-    // An open session is always listed; the rest fill up to the cap if recent.
-    const kept = (s: SidebarSession): boolean => s.here || s.windowLabel !== null;
+    // An open session is always listed, and one left unsent; the rest fill up to the cap if recent.
+    const kept = (s: SidebarSession): boolean =>
+      s.here || s.windowLabel !== null || s.parked === true;
     let room = RECENT_MAX - home.filter(kept).length;
     const recent: SidebarSession[] = [];
     const older: SidebarSession[] = [];

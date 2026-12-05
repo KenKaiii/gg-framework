@@ -36,7 +36,10 @@ function opt(name, fallback) {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "../../..");
 const TAURI_DIR = path.join(REPO_ROOT, "gg-app/src-tauri");
-const APP_BIN = path.join(TAURI_DIR, "target/release/gg-app");
+// --bin runs another build of the bench app (an earlier one, to compare against).
+const APP_BIN = opt("bin")
+  ? path.resolve(opt("bin"))
+  : path.join(TAURI_DIR, "target/release/gg-app");
 const SIDECAR = path.join(TAURI_DIR, "sidecar/app-sidecar.mjs");
 const PRELOAD = path.join(HERE, "bench-resources-preload.mjs");
 const OUT_ROOT = path.join(REPO_ROOT, ".gg/bench/resources");
@@ -103,6 +106,30 @@ const PASS = {
   worker: {
     startMs: { max: 400, what: "subagent worker: spawn until its first model request" },
     memMb: { max: 120, what: "subagent worker private memory (MB)" },
+  },
+  // Session switching as seen on screen (scenario ux, run on its own).
+  ux: {
+    chatJumps: { max: 0, what: "chat rows that moved after the chat showed (all opens)" },
+    sidebarFlickers: { max: 0, what: "sidebar rows whose status word flipped and back" },
+    sidebarRedraws: { max: 0, what: "sidebar rows redrawn (remounted, spinner restarted, faded)" },
+    usageRedraws: { max: 0, what: "usage meter redrawn or hidden during a switch" },
+    parkedLost: { max: 0, what: "new unsent session gone after switching away (0/1)" },
+    draftLost: { max: 0, what: "its draft missing when reopened (0/1)" },
+    sidebarAbrupt: { max: 0, what: "sidebar rows that jumped or popped instead of gliding" },
+    streamBehindFrames: { max: 0, what: "frames a followed reply's end was below the fold" },
+    streamResized: { max: 0, what: "rows above a streaming reply that changed height" },
+    streamSlidDown: { max: 0, what: "frames a followed chat slid back down" },
+    streamReaderMoves: { max: 0, what: "rows moved under a reader scrolled up mid-reply" },
+    streamYanked: { max: 0, what: "reader pulled back to the bottom mid-reply (0/1)" },
+    streamStallMaxMs: { max: 50, what: "longest main-thread stall while a reply streams (ms)" },
+    streamDropped: { max: 10, what: "frames dropped while a reply streams, worst reply" },
+    listMaxMs: { max: 100, what: "rail click until the mode's list shows, slowest (ms)" },
+    idleSideMutsPerSec: { max: 1, what: "sidebar DOM changes per second while idle, worst" },
+    launchChatMs: { max: 700, what: "launch until the restored chat is on screen (ms)" },
+    stallMaxMs: { max: 50, what: "longest main-thread stall during any action (ms)" },
+    litMaxMs: { max: 50, what: "click until the clicked row lights up, slowest (ms)" },
+    openMedianMs: { max: 150, what: "click until the opened chat shows, median (ms)" },
+    openMaxMs: { max: 300, what: "click until the opened chat shows, slowest (ms)" },
   },
 };
 
@@ -340,10 +367,19 @@ class Sampler {
  *   BENCH bg <n> <tag>   n background commands in one turn, then text
  *   BENCH text <n>       n streamed chunks of prose
  *   BENCH tools <n>      n turns of one short command each, then text
+ *   BENCH rich <n>       thinking, a line of text and a command, then a long
+ *                        markdown reply in n small chunks (code, lists, a table)
  * Anything else (titles, side calls) gets a one-word answer.
  */
 async function startModel() {
-  const state = { requests: 0, lastRequestAt: 0, bgPids: new Map(), hold: null, port: 0 };
+  const state = {
+    requests: 0,
+    lastRequestAt: 0,
+    bgPids: new Map(),
+    hold: null,
+    port: 0,
+    streaming: 0,
+  };
   const textOf = (content) =>
     typeof content === "string"
       ? content
@@ -380,7 +416,7 @@ async function startModel() {
       let directive = null;
       messages.forEach((message, i) => {
         if (message.role !== "user") return;
-        const m = textOf(message.content).match(/BENCH (bg|text|tools) (\d+)(?: (\S+))?/);
+        const m = textOf(message.content).match(/BENCH (bg|text|tools|rich) (\d+)(?: (\S+))?/);
         if (m) {
           at = i;
           directive = { kind: m[1], n: Number(m[2]), tag: m[3] ?? "x" };
@@ -417,6 +453,8 @@ async function startModel() {
         },
       });
       res.writeHead(200, { "content-type": "text/event-stream" });
+      state.streaming += 1;
+      res.on("close", () => (state.streaming -= 1));
       const hasTools = (body.tools ?? []).length > 0;
       if (hasTools && directive?.kind === "bg" && step === 0) {
         chunk({
@@ -429,6 +467,31 @@ async function startModel() {
       } else if (hasTools && directive?.kind === "tools" && step < directive.n) {
         chunk({ role: "assistant", tool_calls: [call(0, `echo gg-bench-step-${step}`, false)] });
         chunk({}, "tool_calls");
+      } else if (hasTools && directive?.kind === "rich" && step === 0) {
+        chunk({ role: "assistant", content: "" });
+        for (let i = 0; i < 40; i++) {
+          chunk({ reasoning_content: `Weighing option ${i} against the last one. ` });
+          await sleep(15);
+        }
+        for (const word of "Let me look at the files first.".split(/(?<= )/)) {
+          chunk({ content: word });
+          await sleep(16);
+        }
+        chunk({ tool_calls: [call(0, "seq 1 30", false)] });
+        chunk({}, "tool_calls");
+      } else if (directive?.kind === "rich" && step === 1) {
+        const text = richReply(directive.n);
+        for (let at = 0; at < text.length;) {
+          const size = 8 + ((at * 7) % 17);
+          chunk(
+            at === 0
+              ? { role: "assistant", content: text.slice(0, size) }
+              : { content: text.slice(at, at + size) },
+          );
+          at += size;
+          await sleep(16);
+        }
+        chunk({}, "stop");
       } else if (directive?.kind === "text" && step === 0) {
         chunk({ role: "assistant", content: "" });
         for (let i = 0; i < directive.n; i++) {
@@ -460,6 +523,27 @@ async function startModel() {
     return false;
   };
   return state;
+}
+
+/** A long markdown reply of about `chunks` stream chunks, with every kind of block. */
+function richReply(chunks) {
+  const parts = [];
+  for (let i = 1; parts.join("").length < chunks * 16; i++) {
+    parts.push(
+      `## Part ${i}\n\nThe change touches **three files** and keeps the \`public API\` as it is. ` +
+        `Each step below is small, and the reply keeps going so the chat has to follow it.\n\n`,
+      `- Read the config with \`loadConfig()\`\n- Check **every** entry against the schema\n- Write back only what changed\n\n`,
+      "```ts\n" +
+        Array.from(
+          { length: 10 },
+          (_, j) => `const value${j} = compute(${j}, "part ${i}"); // line ${j + 1}`,
+        ).join("\n") +
+        "\n```\n\n",
+      `| File | Lines | State |\n| --- | --- | --- |\n| a.ts | ${i * 10} | done |\n| b.ts | ${i * 7} | open |\n| c.ts | ${i * 3} | done |\n\n`,
+      `1. First, run the tests.\n2. Then the build.\n3. Last, the lint.\n\n> A note on part ${i}: nothing here is slow.\n\n`,
+    );
+  }
+  return parts.join("").slice(0, chunks * 16);
 }
 
 // ── Temp HOME ─────────────────────────────────────────────────────────────
@@ -545,7 +629,7 @@ function buildHome(model) {
   return { home, gg, project, projectsRoot, sessions };
 }
 
-function writeWorkspace(env, windows) {
+function writeWorkspace(env, windows, size = { width: 2560, height: 1640 }) {
   const file = path.join(env.gg, "gg-app-workspace.json");
   if (windows.length === 0) {
     fs.rmSync(file, { force: true });
@@ -561,8 +645,8 @@ function writeWorkspace(env, windows) {
         sessionPath: w.sessionPath ?? null,
         x: 160 + i * 80,
         y: 160 + i * 80,
-        width: 2560,
-        height: 1640,
+        width: size.width,
+        height: size.height,
       })),
     }),
   );
@@ -940,9 +1024,1065 @@ async function prompt(app, label, model, text, quietMs = 2500) {
   await model.quiet(quietMs);
 }
 
+// ── UX: what a session switch looks like on screen, frame by frame ────────
+
+/**
+ * Installed in the window once: records every frame while on. The chat's rows
+ * on screen (by class and text, so a row re-mounted with the same words still
+ * matches) with their position and seen opacity; the sidebar's rows with their
+ * status word, element identity (a remount is a redraw) and spinner canvas;
+ * the usage meter; the composer's text.
+ */
+const UX_PROBE = `
+if (!window.__ux) {
+  const ids = new WeakMap();
+  let next = 1;
+  const idOf = (el) => {
+    if (!el) return 0;
+    let v = ids.get(el);
+    if (!v) { v = next++; ids.set(el, v); }
+    return v;
+  };
+  const opacityOf = (el) => {
+    let o = 1;
+    for (let e = el; e && e !== document.documentElement; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+    return o;
+  };
+  const r1 = (x) => Math.round(x * 10) / 10;
+  const sc0 = () => document.querySelector(".transcript-frame");
+  const ux = (window.__ux = { frames: [], on: false, calls: [] });
+  // Every call to the agent side, timed, so an open can be split into its steps.
+  const tauri = window.__TAURI_INTERNALS__;
+  const invoke = tauri.invoke.bind(tauri);
+  tauri.invoke = async (cmd, args, options) => {
+    const t0 = performance.now();
+    try {
+      return await invoke(cmd, args, options);
+    } finally {
+      if (ux.on) ux.calls.push({ cmd, t0, t1: performance.now() });
+    }
+  };
+  ux.sample = () => {
+    ux.watchSide?.();
+    const sc = document.querySelector(".transcript");
+    let chat = null;
+    if (sc) {
+      const box = sc.getBoundingClientRect();
+      const scOp = opacityOf(sc);
+      const rows = [];
+      for (const el of sc.children) {
+        const r = el.getBoundingClientRect();
+        if (r.height === 0 || r.bottom <= box.top || r.top >= box.bottom) continue;
+        const text = (el.textContent || "").replace(/\\s+/g, " ").trim();
+        rows.push({
+          id: idOf(el),
+          k: (el.className.split(" ")[0] || el.tagName) + ":" + text.slice(0, 60) + ":" + text.length,
+          top: r1(r.top),
+          h: r1(r.height),
+          op: r1(scOp * Number(getComputedStyle(el).opacity)),
+        });
+      }
+      chat = {
+        op: r1(scOp),
+        skel: Boolean(sc.querySelector(".transcript-skeleton")),
+        rows,
+        st: r1(sc.scrollTop),
+        sh: sc.scrollHeight,
+        ch: sc.clientHeight,
+        kids: sc.children.length,
+        pb: getComputedStyle(sc).paddingBottom,
+        tail: [...sc.children].slice(-3).map((el) => {
+          const r = el.getBoundingClientRect();
+          return (el.className.split(" ")[0] || el.tagName) + "@" + r1(r.top) + "+" + r1(r.height);
+        }),
+        bottom: r1(box.bottom),
+      };
+    }
+    const side = [...document.querySelectorAll("button.srow:not(.srow-more):not([data-ghost])")].map((el) => ({
+      k: el.getAttribute("data-glide"),
+      w: el.querySelector(".srow-word")?.textContent ?? "",
+      id: idOf(el),
+      cv: idOf(el.querySelector("canvas.ring")),
+      op: r1(opacityOf(el)),
+      t: (el.querySelector(".t")?.textContent ?? "").slice(0, 24),
+      here: el.getAttribute("aria-current") === "true",
+      top: Math.round(el.getBoundingClientRect().top),
+      at: el.closest("[data-glide-scope]")?.getAttribute("data-glide-scope") ?? el.parentElement?.id ?? el.parentElement?.className ?? "",
+    }));
+    const dock = document.querySelector(".dock");
+    const us = document.querySelector(".rusage");
+    const sideScroll = document.querySelector(".side-scroll");
+    ux.frames.push({
+      t: performance.now(),
+      chat,
+      side,
+      usage: us ? idOf(us) + ":" + us.textContent : null,
+      draft: document.querySelector("textarea[data-composer-input]")?.value ?? null,
+      region: (() => { const r = ux.region; ux.region = {}; return r; })(),
+      rail: [...document.querySelectorAll("nav.rail button.rbtn[aria-current='true']")].map((b) => b.getAttribute("aria-label")).join(","),
+      sideTop: sideScroll ? Math.round(sideScroll.scrollTop) : null,
+      view: document.querySelector("nav.slist")?.dataset.list ?? null,
+      ghosts: [...document.querySelectorAll("[data-ghost]")].map((g) => g.getAttribute("data-ghost")),
+      sideMuts: ux.sideMuts,
+      dock: dock
+        ? [dock.offsetHeight, ...[...dock.children].map((c) => (c.className.split(" ")[0] || c.tagName) + ":" + c.offsetHeight)].join(" ")
+        : null,
+      pad: sc0()?.style.getPropertyValue("--dock-h") ?? null,
+    });
+  };
+  // Read each frame at the last step before it paints: a resize observer made
+  // after the app's own runs after theirs (they re-pin the chat there), so it
+  // sees what the frame paints. A one-pixel box resized every frame triggers it.
+  const tick = document.createElement("div");
+  tick.style.cssText = "position:fixed;left:-10px;top:0;width:1px;height:1px;pointer-events:none;";
+  document.body.appendChild(tick);
+  let wide = false;
+  new ResizeObserver(() => {
+    if (ux.on) ux.sample();
+  }).observe(tick);
+  const after = {
+    port2: {
+      postMessage: () => {
+        wide = !wide;
+        tick.style.width = wide ? "2px" : "1px";
+      },
+    },
+  };
+  // Gaps between animation frames: a long one is the main thread stalled (dropped frames).
+  ux.stalls = [];
+  let lastFrame = 0;
+  const loop = (now) => {
+    if (!ux.on) return;
+    if (lastFrame && now - lastFrame > 34) ux.stalls.push({ at: now, ms: Math.round(now - lastFrame) });
+    lastFrame = now;
+    after.port2.postMessage(0);
+    requestAnimationFrame(loop);
+  };
+  // Every change to the sidebar's DOM, to catch one that keeps re-rendering while nothing happens.
+  ux.sideMuts = 0;
+  ux.sideWhat = new Map();
+  ux.sideObs = new MutationObserver((list) => {
+    for (const m of list) {
+      ux.sideMuts++;
+      const at = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      const what = (at?.className?.toString().split(" ")[0] || at?.tagName || "?") + ":" + m.type + (m.attributeName ? "." + m.attributeName : "");
+      ux.sideWhat.set(what, (ux.sideWhat.get(what) ?? 0) + 1);
+    }
+  });
+  // Attached once the sidebar exists (not yet, early in a launch).
+  ux.watchSide = () => {
+    const side = document.querySelector(".slist");
+    if (!side || ux.sideOn === side) return;
+    ux.sideObs.disconnect();
+    ux.sideObs.observe(side, { subtree: true, childList: true, attributes: true, characterData: true });
+    ux.sideOn = side;
+  };
+  ux.watchSide();
+  // DOM changes per region since the last frame, to tell what a slow frame rebuilt.
+  ux.region = {};
+  new MutationObserver((list) => {
+    if (!ux.on) return;
+    for (const m of list) {
+      const at = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      const region = at?.closest?.(".transcript") ? "chat" : at?.closest?.(".dock") ? "dock" : at?.closest?.(".slist") ? "side" : at?.closest?.(".head, .studio-head, header") ? "head" : (at?.className?.toString().split(" ")[0] || at?.tagName || "?");
+      const n = m.type === "childList" ? m.addedNodes.length + m.removedNodes.length : 1;
+      ux.region[region] = (ux.region[region] ?? 0) + n;
+    }
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  // Every status change in the sidebar, even one that comes and goes between two frames.
+  ux.muts = [];
+  const mo = new MutationObserver((list) => {
+    if (!ux.on) return;
+    const t = performance.now();
+    for (const m of list) {
+      const row = m.target.closest?.("button.srow");
+      if (!row) continue;
+      const k = row.getAttribute("data-glide");
+      if (m.type === "attributes")
+        ux.muts.push({ t, k, a: m.attributeName, from: m.oldValue, to: m.target.getAttribute(m.attributeName) });
+      else if (m.addedNodes.length || m.removedNodes.length)
+        ux.muts.push({ t, k, a: "children", in: [...m.addedNodes].map((n) => n.className || n.nodeName).join(","), out: [...m.removedNodes].map((n) => n.className || n.nodeName).join(",") });
+    }
+  });
+  mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ["data-state", "data-status"] });
+  ux.start = () => { ux.frames = []; ux.muts = []; ux.calls = []; ux.stalls = []; lastFrame = 0; ux.on = true; requestAnimationFrame(loop); };
+  ux.stop = () => {
+    ux.on = false;
+    const f = ux.frames;
+    ux.frames = [];
+    if (f.length) Object.assign(f[f.length - 1], { muts: ux.muts, calls: ux.calls, stalls: ux.stalls });
+    return f;
+  };
+}
+return true;`;
+
+const UX_ROWS = `return [...document.querySelectorAll("button.srow:not(.srow-more):not([data-ghost])")].map((el) => ({
+  k: el.getAttribute("data-glide"),
+  t: el.querySelector(".t")?.textContent ?? "",
+  w: el.querySelector(".srow-word")?.textContent ?? "",
+  here: el.getAttribute("aria-current") === "true",
+}));`;
+/** Click a sidebar row; `hoverMs` first rests the pointer on it that long, as a hand does. */
+const UX_CLICK_ROW = (key, hoverMs = 0) => `
+  const el = [...document.querySelectorAll("button.srow")].find((e) => e.getAttribute("data-glide") === ${JSON.stringify(key)});
+  if (!el) throw new Error("no sidebar row " + ${JSON.stringify(key)});
+  if (${hoverMs} > 0) {
+    el.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    await new Promise((r) => setTimeout(r, ${hoverMs}));
+  }
+  el.click();
+  return performance.now();`;
+const UX_HOVER_MS = 150;
+const UX_MENU = (key, label) => `
+  const el = [...document.querySelectorAll("button.srow")].find((e) => e.getAttribute("data-glide") === ${JSON.stringify(key)});
+  if (!el) throw new Error("no sidebar row " + ${JSON.stringify(key)});
+  const box = el.getBoundingClientRect();
+  el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.left + 20, clientY: box.top + 8 }));
+  await new Promise((r) => setTimeout(r, 120));
+  const item = [...document.querySelectorAll(".ctx-menu .ctx-item")].find((b) => b.querySelector(".ctx-label")?.textContent === ${JSON.stringify(label)});
+  if (!item) throw new Error("no menu item " + ${JSON.stringify(label)});
+  item.click();
+  return performance.now();`;
+const UX_NOW = `return performance.now();`;
+const UX_CLICK_NEW = `
+  const el = document.querySelector("nav.rail button.rbtn");
+  if (!el) throw new Error("no new-session key");
+  el.click();
+  return performance.now();`;
+const UX_TYPE = (text) => `
+  const ta = document.querySelector("textarea[data-composer-input]");
+  if (!ta) throw new Error("no composer");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(ta, ${JSON.stringify(text)});
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  return ta.value;`;
+
+/** Types into the composer and presses Enter, as a hand does. */
+const UX_SEND = (text) => `
+  const ta = document.querySelector("textarea[data-composer-input]");
+  if (!ta) throw new Error("no composer");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(ta, ${JSON.stringify(text)});
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 60));
+  const t = performance.now();
+  ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  return t;`;
+/** Scrolls the chat up by a wheel's worth, over a few frames. */
+const UX_READ_UP = `
+  const el = document.querySelector(".transcript");
+  if (!el) throw new Error("no transcript");
+  const t = performance.now();
+  for (let i = 0; i < 6; i++) {
+    el.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true }));
+    el.scrollTop -= 100;
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  return [t, performance.now()];`;
+
+/** Pure: what one click did on screen, from the frames around it. */
+function uxAnalyze(
+  frames,
+  clickT,
+  { allow = [], arrives = false, clicked = null, rail = null, allowScroll = false } = {},
+) {
+  const out = {
+    openMs: null,
+    settledMs: null,
+    jumps: [],
+    flickers: [],
+    redraws: [],
+    usage: [],
+    abrupt: [],
+    steps: {},
+  };
+  // The open's steps: the row lighting up, each call to the agent side, the
+  // skeleton, the first rows laid out, then visible (openMs) and settled.
+  const rel = (t) => Math.round(t - clickT);
+  if (clicked) {
+    const lit = frames.find((f) => f.t > clickT && f.side.some((r) => r.k === clicked && r.here));
+    if (lit) out.steps.lit = rel(lit.t);
+  }
+  if (rail) {
+    const lit = frames.find((f) => f.t > clickT && f.rail.split(",").includes(rail));
+    if (lit) out.steps.lit = rel(lit.t);
+  }
+  // The sidebar's scroll position moving by itself.
+  for (let j = 1; j < frames.length; j++) {
+    const a = frames[j - 1].sideTop;
+    const b = frames[j].sideTop;
+    if (a !== null && b !== null && Math.abs(b - a) > 2 && !allowScroll)
+      out.abrupt.push({ row: "sidebar scroll", why: `scrolled ${b - a}px by itself`, at: j });
+  }
+  const skel = frames.find((f) => f.t > clickT && f.chat?.skel);
+  if (skel) out.steps.skeleton = rel(skel.t);
+  const stalls = frames.at(-1)?.stalls ?? [];
+  out.stallMaxMs = stalls.length ? Math.max(...stalls.map((x) => x.ms)) : 0;
+  out.stalls = stalls.map((x) => `${rel(x.at)}:${x.ms}`);
+  out.steps.calls = (frames.at(-1)?.calls ?? [])
+    .filter((c) => c.t0 >= clickT - 5)
+    .map((c) => `${c.cmd} ${rel(c.t0)}→${rel(c.t1)}`);
+  const seen = (f) => (f?.chat && !f.chat.skel ? f.chat.rows.filter((r) => r.op >= 0.5) : []);
+  const keyed = (rows) => {
+    const n = new Map();
+    return new Map(
+      rows.map((r) => {
+        const i = n.get(r.k) ?? 0;
+        n.set(r.k, i + 1);
+        return [`${r.k}#${i}`, r];
+      }),
+    );
+  };
+  const before = [...frames].reverse().find((f) => f.t <= clickT);
+  const beforeKeys = seen(before)
+    .map((r) => r.k)
+    .join("\n");
+  let prev = null;
+  for (const f of frames) {
+    if (f.t <= clickT) continue;
+    const rows = seen(f);
+    if (out.openMs === null) {
+      if (rows.length === 0 || rows.map((r) => r.k).join("\n") === beforeKeys) continue;
+      out.openMs = Math.round(f.t - clickT);
+    }
+    if (out.settledMs === null && rows.length > 0 && rows.every((r) => r.op >= 0.95))
+      out.settledMs = Math.round(f.t - clickT);
+    const now = keyed(rows);
+    if (prev) {
+      for (const [k, r] of now) {
+        const was = prev.get(k);
+        if (was && Math.abs(r.top - was.top) > 1)
+          out.jumps.push({
+            at: Math.round(f.t - clickT),
+            dy: Math.round(r.top - was.top),
+            row: k.slice(0, 50),
+          });
+      }
+      // A row that was showing and went (mostly) invisible while still laid out: a blink.
+      const all = keyed(f.chat?.rows ?? []);
+      for (const [k] of prev) {
+        const r = all.get(k);
+        if (r && r.op < 0.5 && !k.startsWith("home2:"))
+          out.jumps.push({ at: Math.round(f.t - clickT), blink: true, row: k.slice(0, 50) });
+      }
+    }
+    prev = now;
+  }
+
+  // Sidebar: each row through every frame. Many rows arriving or leaving in
+  // one frame is a list swapped for another (a mode change), not a pop.
+  const keysAt = frames.map((f) => new Set(f.side.map((r) => r.k)));
+  const swapped = new Set();
+  for (let j = 1; j < frames.length; j++) {
+    let came = 0;
+    let went = 0;
+    for (const k of keysAt[j]) if (!keysAt[j - 1].has(k)) came++;
+    for (const k of keysAt[j - 1]) if (!keysAt[j].has(k)) went++;
+    if (came >= 6 || went >= 6) swapped.add(j);
+    // Another mode's list: it has to fade in, not swap in one frame.
+    if (frames[j].view !== frames[j - 1].view) {
+      swapped.add(j);
+      const shownRows = frames[j].side;
+      if (shownRows.length > 0 && shownRows.every((r) => r.op >= 0.95))
+        out.abrupt.push({ row: `${frames[j].view} list`, why: "swapped in without a fade", at: j });
+    }
+  }
+  out.steps.listSwapped = [...swapped].map((j) => rel(frames[j].t));
+  // A mode's rows landing while its list is still fading in are part of the swap.
+  for (const j of [...swapped])
+    for (let n = j + 1; n < frames.length && frames[n].t - frames[j].t < 160; n++) swapped.add(n);
+  const rows = new Map();
+  frames.forEach((f, i) => {
+    for (const r of f.side) {
+      if (!rows.has(r.k)) rows.set(r.k, []);
+      rows.get(r.k).push({ i, ...r });
+    }
+  });
+  for (const [k, seq] of rows) {
+    if (allow.some((a) => k.startsWith(a))) continue;
+    const words = seq.map((s) => s.w).filter((w, i, a) => i === 0 || a[i - 1] !== w);
+    // Working → Done → Working: a word that comes back after another.
+    if (new Set(words).size < words.length) out.flickers.push({ row: k.slice(0, 60), words });
+    const existed = seq[0].i === 0;
+    for (let j = 1; j < seq.length; j++) {
+      const a = seq[j - 1];
+      const b = seq[j];
+      if (b.i !== a.i + 1) out.redraws.push({ row: k.slice(0, 60), why: "vanished", at: b.i });
+      else if (b.id !== a.id && b.at === a.at)
+        out.redraws.push({ row: k.slice(0, 60), why: "remounted", at: b.i });
+      else if (b.id !== a.id)
+        (out.moves ??= []).push({ row: k.slice(0, 60), from: a.at, to: b.at });
+      else if (a.cv && b.cv && a.cv !== b.cv && a.w === b.w)
+        out.redraws.push({ row: k.slice(0, 60), why: "spinner restarted", at: b.i });
+    }
+    if (existed && seq[0].op >= 0.95 && seq.some((s) => s.op < 0.9))
+      out.redraws.push({ row: k.slice(0, 60), why: "faded" });
+    // Abrupt: a row that moves more than 8px in a single step, with no other
+    // movement within 60ms either side (a glide moves a little every frame).
+    // Judged on distinct positions over time, since frames are read faster
+    // than the screen may repaint a moving row.
+    const changes = [];
+    for (let j = 1; j < seq.length; j++) {
+      if (seq[j].i !== seq[j - 1].i + 1) continue;
+      // Only movement that can be seen: a row still fading in from nothing isn't.
+      if (seq[j].top !== seq[j - 1].top && Math.max(seq[j].op, seq[j - 1].op) >= 0.5)
+        changes.push({ t: frames[seq[j].i].t, dy: seq[j].top - seq[j - 1].top, i: seq[j].i });
+    }
+    changes.forEach((c, j) => {
+      const before = changes[j - 1];
+      const after = changes[j + 1];
+      if (Math.abs(c.dy) > 8 && (!before || c.t - before.t > 60) && (!after || after.t - c.t > 60))
+        out.abrupt.push({ row: seq[0].t, why: `jumped ${Math.round(c.dy)}px at once`, at: c.i });
+    });
+    if (
+      !existed &&
+      seq[0].op >= 0.95 &&
+      !swapped.has(seq[0].i) &&
+      !allow.some((a) => k.startsWith(a))
+    )
+      out.abrupt.push({ row: seq[0].t, why: "popped in", at: seq[0].i });
+    if (
+      existed &&
+      seq.at(-1).i !== frames.length - 1 &&
+      seq.at(-1).op >= 0.95 &&
+      !swapped.has(seq.at(-1).i + 1) &&
+      !(frames[seq.at(-1).i + 1]?.ghosts ?? []).includes(k)
+    )
+      out.abrupt.push({ row: seq.at(-1).t, why: "popped out", at: seq.at(-1).i });
+    const titles = seq.map((s) => s.t).filter((t, i, a) => i === 0 || a[i - 1] !== t);
+    if (titles.length > 1) out.redraws.push({ row: k.slice(0, 60), why: "retitled", titles });
+    if (!existed && !arrives && !swapped.has(seq[0].i))
+      out.redraws.push({ row: k.slice(0, 60), why: "appeared", title: seq[0].t, at: seq[0].i });
+    else if (
+      seq.at(-1).i !== frames.length - 1 &&
+      !swapped.has(seq.at(-1).i + 1) &&
+      !(frames[seq.at(-1).i + 1]?.ghosts ?? []).includes(k)
+    )
+      out.redraws.push({
+        row: k.slice(0, 60),
+        why: "disappeared",
+        title: seq[0].t,
+        at: seq.at(-1).i,
+      });
+  }
+  const meter = frames.map((f) => f.usage);
+  if (meter.some(Boolean)) {
+    const distinct = meter.filter((v, i) => i === 0 || meter[i - 1] !== v);
+    if (meter.some((v) => !v) || new Set(meter.map((v) => v?.split(":")[0])).size > 1)
+      out.usage.push(distinct);
+  }
+  return out;
+}
+
+/**
+ * Pure: what a streaming reply looked like, from the frames after it was sent.
+ * While following (before `readerT`): the chat's bottom stays on screen, rows
+ * above the newest one keep their height, and nothing slides back down. After
+ * the reader scrolls up at `readerT`: what they read holds still.
+ */
+function uxStreamAnalyze(frames, sentT, reader = null) {
+  // The reader scrolls from reader[0] to reader[1]: what they read holds still after.
+  const [readerT, readerDone] = reader ?? [null, null];
+  const out = {
+    frames: 0,
+    behindMaxPx: 0,
+    behindFrames: 0,
+    resized: [],
+    backDown: [],
+    readerMoves: [],
+    readerYanked: false,
+    firstRowMs: null,
+  };
+  const stalls = frames.at(-1)?.stalls ?? [];
+  out.stallMaxMs = stalls.length ? Math.max(...stalls.map((x) => x.ms)) : 0;
+  out.droppedFrames = stalls.reduce((n, x) => n + Math.max(0, Math.round(x.ms / 16.7) - 1), 0);
+  out.stalls = stalls.map((x) => `${Math.round(x.at - sentT)}:${x.ms}`);
+  const before = [...frames].reverse().find((f) => f.t <= sentT)?.chat?.kids ?? 0;
+  let prev = null;
+  // Sent while scrolled up, the chat lands at the bottom first: judged from there.
+  let landed = false;
+  for (const f of frames) {
+    if (f.t <= sentT || !f.chat || f.chat.skel) continue;
+    out.frames++;
+    const c = f.chat;
+    const at = Math.round(f.t - sentT);
+    if (out.firstRowMs === null && c.kids > before) out.firstRowMs = at;
+    const following = readerT === null || f.t < readerT;
+    const behind = Math.round(c.sh - c.st - c.ch);
+    if (!landed && behind > 2) {
+      if (at > 300) out.behindFrames++;
+      continue;
+    }
+    landed = true;
+    if (following) {
+      out.behindMaxPx = Math.max(out.behindMaxPx, behind);
+      if (behind > 2) out.behindFrames++;
+    }
+    const rows = new Map(c.rows.map((r, i) => [r.id, { ...r, last: i === c.rows.length - 1 }]));
+    if (prev) {
+      for (const [id, r] of rows) {
+        const was = prev.get(id);
+        if (!was) continue;
+        const dy = Math.round(r.top - was.top);
+        if (following) {
+          if (!r.last && !was.last && Math.abs(r.h - was.h) > 1)
+            out.resized.push({ at, dh: Math.round(r.h - was.h), row: r.k.slice(0, 50) });
+          if (dy > 1) out.backDown.push({ at, dy, row: r.k.slice(0, 50) });
+        } else if (f.t > readerDone + 34 && Math.abs(dy) > 1)
+          out.readerMoves.push({ at, dy, row: r.k.slice(0, 50) });
+      }
+      if (!following && f.t > readerDone + 34 && behind <= 2) out.readerYanked = true;
+    }
+    prev = rows;
+  }
+  return out;
+}
+
+/** Copies a real project's newest sessions with images into the bench HOME. */
+function uxCopyProject(env, realCwd) {
+  if (!realCwd) return [];
+  const dir = path.join(env.projectsRoot, path.basename(realCwd));
+  fs.mkdirSync(dir, { recursive: true });
+  const from = path.join(REAL_GG, "sessions", encodeCwd(realCwd));
+  const to = path.join(env.gg, "sessions", encodeCwd(dir));
+  fs.mkdirSync(to, { recursive: true });
+  const files = fs
+    .readdirSync(from)
+    .filter((n) => n.endsWith(".jsonl"))
+    .map((n) => ({ n, st: fs.statSync(path.join(from, n)) }))
+    .filter((f) => f.st.size > 20_000 && f.st.size < 6 * MB)
+    .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
+  const copied = [];
+  for (const f of files) {
+    if (copied.length >= 4) break;
+    const text = fs.readFileSync(path.join(from, f.n), "utf8");
+    if (text.startsWith('{"type":"gg_session_redirect"') || !text.includes('"type":"image"'))
+      continue;
+    fs.writeFileSync(path.join(to, f.n), text.split(realCwd).join(dir));
+    // Lists keep each conversation's newest file by time: keep the real times.
+    fs.utimesSync(path.join(to, f.n), f.st.atime, f.st.mtime);
+    const assets = path.join(from, `${f.n}.assets`);
+    if (fs.existsSync(assets))
+      fs.cpSync(assets, path.join(to, `${f.n}.assets`), { recursive: true });
+    copied.push(path.join(to, f.n));
+  }
+  return copied;
+}
+
+/**
+ * Copies the newest chats and goals into the bench HOME (paths rewritten), so
+ * the Chat and Goal lists have rows. Motion stays empty unless there are some.
+ */
+function uxCopyModes(env) {
+  const realRoot = (() => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(REAL_GG, "gg-app.json"), "utf8")).projectsRoot;
+    } catch {
+      return null;
+    }
+  })();
+  const copyDir = (from, to, swaps, take) => {
+    if (!fs.existsSync(from)) return 0;
+    fs.mkdirSync(to, { recursive: true });
+    const files = fs
+      .readdirSync(from)
+      .filter((n) => n.endsWith(".jsonl"))
+      .map((n) => ({ n, st: fs.statSync(path.join(from, n)) }))
+      .filter((f) => f.st.size < 4 * MB)
+      .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs)
+      .slice(0, take);
+    for (const f of files) {
+      let text = fs.readFileSync(path.join(from, f.n), "utf8");
+      if (text.startsWith('{"type":"gg_session_redirect"')) continue;
+      for (const [a, b] of swaps) text = text.split(a).join(b);
+      fs.writeFileSync(path.join(to, f.n), text);
+      fs.utimesSync(path.join(to, f.n), f.st.atime, f.st.mtime);
+    }
+    return files.length;
+  };
+  const out = { chats: 0, goals: 0, motion: 0 };
+  if (realRoot) {
+    const swaps = [[realRoot, env.projectsRoot]];
+    const chatFrom = path.join(
+      REAL_GG,
+      "chat-sessions",
+      "general",
+      encodeCwd(path.join(realRoot, "GG Chat")),
+    );
+    const chatTo = path.join(
+      env.gg,
+      "chat-sessions",
+      "general",
+      encodeCwd(path.join(env.projectsRoot, "GG Chat")),
+    );
+    fs.mkdirSync(path.join(env.projectsRoot, "GG Chat"), { recursive: true });
+    out.chats = copyDir(chatFrom, chatTo, swaps, 6);
+    const motionFrom = path.join(REAL_GG, "sessions", encodeCwd(path.join(realRoot, "GG Motion")));
+    const motionTo = path.join(
+      env.gg,
+      "sessions",
+      encodeCwd(path.join(env.projectsRoot, "GG Motion")),
+    );
+    fs.mkdirSync(path.join(env.projectsRoot, "GG Motion"), { recursive: true });
+    out.motion = copyDir(motionFrom, motionTo, swaps, 4);
+  }
+  const goalsFrom = path.join(REAL_GG, "goals");
+  if (fs.existsSync(goalsFrom)) {
+    const goals = fs
+      .readdirSync(goalsFrom)
+      .filter((n) => fs.existsSync(path.join(goalsFrom, n, "goal.json")))
+      .map((n) => ({ n, m: fs.statSync(path.join(goalsFrom, n, "goal.json")).mtimeMs }))
+      .sort((a, b) => b.m - a.m)
+      .slice(0, 4);
+    for (const { n } of goals) {
+      const swaps = [[path.join(REAL_GG, "goals", n), path.join(env.gg, "goals", n)]];
+      fs.mkdirSync(path.join(env.gg, "goals", n), { recursive: true });
+      let goal = fs.readFileSync(path.join(goalsFrom, n, "goal.json"), "utf8");
+      for (const [a, b] of swaps) goal = goal.split(a).join(b);
+      fs.writeFileSync(path.join(env.gg, "goals", n, "goal.json"), goal);
+      copyDir(
+        path.join(REAL_GG, "sessions", encodeCwd(path.join(REAL_GG, "goals", n))),
+        path.join(env.gg, "sessions", encodeCwd(path.join(env.gg, "goals", n))),
+        swaps,
+        3,
+      );
+      out.goals++;
+    }
+  }
+  return out;
+}
+
+/** Records the main screen to a movie while `run` goes (--record; ffmpeg). */
+async function uxRecord(app, file, run) {
+  if (!flag("record")) return run();
+  const rec = spawn(
+    "ffmpeg",
+    [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-f",
+      "avfoundation",
+      "-pixel_format",
+      "nv12",
+      "-capture_cursor",
+      "1",
+      "-framerate",
+      "60",
+      "-i",
+      "Capture screen 0:none",
+      "-vf",
+      "scale=1800:-2",
+      "-y",
+      file,
+    ],
+    { stdio: ["ignore", "ignore", "inherit"] },
+  );
+  await sleep(1500);
+  const t0 = Date.now();
+  try {
+    return await run();
+  } finally {
+    rec.kill("SIGINT");
+    await Promise.race([new Promise((r) => rec.on("exit", r)), sleep(10_000)]);
+    log(
+      "recorded",
+      file,
+      `(acts start ${((t0 - Date.now()) / -1000).toFixed(1)} s before its end)`,
+    );
+  }
+}
+
+const UX_DRAFT = "ux draft: keep me";
+
+async function uxScenario(ctx) {
+  const { env, model } = ctx;
+  const extra = uxCopyProject(env, opt("ux-project"));
+  const modes = uxCopyModes(env);
+  log(
+    `ux: copied ${extra.length} image sessions, ${modes.chats} chats, ${modes.goals} goals, ${modes.motion} motion`,
+  );
+  const middle = env.sessions[Math.floor(env.sessions.length / 2)];
+  writeWorkspace(env, [{ cwd: env.project, sessionPath: middle.path }], {
+    width: 2600,
+    height: 1700,
+  });
+  const app = await launchApp(env, ctx.runDir);
+  const holds = [];
+  const acts = [];
+  const result = { acts };
+  // Frames from as early in the launch as the page answers.
+  const launchedAt = Date.now();
+  let probed = false;
+  while (!probed && Date.now() - launchedAt < 30_000) {
+    probed = await app
+      .eval(
+        "main",
+        `${UX_PROBE.replace(/return true;$/, "")} window.__ux.start(); return true;`,
+        2000,
+      )
+      .catch(() => false);
+    if (!probed) await sleep(20);
+  }
+  const launchProbeMs = Date.now() - launchedAt;
+  await sleep(5000);
+  const launchFrames = await app.eval("main", "return window.__ux.stop();", 30_000);
+  const launch = uxAnalyze(launchFrames, launchFrames[0]?.t ?? 0);
+  const firstRows = launchFrames.find((f) => f.side.length > 0);
+  const firstChat = launchFrames.find((f) => f.chat?.rows.some((r) => r.op >= 0.5) && !f.chat.skel);
+  const boot = await app.eval("main", "return window.__ggBoot ?? [];").catch(() => []);
+  log(
+    `ux launch marks (page ms): ${boot.join(" | ")}; first frame at page ${Math.round(launchFrames[0]?.t ?? 0)}, chat at page ${firstChat ? Math.round(firstChat.t) : "-"}`,
+  );
+  const launchChatMs = firstChat
+    ? Math.round(firstChat.t - launchFrames[0].t) + launchProbeMs
+    : null;
+  acts.push({ name: "launch", ...launch, openMs: undefined });
+  if (flag("ux-dump")) {
+    fs.mkdirSync(path.join(ctx.runDir, "frames"), { recursive: true });
+    fs.writeFileSync(
+      path.join(ctx.runDir, "frames", "00-launch.json"),
+      JSON.stringify({
+        name: "launch",
+        clickT: launchFrames[0]?.t ?? 0,
+        frames: launchFrames,
+      }),
+    );
+  }
+  result.launchChatMs = launchChatMs;
+  log(
+    `ux launch: daemon listening at ${app.daemonListening[0] ? app.daemonListening[0] - app.t0 : "-"} ms after spawn; chat on screen at ~${launchChatMs ?? "-"} ms`,
+  );
+  log(
+    `ux launch: probe in at ${launchProbeMs} ms, sidebar rows at +${firstRows ? Math.round(firstRows.t - launchFrames[0].t) : "-"} ms, chat at +${firstChat ? Math.round(firstChat.t - launchFrames[0].t) : "-"} ms, abrupt ${launch.abrupt.length}, redraws ${launch.redraws.length}, jumps ${launch.jumps.length}`,
+  );
+  for (const a of launch.abrupt) log(`    abrupt: ${a.row} ${a.why}`);
+  await waitVisible(app, "main");
+  await app.focus("main");
+  await app.until("main", IN_SESSION, 60_000);
+  await app.until("main", HYDRATED, 60_000);
+  await sleep(1500);
+
+  const act = async (
+    name,
+    js,
+    {
+      ms = 2500,
+      allow = [],
+      arrives = false,
+      clicked = null,
+      trigger = null,
+      rail = null,
+      allowScroll = false,
+    } = {},
+  ) => {
+    await app.eval("main", "window.__ux.start(); return true;");
+    await sleep(250);
+    const clickT = await app.eval("main", js);
+    if (clickT === null) {
+      await app.eval("main", "window.__ux.stop(); return true;");
+      log(`ux ${name}: skipped (nothing to click)`);
+      return { r: null, last: null };
+    }
+    if (trigger) await trigger();
+    await sleep(ms);
+    const frames = await app.eval("main", "return window.__ux.stop();", 30_000);
+    const r = {
+      name,
+      at: Date.now(),
+      frames: frames.length,
+      ...uxAnalyze(frames, clickT, { allow, arrives, clicked, rail, allowScroll }),
+    };
+    acts.push(r);
+    if (flag("ux-dump")) {
+      const dir = path.join(ctx.runDir, "frames");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, `${String(acts.length).padStart(2, "0")}.json`),
+        JSON.stringify({ name, clickT, frames }),
+      );
+    }
+    log(
+      `ux ${name}: stall ${r.stallMaxMs}ms [${r.stalls.join(" ")}], lit ${r.steps.lit ?? "-"} ms, shows ${r.openMs ?? "-"} ms, list ${r.steps.listSwapped?.[0] ?? "-"} ms, jumps ${r.jumps.length}, flickers ${r.flickers.length}, redraws ${r.redraws.length}, abrupt ${r.abrupt.length}`,
+    );
+    for (const a of r.abrupt) log(`    abrupt: ${a.row} ${a.why}`);
+    const marks = await app
+      .eval("main", "const m = window.__ggBoot ?? []; window.__ggBoot = []; return m;")
+      .catch(() => []);
+    if (flag("ux-steps") && marks.length)
+      log(`    marks: ${marks.join(" | ")} (click at ${Math.round(clickT)})`);
+    for (const d of r.redraws)
+      log(`    redraw: ${d.why} ${d.title ?? d.titles ?? ""} ${d.row.slice(-30)}`);
+    if (r.jumps.length) log(`    jump: ${JSON.stringify(r.jumps[0])}`);
+    return { r, last: frames.at(-1) };
+  };
+  const RAIL = (label) => `
+    const b = document.querySelector('nav.rail button.rbtn[aria-label="${label}"]');
+    if (!b) throw new Error("no rail key ${label}");
+    b.click();
+    return performance.now();`;
+  const sidebar = () => app.eval("main", UX_ROWS);
+  const saved = (rows) => rows.filter((r) => /^s:\/.*\.jsonl$/.test(r.k) && !r.here);
+  const unfold = async () => {
+    for (let i = 0; i < 4; i++) {
+      const more = await app.eval(
+        "main",
+        `const b = [...document.querySelectorAll("button.srow-more")].find((e) => /older/i.test(e.innerText)); if (b) b.click(); return Boolean(b);`,
+      );
+      if (!more) break;
+      await sleep(400);
+    }
+  };
+  const working = async (key) => {
+    const before = model.requests;
+    await app.until("main", SESSION_READY, 60_000);
+    await app.eval(
+      "main",
+      invoke("agent_prompt", {
+        text: `BENCH text 1 ${key.slice(-12)}`,
+        attachments: [],
+        meta: null,
+      }),
+    );
+    const deadline = Date.now() + 30_000;
+    while (model.requests === before && Date.now() < deadline) await sleep(50);
+    if (model.requests === before) throw new Error("the prompt reached no model");
+    await sleep(800);
+  };
+  const idle = async (name, ms = 6000) => {
+    await app.eval("main", "window.__ux.sideWhat.clear(); window.__ux.start(); return true;");
+    await sleep(ms);
+    const frames = await app.eval("main", "return window.__ux.stop();", 30_000);
+    const what = await app.eval(
+      "main",
+      "return [...window.__ux.sideWhat].sort((a, b) => b[1] - a[1]).slice(0, 5);",
+    );
+    const muts = (frames.at(-1)?.sideMuts ?? 0) - (frames[0]?.sideMuts ?? 0);
+    const perSec = Math.round((muts / (ms / 1000)) * 10) / 10;
+    const r = { name, ...uxAnalyze(frames, frames[0]?.t ?? 0), sideMutsPerSec: perSec, what };
+    acts.push(r);
+    const why = await app.eval(
+      "main",
+      "const w = window.__ggWhy ?? []; window.__ggWhy = []; return w;",
+    );
+    if (why.length) log(`    sidebar re-rendered ${why.length}×: ${[...new Set(why)].join(" | ")}`);
+    log(
+      `ux ${name}: sidebar changes ${perSec}/s (${what.map(([w, n]) => `${w}×${n}`).join(", ") || "none"}), abrupt ${r.abrupt.length}, redraws ${r.redraws.length}`,
+    );
+    return r;
+  };
+
+  // A long reply streaming in: first followed at the bottom, then read from above.
+  const streamOne = async (name, { readUp = false } = {}) => {
+    await app.until("main", SESSION_READY, 60_000);
+    await app.eval("main", "window.__ux.start(); return true;");
+    await sleep(250);
+    const before = model.requests;
+    const sentT = await app.eval("main", UX_SEND(`BENCH rich ${opt("ux-stream-chunks", "450")}`));
+    let reader = null;
+    const deadline = Date.now() + 60_000;
+    // The reply is the run's second model call (after the command).
+    while (Date.now() < deadline && !(model.requests >= before + 2 && model.streaming === 0)) {
+      if (readUp && reader === null && model.requests >= before + 2) {
+        await sleep(1500);
+        reader = await app.eval("main", UX_READ_UP);
+      }
+      await sleep(50);
+    }
+    await sleep(2500);
+    const frames = await app.eval("main", "return window.__ux.stop();", 60_000);
+    const r = { name, at: Date.now(), ...uxStreamAnalyze(frames, sentT, reader) };
+    acts.push(r);
+    if (flag("ux-dump")) {
+      const dir = path.join(ctx.runDir, "frames");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, `${String(acts.length).padStart(2, "0")}.json`),
+        JSON.stringify({ name, clickT: sentT, reader, frames }),
+      );
+    }
+    log(
+      `ux ${name}: ${r.frames} frames, first row ${r.firstRowMs ?? "-"} ms, behind max ${r.behindMaxPx}px (${r.behindFrames} frames), resized ${r.resized.length}, slid down ${r.backDown.length}, reader moved ${r.readerMoves.length}${r.readerYanked ? " YANKED" : ""}, stall ${r.stallMaxMs}ms, dropped ${r.droppedFrames} [${r.stalls.slice(0, 12).join(" ")}]`,
+    );
+    for (const x of [...r.resized, ...r.backDown, ...r.readerMoves].slice(0, 8))
+      log(`    ${JSON.stringify(x)}`);
+    return r;
+  };
+  const streamActs = async () => {
+    await streamOne("stream: follow the reply");
+    await streamOne("stream: read above while it streams", { readUp: true });
+    await streamOne("stream: follow again");
+  };
+
+  try {
+    await uxRecord(app, path.join(ctx.runDir, "ux.mov"), async () => {
+      if (flag("ux-stream-only")) return streamActs();
+      await app.eval("main", "window.__ggWhy = []; return true;");
+      await idle("idle after launch");
+      const why = await app.eval("main", "return window.__ggWhy?.slice(-40) ?? [];");
+      log(`    sidebar re-renders while idle: ${why.length}: ${[...new Set(why)].join(" | ")}`);
+      if (flag("ux-launch-only")) return;
+      // ── Modes, back and forth ──
+      for (const [i, label] of [
+        "Chat",
+        "Goal",
+        "Motion",
+        "Code",
+        "Chat",
+        "Code",
+        "Goal",
+        "Code",
+      ].entries())
+        await act(`mode → ${label} #${i + 1}`, RAIL(label), { rail: label, ms: 2000 });
+      // ── Chat: open and switch ──
+      await act("mode → Chat", RAIL("Chat"), { rail: "Chat", ms: 2000 });
+      const chats = saved(await sidebar()).slice(0, 3);
+      for (const pass of [1, 2])
+        for (const c of chats)
+          await act(`chat #${pass}: ${c.t.slice(0, 24)}`, UX_CLICK_ROW(c.k, UX_HOVER_MS), {
+            clicked: c.k,
+          });
+      // ── Goals ──
+      await act("mode → Goal", RAIL("Goal"), { rail: "Goal", ms: 2000 });
+      const goals = (await sidebar()).filter((r) => !r.here).slice(0, 2);
+      for (const g of goals)
+        await act(`goal: ${g.t.slice(0, 24)}`, UX_CLICK_ROW(g.k, UX_HOVER_MS), { clicked: g.k });
+      // ── Code: working sessions ──
+      await act("mode → Code", RAIL("Code"), { rail: "Code", ms: 2000 });
+      model.hold = () => new Promise((resolve) => holds.push(resolve));
+      await unfold();
+      const pick = saved(await sidebar()).filter((r) => !extra.some((e) => r.k === `s:${e}`));
+      const [w1, w2] = pick;
+      if (!w1 || !w2) throw new Error("fewer than two saved sessions in the sidebar");
+      await act("open first to work", UX_CLICK_ROW(w1.k, UX_HOVER_MS), { clicked: w1.k });
+      await working(w1.k);
+      await act("open second to work", UX_CLICK_ROW(w2.k, UX_HOVER_MS), { clicked: w2.k });
+      await working(w2.k);
+      for (let i = 1; i <= 3; i++) {
+        await act(`working: switch to first #${i}`, UX_CLICK_ROW(w1.k, UX_HOVER_MS), {
+          clicked: w1.k,
+        });
+        await act(`working: switch to second #${i}`, UX_CLICK_ROW(w2.k, UX_HOVER_MS), {
+          clicked: w2.k,
+        });
+      }
+      await idle("idle, two working");
+      // Modes while two work: Now must come back as it was.
+      await act("mode → Chat (two working)", RAIL("Chat"), { rail: "Chat", ms: 2000 });
+      await act("mode → Code (two working)", RAIL("Code"), { rail: "Code", ms: 2000 });
+      // ── Finished sessions: hover first, then straight clicks ──
+      const rows = saved(await sidebar()).filter((r) => r.k !== w1.k && r.k !== w2.k);
+      const done = [
+        ...rows.filter((r) => extra.some((e) => r.k === `s:${e}`)),
+        ...rows.filter((r) => !extra.some((e) => r.k === `s:${e}`)),
+      ].slice(0, 6);
+      for (const pass of [1, 2])
+        for (const r of done)
+          await act(
+            `done #${pass}: ${r.t.slice(0, 30)}`,
+            UX_CLICK_ROW(r.k, pass === 1 ? UX_HOVER_MS : 0),
+            {
+              clicked: r.k,
+            },
+          );
+      // ── Lists: show more/fewer, fold a project, pin ──
+      const pager = (word) => `
+        const b = [...document.querySelectorAll("button.srow-more")].find((e) => /${word}/i.test(e.innerText));
+        if (!b) return null;
+        b.click();
+        return performance.now();`;
+      for (const word of ["fewer", "older", "fewer"])
+        await act(`list: ${word}`, pager(word), { arrives: true, allowScroll: true }).catch((e) =>
+          log(`    skipped: ${e.message}`),
+        );
+      const fold = `
+        const b = document.querySelector(".proj .proj-row[aria-expanded]");
+        if (!b) return null;
+        b.click();
+        return performance.now();`;
+      await act("fold a project", fold, { arrives: true, allowScroll: true }).catch((e) =>
+        log(`    skipped: ${e.message}`),
+      );
+      await act("unfold it", fold, { arrives: true, allowScroll: true }).catch((e) =>
+        log(`    skipped: ${e.message}`),
+      );
+      const pinMe = done.at(-1);
+      if (pinMe) {
+        await act("pin a session", UX_MENU(pinMe.k, "Pin"), { arrives: true });
+        await act("unpin it", UX_MENU(pinMe.k, "Unpin"), { arrives: true });
+      }
+      await act("first finishes, out of Now", UX_NOW, {
+        ms: 4500,
+        trigger: async () => holds.shift()?.(),
+      });
+      await idle("idle, one working");
+      // ── A new session left unsent ──
+      await act("new session", UX_CLICK_NEW, { arrives: true });
+      await app.until(
+        "main",
+        `return document.querySelector("textarea[data-composer-input]") && !document.querySelector(".transcript .user-turn") ? true : null;`,
+      );
+      await app.eval("main", UX_TYPE(UX_DRAFT));
+      await sleep(800);
+      const away = done[0] ?? w1;
+      const own = (await sidebar()).find((r) => r.here);
+      const left = await act("leave the new session", UX_CLICK_ROW(away.k, UX_HOVER_MS));
+      const parked = own && left.last?.side.find((r) => r.k === own.k && r.t === "New session");
+      result.parkedLost = parked ? 0 : 1;
+      if (parked) {
+        const back = await act("back to the new session", UX_CLICK_ROW(parked.k, UX_HOVER_MS));
+        result.draftLost = back.last?.draft === UX_DRAFT ? 0 : 1;
+      } else result.draftLost = 1;
+      // Replies stream freely from here on.
+      model.hold = null;
+      for (const release of holds.splice(0)) release();
+      await model.quiet(1500);
+      await streamActs();
+    });
+  } finally {
+    model.hold = null;
+    for (const release of holds) release();
+    await app.quit();
+  }
+  const opens = acts.map((a) => a.openMs).filter((v) => v !== null && v !== undefined);
+  const sum = (f) => acts.reduce((n, a) => n + (f(a) ?? 0), 0);
+  result.chatJumps = sum((a) => a.jumps?.length);
+  result.sidebarFlickers = sum((a) => a.flickers?.length);
+  result.sidebarRedraws = sum((a) => a.redraws?.length);
+  result.usageRedraws = sum((a) => a.usage?.length);
+  result.sidebarAbrupt = sum((a) => a.abrupt?.length);
+  const lit = acts.map((a) => a.steps?.lit).filter((v) => v !== undefined);
+  result.litMaxMs = lit.length ? Math.max(...lit) : null;
+  const lists = acts
+    .filter((a) => a.name.startsWith("mode →"))
+    .map((a) => a.steps?.listSwapped?.[0])
+    .filter((v) => v !== undefined);
+  result.listMaxMs = lists.length ? Math.max(...lists) : null;
+  const idles = acts.map((a) => a.sideMutsPerSec).filter((v) => v !== undefined);
+  result.idleSideMutsPerSec = idles.length ? Math.max(...idles) : null;
+  const streams = acts.filter((a) => a.name.startsWith("stream:"));
+  if (streams.length) {
+    result.streamBehindFrames = streams.reduce((n, a) => n + a.behindFrames, 0);
+    result.streamResized = streams.reduce((n, a) => n + a.resized.length, 0);
+    result.streamSlidDown = streams.reduce((n, a) => n + a.backDown.length, 0);
+    result.streamReaderMoves = streams.reduce((n, a) => n + a.readerMoves.length, 0);
+    result.streamYanked = streams.some((a) => a.readerYanked) ? 1 : 0;
+    result.streamStallMaxMs = Math.max(...streams.map((a) => a.stallMaxMs));
+    result.streamDropped = Math.max(...streams.map((a) => a.droppedFrames));
+  }
+  const stallsAll = acts
+    .filter((a) => !a.name.startsWith("stream:"))
+    .map((a) => a.stallMaxMs)
+    .filter((v) => typeof v === "number");
+  result.stallMaxMs = stallsAll.length ? Math.max(...stallsAll) : null;
+  result.openMedianMs = median(opens);
+  result.openMaxMs = opens.length ? Math.max(...opens) : null;
+  fs.writeFileSync(path.join(ctx.runDir, "ux.json"), JSON.stringify(result, null, 2));
+  return result;
+}
+
 // ── Scenarios ─────────────────────────────────────────────────────────────
 
 const scenarios = {
+  ux: uxScenario,
   async launch(ctx) {
     const runs = [];
     writeWorkspace(ctx.env, []);

@@ -5,6 +5,10 @@ import { prefersReducedMotion } from "./transcript-motion";
 // arrive in the app's dissolve.
 const DURATION_MS = 220;
 const DISSOLVE_MS = 340;
+/** How long a row that left takes to fade from where it was. */
+const EXIT_MS = 160;
+/** How long a whole new list (another mode's) takes to fade in. */
+export const LIST_FADE_MS = 140;
 const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 /** More arrivals than this at once is a new list (another view), not news: no dissolve. */
 const MAX_ENTERING = 6;
@@ -17,6 +21,9 @@ export interface GlideSpot {
   abs?: number;
   /** The nearest glide item it sits inside, which may be moving too. */
   parent?: string;
+  /** Where it sat in the scroller's content, and its width there (for a row that leaves). */
+  left?: number;
+  width?: number;
 }
 
 /**
@@ -65,8 +72,60 @@ export function planGlides(
   return { moves, enters: freshList ? [] : enters };
 }
 
-const offsetY = (node: HTMLElement): number =>
-  parseFloat((getComputedStyle(node).translate ?? "").split(" ")[1] ?? "") || 0;
+/**
+ * Pure: the items that left, each once: not one whose parent left with it (the
+ * parent fades as a whole), and none when most of the list went at once (a
+ * whole list replaced is not one item leaving).
+ */
+export function planExits(
+  prev: ReadonlyMap<string, GlideSpot>,
+  next: ReadonlyMap<string, GlideSpot>,
+): string[] {
+  const gone = [...prev.keys()].filter((key) => !next.has(key));
+  if (gone.length > MAX_ENTERING) return [];
+  return gone.filter((key) => {
+    const parent = prev.get(key)?.parent;
+    return parent === undefined || next.has(parent);
+  });
+}
+
+/** A copy of an item that just left, faded out where it was, then removed. */
+function fadeOut(box: HTMLElement, node: HTMLElement, spot: GlideSpot): void {
+  if (typeof node.animate !== "function" || spot.abs === undefined) return;
+  const ghost = node.cloneNode(true) as HTMLElement;
+  for (const el of [ghost, ...ghost.querySelectorAll<HTMLElement>("[data-glide]")])
+    el.removeAttribute("data-glide");
+  ghost.setAttribute("data-ghost", node.dataset.glide ?? "");
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.inert = true;
+  Object.assign(ghost.style, {
+    position: "absolute",
+    top: `${spot.abs}px`,
+    left: `${spot.left ?? 0}px`,
+    width: `${spot.width ?? node.offsetWidth}px`,
+    margin: "0",
+    pointerEvents: "none",
+  });
+  box.appendChild(ghost);
+  const exit = ghost.animate(
+    [
+      { opacity: 1, filter: "blur(0px)" },
+      { opacity: 0, filter: "blur(4px)" },
+    ],
+    { duration: EXIT_MS, easing: EASING },
+  );
+  exit.onfinish = () => ghost.remove();
+  exit.oncancel = () => ghost.remove();
+}
+
+// Glides move rows with `transform`, which the compositor animates on its own:
+// a row keeps gliding through a busy frame (a chat opening) instead of
+// freezing and then landing in one step.
+const offsetY = (node: HTMLElement): number => {
+  const transform = getComputedStyle(node).transform;
+  if (!transform || transform === "none" || typeof DOMMatrixReadOnly === "undefined") return 0;
+  return new DOMMatrixReadOnly(transform).m42;
+};
 
 /**
  * Glides the sidebar's items (`data-glide="<key>"`) to their new places when
@@ -75,9 +134,17 @@ const offsetY = (node: HTMLElement): number =>
  * on its own when it moves within it. Pinned items dragged into place
  * (`data-pin-key`) are left to the drag.
  */
-export function useSidebarGlide(root: RefObject<HTMLElement | null>, enabled: boolean): void {
+export function useSidebarGlide(
+  root: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  /** Another list (a mode change): nothing carries over, and it fades in whole. */
+  list: unknown = null,
+): void {
   const spots = useRef<Map<string, GlideSpot>>(new Map());
   const flights = useRef<Map<string, Animation>>(new Map());
+  // Last pass's items, so one that leaves can fade out where it was.
+  const lastNodes = useRef<Map<string, HTMLElement>>(new Map());
+  const lastList = useRef<unknown>(list);
   useLayoutEffect(() => {
     const box = root.current;
     if (!box) return;
@@ -102,20 +169,37 @@ export function useSidebarGlide(root: RefObject<HTMLElement | null>, enabled: bo
         scope: scope.dataset.glideScope || "root",
         top,
         abs: rect.top - boxTop - up,
+        left: rect.left - box.getBoundingClientRect().left + box.scrollLeft,
+        width: rect.width,
         ...(parent !== undefined && nodes.has(parent) ? { parent } : {}),
       });
       if (oy) shown.set(key, oy);
     }
-    const prev = spots.current;
+    const listChanged = !Object.is(lastList.current, list);
+    lastList.current = list;
+    const prev = listChanged ? new Map<string, GlideSpot>() : spots.current;
+    const prevNodes = lastNodes.current;
     spots.current = next;
+    lastNodes.current = nodes;
     for (const key of flights.current.keys()) if (!nodes.has(key)) flights.current.delete(key);
     if (!enabled || prefersReducedMotion()) return;
+    if (listChanged) {
+      // Another mode's list: it fades in whole, quickly, instead of swapping in one frame.
+      if (typeof box.animate === "function")
+        box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LIST_FADE_MS, easing: EASING });
+      return;
+    }
+    for (const key of planExits(prev, next)) {
+      const was = prevNodes.get(key);
+      const spot = prev.get(key);
+      if (was && spot) fadeOut(box, was, spot);
+    }
     const { moves, enters } = planGlides(prev, next, shown);
     for (const { key, dy } of moves) {
       const node = nodes.get(key)!;
       if (typeof node.animate !== "function") continue;
       flights.current.get(key)?.cancel();
-      const flight = node.animate([{ translate: `0px ${dy}px` }, { translate: "0px 0px" }], {
+      const flight = node.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], {
         duration: DURATION_MS,
         easing: EASING,
       });

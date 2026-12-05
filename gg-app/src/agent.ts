@@ -1281,6 +1281,28 @@ export async function listHistory(): Promise<HistoryEntry[]> {
   }
 }
 
+/**
+ * A session's transcript before this window opens it (a hovered or just-clicked
+ * sidebar row), so it can show at once. Null when it can't be previewed (an
+ * archived conversation) or the read failed: the normal open still follows.
+ */
+export async function previewHistory(
+  sessionPath: string,
+  cwd: string,
+): Promise<HistoryEntry[] | null> {
+  // No waitForReady: only the daemon serves it (Rust waits for its port), so a
+  // launching window can show its chat before its own session has started.
+  try {
+    const res = await invoke<{ history?: HistoryEntry[] }>("agent_history_preview", {
+      path: sessionPath,
+      cwd,
+    });
+    return res.history ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // ── Transcript export ──────────────────────────────────────
 
 /** Suggested filename for this session's Markdown export, e.g.

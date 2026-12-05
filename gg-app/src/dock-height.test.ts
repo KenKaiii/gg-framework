@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dockStepped, nextDockHeight } from "./dock-height";
+import { dockGlides, dockStepped, nextDockHeight } from "./dock-height";
 
 /** A dock at `layout` CSS px whose viewport rect is scaled by the page zoom. */
 function dock(
@@ -45,5 +45,20 @@ describe("dockStepped", () => {
 
   it("does not glide in from the first measurement", () => {
     expect(dockStepped("", "133px")).toBe(false);
+  });
+});
+
+describe("dockGlides", () => {
+  const calm = { settling: false, capturing: false, resizing: false };
+  it("glides a step once the session has opened", () => {
+    expect(dockGlides("120px", "220px", calm)).toBe(true);
+  });
+  it("follows a step while a session is opening, so its chat never rises from below", () => {
+    expect(dockGlides("120px", "220px", { ...calm, settling: true })).toBe(false);
+  });
+  it("never glides a small change, a capture in flight or a resize", () => {
+    expect(dockGlides("120px", "130px", calm)).toBe(false);
+    expect(dockGlides("120px", "220px", { ...calm, capturing: true })).toBe(false);
+    expect(dockGlides("120px", "220px", { ...calm, resizing: true })).toBe(false);
   });
 });

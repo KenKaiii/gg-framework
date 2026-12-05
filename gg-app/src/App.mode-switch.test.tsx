@@ -231,7 +231,11 @@ describe("going back to a mode", () => {
         "general",
       ),
     );
-    // And Code goes back to its session the same way.
+    // And Code goes back to its session the same way, once the switch has
+    // painted (the view changes the frame after the click).
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    });
     await screen.findByRole("button", { name: "More" });
     fireEvent.click(rail("Code"));
     await vi.waitFor(() =>

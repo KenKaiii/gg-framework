@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   movePinned,
   moveProjectPinned,
@@ -50,6 +50,8 @@ export interface SessionSidebarProps {
     readonly error: string | null;
   };
   readonly onSession: (session: SidebarSession, project: SidebarProject) => void;
+  /** The pointer came to rest on (or focus moved to) a session: it may be opened next. */
+  readonly onSessionIntent?: (session: SidebarSession, project: SidebarProject) => void;
   /** Start a new session in this project (its +, its menu, a project with none yet). */
   readonly onProject: (project: SidebarProject) => void;
   /** Every saved session of this project, searchable (the project's session list). */
@@ -61,6 +63,8 @@ export interface SessionSidebarProps {
   readonly onSessionNewWindow?: (session: SidebarSession, project: SidebarProject) => void;
   readonly onRenameSession?: (session: SidebarSession) => void;
   readonly onDeleteSession?: (session: SidebarSession) => void;
+  /** Drops a new session left unsent (a parked row) from the list. */
+  readonly onCloseParked?: (session: SidebarSession) => void;
   readonly onRevealProject?: (project: SidebarProject) => void;
   readonly onHideProject?: (project: SidebarProject) => void;
   readonly query: string;
@@ -73,6 +77,7 @@ function SessionRow({
   hint,
   pin,
   onClick,
+  onIntent,
   onContextMenu,
 }: {
   readonly session: SidebarSession;
@@ -81,6 +86,7 @@ function SessionRow({
   /** Listed in Pinned: it can be dragged (or Alt+Up/Down) into a new place. */
   readonly pin?: { readonly item: PinItemProps; readonly handle: PinHandleProps };
   readonly onClick: () => void;
+  readonly onIntent?: () => void;
   readonly onContextMenu?: (event: React.MouseEvent) => void;
 }): React.ReactElement {
   const where = session.opening
@@ -117,6 +123,8 @@ function SessionRow({
       title={where ? `${session.title}\n${where}` : session.title}
       data-tip="split"
       onClick={onClick}
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       onContextMenu={onContextMenu}
     >
       <span className="t trunc">{session.title}</span>
@@ -301,12 +309,14 @@ function moveEntries(
   return out;
 }
 
-export function SessionSidebar({
+/** Memoized: the app re-renders many times a second while a session works; the list only when its data changes. */
+export const SessionSidebar = memo(function SessionSidebar({
   view = "code",
   modeList,
   projects,
   loading,
   onSession,
+  onSessionIntent,
   onProject,
   onAllSessions,
   onAddProject,
@@ -314,6 +324,7 @@ export function SessionSidebar({
   onSessionNewWindow,
   onRenameSession,
   onDeleteSession,
+  onCloseParked,
   onRevealProject,
   onHideProject,
   query,
@@ -326,7 +337,11 @@ export function SessionSidebar({
   const footRef = useRef<HTMLDivElement>(null);
   useSidebarFrost(navRef, scrollRef, footRef, Boolean(footer));
   // Rows glide to their new places instead of jumping; a search just filters.
-  useSidebarGlide(scrollRef, query.trim() === "");
+  // A list's first rows landing (in place of its loading skeleton) fade in as
+  // one, like another mode's list: never row by row.
+  const listLoading = view === "code" ? loading : !modeList || modeList.loading;
+  const listKey = `${view}:${listLoading ? "loading" : "ready"}`;
+  useSidebarGlide(scrollRef, query.trim() === "", listKey);
   const { folded, toggle } = useFolded(FOLDED_KEY);
   const depths = useSidebarDepths();
   const sections = useFolded(FOLDED_SECTIONS_KEY);
@@ -407,6 +422,14 @@ export function SessionSidebar({
           icon: <PixelIcon name="file" />,
           keyHint: "F",
           onSelect: () => copyText(file),
+        });
+      }
+      if (session.parked && onCloseParked) {
+        entries.push("sep", {
+          label: "Close",
+          icon: <PixelIcon name="close" />,
+          keyHint: "X",
+          onSelect: () => onCloseParked(session),
         });
       }
       if (session.goal && onDeleteSession) {
@@ -673,6 +696,7 @@ export function SessionSidebar({
                 key={s.key}
                 session={s}
                 onClick={() => onSession(s, p)}
+                onIntent={onSessionIntent && (() => onSessionIntent(s, p))}
                 onContextMenu={sessionMenu(s, p)}
               />
             ))}
@@ -744,6 +768,7 @@ export function SessionSidebar({
             : undefined
         }
         onClick={() => onSession(session, project)}
+        onIntent={onSessionIntent && (() => onSessionIntent(session, project))}
         onContextMenu={sessionMenu(session, project, pinList)}
       />
     );
@@ -810,7 +835,13 @@ export function SessionSidebar({
   const projectList = searching ? otherShown : activeProjects.map((s) => s.project);
 
   return (
-    <nav className="side slist" aria-label="Sessions" ref={navRef}>
+    <nav
+      className="side slist"
+      aria-label="Sessions"
+      ref={navRef}
+      data-view={view}
+      data-list={listKey}
+    >
       <label className="side-search">
         <PixelIcon name="find" />
         <span className="sr-only">Search sessions</span>
@@ -903,7 +934,7 @@ export function SessionSidebar({
             </SectionLabel>
             {sectionOpen("projects") && (
               <div id="side-projects">
-                {loading && projects.length === 0 ? (
+                {loading ? (
                   <div className="side-skeleton">
                     <RowsSkeleton rows={4} trail={false} label="Loading projects…" />
                   </div>
@@ -955,4 +986,4 @@ export function SessionSidebar({
       {ctx.menu}
     </nav>
   );
-}
+});

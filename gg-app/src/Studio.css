@@ -398,6 +398,8 @@
   color: var(--text-dim);
 }
 .side-scroll {
+  /* Holds the fading copies of rows that just left (sidebar-glide.ts). */
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
@@ -3037,9 +3039,10 @@ textarea.modal-input {
   pointer-events: none;
 }
 .user-img {
+  --img-max-h: 160px;
   display: block;
   max-width: 220px;
-  max-height: 160px;
+  max-height: var(--img-max-h);
   border: 0;
   border-radius: var(--radius-card);
 }
@@ -3428,8 +3431,9 @@ textarea.modal-input {
   pointer-events: none;
 }
 .img-card .img-thumb {
+  --img-max-h: 400px;
   max-width: min(100%, 420px);
-  max-height: 400px;
+  max-height: var(--img-max-h);
   width: auto;
 }
 .markdown .md-img {
@@ -3437,7 +3441,8 @@ textarea.modal-input {
   margin: var(--space-6) 0 var(--space-4);
 }
 .markdown .md-img .img-thumb {
-  max-height: 400px;
+  --img-max-h: 400px;
+  max-height: var(--img-max-h);
 }
 .img-card .img-save {
   opacity: 0;

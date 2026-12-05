@@ -5096,10 +5096,19 @@ select {
   color: var(--text);
 }
 .img-thumb {
+  --img-max-h: 280px;
   display: block;
   max-width: 100%;
-  max-height: 280px;
+  max-height: var(--img-max-h);
   object-fit: contain;
+}
+/* A data image whose size is known before it decodes (image-size.ts) gets the
+   box it will show at, so loading it never moves the chat. */
+img.img-thumb[data-sized],
+img.user-img[data-sized] {
+  aspect-ratio: var(--iw) / var(--ih);
+  width: min(calc(var(--iw) * 1px), calc(var(--img-max-h) * var(--iw) / var(--ih)));
+  height: auto;
 }
 .img-cap {
   display: block;
@@ -5127,7 +5136,8 @@ select {
   margin: var(--space-3) 0;
 }
 .markdown .md-img .img-thumb {
-  max-height: 480px;
+  --img-max-h: 480px;
+  max-height: var(--img-max-h);
 }
 .markdown .md-img-loading,
 .markdown .md-img-missing,
