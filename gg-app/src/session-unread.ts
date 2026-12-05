@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { BackgroundSession, WindowSession } from "./agent";
 import { sessionKey } from "./session-marks";
+import type { SidebarView } from "./useWindowSessions";
 import { useWindowFocused } from "./useWindowFocused";
 
 // Sessions that finished while nobody was looking: listed bright until opened.
@@ -8,56 +9,87 @@ import { useWindowFocused } from "./useWindowFocused";
 // the `storage` event), like the sidebar's pins.
 
 const UNREAD_KEY = "gg-sidebar-unread";
+// Which list each unread session sits in, so the rail can mark that mode.
+const VIEWS_KEY = "gg-sidebar-unread-views";
+const VIEWS: readonly SidebarView[] = ["code", "chat", "goal", "motion"];
 
-function read(): Set<string> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(UNREAD_KEY) ?? "[]") as unknown;
-    return new Set(Array.isArray(raw) ? raw.filter((p): p is string => typeof p === "string") : []);
-  } catch {
-    return new Set();
-  }
+interface Unread {
+  keys: Set<string>;
+  views: Map<string, SidebarView>;
 }
 
-let unread: ReadonlySet<string> | null = null;
-const listeners = new Set<() => void>();
-const current = (): ReadonlySet<string> => (unread ??= read());
+function read(): Unread {
+  const keys = new Set<string>();
+  const views = new Map<string, SidebarView>();
+  try {
+    const raw = JSON.parse(localStorage.getItem(UNREAD_KEY) ?? "[]") as unknown;
+    if (Array.isArray(raw)) raw.forEach((p) => typeof p === "string" && keys.add(p));
+    const rawViews = JSON.parse(localStorage.getItem(VIEWS_KEY) ?? "{}") as unknown;
+    if (rawViews && typeof rawViews === "object") {
+      for (const [key, view] of Object.entries(rawViews as Record<string, unknown>)) {
+        if (keys.has(key) && VIEWS.includes(view as SidebarView))
+          views.set(key, view as SidebarView);
+      }
+    }
+  } catch {
+    // Unreadable: start clean.
+  }
+  return { keys, views };
+}
 
-function update(change: (set: Set<string>) => boolean): void {
+interface Snapshot {
+  keys: ReadonlySet<string>;
+  views: ReadonlySet<SidebarView>;
+}
+
+const snapshotOf = (u: Unread): Snapshot => ({ keys: u.keys, views: new Set(u.views.values()) });
+
+let unread: Snapshot | null = null;
+const listeners = new Set<() => void>();
+const current = (): Snapshot => (unread ??= snapshotOf(read()));
+
+function update(change: (u: Unread) => boolean): void {
   // Read afresh: another window may have written since this one last looked.
   const next = read();
   if (!change(next)) {
-    unread = next;
+    unread = snapshotOf(next);
     return;
   }
-  unread = next;
+  unread = snapshotOf(next);
   try {
-    localStorage.setItem(UNREAD_KEY, JSON.stringify(Array.from(next)));
+    localStorage.setItem(UNREAD_KEY, JSON.stringify(Array.from(next.keys)));
+    localStorage.setItem(VIEWS_KEY, JSON.stringify(Object.fromEntries(next.views)));
   } catch {
     // Storage unavailable: keep it for this window only.
   }
   listeners.forEach((l) => l());
 }
 
-export function markUnread(path: string): void {
+/** `view`: the list it's in, which the rail marks until it's read. */
+export function markUnread(path: string, view?: SidebarView): void {
   const key = sessionKey(path);
-  update((set) => {
-    if (set.has(key)) return false;
-    set.add(key);
+  update((u) => {
+    if (u.keys.has(key) && (!view || u.views.get(key) === view)) return false;
+    u.keys.add(key);
+    if (view) u.views.set(key, view);
     return true;
   });
 }
 
 export function markRead(path: string): void {
   const key = sessionKey(path);
-  if (!current().has(key)) return;
-  update((set) => set.delete(key));
+  if (!current().keys.has(key)) return;
+  update((u) => {
+    u.views.delete(key);
+    return u.keys.delete(key);
+  });
 }
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   const onStorage = (e: StorageEvent): void => {
-    if (e.key !== null && e.key !== UNREAD_KEY) return;
-    unread = read();
+    if (e.key !== null && e.key !== UNREAD_KEY && e.key !== VIEWS_KEY) return;
+    unread = snapshotOf(read());
     listener();
   };
   window.addEventListener("storage", onStorage);
@@ -68,28 +100,51 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useUnreadSessions(): ReadonlySet<string> {
-  return useSyncExternalStore(subscribe, current);
+  return useSyncExternalStore(subscribe, () => current().keys);
+}
+
+/** The lists holding a session that finished unseen: the rail marks their modes. */
+export function useUnreadViews(): ReadonlySet<SidebarView> {
+  return useSyncExternalStore(subscribe, () => current().views);
+}
+
+interface Presence {
+  owner: string | null;
+  working: boolean;
+  view: SidebarView;
 }
 
 /** Who has a session and whether it's working: a window's label, or null in the background. */
-export type SessionPresence = ReadonlyMap<string, { owner: string | null; working: boolean }>;
+export type SessionPresence = ReadonlyMap<string, Presence>;
 
-/** Pure: every session open in a window or held in the background (working, or waiting on you). */
+/**
+ * Pure: every session open in a window or held in the background (working, or
+ * waiting on you). `prev` keeps a goal a goal once its window lets it go: the
+ * background reports its coordinator as plain code.
+ */
 export function sessionPresence(
   windows: readonly WindowSession[],
   background: readonly BackgroundSession[],
+  prev?: SessionPresence,
 ): SessionPresence {
-  const map = new Map<string, { owner: string | null; working: boolean }>();
+  const map = new Map<string, Presence>();
   for (const b of background) {
-    if (b.sessionPath)
-      map.set(sessionKey(b.sessionPath), { owner: null, working: b.status !== "ask" });
+    if (!b.sessionPath) continue;
+    const key = sessionKey(b.sessionPath);
+    const view: SidebarView =
+      prev?.get(key)?.view === "goal"
+        ? "goal"
+        : b.mode === "chat" || b.mode === "motion"
+          ? b.mode
+          : "code";
+    map.set(key, { owner: null, working: b.status !== "ask", view });
   }
   for (const w of windows) {
     if (!w.sessionPath) continue;
     const key = sessionKey(w.sessionPath);
     // A window that only opened a background session still reports idle; it's working.
     const working = w.status === "run" || (w.status === "idle" && map.get(key)?.working === true);
-    map.set(key, { owner: w.label, working });
+    map.set(key, { owner: w.label, working, view: w.mode });
   }
   return map;
 }
@@ -131,10 +186,10 @@ export function useUnreadTracking(
   const focused = useWindowFocused();
   const prev = useRef<SessionPresence>(new Map());
   useEffect(() => {
-    const next = sessionPresence(windows, background);
+    const next = sessionPresence(windows, background, prev.current);
     const { read, unread } = finishedSessions(prev.current, next, self, focused);
+    unread.forEach((key) => markUnread(key, next.get(key)?.view ?? prev.current.get(key)?.view));
     prev.current = next;
-    unread.forEach(markUnread);
     read.forEach(markRead);
   }, [windows, background, self, focused]);
   const own = windows.find((w) => w.label === self)?.sessionPath ?? null;

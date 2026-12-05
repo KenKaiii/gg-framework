@@ -140,6 +140,20 @@
   background: rgb(var(--ink-rgb) / 0.06);
   color: var(--bright);
 }
+/* A session finished here unseen: a coral dot on the mode's corner until it's opened. */
+.rbtn[data-unread] {
+  position: relative;
+}
+.rbtn-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--heat);
+  box-shadow: 0 0 6px var(--heat-bloom);
+}
 .rbtn:disabled {
   opacity: 0.35;
   cursor: default;

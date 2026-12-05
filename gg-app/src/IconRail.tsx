@@ -28,6 +28,8 @@ export interface IconRailProps {
   readonly newLabel?: string;
   readonly onMode: (mode: StartMode) => void;
   readonly onSettings: () => void;
+  /** Modes with a session that finished while nobody was looking: each gets a dot. */
+  readonly unread?: ReadonlySet<StartMode>;
   /** The provider's usage window, a ring above Settings; null hides it. */
   readonly usage?: RailUsage | null;
 }
@@ -70,24 +72,29 @@ function RailButton({
   current,
   onClick,
   disabled,
+  unread,
 }: {
   readonly icon: PixelIconName;
   readonly label: string;
   readonly current?: boolean;
   readonly onClick?: () => void;
   readonly disabled?: boolean;
+  readonly unread?: boolean;
 }): React.ReactElement {
   return (
     <button
       type="button"
       className="rbtn"
       aria-label={label}
-      title={label}
+      aria-description={unread ? "Something finished here since you last looked" : undefined}
+      title={unread ? `${label} · something finished` : label}
       aria-current={current ? "true" : undefined}
+      data-unread={unread || undefined}
       disabled={disabled}
       onClick={onClick}
     >
       <PixelIcon name={icon} />
+      {unread && <i className="rbtn-dot" aria-hidden="true" />}
     </button>
   );
 }
@@ -103,6 +110,7 @@ export function IconRail({
   newLabel = NEW_LABEL.code,
   onMode,
   onSettings,
+  unread,
   usage = null,
 }: IconRailProps): React.ReactElement {
   return (
@@ -115,6 +123,7 @@ export function IconRail({
           icon={icon}
           label={name}
           current={current === mode}
+          unread={unread?.has(mode)}
           onClick={() => onMode(mode)}
         />
       ))}

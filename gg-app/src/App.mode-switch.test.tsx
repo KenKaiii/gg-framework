@@ -25,7 +25,10 @@ afterEach(() => {
 });
 
 let folderPickerOpened = 0;
-function openCodeSession(mode: "code" | "chat" | "motion" = "code"): void {
+function openCodeSession(
+  mode: "code" | "chat" | "motion" = "code",
+  sessionPath?: string,
+): AgentState {
   folderPickerOpened = 0;
   vi.spyOn(agent, "subscribe").mockImplementation(() => () => {});
   // Set up: a projects folder and a provider, so the modes aren't gated.
@@ -36,6 +39,7 @@ function openCodeSession(mode: "code" | "chat" | "motion" = "code"): void {
     provider: "anthropic",
     model: "claude-sonnet-4-6",
     running: false,
+    ...(sessionPath ? { sessionPath } : {}),
   };
   mockWindows("main");
   mockIPC((command) => {
@@ -65,6 +69,7 @@ function openCodeSession(mode: "code" | "chat" | "motion" = "code"): void {
         return new Promise(() => {});
     }
   });
+  return state;
 }
 
 const rail = (name: string): HTMLElement =>
@@ -194,6 +199,49 @@ describe("switching modes over an open session", () => {
       expect(select).toHaveBeenCalledWith("motion", "/workspaces/GG Motion", undefined, "general"),
     );
     expect(pickerShown()).toBe(false);
+  });
+});
+
+describe("going back to a mode", () => {
+  // Regression: Chat on the rail started a new chat instead of the one left for Code.
+  it("reopens the chat this window was last in, not a new one", async () => {
+    const state = openCodeSession("chat", "/s/chat.jsonl");
+    const select = vi.spyOn(agent, "selectWorkspace").mockImplementation((mode, cwd, path) => {
+      Object.assign(state, { mode, cwd, sessionPath: path ?? "/s/code.jsonl" });
+      return Promise.resolve();
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "More" });
+
+    // Over to Code: a session in a project.
+    fireEvent.click(rail("Code"));
+    fireEvent.click(await screen.findByRole("button", { name: "Open a project" }));
+    await vi.waitFor(() =>
+      expect(select).toHaveBeenCalledWith("code", "/workspaces/picked", undefined, "general"),
+    );
+    await vi.waitFor(() => expect(pickerShown()).toBe(false));
+    await screen.findByRole("button", { name: "More" });
+
+    fireEvent.click(rail("Chat"));
+    await vi.waitFor(() =>
+      expect(select).toHaveBeenLastCalledWith(
+        "chat",
+        "/workspaces/app",
+        "/s/chat.jsonl",
+        "general",
+      ),
+    );
+    // And Code goes back to its session the same way.
+    await screen.findByRole("button", { name: "More" });
+    fireEvent.click(rail("Code"));
+    await vi.waitFor(() =>
+      expect(select).toHaveBeenLastCalledWith(
+        "code",
+        "/workspaces/picked",
+        "/s/code.jsonl",
+        "general",
+      ),
+    );
   });
 });
 

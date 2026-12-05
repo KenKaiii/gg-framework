@@ -42,3 +42,16 @@ describe("IconRail keys", () => {
     expect(names).toEqual(["New session", "Code", "Chat", "Goal", "Motion", "Settings"]);
   });
 });
+
+describe("IconRail unread marks", () => {
+  it("dots a mode with a session that finished unseen, and only that one", () => {
+    render(<IconRail {...base} unread={new Set(["chat"] as const)} />);
+    const chat = screen.getByRole("button", { name: "Chat" });
+    expect(chat.hasAttribute("data-unread")).toBe(true);
+    expect(chat.querySelector(".rbtn-dot")).toBeTruthy();
+    expect(chat.getAttribute("title")).toBe("Chat · something finished");
+    const code = screen.getByRole("button", { name: "Code" });
+    expect(code.hasAttribute("data-unread")).toBe(false);
+    expect(code.querySelector(".rbtn-dot")).toBeNull();
+  });
+});

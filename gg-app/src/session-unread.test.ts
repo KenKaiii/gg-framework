@@ -7,6 +7,7 @@ import {
   markUnread,
   sessionPresence,
   useUnreadSessions,
+  useUnreadViews,
 } from "./session-unread";
 
 afterEach(() => localStorage.clear());
@@ -91,5 +92,25 @@ describe("unread sessions", () => {
     expect(JSON.parse(localStorage.getItem("gg-sidebar-unread") ?? "[]")).toEqual(["/s/a.jsonl"]);
     act(() => markRead("/s/a.jsonl"));
     expect(result.current.has("/s/a.jsonl")).toBe(false);
+  });
+
+  it("remembers which mode's list each unread session is in, for the rail", async () => {
+    const { renderHook, act } = await import("@testing-library/react");
+    const { result } = renderHook(() => useUnreadViews());
+    act(() => markUnread("/s/chat.jsonl", "chat"));
+    act(() => markUnread("/s/old.jsonl"));
+    expect([...result.current]).toEqual(["chat"]);
+    act(() => markRead("/s/chat.jsonl"));
+    expect(result.current.size).toBe(0);
+  });
+
+  it("files a session by its mode, and keeps a goal a goal once the background has it", () => {
+    const goalWin: WindowSession = { ...win("main", "/s/g.jsonl", "run"), mode: "goal" };
+    const chatBg: BackgroundSession = { ...bg("/s/c.jsonl"), mode: "chat" };
+    const before = sessionPresence([goalWin], [chatBg]);
+    expect(before.get("/s/g.jsonl")?.view).toBe("goal");
+    expect(before.get("/s/c.jsonl")?.view).toBe("chat");
+    const after = sessionPresence([win("main", "/s/b.jsonl", "idle")], [bg("/s/g.jsonl")], before);
+    expect(after.get("/s/g.jsonl")?.view).toBe("goal");
   });
 });

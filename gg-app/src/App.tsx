@@ -232,7 +232,8 @@ import { useFixAll } from "./useFixAll";
 import { AppPreview, type PickedOnPage } from "./AppPreview";
 import { useAppPreview } from "./useAppPreview";
 import { devUrlFor, pickedLabel } from "./preview-pages";
-import { setProjectPinned } from "./session-marks";
+import { sessionKey, setProjectPinned } from "./session-marks";
+import { useUnreadViews } from "./session-unread";
 import { draftKey, useSessionDrafts } from "./session-drafts";
 import { useSessionAttachments } from "./session-attachments";
 import { dockStepped, nextDockHeight } from "./dock-height";
@@ -322,6 +323,14 @@ function sessionTitleOf(prompt: string | null | undefined): string {
 function folderNameOf(cwd: string | undefined): string {
   const name = cwd?.split(/[\\/]/).filter(Boolean).pop();
   return name ? ` in ${name}` : "";
+}
+
+/** A mode's last session in a window: where its rail key goes back to. */
+interface LastModeSession {
+  mode: WorkspaceMode;
+  cwd: string;
+  sessionPath: string;
+  chatAgent?: AgentState["chatAgent"];
 }
 
 function App(): React.ReactElement {
@@ -2870,6 +2879,23 @@ function App(): React.ReactElement {
     hydrateNonce,
     transcriptEpoch,
   ]);
+  // Each mode's last session in this window, so its rail key goes back to it.
+  const lastSessions = useRef<Partial<Record<StartMode, LastModeSession>>>({});
+  const stateGoal = Boolean(state?.goal);
+  useEffect(() => {
+    if (!sessionOpen || !state?.cwd) return;
+    // The sidecar's own snapshot, so a half-applied switch never files a session under the wrong mode.
+    const view: StartMode = stateGoal ? "goal" : state.mode;
+    if (state.sessionPath)
+      lastSessions.current[view] = {
+        mode: state.mode,
+        cwd: state.cwd,
+        sessionPath: state.sessionPath,
+        chatAgent: state.chatAgent,
+      };
+    // A fresh, empty one: going back means a fresh one again.
+    else delete lastSessions.current[view];
+  }, [sessionOpen, stateGoal, state?.cwd, state?.mode, state?.sessionPath, state?.chatAgent]);
 
   const settingsShown = needsProject ? entryView === "settings" : settingsOpen;
 
@@ -3023,16 +3049,19 @@ function App(): React.ReactElement {
     if (project === null) {
       const ownMode: StartMode = state?.goal ? "goal" : workspaceMode;
       const start = railStart(mode, { ownMode, needsProject });
+      const startAsUsual = (): void => {
+        if (start === "fresh") {
+          if (mode === "chat" || mode === "motion") openFresh(mode);
+        } else if (start === "goal-setup") openGoalSetup();
+        else showCodeHome();
+      };
       if (start === "return") {
         showScreen(() => {
           setShowPicker(false);
           setPickerFor(null);
           setSettingsOpen(false);
         });
-      } else if (start === "fresh") {
-        if (mode === "chat" || mode === "motion") openFresh(mode);
-      } else if (start === "goal-setup") openGoalSetup();
-      else showCodeHome();
+      } else if (!reopenLast(mode, startAsUsual)) startAsUsual();
       return;
     }
     if (!gateSetup()) return;
@@ -3048,6 +3077,37 @@ function App(): React.ReactElement {
         setShowPicker(true);
       }
     });
+  };
+  // The mode's last session in this window, reopened as a sidebar click would.
+  // False when there's none to go back to (or another window has it now).
+  const reopenLast = (mode: StartMode, fallback: () => void): boolean => {
+    const last = lastSessions.current[mode];
+    if (!last) return false;
+    const key = sessionKey(last.sessionPath);
+    const elsewhere = sidebarData.windows.some(
+      (w) => w.label !== windowLabel && w.sessionPath && sessionKey(w.sessionPath) === key,
+    );
+    if (elsewhere) return false;
+    const session: SidebarSession = {
+      key: last.sessionPath,
+      title: "",
+      path: last.sessionPath,
+      status: "ok",
+      windowLabel: null,
+      here: false,
+      mode: last.mode,
+      when: "",
+      chatAgent: last.chatAgent,
+      ...(mode === "goal" ? { goal: true } : {}),
+    };
+    const project: SidebarProject = { name: "", path: last.cwd, sessions: [session], busy: false };
+    void openHere(session, project).catch((e: unknown) => {
+      if (isSupersededSelection(e)) return;
+      // Gone since (deleted or moved): forget it and start as usual.
+      if (lastSessions.current[mode] === last) delete lastSessions.current[mode];
+      fallback();
+    });
+    return true;
   };
   // Code's start page (hero, recent projects, Open a project), with the
   // projects in the sidebar; over an open chat or goal it's an overlay.
@@ -3258,7 +3318,9 @@ function App(): React.ReactElement {
     hydrated,
   });
   const railUsageWindow = usage.snapshot?.windows[0];
+  const unreadViews = useUnreadViews();
   const railProps: IconRailProps = {
+    unread: unreadViews,
     usage:
       usage.snapshot && railUsageWindow
         ? {
