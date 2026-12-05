@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.136.2",
+    date: "2026-12-05",
+    items: [
+      "Opening a session now feels buttery. Your chat lands once, already sitting at your newest message, with no little hop or slide after it appears. Quick switches skip the placeholder entirely, and the last reply's time stays crisp above the message box instead of hiding under the frost.",
+    ],
+  },
+  {
     version: "0.136.1",
     date: "2026-12-04",
     items: [
