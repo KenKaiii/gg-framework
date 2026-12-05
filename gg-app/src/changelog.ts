@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.137.0",
+    date: "2026-12-05",
+    items: [
+      "No more losing work to a stray `⌘Q`. On a Mac you now hold it for `1.5 seconds` while GG forms out of coral dust and a bar fills up. Let go early and everything stays open, and if agents are still working I tell you how many before you commit.",
+      "Closing things is safe and forgiving now. If an agent is still working, I ask before a window closes or the app quits and show you exactly what would stop. On a Mac, `⌘W` on your last window just tucks it away, and `⌘⇧T` brings back the window you just closed, right at its session.",
+      "The launch screen now wears the same soft grey as the rest of the app, so opening GG Coder flows straight in with no darker flash.",
+    ],
+  },
+  {
     version: "0.136.2",
     date: "2026-12-05",
     items: [
