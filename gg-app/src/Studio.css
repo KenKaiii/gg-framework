@@ -1008,7 +1008,9 @@ html.pin-grabbing * {
    above the message box when scrolled to the end. ── */
 .studio-main .transcript {
   padding-top: var(--space-6);
-  padding-bottom: calc(var(--dock-h, 0px) + var(--space-4));
+  /* Clears the dock's frost too (it rises --space-12 above the dock), so the
+     last reply's time isn't left blurred under it. */
+  padding-bottom: calc(var(--dock-h, 0px) + var(--space-12));
   scroll-padding-bottom: var(--dock-h, 0px);
 }
 
@@ -3886,12 +3888,17 @@ textarea.modal-input {
 }
 
 /* The conversation: a short line on the right where you spoke, the reply's
-   lines on the left at the reply's own spacing. */
+   lines on the left at the reply's own spacing. It fills the pane from the
+   bottom, where a restored chat lands, and clips its oldest turns at the top. */
 .transcript-skeleton {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   gap: var(--space-12);
-  padding: var(--space-8) 0;
+  height: 100%;
+  overflow: hidden;
+  padding-top: var(--space-8);
 }
 .skeleton-turn {
   display: flex;

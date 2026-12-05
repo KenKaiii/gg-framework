@@ -33,8 +33,14 @@ describe("ASCII skeletons", () => {
 
   it("is shaped like the conversation and stops its clock when it goes", () => {
     const { container, unmount } = render(<TranscriptSkeleton />);
-    expect(container.querySelectorAll(".skeleton-turn")).toHaveLength(2);
-    expect(container.querySelectorAll(".skeleton-user .skeleton")).toHaveLength(2);
+    const turns = container.querySelectorAll<HTMLElement>(".skeleton-turn");
+    expect(turns).toHaveLength(5);
+    expect(container.querySelectorAll(".skeleton-user .skeleton")).toHaveLength(5);
+    // Held back so a quick load never flashes it; the bottom turn comes first.
+    expect(parseInt(turns[4]?.style.animationDelay ?? "")).toBeGreaterThanOrEqual(150);
+    expect(parseInt(turns[0]?.style.animationDelay ?? "")).toBeGreaterThan(
+      parseInt(turns[4]?.style.animationDelay ?? ""),
+    );
     expect(ticks.size).toBeGreaterThan(0);
     unmount();
     expect(ticks.size).toBe(0);

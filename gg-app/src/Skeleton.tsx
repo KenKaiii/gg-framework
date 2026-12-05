@@ -48,11 +48,19 @@ export function Skeleton({
   );
 }
 
-/** Turns in the conversation's shape: a short line on the right, replies on the left. */
+/**
+ * Turns in the conversation's shape: a short line on the right, replies on the
+ * left. Enough to fill the pane, so the chat lands where these stood.
+ */
 const TURNS: ReadonlyArray<{ user: string; reply: readonly string[] }> = [
+  { user: "22ch", reply: ["84%", "90%", "47%"] },
+  { user: "18ch", reply: ["76%", "52%"] },
+  { user: "30ch", reply: ["88%", "94%", "81%", "36%"] },
   { user: "26ch", reply: ["92%", "86%", "58%"] },
   { user: "14ch", reply: ["88%", "41%"] },
 ];
+/** A quick load never shows the skeleton: it only fades in past this. */
+const SHOW_AFTER_MS = 180;
 
 /**
  * Placeholder turns shown while an existing session's transcript is fetched,
@@ -62,7 +70,12 @@ export function TranscriptSkeleton(): React.ReactElement {
   return (
     <div className="transcript-skeleton" aria-hidden="true">
       {TURNS.map((turn, i) => (
-        <div key={i} className="skeleton-turn" style={{ animationDelay: `${i * 90}ms` }}>
+        <div
+          key={i}
+          className="skeleton-turn"
+          // Newest (bottom) turn first, where the eye already is.
+          style={{ animationDelay: `${SHOW_AFTER_MS + (TURNS.length - 1 - i) * 60}ms` }}
+        >
           <span className="skeleton-user">
             <span className="skeleton-bubble">
               <Skeleton width={turn.user} />

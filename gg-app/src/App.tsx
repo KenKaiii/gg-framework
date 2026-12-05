@@ -97,7 +97,7 @@ import {
 import { glowPlacement, glowStateFor, glowVars } from "./window-glow";
 import { ActivityBar } from "./ActivityBar";
 import { autosizeComposer } from "./composer-autosize";
-import { createEntranceLifetime, dissolveInVisible } from "./transcript-motion";
+import { createEntranceLifetime, dissolveInVisible, revealWhenSettled } from "./transcript-motion";
 import { TranscriptJumpControls } from "./TranscriptJumpControls";
 import { createLiveTextStore, LiveTextContext } from "./live-text";
 import { KenActivityBar } from "./KenActivityBar";
@@ -888,25 +888,49 @@ function App(): React.ReactElement {
     [chatLayout, lastScrollTopRef, maybeScrollToBottom, scrollToBottom, stickToBottomRef],
   );
 
+  // Whether the hydrating commit brought restored history (read just below).
+  const restoredRowsRef = useRef(false);
+  useLayoutEffect(() => {
+    restoredRowsRef.current = items.length > 0;
+  }, [items]);
+  // A long restore mounts its older rows a couple of frames late (useTailFirst).
+  const tailPendingRef = useRef(false);
+  useLayoutEffect(() => {
+    tailPendingRef.current = mountedItems.length < visibleItems.length;
+  }, [mountedItems, visibleItems]);
+
   // Settle the scroll position after a session hydrates. The single layout-effect
   // scroll above runs the instant `items` is set, but the transcript keeps
   // growing afterward — web fonts swap in (FOUT reflows text taller), code blocks
   // and markdown finish laying out — which leaves the view pinned a little above
   // the true bottom. Re-pin across the next two frames and once fonts are ready,
   // gated on stick-to-bottom so it never yanks the view if the user scrolled up.
-  useEffect(() => {
-    if (!hydrated) return;
+  // Restored history stays hidden while it settles, then dissolves in once; a
+  // layout effect, so not even its first unsettled frame is painted.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!hydrated || !el) return;
+    let cancelled = false;
+    const fontsReady = document.fonts?.ready;
+    void fontsReady?.then(() => {
+      if (!cancelled) maybeScrollToBottom();
+    });
+    if (restoredRowsRef.current) {
+      const cancelReveal = revealWhenSettled(el, maybeScrollToBottom, {
+        ready: fontsReady,
+        busy: () => tailPendingRef.current,
+      });
+      return () => {
+        cancelled = true;
+        cancelReveal();
+      };
+    }
     let raf1 = 0;
     let raf2 = 0;
     raf1 = requestAnimationFrame(() => {
       maybeScrollToBottom();
-      // After the first pin, so the rows that dissolve are the ones in view.
       if (scrollRef.current) dissolveInVisible(scrollRef.current);
       raf2 = requestAnimationFrame(maybeScrollToBottom);
-    });
-    let cancelled = false;
-    void document.fonts?.ready.then(() => {
-      if (!cancelled) maybeScrollToBottom();
     });
     return () => {
       cancelled = true;

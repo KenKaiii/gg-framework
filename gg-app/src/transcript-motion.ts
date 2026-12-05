@@ -92,6 +92,68 @@ export function dissolveInVisible(scroller: HTMLElement): void {
 }
 
 /**
+ * Restored history just replaced the skeleton: keep it invisible while it
+ * settles at the bottom, then dissolve in the rows on screen. Settled means
+ * `busy` is false (rows still mounting), `ready` resolved (fonts), and the
+ * scroll shape unchanged for two frames; `capMs` bounds the wait. Nothing
+ * paints mid-settle, so the chat appears once, already in place. Returns a
+ * cancel, which shows it as it is.
+ */
+export function revealWhenSettled(
+  scroller: HTMLElement,
+  settle: () => void,
+  {
+    ready = Promise.resolve(),
+    busy = () => false,
+    capMs = 400,
+  }: { ready?: PromiseLike<unknown>; busy?: () => boolean; capMs?: number } = {},
+): () => void {
+  if (typeof scroller.animate !== "function") {
+    settle();
+    return () => undefined;
+  }
+  // Opacity only on the scroller: blurring it would smear its edge and scrollbar.
+  // Outlasts the cap so a late timer never uncovers a half-settled frame.
+  const hold = scroller.animate([{ opacity: 0 }, { opacity: 0 }], { duration: capMs + 1000 });
+  let done = false;
+  let raf = 0;
+  let readyNow = false;
+  const markReady = (): void => {
+    readyNow = true;
+  };
+  void Promise.resolve(ready).then(markReady, markReady);
+  const stop = (): void => {
+    done = true;
+    window.clearTimeout(timer);
+    cancelAnimationFrame(raf);
+  };
+  const finish = (): void => {
+    if (done) return;
+    stop();
+    settle();
+    // Rows start hidden in the same task the hold ends, so no frame shows them.
+    dissolveInVisible(scroller);
+    hold.cancel();
+  };
+  let shape = "";
+  let calm = 0;
+  const tick = (): void => {
+    settle();
+    const now = `${scroller.scrollHeight}:${scroller.scrollTop}:${scroller.clientHeight}`;
+    calm = now === shape && !busy() ? calm + 1 : 0;
+    shape = now;
+    if (calm >= 2 && readyNow) finish();
+    else raf = requestAnimationFrame(tick);
+  };
+  const timer = window.setTimeout(finish, capMs);
+  raf = requestAnimationFrame(tick);
+  return () => {
+    stop();
+    hold.cancel();
+  };
+}
+
+/**
  * Dissolve the transcript out, `land` (jump the scroll position) while it is
  * invisible, then resolve it back in, so a long jump reads as one cut instead
  * of a blur of passing rows. Returns a cancel (for unmount, or a newer jump
