@@ -38,6 +38,30 @@ describe("planGlides", () => {
     });
   });
 
+  it("glides a row to another scope across the list, less its new parent's own glide", () => {
+    const prev = new Map<string, GlideSpot>([
+      ["p:a", { scope: "root", top: 0, abs: 0 }],
+      ["s:x", { scope: "a", top: 30, abs: 30, parent: "p:a" }],
+    ]);
+    const next = new Map<string, GlideSpot>([
+      ["s:x", { scope: "now", top: 0, abs: 0 }],
+      ["p:a", { scope: "root", top: 60, abs: 60 }],
+    ]);
+    expect(planGlides(prev, next).moves).toEqual([
+      { key: "s:x", dy: 30 },
+      { key: "p:a", dy: -60 },
+    ]);
+    const back = new Map<string, GlideSpot>([
+      ["p:a", { scope: "root", top: 0, abs: 0 }],
+      ["s:x", { scope: "a", top: 30, abs: 30, parent: "p:a" }],
+    ]);
+    // The project glides up 60 and carries the row with it, so the row adds only the rest.
+    expect(planGlides(next, back).moves).toEqual([
+      { key: "p:a", dy: 60 },
+      { key: "s:x", dy: -90 },
+    ]);
+  });
+
   it("dissolves a new row in, or one that changed scope, but not a whole new list", () => {
     const prev = spots([["a", "p", 0]]);
     expect(

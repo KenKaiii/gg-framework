@@ -21,6 +21,8 @@ export interface RecentSession {
   preview: string;
   /** Relative "3h ago" string from last activity. */
   lastActiveDisplay: string;
+  /** Last activity as epoch ms. Absent from older sidecars. */
+  lastActiveMs?: number;
   messageCount: number;
   /**
    * Which store this row came from. Absent means `ggcoder` — a session that is

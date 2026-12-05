@@ -232,10 +232,90 @@
 .slist {
   flex: none;
   width: var(--side-w);
-  display: flex;
-  flex-direction: column;
+  /* One cell for the list, the search and foot laid over its ends, so rows
+     scroll up and down beneath them. */
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   border-left: 1px solid var(--hairline);
+}
+/* Every part in the one column: overlapping rows with no column given would
+   auto-place the list into a second one. */
+.slist > * {
+  grid-column: 1;
+}
+.slist > .side-search {
+  grid-row: 1;
+}
+.slist > .side-foot {
+  grid-row: 3;
+}
+.slist > :is(.side-search, .side-foot) {
+  position: relative;
+  z-index: 2;
+  isolation: isolate;
+}
+.slist > .side-scroll {
+  --side-top: calc(var(--icon-rail-btn) + var(--space-4));
+  grid-row: 1 / -1;
+  padding-top: var(--side-top);
+  padding-bottom: calc(var(--side-foot-h, 0px) + var(--space-4));
+  scroll-padding-top: var(--side-top);
+  scroll-padding-bottom: var(--side-foot-h, 0px);
+  /* Rows dissolve as they pass under the search and the foot. The window is
+     see-through here, so a tinted band would read as a box; fading the rows
+     themselves leaves no edge. A row at rest sits clear of both ramps. */
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent calc(var(--side-top) * 0.25),
+    rgb(0 0 0) var(--side-top),
+    rgb(0 0 0) calc(100% - var(--side-foot-h, 0px) - var(--space-4)),
+    transparent calc(100% - var(--side-foot-h, 0px) * 0.4)
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent calc(var(--side-top) * 0.25),
+    rgb(0 0 0) var(--side-top),
+    rgb(0 0 0) calc(100% - var(--side-foot-h, 0px) - var(--space-4)),
+    transparent calc(100% - var(--side-foot-h, 0px) * 0.4)
+  );
+}
+/* A soft blur over that fade, only while rows are under that edge. No tint
+   and a long feathered mask, so it never shows a band of its own. */
+.slist > :is(.side-search, .side-foot)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  transition: opacity var(--t-fast);
+}
+.slist > .side-search::before {
+  inset: 0 0 calc(var(--space-4) * -1);
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0) 35%, transparent);
+  mask-image: linear-gradient(to bottom, rgb(0 0 0) 35%, transparent);
+}
+.slist > .side-foot::before {
+  inset: calc(var(--space-4) * -1) 0 0;
+  -webkit-mask-image: linear-gradient(to top, rgb(0 0 0) 35%, transparent);
+  mask-image: linear-gradient(to top, rgb(0 0 0) 35%, transparent);
+}
+.slist[data-frost-top] > .side-search::before,
+.slist[data-frost-foot] > .side-foot::before {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .slist > :is(.side-search, .side-foot)::before {
+    transition: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .slist > :is(.side-search, .side-foot)::before {
+    display: none;
+  }
 }
 /* The product name in pixel capitals, coral sweeping through the ink. */
 .pixel-brand {
@@ -598,18 +678,95 @@ html.pin-grabbing * {
 .srow[data-archived] {
   opacity: 0.55;
 }
-.srow .when {
-  flex: none;
+/* A session is two lines: its title, then its status word, project and age. */
+.srow:not(.srow-more) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 1px;
+  height: auto;
+  min-height: 30px;
+  padding-block: 5px;
+}
+.srow-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: 400;
   color: var(--text-muted);
+}
+/* The mark is scaled to the 11px line (1.5px pixels, crisp on 2x screens) with room before its word. */
+.srow-sub .g {
+  width: 11px;
+  height: 11px;
+  margin-right: var(--space-1);
+  font-size: var(--fs-xs);
+}
+.srow-sub .g .pixel-check {
+  width: 10.5px;
+  height: 7.5px;
+}
+.srow-sub .g .pixel-cross {
+  width: 7.5px;
+  height: 7.5px;
+}
+.srow-word,
+.srow-dot,
+.srow-when {
+  flex: none;
+}
+.srow-word {
+  color: var(--text-dim);
+}
+.srow-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.srow-when {
   font-variant-numeric: tabular-nums;
 }
-/* A pinned session's project, beside its title in Pinned. */
-.srow .when.trunc {
-  flex: 0 1 auto;
-  max-width: 45%;
-  font-weight: 400;
+.srow[data-state="ask"] .srow-word {
+  color: var(--heat);
+  font-weight: 600;
+}
+.srow:is([data-state="run"], [data-state="bad"]) .srow-word {
+  color: var(--text-secondary);
+}
+.srow[data-state="ok"][data-unread] .srow-word {
+  color: var(--bright);
+}
+/* How many in a section, beside its name: the shared badge, snug around a number. */
+.side-count {
+  justify-content: center;
+  min-width: 18px;
+  padding-inline: var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+.side-label[data-hot] {
+  color: var(--text-secondary);
+}
+.side-label[data-hot] .side-count {
+  color: var(--heat);
+}
+/* A project's sessions in Now: how many need you, how many are working. */
+.proj-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.proj-count .g {
+  width: 10px;
+  height: 10px;
+  font-size: var(--fs-xs);
+}
+.proj-count[data-state="ask"] {
+  color: var(--heat);
 }
 .side-foot {
   flex: none;
@@ -2832,7 +2989,7 @@ textarea.modal-input {
   color: var(--text-muted);
 }
 
-/* Message times: the session list's time (.srow .when), shown on hover or
+/* Message times: the session list's time (.srow-when), shown on hover or
    keyboard focus; screen readers always have it. */
 .msg-time {
   flex: none;

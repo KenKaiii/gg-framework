@@ -213,6 +213,7 @@ import {
 import { TranscriptRow } from "./TranscriptRow";
 import { useFinalReplies, useTimeMarkers } from "./TimeMarker";
 import { nextId, lastIssuedId, type Item, type LiveToolEntry } from "./transcript-item";
+import { createTranscriptCache } from "./transcript-cache";
 import { useTranscriptScroll } from "./useTranscriptScroll";
 import { useTrayIntents } from "./useTrayIntents";
 import { useAttachments } from "./useAttachments";
@@ -254,6 +255,7 @@ import { markAppReady } from "./boot";
 import "./App.css";
 import { queueIdsForBubbles } from "./queued-bubble";
 import "./Deck.css";
+import { NewProjectModal } from "./NewProjectModal";
 import "./Trophies.css";
 import "./Studio.css";
 
@@ -332,6 +334,9 @@ interface LastModeSession {
   sessionPath: string;
   chatAgent?: AgentState["chatAgent"];
 }
+
+/** The last few sessions this window showed, painted at once when switched back to. */
+const transcriptCache = createTranscriptCache<Item>(5);
 
 function App(): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -899,6 +904,9 @@ function App(): React.ReactElement {
 
   // Whether the hydrating commit brought restored history (read just below).
   const restoredRowsRef = useRef(false);
+  // The transcript on screen while hydrating is a remembered copy (transcriptCache):
+  // the fresh one replaces it in place, with no hide-and-dissolve.
+  const cachedViewRef = useRef(false);
   useLayoutEffect(() => {
     restoredRowsRef.current = items.length > 0;
   }, [items]);
@@ -919,12 +927,14 @@ function App(): React.ReactElement {
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!hydrated || !el) return;
+    const fromCache = cachedViewRef.current;
+    cachedViewRef.current = false;
     let cancelled = false;
     const fontsReady = document.fonts?.ready;
     void fontsReady?.then(() => {
       if (!cancelled) maybeScrollToBottom();
     });
-    if (restoredRowsRef.current) {
+    if (restoredRowsRef.current && !fromCache) {
       const cancelReveal = revealWhenSettled(el, maybeScrollToBottom, {
         ready: fontsReady,
         busy: () => tailPendingRef.current,
@@ -938,7 +948,7 @@ function App(): React.ReactElement {
     let raf2 = 0;
     raf1 = requestAnimationFrame(() => {
       maybeScrollToBottom();
-      if (scrollRef.current) dissolveInVisible(scrollRef.current);
+      if (scrollRef.current && !fromCache) dissolveInVisible(scrollRef.current);
       raf2 = requestAnimationFrame(maybeScrollToBottom);
     });
     return () => {
@@ -1461,6 +1471,8 @@ function App(): React.ReactElement {
         );
         // The same PR opened again in a later run keeps only its newest card.
         setItems(latestPrCards);
+      } else if (cachedViewRef.current) {
+        setItems([]);
       }
       // History keeps a question's tool call but not its card: put back the
       // ones the agent is still waiting on.
@@ -1507,6 +1519,8 @@ function App(): React.ReactElement {
       const message = err instanceof Error ? err.message : String(err);
       setStatus(`agent failed to start: ${message}`);
       setConnectError(message);
+      // A remembered copy would hide the error behind an old transcript.
+      if (cachedViewRef.current) setItems([]);
     } finally {
       // Reveal the footer + chrome now that everything we know about the
       // session is in hand — one fade-in, no staggered reflow.
@@ -2736,7 +2750,12 @@ function App(): React.ReactElement {
     setDeckPanel(null);
     onProjectChosen();
   }
-  function resetForChosenProject(): void {
+  /** `nextSessionPath`: the session opening, painted at once if this window showed it lately. */
+  function resetForChosenProject(nextSessionPath?: string): void {
+    if (hydrated && state?.sessionPath && items.length > 0)
+      transcriptCache.remember(state.sessionPath, items);
+    const cached = nextSessionPath ? transcriptCache.recall(nextSessionPath) : undefined;
+    cachedViewRef.current = cached !== undefined;
     checklistFetchRef.current++;
     checklistRunRef.current = null;
     setShowChecklist(false);
@@ -2744,7 +2763,7 @@ function App(): React.ReactElement {
     setChecklistNotice(null);
     setChecklistLoad({ kind: "loading" });
     stickToBottomRef.current = true;
-    setItems([]);
+    setItems(cached ? [...cached] : []);
     // A new project has no previous layout to carry into a transaction.
     updateLiveToolFeed([]);
     setState(null);
@@ -2788,6 +2807,7 @@ function App(): React.ReactElement {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pickerFor, setPickerFor] = useState<StartMode | null>(null);
   const [pickerProject, setPickerProject] = useState<string | null>(null);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
   // Bumped on every rail/sidebar pick, so a picker always opens at its top
   // list (it has no Back of its own).
   const [pickerNonce, setPickerNonce] = useState(0);
@@ -3180,7 +3200,7 @@ function App(): React.ReactElement {
       setWorkspaceMode(mode);
       setShowPicker(false);
       setSettingsOpen(false);
-      resetForChosenProject();
+      resetForChosenProject(sessionPath);
       setLoadingView(sessionView(session));
     });
   };
@@ -3377,6 +3397,16 @@ function App(): React.ReactElement {
     leaveToEntry("home");
   };
   const leaveDeletedGoal = (): void => leaveToEntry("goals");
+  const newProjectEl = newProjectOpen && (
+    <NewProjectModal
+      onClose={() => setNewProjectOpen(false)}
+      onCreated={(cwd) => {
+        setNewProjectOpen(false);
+        setHomeRefreshSignal((n) => n + 1);
+        newSessionIn(cwd);
+      }}
+    />
+  );
   const sessionDialogEl =
     sessionDialog === null ? null : sessionDialog.kind === "delete-goal" ? (
       <DeleteGoalModal
@@ -3421,6 +3451,10 @@ function App(): React.ReactElement {
     onAddProject: () => {
       shell.closePeek();
       openProjectFolder();
+    },
+    onNewProject: () => {
+      shell.closePeek();
+      if (gateSetup()) setNewProjectOpen(true);
     },
     onSessionNewWindow: (session, project) => {
       void openSessionWindow({
@@ -3651,6 +3685,7 @@ function App(): React.ReactElement {
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
           {sessionDialogEl}
+          {newProjectEl}
           <Toaster />
         </div>
       </>
@@ -3674,6 +3709,7 @@ function App(): React.ReactElement {
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
           {sessionDialogEl}
+          {newProjectEl}
           <Toaster />
         </div>
       </>
@@ -3730,6 +3766,7 @@ function App(): React.ReactElement {
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
           {sessionDialogEl}
+          {newProjectEl}
           {/* Tray Settings can toast a save failure over the picker. */}
           <Toaster />
         </div>
@@ -4483,6 +4520,7 @@ function App(): React.ReactElement {
           know which of the three it is showing. */}
         {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
         {sessionDialogEl}
+        {newProjectEl}
 
         {/* Workspace toasts (saved transcript, Remote on/off, rank-up) need their
           own host: the one in the Home/Settings branch isn't mounted here. */}

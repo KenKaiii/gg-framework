@@ -188,6 +188,75 @@ describe("clicking a session in the sidebar", () => {
   });
 });
 
+describe("switching back to a session", () => {
+  it("paints the transcript it showed at once, while the fresh copy loads", async () => {
+    let open = "/s/alpha.jsonl";
+    let holdAlpha = false;
+    const said: Record<string, string> = {
+      "/s/alpha.jsonl": "alpha question",
+      "/s/beta.jsonl": "beta question",
+    };
+    const session = (id: string, preview: string) => ({
+      id,
+      path: `/s/${id}.jsonl`,
+      preview,
+      lastActiveDisplay: "now",
+      lastActiveMs: Date.now(),
+      messageCount: 2,
+    });
+    openSession((command, args) => {
+      switch (command) {
+        case "agent_projects":
+          return {
+            projects: [
+              {
+                name: "app",
+                path: state.cwd,
+                lastActiveMs: Date.now(),
+                lastActiveDisplay: "now",
+                sources: ["ggcoder"],
+              },
+            ],
+          };
+        case "agent_sessions":
+          return {
+            sessions: [session("alpha", "Alpha work"), session("beta", "Beta work")],
+            hasMore: false,
+          };
+        // No window report: a row the window already has open would just stay put.
+        case "list_window_sessions":
+          return [];
+        case "select_project":
+          open = (args as { sessionPath: string }).sessionPath;
+          return null;
+        case "agent_state":
+          return { ...state, sessionPath: open };
+        case "agent_history":
+          if (open === "/s/alpha.jsonl" && holdAlpha) return new Promise(() => {});
+          return { history: [row(said[open]!)] };
+        default:
+          return undefined;
+      }
+    });
+    render(<App />);
+    const bubble = () => document.querySelector(".user-msg")?.textContent;
+    const sidebarRow = (title: string): HTMLElement =>
+      document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+    await waitFor(() => expect(bubble()).toBe("alpha question"));
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(bubble()).toBe("beta question"));
+
+    holdAlpha = true;
+    fireEvent.click(sidebarRow("Alpha work"));
+    // Its history never answers here: what shows is the copy this window kept.
+    await waitFor(() => expect(open).toBe("/s/alpha.jsonl"));
+    await waitFor(() => expect(bubble()).toBe("alpha question"));
+    expect(document.querySelector(".transcript-skeleton")).toBeNull();
+  });
+});
+
 describe("reopening a long conversation", () => {
   it("paints the newest rows first, then every row", async () => {
     let frames: FrameRequestCallback[] = [];

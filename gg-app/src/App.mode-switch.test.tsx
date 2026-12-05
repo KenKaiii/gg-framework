@@ -357,7 +357,7 @@ describe("a project's + in the sidebar", () => {
       {
         name: "other",
         path: "/workspaces/other",
-        lastActiveMs: 0,
+        lastActiveMs: Date.now() - 60 * 60 * 1000,
         lastActiveDisplay: "1h",
         sources: ["ggcoder"],
       },

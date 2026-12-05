@@ -84,6 +84,8 @@ export interface SidebarSession {
   here: boolean;
   mode: WindowSessionMode;
   when: string;
+  /** Last activity (epoch ms) of a listed session; absent for live rows and older sidecars. */
+  activeMs?: number;
   /** Where a listed session came from: Claude Code and Codex ones are imported first. */
   source?: RecentSession["source"];
   chatAgent?: RecentSession["chatAgent"];
@@ -174,6 +176,8 @@ export interface SidebarProject {
   busy: boolean;
   /** Older sessions exist past the ones listed ("Show more" lists them). */
   more?: boolean;
+  /** Last activity (epoch ms) of a discovered project. */
+  activeMs?: number;
 }
 
 /** How many projects the sidebar lists (sessions per project: sidebar-depth.ts). */
@@ -274,7 +278,13 @@ export function mergeSidebar(
   const byPath = new Map<string, SidebarProject>();
   const order: SidebarProject[] = [];
   for (const p of sidebarProjectList(projects, marks.pinnedProjects)) {
-    const project: SidebarProject = { name: p.name, path: norm(p.path), sessions: [], busy: false };
+    const project: SidebarProject = {
+      name: p.name,
+      path: norm(p.path),
+      sessions: [],
+      busy: false,
+      activeMs: p.lastActiveMs,
+    };
     const listed = arrangeByMarks(sessionsByPath.get(p.path) ?? [], (s) => s.path, marks);
     const pinned = (s: RecentSession): boolean => marks.pinned.has(sessionKey(s.path));
     for (const s of withPinned(listed, pinned, limitOf(p.path))) {
@@ -288,6 +298,7 @@ export function mergeSidebar(
         here: false,
         mode: "code",
         when: s.lastActiveDisplay,
+        ...(s.lastActiveMs !== undefined ? { activeMs: s.lastActiveMs } : {}),
         source: s.source,
         chatAgent: s.chatAgent,
       });

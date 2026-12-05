@@ -21,23 +21,27 @@ export function Skeleton({
   width,
   className,
   style,
+  still = false,
 }: {
   width?: number | string;
   className?: string;
   style?: CSSProperties;
+  /** Drawn once, without re-rolling: only the group's light moves. */
+  still?: boolean;
 }): React.ReactElement {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.textContent = line();
+    if (still) return;
     return subscribeTick(() => {
       const chars = Array.from(el.textContent ?? "");
       const swaps = Math.max(1, Math.round(chars.length * REROLL));
       for (let i = 0; i < swaps; i++) chars[(Math.random() * chars.length) | 0] = glyph();
       el.textContent = chars.join("");
     });
-  }, []);
+  }, [still]);
   return (
     <span
       ref={ref}
@@ -59,31 +63,27 @@ const TURNS: ReadonlyArray<{ user: string; reply: readonly string[] }> = [
   { user: "26ch", reply: ["92%", "86%", "58%"] },
   { user: "14ch", reply: ["88%", "41%"] },
 ];
-/** A quick load never shows the skeleton: it only fades in past this. */
-const SHOW_AFTER_MS = 180;
+/** A quick load never shows the skeleton (a switch is usually 250–400ms): only past this. */
+const SHOW_AFTER_MS = 700;
 
 /**
  * Placeholder turns shown while an existing session's transcript is fetched,
- * laid out where the real messages land. Crossfades out to the history.
+ * laid out where the real messages land. Calm: one fade, glyphs held still,
+ * only the sweep moves. Crossfades out to the history.
  */
 export function TranscriptSkeleton(): React.ReactElement {
   return (
     <div className="transcript-skeleton" aria-hidden="true">
       {TURNS.map((turn, i) => (
-        <div
-          key={i}
-          className="skeleton-turn"
-          // Newest (bottom) turn first, where the eye already is.
-          style={{ animationDelay: `${SHOW_AFTER_MS + (TURNS.length - 1 - i) * 60}ms` }}
-        >
+        <div key={i} className="skeleton-turn" style={{ animationDelay: `${SHOW_AFTER_MS}ms` }}>
           <span className="skeleton-user">
             <span className="skeleton-bubble">
-              <Skeleton width={turn.user} />
+              <Skeleton width={turn.user} still />
             </span>
           </span>
           <span className="skeleton-lines">
             {turn.reply.map((w, j) => (
-              <Skeleton key={j} width={w} />
+              <Skeleton key={j} width={w} still />
             ))}
           </span>
         </div>

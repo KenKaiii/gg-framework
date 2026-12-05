@@ -132,6 +132,7 @@ const COVERAGE: Record<string, string> = {
   WhatsNewWindow: "getting-started.md",
   AboutPage: "getting-started.md",
   ProjectPicker: "getting-started.md",
+  NewProjectModal: "getting-started.md",
   WindowLayoutButton: "getting-started.md",
   ZoomController: "getting-started.md",
   BackButton: "getting-started.md",

@@ -476,6 +476,7 @@ describe("discoverProjects (ggcoder store)", () => {
     const sessions = await listRecentSessions(projectPath);
 
     expect(sessions.map((s) => s.preview)).toEqual(["Second", "First"]);
+    expect(sessions[0]?.lastActiveMs).toBe(Date.parse(later));
   });
 
   it("collapses compaction checkpoints and keeps a legacy saved label", async () => {

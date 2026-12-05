@@ -31,18 +31,14 @@ describe("ASCII skeletons", () => {
     for (const el of lines) expect(el.textContent).toMatch(GLYPHS);
   });
 
-  it("is shaped like the conversation and stops its clock when it goes", () => {
-    const { container, unmount } = render(<TranscriptSkeleton />);
-    const turns = container.querySelectorAll<HTMLElement>(".skeleton-turn");
+  it("is shaped like the conversation, held back past a usual switch, and holds still", () => {
+    const { container } = render(<TranscriptSkeleton />);
+    const turns = Array.from(container.querySelectorAll<HTMLElement>(".skeleton-turn"));
     expect(turns).toHaveLength(5);
     expect(container.querySelectorAll(".skeleton-user .skeleton")).toHaveLength(5);
-    // Held back so a quick load never flashes it; the bottom turn comes first.
-    expect(parseInt(turns[4]?.style.animationDelay ?? "")).toBeGreaterThanOrEqual(150);
-    expect(parseInt(turns[0]?.style.animationDelay ?? "")).toBeGreaterThan(
-      parseInt(turns[4]?.style.animationDelay ?? ""),
-    );
-    expect(ticks.size).toBeGreaterThan(0);
-    unmount();
+    const delays = new Set(turns.map((t) => parseInt(t.style.animationDelay)));
+    expect([...delays]).toEqual([700]);
+    // Its glyphs don't re-roll: no clock at all.
     expect(ticks.size).toBe(0);
   });
 });

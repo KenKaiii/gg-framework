@@ -773,7 +773,7 @@ export async function listRecentSessions(
   return kept
     .sort((x, y) => y.lastActiveMs - x.lastActiveMs)
     .slice(0, limit)
-    .map(({ conversationId: _conversationId, lastActiveMs: _lastActiveMs, ...session }) => session);
+    .map(({ conversationId: _conversationId, ...session }) => session);
 }
 
 /**
@@ -799,11 +799,10 @@ export async function listForeignSessions(
   ]);
   return [...claude, ...codex]
     .sort((left, right) => right.lastActiveMs - left.lastActiveMs)
-    .slice(0, limit)
-    .map(({ lastActiveMs: _lastActiveMs, ...session }) => session);
+    .slice(0, limit);
 }
 
-/** A foreign row plus the raw mtime the caller sorts on before discarding it. */
+/** A foreign row with its raw mtime, which the caller sorts on. */
 type DatedForeignSession = RecentSession & { lastActiveMs: number };
 
 async function listClaudeSessions(
