@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.8.0
+
+### Minor Changes
+
+- Add the ui-design skill (color, contrast and slop-lint scripts) and a history-preview route that lets the app show a saved session instantly, including any interrupted-run notice
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.8.0
+- @kenkaiiii/gg-agent@7.8.0
+- @kenkaiiii/gg-core@7.8.0
+- @kenkaiiii/gg-engine@7.8.0
+- @kenkaiiii/gg-protocol@7.8.0
+
 ## 7.7.6
 
 ### Patch Changes
