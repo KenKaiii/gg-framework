@@ -2224,6 +2224,57 @@ export async function openWhatsNewWindow(mode: "hype" | "calm"): Promise<void> {
   }
 }
 
+// ── Close guard ─────────────────────────────────────────────────────────────
+
+/** Rust asking this window to confirm a quit or close that would stop agents. */
+export interface CloseGuardPrompt {
+  id: number;
+  kind: "quit" | "window";
+  count: number;
+  titles: string[];
+}
+
+export async function onCloseGuard(cb: (prompt: CloseGuardPrompt) => void): Promise<() => void> {
+  return await appWindow.listen<CloseGuardPrompt>("close-guard", (e) => cb(e.payload));
+}
+
+/** True when this window should show the prompt; false when it's stale or shown natively. */
+export async function ackCloseGuard(id: number): Promise<boolean> {
+  try {
+    return await invoke<boolean>("close_guard_ack", { id });
+  } catch (e) {
+    await logError(`close_guard_ack failed: ${String(e)}`);
+    return false;
+  }
+}
+
+export async function answerCloseGuard(id: number, confirm: boolean): Promise<void> {
+  try {
+    await invoke("close_guard_answer", { id, confirm });
+  } catch (e) {
+    await logError(`close_guard_answer failed: ${String(e)}`);
+  }
+}
+
+/** Held ⌘Q filled its bar: quit now. */
+export async function quitApp(): Promise<void> {
+  try {
+    await invoke("quit_app");
+  } catch (e) {
+    await logError(`quit_app failed: ${String(e)}`);
+  }
+}
+
+/** How many agents quitting would stop; 0 when unknown. */
+export async function runningAgentCount(): Promise<number> {
+  try {
+    return await invoke<number>("running_agent_count");
+  } catch (e) {
+    await logError(`running_agent_count failed: ${String(e)}`);
+    return 0;
+  }
+}
+
 // ── macOS menu-bar tray ────────────────────────────────────────────────────
 
 /** An action picked from the macOS menu-bar menu. */

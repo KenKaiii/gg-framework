@@ -39,7 +39,6 @@ pub(crate) mod tray_id {
 #[cfg(any(target_os = "macos", windows, test))]
 /// How many live sessions the tray menu lists.
 pub(crate) const TRAY_SESSION_ROWS: usize = 8;
-#[cfg(any(target_os = "macos", windows, test))]
 const TRAY_TITLE_CHARS: usize = 48;
 
 /// A session working with no window, as the webview reports it.
@@ -83,14 +82,12 @@ pub(crate) struct TraySession {
     pub(crate) target: TrayTarget,
 }
 
-#[cfg(any(target_os = "macos", windows, test))]
-fn path_key(path: &str) -> String {
+pub(crate) fn path_key(path: &str) -> String {
     // Windows paths compare case-insensitively, like the webview's sessionKey.
     path.replace('\\', "/").to_lowercase()
 }
 
-#[cfg(any(target_os = "macos", windows, test))]
-fn row_title(title: Option<&str>, cwd: Option<&str>) -> String {
+pub(crate) fn row_title(title: Option<&str>, cwd: Option<&str>) -> String {
     let fallback = cwd
         .and_then(|c| std::path::Path::new(c).file_name())
         .map(|n| n.to_string_lossy().into_owned())

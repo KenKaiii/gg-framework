@@ -50,6 +50,7 @@ use tauri::{
 mod auth;
 #[cfg(feature = "bench-control")]
 mod bench_control;
+mod close_guard;
 mod commands;
 mod daemon;
 mod events;
@@ -127,7 +128,12 @@ pub fn run() {
     let daemon_token = uuid::Uuid::new_v4().to_string();
     let (http_client, event_stream_client) = daemon_clients(&daemon_token);
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(close_guard::build_app_menu)
+        .on_menu_event(close_guard::on_app_menu_event);
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -160,6 +166,8 @@ pub fn run() {
         .manage(MoveDebounce::default())
         .manage(TrayState::default())
         .manage(TrayIntents::default())
+        .manage(close_guard::ClosedWindows::default())
+        .manage(close_guard::CloseGuard::default())
         .manage(http_client)
         .manage(event_stream_client)
         .invoke_handler(tauri::generate_handler![
@@ -299,6 +307,10 @@ pub fn run() {
             window_drag::begin_window_drag,
             settings::window_restore_target,
             tray::window_tray_intent,
+            close_guard::close_guard_ack,
+            close_guard::close_guard_answer,
+            close_guard::quit_app,
+            close_guard::running_agent_count,
             tray::set_update_available,
             tray::set_remote_active,
             tray::set_tray_background
@@ -334,10 +346,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                close_guard::on_close_requested(window, api);
+            }
             tauri::WindowEvent::Destroyed => {
                 let app = window.app_handle();
                 // A target can remain pending when a webview closes before mount.
-                remove_restore_target(
+                let target = remove_restore_target(
                     &mut app.state::<RestoreTargets>().map.lock_or_recover(),
                     window.label(),
                 );
@@ -347,6 +362,27 @@ pub fn run() {
                 let exiting = app.state::<AppExiting>().0.load(Ordering::SeqCst);
                 if !exiting {
                     remove_window_from_workspace(app, window.label());
+                    // Remembered (before its state goes) so ⌘⇧T can reopen it.
+                    let daemon_window = window
+                        .state::<Windows>()
+                        .map
+                        .lock_or_recover()
+                        .get(window.label())
+                        .cloned();
+                    let reported = app
+                        .state::<window_sessions::WindowSessions>()
+                        .0
+                        .lock_or_recover()
+                        .get(window.label())
+                        .cloned();
+                    let entry = close_guard::closed_entry(
+                        target,
+                        daemon_window.as_ref(),
+                        reported.as_ref(),
+                    );
+                    if let Some(entry) = entry {
+                        app.state::<close_guard::ClosedWindows>().push(entry);
+                    }
                 }
                 // Dispose only THIS window's session in the shared daemon so
                 // other projects keep running. The daemon process itself is
@@ -427,6 +463,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = event
+            {
+                close_guard::show_hidden_windows(app);
+            }
             // macOS Cmd+Q ends the loop with `Exit` alone (no `ExitRequested`),
             // so the quit work runs on whichever arrives first.
             if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit)

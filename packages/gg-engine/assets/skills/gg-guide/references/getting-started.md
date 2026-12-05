@@ -148,6 +148,11 @@ In an empty code session:
   - **2 windows**, **4 windows** or **6 windows** sets the app up as a grid of that many windows.
   - **Auto-arrange all** tidies every open window into a grid.
 - Escape closes the layout menu.
+- Closing a window whose agent is still working asks **Close this window?** first; **Cancel** keeps it open and **Close window** stops the agent.
+- On macOS, closing the last window (Cmd+W or its close button) only hides it; click the Dock icon to bring it back. Cmd+Shift+T reopens the most recently closed window at its session.
+- On Windows and Linux, closing the last window quits the app, so it asks **Quit GG Coder?** first while agents are working.
+- On macOS, Cmd+Q needs a hold: keep holding it for about 1.5 seconds while GG forms and a bar fills, and the app quits. Let go early and it stays open. While agents are working the overlay says how many will stop.
+- Choosing **Quit GG Coder** from the app menu asks **Quit GG Coder?** while agents are working, listing what would stop, and quits at once otherwise.
 - On relaunch (including the restart after an update), each window reopens with its mode, project folder and session, at its last position and size. A window whose folder no longer exists is skipped. If nothing can be restored, a single window opens on Home.
 
 ## Menu-bar (tray) menu
@@ -209,6 +214,9 @@ On macOS use Cmd; on Windows and Linux use Ctrl.
 | Cmd/Ctrl+`            | Next window                                                                                              |
 | Cmd/Ctrl+Shift+`      | Previous window                                                                                          |
 | Cmd/Ctrl+Shift+A      | Auto-arrange all windows                                                                                 |
+| Cmd+W (macOS)         | Close the window                                                                                         |
+| Cmd+Shift+T (macOS)   | Reopen the most recently closed window                                                                   |
+| Hold Cmd+Q (macOS)    | Quit after about 1.5 seconds                                                                             |
 | Cmd/Ctrl+B            | Show or hide the sidebar                                                                                 |
 | Cmd/Ctrl + = / - / 0  | Zoom in / out / reset                                                                                    |
 | Enter                 | Send a message (in the composer)                                                                         |
@@ -243,6 +251,9 @@ A: Press Cmd/Ctrl+N for a new window and pick the project there, or open a sessi
 
 Q: How do I tidy all my windows into a grid?
 A: Choose **Auto-arrange all** from **Arrange** in the **More** panel, or press Cmd/Ctrl+Shift+A.
+
+Q: Why doesn't Cmd+Q quit right away?
+A: On macOS it needs a short hold so a stray press can't stop your agents. Keep holding Cmd+Q until the bar fills (about 1.5 seconds). The **Quit GG Coder** item in the app menu still works too.
 
 Q: Will my windows come back after I quit?
 A: Yes. Each window reopens with its mode, project, session, position and size, unless its folder was deleted.

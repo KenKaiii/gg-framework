@@ -10,6 +10,8 @@ import { ZoomController } from "./ZoomController";
 import { TooltipLayer } from "./TooltipLayer";
 import { ImageViewerHost } from "./ImageViewer";
 import { WhatsNewModal } from "./WhatsNewModal";
+import { CloseGuardHost } from "./CloseGuardHost";
+import { HoldToQuit } from "./HoldToQuit";
 import { tagPlatform } from "./platform";
 import { installColorScheme } from "./color-scheme";
 import { parseMode } from "./whatsnew-content";
@@ -100,6 +102,8 @@ if (params.get("whatsnew") === "1") {
       <TooltipLayer />
       <ImageViewerHost />
       <WhatsNewModal />
+      <CloseGuardHost />
+      {document.documentElement.classList.contains("platform-macos") && <HoldToQuit />}
       <RevealOnFirstFrame />
     </>,
   );

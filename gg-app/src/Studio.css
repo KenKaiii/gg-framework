@@ -2284,6 +2284,15 @@ html.pin-grabbing * {
 .modal .cs-note {
   padding-bottom: 0;
 }
+/* Close guard: the working sessions a quit or close would stop, in the note's voice. */
+.close-guard-list {
+  margin: var(--space-4) 0 0;
+  padding-inline-start: var(--space-10);
+  font-size: var(--fs-base);
+  line-height: 1.4;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
 
 /* Links in a row's words: the words' own colour, underlined. */
 .ilink {

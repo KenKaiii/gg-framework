@@ -7035,13 +7035,13 @@ select {
 #boot {
   isolation: isolate;
 }
-/* The shell's own backdrop, on a layer so it can fade while the dust falls. */
+/* The panel's grey (index.html paints it too), on a layer so it can fade while the dust falls. */
 #boot::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--bg-wash), var(--bg);
+  background: var(--panel-solid);
 }
 #boot.boot-out {
   pointer-events: none;
@@ -7081,5 +7081,55 @@ select {
     animation: none;
     background: none;
     color: var(--bright);
+  }
+}
+
+/* ── Hold ⌘Q to quit (HoldToQuit.tsx): the launch splash's GG and backdrop ── */
+.hold-quit {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-system);
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  pointer-events: none;
+  color: var(--text-dim);
+}
+.hold-quit::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--panel-solid);
+  animation: hold-quit-in 160ms var(--ease-out);
+}
+@keyframes hold-quit-in {
+  from {
+    opacity: 0;
+  }
+}
+.hold-quit-gg {
+  margin: 0;
+  color: var(--bright);
+}
+.hold-quit-bar {
+  white-space: pre;
+  color: var(--text-dim);
+}
+.hold-quit-done {
+  color: var(--bright);
+}
+.hold-quit-caption {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hold-quit::before {
+    animation: none;
   }
 }

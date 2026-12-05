@@ -135,6 +135,8 @@ const COVERAGE: Record<string, string> = {
   WindowLayoutButton: "getting-started.md",
   ZoomController: "getting-started.md",
   BackButton: "getting-started.md",
+  CloseGuardHost: "getting-started.md",
+  HoldToQuit: "getting-started.md",
   // sessions-and-history.md
   Deck: "sessions-and-history.md",
   WorkspaceHeaderActions: "sessions-and-history.md",
