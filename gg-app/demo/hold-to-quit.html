@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Hold to quit (demo)</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: var(--bg-wash), var(--bg);
+        color: var(--text-dim);
+        font-family: var(--sans);
+      }
+      .demo {
+        display: grid;
+        gap: var(--space-6);
+        justify-items: center;
+        text-align: center;
+        max-width: 46ch;
+      }
+      .demo h1 {
+        margin: 0;
+        font-size: var(--fs-xl);
+        color: var(--bright);
+      }
+      .demo p {
+        margin: 0;
+        font-size: var(--fs-base);
+        line-height: 1.5;
+      }
+      kbd {
+        font-family: var(--ascii);
+        color: var(--bright);
+        border: 1px solid var(--hairline);
+        border-radius: 4px;
+        padding: 0 var(--space-2);
+      }
+      .hold-btn {
+        font: inherit;
+        font-size: var(--fs-base);
+        line-height: 1.3;
+        padding: var(--space-4) var(--space-8);
+        border-radius: 8px;
+        border: 1px solid var(--hairline);
+        background: var(--surface-2);
+        color: var(--bright);
+        cursor: pointer;
+        user-select: none;
+        touch-action: none;
+        transition: background-color 120ms var(--ease-out);
+      }
+      .hold-btn:hover {
+        background: var(--surface-3);
+      }
+      .hold-btn:active {
+        background: var(--surface-1);
+      }
+      .hold-btn:focus-visible {
+        outline: 2px solid var(--bright);
+        outline-offset: 2px;
+      }
+
+      /* The hold overlay: the boot splash's backdrop and GG, scrubbed by the hold. */
+      .hq {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-8);
+        pointer-events: none;
+        isolation: isolate;
+        visibility: hidden;
+      }
+      .hq.on {
+        visibility: visible;
+      }
+      .hq::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background: var(--bg-wash), var(--bg);
+        opacity: 0;
+        transition: opacity 160ms var(--ease-out);
+      }
+      .hq.on::before {
+        opacity: 1;
+      }
+      .hq-gg {
+        color: var(--bright);
+      }
+      .hq-bar {
+        color: var(--text-dim);
+      }
+      .hq-bar b {
+        font-weight: inherit;
+        color: var(--bright);
+      }
+      .hq-caption {
+        margin: 0;
+        font-size: var(--fs-sm);
+        line-height: 1.4;
+        color: var(--text-dim);
+        min-height: 1.4em;
+      }
+      .hq-done {
+        display: none;
+        gap: var(--space-6);
+        justify-items: center;
+      }
+      .hq.quit .hq-done {
+        display: grid;
+        pointer-events: auto;
+      }
+      .hq.quit .hq-bar,
+      .hq.quit .hq-caption {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="demo">
+      <h1>Hold to quit</h1>
+      <p>
+        Hold <kbd>Q</kbd> for 1.5 seconds. In the app it's <kbd>⌘Q</kbd>, but the browser keeps that
+        one for itself. Let go early and GG falls back to dust.
+      </p>
+      <button type="button" class="hold-btn" id="hold">Press and hold to quit</button>
+      <p>Or press and hold the button (Space works too).</p>
+    </main>
+
+    <div class="hq" id="hq" aria-hidden="true">
+      <pre class="ascii hq-gg" id="gg"></pre>
+      <pre class="ascii hq-bar" id="bar"></pre>
+      <p class="hq-caption" id="caption"></p>
+      <div class="hq-done">
+        <p class="hq-caption">GG Coder would quit here.</p>
+        <button type="button" class="hold-btn" id="reset">Reset demo</button>
+      </div>
+    </div>
+    <div class="sr-only" role="status" id="status"></div>
+
+    <script type="module">
+      import "/src/App.css";
+      import "/src/Studio.css";
+      import { asciiMetrics, ASCII_FAMILY } from "/src/ascii-metrics.ts";
+      import { createHeat, paintHeat } from "/src/ascii-heat.ts";
+      import { dissolve, dissolveIntro, bannerTimeline } from "/src/vendor/ascii-rest/dissolve.ts";
+
+      // Same piece and size as the launch splash (BootSplash.tsx).
+      const WORD = "GG";
+      const COLS = 30;
+      const ROWS = 9;
+      const CW = 6;
+      const HOLD_MS = 1500;
+      // Letting go drains twice as fast as holding fills.
+      const DRAIN_MS = 750;
+      const OUT_S = 0.6;
+      const BAR = 22;
+
+      const intro = dissolveIntro({ words: [WORD], cols: COLS, rows: ROWS });
+      const out = { frame: dissolve({ words: [WORD, " "], cols: COLS, rows: ROWS }), ...bannerTimeline(WORD, " ") };
+      const settled = intro.frame(intro.end);
+      // The hold ends the moment GG is whole: find where the condense stops changing.
+      let formedAt = intro.end;
+      for (let t = intro.end; t > intro.start; t -= 0.02) {
+        if (intro.frame(t) !== settled) break;
+        formedAt = t;
+      }
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const $ = (id) => document.getElementById(id);
+      const hq = $("hq"), gg = $("gg"), bar = $("bar"), caption = $("caption"), status = $("status");
+
+      const style = () => {
+        const m = asciiMetrics(CW);
+        for (const el of [gg, bar]) {
+          el.style.fontFamily = ASCII_FAMILY;
+          el.style.fontSize = `${m.size}px`;
+          el.style.lineHeight = `${m.ch}px`;
+        }
+      };
+      style();
+      document.fonts?.ready.then(style);
+
+      let progress = 0;
+      let holding = false;
+      let phase = "idle"; // idle | live | out | quit
+      let last = 0;
+      let raf = 0;
+      let outClock = 0;
+      const heat = createHeat();
+
+      // Eighth blocks give the bar 8 steps per cell instead of 1.
+      const EIGHTHS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
+      function paintBar(p) {
+        const steps = Math.round(p * BAR * 8);
+        const full = Math.floor(steps / 8);
+        const part = EIGHTHS[steps % 8];
+        const empty = BAR - full - (part ? 1 : 0);
+        bar.innerHTML = `<b>${"█".repeat(full)}${part}</b>${"░".repeat(empty)}`;
+      }
+
+      function frame(now) {
+        raf = 0;
+        const dt = last ? Math.min(50, now - last) : 0;
+        last = now;
+        if (phase === "live") {
+          progress += holding ? dt / HOLD_MS : -dt / DRAIN_MS;
+          progress = Math.max(0, Math.min(1, progress));
+          if (reduced) {
+            gg.textContent = settled;
+            gg.style.opacity = String(0.3 + 0.7 * progress);
+          } else {
+            const t = intro.start + progress * (formedAt - intro.start);
+            paintHeat(gg, intro.frame(t), heat, dt / 1000);
+          }
+          paintBar(progress);
+          if (progress >= 1) return quit();
+          if (progress <= 0 && !holding) return hide();
+        } else if (phase === "out") {
+          outClock += dt / 1000;
+          const t = Math.min(out.end, out.start + (outClock / OUT_S) * (out.end - out.start));
+          const text = out.frame(t);
+          paintHeat(gg, text, heat, dt / 1000);
+          if (t >= out.end || !text.trim()) {
+            phase = "quit";
+            hq.classList.add("quit");
+            status.textContent = "GG Coder would quit now.";
+            $("reset").focus();
+            return;
+          }
+        } else return;
+        raf = requestAnimationFrame(frame);
+      }
+
+      function kick() {
+        if (!raf) {
+          last = 0;
+          raf = requestAnimationFrame(frame);
+        }
+      }
+
+      function press() {
+        if (phase === "out" || phase === "quit" || holding) return;
+        holding = true;
+        if (phase === "idle") {
+          phase = "live";
+          hq.classList.add("on");
+          status.textContent = "Keep holding to quit GG Coder.";
+        }
+        caption.textContent = "Keep holding to quit";
+        kick();
+      }
+
+      function release() {
+        if (!holding) return;
+        holding = false;
+        if (phase === "live") {
+          caption.textContent = "Staying open";
+          status.textContent = "Quit cancelled.";
+          kick();
+        }
+      }
+
+      function hide() {
+        phase = "idle";
+        hq.classList.remove("on");
+        gg.replaceChildren();
+        caption.textContent = "";
+      }
+
+      function quit() {
+        holding = false;
+        if (reduced) {
+          phase = "out";
+          outClock = OUT_S;
+        } else {
+          phase = "out";
+          outClock = 0;
+        }
+        kick();
+      }
+
+      $("reset").addEventListener("click", () => {
+        progress = 0;
+        hq.classList.remove("quit");
+        gg.style.opacity = "";
+        hide();
+        $("hold").focus();
+      });
+
+      addEventListener("keydown", (e) => {
+        if (e.key.toLowerCase() === "q" && !e.metaKey && !e.ctrlKey) {
+          e.preventDefault();
+          press();
+        }
+      });
+      addEventListener("keyup", (e) => {
+        if (e.key.toLowerCase() === "q") release();
+      });
+      addEventListener("blur", release);
+
+      const btn = $("hold");
+      btn.addEventListener("pointerdown", (e) => {
+        btn.setPointerCapture(e.pointerId);
+        press();
+      });
+      for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) btn.addEventListener(ev, release);
+      btn.addEventListener("keydown", (e) => {
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          if (!e.repeat) press();
+        }
+      });
+      btn.addEventListener("keyup", (e) => {
+        if (e.key === " " || e.key === "Enter") release();
+      });
+    </script>
+  </body>
+</html>
