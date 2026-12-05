@@ -7,7 +7,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "check": "pnpm -r check",
-    "lint": "eslint 'packages/*/src/**/*.{ts,tsx}' && pnpm --filter gg-app lint",
+    "lint": "eslint --cache 'packages/*/src/**/*.{ts,tsx}' && pnpm --filter gg-app lint",
     "lint:fix": "eslint 'packages/*/src/**/*.{ts,tsx}' --fix && pnpm --filter gg-app lint:fix",
     "format": "prettier --write 'packages/*/src/**/*.{ts,tsx}' && pnpm --filter gg-app format",
     "format:check": "prettier --check 'packages/*/src/**/*.{ts,tsx}' && pnpm --filter gg-app format:check",

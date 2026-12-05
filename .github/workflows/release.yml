@@ -4,8 +4,16 @@ name: Release
 # push (v*). Each runner stages its own per-platform Node runtime and bundles
 # the sidecar (so sharp's native binary matches the target), then tauri-action
 # produces the installers, signs the updater artifacts, uploads them to a
-# published (non-draft) GitHub release, and generates `latest.json` for the
-# updater endpoint.
+# DRAFT GitHub release, and generates `latest.json` for the updater endpoint.
+#
+# The draft goes public only in the final `publish` job, and only after CI
+# (ci.yml) has passed on the tagged commit and every installer, signature and
+# `latest.json` is on the release. Builds run in parallel with CI, so the gate
+# costs nothing while the builds take longer than CI. The updater reads
+# `releases/latest/download/latest.json`, which never resolves to a draft, so
+# users see nothing until `publish` flips it. If any check fails the release
+# stays a draft; fix the cause (or re-run a flaky CI run), then re-run
+# `publish`.
 #
 # Required repository secrets:
 #   Updater signing (all OSes):
@@ -82,6 +90,7 @@ jobs:
   # tauri-action creating it per leg also PATCHes an existing release's name and
   # body, and one GitHub HTTP 500 on that call failed a fully built, notarized
   # macOS leg (v0.103.0). With `releaseId` the legs only upload, and uploads retry.
+  # It is created as a draft; `publish` makes it public.
   create-release:
     needs: preflight
     runs-on: ubuntu-latest
@@ -109,13 +118,20 @@ jobs:
             body="Download the installer for your platform from the assets below."
           id=""
           for attempt in 1 2 3 4 5 6; do
-            # GET first: a create that 500s may still have made the release.
-            id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id 2>/dev/null) && break
-            id=$(gh api -X POST "repos/$REPO/releases" \
-              -f tag_name="$TAG" \
-              -f name="gg-coder $TAG" \
-              -f body="$body" \
-              -F draft=false -F prerelease=false --jq .id) && break
+            # Look up first: a create that 500s may still have made the release.
+            # List by tag_name, because `releases/tags/{tag}` cannot see drafts.
+            if found=$(gh api "repos/$REPO/releases?per_page=100" \
+              --jq "[.[] | select(.tag_name == \"$TAG\")][0].id // empty"); then
+              if [[ -n "$found" ]]; then
+                id="$found"
+                break
+              fi
+              id=$(gh api -X POST "repos/$REPO/releases" \
+                -f tag_name="$TAG" \
+                -f name="gg-coder $TAG" \
+                -f body="$body" \
+                -F draft=true -F prerelease=false --jq .id) && break
+            fi
             id=""
             echo "Release lookup/create failed (attempt $attempt); retrying" >&2
             sleep $((attempt * 10))
@@ -151,10 +167,10 @@ jobs:
           - platform: ubuntu-22.04
             args: "--bundles deb,rpm"
     runs-on: ${{ matrix.platform }}
-    # Signing + notarization + per-OS installer builds; observed ~15-20 min on
-    # macOS/Windows. The Linux leg spends ~50 min in tauri's RPM bundler alone
-    # (the .deb takes ~25 s), so 60 min cancelled it before upload.
-    timeout-minutes: 100
+    # Signing + notarization + per-OS installer builds; ~10-16 min per leg.
+    # The Linux RPM step took ~45 min until the 272 MB CUDA provider was
+    # pruned from the sidecar (prune-native-payloads.mjs).
+    timeout-minutes: 45
     environment:
       name: desktop-production
       url: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}
@@ -215,12 +231,15 @@ jobs:
         with:
           targets: ${{ startsWith(matrix.platform, 'macos') && 'aarch64-apple-darwin' || '' }}
 
-      # Same cache as the ci.yml app job: the Tauri dependency tree is large
-      # and identical across runs; without this every tag rebuilds it from
-      # scratch on every matrix leg.
+      # Restore-only. A tag run can't restore caches saved under another tag,
+      # so release-cache.yml saves this key on main (the one ref every tag can
+      # read). Saving here would only add ~1.3 GB of unreachable cache per
+      # release and evict main's caches.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: gg-app/src-tauri
+          shared-key: tauri-release
+          save-if: false
 
       - name: Linux system deps (tauri)
         if: runner.os == 'Linux'
@@ -336,3 +355,138 @@ jobs:
           # (default true; kept explicit because the updater depends on it).
           uploadUpdaterJson: true
           args: ${{ matrix.args }}
+
+  # The only job that makes the release public. Runs after every build leg has
+  # uploaded; any failure leaves the release a draft that users never see.
+  publish:
+    needs: [create-release, release]
+    runs-on: ubuntu-latest
+    # Up to 60 min waiting for CI, plus the checks.
+    timeout-minutes: 75
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      RELEASE_ID: ${{ needs.create-release.outputs.id }}
+    steps:
+      # Fail closed: no CI run for the tagged commit within 10 min, a run still
+      # going after 60 min, or any conclusion other than success stops here.
+      - name: Wait for CI to pass on the tagged commit
+        shell: bash
+        run: |
+          set -uo pipefail
+          start=$SECONDS
+          while :; do
+            if run=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=1" \
+              --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion // "none") \(.html_url)"'); then
+              if [[ -z "$run" ]]; then
+                if (( SECONDS - start > 600 )); then
+                  echo "No CI run on push for $GITHUB_SHA after 10 min. CI only runs on the tip of a push to main, so tag the pushed HEAD. The release stays a draft." >&2
+                  exit 1
+                fi
+              else
+                read -r id status conclusion url <<<"$run"
+                echo "CI run $id: $status ($conclusion) $url"
+                if [[ "$status" == "completed" ]]; then
+                  if [[ "$conclusion" == "success" ]]; then
+                    break
+                  fi
+                  echo "CI on $GITHUB_SHA concluded '$conclusion': $url" >&2
+                  echo "The release stays a draft. Fix CI (or re-run a flaky run), then re-run this job." >&2
+                  exit 1
+                fi
+              fi
+            else
+              echo "CI run lookup failed; retrying" >&2
+            fi
+            if (( SECONDS - start > 3600 )); then
+              echo "CI on $GITHUB_SHA did not finish within 60 min. The release stays a draft; re-run this job once it passes." >&2
+              exit 1
+            fi
+            sleep 30
+          done
+
+      - name: Verify every installer and latest.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          assets=$(gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" --paginate \
+            --jq '.[] | "\(.id) \(.name)"')
+          echo "$assets"
+          names=$(cut -d' ' -f2- <<<"$assets")
+          missing=0
+          for suffix in '\.dmg' '\.app\.tar\.gz' '\.app\.tar\.gz\.sig' \
+            '\.msi' '\.msi\.sig' '-setup\.exe' '-setup\.exe\.sig' \
+            '\.deb' '\.deb\.sig' '\.rpm' '\.rpm\.sig'; do
+            if ! grep -E -e "${suffix}\$" <<<"$names" | grep -qF "$version"; then
+              echo "Missing release asset: *$version*${suffix//\\/}" >&2
+              missing=1
+            fi
+          done
+          json_id=$(awk '$2 == "latest.json" { print $1 }' <<<"$assets")
+          if [[ -z "$json_id" ]]; then
+            echo "Missing release asset: latest.json" >&2
+            missing=1
+          fi
+          (( missing == 0 )) || { echo "The release stays a draft." >&2; exit 1; }
+
+          gh api "repos/$REPO/releases/assets/$json_id" -H "Accept: application/octet-stream" > latest.json
+          ids=$(cut -d' ' -f1 <<<"$assets" | jq -R . | jq -s .)
+          problems=$(jq -r --arg v "$version" --arg tag "$TAG" --argjson ids "$ids" '
+            [ (if .version != $v and .version != ("v" + $v) then "version is \(.version), expected \($v)" else empty end),
+              ( ["darwin-aarch64", "windows-x86_64", "linux-x86_64"][] as $p
+                | select(.platforms[$p] == null) | "platform \($p) is missing" ),
+              ( .platforms | to_entries[] | .key as $k | .value.url as $u
+                | if ($u | test("untagged-")) then "\($k) links a draft URL: \($u)"
+                  elif ($u | test("/releases/assets/[0-9]+$")) then
+                    (($u | capture("/releases/assets/(?<id>[0-9]+)$").id) as $id
+                      | if ($ids | any(. == $id)) then empty
+                        else "\($k) links an asset outside this release: \($u)" end)
+                  elif ($u | contains("/releases/download/" + $tag + "/")) then empty
+                  else "\($k) has an unexpected URL: \($u)" end ),
+              ( .platforms | to_entries[] | select((.value.signature // "") == "")
+                | "\(.key) has no signature" )
+            ] | .[]' latest.json)
+          if [[ -n "$problems" ]]; then
+            echo "latest.json is not publishable:" >&2
+            echo "$problems" >&2
+            echo "The release stays a draft." >&2
+            exit 1
+          fi
+          echo "latest.json OK for $version"
+
+      - name: Publish the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            gh api -X PATCH "repos/$REPO/releases/$RELEASE_ID" \
+              -F draft=false -f make_latest=true --jq '"Published \(.html_url)"' && exit 0
+            echo "Publish failed (attempt $attempt); retrying" >&2
+            sleep $((attempt * 10))
+          done
+          echo "Could not publish release $RELEASE_ID; it is still a draft." >&2
+          exit 1
+
+      # The updater reads this exact URL; prove it now serves this version.
+      - name: Verify the updater endpoint
+        shell: bash
+        run: |
+          set -uo pipefail
+          version="${TAG#v}"
+          url="https://github.com/$REPO/releases/latest/download/latest.json"
+          for attempt in 1 2 3 4 5 6; do
+            got=$(curl -fsSL "$url" | jq -r .version) && \
+              [[ "$got" == "$version" || "$got" == "v$version" ]] && {
+                echo "Updater endpoint serves $got"
+                exit 0
+              }
+            echo "Updater endpoint returned '${got:-nothing}', expected $version (attempt $attempt)" >&2
+            sleep $((attempt * 10))
+          done
+          echo "The release is public but $url does not serve $version." >&2
+          exit 1

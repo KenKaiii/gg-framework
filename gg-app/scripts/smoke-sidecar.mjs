@@ -274,6 +274,21 @@ function smokeLeanPayload() {
   console.log("smoke: bundled payload is lean (no source maps, no browser onnx wasm)");
 }
 
+/**
+ * The shipped onnxruntime-node must still load on the bundled runtime after
+ * prune-native-payloads drops the other platforms and the GPU providers.
+ */
+function smokeOnnxRuntime(node) {
+  const pkg = join(srcTauri, "sidecar", "node_modules", "onnxruntime-node");
+  if (!existsSync(pkg)) fail(`bundled onnxruntime-node missing: ${pkg}`);
+  const script = `const ort = require(${JSON.stringify(pkg)});
+const names = ort.listSupportedBackends().map((b) => b.name);
+if (!names.includes("cpu")) throw new Error("no cpu backend: " + names.join(","));
+console.log(names.join(","));`;
+  const backends = execFileSync(node, ["-e", script], { encoding: "utf8" }).trim();
+  console.log(`smoke: onnxruntime-node loads (backends: ${backends})`);
+}
+
 async function main() {
   if (!existsSync(sidecar)) fail(`bundled sidecar missing: ${sidecar}`);
   if (!existsSync(complianceSkill))
@@ -287,6 +302,7 @@ async function main() {
   smokeMotionBundle(node);
   smokeClaudeAgentSdk();
   smokeLeanPayload();
+  smokeOnnxRuntime(node);
 
   const child = spawn(node, [sidecar], {
     env: { ...process.env, GG_APP_PORT: "0", GG_APP_CWD: process.cwd() },
