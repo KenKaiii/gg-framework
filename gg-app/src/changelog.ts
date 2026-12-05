@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.139.0",
+    date: "2026-12-06",
+    items: [
+      "Sessions open in a blink. I start reading a chat the moment your pointer lands on it, so a click puts it on screen in about `40 ms`, already sitting at the right spot with zero jumping. Launching got the same treatment: your last chat is back in about `half a second`, twice as fast as before.",
+      "Replies now stream in butter smooth. I hunted down a hidden hitch that froze the whole window every time a reply started or finished, and it got worse the longer your chat grew. Now it's `0` dropped frames, and scrolling up to read while GG is still writing holds perfectly still.",
+      "The sidebar is calm and steady. Rows glide when they move and fade out when they leave, switching modes fades the list in instead of snapping, every working spinner turns in step, and nothing redraws while you're just sitting there.",
+      "Started a new session and wandered off before typing? It now stays at the top of its project with your draft right where you left it, and you can `Close` it from the right-click menu whenever you're done.",
+      "GG Coder has a new eye for design. The `ui-design` skill checks color, contrast and the tired look-alike styles AI apps keep shipping, so the interfaces it builds for you look crafted, not generated.",
+    ],
+  },
+  {
     version: "0.138.0",
     date: "2026-12-05",
     items: [
