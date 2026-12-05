@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.138.0",
+    date: "2026-12-05",
+    items: [
+      "Your sidebar finally keeps up with you. A new `Now` section gathers everything live across every project: what needs you, what's working, and what finished while you were away. Every session shows its status in plain words on a second line, projects show just their last two days, and sleepy ones tuck themselves into `Quiet`. Sessions glide into place as they change, and the one you're in never jumps out from under you.",
+      "Hopping between sessions is instant now. I keep your last `5` chats ready, so switching back shows them immediately, and the loading placeholder only appears when something is genuinely slow.",
+      "The mode buttons on the rail take you straight back to the session you were last in, and a little dot tells you when something finished there while you weren't looking.",
+      "Starting fresh takes one step: hit `New` beside Projects, give it a name, and I create the folder and open a session in it.",
+    ],
+  },
+  {
     version: "0.137.0",
     date: "2026-12-05",
     items: [
