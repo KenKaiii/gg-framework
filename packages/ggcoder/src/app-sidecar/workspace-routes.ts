@@ -7,7 +7,7 @@ import {
   defaultExportFilename,
 } from "@kenkaiiii/gg-engine/internal/core/session-export.js";
 import { discoverProjects } from "@kenkaiiii/gg-engine/internal/core/project-discovery.js";
-import { listWorktrees } from "./worktrees.js";
+import { managedWorktreePaths } from "./worktrees.js";
 import { goalsRoot } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import { CHAT_FOLDER_NAME } from "../chat-agents/shared.js";
 
@@ -166,9 +166,7 @@ export function handleWorkspaceRoutes(
     // conversations (moved there from the branch picker) are listed here.
     const worktrees = requestedAgent
       ? Promise.resolve([])
-      : listWorktrees(target, path.join(ctx.paths.agentDir, "worktrees"))
-          .then((list) => (list?.worktrees ?? []).filter((w) => w.managed).map((w) => w.path))
-          .catch(() => []);
+      : managedWorktreePaths(target, path.join(ctx.paths.agentDir, "worktrees")).catch(() => []);
     const params = new URL(url, `http://${ctx.host}`).searchParams;
     const limit = params.get("limit");
     const query = params.get("q");

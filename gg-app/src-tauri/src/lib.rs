@@ -48,8 +48,6 @@ use tauri::{
 };
 
 mod auth;
-#[cfg(feature = "bench-control")]
-mod bench_control;
 mod close_guard;
 mod commands;
 mod daemon;
@@ -342,8 +340,6 @@ pub fn run() {
             // single default `main` window. Windows are built in code (not from
             // config) so macOS gets `hidden_title(true)` via the builder.
             restore_or_default_windows(&app.handle().clone())?;
-            #[cfg(feature = "bench-control")]
-            bench_control::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {

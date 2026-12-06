@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createDetachedSessions, type DetachableSession } from "./detached-sessions.js";
+import {
+  createDetachedSessions,
+  reattachConversation,
+  type DetachableSession,
+} from "./detached-sessions.js";
 
 function setup() {
   const live = new Map<
@@ -224,5 +228,34 @@ describe("why a session stays without a window", () => {
     expect(reg.reasonFor("a")).toBe("waiting on the user");
     a.waiting = false;
     expect(reg.reasonFor("a")).toBeNull();
+  });
+});
+
+describe("reattachConversation", () => {
+  // Compaction moved the conversation to a new file while it worked in the
+  // background; a window reopening it by the old path must get that session back.
+  it("finds a detached session through the conversation's newest checkpoint", async () => {
+    const { add, reg } = setup();
+    add("a", "/s/compacted.jsonl", true);
+    reg.detach("a");
+    const newest = vi.fn(async () => "/s/compacted.jsonl");
+    await expect(
+      reattachConversation(reg, "/s/original.jsonl", "code", "general", newest),
+    ).resolves.toBe("a");
+    expect(reg.size).toBe(0);
+  });
+
+  it("skips the lookup when the path matches, and misses an unrelated conversation", async () => {
+    const { add, reg } = setup();
+    add("a", "/s/a.jsonl", true);
+    reg.detach("a");
+    const newest = vi.fn(async (p: string) => p);
+    await expect(reattachConversation(reg, "/s/a.jsonl", "code", "general", newest)).resolves.toBe(
+      "a",
+    );
+    expect(newest).not.toHaveBeenCalled();
+    await expect(
+      reattachConversation(reg, "/s/b.jsonl", "code", "general", newest),
+    ).resolves.toBeNull();
   });
 });

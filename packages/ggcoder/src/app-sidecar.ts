@@ -68,6 +68,7 @@ import {
   type KenModelPref,
 } from "@kenkaiiii/gg-engine/internal/core/ken-model.js";
 import type { RunOutcome } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { SessionManager } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import {
   AuthStorage,
   dualAuthProvider,
@@ -162,7 +163,7 @@ import { createAskUserTool } from "@kenkaiiii/gg-engine/internal/tools/ask-user.
 import { createUsageService } from "./app-sidecar/usage.js";
 import { daemonReadBody, daemonJson, json } from "./app-sidecar/http.js";
 import { runJsonModeIfRequested } from "./app-sidecar/json-mode.js";
-import { createDetachedSessions } from "./app-sidecar/detached-sessions.js";
+import { createDetachedSessions, reattachConversation } from "./app-sidecar/detached-sessions.js";
 import {
   type SseClient,
   type WorkspaceMode,
@@ -805,7 +806,11 @@ async function main(): Promise<void> {
         const sessionPath =
           typeof body.sessionPath === "string" && body.sessionPath ? body.sessionPath : undefined;
         // Still working in the background since a window left it: take it back.
-        const liveId = sessionPath ? detached.reattach(sessionPath, mode, chatAgent) : null;
+        const liveId = sessionPath
+          ? await reattachConversation(detached, sessionPath, mode, chatAgent, (stale) =>
+              new SessionManager(paths.sessionsDir).resolveCanonicalSession(stale, requestedCwd),
+            )
+          : null;
         const live = liveId ? sessions.get(liveId) : undefined;
         if (live) {
           log("INFO", "app-sidecar", "detached session reattached", { id: live.id });

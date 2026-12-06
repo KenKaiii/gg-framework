@@ -281,6 +281,21 @@ describe("ShipButton", () => {
     expect(screen.getByRole("button", { name: "Commit 3 files" })).toBeDefined();
   });
 
+  it("shows only the new project's own status when the project changes", async () => {
+    // Regression: the key kept the last project's status until the new one's read landed.
+    stateMock.mockResolvedValue(status());
+    const view = render(<ShipButton {...props()} project="/one" />);
+    await screen.findByRole("button", { name: "Commit 3 files" });
+    stateMock.mockReturnValue(new Promise(() => {}));
+    view.rerender(<ShipButton {...props()} project="/two" live={false} />);
+    expect(screen.queryByRole("button", { name: "Commit 3 files" })).toBeNull();
+    // Back on a project it has read: its key shows at once, without asking again.
+    stateMock.mockClear();
+    view.rerender(<ShipButton {...props()} project="/one" live={false} />);
+    expect(screen.getByRole("button", { name: "Commit 3 files" })).toBeDefined();
+    expect(stateMock).not.toHaveBeenCalled();
+  });
+
   it("pulls without a confirm", async () => {
     stateMock.mockResolvedValue(status({ kind: "pull", label: "Pull", canBranch: false }));
     shipMock.mockResolvedValue({ ok: true, result: { ...result, kind: "pull", pulled: true } });

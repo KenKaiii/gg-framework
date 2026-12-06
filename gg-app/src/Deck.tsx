@@ -982,9 +982,7 @@ function RadioPanel({ radio, onClose }: { radio: Radio; onClose: () => void }): 
     <div className="deck-panel">
       <PanelHead title="Radio" meta={current !== null ? "Playing" : undefined} onClose={onClose} />
       <div className="deck-list radio-list" role="listbox" aria-label="Stations">
-        {stations.length === 0 && (
-          <RowsSkeleton rows={6} lead={false} trail={false} label="Loading stations…" />
-        )}
+        {stations.length === 0 && <RowsSkeleton rows={6} label="Loading stations…" />}
         {stations.map((station) => (
           <div
             key={station.id}

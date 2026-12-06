@@ -106,6 +106,19 @@ export function nextHeld(
   return same ? prev : next;
 }
 
+/**
+ * Pure: a project's rows as listed, in the project's own order. The open
+ * session counts among the recent few, so recent-then-older would lift it
+ * above the rows it sits under whenever both show: opening it moved it.
+ */
+export function inProjectOrder(
+  project: SidebarProject,
+  rows: readonly SidebarSession[],
+): SidebarSession[] {
+  const at = new Map(project.sessions.map((s, i) => [s.key, i]));
+  return [...rows].sort((a, b) => (at.get(a.key) ?? -1) - (at.get(b.key) ?? -1));
+}
+
 function nowRank(s: SidebarSession): number {
   if (s.status === "ask") return 0;
   if (s.status === "run") return 1;

@@ -195,6 +195,17 @@ export interface ParkedSession {
   sessionPath: string;
 }
 
+/** Pure: the parked sessions without one that was deleted, so its row doesn't outlive its file. */
+export function withoutParked(
+  parked: readonly ParkedSession[],
+  sessionPath: string,
+): readonly ParkedSession[] {
+  const key = sessionKey(sessionPath);
+  return parked.some((s) => sessionKey(s.sessionPath) === key)
+    ? parked.filter((s) => sessionKey(s.sessionPath) !== key)
+    : parked;
+}
+
 /**
  * Pure: a "New session" row, at the top of its project as it was while open,
  * for each session this window left unsent, so switching away doesn't lose it
@@ -203,6 +214,7 @@ export interface ParkedSession {
 export function withParkedNew(
   projects: SidebarProject[],
   parked: readonly ParkedSession[],
+  marks: SessionMarks = NO_MARKS,
 ): SidebarProject[] {
   let out = projects;
   for (const { cwd, sessionPath } of parked) {
@@ -210,7 +222,9 @@ export function withParkedNew(
     const key = sessionKey(sessionPath);
     if (out.some((p) => p.sessions.some((s) => s.path !== null && sessionKey(s.path) === key)))
       continue;
+    if (marks.archived.has(key) && !marks.showArchived) continue;
     const row: SidebarSession = {
+      ...markFlags(sessionPath, marks),
       key: sessionPath,
       title: "New session",
       path: sessionPath,
@@ -249,13 +263,24 @@ export interface SidebarProject {
 export const SIDEBAR_PROJECTS = 8;
 export { SIDEBAR_SESSIONS };
 
-/** Pure: the projects the sidebar lists: the most recent few, plus every pinned one. */
+/** A project not worked in for this long leaves the sidebar, unless it's pinned. */
+export const SIDEBAR_ACTIVE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Pure: the projects the sidebar lists: the most recent few worked in this
+ * past month, plus every pinned one. `nowMs` is for tests.
+ */
 export function sidebarProjectList(
   projects: readonly DiscoveredProject[],
   pinnedProjects: readonly string[],
+  nowMs = Date.now(),
 ): DiscoveredProject[] {
   const pinned = new Set(pinnedProjects.map(norm));
-  return projects.filter((p, i) => i < SIDEBAR_PROJECTS || pinned.has(norm(p.path)));
+  const cutoff = nowMs - SIDEBAR_ACTIVE_MS;
+  let recent = 0;
+  return projects.filter(
+    (p) => pinned.has(norm(p.path)) || (p.lastActiveMs >= cutoff && recent++ < SIDEBAR_PROJECTS),
+  );
 }
 
 /** Pure: a list cut to `limit` rows, keeping every pinned row (they lead the Pinned section). */
@@ -292,6 +317,15 @@ function rowTitle(s: RecentSession): string {
  * session's own mark (done) until it starts something, so opening it doesn't
  * wipe its ✓.
  */
+/** An open session reads "now" only once it does something; just opened, it keeps its listed time. */
+function liveWhen(
+  w: WindowSession,
+  row: SidebarSession | null | undefined,
+  status: SessionStatus,
+): string {
+  return row && w.status === "idle" && !working(status) ? row.when : "now";
+}
+
 function keptStatus(
   w: WindowSession,
   row: SidebarSession | null | undefined,
@@ -404,15 +438,18 @@ export function mergeSidebar(
     const row = live_path
       ? project.sessions.find((s) => s.path !== null && sessionKey(s.path) === live_path)
       : undefined;
+    const status = keptStatus(w, row, background);
     const live: SidebarSession = {
       key: w.sessionPath ?? `window:${w.label}`,
       title: liveTitle(w, row, "New session"),
       path: w.sessionPath,
-      status: keptStatus(w, row, background),
+      status,
       windowLabel: w.label,
       here: w.label === self,
       mode: w.mode,
-      when: "now",
+      when: liveWhen(w, row, status),
+      // An open session stays listed even archived, so its menu can still unarchive it.
+      ...(w.sessionPath ? markFlags(w.sessionPath, marks) : {}),
     };
     if (row) Object.assign(row, live);
     else project.sessions.unshift(live);
@@ -1128,15 +1165,16 @@ export function mergeModeSessions(
     const row = at
       ? project.sessions.find((s) => s.path !== null && sessionKey(s.path) === at)
       : null;
+    const status = keptStatus(w, row, background);
     const live: SidebarSession = {
       key: w.sessionPath ?? `window:${w.label}`,
       title: liveTitle(w, row, mode === "chat" ? "New chat" : "New video"),
       path: w.sessionPath,
-      status: keptStatus(w, row, background),
+      status,
       windowLabel: w.label,
       here: w.label === self,
       mode,
-      when: "now",
+      when: liveWhen(w, row, status),
       chatAgent: row?.chatAgent,
     };
     if (row) Object.assign(row, live);

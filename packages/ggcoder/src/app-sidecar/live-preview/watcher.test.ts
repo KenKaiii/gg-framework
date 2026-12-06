@@ -128,6 +128,7 @@ describe("watchProject folder by folder (Linux)", () => {
       settleMs: 120,
       byFolder: true,
     });
+    await listening(batches);
     await fs.writeFile(path.join(dir, "node_modules", "dep", "index.js"), "x");
     await fs.mkdir(path.join(dir, "src", "new"));
     await wait(100);
@@ -135,5 +136,19 @@ describe("watchProject folder by folder (Linux)", () => {
     await until(() => batches.flat().some((f) => f.endsWith("page.html")));
     expect(batches.flat()).toContain(path.join(dir, "src", "new", "page.html"));
     expect(batches.flat().some((f) => f.includes("node_modules"))).toBe(false);
-  });
+  }, 20_000);
+
+  it("reports files already in a new folder when its watch starts", async () => {
+    const batches: string[][] = [];
+    watcher = watchProject([dir], (files) => batches.push(files), {
+      settleMs: 120,
+      byFolder: true,
+    });
+    await listening(batches);
+    // Written before the new folder's own watch can exist.
+    await fs.mkdir(path.join(dir, "src", "fresh", "deep"), { recursive: true });
+    await fs.writeFile(path.join(dir, "src", "fresh", "deep", "page.html"), "<p>hi</p>");
+    await until(() => batches.flat().some((f) => f.endsWith("page.html")));
+    expect(batches.flat()).toContain(path.join(dir, "src", "fresh", "deep", "page.html"));
+  }, 20_000);
 });

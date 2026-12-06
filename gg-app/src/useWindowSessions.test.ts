@@ -15,13 +15,16 @@ import type { DiscoveredProject, GoalSummary, RecentSession, WindowSession } fro
 import {
   pendingOpenLanded,
   withParkedNew,
+  withoutParked,
   withPendingOpen,
   withPendingOpenRows,
   type PendingOpen,
   type SidebarProject,
   type SidebarSession,
+  SIDEBAR_PROJECTS,
   SIDEBAR_SESSIONS,
   continuedSidebar,
+  sidebarProjectList,
   prefetchLimit,
   withPage,
   mergeGoals,
@@ -39,7 +42,7 @@ import {
 const project = (name: string): DiscoveredProject => ({
   name,
   path: `/Users/me/${name}`,
-  lastActiveMs: 0,
+  lastActiveMs: Date.now(),
   lastActiveDisplay: "1h",
   sources: ["ggcoder"],
 });
@@ -69,6 +72,20 @@ describe("mergeSidebar", () => {
     ],
     ["/Users/me/rusty-parser", [session("r", "1", "Nested comment tokenizer\nmore")]],
   ]);
+
+  // Regression: opening a 5h-old session relabelled its row "now".
+  it("keeps an opened session's listed time until it does something", () => {
+    const opened = session("a", "3");
+    const rowOf = (status: WindowSession["status"]) =>
+      mergeSidebar(
+        projects,
+        sessions,
+        [win("main", { cwd: "/Users/me/aurora-store", sessionPath: opened.path, status })],
+        "main",
+      )[0]!.sessions.find((s) => s.path === opened.path);
+    expect(rowOf("idle")).toMatchObject({ here: true, when: "2h" });
+    expect(rowOf("run")).toMatchObject({ here: true, when: "now" });
+  });
 
   // Regression: a Fix all session runs in a GG-made worktree that its project
   // lists. Opening one left its row a plain ✓, never highlighted, because the
@@ -102,6 +119,21 @@ describe("mergeSidebar", () => {
         "main",
       );
       expect(only(out)[0]).toMatchObject({ path: next, here: true, status: "run" });
+    });
+
+    it("keeps the open session listed when archived, flagged so it can be unarchived", () => {
+      const marks = { ...NO_MARKS, archived: new Set([sessionKey(step.path)]) };
+      const out = mergeSidebar(
+        [project("aurora-store")],
+        listed,
+        [win("main", { cwd: tree, sessionPath: step.path })],
+        "main",
+        marks,
+      );
+      expect(only(out).find((s) => s.path === step.path)).toMatchObject({
+        here: true,
+        archived: true,
+      });
     });
 
     it("places a run's first session by the project it names, before any is listed", () => {
@@ -907,6 +939,32 @@ describe("withPendingOpen (a clicked session lights up before it has opened)", (
     expect(withParkedNew([], [{ cwd: "/q", sessionPath: "/s/q" }])[0]!.path).toBe("/q");
   });
 
+  it("hides an archived parked row unless archived rows are shown, and flags its marks", () => {
+    const left = [{ cwd: "/p", sessionPath: "/s/new" }];
+    const archived = { ...NO_MARKS, archived: new Set([sessionKey("/s/new")]) };
+    expect(withParkedNew([project("/p", [])], left, archived)[0]!.sessions).toEqual([]);
+    const shown = withParkedNew([project("/p", [])], left, { ...archived, showArchived: true });
+    expect(shown[0]!.sessions[0]).toMatchObject({ path: "/s/new", archived: true });
+    const pinned = { ...NO_MARKS, pinned: new Set([sessionKey("/s/new")]) };
+    expect(withParkedNew([project("/p", [])], left, pinned)[0]!.sessions[0]).toMatchObject({
+      pinned: true,
+    });
+  });
+
+  it("drops a deleted session's parked row, keeping the others", () => {
+    const parked = [
+      { cwd: "/p", sessionPath: "/s/gone" },
+      { cwd: "/p", sessionPath: "/s/kept" },
+    ];
+    expect(withoutParked(parked, "/s/gone")).toEqual([{ cwd: "/p", sessionPath: "/s/kept" }]);
+    expect(
+      withParkedNew([project("/p", [])], withoutParked(parked, "/s/gone"))[0]!.sessions.map(
+        (s) => s.path,
+      ),
+    ).toEqual(["/s/kept"]);
+    expect(withoutParked(parked, "/s/other")).toBe(parked);
+  });
+
   it("lists a clicked session its project doesn't show yet at the top", () => {
     const out = withPendingOpen([project("/p", [row("/s/a", true)])], pending(row("/s/old")));
     expect(out[0]!.sessions.map((s) => [s.path, s.here])).toEqual([
@@ -995,5 +1053,29 @@ describe("a background run that just ended", () => {
     expect(outcomeStatus("unverified")).toBe("ok");
     expect(outcomeStatus("failed")).toBe("bad");
     expect(outcomeStatus("aborted")).toBe("stop");
+  });
+});
+
+describe("sidebarProjectList", () => {
+  const at = (name: string, daysAgo: number): DiscoveredProject => ({
+    ...project(name),
+    lastActiveMs: NOW - daysAgo * 86_400_000,
+  });
+  const NOW = Date.UTC(2026, 11, 6);
+
+  it("lists projects worked in this past month, and a pinned one however old", () => {
+    const listed = sidebarProjectList(
+      [at("fresh", 1), at("stale", 45), at("pinned-old", 90)],
+      ["/Users/me/pinned-old"],
+      NOW,
+    );
+    expect(listed.map((p) => p.name)).toEqual(["fresh", "pinned-old"]);
+  });
+
+  it("fills the recent few from the month's projects only", () => {
+    const month = Array.from({ length: 10 }, (_, i) => at(`p${i}`, i));
+    const listed = sidebarProjectList([at("stale", 40), ...month], [], NOW);
+    expect(listed).toHaveLength(SIDEBAR_PROJECTS);
+    expect(listed[0]?.name).toBe("p0");
   });
 });

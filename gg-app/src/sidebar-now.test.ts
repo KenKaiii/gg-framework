@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   RECENT_MS,
   arrangeSidebar,
+  inProjectOrder,
   isLive,
   nextFinishing,
   nextHeld,
@@ -195,5 +196,18 @@ describe("nextFinishing", () => {
     expect(nextFinishing(unreadDone, [row("a")], new Set()).linger.size).toBe(0);
     const working = nextFinishing(empty, [row("h", { status: "run", here: true })], new Set());
     expect(nextFinishing(working, [row("h", { here: true })], new Set()).linger.size).toBe(0);
+  });
+});
+
+describe("inProjectOrder", () => {
+  it("keeps an opened row past the recent few where it was", () => {
+    // Regression: opening the fifth row lifted it into the recent three, so with
+    // the list shown in full it jumped above the rows it sat under.
+    const rows = ["a", "b", "c", "d", "e", "f"].map((k) => row(k, { here: k === "e" }));
+    const p = project("app", rows);
+    const [slice] = arrangeSidebar({ projects: [p], unread: new Set(), nowMs: NOW }).active;
+    expect(slice!.recent.map((s) => s.key)).toEqual(["a", "b", "e"]);
+    const shown = inProjectOrder(p, [...slice!.recent, ...slice!.older]);
+    expect(shown.map((s) => s.key)).toEqual(["a", "b", "c", "d", "e", "f"]);
   });
 });

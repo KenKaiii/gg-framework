@@ -62,7 +62,7 @@ export function SteroidsPage({ status, onStatus }: Props): React.ReactElement {
   return (
     <SetSection title="Corpus">
       {!status ? (
-        <RowsSkeleton rows={2} lead={false} label="Checking Steroids…" />
+        <RowsSkeleton rows={2} label="Checking Steroids…" />
       ) : status.connected ? (
         <SetRow name="Status" desc={corpusSummary(status)} on>
           <Val glyph={"✓"} tone="ok">

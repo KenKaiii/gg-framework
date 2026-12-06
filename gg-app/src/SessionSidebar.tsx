@@ -23,6 +23,7 @@ import { usePinDrag, type PinHandleProps, type PinItemProps } from "./usePinDrag
 import { useSidebarGlide } from "./sidebar-glide";
 import {
   arrangeSidebar,
+  inProjectOrder,
   nextFinishing,
   nextHeld,
   placementOf,
@@ -691,7 +692,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         </div>
         {open && listed && (
           <div id={listId}>
-            {[...recent, ...(olderOpen ? older : [])].map((s) => (
+            {inProjectOrder(p, olderOpen ? [...recent, ...older] : recent).map((s) => (
               <SessionRow
                 key={s.key}
                 session={s}
@@ -871,9 +872,7 @@ export const SessionSidebar = memo(function SessionSidebar({
             />
             {sectionOpen(view) &&
               (!modeList || modeList.loading ? (
-                <div className="side-skeleton">
-                  <RowsSkeleton rows={4} trail={false} />
-                </div>
+                <RowsSkeleton className="side-skeleton" rows={4} />
               ) : modeList.error ? (
                 <p className="side-note">{modeList.error}</p>
               ) : modeRows.length === 0 ? (
@@ -935,9 +934,7 @@ export const SessionSidebar = memo(function SessionSidebar({
             {sectionOpen("projects") && (
               <div id="side-projects">
                 {loading ? (
-                  <div className="side-skeleton">
-                    <RowsSkeleton rows={4} trail={false} label="Loading projects…" />
-                  </div>
+                  <RowsSkeleton className="side-skeleton" rows={4} label="Loading projects…" />
                 ) : projectList.length === 0 ? (
                   <p className="side-note">
                     {query

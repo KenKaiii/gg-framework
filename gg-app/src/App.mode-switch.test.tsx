@@ -134,7 +134,7 @@ describe("switching modes over an open session", () => {
       {
         name: "other",
         path: "/workspaces/other",
-        lastActiveMs: 0,
+        lastActiveMs: Date.now(),
         lastActiveDisplay: "1h",
         sources: ["ggcoder"],
       },

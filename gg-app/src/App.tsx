@@ -88,7 +88,7 @@ import {
   type PrRef,
 } from "./agent";
 import { changesReply, latestPrCards, prCardAnswers, prCardItem, shipReply } from "./pr-card";
-import { ShipButton, shippedToast } from "./GitShipModal";
+import { refreshShipStatus, ShipButton, shippedToast } from "./GitShipModal";
 import {
   answerAskItem,
   askItemFor,
@@ -171,6 +171,7 @@ import {
   useModeList,
   useSidebarProjects,
   withParkedNew,
+  withoutParked,
   withPendingOpen,
   type ParkedSession,
   withPendingOpenRows,
@@ -181,7 +182,6 @@ import {
 } from "./useWindowSessions";
 import { routeSessionClick, sessionView, sidebarViewFor } from "./sidebar-routing";
 import { useSetupReady } from "./useSetupReady";
-import { benchOpenMark, useBenchOpen } from "./bench-open";
 import { TAIL_FIRST_ROWS, useTailFirst } from "./useTailFirst";
 
 /** How long a clicked row stays marked opening after its session opened, at most. */
@@ -243,7 +243,7 @@ import { useFixAll } from "./useFixAll";
 import { AppPreview, type PickedOnPage } from "./AppPreview";
 import { useAppPreview } from "./useAppPreview";
 import { devUrlFor, pickedLabel } from "./preview-pages";
-import { sessionKey, setProjectPinned } from "./session-marks";
+import { sessionKey, setProjectPinned, useSessionMarks } from "./session-marks";
 import { useUnreadViews } from "./session-unread";
 import { draftKey, useSessionDrafts } from "./session-drafts";
 import { useSessionAttachments } from "./session-attachments";
@@ -324,6 +324,25 @@ const SCHEDULE_COMMAND: SlashCommand = {
 export type { Item, TranscriptImage } from "./transcript-item";
 
 /** A session's title for the sidebar and title row: its first prompt, one line. */
+/** What the title row shows of a clicked session before its state loads. */
+interface OpeningHead {
+  cwd: string;
+  sessionPath: string | null;
+  title: string | null;
+  chatAgent?: SidebarSession["chatAgent"];
+}
+
+/** None for a goal: its row reads "Goal" and its own name once it loads. */
+function openingHeadOf(session: SidebarSession, project: SidebarProject): OpeningHead | undefined {
+  if (session.goal) return undefined;
+  return {
+    cwd: project.path,
+    sessionPath: session.path,
+    title: session.title || null,
+    chatAgent: session.chatAgent,
+  };
+}
+
 function sessionTitleOf(prompt: string | null | undefined): string {
   const text = prompt?.replace(/\s+/g, " ").trim() ?? "";
   if (!text) return "New session";
@@ -580,6 +599,18 @@ function App(): React.ReactElement {
   // alongside the count because the sidecar is the source of truth for both.
   const [queuedMessages, updateQueuedMessages] = useState<QueuedMessage[]>([]);
   const [state, setState] = useState<AgentState | null>(null);
+  // The clicked session's folder and title, for the title row while its state loads.
+  const [openingHead, setOpeningHead] = useState<OpeningHead | null>(null);
+  // Its row's title, the last word on what the opened session is called: some
+  // (a Fix all step Ken sent) have no prompt or saved title of their own.
+  const openedTitle =
+    openingHead &&
+    (!state ||
+      (state.sessionPath &&
+        openingHead.sessionPath &&
+        sessionKey(state.sessionPath) === sessionKey(openingHead.sessionPath)))
+      ? openingHead.title
+      : null;
   // The sidebar list to keep while a switched-to workspace loads (sidebarViewFor).
   const [loadingView, setLoadingView] = useState<SidebarView | null>(null);
   // Transient "KEN IS ON"/"KEN IS OFF" takeover banner shown when Autopilot
@@ -1243,7 +1274,9 @@ function App(): React.ReactElement {
   // A chat is titled by its first prompt: the saved one survives compaction,
   // the transcript's covers a new chat before the next state refresh.
   const chatHeaderTitle =
-    workspaceMode === "chat" ? chatTitle(state?.sessionTitle ?? firstUserPrompt(items)) : null;
+    workspaceMode === "chat"
+      ? chatTitle(state?.sessionTitle ?? firstUserPrompt(items) ?? openedTitle)
+      : null;
 
   // Keep the native window title aligned with the visible title-bar context.
   useEffect(() => {
@@ -1535,6 +1568,7 @@ function App(): React.ReactElement {
         listTasks(),
         listHistory(),
       ]);
+      if (hydrateGenerationRef.current !== generation) return;
       // Everything the session brought, applied as one transition with the
       // reveal in `finally`: one commit (rows, state and chrome together, so
       // nothing paints half-loaded), its render split across frames.
@@ -1636,6 +1670,7 @@ function App(): React.ReactElement {
         }
       });
     } catch (err) {
+      if (hydrateGenerationRef.current !== generation) return;
       const message = err instanceof Error ? err.message : String(err);
       setStatus(`agent failed to start: ${message}`);
       setConnectError(message);
@@ -1646,11 +1681,12 @@ function App(): React.ReactElement {
       // session is in hand — one fade-in, no staggered reflow. A transition:
       // its render (the whole chrome) is split across frames instead of
       // freezing one, so nothing on screen stutters as a session finishes opening.
-      startTransition(() => {
-        setLiveFromId(lastIssuedId() + 1);
-        setOpeningEmpty(false);
-        setHydrated(true);
-      });
+      if (hydrateGenerationRef.current === generation)
+        startTransition(() => {
+          setLiveFromId(lastIssuedId() + 1);
+          setOpeningEmpty(false);
+          setHydrated(true);
+        });
     }
   }, [stickToBottomRef, refreshShellTrust, setItems]);
 
@@ -2898,9 +2934,12 @@ function App(): React.ReactElement {
   /** `nextSessionPath`: the session opening, painted at once if this window showed it lately. */
   function resetForChosenProject(
     nextSessionPath?: string,
-    /** `preview`: the transcript to show at once; `deferLoad`: the caller loads it once the switch lands. */
-    opts: { preview?: readonly Item[]; deferLoad?: boolean } = {},
+    /** `preview`: the transcript to show at once; `deferLoad`: the caller loads it once the switch lands; `head`: the title row meanwhile. */
+    opts: { preview?: readonly Item[]; deferLoad?: boolean; head?: OpeningHead } = {},
   ): void {
+    // A load still under way belongs to the session being left: drop its answer.
+    hydrateGenerationRef.current++;
+    setOpeningHead(opts.head ?? null);
     const left = unsentSession;
     if (left && left.sessionPath !== nextSessionPath)
       setParkedNew((p) => (p.some((s) => s.sessionPath === left.sessionPath) ? p : [...p, left]));
@@ -3020,7 +3059,7 @@ function App(): React.ReactElement {
       ? (chatHeaderTitle ?? "New chat")
       : // The conversation's own first prompt wins: the saved title can lag a
         // new session.
-        sessionTitleOf(firstPrompt ?? state?.sessionTitle);
+        sessionTitleOf(firstPrompt ?? state?.sessionTitle ?? openedTitle);
   // The sidebar gets the whole title and truncates it to the row itself: the
   // header's short forms (a chat's 10 characters) cut it off well before the
   // row's end.
@@ -3375,7 +3414,7 @@ function App(): React.ReactElement {
     const mode: WorkspaceMode =
       session.mode === "chat" ? "chat" : session.mode === "motion" ? "motion" : "code";
     await selectWorkspace(mode, project.path, sessionPath, session.chatAgent ?? "general");
-    benchOpenMark("ready");
+    if (mode === "code") void refreshShipStatus(project.path);
     showScreen(() => {
       setWorkspaceMode(mode);
       setShowPicker(false);
@@ -3383,7 +3422,9 @@ function App(): React.ReactElement {
       // A session still working in the background has moved on since this
       // window last showed it: its remembered copy would paint, then shift.
       const working = session.status === "run" || session.status === "ask";
-      resetForChosenProject(working ? undefined : sessionPath);
+      resetForChosenProject(working ? undefined : sessionPath, {
+        head: openingHeadOf(session, project),
+      });
       setLoadingView(sessionView(session));
     });
   };
@@ -3435,7 +3476,11 @@ function App(): React.ReactElement {
         setWorkspaceMode(mode);
         setShowPicker(false);
         setSettingsOpen(false);
-        resetForChosenProject(sessionPath, { preview: shown ?? [], deferLoad: true });
+        resetForChosenProject(sessionPath, {
+          preview: shown ?? [],
+          deferLoad: true,
+          head: openingHeadOf(session, project),
+        });
         if (ahead) shownHistoryRef.current = ahead;
         if (ahead?.length === 0) setOpeningEmpty(true);
         if (!shown) cachedViewRef.current = false;
@@ -3462,7 +3507,8 @@ function App(): React.ReactElement {
       load();
       throw e;
     }
-    benchOpenMark("ready");
+    // The ship key's read starts with the session's own load, not after it.
+    if (mode === "code" && switchingRef.current === id) void refreshShipStatus(project.path);
     load();
     return true;
   };
@@ -3585,20 +3631,15 @@ function App(): React.ReactElement {
     if (pendingOpen && pendingOpenLanded(sidebarData.projects, modeList.rows, pendingOpen))
       setPendingOpen(null);
   }, [pendingOpen, sidebarData.projects, modeList.rows]);
+  const marks = useSessionMarks();
   const sideProjects = useMemo(
-    () => withPendingOpen(withParkedNew(sidebarData.projects, parkedNew), pendingOpen),
-    [sidebarData.projects, parkedNew, pendingOpen],
+    () => withPendingOpen(withParkedNew(sidebarData.projects, parkedNew, marks), pendingOpen),
+    [sidebarData.projects, parkedNew, pendingOpen, marks],
   );
   const sideModeList = useMemo(
     () => ({ ...modeList, rows: withPendingOpenRows(modeList.rows, pendingOpen) }),
     [modeList, pendingOpen],
   );
-  useBenchOpen({
-    open: onSidebarSession,
-    projects: sideProjects,
-    modeRows: sideModeList.rows,
-    hydrated,
-  });
   const railUsageWindow = usage.snapshot?.windows[0];
   const unreadViews = useUnreadViews();
   const railUsageLabel = railUsageWindow ? `${railUsageWindow.label} usage` : null;
@@ -3698,7 +3739,11 @@ function App(): React.ReactElement {
         path={sessionDialog.path}
         title={sessionDialog.title}
         onClose={() => setSessionDialog(null)}
-        onDone={() => setHomeRefreshSignal((n) => n + 1)}
+        onDone={() => {
+          // Leaving it parked it as an unsent row; the file is gone now, so is the row.
+          setParkedNew((p) => withoutParked(p, sessionDialog.path));
+          setHomeRefreshSignal((n) => n + 1);
+        }}
         beforeDelete={sessionDialog.here ? leaveSession : undefined}
       />
     );
@@ -4069,12 +4114,15 @@ function App(): React.ReactElement {
   }
 
   // The title row: this window's status glyph, the session, and where it lives.
-  const folderName = state?.cwd?.split(/[\\/]/).filter(Boolean).pop() ?? null;
+  // While a switch lands, the clicked session's folder: the row never empties.
+  const headCwd = state ? state.cwd : openingHead?.cwd;
+  const headChatAgent = state ? state.chatAgent : openingHead?.chatAgent;
+  const folderName = headCwd?.split(/[\\/]/).filter(Boolean).pop() ?? null;
   const titleSub =
     workspaceMode === "chat"
-      ? state?.chatAgent === "therapist"
+      ? headChatAgent === "therapist"
         ? "Therapist"
-        : state?.chatAgent === "research"
+        : headChatAgent === "research"
           ? "Research"
           : "General"
       : workspaceMode === "motion"
@@ -4088,21 +4136,21 @@ function App(): React.ReactElement {
       {selfStatus !== "idle" && <StatusGlyph status={selfStatus} label />}
       {/* Where it lives first, then the session. */}
       {titleSub &&
-        (workspaceMode === "code" && !state?.goal && state?.cwd ? (
+        (workspaceMode === "code" && !state?.goal && headCwd ? (
           <button
             type="button"
             className="sub trunc head-link"
             title={formatWorkspaceTitle(
-              state.cwd,
-              state.gitBranch,
+              headCwd,
+              state?.gitBranch,
               workspaceProductName(workspaceMode, false),
-              state.gitDirtyFileCount ?? 0,
-              state.gitHubIssues ?? null,
-              state.gitHubPRs ?? null,
-              state.additionalRoots ?? [],
+              state?.gitDirtyFileCount ?? 0,
+              state?.gitHubIssues ?? null,
+              state?.gitHubPRs ?? null,
+              state?.additionalRoots ?? [],
             )}
             aria-label={`${titleSub}. Open the folder`}
-            onClick={() => state?.cwd && void openProjectPath(state.cwd)}
+            onClick={() => void openProjectPath(headCwd)}
           >
             {titleSub}
           </button>
@@ -4166,7 +4214,8 @@ function App(): React.ReactElement {
                   <ShipButton
                     running={running}
                     refreshKey={`${state?.gitBranch ?? ""}|${state?.gitDirtyFileCount ?? 0}`}
-                    project={state?.cwd ?? null}
+                    project={headCwd ?? null}
+                    live={state !== null}
                     onShipped={(result) => {
                       const { message, url } = shippedToast(result, state?.gitHubRepoUrl ?? null);
                       toast(

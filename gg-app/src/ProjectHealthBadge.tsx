@@ -256,7 +256,7 @@ export function ProjectHealthPanel({
 }): React.ReactElement {
   const [sendFailed, setSendFailed] = useState(false);
   if (!health) {
-    return <RowsSkeleton rows={4} lead={false} label="Scanning the project…" />;
+    return <RowsSkeleton rows={4} label="Scanning the project…" />;
   }
   const tier = projectHealthTier(health.score);
   const review = onReview

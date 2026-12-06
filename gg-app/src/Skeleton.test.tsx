@@ -1,62 +1,71 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
+import { useState } from "react";
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-const ticks = vi.hoisted(() => new Set<(s: number) => void>());
-vi.mock("./studio-ticker", () => ({
-  subscribeTick: (tick: (s: number) => void) => {
-    ticks.add(tick);
-    return () => ticks.delete(tick);
-  },
-}));
 
 import { ListSkeleton, RowsSkeleton, TranscriptSkeleton } from "./Skeleton";
 
 afterEach(() => {
   cleanup();
-  ticks.clear();
+  vi.restoreAllMocks();
 });
 
-const GLYPHS = /^[·:\-=+*░▒]+$/;
-
-describe("ASCII skeletons", () => {
-  it("draws each line in faint ASCII glyphs that re-roll as it decodes", () => {
-    const { container } = render(<ListSkeleton rows={2} />);
-    const lines = Array.from(container.querySelectorAll<HTMLElement>(".skeleton"));
-    expect(lines).toHaveLength(8);
-    for (const el of lines) expect(el.textContent).toMatch(GLYPHS);
-    const before = lines.map((el) => el.textContent).join("|");
-    for (let i = 0; i < 5; i++) for (const tick of ticks) tick(i);
-    expect(lines.map((el) => el.textContent).join("|")).not.toBe(before);
-    for (const el of lines) expect(el.textContent).toMatch(GLYPHS);
-  });
-
-  it("is shaped like the conversation, held back past a usual switch, and holds still", () => {
-    const { container } = render(<TranscriptSkeleton />);
-    const turns = Array.from(container.querySelectorAll<HTMLElement>(".skeleton-turn"));
-    expect(turns).toHaveLength(5);
-    expect(container.querySelectorAll(".skeleton-user .skeleton")).toHaveLength(5);
-    const delays = new Set(turns.map((t) => parseInt(t.style.animationDelay)));
-    expect([...delays]).toEqual([700]);
-    // Its glyphs don't re-roll: no clock at all.
-    expect(ticks.size).toBe(0);
-  });
-});
-
-describe("RowsSkeleton", () => {
-  it("draws one-line rows in a deck row's shape, and says what's loading", () => {
+describe("loaders", () => {
+  it("hold the list's space with nothing drawn, and say what's loading", () => {
     const { container } = render(<RowsSkeleton rows={3} label="Reading git status…" />);
-    const rows = container.querySelectorAll(".rows-skeleton .skeleton-row");
-    expect(rows).toHaveLength(3);
-    expect(rows[0]?.querySelector(".skeleton-lead")).not.toBeNull();
-    expect(rows[0]?.querySelector(".skeleton-trail")).not.toBeNull();
+    expect(container.querySelectorAll(".rows-skeleton .skeleton-row")).toHaveLength(3);
     expect(container.querySelector(".rows-skeleton")?.getAttribute("aria-hidden")).toBe("true");
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Reading git status…");
+    // No ASCII glyphs: the rows only keep the space.
+    expect(container.querySelector(".rows-skeleton")?.textContent?.trim()).toBe("");
+    const status = container.querySelector('[role="status"]');
+    expect(status?.textContent).toBe("Reading git status…");
+    expect(status?.classList.contains("sr-only")).toBe(true);
   });
 
-  it("leaves out the mark and the value when the list has none", () => {
-    const { container } = render(<RowsSkeleton rows={2} lead={false} trail={false} />);
-    expect(container.querySelector(".skeleton-lead")).toBeNull();
-    expect(container.querySelector(".skeleton-trail")).toBeNull();
+  it("show no words while waiting: what's loading is for assistive tech only", () => {
+    const list = render(<ListSkeleton rows={2} />);
+    expect(list.container.querySelectorAll(".skeleton-item")).toHaveLength(2);
+    expect(list.container.querySelector('[role="status"]')?.textContent).toBe("Loading…");
+    const chat = render(<TranscriptSkeleton />);
+    expect(chat.container.querySelector(".sr-only")?.textContent).toBe("Loading the conversation…");
+  });
+
+  it("fade in what replaces them, in order, when they leave", async () => {
+    const animate = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "animate", {
+      configurable: true,
+      value: animate,
+    });
+    let finish!: () => void;
+    function Panel(): React.ReactElement {
+      const [loaded, setLoaded] = useState(false);
+      finish = () => setLoaded(true);
+      return (
+        <div className="panel">
+          <h2>Models</h2>
+          {loaded ? (
+            <ul>
+              <li>One</li>
+              <li>Two</li>
+            </ul>
+          ) : (
+            <RowsSkeleton rows={2} />
+          )}
+        </div>
+      );
+    }
+    render(<Panel />);
+    expect(animate).not.toHaveBeenCalled();
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+    // The list's rows arrive one after the other; the heading that was there stays put.
+    const targets = animate.mock.contexts.map((el) => (el as HTMLElement).textContent);
+    expect(targets).toEqual(["One", "Two"]);
+    const delays = animate.mock.calls.map((call) => (call[1] as KeyframeAnimationOptions).delay);
+    expect(delays).toEqual([0, 20]);
+    Reflect.deleteProperty(HTMLElement.prototype, "animate");
   });
 });

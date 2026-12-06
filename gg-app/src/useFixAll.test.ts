@@ -123,3 +123,19 @@ describe("useFixAll", () => {
     expect(result.current.state?.status).toBe("paused");
   });
 });
+
+describe("useFixAll across a session switch", () => {
+  it("keeps the badge while the project reads as none mid-switch", async () => {
+    api.getFixAll.mockResolvedValue(RUNNING);
+    const { result, rerender } = renderHook(
+      ({ cwd }: { cwd: string | null }) => useFixAll({ enabled: true, cwd }),
+      { initialProps: { cwd: "/work/shop" as string | null } },
+    );
+    await waitFor(() => expect(result.current.state).toEqual(RUNNING));
+    rerender({ cwd: null });
+    expect(result.current.state).toEqual(RUNNING);
+    api.getFixAll.mockReturnValue(new Promise(() => {}));
+    rerender({ cwd: "/work/shop" });
+    expect(result.current.state).toEqual(RUNNING);
+  });
+});

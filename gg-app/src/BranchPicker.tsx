@@ -59,7 +59,7 @@ export function BranchPicker({
   }, [reload]);
 
   if (failed) return <p className="deck-note">Couldn&apos;t read this project&apos;s branches.</p>;
-  if (!data) return <RowsSkeleton lead={false} label="Reading branches…" />;
+  if (!data) return <RowsSkeleton label="Reading branches…" />;
   const list = data.list;
   const now = data.at;
 

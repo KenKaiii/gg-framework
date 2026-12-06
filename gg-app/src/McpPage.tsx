@@ -229,7 +229,7 @@ export function McpPage(): React.ReactElement {
     <>
       <SetSection title="Servers" count={scope === "global" ? "Global" : "This project"}>
         {loading ? (
-          <RowsSkeleton rows={3} trail={false} label="Checking servers…" />
+          <RowsSkeleton rows={3} label="Checking servers…" />
         ) : loadError ? (
           <SetRow name="Couldn't reach the agent to list servers.">
             <Pill onClick={() => void refresh(listCwd).catch(() => {})}>Try again</Pill>

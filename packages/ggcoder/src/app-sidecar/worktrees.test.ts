@@ -9,6 +9,7 @@ import {
   ggWorktreeProject,
   listWorktrees,
   mainCheckoutOf,
+  managedWorktreePaths,
   parseWorktreePorcelain,
   pruneIdleWorktrees,
   removeWorktree,
@@ -95,6 +96,12 @@ describe("listWorktrees", () => {
     expect(await mainCheckoutOf(mine)).toBe(repo);
     expect(await mainCheckoutOf(repo)).toBe(repo);
     expect(await mainCheckoutOf(root)).toBeNull();
+  });
+
+  it("names only GG's own worktrees for a session list, from one git call", async () => {
+    // The session list ran listWorktrees, a few git calls per worktree, to keep only these paths.
+    expect(await managedWorktreePaths(repo, managed)).toEqual([mine]);
+    expect(await managedWorktreePaths(root, managed)).toEqual([]);
   });
 
   it("parses detached and prunable entries", () => {

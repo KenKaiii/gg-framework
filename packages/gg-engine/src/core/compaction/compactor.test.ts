@@ -1458,9 +1458,12 @@ describe("compact", () => {
       ) as never,
     );
 
-    // Ends with an assistant message, so the pop loop fires and trims the tail.
+    // Ends on an assistant call with no result, so the pop loop trims the tail.
     const messages = buildConversation(30);
-    messages.push(makeMessage("assistant", "trailing assistant reply"));
+    messages.push({
+      role: "assistant",
+      content: [{ type: "tool_call", id: "dangling", name: "read", args: { file_path: "a.ts" } }],
+    });
     expect(messages[messages.length - 1].role).toBe("assistant");
 
     const result = await compact(messages, baseOptions);
@@ -1475,6 +1478,26 @@ describe("compact", () => {
     for (let anchor = 0; anchor <= oldNonSystem; anchor++) {
       expect(remapAnchorForCompaction(anchor, remap!)).toBeLessThanOrEqual(newNonSystem);
     }
+  });
+
+  // Post-turn compaction runs right after the final reply; dropping it left the
+  // transcript ending on a tool result with the answer gone.
+  it("keeps a finished trailing assistant reply", async () => {
+    vi.mocked(stream).mockReturnValue(
+      mockStreamResult(
+        Promise.resolve({
+          message: { role: "assistant", content: "Summary." },
+          stopReason: "end_turn",
+          usage: { inputTokens: 1000, outputTokens: 50 },
+        }),
+      ) as never,
+    );
+    const messages = buildConversation(30);
+    messages.push(makeMessage("assistant", "All done: the final answer."));
+
+    const result = await compact(messages, baseOptions);
+    expect(result.result.compacted).toBe(true);
+    expect(result.messages.at(-1)).toEqual(messages.at(-1));
   });
 
   it("appends one merged modified-files block and never lists read files", async () => {

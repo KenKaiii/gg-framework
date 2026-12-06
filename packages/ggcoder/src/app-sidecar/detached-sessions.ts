@@ -145,3 +145,23 @@ export function createDetachedSessions(deps: {
     },
   };
 }
+
+/**
+ * Reattach the live session for a conversation a window reopens. Compaction
+ * moves a conversation to a new file, so a window holding the old path is
+ * matched through its newest checkpoint; missing it would open a second live
+ * session on the same file and fork the history.
+ */
+export async function reattachConversation(
+  reg: Pick<ReturnType<typeof createDetachedSessions>, "reattach">,
+  sessionPath: string,
+  mode: WorkspaceMode,
+  chatAgent: ChatAgentId,
+  newestCheckpoint: (sessionPath: string) => Promise<string | null>,
+): Promise<string | null> {
+  const direct = reg.reattach(sessionPath, mode, chatAgent);
+  if (direct) return direct;
+  const newest = await newestCheckpoint(sessionPath).catch(() => null);
+  if (!newest || path.resolve(newest) === path.resolve(sessionPath)) return null;
+  return reg.reattach(newest, mode, chatAgent);
+}

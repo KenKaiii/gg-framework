@@ -642,6 +642,80 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(sessions[0]?.preview).toBe("Replace title generation with project context");
   });
 
+  it("reads a session file again only once it changes", async () => {
+    // Regression: every listing parsed each listed file in full, the sidebar's main cost.
+    const projectPath = path.join(tmp, "projects", "kept-summary");
+    await fs.mkdir(projectPath, { recursive: true });
+    const at = new Date(Date.now() - 60_000);
+    const file = await writeSessionRecords(projectPath, "s.jsonl", {
+      id: "kept-summary",
+      timestamp: at.toISOString(),
+      records: [
+        {
+          type: "message",
+          timestamp: at.toISOString(),
+          message: { role: "user", content: "first prompt" },
+        },
+      ],
+    });
+    expect((await listRecentSessions(projectPath))[0]?.preview).toBe("first prompt");
+
+    // Same size and mtime: the kept summary stands, the file isn't read.
+    const text = await fs.readFile(file, "utf-8");
+    await fs.writeFile(file, text.replace("first prompt", "other prompt"), "utf-8");
+    await fs.utimes(file, at, at);
+    expect((await listRecentSessions(projectPath))[0]?.preview).toBe("first prompt");
+
+    // Changed since: read again.
+    const later = new Date();
+    await fs.utimes(file, later, later);
+    expect((await listRecentSessions(projectPath))[0]?.preview).toBe("other prompt");
+  });
+
+  it("skips an excluded folder's session store without reading it", async () => {
+    // Regression: hundreds of temp-folder stores (evals, tests) were each
+    // walked and their headers read, then dropped from the list.
+    const scratch = path.join(tmp, "scratch");
+    const inside = path.join(scratch, "run-1");
+    const kept = path.join(tmp, "projects", "kept");
+    await fs.mkdir(inside, { recursive: true });
+    await fs.mkdir(kept, { recursive: true });
+    const store = path.join(state.sessionsDir, encodeCwd(inside));
+    await writeSession(store, inside);
+    await writeSession(path.join(state.sessionsDir, encodeCwd(kept)), kept);
+    const readdir = vi.spyOn(fs, "readdir");
+
+    const projects = await discoverProjects({ excludeRoots: [scratch] });
+
+    expect(projects.map((p) => p.path)).toEqual([kept]);
+    expect(readdir.mock.calls.some(([dir]) => String(dir) === store)).toBe(false);
+  });
+
+  it("skips an excluded folder's Claude Code store without reading it", async () => {
+    const scratch = path.join(tmp, "scratch");
+    const inside = path.join(scratch, "run-1");
+    await fs.mkdir(inside, { recursive: true });
+    const store = path.join(
+      tmp,
+      "home",
+      ".claude",
+      "projects",
+      inside.replace(/[^a-zA-Z0-9]/g, "-"),
+    );
+    await fs.mkdir(store, { recursive: true });
+    await fs.writeFile(
+      path.join(store, "t.jsonl"),
+      `${JSON.stringify({ cwd: inside })}\n`,
+      "utf-8",
+    );
+    const readdir = vi.spyOn(fs, "readdir");
+
+    const projects = await discoverProjects({ excludeRoots: [scratch] });
+
+    expect(projects.some((p) => p.path === inside)).toBe(false);
+    expect(readdir.mock.calls.some(([dir]) => String(dir) === store)).toBe(false);
+  });
+
   // Windows regression: the cwd extractors used to accept only POSIX absolute
   // paths (`startsWith("/")`), so every `C:\…` header was rejected, discovery
   // fell through to the lossy directory-name decode, and the project vanished

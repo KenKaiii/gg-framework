@@ -141,7 +141,7 @@ describe("clicking a session in the sidebar", () => {
               {
                 name: "app",
                 path: state.cwd,
-                lastActiveMs: 1,
+                lastActiveMs: Date.now(),
                 lastActiveDisplay: "now",
                 sources: ["ggcoder"],
               },
@@ -375,7 +375,7 @@ describe("switching sessions", () => {
               {
                 name: "app",
                 path: state.cwd,
-                lastActiveMs: 1,
+                lastActiveMs: Date.now(),
                 lastActiveDisplay: "now",
                 sources: ["ggcoder"],
               },
@@ -422,5 +422,142 @@ describe("switching sessions", () => {
     const opened = reports.filter((r) => r.sessionPath === "/s/quiet.jsonl");
     expect(opened.map((r) => r.status)).not.toContain("ok");
     expect(opened[opened.length - 1]?.status).toBe("idle");
+  });
+});
+
+describe("the title row while a switch lands", () => {
+  const projects = [
+    { name: "alpha", path: "/p/alpha" },
+    { name: "beta", path: "/p/beta" },
+  ];
+  const sessionsOf: Record<string, { id: string; preview: string }[]> = {
+    "/p/alpha": [
+      { id: "a1", preview: "Alpha one" },
+      { id: "a2", preview: "Alpha two" },
+    ],
+    "/p/beta": [{ id: "b1", preview: "Beta work" }],
+  };
+  const head = () => ({
+    folder: document.querySelector(".head-title .sub")?.textContent ?? null,
+    title: document.querySelector(".head-title .trunc:not(.sub)")?.textContent ?? null,
+  });
+
+  function twoProjects(answer: (command: string, args: unknown) => unknown): void {
+    openSession((command, args) => {
+      const own = answer(command, args);
+      if (own !== undefined) return own;
+      switch (command) {
+        case "window_restore_target":
+          return { mode: "code", cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+        case "agent_projects":
+          return {
+            projects: projects.map((p) => ({
+              ...p,
+              lastActiveMs: Date.now(),
+              lastActiveDisplay: "now",
+              sources: ["ggcoder"],
+            })),
+          };
+        case "agent_sessions":
+          return {
+            sessions: sessionsOf[(args as { cwd: string }).cwd]!.map((s) => ({
+              id: s.id,
+              path: `/s/${s.id}.jsonl`,
+              preview: s.preview,
+              lastActiveDisplay: "now",
+              lastActiveMs: Date.now(),
+              messageCount: 2,
+            })),
+            hasMore: false,
+          };
+        case "list_window_sessions":
+          return [];
+        default:
+          return undefined;
+      }
+    });
+  }
+  const sidebarRow = (title: string): HTMLElement =>
+    document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+
+  it("shows the clicked session's folder and title before its state loads", async () => {
+    // Regression: the folder emptied and the title read "New session" until the
+    // switch landed, so the row flashed through states on every click.
+    twoProjects((command) => {
+      if (command === "agent_state")
+        return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl", sessionTitle: "Alpha one" };
+      if (command === "select_project") return new Promise(() => {});
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(head()).toEqual({ folder: "alpha", title: "Alpha one" }));
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(head()).toEqual({ folder: "beta", title: "Beta work" }));
+  });
+
+  it("keeps the row's title for a session with none of its own once it loads", async () => {
+    // Regression: a Fix all step (its prompt sent by Ken) showed its row's title,
+    // then "New session" once its state loaded.
+    let open = "/s/a1.jsonl";
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        open = (args as { sessionPath: string }).sessionPath;
+        return null;
+      }
+      if (command === "agent_state")
+        return {
+          ...state,
+          cwd: open === "/s/b1.jsonl" ? "/p/beta" : "/p/alpha",
+          sessionPath: open,
+          sessionTitle: open === "/s/a1.jsonl" ? "Alpha one" : undefined,
+        };
+      if (command === "agent_history") return { history: [row("Done.", "assistant")] };
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(head()).toEqual({ folder: "alpha", title: "Alpha one" }));
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(open).toBe("/s/b1.jsonl"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(head()).toEqual({ folder: "beta", title: "Beta work" });
+  });
+
+  it("ignores a superseded session's state landing after a newer click", async () => {
+    let open = { cwd: "/p/alpha", sessionPath: "/s/a1.jsonl", sessionTitle: "Alpha one" };
+    let releaseBeta!: () => void;
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        const a = args as { cwd: string; sessionPath: string };
+        // The second click's switch never lands; the first's does at once.
+        if (a.sessionPath === "/s/a2.jsonl") return new Promise(() => {});
+        open = { cwd: a.cwd, sessionPath: a.sessionPath, sessionTitle: "Beta work" };
+        return null;
+      }
+      if (command === "agent_state") {
+        const now = { ...state, ...open };
+        if (open.sessionPath !== "/s/b1.jsonl") return now;
+        return new Promise((resolve) => (releaseBeta = () => resolve(now)));
+      }
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(head()).toEqual({ folder: "alpha", title: "Alpha one" }));
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(releaseBeta).toBeDefined());
+    fireEvent.click(sidebarRow("Alpha two"));
+    await waitFor(() => expect(head()).toEqual({ folder: "alpha", title: "Alpha two" }));
+    await act(async () => {
+      releaseBeta();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(head()).toEqual({ folder: "alpha", title: "Alpha two" });
   });
 });

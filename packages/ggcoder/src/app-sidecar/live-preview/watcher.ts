@@ -85,7 +85,8 @@ type Watch = (rel: string) => void;
  */
 function watchTreeByFolder(root: string, onPath: Watch, onError: (err: unknown) => void) {
   const watchers = new Map<string, fs.FSWatcher>();
-  const add = (dir: string) => {
+  // `found`: the folder appeared after start, so files may have landed before its watch did.
+  const add = (dir: string, found = false) => {
     if (watchers.has(dir) || watchers.size >= MAX_LINUX_DIRS) return;
     let w: fs.FSWatcher;
     try {
@@ -95,7 +96,7 @@ function watchTreeByFolder(root: string, onPath: Watch, onError: (err: unknown) 
         onPath(path.relative(root, full));
         if (!SKIPPED_DIRS.has(name.toString()) && !watchers.has(full)) {
           try {
-            if (fs.statSync(full).isDirectory()) add(full);
+            if (fs.statSync(full).isDirectory()) add(full, true);
           } catch {
             /* removed again already */
           }
@@ -116,8 +117,12 @@ function watchTreeByFolder(root: string, onPath: Watch, onError: (err: unknown) 
     } catch {
       return;
     }
-    for (const e of entries)
-      if (e.isDirectory() && !SKIPPED_DIRS.has(e.name)) add(path.join(dir, e.name));
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!SKIPPED_DIRS.has(e.name)) add(full, found);
+      } else if (found) onPath(path.relative(root, full));
+    }
   };
   add(root);
   return { close: () => [...watchers.values()].forEach((w) => w.close()) };

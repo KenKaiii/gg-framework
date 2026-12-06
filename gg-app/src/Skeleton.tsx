@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
 import { subscribeTick } from "./studio-ticker";
 
 /** Faint glyphs, light to dense: what a line looks like before it decodes. */
@@ -12,7 +12,8 @@ const glyph = (): string => GLYPHS[(Math.random() * GLYPHS.length) | 0] ?? "·";
 const line = (): string => Array.from({ length: LENGTH }, glyph).join("");
 
 /**
- * One line of text still loading, drawn in ASCII: dim glyphs that slowly
+ * The prompt enhancer's line while it thinks (EnhanceDissolve), drawn in
+ * ASCII: dim glyphs that slowly
  * re-roll, as if the line were being decoded. Width is the line's length; the
  * light that sweeps across belongs to the group around it (CSS). Still with
  * reduced motion, and paused in background windows (studio-ticker).
@@ -52,100 +53,137 @@ export function Skeleton({
   );
 }
 
-/**
- * Turns in the conversation's shape: a short line on the right, replies on the
- * left. Enough to fill the pane, so the chat lands where these stood.
- */
-const TURNS: ReadonlyArray<{ user: string; reply: readonly string[] }> = [
-  { user: "22ch", reply: ["84%", "90%", "47%"] },
-  { user: "18ch", reply: ["76%", "52%"] },
-  { user: "30ch", reply: ["88%", "94%", "81%", "36%"] },
-  { user: "26ch", reply: ["92%", "86%", "58%"] },
-  { user: "14ch", reply: ["88%", "41%"] },
-];
-/** A quick load never shows the skeleton (a switch is usually 250–400ms): only past this. */
-const SHOW_AFTER_MS = 700;
+/** What a loader leaves behind arrives in this long, top to bottom. */
+const ARRIVE_MS = 220;
+const STEP_MS = 20;
+/** Rows past this many arrive with the last one: a long list doesn't trickle in. */
+const STEPS = 6;
+const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+/** Fades in what took a loader's place: its new siblings, or the rows of the one that came. */
+function arrive(host: HTMLElement, before: ReadonlySet<Element>): void {
+  const fresh = [...host.children].filter((el) => !before.has(el));
+  const only = fresh.length === 1 ? fresh[0] : undefined;
+  const items = only && only.children.length > 1 ? [...only.children] : fresh;
+  const reduce =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // A chat lands whole at its bottom; blur is kept to short lists, where it's cheap.
+  const chat = host.classList.contains("transcript");
+  const blur = !reduce && !chat && items.length <= 12;
+  items.forEach((el, i) => {
+    if (typeof el.animate !== "function") return;
+    el.animate(
+      blur
+        ? [
+            { opacity: 0, filter: "blur(4px)" },
+            { opacity: 1, filter: "blur(0px)" },
+          ]
+        : [{ opacity: 0 }, { opacity: 1 }],
+      {
+        duration: reduce ? 160 : ARRIVE_MS,
+        delay: reduce || chat ? 0 : Math.min(i, STEPS) * STEP_MS,
+        easing: EASE,
+        fill: "backwards",
+      },
+    );
+  });
+}
 
 /**
- * Placeholder turns shown while an existing session's transcript is fetched,
- * laid out where the real messages land. Calm: one fade, glyphs held still,
- * only the sweep moves. Crossfades out to the history.
+ * When the loader at `ref` leaves for good, what replaced it in the same
+ * container fades in, in reading order, before its first frame paints.
+ */
+function useArrival(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const host = el?.parentElement;
+    if (!el || !host) return;
+    return () => {
+      // React removes the loader before it inserts what replaces it.
+      const before = new Set(host.children);
+      queueMicrotask(() => {
+        // Still in place: a remount (Strict Mode), not a load finishing.
+        if (el.isConnected || !host.isConnected) return;
+        arrive(host, before);
+      });
+    };
+  }, [ref]);
+}
+
+/** What's loading, for assistive tech only: on screen a wait shows nothing. */
+function Waiting({ label }: { label: string }): React.ReactElement {
+  return (
+    <span className="sr-only" role="status">
+      {label}
+    </span>
+  );
+}
+
+/**
+ * Held in place of an existing session's transcript while it's fetched: an
+ * empty pane, then the chat fades in where it lands.
  */
 export function TranscriptSkeleton(): React.ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  useArrival(ref);
   return (
-    <div className="transcript-skeleton" aria-hidden="true">
-      {TURNS.map((turn, i) => (
-        <div key={i} className="skeleton-turn" style={{ animationDelay: `${SHOW_AFTER_MS}ms` }}>
-          <span className="skeleton-user">
-            <span className="skeleton-bubble">
-              <Skeleton width={turn.user} still />
-            </span>
-          </span>
-          <span className="skeleton-lines">
-            {turn.reply.map((w, j) => (
-              <Skeleton key={j} width={w} still />
-            ))}
-          </span>
-        </div>
-      ))}
+    <div ref={ref} className="transcript-skeleton">
+      <Waiting label="Loading the conversation…" />
     </div>
   );
 }
 
-const NAME_WIDTHS = ["46%", "38%", "52%", "34%", "44%", "40%", "50%", "36%"];
-
 /**
- * Placeholder rows for a list while it loads, in a picker row's shape and
- * size: a name with its time on the right, and small pills under it.
+ * Holds a picker list's space while it loads, rows sized like its own, drawn
+ * as nothing; the list fades in when it comes.
  */
-export function ListSkeleton({ rows = 5 }: { rows?: number }): React.ReactElement {
-  return (
-    <div className="list-skeleton" aria-hidden="true">
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="skeleton-item" style={{ animationDelay: `${i * 60}ms` }}>
-          <span className="skeleton-item-row">
-            <Skeleton className="skeleton-name" width={NAME_WIDTHS[i % NAME_WIDTHS.length]} />
-            <Skeleton className="skeleton-when" width="3.5em" />
-          </span>
-          <span className="skeleton-pills">
-            <Skeleton className="skeleton-pill" width="7ch" />
-            <Skeleton className="skeleton-pill" width="10ch" />
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-const ROW_WIDTHS = ["62%", "48%", "70%", "54%", "40%", "66%", "58%", "45%"];
-
-/**
- * Placeholder one-line rows for a deck list or the sidebar while it loads, in
- * the row's own size: a short mark, a name, and a value on the right. `label`
- * is what assistive tech hears meanwhile.
- */
-export function RowsSkeleton({
-  rows = 6,
-  lead = true,
-  trail = true,
+export function ListSkeleton({
+  rows = 5,
   label = "Loading…",
 }: {
   rows?: number;
-  lead?: boolean;
-  trail?: boolean;
   label?: string;
 }): React.ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  useArrival(ref);
   return (
-    <div className="rows-skeleton-wrap">
-      <span className="sr-only" role="status">
-        {label}
-      </span>
+    <div ref={ref}>
+      <Waiting label={label} />
+      <div className="list-skeleton" aria-hidden="true">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="skeleton-item">
+            <span className="skeleton-line skeleton-name">{"\u00a0"}</span>
+            <span className="skeleton-line skeleton-pill">{"\u00a0"}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Holds a deck list's or the sidebar's space while it loads, one-line rows at
+ * the row's own height. `label` is what assistive tech hears meanwhile.
+ */
+export function RowsSkeleton({
+  rows = 6,
+  label = "Loading…",
+  className,
+}: {
+  rows?: number;
+  label?: string;
+  className?: string;
+}): React.ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  useArrival(ref);
+  return (
+    <div ref={ref} className={`rows-skeleton-wrap${className ? ` ${className}` : ""}`}>
+      <Waiting label={label} />
       <div className="rows-skeleton" aria-hidden="true">
         {Array.from({ length: rows }, (_, i) => (
-          <div key={i} className="skeleton-row" style={{ animationDelay: `${i * 40}ms` }}>
-            {lead && <Skeleton className="skeleton-lead" width="1ch" />}
-            <Skeleton width={ROW_WIDTHS[i % ROW_WIDTHS.length]} />
-            {trail && <Skeleton className="skeleton-trail" width="4ch" />}
+          <div key={i} className="skeleton-row">
+            <span className="skeleton-line">{"\u00a0"}</span>
           </div>
         ))}
       </div>

@@ -21,8 +21,6 @@
     "src/**/*.test.tsx",
     "src/**/__fixtures__/**",
     // Test helpers (they import esbuild, a dev dependency).
-    "src/test-support/**",
-    // Dev-only benchmarks, run from source via tsx (`pnpm bench:*`).
-    "src/**/*-benchmark.ts"
+    "src/test-support/**"
   ]
 }

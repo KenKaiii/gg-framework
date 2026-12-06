@@ -351,7 +351,43 @@ export function ShipMenu({
   );
 }
 
-const lastShipStatus = new Map<string, GitShipStatus>();
+// Each project's last ship status, shared by every ship key: a switch back to a
+// project shows its key at once, and a read started as a switch lands is reused.
+const shipStatus = new Map<string, GitShipStatus>();
+const statusListeners = new Set<() => void>();
+const statusReads = new Map<string, { seq: number; done: Promise<void> }>();
+let statusSeq = 0;
+
+function subscribeStatus(listener: () => void): () => void {
+  statusListeners.add(listener);
+  return () => statusListeners.delete(listener);
+}
+
+/**
+ * Re-read the ship status of `project`, the project this window's session is
+ * on now. `join` reuses a read already under way for it instead of starting
+ * another; the newest read's answer always wins.
+ */
+export function refreshShipStatus(project: string, { join = false } = {}): Promise<void> {
+  const pending = statusReads.get(project);
+  if (join && pending) return pending.done;
+  const seq = ++statusSeq;
+  const latest = (): boolean => statusReads.get(project)?.seq === seq;
+  const done = getGitShipState()
+    .then((next) => {
+      if (latest()) shipStatus.set(project, next);
+    })
+    .catch(() => {
+      if (latest()) shipStatus.delete(project);
+    })
+    .finally(() => {
+      if (!latest()) return;
+      statusReads.delete(project);
+      for (const listener of statusListeners) listener();
+    });
+  statusReads.set(project, { seq, done });
+  return done;
+}
 
 interface ButtonProps {
   /** The agent or its subagents are working: shipping waits. */
@@ -360,6 +396,8 @@ interface ButtonProps {
   refreshKey: string;
   /** The project: a remount (the title row moving when a panel opens) shows its last status at once. */
   project?: string | null;
+  /** The session is on `project` now, so its status can be read; false while a switch to it lands. */
+  live?: boolean;
   onShipped: (result: GitShipResult) => void;
   /** Hand the commit to the agent (`/commit`); absent when the project has no such command. */
   onReview?: () => boolean;
@@ -376,14 +414,18 @@ export function ShipButton({
   running,
   refreshKey,
   project = null,
+  live = true,
   onShipped,
   onReview,
   onAskAgent,
   onShowChanges,
 }: ButtonProps): React.ReactElement | null {
-  const [status, setStatus] = useState<GitShipStatus | null>(() =>
-    project ? (lastShipStatus.get(project) ?? null) : null,
+  // Never another project's status: a project's own last one, or nothing yet.
+  const known = useSyncExternalStore(subscribeStatus, () =>
+    project ? (shipStatus.get(project) ?? null) : null,
   );
+  const [unkeyed, setUnkeyed] = useState<GitShipStatus | null>(null);
+  const status = project ? known : unkeyed;
   const [menu, setMenu] = useState<{ unwritten: boolean; keyboard: boolean } | null>(null);
   const [problem, setProblem] = useState<{ failure: ShipFailure | null } | null>(null);
   const [pulling, setPulling] = useState(false);
@@ -411,21 +453,32 @@ export function ShipButton({
     return () => window.removeEventListener("focus", refresh);
   }, []);
 
+  // What this key last read for: arriving at a project joins the read its
+  // switch started; a change while it shows the project reads again.
+  const readFor = useRef<string | null>(null);
   useEffect(() => {
+    if (!live) {
+      readFor.current = null;
+      return;
+    }
+    if (project) {
+      const join = readFor.current !== project;
+      readFor.current = project;
+      void refreshShipStatus(project, { join });
+      return;
+    }
     let cancelled = false;
     getGitShipState()
       .then((next) => {
-        if (project) lastShipStatus.set(project, next);
-        if (!cancelled) setStatus(next);
+        if (!cancelled) setUnkeyed(next);
       })
       .catch(() => {
-        if (project) lastShipStatus.delete(project);
-        if (!cancelled) setStatus(null);
+        if (!cancelled) setUnkeyed(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [running, refreshKey, version, project]);
+  }, [running, refreshKey, version, project, live]);
 
   if (!status) return null;
   const { action } = status;

@@ -8,6 +8,7 @@ import { encodeCwd, stripExtendedLengthPrefix } from "./encode-cwd.js";
 import { getUserSessionPrompt } from "./session-preview.js";
 import { isSessionPath, openSessionReadStream, resolveSessionPath } from "./session-storage.js";
 import { parseForeignTranscript } from "./foreign-session-import.js";
+import { SESSION_RECENT_INDEX_FILE, SessionSummaryIndex } from "./session-summary-index.js";
 import type { ProjectSource, DiscoveredProject, RecentSession } from "@kenkaiiii/gg-protocol";
 export type { ProjectSource, DiscoveredProject, RecentSession };
 
@@ -44,8 +45,8 @@ export async function discoverProjects(
   options: DiscoverProjectsOptions = {},
 ): Promise<DiscoveredProject[]> {
   const [gg, cc, cx] = await Promise.all([
-    discoverGgcoderProjects(),
-    discoverClaudeProjects(),
+    discoverGgcoderProjects(options.excludeRoots ?? []),
+    discoverClaudeProjects(options.excludeRoots ?? []),
     discoverCodexProjects(),
   ]);
 
@@ -121,7 +122,9 @@ function mergeSources(a: ProjectSource[], b: ProjectSource[]): ProjectSource[] {
  * session header (`{"type":"session",...,"cwd":"/abs"}`) and only fall back to
  * decoding the directory name when no header carries a cwd.
  */
-async function discoverGgcoderProjects(): Promise<DiscoveredProject[]> {
+async function discoverGgcoderProjects(
+  excludeRoots: readonly string[],
+): Promise<DiscoveredProject[]> {
   const sessionsDir = getAppPaths().sessionsDir;
   let entries: string[];
   try {
@@ -129,17 +132,29 @@ async function discoverGgcoderProjects(): Promise<DiscoveredProject[]> {
   } catch {
     return [];
   }
+  // Stores of excluded folders (temp dirs, worktrees, goals) are dropped from
+  // the result anyway; skipped by name here, they cost no walk or header read.
+  // Temp folders alone can be hundreds of stores (evals, tests).
+  const skipped = excludeRoots
+    .map((root) => encodeCwd(path.resolve(root)))
+    .filter((name) => name.length > 0);
+  entries = entries.filter((entry) => !skipped.some((name) => isNamedUnder(entry, name, "_")));
 
   // Per-entry work is independent I/O (readdir + stat + a header read), so it
   // runs concurrently; sequentially this dominated picker load time once a user
   // had dozens of session stores.
   const results = await mapConcurrent(entries, async (entry): Promise<DiscoveredProject | null> => {
     const dir = path.join(sessionsDir, entry);
-    const mtime = await lastUsedGgcoderSessionMtime(dir);
+    if (!(await isDirectory(dir))) return null;
+    // One walk serves both reads: newest first.
+    const files = await collectGgcoderSessionFiles(dir, 2);
+    files.sort((a, b) => b.mtime - a.mtime);
+    const mtime = await lastUsedGgcoderSessionMtime(files);
     if (mtime === null) return null;
 
     const rawCwd =
-      (await readFirstFromGgcoderDir(dir, ggcoderCwdExtractor)) ?? fallbackUnderscoreDecode(entry);
+      (await readFirstFromGgcoderFiles(files, ggcoderCwdExtractor)) ??
+      fallbackUnderscoreDecode(entry);
     if (!rawCwd) return null;
     // Normalize traversal segments (e.g. an agent launched with cwd
     // `.../src-tauri/../..`) so the basename isn't a stray "..", and drop any
@@ -167,10 +182,14 @@ async function discoverGgcoderProjects(): Promise<DiscoveredProject[]> {
  */
 const IO_CONCURRENCY = 32;
 
-async function mapConcurrent<T, R>(items: readonly T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  fn: (item: T) => Promise<R>,
+  limit = IO_CONCURRENCY,
+): Promise<R[]> {
   const out = new Array<R>(items.length);
   let next = 0;
-  const workers = Array.from({ length: Math.min(IO_CONCURRENCY, items.length) }, async () => {
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     for (let i = next++; i < items.length; i = next++) {
       out[i] = await fn(items[i]!);
     }
@@ -220,7 +239,9 @@ function fallbackUnderscoreDecode(entry: string): string {
  * the JSONL events themselves; Claude writes it into user/assistant records.
  * Falls back to a best-effort dash decode only if no event carries a cwd.
  */
-async function discoverClaudeProjects(): Promise<DiscoveredProject[]> {
+async function discoverClaudeProjects(
+  excludeRoots: readonly string[],
+): Promise<DiscoveredProject[]> {
   const projectsDir = path.join(os.homedir(), ".claude", "projects");
   let entries: string[];
   try {
@@ -228,6 +249,9 @@ async function discoverClaudeProjects(): Promise<DiscoveredProject[]> {
   } catch {
     return [];
   }
+  // As for GG's own store: excluded folders' stores are skipped by name.
+  const skipped = excludeRoots.map((root) => claudeDirName(path.resolve(root)));
+  entries = entries.filter((entry) => !skipped.some((name) => isNamedUnder(entry, name, "-")));
 
   const results = await mapConcurrent(entries, async (entry): Promise<DiscoveredProject | null> => {
     const dir = path.join(projectsDir, entry);
@@ -464,11 +488,10 @@ async function maxJsonlMtime(dir: string): Promise<number | null> {
  * `listRecentSessions` applies. Compaction checkpoints re-save their messages,
  * so compacted conversations still count.
  */
-async function lastUsedGgcoderSessionMtime(dir: string): Promise<number | null> {
-  if (!(await isDirectory(dir))) return null;
-  const files = await collectGgcoderSessionFiles(dir, 2);
-  // Newest first: the first used file is also the latest real activity.
-  files.sort((a, b) => b.mtime - a.mtime);
+async function lastUsedGgcoderSessionMtime(
+  /** The store's session files, newest first: the first used one is the latest activity. */
+  files: readonly { path: string; mtime: number }[],
+): Promise<number | null> {
   for (const file of files) {
     if (await readFirstFromGgcoderFile(file.path, ggcoderMessageExtractor)) return file.mtime;
   }
@@ -526,21 +549,52 @@ async function collectGgcoderSessionFiles(
     } catch {
       return;
     }
-    for (const entry of entries) {
-      const fullPath = path.join(current, entry.name);
-      if (entry.isFile() && isSessionPath(entry.name)) {
+    // A store can hold hundreds of files: they're read a few at a time, not
+    // one after another (callers run many stores at once, so a few each).
+    const found = await mapConcurrent(
+      entries.filter((entry) => entry.isFile() && isSessionPath(entry.name)),
+      async (entry) => {
         try {
-          const resolvedPath = await resolveSessionPath(fullPath);
+          const resolvedPath = await resolveRemembered(path.join(current, entry.name));
           const stat = await fs.stat(resolvedPath);
-          byResolvedPath.set(resolvedPath, { path: resolvedPath, mtime: stat.mtimeMs });
+          return { path: resolvedPath, mtime: stat.mtimeMs };
         } catch {
           // Ignore malformed redirects, incomplete archives, and raced files.
+          return null;
         }
-      } else if (entry.isDirectory() && depth < maxDepth && !entry.name.endsWith(".assets")) {
-        await walk(fullPath, depth + 1);
+      },
+      FILES_PER_STORE,
+    );
+    for (const file of found) if (file) byResolvedPath.set(file.path, file);
+    for (const entry of entries) {
+      if (entry.isDirectory() && depth < maxDepth && !entry.name.endsWith(".assets")) {
+        await walk(path.join(current, entry.name), depth + 1);
       }
     }
   }
+}
+
+const FILES_PER_STORE = 4;
+
+// Most session files are archive redirects: reading each one on every listing
+// cost more than the rest of the walk. A redirect is kept while the file's
+// size and mtime hold; a target that has gone is resolved afresh.
+const redirects = new Map<string, { size: number; mtimeMs: number; target: string }>();
+async function resolveRemembered(file: string): Promise<string> {
+  const stat = await fs.stat(file);
+  const known = redirects.get(file);
+  if (known && known.size === stat.size && known.mtimeMs === stat.mtimeMs) {
+    if (known.target === file) return file;
+    try {
+      await fs.access(known.target);
+      return known.target;
+    } catch {
+      // Moved or removed since: resolve it again.
+    }
+  }
+  const target = await resolveSessionPath(file);
+  redirects.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, target });
+  return target;
 }
 
 type LineExtractor = (line: string) => string | null;
@@ -619,12 +673,11 @@ async function readFirstFromJsonlDir(
   return null;
 }
 
-async function readFirstFromGgcoderDir(
-  dir: string,
+async function readFirstFromGgcoderFiles(
+  /** Newest first. */
+  files: readonly { path: string; mtime: number }[],
   extractor: LineExtractor,
 ): Promise<string | null> {
-  const files = await collectGgcoderSessionFiles(dir, 2);
-  files.sort((a, b) => b.mtime - a.mtime);
   for (const file of files) {
     const value = await readFirstFromGgcoderFile(file.path, extractor);
     if (value) return value;
@@ -753,14 +806,24 @@ export async function listRecentSessions(
   // in it, and that must not lift it to the top. A message is never newer than
   // its file, so once a file's mtime falls below the limit-th newest message
   // seen, no later file can rank higher.
-  const kept: ParsedRecentSession[] = [];
+  // Each file's summary is kept by its size and mtime: only files that
+  // changed since the last listing are parsed again, across restarts too.
+  const byDir = new Map<string, Set<string>>();
+  for (const f of files) {
+    const dir = path.dirname(f.path);
+    const names = byDir.get(dir) ?? new Set<string>();
+    names.add(path.basename(f.path));
+    byDir.set(dir, names);
+  }
+  await Promise.all([...byDir].map(([dir, names]) => recentIndex(dir).retain(names)));
+  const kept: RecentSummary[] = [];
   const seenConversationIds = new Set<string>();
   for (const f of files) {
     if (kept.length >= limit) {
       const cutoff = kept.map((s) => s.lastActiveMs).sort((x, y) => y - x)[limit - 1] ?? 0;
       if (f.mtime < cutoff) break;
     }
-    const parsed = await readSessionSummary(f.path);
+    const parsed = await recentIndex(path.dirname(f.path)).summary(f.path, readSessionSummary);
     if (!parsed) continue;
     // An empty new session isn't listed yet, but a continuation of a conversation
     // (an accepted plan's build, a checkpoint) is its tip from the start: listing
@@ -770,10 +833,54 @@ export async function listRecentSessions(
     seenConversationIds.add(parsed.conversationId);
     kept.push(parsed);
   }
+  await Promise.all([...byDir.keys()].map((dir) => recentIndex(dir).flush()));
   return kept
     .sort((x, y) => y.lastActiveMs - x.lastActiveMs)
     .slice(0, limit)
-    .map(({ conversationId: _conversationId, ...session }) => session);
+    .map(({ conversationId: _conversationId, ...session }) => ({
+      ...session,
+      lastActiveDisplay: formatRelativeTime(session.lastActiveMs),
+    }));
+}
+
+/** A parsed session as the index keeps it: its time is shown relative to now, so not stored. */
+type RecentSummary = Omit<ParsedRecentSession, "lastActiveDisplay">;
+
+const recentIndexes = new Map<string, SessionSummaryIndex<RecentSummary>>();
+function recentIndex(dir: string): SessionSummaryIndex<RecentSummary> {
+  const key = path.resolve(dir);
+  let index = recentIndexes.get(key);
+  if (!index) {
+    index = new SessionSummaryIndex<RecentSummary>(key, {
+      file: SESSION_RECENT_INDEX_FILE,
+      validate: isRecentSummary,
+    });
+    recentIndexes.set(key, index);
+  }
+  return index;
+}
+
+const LAST_RUNS: ReadonlySet<unknown> = new Set([
+  "completed",
+  "failed",
+  "aborted",
+  "unverified",
+  "unfinished",
+]);
+/** The index file is untrusted input: every field is checked, and paths stay in `directory`. */
+function isRecentSummary(value: unknown, directory: string): value is RecentSummary {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.id === "string" &&
+    typeof v.conversationId === "string" &&
+    typeof v.path === "string" &&
+    path.dirname(path.resolve(v.path)) === directory &&
+    typeof v.preview === "string" &&
+    typeof v.lastActiveMs === "number" &&
+    typeof v.messageCount === "number" &&
+    (v.lastRun === undefined || LAST_RUNS.has(v.lastRun))
+  );
 }
 
 /**
@@ -815,8 +922,14 @@ async function listClaudeSessions(
 
   // Claude's directory encoding is ambiguous (every "/" becomes "-", colliding
   // with real dashes), so we cannot map cwd → directory. Instead walk the files
-  // newest-first and keep the ones whose recorded cwd matches.
-  const files = await collectJsonlFiles(projectsDir, 3);
+  // newest-first and keep the ones whose recorded cwd matches. A transcript
+  // records the folder it started in, so temp folders' stores (often hundreds,
+  // from evals and tests) can't hold a project's sessions and aren't walked.
+  const target = path.resolve(stripExtendedLengthPrefix(cwd));
+  const skipped = tempDirs()
+    .filter((dir) => !isInside(target, dir))
+    .map(claudeDirName);
+  const files = await sharedJsonlFiles(projectsDir, 3, skipped);
   return collectMatchingForeignSessions(files, cwd, limit, "claude-code", claudeCwdExtractor);
 }
 
@@ -828,8 +941,118 @@ async function listCodexSessions(
   const sessionsDir = path.join(homeDir, ".codex", "sessions");
   if (!(await isDirectory(sessionsDir))) return [];
   // Layout is YYYY/MM/DD/*.jsonl — depth 4 covers it.
-  const files = await collectJsonlFiles(sessionsDir, 4);
+  const files = await sharedJsonlFiles(sessionsDir, 4);
   return collectMatchingForeignSessions(files, cwd, limit, "codex", codexCwdExtractor);
+}
+
+// The sidebar lists every top project's sessions at once, and each listing
+// scans the same foreign stores: they share one walk, and each transcript's
+// recorded cwd and summary are kept while its mtime holds, instead of reading
+// every transcript's head again for every project on every listing.
+const walks = new Map<string, Promise<{ path: string; mtime: number }[]>>();
+function sharedJsonlFiles(
+  dir: string,
+  maxDepth: number,
+  /** Claude-named top-level stores to leave out, with any inside them. */
+  skipped: readonly string[] = [],
+): Promise<{ path: string; mtime: number }[]> {
+  const key = [dir, maxDepth, ...skipped].join("\0");
+  let walk = walks.get(key);
+  if (!walk) {
+    walk = (
+      skipped.length > 0
+        ? collectJsonlFilesExcept(dir, maxDepth, (entry) =>
+            skipped.some((name) => isNamedUnder(entry, name, "-")),
+          )
+        : collectJsonlFiles(dir, maxDepth)
+    ).finally(() => walks.delete(key));
+    walks.set(key, walk);
+  }
+  // Each caller sorts its own copy.
+  return walk.then((files) => [...files]);
+}
+
+/** {@link collectJsonlFiles}, leaving out the top-level folders `skip` names. */
+async function collectJsonlFilesExcept(
+  dir: string,
+  maxDepth: number,
+  skip: (entry: string) => boolean,
+): Promise<{ path: string; mtime: number }[]> {
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const top = await mapConcurrent(
+    entries.filter((e) => e.isFile() && e.name.endsWith(".jsonl")),
+    async (e) => {
+      const full = path.join(dir, e.name);
+      try {
+        return [{ path: full, mtime: (await fs.stat(full)).mtimeMs }];
+      } catch {
+        return [];
+      }
+    },
+  );
+  const nested = await mapConcurrent(
+    entries.filter((e) => e.isDirectory() && !skip(e.name)),
+    (e) => collectJsonlFiles(path.join(dir, e.name), maxDepth - 1),
+  );
+  return [...top.flat(), ...nested.flat()];
+}
+
+/** Claude Code's folder name for a cwd: every character but a letter or digit becomes "-". */
+function claudeDirName(cwd: string): string {
+  return cwd.replace(/[^a-zA-Z0-9]/g, "-");
+}
+
+/** `entry` is the store of `name`'s folder or of a folder inside it. */
+function isNamedUnder(entry: string, name: string, separator: string): boolean {
+  return name.length > 0 && (entry === name || entry.startsWith(name + separator));
+}
+
+function isInside(target: string, dir: string): boolean {
+  const relative = path.relative(dir, target);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+/** The temp folder by every name it goes by. */
+function tempDirs(): string[] {
+  const roots = [os.tmpdir(), ...(process.platform === "win32" ? [] : ["/tmp"])];
+  const all = roots.flatMap((root) => {
+    try {
+      return [path.resolve(root), path.resolve(realpathSync(root))];
+    } catch {
+      return [path.resolve(root)];
+    }
+  });
+  return [...new Set(all)];
+}
+
+const foreignCwds = new Map<string, { mtime: number; cwd: string | null }>();
+async function recordedCwd(
+  file: { path: string; mtime: number },
+  extractor: LineExtractor,
+): Promise<string | null> {
+  const known = foreignCwds.get(file.path);
+  if (known && known.mtime === file.mtime) return known.cwd;
+  const cwd = await readFirstFromFile(file.path, extractor);
+  foreignCwds.set(file.path, { mtime: file.mtime, cwd });
+  return cwd;
+}
+
+type ForeignSummary = Omit<RecentSession, "lastActiveDisplay">;
+const foreignSummaries = new Map<string, { mtime: number; summary: ForeignSummary | null }>();
+async function foreignSummary(
+  file: { path: string; mtime: number },
+  source: ProjectSource,
+): Promise<ForeignSummary | null> {
+  const known = foreignSummaries.get(file.path);
+  if (known && known.mtime === file.mtime) return known.summary;
+  const summary = await readForeignSessionSummary(file.path, source);
+  foreignSummaries.set(file.path, { mtime: file.mtime, summary });
+  return summary;
 }
 
 /**
@@ -850,11 +1073,11 @@ async function collectMatchingForeignSessions(
   const out: DatedForeignSession[] = [];
   for (const file of files) {
     if (out.length >= limit) break;
-    const recorded = await readFirstFromFile(file.path, extractor);
+    const recorded = await recordedCwd(file, extractor);
     if (!recorded) continue;
     if (path.resolve(stripExtendedLengthPrefix(recorded)) !== target) continue;
 
-    const summary = await readForeignSessionSummary(file.path, source);
+    const summary = await foreignSummary(file, source);
     if (!summary) continue;
     out.push({
       ...summary,
@@ -873,7 +1096,7 @@ async function collectMatchingForeignSessions(
 async function readForeignSessionSummary(
   file: string,
   source: ProjectSource,
-): Promise<Omit<RecentSession, "lastActiveDisplay"> | null> {
+): Promise<ForeignSummary | null> {
   let text: string;
   try {
     text = await fs.readFile(file, "utf-8");
@@ -903,7 +1126,7 @@ interface ParsedRecentSession extends RecentSession {
 }
 
 /** Single-pass parse of one session file: identity + count + activity + preview. */
-async function readSessionSummary(file: string): Promise<ParsedRecentSession | null> {
+async function readSessionSummary(file: string): Promise<RecentSummary | null> {
   try {
     const { path: resolvedPath, stream, close } = await openSessionReadStream(file);
     const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
@@ -988,7 +1211,6 @@ async function readSessionSummary(file: string): Promise<ParsedRecentSession | n
           conversationId: conversationId || id,
           path: resolvedPath,
           preview: label || headerPreview || preview,
-          lastActiveDisplay: rel(lastActivity),
           lastActiveMs: Date.parse(lastActivity) || 0,
           messageCount,
           ...(lastRun ? { lastRun } : {}),
@@ -1007,8 +1229,4 @@ const RUN_OUTCOMES: ReadonlySet<unknown> = new Set([
 ]);
 function isRunOutcome(v: unknown): v is "completed" | "failed" | "aborted" | "unverified" {
   return RUN_OUTCOMES.has(v);
-}
-
-function rel(timestamp: string): string {
-  return formatRelativeTime(Date.parse(timestamp) || 0);
 }

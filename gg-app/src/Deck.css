@@ -354,6 +354,10 @@
   min-width: 0;
 }
 .deck .statusrow {
+  /* One line tall in every state: a Plan or Fixes badge must not push the
+     message box's top edge when it comes or goes. */
+  box-sizing: border-box;
+  height: calc(var(--fs-sm) * 1.35 + 2 * var(--space-3));
   padding: var(--space-3) var(--deck-gutter);
   border-top: 0;
   font-size: var(--fs-sm);
@@ -1652,10 +1656,6 @@
 }
 .git-st {
   font-family: var(--ascii);
-}
-/* Loading rows keep the status column's width, so names line up with paths. */
-.git-body .skeleton-row {
-  grid-template-columns: calc(2.2 * var(--fs-xs)) minmax(0, 1fr) auto;
 }
 .git-st[data-st="D"] {
   color: var(--text-secondary);

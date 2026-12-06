@@ -168,6 +168,30 @@ export async function listWorktrees(
   return { mainPath, mainBranch, worktrees };
 }
 
+/**
+ * The GG-made worktrees of the repo at `dir`, by real path: what a project's
+ * session list needs, from one git call. {@link listWorktrees} also counts each
+ * one's changes and commits, a few git calls per worktree.
+ */
+export async function managedWorktreePaths(dir: string, managedRoot: string): Promise<string[]> {
+  let listed: Porcelain[];
+  try {
+    listed = parseWorktreePorcelain(await git(["worktree", "list", "--porcelain"], dir));
+  } catch {
+    return [];
+  }
+  const [main, ...linked] = listed;
+  if (!main || main.bare) return [];
+  const managedReal = await realOr(managedRoot);
+  const paths = await Promise.all(
+    linked.map(async (entry) => {
+      const real = await realOr(entry.path);
+      return isInside(real, managedReal) || isInside(entry.path, managedRoot) ? real : null;
+    }),
+  );
+  return paths.filter((p): p is string => p !== null);
+}
+
 /** A removal git or the safety checks refused; `message` is safe to show. */
 export class WorktreeRemoveError extends Error {
   override name = "WorktreeRemoveError";

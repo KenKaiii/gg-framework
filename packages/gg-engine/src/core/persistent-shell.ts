@@ -3,7 +3,7 @@
  *
  * One long-lived bash per instance; commands are written to stdin and
  * delimited with a sentinel that carries the exit code. Benchmarked at ~0.3ms
- * per call vs ~6.4ms for spawn-per-call (see bash-spawn-benchmark.ts), and —
+ * per call vs ~6.4ms for spawn-per-call, and —
  * the real win — cd/env/shell state survive across calls.
  *
  * Losing that state silently is the failure mode this file guards against:

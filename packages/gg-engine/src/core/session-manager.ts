@@ -19,6 +19,7 @@ import { discard } from "./trash.js";
 import { getUserSessionPrompt } from "./session-preview.js";
 import {
   SESSION_INFO_INDEX_FILE,
+  SESSION_RECENT_INDEX_FILE,
   SESSION_SUMMARY_INDEX_FILE,
   SessionSummaryIndex,
   type IndexedSessionInfo,
@@ -1376,6 +1377,7 @@ export class SessionManager {
       if ((await this.sessionCandidates(directory)).length === 0) {
         await fs.unlink(path.join(directory, SESSION_SUMMARY_INDEX_FILE)).catch(() => {});
         await fs.unlink(path.join(directory, SESSION_INFO_INDEX_FILE)).catch(() => {});
+        await fs.unlink(path.join(directory, SESSION_RECENT_INDEX_FILE)).catch(() => {});
         this.summaryIndexes.delete(path.resolve(directory));
         this.infoIndexes.delete(path.resolve(directory));
       }

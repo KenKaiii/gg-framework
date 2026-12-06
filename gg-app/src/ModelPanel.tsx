@@ -340,7 +340,7 @@ export function ModelPanel({
             Couldn&apos;t load models from the agent. Reopen the project to try again.
           </p>
         ) : (
-          <RowsSkeleton rows={4} lead={false} label="Loading models…" />
+          <RowsSkeleton rows={4} label="Loading models…" />
         ))}
       <div
         ref={listRef}

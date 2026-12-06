@@ -25,6 +25,8 @@ export type IndexedSessionInfo = SessionInfo & { conversationId: string; generat
 
 export const SESSION_SUMMARY_INDEX_FILE = ".session-index.json";
 export const SESSION_INFO_INDEX_FILE = ".session-info-index.json";
+/** The sidebar's per-file summaries (project-discovery's listRecentSessions). */
+export const SESSION_RECENT_INDEX_FILE = ".session-recent-index.json";
 const INDEX_VERSION = 1;
 /** Bounded so a cold scan never holds thousands of open read streams at once. */
 const SCAN_CONCURRENCY = 32;
@@ -111,6 +113,7 @@ export class SessionSummaryIndex<T extends { path: string } = IndexedSessionSumm
   private entries = new Map<string, IndexEntry<T>>();
   private loading: Promise<void> | null = null;
   private saving: Promise<void> = Promise.resolve();
+  private dirty = false;
 
   constructor(
     directory: string,
@@ -142,46 +145,82 @@ export class SessionSummaryIndex<T extends { path: string } = IndexedSessionSumm
   ): Promise<Array<T | null>> {
     this.loading ??= this.load();
     await this.loading;
-
-    let dirty = false;
     const seen = new Set<string>();
     const results = await mapLimited(candidates, SCAN_CONCURRENCY, async (candidate) => {
-      const name = path.basename(candidate);
-      seen.add(name);
-      const current = await fingerprint(candidate);
-      const cached = this.entries.get(name);
-      if (cached && sameFingerprint(cached, current)) {
-        const redirected = path.resolve(cached.summary.path) !== path.resolve(candidate);
-        if (!redirected || sameFingerprint(cached.target, await fingerprint(cached.summary.path))) {
-          return cached.summary;
-        }
-      }
-      const summary = await read(candidate);
-      if (!summary || !current) {
-        if (cached) {
-          this.entries.delete(name);
-          dirty = true;
-        }
-        return summary;
-      }
-      const entry: IndexEntry<T> = { ...current, summary };
-      if (path.resolve(summary.path) !== path.resolve(candidate)) {
-        const target = await fingerprint(summary.path);
-        if (target) entry.target = target;
-      }
-      this.entries.set(name, entry);
-      dirty = true;
-      return summary;
+      seen.add(path.basename(candidate));
+      return this.lookup(candidate, read);
     });
+    this.forgetExcept(seen);
+    await this.flush();
+    return results;
+  }
 
+  /**
+   * One file's summary: from the index while its fingerprint holds, else read
+   * and kept. For callers that read only some files (newest first); they
+   * {@link retain} the directory's files and {@link flush} when done.
+   */
+  async summary(
+    candidate: string,
+    read: (candidate: string) => Promise<T | null>,
+  ): Promise<T | null> {
+    this.loading ??= this.load();
+    await this.loading;
+    return this.lookup(candidate, read);
+  }
+
+  /** Forget files that are no longer in the directory, by file name. */
+  async retain(names: ReadonlySet<string>): Promise<void> {
+    this.loading ??= this.load();
+    await this.loading;
+    this.forgetExcept(names);
+  }
+
+  /** Writes the index if anything changed since it was last written. */
+  async flush(): Promise<void> {
+    if (!this.dirty) return this.saving;
+    this.dirty = false;
+    return this.save();
+  }
+
+  private forgetExcept(names: ReadonlySet<string>): void {
     for (const name of [...this.entries.keys()]) {
-      if (!seen.has(name)) {
+      if (!names.has(name)) {
         this.entries.delete(name);
-        dirty = true;
+        this.dirty = true;
       }
     }
-    if (dirty) await this.save();
-    return results;
+  }
+
+  private async lookup(
+    candidate: string,
+    read: (candidate: string) => Promise<T | null>,
+  ): Promise<T | null> {
+    const name = path.basename(candidate);
+    const current = await fingerprint(candidate);
+    const cached = this.entries.get(name);
+    if (cached && sameFingerprint(cached, current)) {
+      const redirected = path.resolve(cached.summary.path) !== path.resolve(candidate);
+      if (!redirected || sameFingerprint(cached.target, await fingerprint(cached.summary.path))) {
+        return cached.summary;
+      }
+    }
+    const summary = await read(candidate);
+    if (!summary || !current) {
+      if (cached) {
+        this.entries.delete(name);
+        this.dirty = true;
+      }
+      return summary;
+    }
+    const entry: IndexEntry<T> = { ...current, summary };
+    if (path.resolve(summary.path) !== path.resolve(candidate)) {
+      const target = await fingerprint(summary.path);
+      if (target) entry.target = target;
+    }
+    this.entries.set(name, entry);
+    this.dirty = true;
+    return summary;
   }
 
   private async load(): Promise<void> {

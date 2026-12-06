@@ -509,7 +509,7 @@
   user-select: none;
   -webkit-user-select: none;
 }
-/* The sidebar's rows while a mode's list loads: 30px rows, the row's inset. */
+/* The sidebar's rows while a list loads: 30px rows, the row's inset. */
 .side-skeleton {
   padding: 0 var(--space-5);
 }
@@ -517,9 +517,7 @@
   height: 30px;
   padding: 0;
 }
-.side-skeleton .skeleton {
-  font-size: var(--fs-md);
-}
+
 .side-note {
   margin: 0;
   padding: var(--space-2) var(--space-5);
@@ -4019,10 +4017,8 @@ textarea.modal-input {
   text-transform: none;
 }
 
-/* ── Skeletons: lines still loading, drawn in ASCII (Skeleton.tsx). Dim
-   Cascadia glyphs re-roll as if decoding; one soft light sweeps across the
-   whole group, so every line brightens together. Rows take the shape and
-   spacing of what they stand in for. ── */
+/* ── The prompt enhancer's line while it thinks (Skeleton.tsx): dim Cascadia
+   glyphs re-roll as if decoding, and one soft light sweeps across. ── */
 .skeleton {
   display: block;
   max-width: 100%;
@@ -4036,9 +4032,6 @@ textarea.modal-input {
   opacity: 0.8;
   user-select: none;
 }
-.transcript-skeleton,
-.list-skeleton,
-.rows-skeleton,
 .enh-diss-skeleton {
   -webkit-mask-image: linear-gradient(
     90deg,
@@ -4071,138 +4064,54 @@ textarea.modal-input {
     mask-position: 0 0;
   }
 }
-
-/* The conversation: a short line on the right where you spoke, the reply's
-   lines on the left at the reply's own spacing. It fills the pane from the
-   bottom, where a restored chat lands, and clips its oldest turns at the top. */
-.transcript-skeleton {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: var(--space-12);
-  height: 100%;
-  overflow: hidden;
-  padding-top: var(--space-8);
-}
-.skeleton-turn {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-10);
-  animation: dissolve-in var(--dur-dissolve) var(--ease-out) backwards;
-}
-.skeleton-user {
-  display: flex;
-  justify-content: flex-end;
-}
-/* Each line takes the size of the text it stands for: the message bubble's
-   and the reply's reading size and leading. */
-.skeleton-bubble {
-  display: block;
-  max-width: min(36em, 82%);
-  padding: var(--space-5) var(--space-7);
-  border: 1px solid transparent;
-  border-radius: var(--radius-bubble);
-  background: var(--wash);
-}
-.skeleton-bubble > .skeleton {
-  font-size: var(--fs-read);
-  line-height: 1.55;
-}
-.skeleton-lines {
-  display: flex;
-  flex-direction: column;
-}
-.skeleton-lines > .skeleton {
-  font-size: var(--fs-read);
-  line-height: 1.7;
+.enh-diss-skeleton .skeleton {
+  width: 100%;
+  font-size: var(--fs-md);
 }
 
-/* A list: each row in a picker row's box and shape. */
+/* ── Loaders: the space a list or the chat will fill, held with nothing drawn
+   in it; what arrives fades in, top to bottom (Skeleton.tsx). ── */
+/* Rows sized like the ones they stand for, but never drawn. */
+.list-skeleton,
+.rows-skeleton {
+  display: flex;
+  flex-direction: column;
+  visibility: hidden;
+}
 .list-skeleton {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-2);
+}
+.skeleton-line {
+  display: block;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
 }
 .skeleton-item {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-5) var(--space-6);
-  animation: dissolve-in var(--dur-dissolve) var(--ease-out) backwards;
 }
-.skeleton-item-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-5);
-}
-.skeleton-name {
+.skeleton-item > .skeleton-name {
   font-size: var(--fs-md);
   line-height: 1.55;
 }
-.skeleton-when {
-  flex: none;
+.skeleton-item > .skeleton-pill {
+  padding: 0.5px 0 1.5px;
   font-size: var(--fs-xs);
-}
-/* The row's small pills (sources, message count), at a badge's size. */
-.skeleton-pills {
-  display: flex;
-  gap: var(--space-3);
-}
-.skeleton-pill {
-  flex: none;
-  padding: 0.5px var(--space-4) 1.5px;
-  border-radius: var(--radius-pill);
-  background: var(--wash);
-  font-size: var(--fs-xs);
-}
-
-/* One-line rows (deck lists, the sidebar): a mark, a name, a value, at a
-   deck row's size and spacing. */
-.rows-skeleton {
-  display: flex;
-  flex-direction: column;
 }
 .skeleton-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-5);
   padding: var(--space-3) 0;
-  animation: dissolve-in var(--dur-dissolve) var(--ease-out) backwards;
 }
-.skeleton-row > .skeleton {
-  line-height: 1.35;
-}
-.skeleton-row > .skeleton:only-child,
-.skeleton-row > .skeleton:first-child:not(.skeleton-lead) {
-  grid-column: 1 / 3;
-}
-.skeleton-lead,
-.skeleton-trail {
-  flex: none;
-}
-
-/* The prompt enhancer holds one line of the message box while it thinks. */
-.enh-diss-skeleton .skeleton {
-  width: 100%;
-  font-size: var(--fs-md);
+.transcript-skeleton {
+  height: 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .transcript-skeleton,
-  .list-skeleton,
-  .rows-skeleton,
   .enh-diss-skeleton {
     animation: none;
     -webkit-mask-image: none;
     mask-image: none;
-  }
-  .skeleton-turn,
-  .skeleton-item,
-  .skeleton-row {
-    animation-name: fade-in;
   }
 }
 

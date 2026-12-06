@@ -146,13 +146,6 @@ pub(crate) fn build_app_window_with_visibility(
         builder = apply_mac_overlay(builder);
     }
     builder = apply_mac_glass(builder);
-    #[cfg(feature = "bench-control")]
-    {
-        builder = builder.data_store_identifier(crate::bench_control::DATA_STORE);
-        if crate::bench_control::trace_timers() {
-            builder = builder.initialization_script(crate::bench_control::INIT_SCRIPT);
-        }
-    }
     builder.build().map_err(|e| e.to_string())
 }
 

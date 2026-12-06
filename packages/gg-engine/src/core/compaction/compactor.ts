@@ -1593,10 +1593,16 @@ export async function compact(
     ];
     repairToolPairing(candidateMessages);
 
+    // Drop only a trailing assistant still waiting on tool results; a finished
+    // reply is what the user last saw, and the next prompt follows it anyway.
     const minMessages = skipAck ? 2 : 3;
+    const endsOnPendingCall = (message: Message): boolean =>
+      message.role === "assistant" &&
+      Array.isArray(message.content) &&
+      message.content.some((part) => part.type === "tool_call");
     while (
       candidateMessages.length > minMessages &&
-      candidateMessages[candidateMessages.length - 1].role === "assistant"
+      endsOnPendingCall(candidateMessages[candidateMessages.length - 1])
     ) {
       candidateMessages.pop();
     }
