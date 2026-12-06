@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.8.1
+
+### Patch Changes
+
+- Faster project and session listing, hand-edited mcp.json and new skills reach open sessions, compaction keeps the last reply, and closing a session stops MCP servers still connecting
+  - @kenkaiiii/gg-ai@7.8.1
+  - @kenkaiiii/gg-agent@7.8.1
+  - @kenkaiiii/gg-core@7.8.1
+  - @kenkaiiii/gg-engine@7.8.1
+  - @kenkaiiii/gg-protocol@7.8.1
+
 ## 7.8.0
 
 ### Minor Changes
