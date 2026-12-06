@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as GgAgentModule from "@kenkaiiii/gg-agent";
 import type { AgentTool } from "@kenkaiiii/gg-agent";
 import { useFakeHome } from "../test-support/fake-home.js";
+import { removeWhenReleased } from "./lsp/test-support.js";
 import type { MCPServerConfig } from "./mcp/types.js";
 
 vi.mock("@kenkaiiii/gg-agent", async () => {
@@ -48,8 +49,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   restoreHome?.();
-  await fs.rm(tmpHome, { recursive: true, force: true });
-  await fs.rm(tmpProject, { recursive: true, force: true });
+  // Windows keeps the dirs locked briefly after a disposed MCP child exits.
+  await removeWhenReleased(tmpHome, { attempts: 200 });
+  await removeWhenReleased(tmpProject, { attempts: 200 });
   vi.clearAllMocks();
 });
 
