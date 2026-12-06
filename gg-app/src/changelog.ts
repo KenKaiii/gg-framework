@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.139.1",
+    date: "2026-12-06",
+    items: [
+      "Your sidebar loads way faster and stays tidy. I taught GG to skip the hundreds of throwaway temp and test folders it used to dig through and to remember what it already read, so your projects pop right in. Projects you haven't touched in `30 days` step aside unless you pin them, and opening a session no longer bumps it out of place or relabels it `now` before it actually does anything.",
+      "Switching projects is calm now. Your chat simply fades in right where it lands instead of flashing a placeholder, and the `Ship` button and project health badge hold steady while you hop around instead of blinking out and back.",
+      "New tools show up without a restart. Hand-edit your `mcp.json` or add a fresh skill, and every open session picks it up on the very next message, in Code, Chat and Motion alike. Closing a window also shuts down any tool server that was still starting up, so nothing lingers in the background.",
+      "Long chats hold together better. After GG compacts a conversation, reopening it picks up the same live session instead of splitting your history in two, and the last reply you saw stays right there. `Live Preview` also catches files dropped into brand new folders the moment they land.",
+    ],
+  },
+  {
     version: "0.139.0",
     date: "2026-12-06",
     items: [
