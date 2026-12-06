@@ -480,3 +480,54 @@ describe("AgentSession built-in tool tiering", () => {
     }
   }, 20_000);
 });
+
+describe("AgentSession skill refresh", () => {
+  it("offers a skill added after start once a new chat begins", async () => {
+    // Regression: the app reuses a window's session for each new chat, so a
+    // skill added to ~/.gg/skills stayed "not found" until the app restarted.
+    const session = await createSession({ projectCustomization: true });
+    const skillTool = () =>
+      (session as unknown as { tools: AgentTool[] }).tools.find((t) => t.name === "skill");
+    try {
+      expect(skillTool()?.description ?? "").not.toContain("late-skill");
+      const dir = path.join(tempHome, ".gg", "skills", "late-skill");
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        path.join(dir, "SKILL.md"),
+        "---\nname: late-skill\ndescription: Use when testing refresh.\n---\nDo the thing.\n",
+      );
+      await session.newSession();
+      expect(skillTool()?.description).toContain("late-skill");
+      const loaded = await skillTool()!.execute({ skill: "late-skill" }, {} as never);
+      expect(String(loaded)).toContain("Do the thing.");
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+});
+
+describe("AgentSession caller-supplied skill reload", () => {
+  it("rereads a fixed skill set (Chat, Motion) when a new chat begins", async () => {
+    const skill = (name: string) => ({
+      name,
+      description: `Use when testing ${name}.`,
+      content: `${name} body.`,
+      source: "project",
+    });
+    let current = [skill("first-skill")];
+    const session = await createSession({
+      skills: current,
+      reloadSkills: async () => ({ skills: current, blocked: [] }),
+    });
+    const skillTool = () =>
+      (session as unknown as { tools: AgentTool[] }).tools.find((t) => t.name === "skill");
+    try {
+      expect(skillTool()?.description).not.toContain("chat-late-skill");
+      current = [skill("first-skill"), skill("chat-late-skill")];
+      await session.newSession();
+      expect(skillTool()?.description).toContain("chat-late-skill");
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+});

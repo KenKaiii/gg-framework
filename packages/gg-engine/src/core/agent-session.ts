@@ -103,7 +103,12 @@ import {
 } from "./compaction/compactor.js";
 import { getHistoryMessageVisibility } from "./session-history.js";
 import { sourceFingerprint as computeSourceFingerprint } from "./session-compaction.js";
-import { discoverSkillsWithBlocked, type BlockedSkill, type Skill } from "./skills.js";
+import {
+  discoverSkillsWithBlocked,
+  type BlockedSkill,
+  type Skill,
+  type SkillDiscovery,
+} from "./skills.js";
 import { ensureAppDirs } from "../config.js";
 import { liveGoalDirs } from "./goals-store.js";
 import { trashFor } from "./trash.js";
@@ -113,6 +118,7 @@ import {
   type SystemPromptEnvironment,
 } from "../system-prompt.js";
 import {
+  createSkillTool,
   createTools,
   createWebSearchTool,
   type LspManager,
@@ -556,6 +562,8 @@ export interface AgentSessionOptions {
   skills?: readonly Skill[];
   /** Skills the caller's own discovery refused, shown alongside `skills`. */
   blockedSkills?: readonly BlockedSkill[];
+  /** With `skills`: reread them for each new chat, so skills added since start show up. */
+  reloadSkills?: () => Promise<SkillDiscovery>;
   /**
    * Background check of the project's lockfiles for packages flagged as
    * malware after install. Default on, except under vitest.
@@ -745,6 +753,8 @@ export class AgentSession {
   private skills: Skill[] = [];
   /** Skills discovery refused to load (safety scan); shown to the user, named by the skill tool. */
   private blockedSkills: BlockedSkill[] = [];
+  /** Rereads this session's skills; a new chat calls it. */
+  private reloadSkills: (() => Promise<SkillDiscovery>) | undefined;
   /** Lockfile entries now known to be malware (background check), for the app/CLI to show. */
   private installedThreats: InstalledThreat[] = [];
   private installedWatchStop: (() => void) | undefined;
@@ -1077,11 +1087,11 @@ export class AgentSession {
     if (this.opts.skills) {
       this.skills = [...this.opts.skills];
       this.blockedSkills = [...(this.opts.blockedSkills ?? [])];
+      this.reloadSkills = this.opts.reloadSkills;
     } else if (projectCustomization) {
-      const discovery = await discoverSkillsWithBlocked({
-        globalSkillsDir: paths.skillsDir,
-        projectDir: this.cwd,
-      });
+      this.reloadSkills = () =>
+        discoverSkillsWithBlocked({ globalSkillsDir: paths.skillsDir, projectDir: this.cwd });
+      const discovery = await this.reloadSkills();
       this.skills = discovery.skills;
       this.blockedSkills = discovery.blocked;
       this.startInstalledPackageWatch();
@@ -4093,6 +4103,7 @@ export class AgentSession {
     // new session's /history, and get re-persisted into the new file by the
     // next compaction — the cross-session duplicate-marker propagation bug.
     this.markers.clear();
+    if (!preserveConversation) await this.refreshSkills();
     // Detect languages before the first render so the opening prompt already
     // carries their packs and only a genuinely new language needs an update.
     this.refreshActiveLanguages();
@@ -4204,6 +4215,36 @@ export class AgentSession {
       timestamp: new Date().toISOString(),
       label: title,
     });
+  }
+
+  /**
+   * The app reuses a window's session for each new chat, so skills added or
+   * removed since it started would otherwise stay invisible until a restart.
+   */
+  private async refreshSkills(): Promise<void> {
+    if (!this.reloadSkills) return;
+    let discovery: SkillDiscovery;
+    try {
+      discovery = await this.reloadSkills();
+    } catch (error) {
+      // A failed reread keeps the skills this session already had.
+      log("WARN", "skills", "Skill reload failed", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+    this.skills = discovery.skills;
+    this.blockedSkills = discovery.blocked;
+    if (this.opts.allowedTools && !this.isToolAllowed("skill")) return;
+    if (this.opts.withoutTools?.includes("skill")) return;
+    const fresh = createSkillTool(this.skills, this.contextLimits, this.blockedSkills);
+    const tool = this.opts.wrapTool ? this.opts.wrapTool(fresh) : fresh;
+    // Replaced in place: a new conversation, so the tool order stays as it was.
+    if (this.tools.some((t) => t.name === "skill")) {
+      this.tools = this.tools.map((t) => (t.name === "skill" ? tool : t));
+    } else if (this.skills.length > 0) {
+      this.tools = [...this.tools, tool];
+    }
   }
 
   /** Skills the safety scan kept out of this session, for the app/CLI to show. */

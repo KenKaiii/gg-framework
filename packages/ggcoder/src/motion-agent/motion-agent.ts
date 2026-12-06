@@ -3,7 +3,11 @@ import {
   AgentSession,
   type AgentSessionOptions,
 } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
-import { loadMotionSkills, type Skill } from "@kenkaiiii/gg-engine/internal/core/skills.js";
+import {
+  loadMotionSkills,
+  type Skill,
+  type SkillDiscovery,
+} from "@kenkaiiii/gg-engine/internal/core/skills.js";
 import { findMotionBundle, type MotionBundle } from "./motion-bundle.js";
 import { MOTION_SYSTEM_PROMPT } from "./motion-prompt.js";
 import { motionStudioPrompt, readMotionStudioContext } from "./motion-studio-context.js";
@@ -59,6 +63,7 @@ export type MotionAgentOptions = Omit<
   | "selfCorrectionHooks"
   | "projectCustomization"
   | "skills"
+  | "reloadSkills"
   | "contextLimits"
   | "globalSubagents"
   | "loadExtensions"
@@ -71,6 +76,8 @@ export type MotionAgentOptions = Omit<
   sessionsDir: string;
   /** The user's skills from `GG Motion/.gg/skills`; built-in Motion skills win name clashes. */
   workspaceSkills?: readonly Skill[];
+  /** Rereads the user's GG Motion skills for each new chat. */
+  reloadWorkspaceSkills?: () => Promise<SkillDiscovery>;
 };
 
 /**
@@ -140,8 +147,18 @@ export async function createMotionAgentSession(options: MotionAgentOptions): Pro
   if (!bundle) {
     throw new Error("Motion mode is unavailable: this GG install is missing its Motion bundle.");
   }
-  const { sessionsDir, workspaceSkills, ...sessionOptions } = options;
-  const skills = mergeMotionSkills(await loadMotionSkills(bundle), workspaceSkills);
+  const { sessionsDir, workspaceSkills, reloadWorkspaceSkills, ...sessionOptions } = options;
+  const builtInSkills = await loadMotionSkills(bundle);
+  const skills = mergeMotionSkills(builtInSkills, workspaceSkills);
+  const reloadSkills = reloadWorkspaceSkills
+    ? async (): Promise<SkillDiscovery> => {
+        const workspace = await reloadWorkspaceSkills();
+        return {
+          skills: mergeMotionSkills(builtInSkills, workspace.skills),
+          blocked: workspace.blocked,
+        };
+      }
+    : undefined;
   const sessionRootDir = motionSessionsDir(sessionsDir);
   const requestedSession = sessionOptions.sessionId ? path.resolve(sessionOptions.sessionId) : null;
   const resumableSession =
@@ -162,6 +179,7 @@ export async function createMotionAgentSession(options: MotionAgentOptions): Pro
     // Motion folders hold videos, not codebases; coder conventions do not apply.
     agentContext: "none",
     skills,
+    ...(reloadSkills ? { reloadSkills } : {}),
     contextLimits: { skillCatalogBytes: MOTION_SKILL_CATALOG_BYTES },
     promptCacheKeyPrefix: "ggmotion",
     sessionRootDir,

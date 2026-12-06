@@ -1503,21 +1503,26 @@ async function createSession(
   let session!: AgentSession;
   if (mode === "chat") {
     // Only GG Chat's own skills: GG Coder's global and built-in ones stay in code mode.
-    const chatSkills = await discoverSkillsWithBlocked({
-      globalSkillsDir: paths.skillsDir,
-      projectDir: cwd,
-      workspaceOnly: true,
-    });
-    // GG's own guide is the one built-in skill Chat gets: people ask it how the app works.
-    // A workspace skill with the same name still wins.
-    const guide = chatSkills.skills.some((s) => s.name === "gg-guide")
-      ? undefined
-      : await loadBundledSkill("gg-guide");
+    const loadChatSkills = async () => {
+      const found = await discoverSkillsWithBlocked({
+        globalSkillsDir: paths.skillsDir,
+        projectDir: cwd,
+        workspaceOnly: true,
+      });
+      // GG's own guide is the one built-in skill Chat gets: people ask it how the app works.
+      // A workspace skill with the same name still wins.
+      const guide = found.skills.some((s) => s.name === "gg-guide")
+        ? undefined
+        : await loadBundledSkill("gg-guide");
+      return { skills: guide ? [...found.skills, guide] : found.skills, blocked: found.blocked };
+    };
+    const chatSkills = await loadChatSkills();
     session = createChatAgent(chatAgent, {
       ...baseSessionOptions,
       sessionsDir: paths.sessionsDir,
-      skills: guide ? [...chatSkills.skills, guide] : chatSkills.skills,
+      skills: chatSkills.skills,
       blockedSkills: chatSkills.blocked,
+      reloadSkills: loadChatSkills,
       additionalTools: [
         askUserTool,
         ...buildMemoryTools(memoryStore),
@@ -1537,15 +1542,18 @@ async function createSession(
     });
   } else if (mode === "motion") {
     // Only GG Motion's own skills, added to the built-in Motion ones.
-    const motionSkills = await discoverSkillsWithBlocked({
-      globalSkillsDir: paths.skillsDir,
-      projectDir: cwd,
-      workspaceOnly: true,
-    });
+    const loadMotionWorkspaceSkills = () =>
+      discoverSkillsWithBlocked({
+        globalSkillsDir: paths.skillsDir,
+        projectDir: cwd,
+        workspaceOnly: true,
+      });
+    const motionSkills = await loadMotionWorkspaceSkills();
     session = await createMotionAgentSession({
       ...baseSessionOptions,
       sessionsDir: paths.sessionsDir,
       workspaceSkills: motionSkills.skills,
+      reloadWorkspaceSkills: loadMotionWorkspaceSkills,
       blockedSkills: motionSkills.blocked,
       additionalTools: [askUserTool],
     });

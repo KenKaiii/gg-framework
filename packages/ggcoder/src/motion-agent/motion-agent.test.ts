@@ -598,6 +598,22 @@ describe("Motion agent", () => {
     );
     expect(options.blockedSkills).toEqual([blocked]);
     expect(mergeMotionSkills([], undefined)).toEqual([]);
+
+    // A new chat rereads the user's skills; built-in ones still win clashes.
+    const reloading = await createMotionAgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: "/tmp/workspace",
+      sessionsDir: "/tmp/gg/sessions",
+      workspaceSkills: [],
+      reloadWorkspaceSkills: async () => ({
+        skills: [userSkill("late-intro"), userSkill("Motion")],
+        blocked: [blocked],
+      }),
+    });
+    const reloaded = await optionsOf(reloading).reloadSkills!();
+    expect(reloaded.skills.map((skill) => skill.name)).toEqual([...EXPECTED_SKILLS, "late-intro"]);
+    expect(reloaded.blocked).toEqual([blocked]);
   });
 
   it("refuses to resume a session outside the Motion namespace", async () => {
