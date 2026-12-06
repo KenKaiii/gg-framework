@@ -216,6 +216,8 @@ export class MCPClientManager {
 
   /** Set while `dispose` runs, so our own teardown is not reported as a death. */
   private disposing = false;
+  // Stdio children still in their handshake: dispose stops them too, not at their connect timeout.
+  private connecting = new Set<StdioClientTransport>();
 
   /** Idle period before a stdio server is stopped; 0 disables idle shutdown. */
   private readonly idleTimeoutMs: number;
@@ -813,6 +815,7 @@ export class MCPClientManager {
         stderrChunks.push(typeof chunk === "string" ? chunk : chunk.toString("utf8"));
       });
       client = this.createClient(config.name, negotiate);
+      this.connecting.add(transport);
       try {
         await client.connect(transport, connectOptions);
       } catch (err) {
@@ -821,6 +824,8 @@ export class MCPClientManager {
           log("WARN", "mcp", `stdio child stderr for "${config.name}"`, { stderr });
         }
         throw err;
+      } finally {
+        this.connecting.delete(transport);
       }
     } else {
       // HTTP transport (Streamable HTTP or SSE). See connectHttp for the
@@ -1246,6 +1251,9 @@ export class MCPClientManager {
     const handles = [...this.sharedHandles.values()];
     this.sharedHandles.clear();
     await Promise.all(handles.map((handle) => handle.release()));
+    const connecting = [...this.connecting];
+    this.connecting.clear();
+    await Promise.allSettled(connecting.map((transport) => transport.close()));
     for (const server of this.servers) {
       try {
         await server.client.close();

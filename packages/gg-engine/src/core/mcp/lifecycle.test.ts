@@ -303,3 +303,18 @@ describe("disconnect", () => {
     await expect(call(tools, "echo", { text: "hi" })).rejects.toThrow(/was removed/);
   }, 20_000);
 });
+
+describe("dispose", () => {
+  it("stops a stdio server still in its handshake instead of waiting out its connect timeout", async () => {
+    const m = manager();
+    const pending = m.connectAllDetailed([
+      server({ name: "silent", args: ["-e", "setInterval(() => {}, 1000)"], timeout: 30_000 }),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const started = Date.now();
+    await m.dispose();
+    const [result] = await pending;
+    expect(result?.ok).toBe(false);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  }, 20_000);
+});
