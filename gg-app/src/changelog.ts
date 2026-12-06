@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.139.2",
+    date: "2026-12-06",
+    items: [
+      "Switching sessions and modes is rock solid now. I stopped the whole screen from jumping around when you hop between chats. Your `Readouts` rail and status line stay put, the `Version` label is there from the first frame, and each mode's list is already waiting in the sidebar, so `Code`, `Chat` and `Motion` just snap into place. Panels stay open and responsive while the next session loads.",
+    ],
+  },
+  {
     version: "0.139.1",
     date: "2026-12-06",
     items: [
