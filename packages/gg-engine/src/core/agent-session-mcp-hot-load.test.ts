@@ -224,4 +224,30 @@ describe("AgentSession MCP hot-load", () => {
       await session.dispose();
     }
   }, 30_000);
+
+  it("leaves no MCP child running when disposed while its background connect is starting", async () => {
+    const pidFile = path.join(tmpProject, "silent.pid");
+    const script = `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`;
+    await fs.writeFile(
+      path.join(tmpHome, ".gg", "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          silent: { command: process.execPath, args: ["-e", script], timeout: 15_000 },
+        },
+      }),
+    );
+    const { session } = await makeSession({ backgroundMcpConnect: true });
+    await session.dispose();
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    const pid = Number(await fs.readFile(pidFile, "utf8").catch(() => "0"));
+    const alive = (): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (pid) expect(alive()).toBe(false);
+  }, 30_000);
 });

@@ -886,6 +886,8 @@ export class AgentSession {
   };
   /** Set once the startup MCP connect settles; a config resync waits for it. */
   private mcpStartupDone = false;
+  // Set first by dispose: a background MCP connect still resolving config must not start children after it.
+  private disposed = false;
   /** mtimes of the mcp.json and settings files when they were last read. */
   private mcpConfigStamp: string | undefined;
   private mcpChangeQueue: Promise<unknown> = Promise.resolve();
@@ -1519,6 +1521,7 @@ export class AgentSession {
       // empty catalog and tool_search would answer "the catalog is empty" for
       // capabilities that genuinely exist — a wrong answer, not a slow one.
       await this.seedMcpCatalogFromCache(servers);
+      if (this.disposed) return;
 
       const results = await mcpManager.connectAllDetailed(servers);
       this.mcp.recordServers(servers, results);
@@ -5883,6 +5886,7 @@ export class AgentSession {
   }
 
   async dispose(): Promise<void> {
+    this.disposed = true;
     // First and synchronous: nothing below may delay this, or a hung teardown
     // step leaves background commands running after the app has quit.
     this.stopBackgroundProcesses();

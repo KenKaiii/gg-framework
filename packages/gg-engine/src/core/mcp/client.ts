@@ -218,6 +218,10 @@ export class MCPClientManager {
   private disposing = false;
   // Stdio children still in their handshake: dispose stops them too, not at their connect timeout.
   private connecting = new Set<StdioClientTransport>();
+  // Aborted (and replaced) by dispose: a connect begun before it must not leave a child behind.
+  private lifetime = new AbortController();
+  // Pool claims still connecting: dispose waits for the pool to drop them.
+  private acquiring = new Set<Promise<unknown>>();
 
   /** Idle period before a stdio server is stopped; 0 disables idle shutdown. */
   private readonly idleTimeoutMs: number;
@@ -415,7 +419,7 @@ export class MCPClientManager {
    * already formatted.
    */
   private async connectShared(config: MCPServerConfig): Promise<AgentTool[]> {
-    const handle = await this.pool.acquire(
+    const acquired = this.pool.acquire(
       config,
       // The pooled connection is just another manager with sharing switched
       // off, so it takes the normal connect path instead of recursing into the
@@ -454,8 +458,16 @@ export class MCPClientManager {
         catalogCache: this.catalogCache,
         modernProtocol: this.modernProtocol,
         onElicit: this.onElicit,
+        signal: this.lifetime.signal,
       },
     );
+    this.acquiring.add(acquired);
+    let handle: SharedServerHandle;
+    try {
+      handle = await acquired;
+    } finally {
+      this.acquiring.delete(acquired);
+    }
     if (!handle.result.ok) {
       // Nothing was claimed on a failed connect, but releasing is idempotent
       // and keeps this path honest if that ever changes.
@@ -760,6 +772,11 @@ export class MCPClientManager {
     opts: { probe?: boolean; restart?: boolean } = {},
   ): Promise<AgentTool[]> {
     const timeout = config.timeout ?? 30_000;
+    const { signal } = this.lifetime;
+    const disposedSince = (): Error | null =>
+      signal.aborted
+        ? new Error(`MCP server "${config.name}" not started: its session closed.`)
+        : null;
     // `command` is what actually selects the stdio path further down.
     const negotiate: NegotiationOptions = opts.probe
       ? {}
@@ -799,6 +816,8 @@ export class MCPClientManager {
       }
       const cooldownEnv = await launchCooldownEnv(config.command, config.args ?? [], os.homedir());
       const resolved = resolveStdioCommand(config.command, config.args);
+      const closed = disposedSince();
+      if (closed) throw closed;
       transport = new StdioClientTransport({
         command: resolved.command,
         args: resolved.args,
@@ -856,6 +875,11 @@ export class MCPClientManager {
       }
     }
 
+    const closed = disposedSince();
+    if (closed) {
+      await client.close().catch(() => {});
+      throw closed;
+    }
     this.servers.push({ name: config.name, client, transport, lastCallTime: 0, config });
 
     // Report an unexpected close. A stdio child that crashes has no recovery
@@ -1232,6 +1256,9 @@ export class MCPClientManager {
     // Our own teardown closes transports too; flag it so those closes are not
     // reported as unexpected deaths.
     this.disposing = true;
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
+    await Promise.allSettled([...this.acquiring]);
     this.connections.clear();
     this.reconnecting.clear();
     // Idle countdowns must not outlive the manager (they are unref'd, but a

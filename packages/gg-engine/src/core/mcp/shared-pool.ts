@@ -80,6 +80,19 @@ export interface SharedAcquireOptions {
    * session has a tool call in flight on this connection (see `dispatchElicit`).
    */
   onElicit?: MCPElicitHandler;
+  /** The acquiring session closed: drop its claim, and a connect nobody else waits on. */
+  signal?: AbortSignal;
+}
+
+/** `pending`, or a rejection as soon as `signal` aborts. */
+function untilAborted<T>(pending: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return pending;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(new Error("MCP connect cancelled: its session closed."));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }
 
 /**
@@ -188,7 +201,7 @@ export class SharedMcpPool {
     const claimed = entry;
     let result: MCPConnectResult;
     try {
-      result = await claimed.connected;
+      result = await untilAborted(claimed.connected, opts.signal);
     } catch (err) {
       // The connector reports failure in-band, so a throw is unexpected. Drop
       // the claim so a broken entry cannot outlive it.
