@@ -66,7 +66,7 @@ const life: MCPServerConfig = {
   shared: false,
 };
 
-async function makeSession() {
+async function makeSession(extra: Record<string, unknown> = {}) {
   const { AgentSession } = await import("./agent-session.js");
   const session = new AgentSession({
     provider: "anthropic",
@@ -77,6 +77,7 @@ async function makeSession() {
     loadExtensions: false,
     orchestrationPrompt: false,
     selfCorrectionHooks: false,
+    ...extra,
   });
   await session.initialize();
   return { session, internals: session as unknown as Internals };
@@ -155,6 +156,68 @@ describe("AgentSession MCP hot-load", () => {
       const note = texts.findIndex((t) => t.includes("MCP update"));
       expect(note).toBeGreaterThan(0);
       expect(texts[note + 1]).toBe("hi");
+    } finally {
+      await session.dispose();
+    }
+  }, 30_000);
+
+  it("picks up hand-edited global and project mcp.json at the next message", async () => {
+    // Regression: servers written straight into mcp.json (by the user or the
+    // agent) only appeared in a new window; even a new chat missed them.
+    const { session, internals } = await makeSession();
+    const entry = { command: process.execPath, args: [FIXTURE], timeout: 10_000 };
+    const writeMcp = (file: string, servers: Record<string, unknown>) =>
+      fs
+        .mkdir(path.dirname(file), { recursive: true })
+        .then(() => fs.writeFile(file, JSON.stringify({ mcpServers: servers })));
+    const globalFile = path.join(tmpHome, ".gg", "mcp.json");
+    try {
+      await fs.writeFile(
+        path.join(tmpHome, ".gg", "settings.json"),
+        JSON.stringify({ trustedProjects: [path.resolve(tmpProject)] }),
+      );
+      await writeMcp(globalFile, { handg: entry });
+      await writeMcp(path.join(tmpProject, ".gg", "mcp.json"), { handp: entry });
+      await session.prompt("hi");
+
+      const found = JSON.stringify(
+        await tool(internals, "tool_search").execute({ query: "echo text" }, ctx()),
+      );
+      expect(found).toContain("mcp__handg__echo");
+      expect(found).toContain("mcp__handp__echo");
+      const texts = session.getMessages().map((m) => String(m.content));
+      expect(texts.some((t) => t.includes('MCP server "handg"'))).toBe(true);
+
+      await writeMcp(globalFile, {});
+      await session.prompt("again");
+      const removed = session.getMessages().map((m) => String(m.content));
+      expect(removed.some((t) => t.includes('"handg" was removed'))).toBe(true);
+      expect(removed.some((t) => t.includes('"handp" was removed'))).toBe(false);
+    } finally {
+      await session.dispose();
+    }
+  }, 30_000);
+
+  it("never holds a message for a slow server still connecting in the background", async () => {
+    // Review catch: the resync once awaited the startup connect, so the first
+    // message waited out every slow server's connect timeout.
+    await fs.writeFile(
+      path.join(tmpHome, ".gg", "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          silent: {
+            command: process.execPath,
+            args: ["-e", "setInterval(() => {}, 1000)"],
+            timeout: 15_000,
+          },
+        },
+      }),
+    );
+    const { session } = await makeSession({ backgroundMcpConnect: true });
+    try {
+      const started = Date.now();
+      await session.prompt("hi");
+      expect(Date.now() - started).toBeLessThan(5_000);
     } finally {
       await session.dispose();
     }

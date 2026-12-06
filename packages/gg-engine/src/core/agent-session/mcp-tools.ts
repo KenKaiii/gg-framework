@@ -74,6 +74,10 @@ export class McpToolRegistry {
     return this.serverStates.get(name);
   }
 
+  serverNames(): string[] {
+    return [...this.serverStates.keys()];
+  }
+
   /**
    * Forget one server's tools. Ones the model already promoted stay in the
    * tools array (removing them would break the cached prefix); the manager

@@ -109,7 +109,7 @@ import {
   type Skill,
   type SkillDiscovery,
 } from "./skills.js";
-import { ensureAppDirs } from "../config.js";
+import { ensureAppDirs, getAppPaths, loadSavedSettings, projectScopeAllowed } from "../config.js";
 import { liveGoalDirs } from "./goals-store.js";
 import { trashFor } from "./trash.js";
 import {
@@ -144,7 +144,7 @@ import {
 import { applyAsyncSubagentPolicy } from "./subagent-policy.js";
 import { resolveStrictTools, type CodexShapeSetting } from "./codex-request-shape.js";
 import { subAgentDescription } from "../tools/subagent.js";
-import { getAllMcpServers, usesZaiMcpServers } from "./mcp/index.js";
+import { getAllMcpServers, globalMcpPath, projectMcpPath, usesZaiMcpServers } from "./mcp/index.js";
 import type { MCPElicitHandler } from "./mcp/index.js";
 import type { MCPServerConfig } from "./mcp/types.js";
 import {
@@ -884,6 +884,11 @@ export class AgentSession {
     this.lspManager?.clearPendingDiagnostics();
     void this.subAgentManager?.interruptAll();
   };
+  /** Set once the startup MCP connect settles; a config resync waits for it. */
+  private mcpStartupDone = false;
+  /** mtimes of the mcp.json and settings files when they were last read. */
+  private mcpConfigStamp: string | undefined;
+  private mcpChangeQueue: Promise<unknown> = Promise.resolve();
   /** MCP client, deferred tool_search catalog and cached-stub reconcile state. */
   private readonly mcp = new McpToolRegistry(
     () => this.tools,
@@ -1414,6 +1419,87 @@ export class AgentSession {
   }
 
   /**
+   * The servers this session should have now, from provider defaults and the
+   * mcp.json files; null when this session takes no MCP servers at all.
+   */
+  private async resolveMcpServers(fromDisk = false): Promise<MCPServerConfig[] | null> {
+    // Allow-listed (read-only advisory) sessions enforce a fixed tool set by
+    // name. An MCP server is only connected when its name is explicitly
+    // whitelisted via `allowedMcpServers`. With no whitelist, skip
+    // MCP entirely — dynamic `mcp__server__tool` names could never match a fixed
+    // allow-list, and connecting would waste resources spawning stdio servers.
+    const mcpWhitelist = this.opts.allowedMcpServers;
+    if (this.opts.allowedTools && (!mcpWhitelist || mcpWhitelist.length === 0)) return null;
+    let apiKey: string | undefined;
+    if (usesZaiMcpServers(this.provider, this.model)) {
+      try {
+        const glmCreds = await this.authStorage.resolveCredentials("glm", {
+          storageKeys: apiKeyStorageKeys("glm"),
+        });
+        apiKey = glmCreds.accessToken;
+      } catch {
+        // GLM not configured — skip Z.AI MCP servers
+      }
+    }
+    // Stamped before reading, so an edit made during the read is seen next time.
+    this.mcpConfigStamp = await this.readMcpConfigStamp();
+    // A resync reads trust from disk: another window may have trusted this
+    // project since, and the app's own live sync already reads it that way.
+    const saved = fromDisk ? loadSavedSettings() : undefined;
+    const allowProjectScope = saved
+      ? projectScopeAllowed(saved.trustProjectMcpServers, saved.trustedProjects, this.cwd)
+      : this.settingsManager.isProjectTrusted(this.cwd);
+    const servers = await getAllMcpServers(this.provider, apiKey, this.cwd, {
+      allowProjectScope,
+    });
+    // Whitelisted allow-listed session: connect ONLY the named servers, never
+    // the user's full configured set (which could include mutating tools). The
+    // whitelist only restricts in allow-list mode (the documented contract) so
+    // a normal session is never affected by a stray allowedMcpServers.
+    return this.opts.allowedTools && mcpWhitelist
+      ? servers.filter((s) => mcpWhitelist.includes(s.name))
+      : servers;
+  }
+
+  private async readMcpConfigStamp(): Promise<string> {
+    const files = [globalMcpPath(), projectMcpPath(this.cwd), getAppPaths().settingsFile];
+    const times = await Promise.all(
+      files.map((file) =>
+        fs.stat(file).then(
+          (st) => `${st.mtimeMs}:${st.size}`,
+          () => "-",
+        ),
+      ),
+    );
+    return times.join("|");
+  }
+
+  /**
+   * mcp.json edited by hand (or by the agent) since it was last read: bring
+   * just the servers that changed in line, as the app's MCP screen does.
+   */
+  private async syncMcpConfigIfChanged(): Promise<void> {
+    // Never wait on the startup connect: a slow server must not hold up a message.
+    if (!this.mcp.manager || !this.mcpStartupDone) return;
+    if ((await this.readMcpConfigStamp()) === this.mcpConfigStamp) return;
+    try {
+      const servers = await this.resolveMcpServers(true);
+      if (!servers) return;
+      const wanted = new Map(servers.map((s) => [s.name, s]));
+      for (const name of new Set([...wanted.keys(), ...this.mcp.serverNames()])) {
+        const config = wanted.get(name);
+        // Unchanged (even if it failed to connect): never reconnect it per message.
+        if (config && this.mcp.serverState(name)?.config === JSON.stringify(config)) continue;
+        await this.applyMcpServerChange(name, config);
+      }
+    } catch (err) {
+      log("WARN", "mcp", "MCP config resync failed", {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  /**
    * Connect all configured MCP servers and append their tools to `this.tools`.
    * Resolves the GLM api key first (Z.AI's bundled servers need it). Never
    * throws — a failed connect is logged and skipped — so it is safe to either
@@ -1425,35 +1511,9 @@ export class AgentSession {
   private async connectMcpServers(): Promise<void> {
     const mcpManager = this.mcp.manager;
     if (!mcpManager) return;
-    // Allow-listed (read-only advisory) sessions enforce a fixed tool set by
-    // name. An MCP server is only connected when its name is explicitly
-    // whitelisted via `allowedMcpServers`. With no whitelist, skip
-    // MCP entirely — dynamic `mcp__server__tool` names could never match a fixed
-    // allow-list, and connecting would waste resources spawning stdio servers.
-    const mcpWhitelist = this.opts.allowedMcpServers;
-    if (this.opts.allowedTools && (!mcpWhitelist || mcpWhitelist.length === 0)) return;
     try {
-      let apiKey: string | undefined;
-      if (usesZaiMcpServers(this.provider, this.model)) {
-        try {
-          const glmCreds = await this.authStorage.resolveCredentials("glm", {
-            storageKeys: apiKeyStorageKeys("glm"),
-          });
-          apiKey = glmCreds.accessToken;
-        } catch {
-          // GLM not configured — skip Z.AI MCP servers
-        }
-      }
-      let servers = await getAllMcpServers(this.provider, apiKey, this.cwd, {
-        allowProjectScope: this.settingsManager.isProjectTrusted(this.cwd),
-      });
-      // Whitelisted allow-listed session: connect ONLY the named servers, never
-      // the user's full configured set (which could include mutating tools). The
-      // whitelist only restricts in allow-list mode (the documented contract) so
-      // a normal session is never affected by a stray allowedMcpServers.
-      if (this.opts.allowedTools && mcpWhitelist) {
-        servers = servers.filter((s) => mcpWhitelist.includes(s.name));
-      }
+      const servers = await this.resolveMcpServers();
+      if (!servers) return;
       // Seed the catalog from the on-disk cache BEFORE connecting. With
       // `backgroundMcpConnect` the first turns would otherwise run against an
       // empty catalog and tool_search would answer "the catalog is empty" for
@@ -1489,6 +1549,8 @@ export class AgentSession {
         "mcp",
         `MCP initialization failed: ${err instanceof Error ? err.message : String(err)}`,
       );
+    } finally {
+      this.mcpStartupDone = true;
     }
   }
 
@@ -1503,6 +1565,16 @@ export class AgentSession {
    * re-rendered system prompt. Returns null when nothing changed here.
    */
   async applyMcpServerChange(
+    name: string,
+    config: MCPServerConfig | undefined,
+  ): Promise<McpServerChange | null> {
+    // One at a time: the app's live sync and a config resync can land together.
+    const run = this.mcpChangeQueue.then(() => this.applyMcpServerChangeNow(name, config));
+    this.mcpChangeQueue = run.catch(() => {});
+    return run;
+  }
+
+  private async applyMcpServerChangeNow(
     name: string,
     config: MCPServerConfig | undefined,
   ): Promise<McpServerChange | null> {
@@ -4965,6 +5037,7 @@ export class AgentSession {
    * update is saved in order with the rest of the conversation.
    */
   private async announceNewLanguages(): Promise<void> {
+    await this.syncMcpConfigIfChanged();
     const mcpNotice = this.takeMcpNotice();
     if (mcpNotice) {
       this.messages.push(mcpNotice);
