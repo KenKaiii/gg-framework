@@ -2,6 +2,7 @@ import { stoppedText, type StopSource } from "./run-stopped";
 import { PixelIcon } from "./PixelIcon";
 import {
   Suspense,
+  cloneElement,
   lazy,
   useState,
   useRef,
@@ -188,6 +189,8 @@ import { TAIL_FIRST_ROWS, useTailFirst } from "./useTailFirst";
 const PENDING_OPEN_GRACE_MS = 3000;
 /** How long after a session opens the dock's growth is followed, not glided (past revealWhenSettled's cap). */
 const DOCK_OPEN_SETTLE_MS = 800;
+// Longest a switch keeps showing the previous session's deck while the next loads.
+const DECK_FREEZE_MAX_MS = 1000;
 /** How long after a session starts opening each frame re-checks the chat sits at the bottom. */
 const OPEN_PIN_MS = 1200;
 import { useSubscriptionUsage } from "./TitleUsageMeter";
@@ -249,7 +252,7 @@ import { draftKey, useSessionDrafts } from "./session-drafts";
 import { useSessionAttachments } from "./session-attachments";
 import { dockGlides, nextDockHeight } from "./dock-height";
 import { captureAnchor, restoreAnchor } from "./scroll-anchor";
-import { Deck, type DeckPanelId } from "./Deck";
+import { Deck, type DeckPanelId, type DeckProps } from "./Deck";
 import { ProjectHealthPanel } from "./ProjectHealthBadge";
 import { useChecklist } from "./useChecklist";
 import { useProjectNotes } from "./useProjectNotes";
@@ -831,6 +834,10 @@ function App(): React.ReactElement {
   // reveal fully-formed in one pass instead of popping in piecemeal (cwd, git,
   // thinking, model each arriving separately would reflow the bar mid-load).
   const [hydrated, setHydrated] = useState(false);
+  // While a switch loads the next session, the deck shown for the one being left
+  // (see keepDeck): its rail and status line change once, when the next lands.
+  const [frozenDeck, setFrozenDeck] = useState<React.ReactElement<DeckProps> | null>(null);
+  const freezeSeqRef = useRef(0);
   // The session opening has no messages (its preview said so): its empty view
   // shows at once instead of a skeleton.
   const [openingEmpty, setOpeningEmpty] = useState(false);
@@ -1686,6 +1693,7 @@ function App(): React.ReactElement {
           setLiveFromId(lastIssuedId() + 1);
           setOpeningEmpty(false);
           setHydrated(true);
+          setFrozenDeck(null);
         });
     }
   }, [stickToBottomRef, refreshShellTrust, setItems]);
@@ -2535,7 +2543,8 @@ function App(): React.ReactElement {
     pendingEnhanceRef,
     enhancement,
     setEnhancement,
-    hydrated,
+    // A switch keeps the left session's deck up, so the key stays put with it.
+    hydrated: hydrated || frozenDeck !== null,
     slashOpen,
     mentionOpen,
     scheduleDraft,
@@ -2940,6 +2949,14 @@ function App(): React.ReactElement {
     // A load still under way belongs to the session being left: drop its answer.
     hydrateGenerationRef.current++;
     setOpeningHead(opts.head ?? null);
+    // Keep the loaded deck on screen until the next session lands, instead of an
+    // empty rail (model "…", no branch, no context key) refilling a moment later.
+    // A slow load lets go after a second rather than show the old session for long.
+    const freeze = ++freezeSeqRef.current;
+    setFrozenDeck(hydrated ? lastDeck : null);
+    window.setTimeout(() => {
+      if (freezeSeqRef.current === freeze) setFrozenDeck(null);
+    }, DECK_FREEZE_MAX_MS);
     const left = unsentSession;
     if (left && left.sessionPath !== nextSessionPath)
       setParkedNew((p) => (p.some((s) => s.sessionPath === left.sessionPath) ? p : [...p, left]));
@@ -3924,6 +3941,21 @@ function App(): React.ReactElement {
         onPick: () => fillComposer(starter.prompt),
       });
 
+  // The deck of the last render that showed a loaded session (resetForChosenProject freezes it).
+  let lastDeck: React.ReactElement<DeckProps> | null = null;
+  // A switch underway: the rail and status line of the session being left stay
+  // (inert) until the next one loads; the message box is always the live one.
+  const keepDeck = (deck: React.ReactElement<DeckProps>): React.ReactElement<DeckProps> => {
+    if (hydrated) lastDeck = deck;
+    return !hydrated && frozenDeck && !connectError
+      ? cloneElement(frozenDeck, {
+          composer: deck.props.composer,
+          panel: deck.props.panel,
+          frozen: true,
+        })
+      : deck;
+  };
+
   const shellView = (
     view: {
       title: React.ReactNode;
@@ -4460,344 +4492,346 @@ function App(): React.ReactElement {
               <AsciiLane groups={critterGroups} />
               <div ref={liveRegionRef} className="liveregion"></div>
 
-              <Deck
-                state={state}
-                hydrated={hydrated}
-                // A Goal works in a git repo too: its branch key opens the Git panel.
-                showGit={workspaceMode === "code"}
-                onMoveToWorktree={
-                  workspaceMode === "code" && !state?.goal ? moveToWorktree : undefined
-                }
-                panel={deckPanel}
-                onPanelChange={setDeckPanel}
-                running={running}
-                contextPct={contextPct}
-                models={models}
-                modelsFailed={modelsFailed}
-                onSelectModel={onSelectModel}
-                onAttach={() => fileInputRef.current?.click()}
-                second={
-                  state?.goal
-                    ? {
-                        name: "Critters",
-                        followLabel: "GG Goals",
-                        model: state.goal.critterModel ?? state.model,
-                        following: !state.goal.critterModel,
-                        disabled: false,
-                        onSelect: onSelectCritterModel,
-                      }
-                    : workspaceMode === "code" && state
+              {keepDeck(
+                <Deck
+                  state={state}
+                  hydrated={hydrated}
+                  // A Goal works in a git repo too: its branch key opens the Git panel.
+                  showGit={workspaceMode === "code"}
+                  onMoveToWorktree={
+                    workspaceMode === "code" && !state?.goal ? moveToWorktree : undefined
+                  }
+                  panel={deckPanel}
+                  onPanelChange={setDeckPanel}
+                  running={running}
+                  contextPct={contextPct}
+                  models={models}
+                  modelsFailed={modelsFailed}
+                  onSelectModel={onSelectModel}
+                  onAttach={() => fileInputRef.current?.click()}
+                  second={
+                    state?.goal
                       ? {
-                          name: "Ken",
-                          followLabel: "GG",
-                          model: state.kenModel ?? state.model,
-                          following: !state.kenModelOverride,
-                          disabled: running || kenRunning || autopilotReviewing,
-                          onSelect: onSelectKenModel,
+                          name: "Critters",
+                          followLabel: "GG Goals",
+                          model: state.goal.critterModel ?? state.model,
+                          following: !state.goal.critterModel,
+                          disabled: false,
+                          onSelect: onSelectCritterModel,
                         }
-                      : null
-                }
-                tasks={tasks}
-                schedules={schedules}
-                onStopSchedule={stopSchedule}
-                projectHealth={projectHealth}
-                onReviewHealth={reviewProjectHealth}
-                tools={{
-                  preview: canLivePreview
-                    ? {
-                        title: "Live preview",
-                        meta: livePreview.status?.running ? "Running" : undefined,
-                        fit: true,
-                        body: (
-                          <LivePreviewPanel
-                            preview={livePreview}
-                            stack={appPreview.stack}
-                            onStartDevServer={() => {
-                              const start = previewStart(appPreview.stack);
-                              if (
-                                submitText(
-                                  start.prompt,
-                                  `${start.request} and open the live preview`,
-                                  {
-                                    keepInput: true,
-                                  },
+                      : workspaceMode === "code" && state
+                        ? {
+                            name: "Ken",
+                            followLabel: "GG",
+                            model: state.kenModel ?? state.model,
+                            following: !state.kenModelOverride,
+                            disabled: running || kenRunning || autopilotReviewing,
+                            onSelect: onSelectKenModel,
+                          }
+                        : null
+                  }
+                  tasks={tasks}
+                  schedules={schedules}
+                  onStopSchedule={stopSchedule}
+                  projectHealth={projectHealth}
+                  onReviewHealth={reviewProjectHealth}
+                  tools={{
+                    preview: canLivePreview
+                      ? {
+                          title: "Live preview",
+                          meta: livePreview.status?.running ? "Running" : undefined,
+                          fit: true,
+                          body: (
+                            <LivePreviewPanel
+                              preview={livePreview}
+                              stack={appPreview.stack}
+                              onStartDevServer={() => {
+                                const start = previewStart(appPreview.stack);
+                                if (
+                                  submitText(
+                                    start.prompt,
+                                    `${start.request} and open the live preview`,
+                                    {
+                                      keepInput: true,
+                                    },
+                                  )
                                 )
-                              )
-                                setDeckPanel(null);
-                            }}
-                          />
-                        ),
-                      }
-                    : undefined,
-                  folders:
-                    (state?.additionalRoots?.length ?? 0) > 0
-                      ? {
-                          title: "Added folders",
-                          meta: `${state?.additionalRoots?.length ?? 0} added`,
-                          body: (
-                            <FoldersPanel
-                              roots={state?.additionalRoots ?? []}
-                              busy={removingFolder}
-                              onRemove={(root) => void removeFolder(root)}
-                            />
-                          ),
-                        }
-                      : undefined,
-                  notes: {
-                    title: "Notes",
-                    meta: "Saved on this Mac",
-                    body: (
-                      <NotesModal
-                        value={notes}
-                        onChange={handleNotesChange}
-                        onClose={() => closeDeckPanel("notes")}
-                      />
-                    ),
-                  },
-                  todo:
-                    workspaceMode === "code"
-                      ? {
-                          title: "Tasks",
-                          meta: `${projectTasks.filter((t) => t.status !== "done").length} pending`,
-                          body: (
-                            <TasksModal
-                              tasks={projectTasks}
-                              running={running}
-                              onRun={handleRunTask}
-                              onRunAll={handleRunAllTasks}
-                              onDelete={handleDeleteTask}
-                              onClose={() => closeDeckPanel("todo")}
-                            />
-                          ),
-                        }
-                      : undefined,
-                  checklist:
-                    workspaceMode === "code" && !state?.goal
-                      ? {
-                          title: "Checklist",
-                          meta:
-                            checklistLoad.kind === "ready"
-                              ? `${checklistLoad.snapshot.items.filter((i) => i.status === "passed").length} of ${checklistLoad.snapshot.items.length} passing`
-                              : undefined,
-                          body: (
-                            <ChecklistScreen
-                              load={checklistLoad}
-                              running={running || checklistRunId !== null}
-                              activeId={checklistRunId}
-                              notice={checklistNotice}
-                              onRun={handleRunChecklistItem}
-                              onRetry={() => {
-                                setChecklistLoad({ kind: "loading" });
-                                void refreshChecklist();
+                                  setDeckPanel(null);
                               }}
                             />
                           ),
                         }
                       : undefined,
-                  // Goal windows show the attached project's score too (Usage →
-                  // Project Health), so the breakdown must open there as well.
-                  health:
-                    workspaceMode === "code"
+                    folders:
+                      (state?.additionalRoots?.length ?? 0) > 0
+                        ? {
+                            title: "Added folders",
+                            meta: `${state?.additionalRoots?.length ?? 0} added`,
+                            body: (
+                              <FoldersPanel
+                                roots={state?.additionalRoots ?? []}
+                                busy={removingFolder}
+                                onRemove={(root) => void removeFolder(root)}
+                              />
+                            ),
+                          }
+                        : undefined,
+                    notes: {
+                      title: "Notes",
+                      meta: "Saved on this Mac",
+                      body: (
+                        <NotesModal
+                          value={notes}
+                          onChange={handleNotesChange}
+                          onClose={() => closeDeckPanel("notes")}
+                        />
+                      ),
+                    },
+                    todo:
+                      workspaceMode === "code"
+                        ? {
+                            title: "Tasks",
+                            meta: `${projectTasks.filter((t) => t.status !== "done").length} pending`,
+                            body: (
+                              <TasksModal
+                                tasks={projectTasks}
+                                running={running}
+                                onRun={handleRunTask}
+                                onRunAll={handleRunAllTasks}
+                                onDelete={handleDeleteTask}
+                                onClose={() => closeDeckPanel("todo")}
+                              />
+                            ),
+                          }
+                        : undefined,
+                    checklist:
+                      workspaceMode === "code" && !state?.goal
+                        ? {
+                            title: "Checklist",
+                            meta:
+                              checklistLoad.kind === "ready"
+                                ? `${checklistLoad.snapshot.items.filter((i) => i.status === "passed").length} of ${checklistLoad.snapshot.items.length} passing`
+                                : undefined,
+                            body: (
+                              <ChecklistScreen
+                                load={checklistLoad}
+                                running={running || checklistRunId !== null}
+                                activeId={checklistRunId}
+                                notice={checklistNotice}
+                                onRun={handleRunChecklistItem}
+                                onRetry={() => {
+                                  setChecklistLoad({ kind: "loading" });
+                                  void refreshChecklist();
+                                }}
+                              />
+                            ),
+                          }
+                        : undefined,
+                    // Goal windows show the attached project's score too (Usage →
+                    // Project Health), so the breakdown must open there as well.
+                    health:
+                      workspaceMode === "code"
+                        ? {
+                            title: "Project Health",
+                            body: (
+                              <ProjectHealthPanel
+                                health={projectHealth}
+                                onReview={reviewProjectHealth}
+                                onDone={() => closeDeckPanel("health")}
+                              />
+                            ),
+                          }
+                        : undefined,
+                    goal: state?.goal
                       ? {
-                          title: "Project Health",
+                          title: "Goal settings",
                           body: (
-                            <ProjectHealthPanel
-                              health={projectHealth}
-                              onReview={reviewProjectHealth}
-                              onDone={() => closeDeckPanel("health")}
+                            <GoalSettingsModal
+                              context={state.goal.context ?? []}
+                              instructions={state.goal.instructions ?? ""}
+                              busy={running}
+                              onClose={() => closeDeckPanel("goal")}
+                              onSaved={(next) => {
+                                setState((s) =>
+                                  s?.goal ? { ...s, goal: { ...s.goal, ...next } } : s,
+                                );
+                                // Newly attached repos bring their own slash commands.
+                                refreshCommands();
+                              }}
                             />
                           ),
                         }
                       : undefined,
-                  goal: state?.goal
-                    ? {
-                        title: "Goal settings",
-                        body: (
-                          <GoalSettingsModal
-                            context={state.goal.context ?? []}
-                            instructions={state.goal.instructions ?? ""}
-                            busy={running}
-                            onClose={() => closeDeckPanel("goal")}
-                            onSaved={(next) => {
-                              setState((s) =>
-                                s?.goal ? { ...s, goal: { ...s.goal, ...next } } : s,
-                              );
-                              // Newly attached repos bring their own slash commands.
-                              refreshCommands();
-                            }}
-                          />
-                        ),
-                      }
-                    : undefined,
-                  scorecard: progress
-                    ? { title: "Scorecard", body: <ScorecardPanel snapshot={progress} /> }
-                    : undefined,
-                  brain:
-                    workspaceMode === "chat"
-                      ? {
-                          title: "Brain",
-                          body: <MemoryModal onClose={() => closeDeckPanel("brain")} />,
-                        }
+                    scorecard: progress
+                      ? { title: "Scorecard", body: <ScorecardPanel snapshot={progress} /> }
                       : undefined,
-                }}
-                progress={progress}
-                trophies={trophies.snapshot}
-                usageExtras={
-                  windowTotal > 1 &&
-                  windowIndex !== null && (
-                    <span
-                      className="deck-pm"
-                      title={`Window ${windowIndex} of ${windowTotal}\n⌘\` to cycle`}
-                      data-tip="split"
-                    >
-                      Window {windowIndex} of {windowTotal}
-                    </span>
-                  )
-                }
-                menu={
-                  <DeckMenu
-                    workspaceMode={workspaceMode}
-                    isGoal={Boolean(state?.goal)}
-                    running={running}
-                    autopilot={state?.autopilot ?? false}
-                    autopilotReviewing={autopilotReviewing}
-                    onAutopilotChange={(next) => {
-                      setState((s) => (s ? { ...s, autopilot: next } : s));
-                      void setAutopilot(next);
-                      setKenPowerBanner(next ? "on" : "off");
-                    }}
-                    onNewSession={closeDeckThen(() => setConfirmNewSession(true))}
-                    onOpenNotes={() => setDeckPanel("notes")}
-                    onOpenMemories={() => setDeckPanel("brain")}
-                    projectTasks={projectTasks}
-                    onOpenTasks={openTasks}
-                    showChecklist={showChecklist}
-                    onOpenChecklist={openChecklist}
-                    onOpenLivePreview={
-                      canLivePreview
-                        ? () => {
-                            setDeckPanel("preview");
-                            void livePreview.start();
+                    brain:
+                      workspaceMode === "chat"
+                        ? {
+                            title: "Brain",
+                            body: <MemoryModal onClose={() => closeDeckPanel("brain")} />,
                           }
-                        : undefined
-                    }
-                    livePreviewRunning={livePreview.status?.running ?? false}
-                    onOpenFeatureMap={canFeatureMap ? closeDeckThen(openMap) : undefined}
-                    hasHealth={projectHealth !== null}
-                    onOpenHealth={() => setDeckPanel("health")}
-                    onOpenRadio={() => setDeckPanel("radio")}
-                    onOpenGoalSettings={state?.goal ? () => setDeckPanel("goal") : undefined}
-                    onAddFolder={closeDeckThen(() => void addFolder())}
-                    onRemoveFolder={
-                      (state?.additionalRoots?.length ?? 0) > 0
-                        ? () => setDeckPanel("folders")
-                        : undefined
-                    }
-                    canExport={items.length > 0}
-                    exporting={exporting}
-                    onExport={closeDeckThen(() => void exportTranscript())}
-                    onBack={closeDeckThen(goBack)}
-                    backLabel={backLabel}
-                  />
-                }
-                status={
-                  /* The deck's status line is whoever is working: a manual @Ken
+                        : undefined,
+                  }}
+                  progress={progress}
+                  trophies={trophies.snapshot}
+                  usageExtras={
+                    windowTotal > 1 &&
+                    windowIndex !== null && (
+                      <span
+                        className="deck-pm"
+                        title={`Window ${windowIndex} of ${windowTotal}\n⌘\` to cycle`}
+                        data-tip="split"
+                      >
+                        Window {windowIndex} of {windowTotal}
+                      </span>
+                    )
+                  }
+                  menu={
+                    <DeckMenu
+                      workspaceMode={workspaceMode}
+                      isGoal={Boolean(state?.goal)}
+                      running={running}
+                      autopilot={state?.autopilot ?? false}
+                      autopilotReviewing={autopilotReviewing}
+                      onAutopilotChange={(next) => {
+                        setState((s) => (s ? { ...s, autopilot: next } : s));
+                        void setAutopilot(next);
+                        setKenPowerBanner(next ? "on" : "off");
+                      }}
+                      onNewSession={closeDeckThen(() => setConfirmNewSession(true))}
+                      onOpenNotes={() => setDeckPanel("notes")}
+                      onOpenMemories={() => setDeckPanel("brain")}
+                      projectTasks={projectTasks}
+                      onOpenTasks={openTasks}
+                      showChecklist={showChecklist}
+                      onOpenChecklist={openChecklist}
+                      onOpenLivePreview={
+                        canLivePreview
+                          ? () => {
+                              setDeckPanel("preview");
+                              void livePreview.start();
+                            }
+                          : undefined
+                      }
+                      livePreviewRunning={livePreview.status?.running ?? false}
+                      onOpenFeatureMap={canFeatureMap ? closeDeckThen(openMap) : undefined}
+                      hasHealth={projectHealth !== null}
+                      onOpenHealth={() => setDeckPanel("health")}
+                      onOpenRadio={() => setDeckPanel("radio")}
+                      onOpenGoalSettings={state?.goal ? () => setDeckPanel("goal") : undefined}
+                      onAddFolder={closeDeckThen(() => void addFolder())}
+                      onRemoveFolder={
+                        (state?.additionalRoots?.length ?? 0) > 0
+                          ? () => setDeckPanel("folders")
+                          : undefined
+                      }
+                      canExport={items.length > 0}
+                      exporting={exporting}
+                      onExport={closeDeckThen(() => void exportTranscript())}
+                      onBack={closeDeckThen(goBack)}
+                      backLabel={backLabel}
+                    />
+                  }
+                  status={
+                    /* The deck's status line is whoever is working: a manual @Ken
                  reply shows Ken's bar there in place of GG's (an automatic
                  review stays in GG's task row). */
-                  workspaceMode === "code" && kenRunning && !running && !autopilotReviewing ? (
-                    <KenActivityBar runStartTs={kenRunStartTs} tokens={kenTokens} />
-                  ) : (
-                    <ActivityBar
-                      // Mounted afresh once the session has loaded, with its
-                      // real progress already in hand.
-                      key={hydrated ? "session" : "opening"}
-                      opening={!hydrated}
+                    workspaceMode === "code" && kenRunning && !running && !autopilotReviewing ? (
+                      <KenActivityBar runStartTs={kenRunStartTs} tokens={kenTokens} />
+                    ) : (
+                      <ActivityBar
+                        // Mounted afresh once the session has loaded, with its
+                        // real progress already in hand.
+                        key={hydrated ? "session" : "opening"}
+                        opening={!hydrated}
+                        running={running}
+                        runStartedAt={runStartedAt}
+                        activity={barActivity}
+                        cancelling={cancelling}
+                        tokens={tokens}
+                        doneStatus={doneStatus}
+                        isThinking={isThinking}
+                        thinkingStartTs={thinkingStartTs}
+                        thinkingAccumMs={thinkingAccumMs}
+                        planTotal={workspaceMode !== "code" ? 0 : planTotal}
+                        planDone={workspaceMode !== "code" ? 0 : Math.min(planDone.size, planTotal)}
+                        fixes={fixesBadge}
+                        fixesOpen={fixesOpen}
+                        onOpenFixes={() => setFixesOpen(true)}
+                      />
+                    )
+                  }
+                  composer={
+                    <Composer
+                      workspaceMode={workspaceMode}
+                      composerRef={composerRef}
+                      isFileDragOver={isFileDragOver}
+                      scheduleInvalid={scheduleInvalid}
+                      scheduleDraft={scheduleDraft}
                       running={running}
-                      runStartedAt={runStartedAt}
-                      activity={barActivity}
+                      kenRunning={kenRunning}
+                      autopilotReviewing={autopilotReviewing}
                       cancelling={cancelling}
-                      tokens={tokens}
-                      doneStatus={doneStatus}
-                      isThinking={isThinking}
-                      thinkingStartTs={thinkingStartTs}
-                      thinkingAccumMs={thinkingAccumMs}
-                      planTotal={workspaceMode !== "code" ? 0 : planTotal}
-                      planDone={workspaceMode !== "code" ? 0 : Math.min(planDone.size, planTotal)}
-                      fixes={fixesBadge}
-                      fixesOpen={fixesOpen}
-                      onOpenFixes={() => setFixesOpen(true)}
+                      sendDisabled={sendDisabled}
+                      input={input}
+                      setInput={setInput}
+                      caret={caret}
+                      setCaret={setCaret}
+                      fillScheduleInterval={fillScheduleInterval}
+                      slashOpen={slashOpen}
+                      slashMatches={slashMatches}
+                      clampedSlashIndex={clampedSlashIndex}
+                      pickSlashCommand={pickSlashCommand}
+                      setSlashIndex={setSlashIndex}
+                      mentionOpen={mentionOpen}
+                      fileMatches={fileMatches}
+                      clampedFileIndex={clampedFileIndex}
+                      mention={mention}
+                      setMention={setMention}
+                      pickMentionFile={pickMentionFile}
+                      setFileIndex={setFileIndex}
+                      updateMention={updateMention}
+                      attachments={attachments}
+                      attachmentsLoading={attachmentsLoading}
+                      removeAttachment={removeAttachment}
+                      addFiles={addFiles}
+                      fileInputRef={fileInputRef}
+                      mentionedPaths={mentionedPaths}
+                      removeMentionChip={removeMentionChip}
+                      picked={
+                        previewPick
+                          ? {
+                              label: pickedLabel(previewPick.element),
+                              title: `${previewPick.page?.route ?? previewPick.url} · ${previewPick.element.selector}`,
+                            }
+                          : null
+                      }
+                      onRemovePicked={() => setPreviewPick(null)}
+                      sendCount={sendCount}
+                      enhanceAnim={enhanceAnim}
+                      onEnhanceAnimDone={onEnhanceAnimDone}
+                      enhancement={enhancement}
+                      setEnhancement={setEnhancement}
+                      enhancing={enhancing}
+                      enhanceHintVisible={enhanceHintVisible && !shellMode}
+                      shellMode={shellMode}
+                      shellMenu={shellMenu}
+                      runEnhance={runEnhance}
+                      kenActive={kenActive}
+                      kenInputParts={kenInputParts}
+                      attachInput={attachInput}
+                      displayPlaceholder={displayPlaceholder}
+                      lastKeystrokeAtRef={lastKeystrokeAtRef}
+                      historyIndex={historyIndex}
+                      setHistoryIndex={setHistoryIndex}
+                      navigateHistory={navigateHistory}
+                      submit={submit}
+                      requestCancel={requestCancel}
                     />
-                  )
-                }
-                composer={
-                  <Composer
-                    workspaceMode={workspaceMode}
-                    composerRef={composerRef}
-                    isFileDragOver={isFileDragOver}
-                    scheduleInvalid={scheduleInvalid}
-                    scheduleDraft={scheduleDraft}
-                    running={running}
-                    kenRunning={kenRunning}
-                    autopilotReviewing={autopilotReviewing}
-                    cancelling={cancelling}
-                    sendDisabled={sendDisabled}
-                    input={input}
-                    setInput={setInput}
-                    caret={caret}
-                    setCaret={setCaret}
-                    fillScheduleInterval={fillScheduleInterval}
-                    slashOpen={slashOpen}
-                    slashMatches={slashMatches}
-                    clampedSlashIndex={clampedSlashIndex}
-                    pickSlashCommand={pickSlashCommand}
-                    setSlashIndex={setSlashIndex}
-                    mentionOpen={mentionOpen}
-                    fileMatches={fileMatches}
-                    clampedFileIndex={clampedFileIndex}
-                    mention={mention}
-                    setMention={setMention}
-                    pickMentionFile={pickMentionFile}
-                    setFileIndex={setFileIndex}
-                    updateMention={updateMention}
-                    attachments={attachments}
-                    attachmentsLoading={attachmentsLoading}
-                    removeAttachment={removeAttachment}
-                    addFiles={addFiles}
-                    fileInputRef={fileInputRef}
-                    mentionedPaths={mentionedPaths}
-                    removeMentionChip={removeMentionChip}
-                    picked={
-                      previewPick
-                        ? {
-                            label: pickedLabel(previewPick.element),
-                            title: `${previewPick.page?.route ?? previewPick.url} · ${previewPick.element.selector}`,
-                          }
-                        : null
-                    }
-                    onRemovePicked={() => setPreviewPick(null)}
-                    sendCount={sendCount}
-                    enhanceAnim={enhanceAnim}
-                    onEnhanceAnimDone={onEnhanceAnimDone}
-                    enhancement={enhancement}
-                    setEnhancement={setEnhancement}
-                    enhancing={enhancing}
-                    enhanceHintVisible={enhanceHintVisible && !shellMode}
-                    shellMode={shellMode}
-                    shellMenu={shellMenu}
-                    runEnhance={runEnhance}
-                    kenActive={kenActive}
-                    kenInputParts={kenInputParts}
-                    attachInput={attachInput}
-                    displayPlaceholder={displayPlaceholder}
-                    lastKeystrokeAtRef={lastKeystrokeAtRef}
-                    historyIndex={historyIndex}
-                    setHistoryIndex={setHistoryIndex}
-                    navigateHistory={navigateHistory}
-                    submit={submit}
-                    requestCancel={requestCancel}
-                  />
-                }
-              />
+                  }
+                />,
+              )}
             </div>
             {fixesOpen && fixesBadge && fixAll.state && (
               <FixesPanel

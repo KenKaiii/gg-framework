@@ -27,4 +27,11 @@ describe("PixelBrand", () => {
     expect(art?.style.width).toBe(`${pixelWord("GG Chat")[0]!.length * PX}px`);
     expect(art?.style.height).toBe(`${5 * PX}px`);
   });
+
+  it("holds the widest of the names it may show, so what follows it never moves", () => {
+    const names = ["GG Coder", "GG Chat", "GG Motion"];
+    render(<PixelBrand name="GG Chat" reserve={names} />);
+    const widest = Math.max(...names.map((n) => pixelWord(n)[0]!.length * PX));
+    expect(document.querySelector<HTMLElement>(".pixel-brand")?.style.minWidth).toBe(`${widest}px`);
+  });
 });

@@ -92,6 +92,8 @@ export interface DeckProps {
   status: ReactNode;
   /** The message box (Composer). Kept mounted, hidden, while a panel is open. */
   composer: ReactNode;
+  /** The previous session's deck, shown while the next one loads: its keys don't respond. */
+  frozen?: boolean;
   /** The ⋯ keypad's keys; null leaves the ⋯ key off the rail. */
   menu: ReactNode | null;
   running: boolean;
@@ -242,6 +244,7 @@ const PANEL_NAMES: Readonly<Record<DeckPanelId, string>> = {
 function Rail({
   state,
   hydrated,
+  frozen,
   showGit,
   panel,
   contextPct,
@@ -274,7 +277,7 @@ function Rail({
   const hot = contextPct >= 80;
 
   return (
-    <div className="deck-rail" aria-label="Readouts">
+    <div className="deck-rail" aria-label="Readouts" inert={frozen || undefined}>
       {onAttach && (
         <button
           type="button"

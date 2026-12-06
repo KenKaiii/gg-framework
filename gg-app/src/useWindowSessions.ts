@@ -136,7 +136,8 @@ export function withPendingOpen(
         placed = true;
         return { ...s, here: true, opening: true, status: openingStatus(s, pending) };
       }
-      return s.here ? { ...s, here: false } : s;
+      // The row this window is leaving: not "Open in another window" meanwhile.
+      return s.here ? { ...s, here: false, windowLabel: null } : s;
     }),
   }));
   if (!placed && pending.session.mode === "code" && !pending.session.goal) {
@@ -174,7 +175,8 @@ export function withPendingOpenRows(rows: ModeRow[], pending: PendingOpen | null
           },
         }
       : r.session.here
-        ? { ...r, session: { ...r.session, here: false } }
+        ? // The row this window is leaving: not "Open in another window" meanwhile.
+          { ...r, session: { ...r.session, here: false, windowLabel: null } }
         : r,
   );
 }
@@ -1238,12 +1240,9 @@ export function useModeList(
   windows: readonly WindowSession[],
   refreshSignal = 0,
 ): { rows: ModeRow[]; loading: boolean; error: string | null } {
-  const [lists, setLists] = useState<{
-    view: SidebarView;
-    root: string;
-    sessions: RecentSession[];
-    goals: GoalSummary[];
-  } | null>(null);
+  // Every mode's last list, so switching back to a mode shows its rows at once
+  // and refreshes quietly, instead of a skeleton every time.
+  const [lists, setLists] = useState<Partial<Record<SidebarView, ModeLists>>>({});
   const [error, setError] = useState<string | null>(null);
   const marks = useSessionMarks();
   const background = useBackgroundSessions(windows);
@@ -1256,49 +1255,81 @@ export function useModeList(
     if (view === "code") return;
     let cancelled = false;
     setError(null);
-    void (async () => {
-      try {
-        await waitForReady();
-        if (view === "goal") {
-          const goals = await listGoals();
-          if (!cancelled) setLists({ view, root: "", sessions: [], goals });
-          return;
-        }
-        const projects = (await getSettings())?.projectsRoot.trim() ?? "";
-        if (!projects) throw new Error("Set a projects folder in Settings first.");
-        const root =
-          view === "motion" ? motionWorkspacePath(projects) : chatWorkspacePath(projects);
-        const sessions = await listSessions(root, view === "motion" ? "motion" : "all");
-        if (!cancelled) setLists({ view, root, sessions, goals: [] });
-      } catch (e) {
+    void loadModeLists(view).then(
+      (loaded) => {
+        if (!cancelled) setLists((prev) => ({ ...prev, [view]: loaded }));
+      },
+      (e: unknown) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      }
-    })();
+      },
+    );
     return () => {
       cancelled = true;
     };
   }, [view, refreshSignal, backgroundSignal]);
 
+  // The other modes load once in the background, so even the first switch to
+  // one shows its rows straight away.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      for (const other of PREFETCH_VIEWS) {
+        if (cancelled) return;
+        try {
+          const loaded = await loadModeLists(other);
+          if (!cancelled) setLists((prev) => (prev[other] ? prev : { ...prev, [other]: loaded }));
+        } catch {
+          // Loaded for real (with its error shown) when the mode is opened.
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const current = view === "code" ? undefined : lists[view];
   const rows = useMemo(() => {
-    if (!lists || lists.view !== view || view === "code") return NO_ROWS;
-    if (view === "goal") return mergeGoals(lists.goals, windows, windowLabel, marks, background);
+    if (!current || view === "code") return NO_ROWS;
+    if (view === "goal") return mergeGoals(current.goals, windows, windowLabel, marks, background);
     return mergeModeSessions(
       view,
-      lists.root,
-      lists.sessions,
+      current.root,
+      current.sessions,
       windows,
       windowLabel,
       marks,
       background,
       settled,
     );
-  }, [lists, view, windows, marks, background, settled]);
-  const loading = view !== "code" && error === null && lists?.view !== view;
+  }, [current, view, windows, marks, background, settled]);
+  const loading = view !== "code" && error === null && !current;
   // One object while nothing in it changed: the sidebar re-renders on a new one.
   return useMemo(() => ({ rows, loading, error }), [rows, loading, error]);
 }
 
 const NO_ROWS: ModeRow[] = [];
+
+interface ModeLists {
+  root: string;
+  sessions: RecentSession[];
+  goals: GoalSummary[];
+}
+const PREFETCH_VIEWS: readonly SidebarView[] = ["chat", "goal", "motion"];
+
+/** One mode's sidebar list from the agent: goals, or the chat/motion folder's sessions. */
+async function loadModeLists(view: SidebarView): Promise<ModeLists> {
+  await waitForReady();
+  if (view === "goal") return { root: "", sessions: [], goals: await listGoals() };
+  const projects = (await getSettings())?.projectsRoot.trim() ?? "";
+  if (!projects) throw new Error("Set a projects folder in Settings first.");
+  const root = view === "motion" ? motionWorkspacePath(projects) : chatWorkspacePath(projects);
+  return {
+    root,
+    sessions: await listSessions(root, view === "motion" ? "motion" : "all"),
+    goals: [],
+  };
+}
 
 /** Pure: two plain-data values with the same content. */
 export function sameJson(a: unknown, b: unknown): boolean {

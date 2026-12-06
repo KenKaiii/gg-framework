@@ -1,7 +1,7 @@
 // A quiet time marker between turns: the words centred on a thin ASCII rule.
 // A fresh row plays the Decode once; history, hidden windows and reduced
 // motion draw it settled. The words ride the separator's accessible name.
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { paintLevels } from "./ascii-heat";
 import { studioMotionAllowed } from "./studio-ticker";
 import type { Item } from "./transcript-item";
@@ -60,7 +60,9 @@ export function TimeMarker({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
+  // Before paint: a marker that mounts (a reloaded transcript rebuilds its rows)
+  // never shows a frame of empty art.
+  useLayoutEffect(() => {
     const el = ref.current;
     const pre = art.current;
     if (!el || !pre) return;

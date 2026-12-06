@@ -986,6 +986,19 @@ describe("withPendingOpen (a clicked session lights up before it has opened)", (
     ]);
   });
 
+  it("clears this window from the row it is leaving, so it never reads as open in another window", () => {
+    const leaving = { ...row("/c/new", true), windowLabel: "main", mode: "chat" as const };
+    const p = project("/chats", []);
+    const rows = [
+      { session: leaving, project: p },
+      { session: { ...row("/c/2"), mode: "chat" as const }, project: p },
+    ];
+    const out = withPendingOpenRows(rows, pending(rows[1]!.session, "/chats"));
+    expect(out[0]!.session).toMatchObject({ here: false, windowLabel: null });
+    const code = withPendingOpen([project("/p", [leaving, row("/s/b")])], pending(row("/s/b")));
+    expect(code[0]!.sessions[0]).toMatchObject({ here: false, windowLabel: null });
+  });
+
   it("is done once the window reports the clicked session as its own", () => {
     const clicked = pending(row("/s/b"));
     expect(pendingOpenLanded([project("/p", [row("/s/a", true), row("/s/b")])], [], clicked)).toBe(
@@ -1077,5 +1090,49 @@ describe("sidebarProjectList", () => {
     const listed = sidebarProjectList([at("stale", 40), ...month], [], NOW);
     expect(listed).toHaveLength(SIDEBAR_PROJECTS);
     expect(listed[0]?.name).toBe("p0");
+  });
+});
+
+describe("useModeList", () => {
+  const NO_WINDOWS: WindowSession[] = [];
+  it("shows a mode's rows at once when switching to it, never its skeleton again", async () => {
+    const { renderHook, waitFor } = await import("@testing-library/react");
+    const { invoke } = await import("@tauri-apps/api/core");
+    const { useModeList } = await import("./useWindowSessions");
+    vi.mocked(invoke).mockClear();
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "sidecar_port") return 1234;
+      if (cmd === "app_settings_get") return { projectsRoot: "/projects" };
+      if (cmd === "agent_goals") return { goals: [] };
+      if (cmd === "agent_background_sessions") return { sessions: [] };
+      if (cmd === "agent_sessions") {
+        const cwd = JSON.stringify(args);
+        return {
+          sessions: [
+            { ...session("one", "One"), path: `${cwd.includes("Motion") ? "/m" : "/c"}/one.jsonl` },
+          ],
+        };
+      }
+      return null;
+    });
+    const { result, rerender } = renderHook(
+      ({ view }: { view: "chat" | "motion" | "goal" }) => useModeList(view, NO_WINDOWS),
+      { initialProps: { view: "chat" } },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    // The other modes loaded in the background: the first switch to one shows its rows.
+    await waitFor(() =>
+      expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_goals")).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_sessions")).toHaveLength(3),
+    );
+    rerender({ view: "motion" });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.rows).toHaveLength(1);
+    // And back again: the kept rows, still no skeleton.
+    rerender({ view: "chat" });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.rows).toHaveLength(1);
   });
 });

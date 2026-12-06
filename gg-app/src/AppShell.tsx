@@ -75,6 +75,14 @@ function SideToggle({
 }
 
 /** The product name beside the sidebar toggle, named for the mode the sidebar shows. */
+// Every name the brand spot shows (one per mode): it holds the widest, so the Dev pill never moves.
+const BRAND_NAMES = [
+  workspaceProductName("code"),
+  workspaceProductName("chat"),
+  workspaceProductName("motion"),
+  workspaceProductName("code", true),
+];
+
 function Brand({
   view = "code",
 }: {
@@ -83,7 +91,10 @@ function Brand({
   // One box, so the spacing around it never sits between the name and the Dev pill.
   return (
     <span className="brand" data-tauri-drag-region>
-      <PixelBrand name={workspaceProductName(view === "goal" ? "code" : view, view === "goal")} />
+      <PixelBrand
+        name={workspaceProductName(view === "goal" ? "code" : view, view === "goal")}
+        reserve={BRAND_NAMES}
+      />
       {/* Tells a dev build apart from the installed app running beside it. */}
       {import.meta.env.DEV && (
         <span className="dev-pill" title="Development build">

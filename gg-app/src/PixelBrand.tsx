@@ -35,7 +35,19 @@ export function pixelWord(text: string): string[] {
 }
 
 /** The sidebar's product name in pixel capitals, coral sweeping through the ink. */
-export function PixelBrand({ name }: { readonly name: string }): React.ReactElement {
+export function PixelBrand({
+  name,
+  reserve,
+}: {
+  readonly name: string;
+  /** Other names this spot shows: it keeps the widest one's width, so what follows never moves. */
+  readonly reserve?: readonly string[];
+}): React.ReactElement {
+  const minWidth = useMemo(
+    () =>
+      reserve ? Math.max(0, ...reserve.map((n) => (pixelWord(n)[0]?.length ?? 0) * PX)) : undefined,
+    [reserve],
+  );
   const { mask, width, height } = useMemo(() => {
     const rows = pixelWord(name);
     const w = rows[0]?.length ?? 0;
@@ -50,7 +62,7 @@ export function PixelBrand({ name }: { readonly name: string }): React.ReactElem
     };
   }, [name]);
   return (
-    <b className="pixel-brand">
+    <b className="pixel-brand" style={minWidth ? { minWidth } : undefined}>
       <span className="sr-only">{name}</span>
       <span
         className="pixel-brand-art"

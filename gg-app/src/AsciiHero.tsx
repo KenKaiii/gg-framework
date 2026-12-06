@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { asciiFluidStyle, asciiStyle } from "./ascii-metrics";
 import { createHeat, paintHeat } from "./ascii-heat";
 import { useHomeBackgroundEnabled } from "./home-background";
@@ -54,7 +54,9 @@ export function usePiece(
   intro?: DissolveIntro,
 ): React.RefObject<HTMLPreElement | null> {
   const ref = useRef<HTMLPreElement>(null);
-  useEffect(() => {
+  // Before paint: the <pre> has its first frame (and so its height) from its
+  // first paint, so nothing under it drops down a frame later.
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (still || !studioMotionAllowed()) {
