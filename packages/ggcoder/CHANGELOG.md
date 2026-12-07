@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.9.0
+
+### Minor Changes
+
+- Add Play channels (captains, per-project coders, CI/PR watchers and approval-gated risky steps), a `/skills` route for the `$` skill picker, restored tool blocks in history, and Gemini 4 model updates; remove Project Health.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.9.0
+- @kenkaiiii/gg-agent@7.9.0
+- @kenkaiiii/gg-core@7.9.0
+- @kenkaiiii/gg-engine@7.9.0
+- @kenkaiiii/gg-protocol@7.9.0
+
 ## 7.8.1
 
 ### Patch Changes
