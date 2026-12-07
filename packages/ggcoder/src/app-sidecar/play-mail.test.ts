@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { PlayChannel, PlayJobRecord } from "@kenkaiiii/gg-protocol";
 import { RECIPES } from "../play-agent/recipes.js";
@@ -246,7 +247,7 @@ describe("play mail", () => {
     const web = channel("web", ["/work/app", "/work/site"]);
     const { mail, opened } = setup([web, channel("empty", [])]);
     expect(await mail.startJob("web", { project: "/etc", text: "x" }, "K")).toContain(
-      "/etc isn't one of #web's projects",
+      `${path.resolve("/etc")} isn't one of #web's projects`,
     );
     expect(await mail.startJob("web", { project: "docs", text: "x" }, "K")).toContain(
       'No project called "docs"',

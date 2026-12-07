@@ -975,7 +975,11 @@ pub(crate) async fn agent_play_about_set(
 ) -> Result<serde_json::Value, String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
     let res = client
-        .put(format!("{}{}", sidecar_base(port), play_about_path(&id, false)))
+        .put(format!(
+            "{}{}",
+            sidecar_base(port),
+            play_about_path(&id, false)
+        ))
         .json(&serde_json::json!({ "folder": folder, "text": text }))
         .send()
         .await
@@ -993,7 +997,11 @@ pub(crate) async fn agent_play_about_refresh(
 ) -> Result<serde_json::Value, String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
     let res = client
-        .post(format!("{}{}", sidecar_base(port), play_about_path(&id, true)))
+        .post(format!(
+            "{}{}",
+            sidecar_base(port),
+            play_about_path(&id, true)
+        ))
         .json(&serde_json::json!({ "folder": folder }))
         .send()
         .await
@@ -1055,7 +1063,13 @@ mod play_tests {
     #[test]
     fn play_about_path_names_the_channel_and_refresh() {
         assert_eq!(play_about_path("crew", false), "/play/channels/crew/about");
-        assert_eq!(play_about_path("crew", true), "/play/channels/crew/about/refresh");
-        assert_eq!(play_about_path("../x", false), "/play/channels/..%2Fx/about");
+        assert_eq!(
+            play_about_path("crew", true),
+            "/play/channels/crew/about/refresh"
+        );
+        assert_eq!(
+            play_about_path("../x", false),
+            "/play/channels/..%2Fx/about"
+        );
     }
 }
