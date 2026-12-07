@@ -20,15 +20,11 @@ import { CIIndicator } from "./CIIndicator";
 import { PanelHead } from "./DeckPanelHead";
 import { useDeckEscape } from "./deck-escape";
 import { EmbeddedModal } from "./modal-embed";
-import { PixelIcon } from "./PixelIcon";
-import { modelDisplayName } from "./model-name";
+import { SolarIcon } from "./SolarIcon";
+import { ProviderMark } from "./ProviderMark";
+import { modelDisplayName, modelShortName } from "./model-name";
 import { ModelPanel, type SecondAgent } from "./ModelPanel";
-import {
-  PROJECT_HEALTH_TIER_LABELS,
-  projectHealthTier,
-  type ProjectHealth,
-} from "./project-health";
-import { ThinkingDots, thinkingLabel } from "./thinking-display";
+import { thinkingLabel } from "./thinking-display";
 import { useSubscriptionUsage } from "./TitleUsageMeter";
 import { compactResetLabel, fullResetLabel } from "./usage-display";
 import { toast } from "./toast";
@@ -36,6 +32,9 @@ import { TrophiesPanel } from "./TrophiesPanel";
 import { useRadio, type Radio } from "./useRadio";
 import { pluralize } from "./workspace-title";
 import { RowsSkeleton } from "./Skeleton";
+import { StatusGlyph } from "./StatusGlyph";
+import type { FixAllBadge } from "./fix-all";
+import { basename } from "./tool-format";
 
 /** Matches the sidecar's fetch limit (utils/git-overview.ts). */
 const GITHUB_ITEM_LIMIT = 20;
@@ -55,7 +54,6 @@ export type DeckPanelId =
   | "todo"
   | "brain"
   | "checklist"
-  | "health"
   | "scorecard"
   | "goal"
   | "folders"
@@ -71,15 +69,7 @@ export interface DeckTool {
   fit?: boolean;
 }
 export type DeckToolId =
-  | "notes"
-  | "todo"
-  | "brain"
-  | "checklist"
-  | "health"
-  | "scorecard"
-  | "goal"
-  | "folders"
-  | "preview";
+  "notes" | "todo" | "brain" | "checklist" | "scorecard" | "goal" | "folders" | "preview";
 
 export interface DeckProps {
   state: AgentState | null;
@@ -88,10 +78,10 @@ export interface DeckProps {
   showGit: boolean;
   panel: DeckPanelId | null;
   onPanelChange: (panel: DeckPanelId | null) => void;
-  /** The status line (ActivityBar). */
-  status: ReactNode;
   /** The message box (Composer). Kept mounted, hidden, while a panel is open. */
   composer: ReactNode;
+  /** Rows inside the box above the message box (Play's requests); a panel covers them. */
+  top?: ReactNode;
   /** The previous session's deck, shown while the next one loads: its keys don't respond. */
   frozen?: boolean;
   /** The ⋯ keypad's keys; null leaves the ⋯ key off the rail. */
@@ -106,8 +96,6 @@ export interface DeckProps {
   tasks: BackgroundTask[];
   schedules: readonly ActiveSchedule[];
   onStopSchedule: (id: string) => void;
-  projectHealth: ProjectHealth | null;
-  onReviewHealth?: (prompt: string, label: string) => boolean;
   /** The window number, shown in the usage panel. */
   usageExtras: ReactNode;
   /** Level and rank, for the usage panel's level row (it opens Scorecard). */
@@ -121,17 +109,20 @@ export interface DeckProps {
    * resuming its conversation. Undefined where a window can't move (Goals).
    */
   onMoveToWorktree?: (path: string, sessionPath: string | null) => Promise<void>;
-  /** Attach files to the next message: the footer's first key. */
-  onAttach?: () => void;
+  /** A Fix all run's badge: a footer key, working or not, until dismissed. */
+  fixes?: FixAllBadge | null;
+  /** The Fixes panel is open. */
+  fixesOpen?: boolean;
+  onOpenFixes?: () => void;
 }
 
 /**
  * The deck: the one block at the bottom of a workspace window. Top to bottom:
- * the status line and the message box, or whatever panel replaced them, then
- * the readout rail. A readout (or a tool from ⋯) opens IN PLACE of the message
- * box rather than floating above the chat, so a tiny window never loses its
- * conversation to a pop-over. The draft survives: the composer stays mounted,
- * just hidden.
+ * the field (the message box, or whatever panel replaced it), then a quiet
+ * footer of readouts below it. A readout (or a tool from ⋯) opens IN PLACE of
+ * the message box rather than floating above the chat, so a tiny window never
+ * loses its conversation to a pop-over. The draft survives: the composer stays
+ * mounted, just hidden.
  *
  * Switching is instant in layout: the deck takes its new height in the same
  * frame, so every row is already where it ends up and only opacity changes.
@@ -190,32 +181,28 @@ export function Deck(props: DeckProps): React.ReactElement {
       data-panel={panel ?? undefined}
       data-plan-mode={planMode || undefined}
     >
-      {panel && (
-        <div
-          key={panel}
-          className="deck-panel-host"
-          data-tool={isTool(panel) || undefined}
-          role="region"
-          aria-label={PANEL_NAMES[panel]}
-        >
-          <PanelBody {...props} panel={panel} radio={radio} />
+      {/* The field: the message box, or the panel that took its place. */}
+      <div className="deck-box">
+        {panel && (
+          <div
+            key={panel}
+            className="deck-panel-host"
+            data-tool={isTool(panel) || undefined}
+            role="region"
+            aria-label={PANEL_NAMES[panel]}
+          >
+            <PanelBody {...props} panel={panel} radio={radio} />
+          </div>
+        )}
+        {/* While a panel has the field, the message box steps aside, but stays
+            laid out at its full width, just invisible and inert. Nothing inside
+            re-measures, remounts or replays an entrance on the way back (the
+            composer strips, the draft's height), so returning is a fade, never
+            a jump. */}
+        <div className="deck-main" data-away={panel !== null || undefined} inert={panel !== null}>
+          {props.top}
+          <div className="deck-compose">{props.composer}</div>
         </div>
-      )}
-      {/* While a panel has the deck, the status line and message box step
-          aside, but stay laid out at their full width, just invisible and
-          inert. Nothing inside re-measures, remounts or replays an entrance
-          on the way back (the composer strips, the draft's height), so returning
-          is a fade, never a jump. */}
-      <div className="deck-main" data-away={panel !== null || undefined} inert={panel !== null}>
-        <div className="deck-status">
-          {props.status}
-          {planMode && (
-            <span className="deck-flag" title="Plan mode: GG reads and plans, and edits nothing">
-              Plan mode
-            </span>
-          )}
-        </div>
-        <div className="deck-compose">{props.composer}</div>
       </div>
       <Rail {...props} radio={radio} toggle={toggle} />
     </div>
@@ -233,7 +220,6 @@ const PANEL_NAMES: Readonly<Record<DeckPanelId, string>> = {
   todo: "Tasks",
   brain: "Brain",
   checklist: "Checklist",
-  health: "Project Health",
   scorecard: "Scorecard",
   goal: "Goal settings",
   folders: "Added folders",
@@ -256,7 +242,9 @@ function Rail({
   radio,
   toggle,
   menu,
-  onAttach,
+  fixes,
+  fixesOpen = false,
+  onOpenFixes,
 }: DeckProps & {
   radio: Radio;
   toggle: (id: DeckPanelId, event: React.MouseEvent<HTMLElement>) => void;
@@ -266,41 +254,44 @@ function Rail({
     onClick: (event: React.MouseEvent<HTMLElement>) => toggle(id, event),
   });
   const branch = state?.gitBranch ?? null;
+  const project = state?.cwd ? basename(state.cwd) : null;
   const dirty = state?.gitDirtyFileCount ?? 0;
   const runningTasks = tasks.filter((t) => t.exitCode === null).length;
   const levels = state?.supportedThinkingLevels ?? [];
   const modelName = modelDisplayName(models, state?.model);
   // A model that spends real money (Claude fast mode) says so on the rail, not
   // just in the picker, for as long as it's active.
-  const modelBilling = models.find((model) => model.id === state?.model)?.billing;
+  const currentModel = models.find((model) => model.id === state?.model);
+  const modelBilling = currentModel?.billing;
   const paid = modelBilling?.paid === true;
   const hot = contextPct >= 80;
 
   return (
     <div className="deck-rail" aria-label="Readouts" inert={frozen || undefined}>
-      {onAttach && (
-        <button
-          type="button"
-          className="key rail-key key-icon attach-key"
-          title="Attach files"
-          aria-label="Attach files"
-          onClick={onAttach}
-        >
-          <PixelIcon name="clip" />
-        </button>
-      )}
       {showGit && branch && (
         <button
           type="button"
           className="key rail-key branch-key"
-          title={`${branch}\n${dirty ? pluralize(dirty, "uncommitted file", "uncommitted files") : "No uncommitted changes"}`}
+          title={`${project ? `${project} › ` : ""}${branch}\n${dirty ? pluralize(dirty, "uncommitted file", "uncommitted files") : "No uncommitted changes"}`}
           data-tip="split"
-          aria-label={`Branch ${branch}${dirty ? `, ${dirty} uncommitted` : ", clean"}`}
+          aria-label={`${project ? `Project ${project}, ` : ""}branch ${branch}${dirty ? `, ${dirty} uncommitted` : ", clean"}. Git`}
           {...key("git")}
         >
-          <PixelIcon name="branch" />
-          <span className="rail-label">{branch}</span>
+          {project && (
+            <>
+              <span className="rail-label crumb-project">{project}</span>
+              <span className="crumb-sep" aria-hidden="true">
+                ›
+              </span>
+            </>
+          )}
+          <span className="rail-label crumb-branch">{branch}</span>
         </button>
+      )}
+      {state?.planMode === true && (
+        <span className="deck-flag" title="Plan mode: GG reads and plans, and edits nothing">
+          Plan mode
+        </span>
       )}
       {runningTasks > 0 && (
         <button
@@ -314,7 +305,7 @@ function Rail({
           )}
           {...key("bg")}
         >
-          <PixelIcon name="prompt" />
+          <SolarIcon name="tasks" size={16} />
           <span className="well">{runningTasks}</span>
         </button>
       )}
@@ -356,6 +347,7 @@ function Rail({
           <span className="rail-label">On air</span>
         </button>
       )}
+      {fixes && <FixesKey badge={fixes} open={fixesOpen} onOpen={onOpenFixes} />}
       {menu !== null && (
         <button
           type="button"
@@ -364,7 +356,7 @@ function Rail({
           aria-label="More"
           {...key("more")}
         >
-          <PixelIcon name="dots" />
+          <SolarIcon name="more" size={16} />
         </button>
       )}
       <span className="deck-spacer" />
@@ -386,8 +378,16 @@ function Rail({
         data-paid={paid || undefined}
         {...key("model")}
       >
-        <ThinkingDots levels={levels} level={state?.thinkingLevel} />
-        <span className="well trunc">{modelName}</span>
+        <ProviderMark
+          provider={currentModel?.provider ?? state?.provider ?? ""}
+          endpoint={currentModel?.endpoint}
+        />
+        <span className="well trunc">{modelShortName(models, state?.model)}</span>
+        {levels.length > 0 && (
+          <span className="rail-label model-effort" aria-hidden="true">
+            {thinkingLabel(state?.thinkingLevel)}
+          </span>
+        )}
         {paid && (
           <span className="rail-label model-cost" aria-hidden="true">
             paid
@@ -395,6 +395,53 @@ function Rail({
         )}
       </button>
     </div>
+  );
+}
+
+/** Fix all's progress as a footer key; it opens the Fixes panel. */
+function FixesKey({
+  badge,
+  open,
+  onOpen,
+}: {
+  badge: FixAllBadge;
+  open: boolean;
+  onOpen?: () => void;
+}): React.ReactElement {
+  const spoken = [
+    "Fixes",
+    badge.text,
+    badge.setAside > 0 && !badge.finished ? `${badge.setAside} set aside` : null,
+    badge.word,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <button
+      type="button"
+      className="key rail-key fixes-key dissolve-in"
+      data-tone={badge.tone}
+      title={badge.title}
+      aria-label={`${spoken}. Show details`}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={onOpen}
+    >
+      <span className="fixes-word">Fixes</span>
+      {badge.status === "done" && <StatusGlyph status="ok" size={12} />}
+      {badge.progress !== null && (
+        <span
+          className="plan-steps-bar"
+          aria-hidden="true"
+          style={{ "--p": Math.round(badge.progress * 100) } as React.CSSProperties}
+        />
+      )}
+      {badge.text && <span className="well">{badge.text}</span>}
+      {badge.setAside > 0 && !badge.finished && (
+        <span className="fixes-note">{badge.setAside} set aside</span>
+      )}
+      {badge.word && <span className="fixes-note">{badge.word}</span>}
+    </button>
   );
 }
 
@@ -429,8 +476,6 @@ function PanelBody(
         <UsagePanel
           state={props.state}
           contextPct={props.contextPct}
-          projectHealth={props.projectHealth}
-          onOpenHealth={() => props.onPanelChange("health")}
           progress={props.progress}
           onOpenScorecard={() => props.onPanelChange("scorecard")}
           trophies={props.trophies}
@@ -458,7 +503,6 @@ function PanelBody(
     case "todo":
     case "brain":
     case "checklist":
-    case "health":
     case "scorecard":
     case "goal":
     case "folders":
@@ -475,7 +519,6 @@ function isTool(panel: DeckPanelId): panel is DeckToolId {
     panel === "todo" ||
     panel === "brain" ||
     panel === "checklist" ||
-    panel === "health" ||
     panel === "scorecard" ||
     panel === "goal" ||
     panel === "folders" ||
@@ -759,8 +802,6 @@ function Meter({
 function UsagePanel({
   state,
   contextPct,
-  projectHealth,
-  onOpenHealth,
   progress,
   onOpenScorecard,
   trophies,
@@ -770,8 +811,6 @@ function UsagePanel({
 }: {
   state: AgentState | null;
   contextPct: number;
-  projectHealth: ProjectHealth | null;
-  onOpenHealth: () => void;
   progress: ProgressSnapshot | null;
   onOpenScorecard: () => void;
   trophies: TrophySnapshot | null;
@@ -817,28 +856,6 @@ function UsagePanel({
           />
         )}
       </div>
-      {projectHealth && (
-        <div className="deck-prow">
-          <button
-            type="button"
-            className="meter meter-link"
-            data-tier={projectHealthTier(projectHealth.score)}
-            title="Open the Project Health breakdown"
-            onClick={onOpenHealth}
-          >
-            <span className="meter-k">Project Health</span>
-            <span
-              className="cbar wide"
-              aria-hidden="true"
-              style={{ "--p": projectHealth.score } as React.CSSProperties}
-            />
-            <span className="meter-v">{projectHealth.score}%</span>
-            <span className="meter-d">
-              {PROJECT_HEALTH_TIER_LABELS[projectHealthTier(projectHealth.score)]}
-            </span>
-          </button>
-        </div>
-      )}
       {progress && (
         <div className="deck-prow level-row">
           {trophies && (
@@ -849,7 +866,7 @@ function UsagePanel({
               title={`Trophies: ${trophies.earned} of ${trophies.total} earned`}
               onClick={onOpenTrophies}
             >
-              <PixelIcon name="trophy" />
+              <SolarIcon name="trophy" />
               <span className="well">{trophies.earned}</span>
             </button>
           )}
@@ -1015,7 +1032,7 @@ function RadioPanel({ radio, onClose }: { radio: Radio; onClose: () => void }): 
           aria-label={current === null ? "Play" : "Pause"}
           onClick={radio.togglePlayback}
         >
-          <PixelIcon name={current === null ? "play" : "pause"} />
+          <SolarIcon name={current === null ? "play" : "pause"} />
         </button>
         <div className="now">
           <b className="trunc">{point?.name ?? "Radio"}</b>
@@ -1027,7 +1044,7 @@ function RadioPanel({ radio, onClose }: { radio: Radio; onClose: () => void }): 
           aria-label="Previous station"
           onClick={() => step(-1)}
         >
-          <PixelIcon name="prev" />
+          <SolarIcon name="prev" />
         </button>
         <button
           type="button"
@@ -1035,10 +1052,10 @@ function RadioPanel({ radio, onClose }: { radio: Radio; onClose: () => void }): 
           aria-label="Next station"
           onClick={() => step(1)}
         >
-          <PixelIcon name="next" />
+          <SolarIcon name="next" />
         </button>
         <label className="vol">
-          <PixelIcon name={volume === 0 ? "mute" : "sound"} />
+          <SolarIcon name={volume === 0 ? "mute" : "sound"} />
           <input
             type="range"
             min={0}

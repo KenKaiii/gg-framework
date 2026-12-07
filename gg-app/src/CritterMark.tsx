@@ -1,7 +1,10 @@
 import { useEffect, useRef } from "react";
-import { paintSilhouette, silhouetteFor, type SilhouetteAlign } from "./critter-silhouette";
-import { hotInk, ink, useThemeName } from "./studio-ink";
-import { subscribeTick } from "./studio-ticker";
+import type { PlayCritter, PlayTint } from "./agent";
+import type { SilhouetteAlign } from "./critter-silhouette";
+import { FILL_SCALE } from "./DotCritter";
+import { TINT_FALLBACK, bodyLift, dotsN, drawDots, motionFor } from "./dot-critter";
+import { heatRgb, mixRgb, tokenRgb, useThemeName } from "./studio-ink";
+import { studioMotionAllowed, subscribeTick } from "./studio-ticker";
 
 export interface CritterMarkProps {
   /** Critter id from critter-sprites.ts. */
@@ -17,20 +20,47 @@ export interface CritterMarkProps {
   readonly alpha?: number;
   /** 0 to 1: how far toward --heat the ink is warmed (beaming in or out). */
   readonly heat?: number;
+  /** A colour token to draw in instead of the critter's own colour. */
+  readonly inkToken?: string;
   readonly className?: string;
+  /** Draws the art across the whole box, as openbot's avatars fill theirs. */
+  readonly fill?: boolean;
 }
 
-/** A critter as a flat 9×9 silhouette in the theme's ink, drawn on canvas. */
+const BODIES: readonly PlayCritter["body"][] = ["wide", "round", "tall", "diamond", "gem"];
+const EARS: readonly PlayCritter["ears"][] = ["cat", "round", "horn", "antenna", "none"];
+const EYES: readonly PlayCritter["eyes"][] = ["normal", "close", "big", "wide"];
+/** Play's colours, without the grey a teammate can wear. */
+const TINTS = (Object.keys(TINT_FALLBACK) as PlayTint[]).filter((t) => t !== "grey");
+
+/** A critter's dot-matrix look and colour, fixed by its key (a critter id, or a project's folder). */
+export function dotLookFor(id: string): PlayCritter {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  const pick = <T,>(list: readonly T[], salt: number): T =>
+    list[(Math.imul(h ^ salt, 2654435761) >>> 0) % list.length] as T;
+  return {
+    body: pick(BODIES, 1),
+    ears: pick(EARS, 7),
+    eyes: pick(EYES, 13),
+    tint: pick(TINTS, 29),
+  };
+}
+
+/** A critter as a Dot matrix creature in its own colour, drawn on canvas. */
 export function CritterMark({
   critter,
-  size,
+  size: box,
   walking,
   align = "center",
   label,
   alpha,
   heat = 0,
+  inkToken,
   className,
+  fill = false,
 }: CritterMarkProps): React.ReactElement {
+  const size = fill ? Math.round(box * FILL_SCALE) : box;
   const ref = useRef<HTMLCanvasElement>(null);
   const theme = useThemeName();
 
@@ -41,24 +71,29 @@ export function CritterMark({
     const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
     cv.width = size * dpr;
     cv.height = size * dpr;
-    const pair = silhouetteFor(critter);
-    const a = alpha ?? (walking ? 1 : 0.62);
-    const color = heat > 0 ? hotInk(heat, a) : ink(a);
-    const paint = (frame: 0 | 1): void => {
+    // Play's dot-matrix creature in its own colour: Code's critters are the same breed.
+    const look = dotLookFor(critter);
+    const own = tokenRgb(`--play-${look.tint}`, TINT_FALLBACK[look.tint]);
+    const rgb = heat > 0 ? mixRgb(own, heatRgb(), heat) : inkToken ? tokenRgb(inkToken, own) : own;
+    cv.style.opacity = String(alpha ?? (walking ? 1 : 0.62));
+    const habit = { ...motionFor(critter), react: -1 };
+    const still = !studioMotionAllowed();
+    const k = size / 32;
+    const cell = 32 / dotsN(size);
+    const paint = (t: number): void => {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
-      paintSilhouette(g, pair, frame, size, color, align);
+      g.scale(k, k);
+      // Standing on a line: the body's foot (y≈29) moves to the box's bottom edge.
+      if (align === "bottom") g.translate(0, 2.8);
+      g.translate(0, Math.round(bodyLift("working", t, still || !walking, habit) / cell) * cell);
+      drawDots(g, look, size, walking ? "working" : "idle", t, rgb, still, habit);
     };
     paint(0);
-    if (!walking) return;
-    let shown: 0 | 1 = 0;
-    return subscribeTick((t) => {
-      const frame = (Math.floor(t * 3.5) % 2) as 0 | 1;
-      if (frame === shown) return;
-      shown = frame;
-      paint(frame);
-    });
-  }, [critter, size, walking, align, alpha, heat, theme]);
+    // At rest it stands still but keeps its glint; only walking moves the body.
+    if (still) return;
+    return subscribeTick(paint);
+  }, [critter, size, walking, align, alpha, heat, inkToken, theme]);
 
   return (
     <canvas
@@ -66,7 +101,8 @@ export function CritterMark({
       className={`sil${className ? ` ${className}` : ""}`}
       data-critter={critter}
       data-walk={walking ? "" : undefined}
-      style={{ width: size, height: size }}
+      // Filling: the bigger art overhangs its box evenly, which keeps its place in the layout.
+      style={{ width: size, height: size, ...(fill ? { margin: (box - size) / 2 } : {}) }}
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
     />
   );

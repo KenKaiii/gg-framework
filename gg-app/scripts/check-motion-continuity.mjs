@@ -726,7 +726,10 @@ try {
             async () => {
               await page.getByRole("button", { name: /Show full output/ }).click();
               await page.waitForTimeout(75);
-              await page.getByRole("button", { name: "Show less", exact: true }).click();
+              // The button rides the growing edge; a real press/release can straddle it under load.
+              await page
+                .getByRole("button", { name: "Show less", exact: true })
+                .dispatchEvent("click");
             },
             ".code-block",
             traces,

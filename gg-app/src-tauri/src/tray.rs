@@ -58,6 +58,7 @@ pub(crate) struct TrayBackground {
 pub(crate) enum TrayLive {
     Run,
     Ask,
+    Plan,
 }
 
 #[cfg(any(target_os = "macos", windows, test))]
@@ -127,6 +128,7 @@ pub(crate) fn tray_sessions(
         let status = match w.status {
             WinStatus::Run => TrayLive::Run,
             WinStatus::Ask => TrayLive::Ask,
+            WinStatus::Plan => TrayLive::Plan,
             WinStatus::Idle if in_bg => TrayLive::Run,
             _ => continue,
         };
@@ -155,7 +157,7 @@ pub(crate) fn tray_sessions(
         });
     }
     // Stable: keeps windows-then-background order within each group.
-    rows.sort_by_key(|r| r.status != TrayLive::Ask);
+    rows.sort_by_key(|r| r.status == TrayLive::Run);
     rows.truncate(TRAY_SESSION_ROWS);
     rows
 }
@@ -165,6 +167,7 @@ pub(crate) fn tray_sessions(
 pub(crate) fn tray_row_label(row: &TraySession) -> String {
     match row.status {
         TrayLive::Ask => format!("Needs you \u{b7} {}", row.title),
+        TrayLive::Plan => format!("Plan ready \u{b7} {}", row.title),
         TrayLive::Run => format!("Running \u{b7} {}", row.title),
     }
 }
@@ -584,6 +587,33 @@ mod tests {
         );
         assert_eq!(rows[0].target, TrayTarget::Window("project-3".into()));
         assert!(matches!(rows[2].target, TrayTarget::Background { .. }));
+    }
+
+    #[test]
+    fn a_plan_to_review_sits_with_the_questions_and_a_limit_is_not_live() {
+        let windows = [
+            win("main", WinStatus::Run, Some("/s/a"), Some("Checkout")),
+            win(
+                "project-2",
+                WinStatus::Plan,
+                Some("/s/b"),
+                Some("New sidebar"),
+            ),
+            win(
+                "project-3",
+                WinStatus::Limited,
+                Some("/s/c"),
+                Some("Capped"),
+            ),
+        ];
+        let labels: Vec<String> = tray_sessions(&windows, &[])
+            .iter()
+            .map(tray_row_label)
+            .collect();
+        assert_eq!(
+            labels,
+            ["Plan ready \u{b7} New sidebar", "Running \u{b7} Checkout"]
+        );
     }
 
     #[test]

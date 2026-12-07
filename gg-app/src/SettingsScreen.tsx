@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useLayoutEffect, useEffect, useState } from "react";
-import { PixelIcon, type PixelIconName } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
+import type { SolarIconName } from "./solar-icons";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { GeneralPage } from "./GeneralPage";
@@ -33,7 +34,7 @@ interface Props {
 interface SettingsTabDef {
   readonly id: SettingsTabId;
   readonly label: string;
-  readonly icon: PixelIconName;
+  readonly icon: SolarIconName;
   /** What the page is for, under its title. */
   readonly sub: string;
   /** Extra words the search matches. */
@@ -137,13 +138,13 @@ function SettingsNav({
     <nav className="side cs-side" aria-label="Settings">
       <div className="cs-top">
         <button type="button" className="ghost" aria-label="Back" title="Back" onClick={onBack}>
-          <PixelIcon name="back" />
+          <SolarIcon name="back" />
         </button>
       </div>
       <div className="side-scroll">
         <h2 className="cs-title">Settings</h2>
         <label className="cs-search">
-          <PixelIcon name="find" />
+          <SolarIcon name="find" />
           <input
             type="search"
             placeholder="Search"
@@ -192,7 +193,7 @@ function SettingsNav({
                       document.getElementById(`settings-tab-${next.id}`)?.focus();
                     }}
                   >
-                    <PixelIcon name={t.icon} />
+                    <SolarIcon name={t.icon} />
                     <span>{t.label}</span>
                     {alert.has(t.id) && (
                       <span className="cs-alert" aria-label="needs attention">

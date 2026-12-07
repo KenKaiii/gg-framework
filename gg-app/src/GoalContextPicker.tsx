@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { FileIcon } from "./FileIcon";
+import { SolarIcon } from "./SolarIcon";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FormField, Pill } from "./settings-ui";
 
@@ -122,7 +123,7 @@ export function GoalContextPicker({
             aria-controls={menuOpen ? menuId : undefined}
             onClick={() => setMenuOpen((v) => !v)}
           >
-            <PixelIcon name="add" />
+            <SolarIcon name="add" />
             Add
           </Pill>
           {menuOpen && (
@@ -139,7 +140,7 @@ export function GoalContextPicker({
                 className="winlayout-item"
                 onClick={() => void add("folder")}
               >
-                <PixelIcon name="folder" />
+                <SolarIcon name="folder" />
                 Add folders
               </button>
               <button
@@ -148,7 +149,7 @@ export function GoalContextPicker({
                 className="winlayout-item"
                 onClick={() => void add("file")}
               >
-                <PixelIcon name="file" />
+                <SolarIcon name="file" />
                 Add files
               </button>
             </div>
@@ -162,21 +163,22 @@ export function GoalContextPicker({
           <ul className="goal-context-list" aria-labelledby={contextId}>
             {value.map((item) => (
               <li key={item.path} className="goal-context-chip" title={item.path}>
-                {item.kind === "folder" ? (
-                  <PixelIcon name="folder" className="goal-context-icon" />
-                ) : (
-                  <PixelIcon name="file" className="goal-context-icon" />
-                )}
+                <FileIcon
+                  name={item.path}
+                  dir={item.kind === "folder"}
+                  className="goal-context-icon"
+                />
                 <span className="goal-context-name">{baseName(item.path)}</span>
                 <button
                   type="button"
                   className="goal-context-remove"
+                  data-dust=""
                   aria-label={`Remove ${baseName(item.path)}`}
                   title="Remove"
                   disabled={disabled}
                   onClick={() => onChange(value.filter((c) => c.path !== item.path))}
                 >
-                  <PixelIcon name="close" />
+                  <SolarIcon name="close" />
                 </button>
               </li>
             ))}

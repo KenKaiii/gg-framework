@@ -33,27 +33,27 @@ const heavyRow = [
 ].join("\n");
 
 describe("folding measured on a realistic heavy row", () => {
-  it("mounts an order of magnitude fewer DOM nodes for a big tool dump", () => {
+  it("mounts a fraction of the DOM nodes for a big tool dump", () => {
     const { container, unmount } = render(<Markdown>{heavyRow}</Markdown>);
     const folded = container.querySelectorAll("*").length;
     const foldedChars = (container.textContent ?? "").length;
 
     // Two fold layers can stack: the row holds back blocks, and the fenced
-    // block inside folds too. Expand until nothing is left folded.
+    // block inside mounts only its first CODE_MOUNT_LINES. Expand them all.
     expect(container.querySelector("button.code-expand")).toBeTruthy();
     for (let guard = 0; guard < 10; guard++) {
       const next = container.querySelector("button.code-expand") as HTMLButtonElement | null;
-      if (!next || next.textContent?.includes("Show less")) break;
+      if (!next) break;
       fireEvent.click(next);
     }
     const expanded = container.querySelectorAll("*").length;
     const expandedChars = (container.textContent ?? "").length;
     unmount();
 
-    // The whole point: folded must be dramatically cheaper than expanded, in
-    // both mounted elements (highlight spans) and mounted text.
-    expect(folded).toBeLessThan(expanded / 5);
-    expect(foldedChars).toBeLessThan(expandedChars / 5);
+    // The whole point: a 1200-line dump mounts its first 400 lines, so the
+    // folded row costs about a third of the expanded one in elements and text.
+    expect(folded).toBeLessThan(expanded / 2.5);
+    expect(foldedChars).toBeLessThan(expandedChars / 2.5);
     console.log(
       `heavy row — folded: ${folded} nodes / ${foldedChars} chars, ` +
         `expanded: ${expanded} nodes / ${expandedChars} chars ` +

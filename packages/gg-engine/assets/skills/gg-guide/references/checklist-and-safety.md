@@ -1,4 +1,4 @@
-# Checklist, project health and safety
+# Checklist and safety
 
 ## Contents
 
@@ -7,7 +7,6 @@
 - Agent setup and `/init`
 - Running a check
 - Don't embarrass me
-- Project health badge and panel
 - How do I make sure my app is safe and ready to ship?
 - Commands you type with `!`
 - MCP servers and trust
@@ -18,13 +17,13 @@
 - What the agent does without asking
 - Common questions
 
-This page covers two things: checking the user's own project (the Checklist and project health), and how GG Coder protects the user and their machine.
+This page covers two things: checking the user's own project (the Checklist), and how GG Coder protects the user and their machine.
 
 ## The Checklist screen
 
 - **Checklist** in a Code-mode window's **More** panel, or **Project checklist** on the icon rail, opens the full-page **Project checklist**: GG Coder's built-in project health checks, grouped and listed in recommended run order.
 - Three views sit at the top: **All checks**, **Needs review** (anything not passed or not applicable) and **Findings** (checks whose recorded result reported issues).
-- Each item shows its title, a short purpose tooltip and its current state, such as **Not reviewed**, **Not applicable**, a "Checked" date, or "Review due". A mark beside it sums this up: a small pixel check when passed, ? findings or a review due, – not applicable, and a turning ring while it checks.
+- Each item shows its title, a short purpose tooltip and its current state, such as **Not reviewed**, **Not applicable**, a "Checked" date, or "Review due". A mark beside it sums this up: a small check when passed, ? findings or a review due, – not applicable, and a turning ring while it checks.
 - Some items also show what GG detected automatically, for example that a CI workflow or a README exists. Detected setup is only a hint. It is never a pass on its own; an item passes only after a recorded review.
 - If part of the setup couldn't be looked at, the screen says **Some setup could not be inspected**.
 
@@ -62,17 +61,6 @@ Several items load a bundled skill first: Secrets kept out, Dependencies and Sec
 - It looks at what a newcomer sees first (root files, README, package metadata, recent commit messages), AI and prototype leftovers, two libraries doing one job, structure, silenced type or lint checks, defensive noise, framework misuse, hard-coded values, and whether the docs are honest.
 - Findings are ranked by how quickly a reviewer would notice them and how much credibility each costs, with a fix for each. It also names what already looks professional.
 - For secrets, security, tests and failing builds it points you to the dedicated items instead of re-auditing them. It never suggests rewriting published Git history.
-
-## Project health badge and panel
-
-- **Project Health** in the **More** panel shows a **Project health** score from 0 to 100. It rescans automatically ("Rescans every 2 min"); while it runs you see shimmering ASCII placeholder rows, and a project it can't score shows **Not scored**.
-- The panel shows the **Health breakdown** for each category.
-- The score combines four categories: File size (files that are very long, weighted more when they change often), Repo hygiene (secret files that are committed or not ignored, large files, a missing .gitignore or lockfile), Safety net (checks such as tests and CI) and Debt markers (TODO-style markers).
-- Some problems hold the score down whatever the rest looks like. A committed secret holds it at 40, and a failed latest CI run holds it at 70. The breakdown says which ("Held at …").
-- The scan reports where a suspected secret is and what kind it is, never its value.
-- In a very large project the scan may stop early and say "Partly scanned (large project)".
-- **Review** next to a category hands it to the agent to look at and fix.
-- Project health is a quick automatic scan. The Checklist is the deeper review, done by the agent.
 
 ## How do I make sure my app is safe and ready to ship?
 
@@ -152,12 +140,6 @@ A: Results come due again after 30 days, and a result also notes when the code h
 Q: What does the Agent setup button do?
 A: It runs `/init` to create or update the project's AGENTS.md-style instructions. It sets things up and is not an audit.
 
-Q: Why is my project health score stuck at 40 or 70?
-A: A committed secret holds the score at 40, and a failed latest CI run holds it at 70. Fix that issue and the next rescan lifts it.
-
-Q: How often does project health update?
-A: It rescans every 2 minutes. Click the badge for the breakdown, or click Review to have the agent work on a category.
-
 Q: Why did GG ask before running my `!` command?
 A: The project isn't trusted yet. Pick Always allow in this project to stop being asked there, or Ask first instead to turn the question back on.
 
@@ -174,4 +156,4 @@ Q: Can I limit which websites the agent can reach?
 A: Yes. Set `networkMode` to `allowlist` and list hosts in `networkAllow` in `~/.gg/settings.json`. It applies to GG's web tools and recognised network commands, so it is not a full sandbox.
 
 Q: Does GG save my API keys in chat history?
-A: Secrets from your environment are redacted from saved sessions, and project health never stores the value of a secret it finds.
+A: Secrets from your environment are redacted from saved sessions.

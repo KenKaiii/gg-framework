@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { reservedImageProps } from "./image-size";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import { saveChatImage } from "./agent";
 import { toast } from "./toast";
 import { openImage } from "./ImageViewer";
@@ -64,7 +64,7 @@ function SaveImageButton({
         void saveImage();
       }}
     >
-      <PixelIcon name="download" />
+      <SolarIcon name="download" />
     </button>
   );
 }

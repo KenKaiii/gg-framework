@@ -43,7 +43,6 @@ function renderMenu(
   extra: {
     onAddFolder?: () => void;
     onRemoveFolder?: () => void;
-    hasHealth?: boolean;
     onOpenLivePreview?: () => void;
     livePreviewRunning?: boolean;
     onOpenFeatureMap?: () => void;
@@ -71,8 +70,6 @@ function renderMenu(
       onOpenGoalSettings={isGoal ? vi.fn() : undefined}
       onAddFolder={extra.onAddFolder ?? vi.fn()}
       onRemoveFolder={extra.onRemoveFolder}
-      hasHealth={extra.hasHealth}
-      onOpenHealth={vi.fn()}
       onBack={vi.fn()}
       backLabel="Back"
     />,
@@ -221,16 +218,15 @@ describe("DeckMenu", () => {
     expect(screen.queryByRole("button", { name: "All sessions" })).toBeNull();
   });
 
-  it("offers Add folder fifth in a code window, and runs it from the button", () => {
+  it("offers Add folder fourth in a code window, and runs it from the button", () => {
     const onAddFolder = vi.fn();
-    renderMenu("code", false, { onAddFolder, hasHealth: true });
+    renderMenu("code", false, { onAddFolder });
     // Every key in on-screen order (Autopilot is a switch, not a button).
     const keys = [...document.querySelectorAll("button")].map((b) => b.textContent);
-    expect(keys.slice(0, 6)).toEqual([
+    expect(keys.slice(0, 5)).toEqual([
       "New session",
       "Autopilot",
       "Checklist",
-      "Project Health",
       "Add folder",
       "Notes",
     ]);

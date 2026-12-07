@@ -19,7 +19,7 @@ import {
   type FileFacts,
   type ProjectModel,
 } from "./feature-map-scan.js";
-import { isTestPath } from "./project-health-scan.js";
+import { isTestPath } from "./source-paths.js";
 
 // The general checks: they run on any project, from the facts the scanner cached. Each finding is
 // one action: a button label, the evidence, and the exact request the agent runs. Project-specific

@@ -1,6 +1,6 @@
 import type { AppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import type { ToolDetail } from "@kenkaiiii/gg-engine/internal/core/session-export.js";
-import type { PrAnswer, PrCardData } from "@kenkaiiii/gg-protocol";
+import type { PlayBubble, PrAnswer, PrCardData } from "@kenkaiiii/gg-protocol";
 
 // item kinds that are reconstructed from persisted session data.
 export interface HistoryEntryForWire {
@@ -68,12 +68,30 @@ export interface HistoryEntryForWire {
   prCard?: PrCardData;
   /** On a user row: the PR card this message answered (persisted `user_hint`). */
   prAnswer?: PrAnswer;
+  /** On a user row: a Play message or reply, and who sent it (persisted `user_hint`). */
+  play?: PlayBubble;
   toolImages?: Array<{ src: string; path?: string }>;
+  /** A run of tool calls between reply text (same as live `tools` items). */
+  tools?: {
+    calls: HistoryToolCall[];
+    /** The turn's last block: its time, from the user's message to the turn's last row. */
+    turnMs?: number;
+  };
   subagentGroup?: Array<{
     agentName?: string;
     status: "done" | "error";
     toolUseCount: number;
   }>;
+}
+
+/** One restored tool call: only the arguments the chat row words itself from. */
+export interface HistoryToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  isError: boolean;
+  result?: string;
+  at?: number;
 }
 
 // ── Chat attachments (images / videos / files dropped into the input) ──────

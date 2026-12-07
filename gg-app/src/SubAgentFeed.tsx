@@ -1,4 +1,4 @@
-import { formatTokenCount } from "./ActivityBar";
+import { formatTokenCount } from "./activity-format";
 import { CritterLine, type CritterTone } from "./CritterLine";
 import { hashKey, pickCritter, type CritterDef } from "./critter-sprites";
 

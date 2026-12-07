@@ -37,8 +37,9 @@ Every window has the same layout: a narrow icon rail on the left, the session si
 
 The icon rail, top to bottom (point at a button for its name):
 
-- **+**: starts something new in the mode the sidebar shows. Its name follows that mode: **New session** in Code (back to Home), **New chat** in Chat (a fresh chat), **New goal** in Goal (the **New goal** page) and **New video** in Motion (a fresh video session).
-- A divider, then the four modes:
+- **+**: starts something new in the mode the sidebar shows. Its name follows that mode: **New session** in Code (back to Home), **New chat** in Chat (a fresh chat), **New goal** in Goal (the **New goal** page), **New video** in Motion (a fresh video session) and **New channel** in Play (the **New channel** dialog).
+- A divider, then the five modes:
+  - **Play**: your channels, where you talk to each channel's captain and it sends work to a coder per project. See the Play section of the Chat, Motion, Goals and Play page.
   - **Code**: its start page, with your projects in the sidebar.
   - **Chat**: a fresh chat, straight away.
   - **Goal**: the **New goal** page.
@@ -302,7 +303,7 @@ Q: Where can I find the version I'm running?
 A: Next to **What's new** on Home, at the bottom of the Settings list, and under **Your version** in **Settings** › **About**.
 
 Q: Where did Code, Chat, Goal and Motion go?
-A: They're on the icon rail on the left, under the **+** (**New session**). Each opens its own list.
+A: They're on the icon rail on the left, under the **+** (**New session**), after **Play**. Each opens its own list.
 
 Q: How do I hide a project's sessions in the sidebar?
 A: Click the project's row. Its sessions fold away; click again to show them. The app remembers this on your computer.

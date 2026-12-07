@@ -261,7 +261,8 @@
   /* Surfaces that appear on demand (modals, menus, popovers) share one entrance. */
   --dur-enter: 160ms;
   /* Leaving is quicker than arriving: the user already decided, so get out of
-     the way. Used by the view-transition exits (modal, dropdown). */
+     the way. Used by the view-transition exits (modal, dropdown); AskPanel's
+     EXIT_MS mirrors it. */
   --dur-exit: 120ms;
   /* Popovers and menus (see "Popovers") grow in from their trigger and
      shrink back toward it. */
@@ -274,9 +275,7 @@
   --dur-dissolve: 340ms;
   /* Composer strips and chip bars (attachments, mentions)
      growing open and folding shut. --dur-strip-out is mirrored by
-     EXIT_MS in AttachmentBar and ReferencedFiles,
-     and also times an answered ask_user card dissolving out (AskBand's EXIT_MS),
-     so everything in the chat column leaves at one speed. */
+     EXIT_MS in AttachmentBar and ReferencedFiles. */
   --dur-strip-in: 260ms;
   --dur-strip-out: 220ms;
   /* Toasts rising in and dropping out. --dur-toast-out is Toaster's EXIT_MS. */
@@ -287,10 +286,6 @@
   /* The plan review dissolving out. PlanReviewModal's EXIT_FALLBACK_MS must
      stay longer than this so `animationend` normally wins. */
   --dur-plan-out: 300ms;
-  /* An ask_user band settling: the chosen row holds its fill for one beat so
-     the pick is seen, before the card dissolves out over --dur-strip-out.
-     AskBand's HOLD_MS mirrors it. */
-  --dur-ask-hold: 160ms;
   /* One breath of something live and working (a goal's working count, its
      "Running now" pill), with the shared `live-breathe` keyframes. */
   --dur-breathe: 1.8s;
@@ -360,6 +355,9 @@
   --space-8: 16px;
   --space-9: 18px;
   --space-10: 20px;
+  /* The strip under a turn's last reply: the working line while it's written,
+     then its time. One height for both, so the swap never moves the chat. */
+  --turn-lane: 28px;
   --space-11: 22px;
   --space-12: 24px;
   /* Bubble and input geometry, matching the reference app. */
@@ -452,6 +450,8 @@
   --primary-fill-hi: #e3e6ea;
   --on-primary-fill: #14161a;
   --critter: #dfe5eb;
+  /* Sidebar: the tree lines a project's sessions hang from. */
+  --tree-line: #55595f;
   /* The one hue: fresh ink lands coral and cools to grey (Studio.css). Only a
      session that needs you keeps it. */
   --heat: #ff7a59;
@@ -499,6 +499,7 @@
   --primary-fill-hi: #22252a;
   --on-primary-fill: #f6f7f9;
   --critter: #14171b;
+  --tree-line: #b3b9c1;
   /* Darker on paper, so it holds 4.5:1 on the glass and the panel. */
   --heat: #b23a1c;
   --heat-bloom: transparent;
@@ -1558,12 +1559,6 @@ select {
   margin: 0 var(--space-4);
   color: var(--border);
 }
-/* Quad-tile widths: the health badge gives its room to the counts. */
-@media (max-width: 440px) {
-  .chat-head-health {
-    display: none;
-  }
-}
 /* Title-row links: a button reset only; hover brightens to show they click. */
 .chat-head-link {
   appearance: none;
@@ -1609,32 +1604,12 @@ select {
 .chat-head-github:disabled {
   cursor: default;
 }
-/* Project Health percentage beside the folder name, in the title's ink; the
-   tier reads out in the label and tooltip. */
-.chat-head-health {
-  flex: none;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.chat-head-health {
-  border-radius: var(--radius-sm);
-  transition: filter var(--t-in);
-}
-.chat-head-health:hover,
-.chat-head-health[data-open] {
-  filter: brightness(1.18);
-  transition-duration: var(--dur-press);
-}
-.chat-head-health:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
 
 /* ── Popovers ──
    One system for every floating panel and menu: the frosted surface (glass.css
    swaps in the glass material), a grow-in from the trigger, a shrink-out back
    toward it (see "Exits" below), and lists that scroll with no visible
-   scrollbar. Portaled panels (`.pop-panel`: health, background tasks,
+   scrollbar. Portaled panels (`.pop-panel`: feature map, background tasks,
    schedules) get their position and `--pop-origin-x` inline from
    `useAnchoredPopover` (popover.ts); in-tree menus set their origin here. */
 @property --pop-fade-top {
@@ -1846,9 +1821,6 @@ select {
     transform: scale(1.06, 0.94);
   }
 }
-.health-popover-head .pop-critter {
-  align-self: center;
-}
 .pop-item-text {
   display: flex;
   flex: 1 1 auto;
@@ -1880,32 +1852,7 @@ select {
   flex: none;
 }
 .pop-item-action {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 26px;
-  padding: 0 var(--space-5);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: var(--sans);
-  font-size: var(--fs-sm);
-  line-height: 1.3;
-  cursor: pointer;
-  transition:
-    color var(--t-out),
-    border-color var(--t-out),
-    background-color var(--t-out);
-}
-.pop-item-action:hover {
-  border-color: var(--border-strong);
-  color: var(--bright);
-  transition-duration: var(--dur-press);
-}
-.pop-item-action:active {
-  background: rgb(var(--ink-rgb) / 0.06);
 }
 @media (prefers-reduced-motion: reduce) {
   .pop-panel {
@@ -1920,50 +1867,11 @@ select {
   }
 }
 
-/* ── Project Health breakdown (on the shared popover) ── */
+/* ── Finding popover rows (the Feature map's popover) ── */
 .health-popover {
   width: min(360px, calc(100vw - 16px));
   min-width: 0;
   max-height: min(72vh, 540px, var(--pop-room, 100vh));
-}
-/* Header follows the rank Scorecard's level block: a big plain number, then a
-   labelled meter whose bar sits flush with the number's baseline. The tier
-   colour lives in the bar and the tier word, not the number. */
-.health-popover-head {
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-7);
-  padding: var(--space-8) var(--space-8) var(--space-7);
-}
-.health-score-num {
-  flex: none;
-  color: var(--text);
-  font-size: 40px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  /* Digits have no descenders: trim the box so the bar lines up with them. */
-  line-height: 0.76;
-  font-variant-numeric: tabular-nums;
-}
-.health-score-meter {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.health-score-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-.health-score-tier {
-  color: var(--text-secondary);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  white-space: nowrap;
 }
 .health-popover .pop-body {
   padding: 0 var(--space-8);
@@ -1974,46 +1882,11 @@ select {
 .health-category + .health-category {
   border-top: 1px solid var(--border);
 }
-/* Category rows follow the Scorecard's stat rows: label | bar | value. */
-.health-stat {
-  display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) 64px;
-  align-items: center;
-  gap: var(--space-6);
-}
 .health-stat-label {
   color: var(--text);
   font-size: var(--fs-sm);
   font-weight: 500;
   white-space: nowrap;
-}
-.health-stat-value {
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-/* The scale the value sits on: present, never louder than the value. */
-.health-stat-goal {
-  margin-left: var(--space-2);
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-  font-style: normal;
-  font-weight: 500;
-}
-.health-stat-none {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-  text-align: right;
-  white-space: nowrap;
-}
-.health-category-sub {
-  display: flex;
-  margin-top: var(--space-3);
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-4);
 }
 /* Quiet until hovered: a text action, so a column of them doesn't shout. */
 .health-category-fix {
@@ -2021,7 +1894,7 @@ select {
   padding: var(--space-1) var(--space-3);
   margin-right: calc(var(--space-3) * -1);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   background: none;
   color: var(--text-secondary);
   font-family: var(--sans);
@@ -2038,53 +1911,10 @@ select {
   color: var(--text);
   transition-duration: var(--dur-press);
 }
-.health-capped {
-  margin: 0;
-  padding: var(--space-4) var(--space-8);
-  border-top: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
 .health-category-summary {
   margin: 0;
   min-width: 0;
   font-size: var(--fs-sm);
-  color: var(--text-muted);
-}
-.health-findings {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 0;
-  padding: 0 0 0 var(--space-5);
-  border-left: 1px solid var(--hairline);
-  list-style: none;
-  font-size: var(--fs-sm);
-}
-.health-finding {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.health-finding-main {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-secondary);
-}
-.health-finding-main.is-path {
-  font-family: var(--sans);
-  font-size: var(--fs-xs);
-}
-.health-finding-meta {
-  flex: none;
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
   color: var(--text-muted);
 }
 .chat-head-ci {
@@ -2533,7 +2363,7 @@ select {
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
@@ -3028,7 +2858,7 @@ select {
 .picker-hide:hover {
   /* Two steps above the row's own hover (--surface-1), or the button is the
      same value as the thing behind it and reads as invisible. */
-  background: var(--surface-3);
+  background: var(--wash-strong);
   color: var(--text);
 }
 .picker-item {
@@ -3461,7 +3291,7 @@ select {
    Takes over the chat panel (not the window), laid out like the chat itself: header strip, the plan
    in the transcript's centred column, a critter crew, and the workspace deck
    (Deck.css) holding the feedback box with Reject / Accept beside send. The
-   shared `.deck`, `.statusrow` and `.inputwrap` rules style the bottom half,
+   shared `.deck` and `.inputwrap` rules style the bottom half,
    so it can never drift from the real composer. */
 .plan-review {
   position: absolute;
@@ -3934,13 +3764,9 @@ select {
   padding: 0.08em 0.4em;
   word-break: break-word;
 }
-/* Code blocks: deeper inset surface + border so the block reads as a distinct
-   panel against the message background. The wrapper hosts the hover copy
-   button; the <pre> keeps the scroll + selection behavior. */
-.markdown .code-block {
-  position: relative;
-  margin: 0.6em 0;
-}
+/* A bare <pre> in a reply (a diagram's source): an inset panel. Code blocks
+   restyle theirs below. Double-click word selection is handled in JS
+   (CodeBlock.tsx selectWordAtPoint): WKWebView selects by paragraph in a pre. */
 .markdown pre {
   margin: 0;
   padding: var(--space-6) 36px var(--space-6) var(--space-7);
@@ -3951,23 +3777,62 @@ select {
   font-family: var(--sans);
   font-size: 0.92em;
   line-height: 1.55;
-  /* Wrap long lines instead of overflowing to a single clipped row. pre-wrap
-     keeps the code's own newlines/indentation; overflow-wrap breaks runs wider
-     than the panel. */
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  /* Selection is allowed; double-click word selection is handled in JS
-     (Markdown.tsx selectWordAtPoint) because the macOS WKWebView otherwise
-     selects the whole preformatted block by paragraph granularity. */
   user-select: text;
   -webkit-user-select: text;
 }
-/* Override highlight.js's `pre code.hljs { display:block; padding:1em }` too
-   (matches the .hljs selector specificity) so language-tagged blocks keep the
-   inline, word-selectable structure as well. */
+/* ── Code cards (openbot's message-code-block and code-preview.css) ──
+   A header with the language tag and actions over the code or what it draws:
+   34px tall, 4/6/4/10 padding, a 16px-line tag pill, 26px quiet buttons. */
+.markdown .code-block {
+  margin: 0.6em 0;
+  min-width: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-button);
+  background: var(--field-solid);
+  color: var(--text);
+  overflow: hidden;
+}
+/* The code area: numbered lines (rehype-code-lines.ts) scrolling inside 420px,
+   8/10px above and below, 13px on 19px lines, a 40px number gutter. */
+.code-scroll {
+  max-height: 420px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--wash);
+}
+.markdown .code-block pre {
+  min-width: 100%;
+  margin: 0;
+  padding: var(--space-4) var(--space-6) var(--space-5) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+  font-family: var(--ascii);
+  font-size: var(--fs-base);
+  line-height: 19px;
+  font-variant-numeric: tabular-nums;
+  tab-size: 2;
+  white-space: pre;
+  overflow-wrap: normal;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.markdown .code-block:not([data-wrap]) pre {
+  width: max-content;
+}
+.markdown .code-block[data-wrap] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Override highlight.js's `pre code.hljs { display:block; padding:1em }`: the
+   lines inside carry the layout. */
 .markdown pre code,
 .markdown pre code.hljs {
-  display: inline;
+  display: block;
   background: transparent;
   border: none;
   padding: 0;
@@ -3975,43 +3840,475 @@ select {
   font-size: inherit;
   color: inherit;
   white-space: inherit;
+  counter-reset: code-line;
   user-select: text;
   -webkit-user-select: text;
 }
-/* Copy button: pinned top-right, faint until the block is hovered. */
-.markdown .code-copy {
+.code-line {
+  position: relative;
+  display: block;
+  min-height: 19px;
+  padding-left: 48px;
+}
+/* Generated numbers: never selected or copied with the code. */
+.code-line::before {
+  counter-increment: code-line;
+  content: counter(code-line);
   position: absolute;
-  top: 7px;
-  right: 7px;
+  left: 0;
+  width: 40px;
+  color: var(--text-dim);
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 34px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--hairline);
+}
+.code-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.code-file {
+  overflow: hidden;
+  color: var(--text);
+  font: 500 var(--fs-base) / 18px var(--ascii);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-lang {
+  flex: none;
+  padding: 1px var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--wash-strong);
+  color: var(--text-secondary);
+  font: 500 var(--fs-base) / 16px var(--sans);
+}
+.code-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.code-seg {
+  display: inline-flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-button);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.code-seg button,
+.code-btn {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 3px 7px;
-  font-family: var(--sans);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: 1;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text-muted);
-  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-button);
+  font-family: var(--sans);
+  font-size: var(--fs-base);
+  line-height: 16px;
   cursor: pointer;
-  opacity: 0;
+}
+.code-seg button {
+  height: 22px;
+  padding: 0 var(--space-4);
+}
+.code-btn {
+  height: 26px;
+  padding: 0 var(--space-3);
+}
+.code-btn svg {
+  width: 12px;
+  height: 12px;
+}
+.code-seg button[aria-selected="true"],
+.code-btn[aria-pressed="true"] {
+  background: var(--wash-strong);
+  color: var(--text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .code-seg button:hover,
+  .code-btn:hover {
+    background: var(--wash-strong);
+    color: var(--text);
+  }
+}
+.code-seg button:focus-visible,
+.code-btn:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 1px;
+}
+.code-preview-body {
+  background: var(--wash);
+}
+.code-preview-body[data-kind="chart"] {
+  padding: var(--space-8);
+}
+.code-preview-body.fill[data-kind="chart"] {
+  padding: var(--space-12);
+}
+/* The page's own height, 160px to 420px; past that it scrolls inside. */
+.code-preview-frame {
+  display: block;
+  width: 100%;
+  height: min(max(var(--code-preview-height, 160px), 160px), 420px);
+  border: 0;
+  background: var(--field-solid);
+}
+.code-preview-body.fill .code-preview-frame {
+  height: min(70vh, 720px);
+}
+.modal.code-preview-modal {
+  width: min(1100px, calc(100vw - 48px));
+  max-width: none;
+}
+
+/* A note over a fence that couldn't be drawn (a chart it can't read yet). */
+.markdown .code-note {
+  margin: 0.6em 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.markdown .code-note + .code-block {
+  margin-top: var(--space-2);
+}
+
+/* An agent named in a Play reply (Markdown.tsx Mention): openbot's reference
+   chip, 24px tall with a 16px face, 4/6px insets, 13px medium name. */
+.md-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  height: 24px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--wash-strong);
+  color: var(--text);
+  font-size: var(--fs-base);
+  font-weight: 500;
+  line-height: 16px;
+  /* Centres the 24px chip on the text line; `middle` sat it 2px low. */
+  vertical-align: -0.15em;
+  white-space: nowrap;
+}
+.md-mention-face {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+.md-mention-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Math (MathFormula.tsx, KaTeX): display formulas take their own line and
+   scroll sideways when wider than the reply, as openbot's math.css. */
+.markdown .math-display {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.markdown .math-display .katex-display {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding: var(--space-2) 0;
+}
+.markdown .math-block {
+  margin: 0.6em 0;
+}
+.markdown .math-pending {
+  color: var(--text-muted);
+}
+
+/* ── Chat charts (ChatChart.tsx), sized from openbot's charts.css: 12px labels,
+   dashed grid, 2px lines, a readout card with a 140px floor. Series take the
+   teammates' tints in a fixed order. ── */
+.chart {
+  --chart-1: var(--play-sky);
+  --chart-2: var(--play-butter);
+  --chart-3: var(--play-sage);
+  --chart-4: var(--play-lilac);
+  --chart-5: var(--play-sand);
+  --chart-6: var(--play-mint);
+  --chart-7: var(--play-rose);
+  --chart-8: var(--play-peri);
+  --chart-other: var(--play-steel);
+  --chart-grid: rgb(var(--ink-rgb) / 0.1);
+  --chart-baseline: rgb(var(--ink-rgb) / 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+}
+/* Holds a chart's place while its code loads, so the reply doesn't jump. */
+.chart-pending {
+  min-height: 180px;
+}
+.chart-plot {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+  outline: none;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.chart-plot:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: var(--space-2);
+}
+.chart-svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.chart-grid {
+  stroke: var(--chart-grid);
+  stroke-dasharray: 4 4;
+  shape-rendering: crispEdges;
+}
+.chart-baseline {
+  stroke: var(--chart-baseline);
+  shape-rendering: crispEdges;
+}
+.chart-crosshair {
+  stroke: var(--chart-baseline);
+  stroke-dasharray: 4 4;
+}
+.chart-band {
+  fill: var(--wash);
+}
+.chart-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Overlapping areas lighten instead of muddying, as openbot's do on dark. */
+:root[data-theme="dark"] .chart-area {
+  mix-blend-mode: screen;
+}
+.chart-dot {
+  stroke: var(--field-solid);
+  stroke-width: 2;
+}
+:is(.chart-bar, .chart-slice, .chart-svg g) {
+  transition: opacity 0.4s var(--ease-out);
+}
+:is(.chart-bar, .chart-slice, .chart-svg g).dim {
+  opacity: 0.3;
+}
+.chart-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.chart-tick {
+  position: absolute;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.chart-tick.y {
+  transform: translate(-100%, -50%);
+}
+.chart-category {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-category.on {
+  color: var(--text);
+}
+.chart-readout {
+  position: absolute;
+  z-index: 1;
+  min-width: 140px;
+  border-radius: var(--radius-card);
+  background: var(--panel-solid);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 16px;
+  pointer-events: none;
+}
+.chart-readout-title {
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--hairline);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.chart-readout-rows {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4) var(--space-6);
+}
+.chart-readout-row {
+  display: contents;
+}
+.chart-readout-label {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.chart-readout-value {
+  padding-left: var(--space-6);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.chart-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+}
+/* `ul.` outranks the reply's own list indent (.markdown ul, .markdown li). */
+ul.chart-legend,
+ul.chart-pie-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 0 calc(var(--space-4) * -1);
+  padding: 0;
+  list-style: none;
+}
+:is(ul.chart-legend, ul.chart-pie-legend) > li {
+  margin: 0;
+}
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text);
+  font: 500 var(--fs-sm) / 16px var(--sans);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
   transition:
     opacity var(--t-fast),
-    color var(--t-fast),
-    border-color var(--t-fast),
-    background var(--t-fast);
+    background-color var(--t-fast);
 }
-.markdown .code-block:hover .code-copy,
-.markdown .code-copy:focus-visible {
-  opacity: 1;
+.chart-legend-item:hover {
+  background: var(--wash);
 }
-.markdown .code-copy:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-  background: var(--surface-2);
+.chart-legend-item.faded {
+  opacity: 0.4;
 }
+.chart-legend-item[aria-pressed="false"] {
+  color: var(--text-dim);
+}
+.chart-legend-item[aria-pressed="false"] .chart-swatch {
+  opacity: 0.35;
+}
+.chart-legend-item:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 0;
+}
+.chart-pie {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+}
+.chart-pie.wide {
+  flex-direction: row;
+  justify-content: center;
+  gap: var(--space-12);
+}
+.chart-pie-plot {
+  position: relative;
+  flex: none;
+}
+.chart-pie-plot svg {
+  display: block;
+  overflow: visible;
+}
+.chart-slice {
+  transition:
+    opacity 0.4s var(--ease-out),
+    transform 0.2s var(--ease-out);
+}
+.chart-pie-centre {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+.chart-pie-value {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.chart-pie-label {
+  max-width: 60%;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+ul.chart-pie-legend {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  min-width: 0;
+  margin: 0;
+}
+.chart-pie-legend .chart-legend-item {
+  width: 100%;
+}
+.chart-pie-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.chart-pie-amount {
+  margin-left: auto;
+  padding-left: var(--space-6);
+}
+.chart-pie-share {
+  min-width: 4ch;
+  color: var(--text-muted);
+  text-align: right;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.chart-bar, .chart-slice, .chart-svg g, .chart-legend-item) {
+    transition: none;
+  }
+}
+
 /* Ken Kai (mentor agent). The prose stays in normal ink; Ken is marked by his
    pixel face on its own row above the reply, and teal headings / bold / links
    as accents. The runnable-prompt block keeps its own styling below. */
@@ -4047,6 +4344,29 @@ select {
    one letter wide ("R/i/s/k" stacked down a cell). Cells here wrap only
    between words, so a column is never narrower than its longest word; the
    frame scrolls when those widths add up to more than the chat. */
+.markdown .md-table {
+  margin: 0.6em 0;
+}
+.markdown .md-table > .md-table-scroll {
+  margin: 0;
+}
+/* Copy Markdown / Copy CSV under a reply's table (openbot's data-table actions). */
+.md-table-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+/* A comparison table: ✓ in the success ink, — quiet. */
+.markdown [data-comparison] td.md-yes {
+  color: var(--success);
+}
+.markdown [data-comparison] td.md-no {
+  color: var(--text-muted);
+}
+.markdown [data-comparison] :is(td, th):not(:first-child) {
+  text-align: center;
+}
 .markdown .md-table-scroll {
   max-width: 100%;
   margin: 0.6em 0;
@@ -4119,7 +4439,17 @@ select {
 /* Prose and lists keep the ~72-character reading measure. Tables, code blocks
    and chat cards (Ken's prompts) are data, not lines of reading, so they take
    the full conversation column (long code lines wrap far less). */
-.assistant-text .markdown > :not(.md-table-scroll, .code-block, .chat-card, .mermaid) {
+.assistant-text
+  .markdown
+  > :not(
+    .md-table,
+    .md-table-scroll,
+    .code-block,
+    .code-preview,
+    .chat-card,
+    .mermaid,
+    .math-block
+  ) {
   max-width: 36em;
 }
 /* A clear gap between paragraphs, lists and code: one blank line's worth. */
@@ -4132,11 +4462,6 @@ select {
 .assistant-text .markdown :not(pre) > code {
   font-size: 0.9em;
   padding: 0.1em 0.42em;
-}
-.assistant-text .markdown pre {
-  padding: var(--space-6) var(--space-7);
-  font-size: 0.88em;
-  line-height: 1.6;
 }
 .assistant-text .markdown > ul {
   padding-left: 1.3em;
@@ -4283,104 +4608,6 @@ select {
   line-height: var(--fs-pixel);
   -webkit-font-smoothing: none;
   color: var(--text);
-}
-
-/* Single flex row in both states so content is uniformly vertically centered
-   within the bar (tall spinner/sparkle glyphs otherwise throw off baseline
-   alignment). A fixed line-height keeps the bar height steady. */
-.statusrow {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  /* Owns the full band between the border above and the composer below, so
-     this padding is the actual vertical centring (see .inputwrap: it carries
-     no vertical margin, precisely so this stays honest). */
-  padding: var(--bar-pad) var(--rail);
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-base);
-  line-height: 1.5;
-  /* Fixed-width figures so the ticking timer / token count don't reflow the
-     rest of the row as digits change (1 vs 8, etc.). */
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum";
-}
-
-/* Plan-step progress badge in the activity bar (amber "Plan Steps n/total"). */
-.plan-steps-badge {
-  font-family: var(--sans);
-  font-size: var(--fs-base);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.plan-steps-running {
-  margin-left: auto;
-  padding-left: var(--space-6);
-  flex: 0 0 auto;
-}
-
-.statusrow .working {
-  font-style: italic;
-}
-
-.statusrow-left {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  /* 6px gap matches the assistant row so the done/working label column lines up
-     with the message text above (and spaces the spinner / "Working…" / meta). */
-  gap: var(--space-3);
-}
-
-/* One compact rail: the status wins space over secondary usage metadata. */
-.task-activity {
-  container-type: inline-size;
-}
-.activity-summary {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-}
-.task-activity .statusrow-left {
-  flex: 0 1 auto;
-  overflow: hidden;
-}
-.task-activity .statusrow {
-  gap: var(--space-4);
-  white-space: nowrap;
-}
-/* Local activity-label dissolve without replaying on timer updates. */
-.activity-label-reveal {
-  display: inline-block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.activity-workspace-warning {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
-/* Pinned right. Each well grows (never shrinks) to its widest value this
-   run, set inline by ActivityMeta, with the value kept to its right edge. */
-.activity-meta {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
-  white-space: nowrap;
-}
-.activity-meta .well {
-  text-align: right;
-}
-@container (max-width: 480px) {
-  .activity-token-count,
-  .activity-summary:has(.activity-workspace-warning) .activity-meta {
-    display: none;
-  }
 }
 
 .inputwrap {
@@ -4602,7 +4829,8 @@ select {
 .input-stack .input.input-ken::placeholder {
   color: var(--text-dim);
 }
-.ken-input-highlight {
+.ken-input-highlight,
+.input-tokens {
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -5375,7 +5603,7 @@ img.user-img[data-sized] {
   font-size: var(--fs-sm);
   max-width: 280px;
 }
-.mention-chip-at {
+.mention-chip-icon {
   flex: 0 0 auto;
 }
 .mention-chip-name {
@@ -5597,8 +5825,7 @@ img.user-img[data-sized] {
   font-size: var(--fs-base);
   /* Reserve the bar's height before its contents hydrate so the input/
      transcript above never shift when the footer fills in (14+14 padding +
-     ~20px line box). Matches .statusrow exactly, so the composer is framed by
-     two identical bands. */
+     ~20px line box). */
   min-height: 48px;
   /* .inputwrap (an earlier sibling) is `position: relative`, which — despite
      coming first in DOM order — paints ABOVE any non-positioned sibling per
@@ -5645,8 +5872,8 @@ img.user-img[data-sized] {
   font-size: var(--fs-xs);
   text-align: left;
   color: var(--text-dim);
-  background: transparent;
-  border: 1px solid var(--border);
+  background: var(--wash);
+  border: 0;
   border-radius: var(--radius-button);
   cursor: pointer;
   opacity: 0.8;
@@ -5654,11 +5881,6 @@ img.user-img[data-sized] {
 }
 .code-expand:hover {
   opacity: 1;
-}
-/* Fade the last preview line so a fold reads as "there is more", not "the end". */
-.code-block.folded pre {
-  mask-image: linear-gradient(to bottom, #000 60%, rgba(0, 0, 0, 0.25) 100%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 60%, rgba(0, 0, 0, 0.25) 100%);
 }
 
 /* Picker list reveal: the loaded rows fade up once when discovery finishes
@@ -5943,8 +6165,7 @@ img.user-img[data-sized] {
     color var(--t-fast);
 }
 .title-usage-meter:hover:not([aria-disabled="true"]) {
-  border-color: var(--border);
-  background: var(--surface-1);
+  background: var(--wash-strong);
   color: var(--text-secondary);
 }
 /* Single-window snapshot: read-only status, not a toggle. */
@@ -6274,21 +6495,6 @@ img.user-img[data-sized] {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-.schedule-preset {
-  background: transparent;
-  border: 1px solid;
-  border-radius: var(--radius-pill);
-  font-family: var(--sans);
-  font-size: var(--fs-sm);
-  padding: 1px 9px;
-  cursor: pointer;
-  transition:
-    background-color var(--t-fast),
-    border-color var(--t-fast);
-}
-.schedule-preset:hover {
-  background: var(--surface-1);
-}
 /* Malformed schedule: tint the composer border so the invalid state is visible
    even when the eye is on the textarea rather than the hint above it. Overrides
    the focus-within/window-focused borders, which would otherwise mask it. */
@@ -6525,14 +6731,6 @@ img.user-img[data-sized] {
   line-height: 1.4;
   color: var(--text);
 }
-.ask-detail {
-  margin: -4px 0 var(--space-5);
-  font-size: var(--fs-md);
-  line-height: 1.5;
-  /* Secondary, not muted: this sits on a raised surface, and muted grey on grey
-     was genuinely hard to read. */
-  color: var(--text-secondary);
-}
 /* "Agent continued with its best guess": a note about the run, not part of the
    question, so it is smaller and ruled off from it. `width: 0; min-width: 100%`
    keeps it out of the band's fit-content sizing — it wraps to the width the
@@ -6549,292 +6747,9 @@ img.user-img[data-sized] {
   line-height: 1.45;
   color: var(--text-secondary);
 }
-.ask-subq-num {
-  margin-right: var(--space-4);
-  font-family: var(--sans);
-  font-size: var(--fs-base);
-  font-weight: 500;
-  /* Dim measured 2.84:1 on the band's surface. These numbers are permanent now
-     that answered questions stay on screen, so they have to clear 4.5:1. */
-  color: var(--text-muted);
-}
-/* Several questions in one band: numbered, each resolving on its own. */
-/* Separator between questions. --border (7% alpha white) vanishes against the
-   band's raised surface, so this needs its own stronger value to actually read
-   as a division. */
-.ask-subq + .ask-subq {
-  margin-top: var(--space-7);
-  padding-top: var(--space-7);
-  border-top: 1px solid var(--border-strong);
-}
-
-/* One shape for every question. Options stack full-width instead of flowing as
-   inline chips: a two-word yes/no laid out as chips read as a different
-   component from a hinted choice laid out as rows, and a chip row also could not
-   survive a 480px window once a label grew. Stacking always is the cheaper
-   answer than a rule deciding which questions get which layout. */
-.ask-options {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-3);
-  /* Inside a fit-content band the rows still align to each other, so the band
-     sizes to the LONGEST row rather than each row sizing independently. */
-  min-width: 100%;
-}
-/* AFFORDANCE, and it belongs to EVERY option. `.btn-ghost` fills with
-   --surface-2, which is exactly the band's own background: an option had no
-   edge, no fill of its own and no hover, so the choices read as static text with
-   numbers in front of them. Each one gets its own raised surface plus a
-   hairline, so it reads as a control before it is touched — the border doubles
-   as the division between rows, which a bare divider line could not do (a
-   divider separates list items; an edge says "press me").
-
-   This was once scoped to stacked rows alone, which is why a short yes/no
-   confirm — the one shape that rendered as chips — looked like a different
-   component from every other question the app asks. */
-.ask-options .btn {
-  justify-content: flex-start;
-  align-items: flex-start;
-  text-align: left;
-  /* `.btn` is nowrap for chips; a long label here must wrap inside the
-     transcript column rather than push the whole band past its right edge. */
-  white-space: normal;
-  overflow-wrap: anywhere;
-  /* Chat-sized and medium weight: 12px bold read as a button caption, not as
-     an answer you would say. */
-  font-size: var(--fs-md);
-  font-weight: 500;
-  line-height: 1.35;
-  gap: var(--space-5);
-  max-width: 100%;
-  border-radius: var(--radius-button);
-  padding: 9px var(--space-6);
-  background: var(--surface-3);
-  border-color: var(--border-strong);
-  /* The shared button timing: quick in, slower out (see .btn). */
-  transition:
-    background-color var(--t-out),
-    border-color var(--t-out),
-    color var(--t-out),
-    box-shadow var(--t-out);
-}
-.ask-options .btn:hover:not(:disabled),
-.ask-options .btn:active:not(:disabled),
-.ask-options .btn[data-key-press] {
-  transition:
-    background-color var(--t-in),
-    border-color var(--t-in),
-    color var(--t-in),
-    box-shadow var(--t-in);
-}
-.ask-options .btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--primary) 10%, var(--surface-3));
-  border-color: color-mix(in srgb, var(--primary) 42%, transparent);
-}
-/* Pressed, by pointer or by its number key (`data-key-press`, set by AskBand
-   for one --dur-press beat, since a scripted click never matches :active).
-   A full-width row dips like the other wide rows (0.99), not the 0.96 of a
-   compact button, or its edges visibly lurch. */
-.ask-options .btn:active:not(:disabled),
-.ask-options .btn[data-key-press] {
-  background: color-mix(in srgb, var(--primary) 16%, var(--surface-3));
-  scale: 0.99;
-}
-.ask-options .btn:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-/* Selected. In a band of several questions this fill IS the answered state: the
-   question stays on screen with its pick filled, so it can be changed while the
-   others are still being decided. The fill and its ink have to be re-stated (not
-   inherited from `.btn-primary`) because the rule above is the more specific
-   selector and would otherwise leave near-black label text on the dark row. */
-.ask-options .btn.btn-primary {
-  background: var(--primary-fill);
-  color: var(--on-primary-fill);
-  border-color: transparent;
-}
-.ask-options .btn.btn-primary:hover:not(:disabled) {
-  background: var(--primary-fill-hi);
-  border-color: transparent;
-}
-/* The pick that finishes the band: the chosen row keeps its fill for one
-   --dur-ask-hold beat (so the choice is seen landing), then the card dissolves
-   out and the answer arrives as the user bubble at the end of the chat.
-   AskBand waits HOLD_MS + EXIT_MS before sending. The exit is `dissolve-in`
-   run backwards (same opacity and 6px blur, no scale), since the answered
-   bubble arrives with `dissolve-in` itself: one dissolve out, one back in. */
-@keyframes ask-band-out {
-  to {
-    opacity: 0;
-    filter: blur(6px);
-  }
-}
-.ask-band.is-committing {
-  pointer-events: none;
-  animation: ask-band-out var(--dur-strip-out) var(--ease-in) var(--dur-ask-hold) forwards;
-}
-/* The lead slot (keycap or checkbox) and the badge sit on the label's FIRST
-   line, not centred against a two-line block, so they align with the text they
-   belong to. Both lead shapes are the same 18px square, so labels line up
-   across a band that mixes single and multi questions. */
-.ask-options .ask-num,
-.ask-options .ask-box {
-  flex-shrink: 0;
-  width: 18px;
-  height: 18px;
-  /* Centre the 18px square on the label's 14px × 1.35 first line. */
-  margin-top: 0.5px;
-}
-/* The badge is a separate idea from the label, so it is pushed to the far edge
-   rather than trailing it with the button's own 8px gap. */
-.ask-options .badge {
-  margin-top: 1px;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-/* `margin-left: auto` only guarantees air while the row is short. Once the hint
-   line runs long the badge is pushed back until just the button's own 8px gap
-   is left, and the two read as one run of text — so reserve the rest here. */
-.ask-options .ask-row-main {
-  padding-inline-end: var(--space-7);
-}
-.ask-row-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  flex: 1 1 auto;
-}
-/* The plain label (no hint) has no flex container of its own: without
-   `min-width: 0` a long one keeps its intrinsic width and overflows the row. */
-.ask-options .btn > span:not(.ask-num):not(.ask-box):not(.badge) {
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.ask-row-hint {
-  font-size: var(--fs-sm);
-  font-weight: 400;
-  line-height: 1.4;
-  /* On the pill's own gradient, --text-dim measured ~2.2:1 — under the 4.5:1
-     floor for text this size. Muted clears it. */
-  color: var(--text-muted);
-}
-/* Selected: the fill is a light periwinkle, so the row's muted grey hint drops
-   to ~1.6:1 on it. Both the hint and the accelerator index switch to the fill's
-   own near-black ink, softened rather than lightened. */
-.btn-primary .ask-row-hint {
-  color: color-mix(in srgb, var(--on-primary-fill) 78%, var(--primary));
-}
-/* Accelerator index, drawn as a keycap so it reads as "press this key" rather
-   than a list number. Hairline only: a hint, never competing with the label. */
-.ask-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border-strong);
-  border-radius: 5px;
-  font-family: var(--sans);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: 1;
-  color: var(--text-muted);
-}
-/* The keycap and checkbox recolour with the row they sit in, on the row's own
-   timing (slow out at rest, quick in under the pointer or a key), instead of
-   snapping ahead of the fill or settling at a different speed. */
-.ask-options .ask-num,
-.ask-options .ask-box {
-  transition:
-    background-color var(--t-out),
-    border-color var(--t-out),
-    color var(--t-out);
-}
-.ask-options .btn:hover:not(:disabled) :is(.ask-num, .ask-box),
-.ask-options .btn:active:not(:disabled) :is(.ask-num, .ask-box),
-.ask-options .btn[data-key-press] :is(.ask-num, .ask-box) {
-  transition:
-    background-color var(--t-in),
-    border-color var(--t-in),
-    color var(--t-in);
-}
-.btn-primary .ask-num {
-  border-color: color-mix(in srgb, var(--on-primary-fill) 30%, transparent);
-  color: color-mix(in srgb, var(--on-primary-fill) 70%, var(--primary));
-}
-/* Keeps the slot (10+ options, a typed answer) so labels stay aligned, with no
-   keycap drawn. After the selected rule above, which would otherwise outline
-   an empty box on a typed answer's filled row. */
-.ask-num.ask-num-empty {
-  border-color: transparent;
-}
-/* Multi-select checkbox: shown empty on every row so "pick several" is clear
-   before anything is picked (rows used to look like single-choice ones). */
-.ask-box {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1.5px solid var(--text-muted);
-  border-radius: 5px;
-}
-.btn-primary .ask-box {
-  border-color: var(--on-primary-fill);
-  background: var(--on-primary-fill);
-  color: var(--primary);
-}
-/* The keyboard hint under an open band: how to answer without the mouse. */
-.ask-hint {
-  width: 0;
-  min-width: 100%;
-  margin: var(--space-6) 0 0;
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-  /* Muted on the band's raised surface: quiet, and still above 4.5:1. */
-  color: var(--text-muted);
-}
-/* The band's only footer: a multi-select's confirm. Everything else that used
-   to live down here (a free-text link, a send button, an answered counter) is
-   gone — the options are the whole interface. */
-.ask-foot {
-  display: flex;
-  margin-top: var(--space-6);
-}
-/* A question asking for information (a URL, a name): its own field and an
-   Answer button, right under the question, so the answer is typed where it's
-   asked. The field reuses .modal-input; it sits on the band's raised surface
-   like the option rows do, so it reads as a control. */
-.ask-text {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: min(360px, 100%);
-}
-.ask-text-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  background: var(--surface-3);
-  border-color: var(--border);
-  color: var(--text);
-  font-size: var(--fs-base);
-  padding: var(--space-4) var(--space-5);
-}
-.ask-text .btn {
-  flex: 0 0 auto;
-}
 @media (prefers-reduced-motion: reduce) {
   .ask-answered-bubble.is-live .shimmer-text {
     animation: none;
-  }
-  /* Like every other dissolve in the app, reduced motion swaps the blur for a
-     plain fade rather than dropping the exit; the held fill is colour, so the
-     beat stays. */
-  .ask-band.is-committing {
-    animation-name: fade-out;
-  }
-  .ask-options .btn:active:not(:disabled),
-  .ask-options .btn[data-key-press] {
-    scale: none;
   }
 }
 

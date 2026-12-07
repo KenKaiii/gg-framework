@@ -16,6 +16,8 @@ import {
   type QueuedMessage,
   type SlashCommand,
   type PrCardData,
+  type PlayBubble,
+  type PlayState,
 } from "./agent";
 import { prCardItem, withPrCards } from "./pr-card";
 import {
@@ -29,9 +31,10 @@ import {
   parseOpenAskPrompts,
   withOpenAsks,
 } from "./ask-user";
-import { formatTokenCount } from "./ActivityBar";
+import { formatElapsed, formatTokenCount } from "./activity-format";
 import { parseRunProgress } from "./task-activity";
-import type { LiveToolEntry } from "./transcript-item";
+import type { LiveToolEntry, ToolRow } from "./transcript-item";
+import { inToolBlock } from "./tool-summary";
 
 /** Pure: an approved plan's progress, from a `plan_progress` event or a state frame. */
 export function parsePlanProgress(value: unknown): { total: number; completed: Set<number> } {
@@ -106,12 +109,76 @@ export interface ImagePreview {
 /** Hooks that fire in place of a final answer, so their draft must be held. */
 export type PreFinalHookKind = Extract<HookKind, "ideal" | "verification">;
 
-function formatElapsed(ms: number): string {
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return r > 0 ? `${m}m ${r}s` : `${m}m`;
+/** A tool's output kept on its chat row; the row shows less (see ToolActivity). */
+const TOOL_RESULT_CAP = 64_000;
+
+/**
+ * Pure: a started tool call joins the chat's open tool block, the last row of
+ * a run still going, or starts a new block after text or any other row.
+ */
+export function withToolStart(prev: Item[], row: ToolRow, id: number): Item[] {
+  const last = prev[prev.length - 1];
+  if (last?.kind === "tools" && last.endedAt === undefined) {
+    if (last.tools.some((t) => t.toolCallId === row.toolCallId)) return prev;
+    return [...prev.slice(0, -1), { ...last, tools: [...last.tools, row] }];
+  }
+  return [...prev, { kind: "tools", id, tools: [row], startedAt: row.at }];
+}
+
+/** Pure: a finished tool call fills in its row, wherever its block is. */
+export function withToolEnd(
+  prev: Item[],
+  toolCallId: string,
+  isError: boolean,
+  result: string | undefined,
+): Item[] {
+  for (let i = prev.length - 1; i >= 0; i--) {
+    const it = prev[i];
+    if (it.kind !== "tools") continue;
+    const index = it.tools.findIndex((t) => t.toolCallId === toolCallId);
+    if (index === -1) continue;
+    const tools = [...it.tools];
+    tools[index] = {
+      ...tools[index],
+      status: "done",
+      isError,
+      ...(result !== undefined ? { result: result.slice(0, TOOL_RESULT_CAP) } : {}),
+    };
+    const next = [...prev];
+    next[i] = { ...it, tools };
+    return next;
+  }
+  return prev;
+}
+
+/**
+ * Pure: close a run's tool blocks. Rows still running are done (the run is
+ * over), and the run's last block carries the turn's time for its header.
+ */
+export function withToolsClosed(
+  prev: Item[],
+  fromItemId: number,
+  endedAt: number,
+  turnMs: number,
+): Item[] {
+  let lastIndex = -1;
+  for (let i = prev.length - 1; i >= 0; i--) {
+    const it = prev[i];
+    if (it.kind === "tools" && it.id > fromItemId) {
+      lastIndex = i;
+      break;
+    }
+  }
+  if (lastIndex === -1) return prev;
+  return prev.map((it, i) => {
+    if (it.kind !== "tools" || it.id <= fromItemId || it.endedAt !== undefined) return it;
+    return {
+      ...it,
+      endedAt,
+      ...(i === lastIndex ? { turnMs } : {}),
+      tools: it.tools.map((t) => (t.status === "running" ? { ...t, status: "done" as const } : t)),
+    };
+  });
 }
 
 /** How one run ended, for whoever keeps score across runs (the goal finish card). */
@@ -180,6 +247,8 @@ export interface AgentEventsDeps {
   onGoalNeedsResume?: () => void;
   /** A run ended (any outcome). */
   onRunEnd?: (run: RunEnd) => void;
+  /** Play's team or requests changed (app-wide `play_state`). */
+  onPlayState?: (state: PlayState) => void;
 }
 
 export interface AgentEvents {
@@ -229,6 +298,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     liveText,
     onGoalNeedsResume,
     onRunEnd,
+    onPlayState,
   } = deps;
 
   // ── Event-machine private refs (used nowhere outside this hook) ──
@@ -846,6 +916,11 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
               -(LIVE_TOOL_PANEL_ROWS * 2),
             ),
           );
+          if (inToolBlock(name)) {
+            const blockId = nextId();
+            const row: ToolRow = { toolCallId, name, args, status: "running", at: Date.now() };
+            setItems((prev) => withToolStart(prev, row, blockId));
+          }
           // Sub-agents also get a persistent, live feed in the transcript so the
           // user can watch parallel delegations by name + what each is doing.
           if (name === "subagent") {
@@ -972,8 +1047,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
               }),
             );
           }
-          // Update the entry in place to its done state — it stays in the pinned
-          // panel (mirrors ggcoder), it does NOT move into the transcript.
+          setItems((prev) => withToolEnd(prev, id, isError, result));
+          // The goal board's feed: the entry flips to done in place.
           setLiveToolFeed((prev) =>
             prev.map((entry) =>
               entry.toolCallId === id
@@ -1143,6 +1218,12 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           );
           // Exit the tool panel (mirrors ggcoder).
           setLiveToolFeed([]);
+          {
+            const endedAt = Date.now();
+            const turnMs = runStartRef.current ? endedAt - runStartRef.current : 0;
+            const fromItemId = runFromItemRef.current;
+            setItems((prev) => withToolsClosed(prev, fromItemId, endedAt, turnMs));
+          }
           // Safety: clear any lingering image-generation placeholders in case
           // tool_call_end didn't fire (e.g. hard cancel mid-fetch).
           setItems((prev) => prev.filter((it) => it.kind !== "generating_image"));
@@ -1240,6 +1321,23 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                 }
               : s,
           );
+          break;
+        case "play_state":
+          if (isPlayState(d)) onPlayState?.(d);
+          break;
+        case "play_prompt":
+          // A message the daemon delivered (from the Lead, or a teammate's reply):
+          // no window sent it, so its bubble arrives here.
+          if (typeof d.text === "string") {
+            const play = playBubbleOf(d);
+            pushItem({
+              kind: "user",
+              id: nextId(),
+              text: d.text,
+              at: Date.now(),
+              ...(play ? { play } : {}),
+            });
+          }
           break;
         case "goal_state":
           // The user started the goal: the window switches to its world view.
@@ -1656,7 +1754,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                       : s.gitHubRepoUrl,
                   gitHubCI:
                     d.gitHubCI !== undefined ? (d.gitHubCI as AgentState["gitHubCI"]) : s.gitHubCI,
-                  projectHealth: d.projectHealth !== undefined ? d.projectHealth : s.projectHealth,
                   additionalRoots: (d.additionalRoots as string[] | undefined) ?? s.additionalRoots,
                   worktreeOf:
                     d.worktreeOf !== undefined ? (d.worktreeOf as string | null) : s.worktreeOf,
@@ -1664,6 +1761,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                     d.ggWorktreeOf !== undefined
                       ? (d.ggWorktreeOf as string | null)
                       : s.ggWorktreeOf,
+                  play: (d.play as boolean | undefined) ?? s.play,
                   sessionPath: (d.sessionPath as string | undefined) ?? s.sessionPath,
                 }
               : s,
@@ -1676,6 +1774,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       }
     },
     [
+      onPlayState,
       handleKenEvent,
       handleAutopilotEvent,
       handleShellEvent,
@@ -1727,4 +1826,34 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   );
 
   return { handleEvent, pushItem, endStreamingText };
+}
+
+function isPlayState(value: unknown): value is PlayState {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Partial<PlayState>;
+  return Array.isArray(v.channels) && Array.isArray(v.requests);
+}
+
+/** The Play label a delivered prompt's frame carries, or null. */
+export function playBubbleOf(d: Record<string, unknown>): PlayBubble | null {
+  for (const [key, kind] of [
+    ["playMessage", "message"],
+    ["playReply", "reply"],
+  ] as const) {
+    const value = d[key];
+    if (typeof value === "object" && value !== null) {
+      const { from, title, project, sessionPath } = value as Record<string, unknown>;
+      if (typeof from === "string" && from) {
+        return {
+          kind,
+          from,
+          // A job's short title, and a reply's coder session (its Open work link).
+          ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}),
+          ...(typeof project === "string" && project ? { project } : {}),
+          ...(typeof sessionPath === "string" && sessionPath ? { sessionPath } : {}),
+        };
+      }
+    }
+  }
+  return null;
 }

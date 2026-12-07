@@ -135,6 +135,10 @@ mockIPC(
         return { projects: [] };
       case "agent_background_sessions":
         return { sessions: [] };
+      case "agent_sessions":
+        return { sessions: [], hasMore: false };
+      case "agent_goals":
+        return { goals: [] };
       case "list_window_sessions":
         return [];
       case "report_window_session":

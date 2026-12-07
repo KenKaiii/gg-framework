@@ -11,12 +11,13 @@ import {
   useSessionMarks,
 } from "./session-marks";
 import { useContextMenu, type MenuEntry } from "./ContextMenu";
-import { CritterMark } from "./CritterMark";
-import { projectCritter } from "./critter-silhouette";
-import { StatusGlyph, STATUS_WORD } from "./StatusGlyph";
+import { dotLookFor } from "./CritterMark";
+import { DotCritter } from "./DotCritter";
+import { StatusGlyph, STATUS_LONG, STATUS_WORD } from "./StatusGlyph";
 import { useUnreadSessions } from "./session-unread";
+import { needsYou, tileStatus } from "./session-status";
 import { useSidebarFrost } from "./sidebar-frost";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import type { ModeRow, SidebarProject, SidebarSession, SidebarView } from "./useWindowSessions";
 import { RowsSkeleton } from "./Skeleton";
 import { usePinDrag, type PinHandleProps, type PinItemProps } from "./usePinDrag";
@@ -73,6 +74,14 @@ export interface SessionSidebarProps {
   readonly footer?: ReactNode;
 }
 
+/** "5m ago" as "5m", "just now" as "now": the row's time in its narrow slot. Empty when unknown. */
+export function shortWhen(when: string): string {
+  const w = when.trim();
+  if (w === "" || w === "—") return "";
+  if (w === "just now") return "now";
+  return w.replace(/ ago$/, "");
+}
+
 function SessionRow({
   session,
   hint,
@@ -99,9 +108,13 @@ function SessionRow({
         : null;
   const unreadSet = useUnreadSessions();
   const unread =
-    (session.status === "ok" || session.status === "bad") &&
+    (session.status === "ok" || session.status === "bad" || session.status === "limited") &&
     session.path !== null &&
     unreadSet.has(sessionKey(session.path));
+  // One slot: the mark while it matters (live, held up, or finished unseen), else how long ago.
+  const time = shortWhen(session.when);
+  const marked =
+    session.status === "run" || session.status === "limited" || needsYou(session.status) || unread;
   const spoken = [
     unread && "Unread",
     session.pinned && "Pinned",
@@ -129,26 +142,24 @@ function SessionRow({
       onContextMenu={onContextMenu}
     >
       <span className="t trunc">{session.title}</span>
-      <span className="srow-sub">
-        <StatusGlyph status={session.status} size={10} />
-        <span className="srow-word">{STATUS_WORD[session.status]}</span>
-        {hint && (
-          <>
-            <span className="srow-dot" aria-hidden="true">
-              ·
-            </span>
-            <span className="srow-hint trunc">{hint}</span>
-          </>
-        )}
-        {session.when && (
-          <>
-            <span className="srow-dot" aria-hidden="true">
-              ·
-            </span>
-            <span className="srow-when">{session.when}</span>
-          </>
+      {/* One line: the title, then where it belongs and its status in a column on the right. */}
+      <span className="srow-end">
+        {hint && <span className="srow-hint trunc">{hint}</span>}
+        {marked || !time ? (
+          <span className="srow-mark" title={marked ? STATUS_LONG[session.status] : undefined}>
+            <StatusGlyph status={session.status} size={10} />
+          </span>
+        ) : (
+          <span className="srow-when" aria-hidden="true">
+            {time}
+          </span>
         )}
       </span>
+      <span className="sr-only">
+        {". "}
+        <span className="srow-word">{STATUS_WORD[session.status]}</span>
+      </span>
+      {time && <span className="sr-only">{`, ${session.when}`}</span>}
       {spoken.length > 0 && <span className="sr-only">{`. ${spoken.join(". ")}.`}</span>}
     </button>
   );
@@ -232,7 +243,7 @@ function SectionLabel({
         <span>{label}</span>
         {count !== undefined && <span className="badge side-count">{count}</span>}
         <span className="side-fold-chev" aria-hidden="true">
-          <PixelIcon name="chev" px={1.5} />
+          <SolarIcon name="chev" size={12} />
         </span>
       </button>
       {children && <span className="tools">{children}</span>}
@@ -294,7 +305,7 @@ function moveEntries(
   if (i > 0) {
     out.push({
       label: "Move up",
-      icon: <PixelIcon name="send" />,
+      icon: <SolarIcon name="send" />,
       keyHint: "U",
       onSelect: () => move(key, list[i - 1]!, false),
     });
@@ -302,7 +313,7 @@ function moveEntries(
   if (i < list.length - 1) {
     out.push({
       label: "Move down",
-      icon: <PixelIcon name="down" />,
+      icon: <SolarIcon name="down" />,
       keyHint: "J",
       onSelect: () => move(key, list[i + 1]!, true),
     });
@@ -356,7 +367,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       ? [
           {
             label: marks.showArchived ? "Hide archived sessions" : "Show archived sessions",
-            icon: marks.showArchived ? <PixelIcon name="hide" /> : <PixelIcon name="eye" />,
+            icon: marks.showArchived ? <SolarIcon name="hide" /> : <SolarIcon name="eye" />,
             keyHint: "V",
             onSelect: () => setShowArchived(!marks.showArchived),
           },
@@ -376,7 +387,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         if (onRenameSession) {
           entries.push({
             label: "Rename",
-            icon: <PixelIcon name="pen" />,
+            icon: <SolarIcon name="pen" />,
             keyHint: "R",
             onSelect: () => onRenameSession(session),
           });
@@ -386,7 +397,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         entries.push(
           {
             label: session.pinned ? "Unpin" : "Pin",
-            icon: session.pinned ? <PixelIcon name="unpin" /> : <PixelIcon name="pin" />,
+            icon: session.pinned ? <SolarIcon name="unpin" /> : <SolarIcon name="pin" />,
             keyHint: "P",
             onSelect: () => setPinned(pinKey, !session.pinned),
           },
@@ -397,7 +408,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       if (!session.here) {
         entries.push({
           label: elsewhere ? "Go to its window" : "Open",
-          icon: <PixelIcon name="right" />,
+          icon: <SolarIcon name="right" />,
           keyHint: "O",
           onSelect: () => onSession(session, project),
         });
@@ -405,7 +416,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       if (onSessionNewWindow && !session.windowLabel && session.path && !session.goal) {
         entries.push({
           label: "Open in new window",
-          icon: <PixelIcon name="window" />,
+          icon: <SolarIcon name="window" />,
           keyHint: "W",
           onSelect: () => onSessionNewWindow(session, project),
         });
@@ -413,14 +424,14 @@ export const SessionSidebar = memo(function SessionSidebar({
       if (entries.length > 0 && entries[entries.length - 1] !== "sep") entries.push("sep");
       entries.push({
         label: "Copy title",
-        icon: <PixelIcon name="copy" />,
+        icon: <SolarIcon name="copy" />,
         keyHint: "C",
         onSelect: () => copyText(session.title),
       });
       if (file) {
         entries.push({
           label: "Copy file path",
-          icon: <PixelIcon name="file" />,
+          icon: <SolarIcon name="file" />,
           keyHint: "F",
           onSelect: () => copyText(file),
         });
@@ -428,7 +439,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       if (session.parked && onCloseParked) {
         entries.push("sep", {
           label: "Close",
-          icon: <PixelIcon name="close" />,
+          icon: <SolarIcon name="close" />,
           keyHint: "X",
           onSelect: () => onCloseParked(session),
         });
@@ -437,7 +448,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         const blocked = deleteBlocked(session);
         entries.push("sep", {
           label: "Delete\u2026",
-          icon: <PixelIcon name="trash" />,
+          icon: <SolarIcon name="trash" />,
           keyHint: "D",
           disabled: blocked !== null,
           title: blocked ?? undefined,
@@ -448,14 +459,14 @@ export const SessionSidebar = memo(function SessionSidebar({
         const blocked = deleteBlocked(session);
         entries.push("sep", {
           label: session.archived ? "Unarchive" : "Archive",
-          icon: <PixelIcon name="archive" />,
+          icon: <SolarIcon name="archive" />,
           keyHint: "A",
           onSelect: () => setArchived(file, !session.archived),
         });
         if (onDeleteSession) {
           entries.push({
             label: "Delete\u2026",
-            icon: <PixelIcon name="trash" />,
+            icon: <SolarIcon name="trash" />,
             keyHint: "D",
             disabled: blocked !== null,
             title: blocked ?? undefined,
@@ -474,7 +485,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       const entries: MenuEntry[] = [
         {
           label: "New session",
-          icon: <PixelIcon name="add" />,
+          icon: <SolarIcon name="add" />,
           keyHint: "N",
           onSelect: () => onProject(p),
         },
@@ -482,7 +493,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       if (onAllSessions) {
         entries.push({
           label: "All sessions",
-          icon: <PixelIcon name="list" />,
+          icon: <SolarIcon name="list" />,
           keyHint: "L",
           onSelect: () => onAllSessions(p),
         });
@@ -490,7 +501,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       if (p.sessions.length > 0 && !query.trim()) {
         entries.push({
           label: open ? "Fold sessions" : "Show sessions",
-          icon: open ? <PixelIcon name="chevr" /> : <PixelIcon name="chev" />,
+          icon: open ? <SolarIcon name="chevr" /> : <SolarIcon name="chev" />,
           keyHint: "F",
           onSelect: () => toggle(p.path),
         });
@@ -498,7 +509,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       const pinned = marks.pinnedProjects.includes(p.path);
       entries.push({
         label: pinned ? "Unpin" : "Pin",
-        icon: pinned ? <PixelIcon name="unpin" /> : <PixelIcon name="pin" />,
+        icon: pinned ? <SolarIcon name="unpin" /> : <SolarIcon name="pin" />,
         keyHint: "P",
         onSelect: () => setProjectPinned(p.path, !pinned),
       });
@@ -506,14 +517,14 @@ export const SessionSidebar = memo(function SessionSidebar({
       if (onRevealProject) {
         entries.push({
           label: isMac() ? "Reveal in Finder" : "Open folder",
-          icon: <PixelIcon name="folder" />,
+          icon: <SolarIcon name="folder" />,
           keyHint: "R",
           onSelect: () => onRevealProject(p),
         });
       }
       entries.push({
         label: "Copy path",
-        icon: <PixelIcon name="copy" />,
+        icon: <SolarIcon name="copy" />,
         keyHint: "C",
         onSelect: () => copyText(p.path),
       });
@@ -523,7 +534,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       if (onHideProject) {
         entries.push("sep", {
           label: "Remove from list",
-          icon: <PixelIcon name="hide" />,
+          icon: <SolarIcon name="hide" />,
           keyHint: "X",
           title: "Its folder and files stay on your computer",
           onSelect: () => onHideProject(p),
@@ -624,6 +635,7 @@ export const SessionSidebar = memo(function SessionSidebar({
     const canFewer = !searching && (deeper || (older.length > 0 && olderShown.has(p.path)));
     const listed = recent.length + older.length > 0 || canMore;
     const counts = slice?.nowCounts;
+    const urgent = tileStatus(p.sessions.map((s) => s.status));
     const menu = projectMenu(p, open, pinList);
     return (
       <div
@@ -647,8 +659,18 @@ export const SessionSidebar = memo(function SessionSidebar({
             onClick={() => (listed ? toggle(p.path) : onProject(p))}
             onContextMenu={menu}
           >
-            <CritterMark critter={projectCritter(p.path)} size={16} walking={p.busy} />
+            <span className="proj-critter" aria-hidden="true">
+              <DotCritter
+                critter={dotLookFor(p.path)}
+                size={20}
+                fill
+                seed={p.path}
+                mood={urgent === "ask" || urgent === "plan" ? "needs" : p.busy ? "working" : "idle"}
+              />
+              {urgent && <span className="proj-tile-mark" data-status={urgent} />}
+            </span>
             <span className="trunc">{p.name}</span>
+            {urgent && <span className="sr-only">{`. ${STATUS_LONG[urgent]}`}</span>}
             {/* Now already speaks these sessions; the counts are for the eye. */}
             {counts && counts.ask > 0 && (
               <span className="proj-count" data-state="ask" aria-hidden="true">
@@ -664,7 +686,7 @@ export const SessionSidebar = memo(function SessionSidebar({
             )}
             {listed && (
               <span className="proj-chev" aria-hidden="true">
-                <PixelIcon name="chev" px={1.5} />
+                <SolarIcon name="chev" size={12} />
               </span>
             )}
           </button>
@@ -677,7 +699,7 @@ export const SessionSidebar = memo(function SessionSidebar({
               aria-haspopup="menu"
               onClick={menu}
             >
-              <PixelIcon name="dots" />
+              <SolarIcon name="dots" />
             </button>
             <button
               type="button"
@@ -686,12 +708,12 @@ export const SessionSidebar = memo(function SessionSidebar({
               title="New session here"
               onClick={() => onProject(p)}
             >
-              <PixelIcon name="add" />
+              <SolarIcon name="add" />
             </button>
           </span>
         </div>
         {open && listed && (
-          <div id={listId}>
+          <div id={listId} className="proj-tree">
             {inProjectOrder(p, olderOpen ? [...recent, ...older] : recent).map((s) => (
               <SessionRow
                 key={s.key}
@@ -806,7 +828,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         <SectionLabel
           label="Now"
           count={rows.length}
-          hot={rows.some((r) => r.session.status === "ask")}
+          hot={rows.some((r) => needsYou(r.session.status))}
           open={sectionOpen("now")}
           controls="side-now"
           onToggle={() => sections.toggle("now")}
@@ -844,7 +866,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       data-list={listKey}
     >
       <label className="side-search">
-        <PixelIcon name="find" />
+        <SolarIcon name="find" />
         <span className="sr-only">Search sessions</span>
         <input
           ref={searchRef}
@@ -928,7 +950,7 @@ export const SessionSidebar = memo(function SessionSidebar({
                 title="Open a project"
                 onClick={onAddProject}
               >
-                <PixelIcon name="add" />
+                <SolarIcon name="add" />
               </button>
             </SectionLabel>
             {sectionOpen("projects") && (

@@ -6,7 +6,7 @@
 // both walk frames, so walking doesn't jitter), so short critters like the
 // slime and frog can be centred instead of sitting low in their box.
 
-import { CRITTERS, frameRows, hashKey, type CritterDef } from "./critter-sprites";
+import { CRITTERS, frameRows, type CritterDef } from "./critter-sprites";
 
 export const SIL_CELLS = 9;
 
@@ -122,10 +122,4 @@ export function paintSilhouette(
       if (on) g.fillRect(ox + x * c, oy + y * c + hop, c, c);
     }),
   );
-}
-
-/** A project's critter: picked from its folder, so it keeps the same one. */
-export function projectCritter(path: string): string {
-  const critter = CRITTERS[hashKey(path) % CRITTERS.length];
-  return critter?.id ?? "fox";
 }

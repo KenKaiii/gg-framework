@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { ShellHeadContext } from "./shell-head";
 import { IconRail, NEW_LABEL, type IconRailProps } from "./IconRail";
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import { PixelBrand } from "./PixelBrand";
 import { workspaceProductName } from "./agent";
 import { usePeekOpen, type ShellLayout } from "./useShell";
@@ -18,6 +18,8 @@ export interface AppShellProps {
   readonly sidebar: SessionSidebarProps;
   /** Replaces the session list beside the rail (Settings brings its own). */
   readonly side?: ReactNode;
+  /** Replaces only the session list (Play's team): brand, sidebar key and layout stay as usual. */
+  readonly list?: ReactNode;
   /** The panel's title: status glyph, name, project. */
   readonly title: ReactNode;
   /** The panel's actions, right of the title. */
@@ -69,7 +71,7 @@ function SideToggle({
   const label = `${shown ? "Hide" : "Show"} sidebar (⌘B)`;
   return (
     <button type="button" className="ghost" aria-label={label} title={label} onClick={onClick}>
-      <PixelIcon name="side" />
+      <SolarIcon name="side" />
     </button>
   );
 }
@@ -119,6 +121,7 @@ export function AppShell({
   rail,
   sidebar,
   side,
+  list,
   title,
   trail,
   bareHead = false,
@@ -191,7 +194,7 @@ export function AppShell({
         {!side && (
           <>
             <SideToggle shown onClick={onToggleSidebar} />
-            <Brand view={sidebar.view} />
+            <Brand view={list ? "code" : sidebar.view} />
           </>
         )}
         <span className="grow" data-tauri-drag-region />
@@ -199,7 +202,7 @@ export function AppShell({
       <div className="lbody">
         {/* The rail stays in every screen, so there's always a way back. */}
         <IconRail {...rail} />
-        {side ?? <SessionSidebar {...sidebar} />}
+        {side ?? list ?? <SessionSidebar {...sidebar} />}
       </div>
     </div>
   );
@@ -239,7 +242,7 @@ export function AppShell({
           {!side && (
             <>
               <SideToggle shown={peek} onClick={onToggleSidebar} />
-              <Brand view={sidebar.view} />
+              <Brand view={list ? "code" : sidebar.view} />
             </>
           )}
           {/* The rail has its own + beside the panel; only a solo window needs one up here. */}
@@ -251,7 +254,7 @@ export function AppShell({
               title={rail.newLabel ?? NEW_LABEL.code}
               onClick={rail.onNewSession}
             >
-              <PixelIcon name="add" />
+              <SolarIcon name="add" />
             </button>
           )}
           <div className="wtitle" data-tauri-drag-region ref={headSlot ? setTitleSlot : undefined}>
@@ -309,7 +312,7 @@ export function AppShell({
               aria-hidden={!peek || undefined}
             >
               {layout === "rail" ? null : <IconRail {...rail} />}
-              {side ?? <SessionSidebar {...sidebar} />}
+              {side ?? list ?? <SessionSidebar {...sidebar} />}
             </div>
           </div>
         </>

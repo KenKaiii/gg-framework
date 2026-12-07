@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { asciiStyle } from "./ascii-metrics";
-import { BEAM_FRAMES, beamFrame, groundText, risingGround } from "./ascii-ground";
+import { BEAM_FRAMES, beamFrame, risingGround } from "./ascii-ground";
 import { CritterMark } from "./CritterMark";
 import { pickCritter, hashKey } from "./critter-sprites";
 import { collectFloorAgents, isOut, type CritterGroup, type FloorAgent } from "./floor-agents";
+import { pickTerrain, terrainText } from "./terrain";
+import { TerrainGround } from "./TerrainGround";
 import { prefersReducedMotion } from "./transcript-motion";
 import { GROUND_CW, GROUND_PROBE, useGroundFit } from "./useGroundFit";
 
@@ -134,6 +136,7 @@ export function AsciiLane({
   const instant = prefersReducedMotion();
   const [walkers, setWalkers] = useState<LaneWalker[]>(() => syncWalkers([], agents, true));
   const [rise, setRise] = useState(RISE_FRAMES + 8);
+  const [terrain, setTerrain] = useState(pickTerrain);
   const trackRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLPreElement>(null);
   const { cols, size } = useGroundFit(trackRef, probeRef);
@@ -144,8 +147,9 @@ export function AsciiLane({
     setWalkers((current) => syncWalkers(current, agents, instant));
   }, [agents, instant]);
 
-  // The ground rises out of nothing each time the lane opens.
+  // The ground rises out of nothing each time the lane opens, on fresh terrain.
   useEffect(() => {
+    if (open && !wasOpen.current) setTerrain(pickTerrain());
     if (open && !wasOpen.current && !instant) setRise(0);
     wasOpen.current = open;
   }, [open, instant]);
@@ -161,7 +165,7 @@ export function AsciiLane({
     return () => window.clearInterval(id);
   }, [moving]);
 
-  const ground = groundText(cols);
+  const ground = terrainText(cols, terrain);
   return (
     <div
       className={`lane${open ? "" : " closed"}`}
@@ -210,9 +214,11 @@ export function AsciiLane({
             );
           })}
         </div>
-        <pre className="ascii ground" style={asciiStyle(GROUND_CW)}>
-          {rise >= RISE_FRAMES + 8 ? ground : risingGround(ground, rise)}
-        </pre>
+        <TerrainGround
+          text={rise >= RISE_FRAMES + 8 ? ground : risingGround(ground, rise)}
+          terrain={terrain}
+          cw={GROUND_CW}
+        />
       </div>
     </div>
   );

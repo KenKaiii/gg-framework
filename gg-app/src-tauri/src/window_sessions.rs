@@ -19,8 +19,12 @@ use crate::LockExt;
 pub(crate) enum SessionStatus {
     /// Working.
     Run,
-    /// Needs the user (a question, a plan to review).
+    /// Needs the user's answer to a question.
     Ask,
+    /// A plan waits for the user's review.
+    Plan,
+    /// The last run hit a usage or rate limit.
+    Limited,
     /// The last run failed.
     Bad,
     /// The last run finished.
@@ -75,7 +79,8 @@ pub(crate) struct WindowSession {
 #[derive(Default)]
 pub(crate) struct WindowSessions(pub(crate) Mutex<HashMap<String, WindowSession>>);
 
-const MODES: [&str; 4] = ["code", "chat", "goal", "motion"];
+// "play": a Play session; every mode's list skips it, so it shows only in Play.
+const MODES: [&str; 5] = ["code", "chat", "goal", "motion", "play"];
 const MAX_TITLE: usize = 200;
 const MAX_PATH: usize = 4096;
 
@@ -349,5 +354,10 @@ mod tests {
         assert_eq!(parsed, SessionStatus::Ask);
         let stopped: SessionStatus = serde_json::from_str("\"stop\"").unwrap();
         assert_eq!(stopped, SessionStatus::Stop);
+        let plan: SessionStatus = serde_json::from_str("\"plan\"").unwrap();
+        assert_eq!(plan, SessionStatus::Plan);
+        let limited: SessionStatus = serde_json::from_str("\"limited\"").unwrap();
+        assert_eq!(limited, SessionStatus::Limited);
+        assert!(serde_json::from_str::<SessionStatus>("\"sleeping\"").is_err());
     }
 }

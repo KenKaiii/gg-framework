@@ -100,7 +100,7 @@ describe("PR card replies", () => {
   it("names the card it answered, even once the user rewrote the words", async () => {
     const { prompts, emit } = harness();
     render(<App />);
-    const box = await screen.findByRole("textbox");
+    const box = await screen.findByRole("combobox");
     act(() => emit({ type: "pr_card", data: { owner: "acme", repo: "app", number: 9, url } }));
 
     fireEvent.click(await screen.findByRole("button", { name: "Request changes" }));
@@ -123,7 +123,7 @@ describe("PR card replies", () => {
   it("sends Ship it with the card's answer", async () => {
     const { prompts, emit } = harness();
     render(<App />);
-    await screen.findByRole("textbox");
+    await screen.findByRole("combobox");
     act(() => emit({ type: "pr_card", data: { owner: "acme", repo: "app", number: 9, url } }));
     fireEvent.click(await screen.findByRole("button", { name: "Ship it" }));
     await waitFor(() => expect(prompts).toHaveBeenCalledTimes(1));

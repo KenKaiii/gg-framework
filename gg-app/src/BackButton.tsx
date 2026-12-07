@@ -1,4 +1,4 @@
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 /**
  * Reusable chevron back button. Uses the shared button system (ghost pill) so
  * its radius/sizing matches every other chrome button. Keep it presentational
@@ -13,7 +13,7 @@ export function BackButton({
 }): React.ReactElement {
   return (
     <button className="btn btn-ghost btn-icon" onClick={onClick} aria-label={label} title={label}>
-      <PixelIcon name="back" />
+      <SolarIcon name="back" />
     </button>
   );
 }

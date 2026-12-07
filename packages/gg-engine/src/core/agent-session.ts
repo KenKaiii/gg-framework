@@ -1195,7 +1195,13 @@ export class AgentSession {
           }
         : {}),
     });
-    const tools = [...builtInTools, ...(this.opts.additionalTools ?? [])];
+    // Withheld names drop built-ins only: a host's own tool may take a withheld name (Play's Lead
+    // has its own send_message in place of the sub-agent one).
+    const without = new Set(this.opts.withoutTools ?? []);
+    const tools = [
+      ...builtInTools.filter((t) => !without.has(t.name)),
+      ...(this.opts.additionalTools ?? []),
+    ];
     // Internal-only tool, appended last so public sessions keep a
     // byte-identical tool block (prefix-cache stability).
     if (isInternalDiagnosticsEnabled()) {
@@ -1206,8 +1212,6 @@ export class AgentSession {
     // a hallucinated call can't mutate the repo — and buildSystemPrompt below is
     // fed the same filtered names so the Tools section matches exactly.
     this.tools = this.opts.allowedTools ? tools.filter((t) => this.isToolAllowed(t.name)) : tools;
-    const without = new Set(this.opts.withoutTools ?? []);
-    if (without.size > 0) this.tools = this.tools.filter((t) => !without.has(t.name));
     // A host may wrap built-ins (GG Goals holds back its own editing once a
     // goal is underway). Same names and schemas, so the cached tool block and
     // the system prompt's Tools section are unchanged.
@@ -4320,6 +4324,13 @@ export class AgentSession {
     } else if (this.skills.length > 0) {
       this.tools = [...this.tools, tool];
     }
+  }
+
+  /** Skills the user can ask for by name: everything but hidden ones. */
+  getSkills(): { name: string; description: string }[] {
+    return this.skills
+      .filter((s) => !s.hidden)
+      .map((s) => ({ name: s.name, description: s.description }));
   }
 
   /** Skills the safety scan kept out of this session, for the app/CLI to show. */

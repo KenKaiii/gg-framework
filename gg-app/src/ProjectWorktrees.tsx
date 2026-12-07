@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import { theme } from "./theme";
 import { Badge } from "./Badge";
 import { ConfirmModal } from "./ConfirmModal";
@@ -125,12 +125,13 @@ export function ProjectWorktrees({
               <button
                 type="button"
                 className="picker-hide"
+                data-dust=""
                 aria-label={`Remove the ${w.branch ?? "detached"} worktree`}
                 title="Remove this worktree (the branch stays)"
                 disabled={removing !== null}
                 onClick={() => (atRisk(w) ? setConfirm(w) : void remove(w, false))}
               >
-                <PixelIcon name="close" />
+                <SolarIcon name="close" />
               </button>
             )}
           </div>

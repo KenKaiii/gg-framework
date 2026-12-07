@@ -29,7 +29,6 @@ import type { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecy
 import type { HfSearchRow } from "../hf-pull.js";
 import type { ServeController } from "../modes/serve-mode.js";
 import type { GitHubCI } from "@kenkaiiii/gg-engine/internal/utils/github-ci.js";
-import type { ProjectHealth } from "@kenkaiiii/gg-engine/internal/core/project-health-score.js";
 import type { ProgressManager } from "./progress-manager.js";
 import type { TrophyManager } from "./trophy-manager.js";
 import type { ShellRunner } from "./shell-runs.js";
@@ -58,11 +57,12 @@ export interface SessionRouteContext {
     gitHubPRs: number | null;
     gitHubRepoUrl: string | null;
     gitHubCI: GitHubCI | null;
-    projectHealth: ProjectHealth | null;
     tasks: BackgroundProcess[];
     additionalRoots: string[];
     worktreeOf: string | null;
     ggWorktreeOf: string | null;
+    /** A Play session (a channel's captain, or a coder): Code's lists skip it. */
+    play: boolean;
   };
   readonly progress: ProgressManager;
   /** Commands the user runs themselves (`!cmd`). */

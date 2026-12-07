@@ -54,6 +54,16 @@ describe("detached sessions", () => {
     expect(announce).toHaveBeenLastCalledWith(reg.list());
   });
 
+  // Regression: a Play session left working showed in Code's sidebar.
+  it("keeps a Play session alive without listing it", () => {
+    const { add, reg } = setup();
+    const lead = add("lead", "/s/lead.jsonl", true);
+    Object.assign(lead, { play: () => true });
+    expect(reg.detach("lead")).toBe(true);
+    expect(reg.list()).toEqual([]);
+    expect(reg.size).toBe(1);
+  });
+
   // A Fix all run works in a worktree: the sidebar lists it under the project it names.
   it("names the project of a session working in one of its worktrees", () => {
     const { add, reg } = setup();
@@ -84,6 +94,24 @@ describe("detached sessions", () => {
     a.waiting = false;
     reg.sweep();
     expect(close).toHaveBeenCalledWith("a");
+  });
+
+  it("lists a session with a plan to review as plan, and a question over it as ask", () => {
+    const { add, reg, announce } = setup();
+    const a = add("a", "/s/a.jsonl", true);
+    reg.detach("a");
+    let planReady = true;
+    Object.assign(a, { planReady: () => planReady });
+    a.busy = false;
+    a.waiting = true;
+    reg.sweep();
+    expect(reg.list()).toMatchObject([{ sessionPath: "/s/a.jsonl", status: "plan" }]);
+    expect(announce).toHaveBeenLastCalledWith(reg.list());
+
+    planReady = false;
+    reg.sweep();
+    expect(reg.list()).toMatchObject([{ status: "ask" }]);
+    expect(announce).toHaveBeenLastCalledWith(reg.list());
   });
 
   it("lets an idle session close as before", () => {

@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import { createPortal } from "react-dom";
-import { theme } from "./theme";
 import { FloatingSurface } from "./FloatingSurface";
 import { useAnchoredPopover, useScrollEdges } from "./popover";
 import { PopCritter } from "./PopCritter";
@@ -76,8 +75,7 @@ export function RunningSchedulesButton({ schedules, onStop }: Props): React.Reac
         <span className="bgtasks schedules">
           <button
             ref={anchorRef}
-            className="bgtasks-button"
-            style={{ color: theme.secondary, borderColor: theme.border }}
+            className="key bgtasks-button"
             title="Active schedules. They run only while this window is open"
             aria-expanded={open}
             aria-controls={open ? popoverId : undefined}
@@ -95,7 +93,7 @@ export function RunningSchedulesButton({ schedules, onStop }: Props): React.Reac
             <div
               ref={popoverRef}
               id={popoverId}
-              className="pop-panel bgtasks-menu schedules-menu"
+              className="studio pop-panel bgtasks-menu schedules-menu"
               data-side="above"
               role="dialog"
               aria-labelledby={headingId}
@@ -139,12 +137,12 @@ export function RunningSchedulesButton({ schedules, onStop }: Props): React.Reac
                       </span>
                       <button
                         type="button"
-                        className="pop-item-action"
+                        className="key key-sm pop-item-action"
                         title="Stop this schedule"
                         aria-label={`Stop schedule: ${shortPrompt(s.prompt)}`}
                         onClick={() => onStop(s.id)}
                       >
-                        <PixelIcon name="stop" />
+                        <SolarIcon name="stop" />
                         Stop
                       </button>
                     </li>

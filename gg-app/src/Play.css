@@ -1,0 +1,1174 @@
+/* ── Play: the room (openbot's shell in the Studio's greys) ──
+   Each teammate keeps one tint: its critter's dots and your bubbles in its
+   thread. Everything else stays grey; coral is only the unread count and the
+   requests mark. */
+:root,
+:root[data-theme="dark"] {
+  --play-grey: #eceff2;
+  --play-sky: #5aa9ff;
+  --play-butter: #ffc940;
+  --play-sage: #4fd47e;
+  --play-sand: #ff9f43;
+  --play-lilac: #a985ff;
+  --play-mint: #2ee0c6;
+  --play-peri: #7f8fff;
+  --play-rose: #ff70b0;
+  --play-steel: #8fb6dc;
+  --play-olive: #b9dc4a;
+  --play-on-tint: #15161a;
+  --play-row-h: 62px;
+}
+/* Light: deeper tints, so the dots hold 3:1 on a light panel and white ink reads on them. */
+/* ui-design: keep spent-accent — the sky teammate tint, saturated to match openbot's vivid critters (user asked), deepened for light */
+:root[data-theme="light"] {
+  --play-grey: #5a6068;
+  --play-sky: #1d62b5;
+  --play-butter: #7a5b00;
+  --play-sage: #1b7a3d;
+  --play-sand: #a6470a;
+  --play-lilac: #6034cc;
+  --play-mint: #0a7366;
+  --play-peri: #3a47cc;
+  --play-rose: #b3245f;
+  --play-steel: #355a80;
+  --play-olive: #4b6800;
+  --play-on-tint: #ffffff;
+}
+
+.dot-critter {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+.dot-critter canvas {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Sidebar: the session list's own box (width, rule), so switching to Play never shifts the panel. */
+.play-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: var(--side-w);
+  min-height: 0;
+  border-left: 1px solid var(--hairline);
+}
+.play-list {
+  padding-top: var(--space-4);
+}
+.play-fold {
+  margin: var(--space-6) 0 var(--space-2);
+  padding: 0 var(--space-4);
+  color: var(--text-dim);
+  font-size: var(--fs-base);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.play-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  width: 100%;
+  height: var(--play-row-h);
+  margin-bottom: var(--space-1);
+  padding: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--t-fast);
+}
+/* Hover is the app's dust fill (data-dust), as on Code's .side-row. */
+.play-row[aria-current="true"] {
+  background: rgb(var(--ink-rgb) / 0.05);
+}
+.play-row:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.play-av {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+}
+.play-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 2px solid var(--panel-solid);
+  border-radius: 10px;
+  background: var(--heat);
+  color: var(--on-heat);
+  font: 700 var(--fs-sm) / 16px var(--sans);
+  text-align: center;
+}
+.play-cp {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.play-hd {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.play-hd b {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.play-chip {
+  min-width: 0;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--wash-strong);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.play-pv {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--fs-base);
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.play-item {
+  position: relative;
+}
+/* The New channel dialog: the name after its #, then a box holding its projects. */
+.play-new-modal {
+  width: min(480px, 90vw);
+}
+.play-new-body {
+  display: grid;
+  gap: var(--space-6);
+}
+.play-new-name {
+  display: flex;
+  align-items: stretch;
+  height: 40px;
+  border-radius: var(--radius-button);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  transition: box-shadow var(--t-fast);
+}
+.play-new-name:focus-within {
+  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.45);
+}
+.play-new-name[data-invalid] {
+  box-shadow: inset 0 0 0 1px var(--error);
+}
+.play-new-hash {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  border-right: 1px solid var(--hairline);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--fs-md);
+}
+.play-new-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 var(--space-6);
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: var(--fs-md);
+}
+.play-new-input::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
+}
+.play-new-label {
+  margin: var(--space-2) 0 calc(-1 * var(--space-3));
+  color: var(--text);
+  font-size: var(--fs-base);
+  font-weight: 500;
+}
+.play-new-drop,
+.play-new-list {
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: fade-in var(--dur-enter) var(--ease-out) backwards;
+}
+.play-new-drop {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-5);
+  min-height: 132px;
+  padding: var(--space-6);
+}
+.play-new-drop p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+}
+.play-new-list {
+  overflow: hidden;
+}
+/* Five projects in view, then the rest scroll. Rows are a fixed 46px, their
+   rules drawn inside, so the cap is exact and a row can ease its own height. */
+.play-new-items {
+  --row-h: 46px;
+  max-height: calc(var(--row-h) * 5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.play-new-items > li + li,
+.play-new-add {
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+.play-new-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  box-sizing: border-box;
+  width: 100%;
+  height: 46px;
+  padding: 0 var(--space-4) 0 var(--space-7);
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+/* A project added to the list slides open; a removed one folds shut, then leaves. */
+.play-new-row[data-enter] {
+  animation: play-new-row-in var(--dur-row) var(--ease-out) backwards;
+}
+.play-new-row[data-leaving] {
+  animation: play-new-row-out var(--dur-row) var(--ease-out) forwards;
+  pointer-events: none;
+}
+@keyframes play-new-row-in {
+  from {
+    height: 0;
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes play-new-row-out {
+  to {
+    height: 0;
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-new-drop,
+  .play-new-list,
+  .play-new-row[data-enter],
+  .play-new-row[data-leaving] {
+    animation: none;
+  }
+}
+.play-new-row > .trunc {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.play-new-row > :first-child {
+  flex: none;
+  color: var(--text-muted);
+}
+.play-new-x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color var(--t-fast);
+}
+.play-new-row > .pw-keys {
+  margin-right: calc(-1 * var(--space-3));
+}
+/* Projects heading, with the All projects keys lined up over each row's. */
+.play-new-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: var(--space-2) 0 calc(-1 * var(--space-3));
+  padding-right: calc(var(--space-4) + 30px + var(--space-6) - var(--space-3));
+}
+.play-new-head > .play-new-label {
+  flex: 1 1 auto;
+  margin: 0;
+}
+.play-new-all {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.play-new-x:hover:not(:disabled) {
+  color: var(--text);
+}
+.play-new-x:focus-visible,
+.play-new-add:focus-visible {
+  outline: 2px solid rgb(var(--ink-rgb) / 0.55);
+  outline-offset: -2px;
+}
+.play-new-add {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--t-fast);
+}
+.play-new-add:hover:not(:disabled) > :first-child {
+  color: var(--text);
+}
+.play-new-add:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.play-new-modal .modal-title {
+  font-size: var(--fs-2xl);
+}
+/* Cancel steps back to plain words beside the filled Create. */
+.play-new-modal .cs-form-actions .cs-pill:not([data-primary="true"]) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.play-new-modal .cs-form-actions .cs-pill:not([data-primary="true"]):hover {
+  color: var(--text);
+}
+
+.play-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  color: var(--text);
+}
+.play-tab-role {
+  color: var(--text-muted);
+}
+.play-tab-role::before {
+  content: "·";
+  margin-right: var(--space-3);
+}
+
+/* The Projects pane: one outlined list in the side slot, each project's name
+   over the first line of its description; a row opens that project's page. */
+.play-pane-body {
+  display: grid;
+  align-content: start;
+  gap: var(--space-5);
+  min-height: 0;
+  padding: var(--space-3) var(--space-6) var(--space-8);
+  overflow-y: auto;
+}
+.pp-list {
+  animation: fade-in var(--dur-enter) var(--ease-out) backwards;
+}
+.pp-list {
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  list-style: none;
+  overflow: hidden;
+}
+.pp-row + .pp-row {
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+.pp-row[data-fresh] {
+  animation: fade-in var(--dur-pop-in) var(--ease-out) backwards;
+}
+.pp-main {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-right: var(--space-4);
+}
+.pp-hit {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  padding: var(--space-5) var(--space-4) var(--space-5) var(--space-7);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pp-hit:disabled {
+  cursor: default;
+}
+/* Icons never give up width to a long name or description. */
+.pp-hit > .solar,
+.play-new-row > .solar,
+.pp-icon > svg {
+  flex: none;
+}
+.pp-hit:focus-visible,
+.pp-icon:focus-visible {
+  outline: 2px solid rgb(var(--ink-rgb) / 0.55);
+  outline-offset: -2px;
+}
+.pp-text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+.pp-text b {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 500;
+  transition: color var(--t-fast);
+}
+.pp-text span {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.pp-text span[data-reading] {
+  color: var(--text-dim);
+}
+.pp-hit:hover:not(:disabled) b,
+.pp-row[data-open] .pp-text b {
+  color: var(--bright);
+}
+/* Its two quiet keys show when the row is pointed at, focused or open. */
+.pp-acts {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  opacity: 0;
+  transition: opacity var(--t-fast);
+}
+.pp-row:is(:hover, :focus-within, [data-open]) .pp-acts {
+  opacity: 1;
+}
+.pp-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition:
+    color var(--t-fast),
+    background-color var(--t-fast);
+}
+.pp-icon:hover:not(:disabled) {
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--text);
+}
+.pp-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (hover: none) {
+  .pp-acts {
+    opacity: 1;
+  }
+}
+/* Watcher keys, CI and PRs: pressed (dot filled) while on, a dash when only
+   some projects watch. The mark carries the state as well as the key's fill. */
+.pw-keys {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-2);
+}
+.key.pw-key {
+  gap: var(--space-2);
+  height: 22px;
+  padding: 0 var(--space-3);
+  font-size: 11px;
+}
+.key.pw-key[aria-pressed="mixed"] {
+  color: var(--text);
+}
+.key.pw-key:focus-visible {
+  outline: 2px solid rgb(var(--ink-rgb) / 0.55);
+  outline-offset: 1px;
+}
+.pw-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.pw-key[aria-pressed="true"] .pw-dot {
+  background: currentColor;
+}
+.pw-key[aria-pressed="mixed"] .pw-dot {
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  box-shadow: none;
+}
+/* The All projects row over the list: its keys line up with each row's. */
+.pp-block {
+  display: grid;
+  gap: var(--space-3);
+}
+.pp-all {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: 0 calc(var(--space-4) + 52px + var(--space-1) + var(--space-3)) 0 var(--space-7);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.pp-all > span:first-child {
+  flex: 1 1 auto;
+}
+.pp-main > .pw-keys {
+  margin-right: var(--space-3);
+}
+
+/* Open: the editor appears in place (a fade, no slide), lined up under the name. */
+.pp-edit {
+  display: grid;
+  gap: var(--space-4);
+  padding: 0 var(--space-6) var(--space-6) calc(var(--space-7) + 16px + var(--space-6));
+  animation: fade-in var(--dur-enter) var(--ease-out) backwards;
+}
+.pp-edit .cs-field.area {
+  min-height: 0;
+  max-height: none;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-button);
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  resize: none;
+}
+.pp-edit-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pp-list,
+  .pp-row[data-fresh],
+  .pp-edit {
+    animation: none;
+  }
+}
+.play-pane-note {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.play-pane-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-5);
+  padding: var(--space-12) var(--space-6);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-muted);
+}
+.play-pane-empty p {
+  margin: 0;
+}
+.play-pane-error {
+  margin: 0;
+  color: var(--error);
+  font-size: var(--fs-sm);
+}
+
+/* A page laid over the main panel: a channel with no projects yet, or still being read. */
+.play-page {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  /* The panel's own colour shows through: a second see-through layer read lighter. */
+  background: transparent;
+  color: var(--text);
+}
+/* The panel is see-through, so what's under the page hides instead of showing through. */
+.studio-main:has(> .play-page) > :not(.play-page) {
+  visibility: hidden;
+}
+
+/* Play before a thread opens, and a channel before its captain starts */
+.play-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  height: 100%;
+  color: var(--text-muted);
+  text-align: center;
+}
+.play-view-msg {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  margin: 0;
+  font-size: var(--fs-md);
+}
+.play-view-msg p {
+  margin: 0;
+}
+.play-view-msg b {
+  color: var(--text);
+  font-weight: 500;
+}
+/* Reading projects: one ASCII bar in the captain's tint, then a row per project. */
+.play-read {
+  display: grid;
+  gap: var(--space-4);
+  width: 420px;
+  max-width: 80vw;
+  margin-top: var(--space-2);
+  text-align: left;
+}
+.play-read-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+.play-read-head p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.play-read-n {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.play-read-bar,
+.play-read-mini {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  line-height: 1;
+  white-space: pre;
+  /* Block glyphs touch, so the bar reads as one solid run. */
+  letter-spacing: 0;
+}
+.play-read-bar {
+  font-size: 11.6px;
+}
+.play-read-mini {
+  font-size: 9px;
+}
+.play-read [data-kind="fill"] {
+  color: var(--read-ink, var(--bright));
+}
+.play-read [data-kind="head"] {
+  color: color-mix(in srgb, var(--read-ink, var(--bright)) 70%, transparent);
+}
+.play-read [data-kind="glint"] {
+  color: var(--text-secondary);
+}
+.play-read [data-kind="rest"] {
+  color: color-mix(in srgb, var(--text-dim) 55%, transparent);
+}
+.play-read [data-kind="flash"] {
+  color: var(--bright);
+  text-shadow: 0 0 6px var(--read-ink, var(--bright));
+}
+/* Done: the heading lights up in the captain's tint, its count with it. */
+.play-read[data-done] .play-read-head p {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text);
+  animation: play-done-in var(--dur-pop-in) var(--ease-out) backwards;
+}
+.play-read[data-done] .play-read-head p .solar {
+  color: var(--read-ink, var(--bright));
+}
+.play-read[data-done] .play-read-n {
+  color: var(--read-ink, var(--bright));
+}
+.play-read[data-done] .play-read-list li[data-read] .play-read-state {
+  color: var(--text-secondary);
+}
+@keyframes play-done-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+/* The captain's face, with the sparks it throws when ready. */
+.play-view-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.play-view[data-done] .play-view-face {
+  animation: play-face-pop 520ms var(--ease-spring, var(--ease-out));
+}
+@keyframes play-face-pop {
+  30% {
+    transform: scale(1.12);
+  }
+}
+.play-burst {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  pointer-events: none;
+}
+.play-burst i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--spark-ink, var(--bright));
+  font-family: var(--mono);
+  font-size: 13px;
+  font-style: normal;
+  line-height: 1;
+  opacity: 0;
+  text-shadow: 0 0 6px var(--spark-ink, var(--bright));
+  animation: play-spark 900ms var(--ease-out) var(--d) forwards;
+}
+.play-burst i:nth-child(3n) {
+  color: var(--bright);
+}
+@keyframes play-spark {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(1);
+  }
+}
+.play-view-open {
+  justify-self: center;
+  margin-top: var(--space-4);
+  animation: play-done-in var(--dur-pop-in) var(--ease-out) 160ms backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-read[data-done] .play-read-head p,
+  .play-view[data-done] .play-view-face,
+  .play-view-open {
+    animation: none;
+  }
+  .play-burst {
+    display: none;
+  }
+}
+.play-read-list {
+  display: grid;
+  gap: var(--space-2);
+  /* Six rows in view, then the rest scroll. */
+  max-height: calc(6 * 20px + 5 * var(--space-2));
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.play-read-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 7ch;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 20px;
+  color: var(--text-secondary);
+  font-size: var(--fs-base);
+}
+.play-read-state {
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  text-align: right;
+}
+.play-read-list li[data-read] .play-read-state {
+  color: var(--text-muted);
+}
+
+/* Thread: openbot's bubbles (packages/ui primitives.css .ui-bubble, messages.css). They
+   hug their text: yours up to min(80%, 720px), sitting right in the tint of the agent you
+   talk to; an agent's up to openbot's wide width, min(100%, max(720px, 70%), 1200px), so
+   a narrow pane gives it the whole row, sitting left on a wash. */
+.play {
+  --play-bubble-max: min(80%, 720px);
+  --play-agent-bubble-max: min(100%, max(720px, 70%), 1200px);
+}
+.play .user-msg.play-bubble,
+.play :is(.play-own, .play-msg) .assistant-text {
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-4) var(--space-6);
+  border-radius: 22px;
+  font-size: var(--fs-lg);
+  line-height: 1.625;
+}
+.play .user-msg.play-bubble {
+  max-width: var(--play-bubble-max);
+  margin: var(--space-8) 0 0 auto;
+  background: var(--play-tint);
+  color: var(--play-on-tint);
+}
+.play .user-msg.play-bubble .user-file-chip {
+  color: inherit;
+}
+/* Your time sits under your bubble, shown on hover, never beside or inside it. */
+.play .user-turn > .user-line {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.play .user-line > .msg-time {
+  order: 1;
+  padding: 0 var(--space-2);
+}
+/* Dates: plain words in the middle, no rule. */
+.play .time-mark {
+  margin: var(--space-8) 0 0;
+  padding: var(--space-2) 0;
+}
+.play .time-mark .time-marker {
+  display: none;
+}
+.play .time-mark::after {
+  content: attr(aria-label);
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--fs-base);
+  text-align: center;
+}
+/* The thread's own agent: a plain bubble on the left, its time under it on hover. */
+.play-own {
+  margin-top: var(--space-8);
+}
+.play-own > .assistant-msg,
+.play-msg .assistant-msg {
+  padding: 0;
+}
+.play :is(.play-own, .play-msg) .assistant-msg + .assistant-msg {
+  margin-top: var(--space-2);
+}
+.play :is(.play-own, .play-msg) .assistant-text {
+  flex: 0 1 auto;
+  max-width: var(--play-agent-bubble-max);
+  background: var(--wash);
+  color: var(--text);
+}
+/* A bubble holding a preview takes its full width, so the preview isn't squeezed. */
+.play :is(.play-own, .play-msg) .assistant-text:has(.code-preview) {
+  width: 100%;
+}
+.play-msg-foot {
+  min-height: 18px;
+  padding: var(--space-1) var(--space-2) 0;
+}
+.play-own:hover .msg-time,
+.play-own:has(:focus-visible) .msg-time {
+  opacity: 1;
+}
+/* Another agent: openbot's .message-entry-with-author (messages.css). A 32px face in a
+   36px column at the bubble's foot, 8px over to the bubble, its name in its colour above. */
+.play-msg {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  column-gap: var(--space-4);
+  row-gap: var(--space-2);
+  margin-top: var(--space-8);
+}
+.play-msg[data-continues] {
+  margin-top: var(--space-2);
+}
+.play-msg-face,
+.play-msg-gutter {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: end;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+}
+.play-msg-name {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  min-width: 0;
+  padding-inline: var(--space-6);
+  color: var(--play-author, var(--text-muted));
+  font-size: var(--fs-md);
+  line-height: 1.4;
+}
+.play-msg-body {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+}
+.play-msg > .play-msg-foot {
+  grid-column: 2;
+  grid-row: 3;
+}
+.play-msg:hover .msg-time,
+.play-msg:has(:focus-visible) .msg-time {
+  opacity: 1;
+}
+/* A job, notice or reply: openbot's ChatActionMarker (messages.css .chat-action-marker).
+   One 680px box in the middle of the thread: "Message from [face] Lead 10:30 [v]" centred
+   on its top line, and, open, the sender's own row across the box's full width. */
+.play-from {
+  width: min(680px, calc(100% - 24px));
+  margin: var(--space-8) auto 0;
+}
+.play-from-mark {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--fs-base);
+  line-height: 18px;
+  white-space: nowrap;
+}
+.play-from-who {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 24px;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  color: var(--text);
+}
+.play-from-who b {
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+.play-from-mark .msg-time {
+  opacity: 1;
+  font-size: var(--fs-base);
+  font-weight: 400;
+}
+/* openbot's ghost icon-xs toggle: 24px, lit while open. */
+.play-from-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.play-from-toggle:hover,
+.play-from-toggle[aria-expanded="true"] {
+  background: var(--wash);
+  color: var(--text);
+}
+.play-from-toggle:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 1px;
+}
+.play-from-toggle .solar {
+  transition: transform var(--t-fast);
+}
+.play-from-toggle[aria-expanded="true"] .solar {
+  transform: rotate(180deg);
+}
+/* Open: the row stretches across the box, from its left edge (.chat-action-message-text). */
+/* Open: the sender's row sits centred under the marker and grows to the box's width,
+   its text a step below the thread's 15px bubbles, above the 13px marker line. */
+.play-from > .play-msg {
+  width: fit-content;
+  max-width: 100%;
+  margin: var(--space-4) auto;
+}
+.play .play-from .play-msg .assistant-text {
+  font-size: var(--fs-md);
+  line-height: 1.6;
+}
+/* A reply's Open work link: to the coder session that did it. */
+.play-work-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 24px;
+  margin-left: calc(-1 * var(--space-2));
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+.play-work-link:hover {
+  background: var(--wash);
+  color: var(--text);
+}
+.play-work-link:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 1px;
+}
+
+/* Requests: rows inside the message box, above the input, cut off by the box's dashed rule. */
+.play-tray {
+  border-bottom: 1px dashed var(--border-strong);
+  color: var(--text);
+}
+.play-tray-h {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--deck-gutter, var(--space-6));
+  border-radius: 15px 15px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.play-tray-h:hover .play-tray-cnt,
+.play-tray-h:hover .play-tray-chev {
+  color: var(--text);
+}
+.play-tray-h:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.play-tray-mark {
+  width: 8px;
+  height: 8px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--heat);
+}
+.play-tray-ttl {
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+.play-tray-chev {
+  margin-left: auto;
+  color: var(--text-muted);
+  transition:
+    transform var(--t-fast),
+    color var(--t-fast);
+}
+.play-tray-h[aria-expanded="false"] .play-tray-chev {
+  transform: rotate(-90deg);
+}
+.play-tray-cnt {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.play-tray-b {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-3) var(--space-2);
+}
+.play-tq {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: 40px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-radius: var(--radius-button);
+}
+.play-tq-t {
+  min-width: 0;
+}
+.play-tq-t b {
+  display: block;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.play-tq-t span {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.play-tq-acts {
+  display: flex;
+  gap: var(--space-3);
+}
+.play-tray-error {
+  margin: var(--space-2) var(--space-3);
+  color: var(--error);
+  font-size: var(--fs-sm);
+}
+
+.play-load-error {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+.play-load-error p {
+  margin: 0;
+}
+/* Dev builds only: the way into and out of the demo room, at the list's foot. */
+.play-demo-key {
+  flex: none;
+  margin: var(--space-2) var(--space-4) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--hairline);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--t-fast);
+}
+.play-demo-key:hover {
+  color: var(--text);
+}

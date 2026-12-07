@@ -106,7 +106,7 @@ function harness(acceptOutcome: "ok" | "refused"): {
 }
 
 async function openReview(emit: (event: SidecarEvent) => void): Promise<void> {
-  await screen.findByRole("textbox");
+  await screen.findByRole("combobox");
   act(() => emit({ type: "plan_review", data: { planPath: "/tmp/plan.md", content: PLAN } }));
   await screen.findByRole("dialog", { name: "Review plan" });
 }

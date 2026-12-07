@@ -7,7 +7,8 @@ export function asciiHash(a: number, b: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function row(
+/** One row of ground: `chars` from sparse to dense, densest in the middle and crumbling at the ends. */
+export function shapedRow(
   cols: number,
   y: number,
   chars: string,
@@ -34,7 +35,7 @@ function row(
 /** Two rows of ground, `cols` characters wide. */
 export function groundText(cols: number): string {
   const n = Math.max(0, Math.floor(cols));
-  return `${row(n, 0, " ·░▒▓", 0.82, 0.6, 0.55)}\n${row(n, 1, "  ·.░▒", 0.62, 0.3, 0.7)}`;
+  return `${shapedRow(n, 0, " ·░▒▓", 0.82, 0.6, 0.55)}\n${shapedRow(n, 1, "  ·.░▒", 0.62, 0.3, 0.7)}`;
 }
 
 /**

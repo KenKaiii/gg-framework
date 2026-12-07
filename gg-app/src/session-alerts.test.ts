@@ -115,6 +115,20 @@ describe("sessionAlerts", () => {
     ).toBe(false);
   });
 
+  it("says Plan ready for a plan to review, and Hit a limit when a run stops on one", () => {
+    expect(bodies(sessionAlerts(run, snap([win("main", "plan")]), longRun, 1))).toEqual([
+      "Plan ready",
+    ]);
+    expect(bodies(sessionAlerts(run, snap([win("main", "limited")]), longRun, 1))).toEqual([
+      "Hit a limit",
+    ]);
+    const prev = snap([win("main", "ok")], [bg("/s/x.jsonl")]);
+    const next = snap([win("main", "ok")], [{ ...bg("/s/x.jsonl"), status: "plan" }]);
+    const alerts = sessionAlerts(prev, next, new Map(), 1);
+    expect(alerts).toMatchObject([{ key: "/s/x.jsonl", body: "Plan ready", status: "plan" }]);
+    expect(alertStillTrue(alerts[0]!, next)).toBe(true);
+  });
+
   it("stays quiet when a window opens a background session", () => {
     const prev = snap([win("main", "ok")], [bg("/s/x.jsonl")]);
     const next = snap([win("main", "idle", { sessionPath: "/s/x.jsonl" })]);

@@ -8,15 +8,11 @@
  */
 
 /**
- * Fenced blocks longer than this collapse to a preview. Seven lines is the
- * threshold Chatbox settled on for the same desktop-chat problem: long enough
- * to show a whole short snippet uncollapsed, short enough that command dumps
- * and file listings fold away.
+ * A fenced block mounts at most this many lines until the reader asks for the
+ * rest. The block scrolls inside 420px, so this is several screens of code;
+ * only real dumps are cut, and their highlighted tail never reaches the DOM.
  */
-export const CODE_COLLAPSE_LINE_THRESHOLD = 7;
-
-/** Lines kept visible in a collapsed block — the same count as the threshold. */
-export const CODE_COLLAPSE_PREVIEW_LINES = CODE_COLLAPSE_LINE_THRESHOLD;
+export const CODE_MOUNT_LINES = 400;
 
 /**
  * Markdown content above this size renders only its leading blocks until the
@@ -30,32 +26,11 @@ export function codeLines(text: string): string[] {
   return text.replace(/\n$/, "").split("\n");
 }
 
-/** Whether a fenced block is long enough to fold. */
-export function shouldCollapseCode(text: string): boolean {
-  return codeLines(text).length > CODE_COLLAPSE_LINE_THRESHOLD;
-}
-
-/**
- * The preview shown while a block is folded, plus how many lines stay hidden.
- * Callers render `preview` as plain text instead of mounting the block's full
- * highlighted tree, which is where the memory is actually saved.
- */
-export function collapsedCode(text: string): { preview: string; hiddenLines: number } {
-  const lines = codeLines(text);
-  if (lines.length <= CODE_COLLAPSE_LINE_THRESHOLD) {
-    return { preview: lines.join("\n"), hiddenLines: 0 };
-  }
-  return {
-    preview: lines.slice(0, CODE_COLLAPSE_PREVIEW_LINES).join("\n"),
-    hiddenLines: lines.length - CODE_COLLAPSE_PREVIEW_LINES,
-  };
-}
-
 /**
  * How many leading markdown blocks to mount for oversized content.
  *
  * Always at least one block, so a single enormous block still renders (its own
- * fenced-code collapse handles the size) rather than leaving an empty row.
+ * line limit handles the size) rather than leaving an empty row.
  * Blocks are admitted whole: cutting mid-block would corrupt the markdown.
  */
 export function visibleBlockCount(blocks: readonly string[], budget = ROW_COLLAPSE_CHARS): number {

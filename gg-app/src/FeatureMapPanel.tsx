@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import { createPortal } from "react-dom";
 import type { FeatureMapAction, FeatureMapFeature } from "./agent";
 import { PaneHead, PreviewDivider, type HeadTarget } from "./AppPreview";
@@ -449,7 +449,7 @@ function MapView({
             title="Zoom out (−)"
             onClick={() => zoomBy(1 / ZOOM_STEP)}
           >
-            <PixelIcon name="minus" />
+            <SolarIcon name="minus" />
           </button>
           <button
             ref={zoomRef}
@@ -467,7 +467,7 @@ function MapView({
             title="Zoom in (+)"
             onClick={() => zoomBy(ZOOM_STEP)}
           >
-            <PixelIcon name="add" />
+            <SolarIcon name="add" />
           </button>
         </div>
         <button
@@ -627,7 +627,7 @@ function MapNode({
   );
 }
 
-/** The app's Project Health popover, row for row: what's wrong, how bad, and the key that fixes it. */
+/** The finding popover, row for row: what's wrong, how bad, and the key that fixes it. */
 function Actions({
   feature,
   stamp,
@@ -651,7 +651,7 @@ function Actions({
   return (
     <div
       ref={popoverRef}
-      className="pop-panel health-popover fm-pop"
+      className="studio pop-panel health-popover fm-pop"
       data-side="below"
       role="dialog"
       aria-label={`${feature.name}: actions`}
@@ -701,6 +701,7 @@ function Actions({
             <button
               type="button"
               className="health-category-fix fm-more"
+              data-dust=""
               onClick={() => setMore(true)}
             >
               {`Show ${rest} more`}

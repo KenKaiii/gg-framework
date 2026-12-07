@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import { modelDisplayName } from "./model-name";
+import { droppedBrand, modelDisplayName, shortModelName } from "./model-name";
 import { ModelSelect } from "./ModelSelect";
 import type { ModelOption } from "./agent";
 
@@ -18,6 +18,18 @@ beforeEach(() => document.documentElement.classList.add("platform-macos"));
 afterEach(() => {
   cleanup();
   document.documentElement.className = "";
+});
+
+describe("shortModelName (beside the provider's logo)", () => {
+  it("drops a brand that leads a family name, and keeps it when nothing would be left", () => {
+    expect(shortModelName("Claude Opus 5.5")).toBe("Opus 5.5");
+    expect(shortModelName("Claude Opus 5.5 Fast")).toBe("Opus 5.5 Fast");
+    expect(droppedBrand("Claude Sonnet 6")).toBe("Claude");
+    expect(shortModelName("Gemini 4 Argon")).toBe("Gemini 4 Argon");
+    expect(shortModelName("Grok 4.7")).toBe("Grok 4.7");
+    expect(shortModelName("GPT-6 Luna")).toBe("GPT-6 Luna");
+    expect(droppedBrand("Kimi K3")).toBe("");
+  });
 });
 
 describe("modelDisplayName (footer label)", () => {

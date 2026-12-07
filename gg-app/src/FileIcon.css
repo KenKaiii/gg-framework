@@ -1,0 +1,106 @@
+/* File-type icons (FileIcon.tsx): one token per Symbols colour its SVGs use,
+   values from the palette table in scripts/gen-file-icons.mjs (it prints
+   them). Dark lifts upstream's shades; light darkens those under 3:1. */
+:root,
+:root[data-theme="dark"] {
+  --fi-slate-500: #94a3b8;
+  --fi-slate-600: #94a3b8;
+  --fi-slate-400: #94a3b8;
+  --fi-slate-700: #334155;
+  --fi-zinc-500: #a1a1aa;
+  --fi-zinc-600: #a1a1aa;
+  --fi-zinc-400: #a1a1aa;
+  --fi-zinc-700: #3f3f46;
+  --fi-zinc-300: #d4d4d8;
+  --fi-zinc-200: #e4e4e7;
+  --fi-zinc-900: #18181b;
+  --fi-neutral-50: #fafafa;
+  --fi-blue-600: #60a5fa;
+  --fi-blue-400: #60a5fa;
+  --fi-blue-300: #93c5fd;
+  --fi-blue-200: #bfdbfe;
+  --fi-blue-700: #1d4ed8;
+  --fi-indigo-600: #818cf8;
+  --fi-indigo-300: #a5b4fc;
+  --fi-sky-500: #38bdf8;
+  --fi-sky-400: #38bdf8;
+  --fi-sky-800: #075985;
+  --fi-cyan-600: #22d3ee;
+  --fi-cyan-400: #22d3ee;
+  --fi-teal-500: #2dd4bf;
+  --fi-teal-600: #2dd4bf;
+  --fi-teal-400: #2dd4bf;
+  --fi-teal-700: #0f766e;
+  --fi-teal-100: #ccfbf1;
+  --fi-green-500: #4ade80;
+  --fi-green-600: #4ade80;
+  --fi-green-400: #4ade80;
+  --fi-amber-500: #fbbf24;
+  --fi-amber-400: #fbbf24;
+  --fi-amber-100: #fef3c7;
+  --fi-yellow-500: #facc15;
+  --fi-yellow-400: #facc15;
+  --fi-yellow-300: #fde047;
+  --fi-yellow-200: #fef08a;
+  --fi-yellow-800: #854d0e;
+  --fi-yellow-900: #713f12;
+  --fi-orange-600: #fb923c;
+  --fi-orange-400: #fb923c;
+  --fi-orange-200: #fed7aa;
+  --fi-red-500: #f87171;
+  --fi-red-400: #fca5a5;
+  --fi-red-200: #fecaca;
+  --fi-red-900: #7f1d1d;
+  --fi-pink-600: #f472b6;
+  --fi-pink-400: #f9a8d4;
+  --fi-pink-300: #f9a8d4;
+  --fi-violet-500: #a78bfa;
+  --fi-violet-400: #a78bfa;
+  --fi-purple-600: #c084fc;
+  --fi-purple-500: #c084fc;
+  --fi-purple-400: #c084fc;
+  --fi-purple-700: #7e22ce;
+  --fi-purple-800: #6b21a8;
+}
+
+:root[data-theme="light"] {
+  --fi-slate-500: #64748b;
+  --fi-slate-600: #475569;
+  --fi-slate-400: #64748b;
+  --fi-zinc-500: #71717a;
+  --fi-zinc-600: #52525b;
+  --fi-zinc-400: #71717a;
+  --fi-blue-600: #2563eb;
+  --fi-blue-400: #3b82f6;
+  --fi-indigo-600: #4f46e5;
+  --fi-sky-500: #0284c7;
+  --fi-sky-400: #0284c7;
+  --fi-cyan-600: #0891b2;
+  --fi-cyan-400: #0891b2;
+  --fi-teal-500: #0d9488;
+  --fi-teal-600: #0d9488;
+  --fi-teal-400: #0d9488;
+  --fi-green-500: #16a34a;
+  --fi-green-600: #16a34a;
+  --fi-green-400: #16a34a;
+  --fi-amber-500: #b45309;
+  --fi-amber-400: #b45309;
+  --fi-yellow-500: #a16207;
+  --fi-yellow-400: #a16207;
+  --fi-orange-600: #ea580c;
+  --fi-orange-400: #ea580c;
+  --fi-red-500: #ef4444;
+  --fi-red-400: #ef4444;
+  --fi-pink-600: #db2777;
+  --fi-pink-400: #ec4899;
+  --fi-violet-500: #8b5cf6;
+  --fi-violet-400: #8b5cf6;
+  --fi-purple-600: #9333ea;
+  --fi-purple-500: #a855f7;
+  --fi-purple-400: #a855f7;
+}
+
+.file-icon {
+  display: block;
+  flex: 0 0 auto;
+}

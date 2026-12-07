@@ -22,11 +22,12 @@ describe("AsciiHero", () => {
     const raf = vi.spyOn(window, "requestAnimationFrame");
     const { container } = render(<AsciiHero />);
     expect(screen.getByRole("heading", { name: "Let's have some fun" })).toBeTruthy();
-    const [icosa, words] = [...container.querySelectorAll("pre")];
-    expect(icosa?.getAttribute("aria-hidden")).toBe("true");
-    // The icosahedron's wireframe and the first phrase in shaded blocks.
-    expect(icosa?.textContent).toMatch(/[@o]/);
+    const [words, ground] = [...container.querySelectorAll("pre")];
+    expect(words?.getAttribute("aria-hidden")).toBe("true");
+    // The first phrase in shaded blocks, over a terrain's two rows of ground.
     expect(words?.textContent).toMatch(/[█▓▒]/);
+    expect(ground?.getAttribute("data-terrain")).toBeTruthy();
+    expect(ground?.textContent?.split("\n")).toHaveLength(2);
     expect(words?.textContent?.split("\n")).toHaveLength(9);
     // The phrase shrinks with the hero's width, never past its full size.
     expect(words?.getAttribute("style")).toMatch(/font-size: min\([\d.]+px, [\d.]+cqi\)/);
@@ -35,7 +36,7 @@ describe("AsciiHero", () => {
 });
 
 describe("AsciiHero heat", () => {
-  it("paints the phrase with coral cells while it changes, and the icosahedron plain", () => {
+  it("paints the phrase with hot cells while it changes, in its terrain's colour", () => {
     vi.stubGlobal("matchMedia", (media: string) => ({
       matches: false,
       media,
@@ -54,9 +55,10 @@ describe("AsciiHero heat", () => {
     const { container } = render(<AsciiHero />);
     // Run the clock into the first change between phrases.
     for (let ms = 0; ms <= 2600; ms += 50) frames.shift()?.(ms);
-    const [icosa, words] = [...container.querySelectorAll("pre")];
+    const [words] = [...container.querySelectorAll("pre")];
     expect(words?.querySelector(".ah-hot, .ah-warm")).toBeTruthy();
-    expect(icosa?.querySelector("span")).toBeNull();
+    const hero = container.querySelector<HTMLElement>(".hero");
+    expect(hero?.style.getPropertyValue("--hero-heat")).toMatch(/^var\(--play-\w+\)$/);
   });
 });
 
@@ -83,7 +85,7 @@ describe("AsciiHero intro", () => {
     vi.spyOn(performance, "now").mockReturnValue(0);
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
     const { container } = render(<AsciiHero />);
-    const words = container.querySelectorAll("pre")[1];
+    const words = container.querySelectorAll("pre")[0];
     // Unformed at first paint: no solid strokes yet.
     expect(words?.textContent).not.toMatch(/[█▓]/);
     const intro = dissolveIntro({ words: HERO_PHRASES, cols: 176, rows: 9 });
@@ -96,7 +98,7 @@ describe("AsciiHero intro", () => {
     motion(true);
     const raf = vi.spyOn(window, "requestAnimationFrame");
     const { container } = render(<AsciiHero />);
-    expect(container.querySelectorAll("pre")[1]?.textContent).toBe(settledFirst);
+    expect(container.querySelectorAll("pre")[0]?.textContent).toBe(settledFirst);
     expect(raf).not.toHaveBeenCalled();
   });
 });

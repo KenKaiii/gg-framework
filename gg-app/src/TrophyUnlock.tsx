@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import type { Trophy, TrophySnapshot } from "./agent";
 import { asciiStyle } from "./ascii-metrics";
 import { viewportScale } from "./motion-geometry";
@@ -210,7 +210,7 @@ export function TrophyUnlock({
               title="Dismiss"
               onClick={() => leaveRef.current()}
             >
-              <PixelIcon name="close" />
+              <SolarIcon name="close" />
             </button>
           </div>
           <p className="tu-desc">{trophy.description}</p>

@@ -321,6 +321,25 @@ describe("mergeSidebar", () => {
     expect(out[1]?.busy).toBe(false);
   });
 
+  it("shows a background session waiting on a plan review as plan", () => {
+    const path = session("a", "2").path;
+    const out = mergeSidebar(projects, sessions, [], "main", undefined, [
+      {
+        sessionId: "s1",
+        sessionPath: path,
+        cwd: "/Users/me/aurora-store",
+        mode: "code",
+        chatAgent: "general",
+        title: null,
+        status: "plan",
+      },
+    ]);
+    expect(out[0]?.sessions.find((s) => s.path === path)?.status).toBe("plan");
+    expect(
+      handedOff([win("main", { cwd: "/p", sessionPath: path, status: "plan" })], [])[0]?.status,
+    ).toBe("plan");
+  });
+
   it("lists recent sessions as done when no window has them open", () => {
     const out = mergeSidebar(projects, sessions, [], "main");
     expect(out.map((p) => p.name)).toEqual(["aurora-store", "rusty-parser"]);
@@ -775,6 +794,20 @@ describe("sessions waiting on you in the background", () => {
     const [proj] = mergeSidebar([p], new Map([[p.path, [s1]]]), [], "main", undefined, [waiting]);
     expect(proj!.sessions[0]).toMatchObject({ path: s1.path, status: "ask" });
     expect(proj!.busy).toBe(false);
+  });
+
+  // Regression: Play's captain showed in Code's projects by its folder, with its chat under it.
+  it("never lists a Play window, or hands one off", () => {
+    const lead = win("main", {
+      mode: "play",
+      cwd: "/Users/me/.gg/play/channels/web",
+      sessionPath: "/Users/me/.gg/sessions/web/hi.jsonl",
+      title: "hi",
+      status: "run",
+    });
+    const merged = mergeSidebar([p], new Map([[p.path, [s1]]]), [lead], "main");
+    expect(merged.map((x) => x.path)).toEqual([p.path]);
+    expect(handedOff([lead], [win("main", {})])).toEqual([]);
   });
 
   it("hands a window's waiting session off as waiting", () => {

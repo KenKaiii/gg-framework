@@ -207,6 +207,31 @@ describe("streamed word wipe", () => {
     expect(rule).toContain("ink-wipe");
     expect(rule).not.toMatch(/background-clip|text-fill-color/);
   });
+
+  it("fades emoji words without the glyph clip", () => {
+    // WebKit paints a colour emoji inside a text clip as a solid blob.
+    const css = SHEETS["./Studio.css"] ?? "";
+    const rule = /\.markdown \.md-word\.md-pict \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("ink-fade");
+    expect(css).not.toMatch(/@keyframes ink-fade \{[^@]*background-clip/);
+  });
+});
+
+describe("the turn's lane", () => {
+  // The working line and the time under a turn's last reply swap in one frame; equal
+  // heights keep the chat still, and the line must never fold its height while leaving.
+  it("gives the working line's slot and the turn's time lane one height", () => {
+    const studio = SHEETS["./Studio.css"] ?? "";
+    const line = SHEETS["./WorkingLine.css"] ?? "";
+    const time = /\.tool-block > \.msg-time \{([^}]*)\}/.exec(studio)?.[1] ?? "";
+    const slot = /\.turn-lane \{([^}]*)\}/.exec(line)?.[1] ?? "";
+    expect(time).toMatch(/height: var\(--turn-lane\)/);
+    expect(slot).toMatch(/height: var\(--turn-lane\)/);
+    expect(time).not.toMatch(/margin|padding/);
+    const leave = /@keyframes working-leave \{([\s\S]*?)\n\}/.exec(line)?.[1] ?? "";
+    expect(leave).toContain("opacity");
+    expect(leave).not.toMatch(/height|margin/);
+  });
 });
 
 describe("class names shared by unrelated controls", () => {

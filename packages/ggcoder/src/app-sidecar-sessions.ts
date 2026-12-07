@@ -24,6 +24,15 @@ const FOREIGN_SESSION_LIMIT = 5;
 
 export type SidecarSession = RecentSession;
 
+/** Conversation files a project's list leaves out (Play's teammate jobs), by resolved path. */
+export type HiddenSessions = ReadonlySet<string>;
+
+function visible<T extends { path: string }>(sessions: T[], hidden?: HiddenSessions): T[] {
+  return hidden && hidden.size > 0
+    ? sessions.filter((s) => !hidden.has(path.resolve(s.path)))
+    : sessions;
+}
+
 /** Chats from before the GG Chat folder were saved against the projects root itself. */
 function chatListingCwds(cwd: string): string[] {
   return path.basename(cwd) === CHAT_FOLDER_NAME ? [cwd, path.dirname(cwd)] : [cwd];
@@ -49,6 +58,7 @@ export async function listSidecarSessions(
   homeDir?: string,
   /** The project's GG-made worktrees: their conversations are listed with it. */
   worktreeCwds: readonly string[] = [],
+  hidden?: HiddenSessions,
 ): Promise<SidecarSession[]> {
   if (requestedAgent === MOTION_SESSIONS_QUERY) {
     return listRecentSessions(cwd, MOTION_SESSION_LIMIT, motionSessionsDir(coderSessionsDir));
@@ -63,7 +73,7 @@ export async function listSidecarSessions(
       );
       return sessions.slice(0, CHAT_SESSION_LIMIT);
     }
-    return listCodingSessions(cwd, coderSessionsDir, homeDir, worktreeCwds);
+    return listCodingSessions(cwd, coderSessionsDir, homeDir, worktreeCwds, hidden);
   }
 
   const groups = await Promise.all(
@@ -103,14 +113,20 @@ async function listCodingSessions(
   coderSessionsDir: string,
   homeDir?: string,
   worktreeCwds: readonly string[] = [],
+  hidden?: HiddenSessions,
 ): Promise<SidecarSession[]> {
   const [native, foreign] = await Promise.all([
-    listRecentSessions(cwd, CODING_SESSION_LIMIT, coderSessionsDir, worktreeCwds),
+    listRecentSessions(
+      cwd,
+      CODING_SESSION_LIMIT + (hidden?.size ?? 0),
+      coderSessionsDir,
+      worktreeCwds,
+    ),
     listForeignSessions(cwd, FOREIGN_SESSION_LIMIT, homeDir).catch(() => []),
   ]);
   // Native first: a session already resumable here beats one that needs an
   // import, even when the foreign transcript is a little newer.
-  return [...native, ...foreign];
+  return [...visible(native, hidden).slice(0, CODING_SESSION_LIMIT), ...foreign];
 }
 
 /** The most one page of a project's sessions may hold ("Show more" steps up to it). */
@@ -130,20 +146,29 @@ export interface SessionPage {
 export async function pageProjectSessions(
   cwd: string,
   coderSessionsDir: string,
-  options: { limit: number; query?: string },
+  options: { limit: number; query?: string; hidden?: HiddenSessions },
   homeDir?: string,
   worktreeCwds: readonly string[] = [],
 ): Promise<SessionPage> {
   const limit = Math.min(MAX_SESSION_PAGE, Math.max(1, Math.floor(options.limit) || 1));
   const query = options.query?.trim().toLowerCase();
+  const hidden = options.hidden;
   if (query)
-    return searchProjectSessions(cwd, coderSessionsDir, query, limit, homeDir, worktreeCwds);
+    return searchProjectSessions(
+      cwd,
+      coderSessionsDir,
+      query,
+      limit,
+      homeDir,
+      worktreeCwds,
+      hidden,
+    );
   // One past the page tells whether there's more.
   const [native, foreign] = await Promise.all([
-    listRecentSessions(cwd, limit + 1, coderSessionsDir, worktreeCwds),
+    listRecentSessions(cwd, limit + 1 + (hidden?.size ?? 0), coderSessionsDir, worktreeCwds),
     listForeignSessions(cwd, limit + 1, homeDir).catch(() => []),
   ]);
-  const all = [...native, ...foreign];
+  const all = [...visible(native, hidden).slice(0, limit + 1), ...foreign];
   return { sessions: all.slice(0, limit), hasMore: all.length > limit };
 }
 
@@ -154,6 +179,7 @@ async function searchProjectSessions(
   limit: number,
   homeDir: string | undefined,
   worktreeCwds: readonly string[],
+  hidden?: HiddenSessions,
 ): Promise<SessionPage> {
   const manager = new SessionManager(coderSessionsDir);
   const [groups, foreign] = await Promise.all([
@@ -175,6 +201,6 @@ async function searchProjectSessions(
       // The summary read stops early, so it has no exact count.
       messageCount: 0,
     }));
-  const all = [...native, ...foreign.filter((s) => matches(s.preview))];
+  const all = [...visible(native, hidden), ...foreign.filter((s) => matches(s.preview))];
   return { sessions: all.slice(0, limit), hasMore: all.length > limit };
 }

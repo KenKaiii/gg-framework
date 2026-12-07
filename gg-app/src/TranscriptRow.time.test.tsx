@@ -123,3 +123,20 @@ describe("a reply that ends in plan step rows", () => {
     expect(parts).toEqual(["assistant-msg", "plan-step-done", "assistant-msg"]);
   });
 });
+
+describe("a turn that ends in a tool block", () => {
+  const tools = { id: 6, kind: "tools", tools: [], endedAt: AT, turnMs: 2_000 };
+
+  it("shows the turn's time after the block", () => {
+    const { container } = render(
+      <TranscriptRow {...row(tools, { replyTime: true, replyAt: AT })} />,
+    );
+    const block = container.querySelector(".tool-block");
+    expect(block?.lastElementChild?.matches("time.msg-time")).toBe(true);
+  });
+
+  it("leaves a mid-turn block untimed", () => {
+    const { container } = render(<TranscriptRow {...row(tools)} />);
+    expect(container.querySelector("time")).toBeNull();
+  });
+});

@@ -148,6 +148,31 @@ describe("gg-app sidecar session listings", () => {
     expect(all.hasMore).toBe(false);
   });
 
+  it("leaves Play's teammate jobs out of a project's lists", async () => {
+    await writeSessions(coderSessionsDir, cwd, "coding", 8);
+    const home = path.join(tmp, "home");
+    const dir = path.join(coderSessionsDir, encodeCwd(cwd));
+    const hidden = new Set(["coding-7", "coding-6"].map((id) => path.join(dir, `${id}.jsonl`)));
+    const listed = await listSidecarSessions(cwd, null, coderSessionsDir, home, [], hidden);
+    expect(listed.map((s) => s.id)).toEqual([
+      "coding-5",
+      "coding-4",
+      "coding-3",
+      "coding-2",
+      "coding-1",
+    ]);
+    const page = await pageProjectSessions(cwd, coderSessionsDir, { limit: 3, hidden }, home);
+    expect(page.sessions.map((s) => s.id)).toEqual(["coding-5", "coding-4", "coding-3"]);
+    expect(page.hasMore).toBe(true);
+    const found = await pageProjectSessions(
+      cwd,
+      coderSessionsDir,
+      { limit: 20, query: "session 7", hidden },
+      home,
+    );
+    expect(found.sessions).toEqual([]);
+  });
+
   it("searches a project's whole history, not just its newest sessions", async () => {
     await writeSessions(coderSessionsDir, cwd, "coding", 31);
     const home = path.join(tmp, "home");

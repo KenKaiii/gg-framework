@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import { getPrStatus, openUrl, type PrRef, type PrStatus } from "./agent";
 import { prLabel } from "./pr-card";
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
@@ -93,7 +93,7 @@ export function PrCard({
   return (
     <div className="chat-card pr-card" role="group" aria-label={`Pull request ${label}`}>
       <div className="chat-card-head">
-        <PixelIcon name="branch" />
+        <SolarIcon name="branch" />
         <span className="chat-card-ref">{label}</span>
         {status?.head && status.base && (
           <span className="chat-card-sub">

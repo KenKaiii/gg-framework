@@ -36,10 +36,16 @@ describe("IconRail usage ring", () => {
 });
 
 describe("IconRail keys", () => {
-  it("offers New, the four modes and Settings, but no search", () => {
+  it("offers New, Play first, the four modes and Settings, but no search", () => {
     render(<IconRail {...base} />);
     const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(names).toEqual(["New session", "Code", "Chat", "Goal", "Motion", "Settings"]);
+    expect(names).toEqual(["New session", "Play", "Code", "Chat", "Goal", "Motion", "Settings"]);
+  });
+
+  it("marks Play as the current place while the room is open", () => {
+    render(<IconRail {...base} current="play" newLabel="Hire a teammate" />);
+    expect(screen.getByRole("button", { name: "Play" }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("button", { name: "Hire a teammate" })).toBeTruthy();
   });
 });
 

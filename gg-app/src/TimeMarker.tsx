@@ -163,8 +163,11 @@ export function MessageTime({ at }: { at: number }): React.ReactElement {
   );
 }
 
-/** The replies that show their time: each turn's last. */
-export function useFinalReplies(items: readonly Item[], running: boolean): ReadonlySet<number> {
+/** Where each turn's time shows: its last reply, or a tool block after it. */
+export function useFinalReplies(
+  items: readonly Item[],
+  running: boolean,
+): ReadonlyMap<number, number | undefined> {
   return useMemo(() => finalReplies(items, running), [items, running]);
 }
 

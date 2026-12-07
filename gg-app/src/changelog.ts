@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.141.0",
+    date: "2026-12-07",
+    items: [
+      "Meet `Play`, a whole new way to work, first on the rail. Start a channel, add your projects, and talk to its captain, a little dot-matrix critter with a name of its own. It never touches your code: it hands each job to a fresh `coder` in that project, reads every answer, and decides what happens next, and every reply links straight to the work. It keeps an eye on your CI and pull requests too, and anything risky like a `push`, a merge or a new package always stops for your one-click `Approve`, whatever the job said. Ask for a page and it previews right in the chat, safely sandboxed.",
+    ],
+  },
+  {
     version: "0.140.0",
     date: "2026-12-07",
     items: [

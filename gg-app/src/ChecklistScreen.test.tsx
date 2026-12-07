@@ -366,12 +366,12 @@ describe("ChecklistScreen marks", () => {
     const mark = (name: string): string | null | undefined =>
       screen.getByRole("group", { name }).querySelector(".checklist-entry-icon")?.textContent;
     const passed = screen.getByRole("group", { name: "passed-one" });
-    expect(passed.querySelector(".checklist-entry-icon svg.pixel-check")).not.toBeNull();
+    expect(passed.querySelector('.checklist-entry-icon svg[data-icon="check"]')).not.toBeNull();
     expect(mark("issues-one")).toBe("?");
     expect(mark("due-one")).toBe("?");
     expect(mark("fresh-one")).toBe("");
     expect(mark("na-one")).toBe("–");
-    // No coloured icon set; only the drawn pixel check.
-    expect(document.querySelector(".checklist-entry-info svg:not(.pixel-check)")).toBeNull();
+    // No coloured icon set; only the check.
+    expect(document.querySelector('.checklist-entry-info svg:not([data-icon="check"])')).toBeNull();
   });
 });

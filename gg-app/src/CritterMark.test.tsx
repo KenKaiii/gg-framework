@@ -8,11 +8,15 @@ vi.mock("./studio-ticker", () => ({
   studioMotionAllowed: () => true,
 }));
 
-import { CritterMark } from "./CritterMark";
+import { CritterMark, dotLookFor } from "./CritterMark";
 import { StatusGlyph } from "./StatusGlyph";
 
 const ctx = {
   setTransform: vi.fn(),
+  scale: vi.fn(),
+  translate: vi.fn(),
+  fill: vi.fn(),
+  globalAlpha: 1,
   clearRect: vi.fn(),
   fillRect: vi.fn(),
   beginPath: vi.fn(),
@@ -27,6 +31,7 @@ const ctx = {
 beforeEach(() => {
   ticks.subscribe.mockClear();
   ctx.fillRect.mockClear();
+  ctx.arc.mockClear();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
 });
 afterEach(() => {
@@ -35,13 +40,25 @@ afterEach(() => {
 });
 
 describe("CritterMark", () => {
-  it("draws the silhouette and stands still while its project is idle", () => {
+  it("gives each critter id one fixed dot creature", () => {
+    expect(dotLookFor("fox")).toEqual(dotLookFor("fox"));
+    const looks = new Set(
+      ["fox", "owl", "crab", "cat", "bee", "frog", "snail", "moth"].map((id) =>
+        JSON.stringify(dotLookFor(id)),
+      ),
+    );
+    expect(looks.size).toBeGreaterThan(4);
+  });
+
+  it("draws its dot creature, standing still but glinting while its project is idle", () => {
     const { container } = render(<CritterMark critter="fox" size={18} walking={false} />);
     const cv = container.querySelector("canvas");
     expect(cv?.getAttribute("aria-hidden")).toBe("true");
     expect(cv?.hasAttribute("data-walk")).toBe(false);
-    expect(ctx.fillRect).toHaveBeenCalled();
-    expect(ticks.subscribe).not.toHaveBeenCalled();
+    // jsdom has no Path2D, so the body's mask is empty: the frame is still laid out.
+    expect(ctx.scale).toHaveBeenCalledWith(18 / 32, 18 / 32);
+    // It ticks for its glint; the body only moves while walking.
+    expect(ticks.subscribe).toHaveBeenCalledTimes(1);
   });
 
   it("walks only while working, and stops when work ends", () => {
@@ -52,7 +69,7 @@ describe("CritterMark", () => {
     expect(ticks.subscribe).toHaveBeenCalledTimes(1);
     rerender(<CritterMark critter="owl" size={18} walking={false} />);
     expect(stop).toHaveBeenCalled();
-    expect(ticks.subscribe).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("canvas")?.hasAttribute("data-walk")).toBe(false);
   });
 
   it("is an image when labelled", () => {
@@ -74,26 +91,31 @@ describe("StatusGlyph", () => {
     expect(ticks.subscribe).not.toHaveBeenCalled();
   });
 
-  it("draws done as a wide pixel check, not the tall ✓ glyph", () => {
+  it("draws done as the Solar check, not the tall ✓ glyph", () => {
     const { container } = render(<StatusGlyph status="ok" />);
-    const check = container.querySelector(".g svg.pixel-check");
-    expect(check).not.toBeNull();
-    expect(Number(check?.getAttribute("width"))).toBeGreaterThan(
-      Number(check?.getAttribute("height")),
-    );
+    expect(container.querySelector('.g svg.solar[data-icon="check"]')).not.toBeNull();
     expect(container.querySelector(".g")?.textContent).toBe("");
   });
 
   // Regression: × was a text glyph, off the check's line and size.
-  it.each(["bad", "stop"] as const)("draws %s as a pixel × as tall as the check", (status) => {
-    const { container } = render(<StatusGlyph status={status} />);
-    const cross = container.querySelector(".g svg.pixel-cross");
+  it.each(["bad", "stop"] as const)("draws %s as a × the size of the check", (status) => {
+    const { container } = render(<StatusGlyph status={status} size={10} />);
+    const cross = container.querySelector('.g svg.solar[data-icon="cross"]');
     expect(cross?.getAttribute("height")).toBe(
-      render(<StatusGlyph status="ok" />)
-        .container.querySelector("svg.pixel-check")
+      render(<StatusGlyph status="ok" size={10} />)
+        .container.querySelector('svg[data-icon="check"]')
         ?.getAttribute("height"),
     );
+    expect(cross?.getAttribute("height")).toBe("10");
     expect(container.querySelector(".g")?.textContent).toBe("");
+  });
+
+  it.each([
+    ["plan", "list"],
+    ["limited", "warn"],
+  ] as const)("draws %s as the Solar %s icon", (status, icon) => {
+    const { container } = render(<StatusGlyph status={status} />);
+    expect(container.querySelector(`.g svg.solar[data-icon="${icon}"]`)).not.toBeNull();
   });
 
   it("turns a dashed ring while working", () => {
@@ -115,7 +137,7 @@ describe("StatusGlyph changes", () => {
       const { container, rerender } = render(<StatusGlyph status="ok" />);
       expect(container.querySelector(".g-out")).toBeNull();
       rerender(<StatusGlyph status="ask" />);
-      expect(container.querySelector(".g-out svg.pixel-check")).not.toBeNull();
+      expect(container.querySelector('.g-out svg[data-icon="check"]')).not.toBeNull();
       expect(container.querySelector(".g-in")?.textContent).toBe("?");
       act(() => {
         vi.advanceTimersByTime(400);

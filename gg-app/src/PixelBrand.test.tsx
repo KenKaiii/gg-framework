@@ -1,9 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { PixelBrand, PX, pixelWord } from "./PixelBrand";
+import { PixelBrand, PX, pixelRuns, pixelWord } from "./PixelBrand";
 
 afterEach(cleanup);
+
+describe("pixelRuns", () => {
+  it("merges each row's lit pixels into runs", () => {
+    expect(pixelRuns(["#.##", "...#"])).toEqual([
+      { x: 0, y: 0, w: 1 },
+      { x: 2, y: 0, w: 2 },
+      { x: 3, y: 1, w: 1 },
+    ]);
+  });
+});
 
 describe("pixelWord", () => {
   it("lays letters a pixel apart in five even rows", () => {

@@ -1,5 +1,5 @@
 /* ── Trophies: the trophies key, its panel, and the unlock card ──
-   The Studio's ink, no metals: a trophy is the pixel cup, lit when earned and
+   The Studio's ink, no metals: a trophy is the cup, lit when earned and
    dim while still to earn; its tier is a word beside its name. */
 
 /* The deck key an unlock card files into lights up for a moment as it lands. */
@@ -19,9 +19,6 @@
 .trophy-mark[data-locked] {
   color: var(--text-dim);
   opacity: 0.55;
-}
-.trophy-mark .pix {
-  margin: 0;
 }
 
 /* ── Panel: Settings' sections and hairline rows, like the Checklist ── */

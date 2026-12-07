@@ -20,7 +20,8 @@ How the GG Coder desktop app works, for answering the user's questions about it.
 ## Quick answers
 
 - New session: **New session** in the **More** panel (the ⋯ key on the bottom bar), **New session** in the sidebar, or **+ New session** in the project's session list. See `references/sessions-and-history.md`.
-- Code, Chat, Goal and Motion: the four mode buttons on the icon rail (left of every window, Settings too). They are not in the sidebar. See `references/getting-started.md`.
+- Play, Code, Chat, Goal and Motion: the five mode buttons on the icon rail (left of every window, Settings too). They are not in the sidebar. See `references/getting-started.md`.
+- Play (channels, captains, coders, jobs, watching, requests): see `references/chat-motion-goals.md`.
 - Change model or thinking: click the model readout in a session to open the **Model** panel. See `references/models-and-sign-in.md`.
 - Improve a prompt before sending: the **Enhance** key next to send. See `references/code-mode.md`.
 - Add an MCP server: give the user the exact line to paste into the chat input, `!claude mcp add …` (from the server's docs). It loads straight away, no restart. Never run `claude mcp add` in your own bash tool: that changes Claude Code's config, not GG Coder's. See `references/mcp-and-skills.md`.
@@ -39,5 +40,5 @@ How the GG Coder desktop app works, for answering the user's questions about it.
 | Providers and sign-in, plans and keys, choosing a model, thinking levels, local models, usage                                                                                                                                           | `references/models-and-sign-in.md`       |
 | Every Settings tab: General, AI Providers, Remote (Telegram), MCP, Steroids, About                                                                                                                                                      | `references/settings.md`                 |
 | MCP servers (panel and `!claude mcp …`), skills, blocked skills                                                                                                                                                                         | `references/mcp-and-skills.md`           |
-| Chat (agents, Brain memory), Motion (videos) and Goals                                                                                                                                                                                  | `references/chat-motion-goals.md`        |
+| Chat (agents, Brain memory), Motion (videos), Goals and Play (channels, captains, coders)                                                                                                                                               | `references/chat-motion-goals.md`        |
 | Files on disk, logs, errors, sign-in and update problems, reporting a bug                                                                                                                                                               | `references/troubleshooting-and-data.md` |

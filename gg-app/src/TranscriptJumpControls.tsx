@@ -1,4 +1,4 @@
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 interface Props {
   /** The reader has scrolled up, so the chat no longer follows new output. */
   away: boolean;
@@ -79,9 +79,9 @@ export function TranscriptJumpControls({
 }
 
 function ArrowDown(): React.ReactElement {
-  return <PixelIcon name="down" />;
+  return <SolarIcon name="down" />;
 }
 
 function ArrowUp(): React.ReactElement {
-  return <PixelIcon name="send" />;
+  return <SolarIcon name="send" />;
 }

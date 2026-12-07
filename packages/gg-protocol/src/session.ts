@@ -11,8 +11,11 @@ export interface BackgroundSession {
   chatAgent: ChatAgentId;
   /** Its first prompt (or chosen title), so a sidebar can list it before its file is listed. */
   title: string | null;
-  /** Working, or waiting on the user (a plan to review, a question). Absent from older sidecars: working. */
-  status?: "run" | "ask";
+  /**
+   * Working, waiting on an answer (`ask`), or a plan waiting for review
+   * (`plan`). Absent from older sidecars: working; they send `ask` for plans too.
+   */
+  status?: "run" | "ask" | "plan";
   /** The project it belongs to when it works in a GG-made worktree of it (a Fix all run). */
   ggWorktreeOf?: string | null;
 }
@@ -93,6 +96,12 @@ export interface SlashCommandInfo {
   aliases: string[];
   description: string;
   source: "built-in" | "custom";
+}
+
+/** One entry of GET /skills: a skill the user can ask the agent to use. */
+export interface SkillInfo {
+  name: string;
+  description: string;
 }
 
 export interface RadioStation {

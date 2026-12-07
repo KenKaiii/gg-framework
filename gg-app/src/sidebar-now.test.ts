@@ -9,6 +9,7 @@ import {
   placementOf,
 } from "./sidebar-now";
 import type { SidebarProject, SidebarSession } from "./useWindowSessions";
+import { tileStatus } from "./session-status";
 
 const NOW = 10 * RECENT_MS;
 const HOUR = 60 * 60 * 1000;
@@ -81,6 +82,23 @@ describe("arrangeSidebar", () => {
       nowMs: NOW,
     });
     expect(keys(out.now)).toEqual(["ask", "run", "bad", "ok", "new"]);
+  });
+
+  it("ranks a plan to review with questions, and a limit with failures", () => {
+    const p = project("a", [
+      row("limited", { status: "limited" }),
+      row("run", { status: "run" }),
+      row("plan", { status: "plan" }),
+    ]);
+    const out = arrangeSidebar({
+      projects: [p],
+      unread: new Set(["/s/limited.jsonl"]),
+      nowMs: NOW,
+    });
+    expect(keys(out.now)).toEqual(["plan", "run", "limited"]);
+    expect(out.active[0]?.nowCounts).toEqual({ ask: 1, run: 1 });
+    expect(isLive(row("x", { status: "plan" }), new Set())).toBe(true);
+    expect(isLive(row("x", { status: "limited" }), new Set())).toBe(false);
   });
 
   it("moves live pinned sessions to Now and keeps the rest in Pinned", () => {
@@ -209,5 +227,14 @@ describe("inProjectOrder", () => {
     expect(slice!.recent.map((s) => s.key)).toEqual(["a", "b", "e"]);
     const shown = inProjectOrder(p, [...slice!.recent, ...slice!.older]);
     expect(shown.map((s) => s.key)).toEqual(["a", "b", "c", "d", "e", "f"]);
+  });
+});
+
+describe("tileStatus", () => {
+  it("picks a question over a limit over a plan, and nothing for working or done", () => {
+    expect(tileStatus(["run", "plan", "limited", "ask"])).toBe("ask");
+    expect(tileStatus(["plan", "limited", "ok"])).toBe("limited");
+    expect(tileStatus(["run", "plan"])).toBe("plan");
+    expect(tileStatus(["run", "ok", "bad", "stop", "idle"])).toBeNull();
   });
 });

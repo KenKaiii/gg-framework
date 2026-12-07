@@ -12,7 +12,7 @@ const SUGGESTIONS: ShellSuggestion[] = [
 ];
 
 describe("ShellCommandMenu", () => {
-  it("lists commands under an accessible name, with no visible title", () => {
+  it("lists commands under an accessible name and a small heading", () => {
     const { container } = render(
       <ShellCommandMenu
         suggestions={SUGGESTIONS}
@@ -23,8 +23,8 @@ describe("ShellCommandMenu", () => {
         onHover={vi.fn()}
       />,
     );
-    expect(screen.getByRole("group", { name: "Shell commands" })).toBeTruthy();
-    expect(container.querySelector(".slash-menu-title")).toBeNull();
+    expect(screen.getByRole("listbox", { name: "Shell commands" })).toBeTruthy();
+    expect(container.querySelector(".slash-menu-title")?.textContent).toBe("Shell commands");
     expect(screen.getByText("git status")).toBeTruthy();
   });
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { SendGlyph } from "./SendGlyph";
 import { useDialogFocus } from "./dialog-focus";
 import { theme } from "./theme";
 import { Markdown } from "./Markdown";
@@ -213,34 +213,7 @@ export function PlanReviewModal({
           />
         </div>
         <div className="deck plan-review-deck" data-plan-mode>
-          <div className="deck-main">
-            <div className="deck-status">
-              <div className="task-activity" data-phase="attention">
-                <div className="statusrow">
-                  <div className="activity-summary">
-                    <span
-                      className="statusrow-left"
-                      role="status"
-                      aria-live="polite"
-                      aria-atomic="true"
-                    >
-                      <span className="activity-label-reveal">
-                        {outcome ? (
-                          <span className="plan-review-call">{OUTCOME_LINE[outcome]}</span>
-                        ) : kenReviewing ? (
-                          <ShimmerText base={theme.ken} bright={theme.text}>
-                            Ken is reviewing it. Your call still wins
-                          </ShimmerText>
-                        ) : (
-                          <span className="plan-review-call">Your call on the plan</span>
-                        )}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <span className="deck-flag">Plan mode</span>
-            </div>
+          <div className="deck-box deck-main">
             <div className="deck-compose">
               <div className="inputwrap">
                 <div className="inputrow">
@@ -289,18 +262,35 @@ export function PlanReviewModal({
                     </button>
                     <button
                       type="button"
-                      className="icon-circle icon-circle-primary"
+                      className="icon-circle icon-circle-primary send-key"
+                      data-armed={(trimmed && !locked) || undefined}
                       title="Send feedback (Enter)"
                       aria-label="Send feedback"
                       disabled={!trimmed || locked}
                       onClick={sendFeedback}
                     >
-                      <PixelIcon name="send" />
+                      <SendGlyph sendCount={0} />
                     </button>
                   </div>
                 </div>
               </div>
             </div>
+          </div>
+          <div className="deck-rail plan-review-foot">
+            <span className="deck-flag">Plan mode</span>
+            <span role="status" aria-live="polite" aria-atomic="true">
+              <span className="plan-review-word">
+                {outcome ? (
+                  <span className="plan-review-call">{OUTCOME_LINE[outcome]}</span>
+                ) : kenReviewing ? (
+                  <ShimmerText base={theme.ken} bright={theme.text}>
+                    Ken is reviewing it. Your call still wins
+                  </ShimmerText>
+                ) : (
+                  <span className="plan-review-call">Your call on the plan</span>
+                )}
+              </span>
+            </span>
           </div>
         </div>
       </div>

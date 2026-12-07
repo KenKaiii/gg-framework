@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import { open } from "@tauri-apps/plugin-dialog";
 import { theme } from "./theme";
 import { useSettingsPageReady } from "./settings-ready";
@@ -269,7 +269,7 @@ export function McpPage(): React.ReactElement {
                 title={`Remove "${s.name}"`}
                 onClick={() => void remove(s.name, s.scope)}
               >
-                <PixelIcon name="close" />
+                <SolarIcon name="close" />
               </Pill>
             </SetRow>
           ))

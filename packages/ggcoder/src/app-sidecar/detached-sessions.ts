@@ -13,6 +13,8 @@ export interface DetachableSession {
   sessionPath: () => string | undefined;
   /** The project it belongs to when it works in a GG-made worktree of it. */
   ggWorktreeOf?: () => string | null;
+  /** A Play session: kept like any other, but never listed (Code's sidebar would show it). */
+  play?: () => boolean;
   title?: () => string;
   isBusy: () => boolean;
   /** Something it started is still running (a dev server): kept alive, but not listed as working. */
@@ -24,6 +26,8 @@ export interface DetachableSession {
   holdsState?: () => boolean;
   /** Waiting on the user (a plan to review, an open question): kept and listed as waiting. */
   awaitsUser?: () => boolean;
+  /** What it waits on is a plan to review, with no question open: listed as `plan`. */
+  planReady?: () => boolean;
   /** How its latest run ended, once it has. */
   lastRunOutcome?: () => BackgroundSessionEnd["outcome"] | null;
 }
@@ -60,9 +64,15 @@ export function createDetachedSessions(deps: {
   const list = (): BackgroundSession[] =>
     [...detached].flatMap((id) => {
       const s = deps.get(id);
-      if (!s) return [];
+      if (!s || s.play?.() === true) return [];
       // Waiting on the user wins: a question mid-run blocks the run on them.
-      const status = s.awaitsUser?.() ? "ask" : s.isBusy() ? "run" : null;
+      const status = s.awaitsUser?.()
+        ? s.planReady?.()
+          ? "plan"
+          : "ask"
+        : s.isBusy()
+          ? "run"
+          : null;
       const ggWorktreeOf = s.ggWorktreeOf?.() ?? null;
       return status
         ? [

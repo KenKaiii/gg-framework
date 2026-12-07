@@ -9,7 +9,7 @@ import {
 import { createPortal } from "react-dom";
 import { readChatImage } from "./agent";
 import { prefersReducedMotion } from "./transcript-motion";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 
 interface Shown {
   readonly src: string;
@@ -319,7 +319,7 @@ function ImageViewer({
           close();
         }}
       >
-        <PixelIcon name="close" />
+        <SolarIcon name="close" />
       </button>
     </div>,
     document.body,

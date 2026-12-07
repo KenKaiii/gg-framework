@@ -9,17 +9,29 @@ import {
 import { discoverProjects } from "@kenkaiiii/gg-engine/internal/core/project-discovery.js";
 import { managedWorktreePaths } from "./worktrees.js";
 import { goalsRoot } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
+import { playRoot } from "@kenkaiiii/gg-engine/internal/core/play-store.js";
+import { readChannels } from "@kenkaiiii/gg-engine/internal/core/play-channels.js";
 import { CHAT_FOLDER_NAME } from "../chat-agents/shared.js";
 
 /** GG Motion's video workspace inside the projects root (gg-app's motion-workspace.ts). */
 const MOTION_FOLDER_NAME = "GG Motion";
-import { listSidecarSessions, pageProjectSessions } from "../app-sidecar-sessions.js";
+import {
+  listSidecarSessions,
+  pageProjectSessions,
+  type HiddenSessions,
+} from "../app-sidecar-sessions.js";
 import { log } from "@kenkaiiii/gg-core";
 import { readBody, json } from "./http.js";
 import { parseToolDetail } from "./history.js";
 import { searchProjectFiles } from "./file-search.js";
 import { loadAppSettings, updateAppSettings } from "./app-settings.js";
 import type { SessionRouteContext } from "./route-context.js";
+
+/** Play's coder sessions, recorded by path on their channels. Code's lists skip them. */
+export async function playSessionPaths(agentDir: string): Promise<HiddenSessions> {
+  const channels = await readChannels(playRoot(agentDir));
+  return new Set(channels.flatMap((c) => c.jobs).map((j) => path.resolve(j.sessionPath)));
+}
 
 /**
  * The OS temp folders, as written and as resolved (macOS's /var is /private/var).
@@ -131,6 +143,8 @@ export function handleWorkspaceRoutes(
           // they were found (a scan skips them by name; old sessions don't).
           excludeRoots: [
             goalsRoot(ctx.paths.agentDir),
+            // Play's Lead and channel folders are Play's, not projects.
+            playRoot(ctx.paths.agentDir),
             path.join(ctx.paths.agentDir, "worktrees"),
             ...(projectsRoot
               ? [
@@ -170,14 +184,18 @@ export function handleWorkspaceRoutes(
     const params = new URL(url, `http://${ctx.host}`).searchParams;
     const limit = params.get("limit");
     const query = params.get("q");
+    // Play's coder conversations stay in Play.
+    const hidden: Promise<HiddenSessions> = requestedAgent
+      ? Promise.resolve(new Set())
+      : playSessionPaths(ctx.paths.agentDir).catch(() => new Set());
     // A sidebar page (`limit`, optionally a search `q`): coding sessions with `hasMore`.
     if (!requestedAgent && (limit || query)) {
-      void worktrees
-        .then((cwds) =>
+      void Promise.all([worktrees, hidden])
+        .then(([cwds, skip]) =>
           pageProjectSessions(
             target,
             ctx.paths.sessionsDir,
-            { limit: Number(limit) || 20, query: query ?? undefined },
+            { limit: Number(limit) || 20, query: query ?? undefined, hidden: skip },
             undefined,
             cwds,
           ),
@@ -186,9 +204,9 @@ export function handleWorkspaceRoutes(
         .catch(() => json(res, 200, { sessions: [], hasMore: false }));
       return true;
     }
-    void worktrees
-      .then((cwds) =>
-        listSidecarSessions(target, requestedAgent, ctx.paths.sessionsDir, undefined, cwds),
+    void Promise.all([worktrees, hidden])
+      .then(([cwds, skip]) =>
+        listSidecarSessions(target, requestedAgent, ctx.paths.sessionsDir, undefined, cwds, skip),
       )
       .then((sessions) => json(res, 200, { sessions }))
       .catch(() => json(res, 200, { sessions: [] }));

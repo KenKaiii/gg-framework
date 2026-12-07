@@ -21,6 +21,21 @@ interface MenuState {
   readonly entries: readonly MenuEntry[];
   readonly returnTo: HTMLElement | null;
   readonly fromKeyboard: boolean;
+  /** Opened from a button: the menu hangs under it, right edges lined up. */
+  readonly underEnd: boolean;
+}
+
+interface Box {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** The app's main panel, else the window: a menu never spills past the panel it opened in. */
+function boundsOf(el: HTMLElement | null): Box {
+  const panel = el?.closest(".studio-main")?.getBoundingClientRect();
+  return panel ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
 }
 
 const EDGE = 8;
@@ -31,24 +46,39 @@ const EDGE = 8;
  * outside close it.
  */
 export function useContextMenu(): {
-  readonly open: (event: React.MouseEvent, label: string, entries: readonly MenuEntry[]) => void;
+  readonly open: (
+    event: React.MouseEvent,
+    label: string,
+    entries: readonly MenuEntry[],
+    opts?: { readonly under?: boolean },
+  ) => void;
   readonly menu: React.ReactElement | null;
 } {
   const [state, setState] = useState<MenuState | null>(null);
   const open = useCallback(
-    (event: React.MouseEvent, label: string, entries: readonly MenuEntry[]) => {
+    (
+      event: React.MouseEvent,
+      label: string,
+      entries: readonly MenuEntry[],
+      opts?: { readonly under?: boolean },
+    ) => {
       event.preventDefault();
       event.stopPropagation();
       const target = event.currentTarget as HTMLElement;
       // From the keyboard (Shift+F10) there's no pointer: open under the row.
       let { clientX: x, clientY: y } = event;
       const fromKeyboard = x === 0 && y === 0;
-      if (fromKeyboard) {
+      const underEnd = opts?.under === true;
+      if (underEnd) {
+        const r = target.getBoundingClientRect();
+        x = r.right;
+        y = r.bottom + EDGE / 2;
+      } else if (fromKeyboard) {
         const r = target.getBoundingClientRect();
         x = r.left + EDGE * 2;
         y = r.bottom;
       }
-      setState({ x, y, label, entries, returnTo: target, fromKeyboard });
+      setState({ x, y, label, entries, returnTo: target, fromKeyboard, underEnd });
     },
     [],
   );
@@ -78,9 +108,11 @@ function ContextMenu({
     const el = ref.current;
     if (!el) return;
     const { width, height } = el.getBoundingClientRect();
+    const box = boundsOf(state.returnTo);
+    const x = state.underEnd ? state.x - width : state.x;
     setPos({
-      left: Math.max(EDGE, Math.min(state.x, window.innerWidth - width - EDGE)),
-      top: Math.max(EDGE, Math.min(state.y, window.innerHeight - height - EDGE)),
+      left: Math.max(box.left + EDGE, Math.min(x, box.right - width - EDGE)),
+      top: Math.max(box.top + EDGE, Math.min(state.y, box.bottom - height - EDGE)),
     });
     // Mouse: nothing lit until pointed at; keyboard: start on the first item.
     if (state.fromKeyboard)

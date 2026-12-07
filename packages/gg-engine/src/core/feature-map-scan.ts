@@ -5,9 +5,9 @@ import type ts from "typescript";
 import { typescript } from "./lazy-typescript.js";
 import { runBackgroundGit } from "../utils/git.js";
 import { FEATURE_MAP_FILE, type FeatureMapManifest } from "./feature-map-manifest.js";
-import { isGeneratedPath, isTestPath } from "./project-health-scan.js";
+import { isGeneratedPath, isTestPath } from "./source-paths.js";
 
-// Measures the project for the Feature map. Modelled on project-health-scan: files come from
+// Measures the project for the Feature map. Files come from
 // `git ls-files`, every read is bounded, and facts are cached per file by mtime + size, so a
 // re-check after an edit reads only the files that changed. Full passes yield to the event loop
 // every few files so an agent streaming in the same process never stalls.

@@ -146,7 +146,7 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 
 - On a Claude sign-in or a Kimi Code plan key, the bottom of the session sidebar shows your plan usage, for example "5h usage 42%".
 - Claude figures update after each request, so they appear once you have sent one.
-- The context key in the bar under the message box shows how full the conversation is. Click it for the **Usage** panel: **Context**, the 5-hour window and **Week**, plus project health, your level and trophies.
+- The context key in the bar under the message box shows how full the conversation is. Click it for the **Usage** panel: **Context**, the 5-hour window and **Week**, plus your level and trophies.
 - If usage can't be fetched, the last known figures stay up, marked as last known.
 
 ## Common questions

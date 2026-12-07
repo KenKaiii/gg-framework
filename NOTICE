@@ -54,6 +54,47 @@ The desktop app bundles Cascadia Code, Copyright (c) 2019 - Present, Microsoft
 Corporation, with Reserved Font Name Cascadia Code, under the SIL Open Font
 License 1.1 (gg-app/src/assets/fonts/cascadia-code/LICENSE.txt).
 
-The desktop app's Home hero runs the icosahedron and dissolve pieces of
-ascii.rest 0.4.0, Copyright (c) 2026 bas3line, under the MIT License
+The desktop app's Home hero and What's new window run the dissolve and
+icosahedron pieces of ascii.rest 0.4.0, Copyright (c) 2026 bas3line, under the MIT License
 (gg-app/src/vendor/ascii-rest/LICENSE).
+
+The desktop app's icons (gg-app/src/solar-icons.ts)
+are from Solar Icons by 480 Design (https://github.com/480-Design/Solar-Icon-Set),
+via @iconify-json/solar 1.2.18, under the Creative Commons Attribution 4.0
+International License (https://creativecommons.org/licenses/by/4.0/).
+"Solar Icons by 480 Design."
+
+The desktop app's file-type icons (gg-app/src/file-icons-data.ts) are from
+Symbols by Miguel Solorio (https://github.com/miguelsolorio/vscode-symbols),
+commit 296ef1b62287fb2315cb5651e552e09e8c8e1de8, recoloured to theme tokens,
+under the MIT License:
+
+  Copyright (c) 2020-22 Miguel Solorio
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+Some of those icons are other projects' logos (Docker, Firebase, GitLab and
+others), kept in their own colours; the marks are their owners' trademarks,
+used only to name each file type.
+
+The model picker's provider logos (gg-app/src/provider-marks.ts) are from
+@lobehub/icons-static-svg 1.107.0, Copyright (c) 2023 LobeHub, under the MIT
+License (https://github.com/lobehub/lobe-icons), and Xiaomi's from Simple Icons
+16.40.0 (CC0 1.0, https://simpleicons.org). The marks are their owners'
+trademarks, used only to name each provider.

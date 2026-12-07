@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { theme } from "./theme";
 import { FloatingSurface } from "./FloatingSurface";
 import { useScrollEdges } from "./popover";
-import { modelDisplayName } from "./model-name";
+import { droppedBrand, modelDisplayName, modelShortName } from "./model-name";
 import { groupByProvider } from "./provider-labels";
 import { supportsNativeSelectPopup } from "./platform";
 import type { ModelOption } from "./agent";
@@ -247,7 +247,7 @@ export function ModelSelect({
     return (
       <span className="model-picker model-picker-native" style={{ color: controlColor }}>
         <span className="model-select-text" aria-hidden="true">
-          {label ?? modelDisplayName(models, currentModel)}
+          {label ?? modelShortName(models, currentModel)}
         </span>
         <select
           className="model-select"
@@ -311,7 +311,15 @@ export function ModelSelect({
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((current) => !current)}
       >
-        {label ?? modelDisplayName(models, currentModel)}
+        {/* Short beside the logo; screen readers still hear the brand. */}
+        {label === undefined && droppedBrand(modelDisplayName(models, currentModel)) && (
+          <>
+            <span className="sr-only">
+              {droppedBrand(modelDisplayName(models, currentModel))}
+            </span>{" "}
+          </>
+        )}
+        {label ?? modelShortName(models, currentModel)}
       </button>
       <FloatingSurface>
         {open && !unavailable && (

@@ -32,8 +32,10 @@ describe("heat", () => {
     expect(frames).not.toMatch(/filter|transform|translate|spacing|font|padding|margin/);
   });
 
-  it("keeps the heat on the needs-you mark", () => {
-    expect(css).toMatch(/\.g\[data-status="ask"\] > \.g-mark \{[^}]*color: var\(--heat\)/);
+  it("keeps the heat on the needs-you marks: a question and a plan to review", () => {
+    expect(css).toMatch(
+      /\.g:is\(\[data-status="ask"\], \[data-status="plan"\]\) > \.g-mark \{[^}]*color: var\(--heat\)/,
+    );
   });
 
   it("turns send coral only when there's something to send", () => {

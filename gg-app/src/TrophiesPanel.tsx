@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Trophy, TrophySnapshot, TrophyTier } from "./agent";
 import { PanelHead } from "./DeckPanelHead";
-import { PixelMark } from "./PixelMark";
+import { SolarIcon } from "./SolarIcon";
 import { ListSkeleton } from "./Skeleton";
 
 type TrophyTab = "earned" | "locked";
@@ -19,14 +19,14 @@ const DATE = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
 });
 
-/** A trophy's mark: the pixel cup, lit when earned, dim while still to earn. */
+/** A trophy's mark: the cup, lit when earned, dim while still to earn. */
 export function TrophyMark({
   locked = false,
-  cw = 3,
+  size = 24,
   className = "",
 }: {
   locked?: boolean;
-  cw?: number;
+  size?: number;
   className?: string;
 }): React.ReactElement {
   return (
@@ -35,7 +35,7 @@ export function TrophyMark({
       data-locked={locked || undefined}
       aria-hidden="true"
     >
-      <PixelMark name="trophy" cw={cw} />
+      <SolarIcon name="trophy" size={size} />
     </span>
   );
 }

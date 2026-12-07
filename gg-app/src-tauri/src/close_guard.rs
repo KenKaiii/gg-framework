@@ -707,6 +707,16 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_or_limit_waits_like_a_question_and_does_not_count_as_working() {
+        let windows = [
+            win("main", SessionStatus::Ask, Some("/s/a")),
+            win("project-2", SessionStatus::Plan, Some("/s/b")),
+            win("project-3", SessionStatus::Limited, Some("/s/c")),
+        ];
+        assert_eq!(running_count(&windows, &[]), 0);
+    }
+
+    #[test]
     fn last_window_on_macos_hides() {
         let windows = [win("main", SessionStatus::Run, None)];
         assert_eq!(

@@ -137,7 +137,7 @@ describe("deferred tool loading", () => {
       { provider: "openai", model: "gpt-6-luna", baseUrl: "https://gateway.example/v1" },
       { provider: "anthropic", model: "claude-opus-4-1" },
       { provider: "minimax", model: "MiniMax-M3", baseUrl: "https://api.minimax.io/anthropic" },
-      { provider: "gemini", model: "gemini-3-flash" },
+      { provider: "gemini", model: "gemini-4-neon" },
       { provider: "xai", model: "grok-4.7" },
       { provider: "glm", model: "glm-5.3" },
       { provider: "deepseek", model: "deepseek-v4-pro" },

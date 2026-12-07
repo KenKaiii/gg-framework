@@ -1,4 +1,11 @@
-import type { AskUserPrompt, AttachmentChip, PrAnswer, PrRef, PromptSegment } from "./agent";
+import type {
+  AskUserPrompt,
+  AttachmentChip,
+  PlayBubble,
+  PrAnswer,
+  PrRef,
+  PromptSegment,
+} from "./agent";
 import type { ChatErrorItem } from "./chat-error";
 import type { HookKind, VerificationReason } from "./HookNotice";
 import type { PlanDecision } from "./PlanDecisionNotice";
@@ -15,6 +22,29 @@ export interface LiveToolEntry {
   result?: string;
   details?: unknown;
 }
+
+/** One tool call in a chat tool block. */
+export interface ToolRow {
+  toolCallId: string;
+  name: string;
+  args: Record<string, unknown>;
+  status: "running" | "done";
+  isError?: boolean;
+  result?: string;
+  /** Epoch ms the call started (live) or was recorded (history). */
+  at?: number;
+}
+
+/** A run of tool calls between two stretches of reply text. */
+export type ToolsItem = {
+  kind: "tools";
+  id: number;
+  tools: ToolRow[];
+  startedAt?: number;
+  endedAt?: number;
+  /** The turn's last block: its folded header reads "Worked for …". */
+  turnMs?: number;
+};
 
 // Exported (type-only) so the Ken mentor hook can produce/typecheck ken + error
 // transcript items without a runtime import cycle.
@@ -35,6 +65,8 @@ export type Item =
       // Attached files and videos (images show in `images`).
       attachments?: AttachmentChip[];
       files?: string[];
+      // Skills picked with `$`, shown as chips.
+      skills?: string[];
       // Corrected-term segments from the prompt enhancer, when this message was
       // sent unedited straight after an enhance. Drives the highlighted bubble.
       enhancements?: PromptSegment[];
@@ -55,12 +87,16 @@ export type Item =
       kenSent?: boolean;
       // Sent from a PR card's Ship it / Request changes: the card it answered.
       prAnswer?: PrAnswer;
+      // A Play message from the Lead, or a teammate's reply to the Lead.
+      play?: PlayBubble;
     }
   | { kind: "assistant"; id: number; text: string; at?: number }
   // Ken Kai (mentor agent) reply — magenta-tinted bubble + "Ken Kai" badge,
   // streamed from the ken_* SSE events. Never mistaken for GG Coder.
   | { kind: "ken"; id: number; text: string }
   | { kind: "info"; id: number; text: string }
+  // Tool calls GG made, grouped by run between reply text (see ToolActivity).
+  | ToolsItem
   // A safety guard blocked something (or found an infected installed package).
   | { kind: "security"; id: number; rule: string; target: string; count?: number }
   // Structured error (see gg-ai's formatError): headline always answers "is this

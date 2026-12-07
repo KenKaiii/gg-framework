@@ -186,7 +186,7 @@ try {
     path.basename(root),
   );
   assert.equal(
-    (await chat.locator(".chat-head-title .chat-head-cwd").textContent())?.trim(),
+    (await chat.locator(".lp-head .head-title .sub").textContent())?.trim(),
     path.basename(root),
     "the title bar names the project",
   );

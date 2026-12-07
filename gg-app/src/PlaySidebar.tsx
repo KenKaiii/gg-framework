@@ -1,0 +1,383 @@
+import { useState } from "react";
+import {
+  type PlayChannelState,
+  type PlayChannelUpdateInput,
+  type PlayCoderState,
+  type PlayState,
+} from "./agent";
+import { allWatch } from "./play-watch";
+import { Pill } from "./settings-ui";
+import { useContextMenu, type MenuEntry } from "./ContextMenu";
+import { CritterMark } from "./CritterMark";
+import { DotCritter, moodFor } from "./DotCritter";
+import { SolarIcon } from "./SolarIcon";
+import { CHANNEL_NAME_MAX } from "./PlayChannelNew";
+import { PlayConfirmModal, PlayNameModal, folderName } from "./PlayDialogs";
+
+export { folderName };
+
+/** Where the window is in Play: a channel's captain, or one of its coders' sessions. */
+export type PlayPlace =
+  | { kind: "channel"; id: string }
+  | { kind: "coder"; channelId: string; project: string; sessionPath: string | null }
+  | null;
+
+const FOLDED_KEY = "gg.play.folded";
+
+/** Channel groups you've folded shut, by channel id. */
+function readFolded(): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]") as unknown;
+    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** The live coder row a request belongs to, if it has one. */
+function rowOf(
+  channel: PlayChannelState,
+  r: PlayState["requests"][number],
+): PlayCoderState | undefined {
+  if (r.project === null) return undefined;
+  return channel.coders.find((k) =>
+    k.sessionPath && r.sessionPath ? k.sessionPath === r.sessionPath : k.project === r.project,
+  );
+}
+
+/** Questions on a channel's captain row: its own, and any from a coder with no live row. */
+export function leadUnread(channel: PlayChannelState, requests: PlayState["requests"]): number {
+  return requests.filter((r) => r.channelId === channel.id && !rowOf(channel, r)).length;
+}
+
+/** Questions one of a channel's live coders is waiting on. */
+export function coderUnread(
+  channel: PlayChannelState,
+  coder: PlayCoderState,
+  requests: PlayState["requests"],
+): number {
+  return requests.filter((r) => r.channelId === channel.id && rowOf(channel, r) === coder).length;
+}
+
+function leadPreview(channel: PlayChannelState, asking: boolean): string {
+  if (asking) return "Needs you";
+  if (channel.folders.length === 0) return "Add projects to start";
+  if (channel.reading.length > 0) return "Reading projects…";
+  // The project count is the row's chip.
+  return channel.status === "working" ? "Working…" : "Idle";
+}
+
+/** A live coder's line: its job's title, or what it's waiting on. */
+function coderPreview(coder: PlayCoderState): string {
+  if (coder.status === "asking") return "Needs you";
+  if (coder.status === "queued") return `Waiting: ${coder.title}`;
+  return coder.queued > 0 ? `${coder.title} · ${coder.queued} waiting` : coder.title;
+}
+
+type Dialog =
+  | { kind: "rename"; channel: PlayChannelState }
+  | { kind: "remove"; channel: PlayChannelState }
+  | null;
+
+export interface PlaySidebarProps {
+  readonly state: PlayState | null;
+  readonly current: PlayPlace;
+  /** Open a channel: its captain's conversation. */
+  readonly onChannel: (channel: PlayChannelState) => void;
+  /** Open a project's coder session. */
+  readonly onCoder: (channel: PlayChannelState, coder: PlayCoderState) => void;
+  /** Rename a channel, or turn its CI or PR watcher on or off. */
+  readonly onUpdateChannel?: (id: string, input: PlayChannelUpdateInput) => Promise<void>;
+  readonly onRemoveChannel?: (id: string) => Promise<void>;
+  /** Open the channel with its Projects pane showing. */
+  readonly onOpenProjects?: (channel: PlayChannelState) => void;
+  /** Why the channels couldn't load, with a retry; null while they load or once they have. */
+  readonly loadError?: string | null;
+  readonly onRetry?: () => void;
+}
+
+/** Play's sidebar: each channel as a foldable group, its captain first, then a coder per project. */
+export function PlaySidebar({
+  state,
+  current,
+  onChannel,
+  onCoder,
+  onUpdateChannel,
+  onRemoveChannel,
+  onOpenProjects,
+  loadError = null,
+  onRetry,
+}: PlaySidebarProps): React.ReactElement {
+  const [query, setQuery] = useState("");
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [folded, setFolded] = useState(readFolded);
+  const ctx = useContextMenu();
+  const requests = state?.requests ?? [];
+  const channels = state?.channels ?? [];
+  const q = query.trim().toLowerCase();
+  const groups = channels.flatMap((c) => {
+    const hit = !q || `${c.name} ${c.lead.name} team lead`.toLowerCase().includes(q);
+    const leadCount = leadUnread(c, requests);
+    const showLead = hit;
+    const coders = c.coders.filter(
+      (k) => hit || `${folderName(k.project)} coder`.toLowerCase().includes(q),
+    );
+    return showLead || coders.length > 0 ? [{ c, leadCount, showLead, coders }] : [];
+  });
+  const toggleFold = (id: string): void =>
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      try {
+        localStorage.setItem(FOLDED_KEY, JSON.stringify([...next]));
+      } catch {
+        /* storage blocked: the fold just isn't remembered */
+      }
+      return next;
+    });
+
+  const menuFor =
+    (channel: PlayChannelState) =>
+    (event: React.MouseEvent): void => {
+      const entries: MenuEntry[] = [];
+      if (onOpenProjects) {
+        entries.push({
+          label: "Projects",
+          icon: <SolarIcon name="folder" />,
+          keyHint: "P",
+          onSelect: () => onOpenProjects(channel),
+        });
+      }
+      if (onUpdateChannel) {
+        // For all its projects: Stop while any one watches.
+        const across = allWatch(channel);
+        const ci = across.ci !== false;
+        const pr = across.pr !== false;
+        entries.push(
+          {
+            label: "Rename…",
+            icon: <SolarIcon name="pen" />,
+            keyHint: "R",
+            onSelect: () => setDialog({ kind: "rename", channel }),
+          },
+          "sep",
+          {
+            label: ci ? "Stop watching CI" : "Watch CI",
+            icon: <SolarIcon name={ci ? "close" : "eye"} />,
+            onSelect: () => void onUpdateChannel(channel.id, { watch: { ci: !ci } }),
+          },
+          {
+            label: pr ? "Stop watching PRs" : "Watch PRs",
+            icon: <SolarIcon name={pr ? "close" : "eye"} />,
+            onSelect: () => void onUpdateChannel(channel.id, { watch: { pr: !pr } }),
+          },
+        );
+      }
+      if (onRemoveChannel) {
+        if (entries.length > 0) entries.push("sep");
+        entries.push({
+          label: "Remove",
+          icon: <SolarIcon name="trash" />,
+          keyHint: "D",
+          onSelect: () => setDialog({ kind: "remove", channel }),
+        });
+      }
+      if (entries.length > 0) ctx.open(event, `#${channel.name}`, entries);
+    };
+
+  return (
+    <nav className="side play-side" aria-label="Play">
+      <label className="side-search">
+        <SolarIcon name="find" />
+        <span className="sr-only">Search channels and coders</span>
+        <input
+          type="search"
+          placeholder="Search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && query) {
+              e.stopPropagation();
+              setQuery("");
+            }
+          }}
+        />
+      </label>
+      <div className="side-scroll play-list">
+        {state === null && loadError ? (
+          <div className="side-note play-load-error" role="alert">
+            <p>Couldn't load the channels: {loadError}</p>
+            {onRetry && <Pill onClick={onRetry}>Try again</Pill>}
+          </div>
+        ) : state === null ? (
+          <p className="side-note">Loading the channels…</p>
+        ) : channels.length === 0 ? (
+          <p className="side-note">No channels yet. Use + to start one.</p>
+        ) : groups.length === 0 ? (
+          <p className="side-note">No matches.</p>
+        ) : (
+          groups.map(({ c, leadCount, showLead, coders }) => {
+            const open = !folded.has(c.id) || q !== "";
+            return (
+              <section key={c.id} className="play-folder" aria-label={`#${c.name}`}>
+                {/* Code's own fold heading (SessionSidebar's SideLabel), chevron and all. */}
+                <div className="side-label">
+                  <button
+                    type="button"
+                    className="side-fold"
+                    aria-expanded={open}
+                    title={open ? `Hide #${c.name}` : `Show #${c.name}`}
+                    onClick={() => toggleFold(c.id)}
+                  >
+                    <span className="trunc">{c.name}</span>
+                    <span className="side-fold-chev" aria-hidden="true">
+                      <SolarIcon name="chev" size={12} />
+                    </span>
+                  </button>
+                </div>
+                {open && (
+                  <>
+                    {showLead && (
+                      <div className="play-item" onContextMenu={menuFor(c)}>
+                        <PlayRow
+                          face={
+                            <DotCritter
+                              critter={c.lead.critter}
+                              size={46}
+                              fill
+                              mood={moodFor(leadCount > 0 ? "asking" : c.status)}
+                            />
+                          }
+                          name={c.lead.name}
+                          {...(c.folders.length > 0
+                            ? {
+                                chip: `${c.folders.length} project${c.folders.length === 1 ? "" : "s"}`,
+                              }
+                            : {})}
+                          preview={leadPreview(c, leadCount > 0)}
+                          count={leadCount}
+                          current={current?.kind === "channel" && current.id === c.id}
+                          onClick={() => onChannel(c)}
+                        />
+                      </div>
+                    )}
+                    {coders.map((k) => {
+                      const name = folderName(k.project);
+                      return (
+                        <div key={k.project} className="play-item">
+                          <PlayRow
+                            face={
+                              <CritterMark
+                                critter={k.project}
+                                size={46}
+                                fill
+                                walking={k.status === "working"}
+                              />
+                            }
+                            name={name}
+                            chip="Coder"
+                            preview={coderPreview(k)}
+                            count={coderUnread(c, k, requests)}
+                            current={
+                              current?.kind === "coder" &&
+                              current.channelId === c.id &&
+                              current.project === k.project &&
+                              (current.sessionPath ?? null) === k.sessionPath
+                            }
+                            onClick={() => onCoder(c, k)}
+                          />
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </section>
+            );
+          })
+        )}
+      </div>
+      {import.meta.env.DEV && <DemoRoomKey />}
+      {ctx.menu}
+      {dialog?.kind === "rename" && onUpdateChannel && (
+        <PlayNameModal
+          title="Rename channel"
+          label="Name"
+          initial={dialog.channel.name}
+          max={CHANNEL_NAME_MAX}
+          action="Rename"
+          onSave={(name) => onUpdateChannel(dialog.channel.id, { name })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "remove" && onRemoveChannel && (
+        <PlayConfirmModal
+          title={`Remove #${dialog.channel.name}?`}
+          message="The channel and its captain leave the sidebar. Its conversations stay saved."
+          action="Remove"
+          onConfirm={() => onRemoveChannel(dialog.channel.id)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+    </nav>
+  );
+}
+
+/** Dev builds only: into the demo room (seeded channels on a fake backend), and back out. */
+function DemoRoomKey(): React.ReactElement {
+  const inDemo = (window as { __ggDemo?: boolean }).__ggDemo === true;
+  return (
+    <button
+      type="button"
+      className="play-demo-key"
+      onClick={() => location.assign(inDemo ? "/" : "/play-demo.html")}
+    >
+      {inDemo ? "Leave the demo room" : "Open the demo room"}
+    </button>
+  );
+}
+
+function PlayRow({
+  face,
+  name,
+  chip,
+  preview: line,
+  count,
+  current,
+  onClick,
+}: {
+  readonly face: React.ReactNode;
+  readonly name: string;
+  readonly chip?: string;
+  readonly preview: string;
+  readonly count: number;
+  readonly current: boolean;
+  readonly onClick: () => void;
+}): React.ReactElement {
+  return (
+    <button
+      type="button"
+      className="play-row"
+      // Dust on hover only: under the open row it would bury the chip and preview.
+      data-dust={current ? "off" : "on"}
+      aria-current={current || undefined}
+      aria-label={`${name}${chip ? `, ${chip}` : ""}${count > 0 ? `, ${count} unread` : ""}`}
+      onClick={onClick}
+    >
+      <span className="play-av">
+        {face}
+        {count > 0 && (
+          <span className="play-badge" aria-hidden="true">
+            {count}
+          </span>
+        )}
+      </span>
+      <span className="play-cp">
+        <span className="play-hd">
+          <b>{name}</b>
+          {chip && <span className="play-chip">{chip}</span>}
+        </span>
+        <span className="play-pv">{line}</span>
+      </span>
+    </button>
+  );
+}

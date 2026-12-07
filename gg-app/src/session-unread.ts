@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { BackgroundSession, WindowSession } from "./agent";
 import { sessionKey } from "./session-marks";
+import { needsYou } from "./session-status";
 import type { SidebarView } from "./useWindowSessions";
 import { useWindowFocused } from "./useWindowFocused";
 
@@ -137,10 +138,11 @@ export function sessionPresence(
         : b.mode === "chat" || b.mode === "motion"
           ? b.mode
           : "code";
-    map.set(key, { owner: null, working: b.status !== "ask", view });
+    map.set(key, { owner: null, working: !needsYou(b.status ?? "run"), view });
   }
   for (const w of windows) {
-    if (!w.sessionPath) continue;
+    // Play keeps its own unread counts; its sessions aren't any mode's rows.
+    if (!w.sessionPath || w.mode === "play") continue;
     const key = sessionKey(w.sessionPath);
     // A window that only opened a background session still reports idle; it's working.
     const working = w.status === "run" || (w.status === "idle" && map.get(key)?.working === true);

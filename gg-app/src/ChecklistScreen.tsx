@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ChecklistEntry, ChecklistSnapshot } from "./agent";
 import { SettingsTabBar, type SettingsTab } from "./SettingsTabBar";
-import { PixelCheck } from "./PixelCheck";
+import { SolarIcon } from "./SolarIcon";
 import { Pill } from "./settings-ui";
 import { StatusGlyph } from "./StatusGlyph";
 import "./ChecklistScreen.css";
@@ -31,7 +31,7 @@ const TABS: readonly SettingsTab<Filter>[] = [
   { id: "review", label: "Needs review", icon: "history" },
   { id: "findings", label: "Findings", icon: "warn" },
 ];
-/** The sidebar's marks: ? waits on you (findings, a due review), – not for this project; a passed check draws PixelCheck. */
+/** The sidebar's marks: ? waits on you (findings, a due review), – not for this project; a passed check draws the check icon. */
 const STATUS_MARK = {
   "not-run": "",
   "not-applicable": "–",
@@ -168,7 +168,7 @@ export function ChecklistScreen({
                                 {state === "checking" ? (
                                   <StatusGlyph status="run" />
                                 ) : state === "passed" ? (
-                                  <PixelCheck />
+                                  <SolarIcon name="check" />
                                 ) : (
                                   STATUS_MARK[state]
                                 )}

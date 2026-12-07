@@ -64,21 +64,29 @@ function timeOf(item: Item): number | undefined {
 }
 
 /**
- * Pure: the replies that get a time, one per turn: the last of GG's replies
- * before the next message of yours. The live turn's last reply waits until
- * the run ends, since a later one may still follow it.
+ * Pure: where each turn's time goes, keyed by row id, valued by the time of
+ * GG's last reply before your next message. It sits under that reply, or
+ * under a tool block that follows it, so the time always closes the turn.
+ * The live turn waits until the run ends, since a later row may still follow.
  */
-export function finalReplies(items: readonly Item[], running: boolean): Set<number> {
-  const out = new Set<number>();
-  let last: number | undefined;
+export function finalReplies(
+  items: readonly Item[],
+  running: boolean,
+): Map<number, number | undefined> {
+  const out = new Map<number, number | undefined>();
+  let row: number | undefined;
+  let at: number | undefined;
   for (const item of items) {
-    if (item.kind === "assistant") last = item.id;
-    else if (item.kind === "user" && last !== undefined) {
-      out.add(last);
-      last = undefined;
+    if (item.kind === "assistant") {
+      row = item.id;
+      at = item.at;
+    } else if (item.kind === "tools" && row !== undefined) row = item.id;
+    else if (item.kind === "user" && row !== undefined) {
+      out.set(row, at);
+      row = undefined;
     }
   }
-  if (last !== undefined && !running) out.add(last);
+  if (row !== undefined && !running) out.set(row, at);
   return out;
 }
 

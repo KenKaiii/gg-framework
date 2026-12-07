@@ -10,7 +10,7 @@ import {
 } from "./agent";
 import { FloatingSurface } from "./FloatingSurface";
 import { Modal } from "./Modal";
-import { PixelCheck } from "./PixelCheck";
+import { SolarIcon } from "./SolarIcon";
 import { ModalDismissButton } from "./modal-embed";
 import { useAnchoredPopover, useScrollEdges } from "./popover";
 import { FormActions, Pill, SetNote, TextArea } from "./settings-ui";
@@ -541,7 +541,7 @@ export function ShipButton({
   if (action.kind === "none") {
     return (
       <span className="clean-mark" title={action.reason ?? undefined}>
-        <PixelCheck />
+        <SolarIcon name="check" />
         <span>Clean</span>
       </span>
     );

@@ -1,5 +1,7 @@
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -16,15 +18,33 @@ import { toast } from "./toast";
 import { ImageCard } from "./ImageCard";
 import { openImage } from "./ImageViewer";
 import { codeLanguage, codeNodeText } from "./markdown-prompt";
-import { collapsedCode, shouldCollapseCode, visibleBlockCount } from "./collapse";
+import { visibleBlockCount } from "./collapse";
+import { CodeBlock, fenceFilename } from "./CodeBlock";
+import { rehypeCodeLines } from "./rehype-code-lines";
+import { isMathBlock, markMath, markedMath, outsideMath } from "./chat-math";
+import { MathFormula } from "./MathFormula";
+import { MENTION_TAG, rehypeMentions } from "./rehype-mentions";
+import { usePlaySkin, type PlaySkin } from "./play-skin";
+import type { PlayCritter } from "./agent";
+import { DotCritter } from "./DotCritter";
 import { marked } from "marked";
 import { rehypeAnimateWords } from "./rehype-animate-words";
 import { rehypeArrows } from "./rehype-arrows";
+import {
+  isComparisonTable,
+  rehypeTopTables,
+  tableCsv,
+  tableMarkdown,
+  tableText,
+  type HastNode,
+} from "./table-copy";
 import { useAnimatedHeight } from "./animated-height";
 import { MermaidBlock } from "./MermaidBlock";
+import { CodePreview, HtmlPreviewFrame } from "./CodePreview";
+import { isChartFence } from "./chart-fence";
 import { isFenceClosed } from "./mermaid-ascii";
 import "highlight.js/styles/github-dark.css";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 
 interface Props {
   children: string;
@@ -195,10 +215,63 @@ function StepList({
   );
 }
 
-function ScrollTable({ children }: { children?: React.ReactNode }): React.ReactElement {
-  return (
-    <div className="md-table-scroll" tabIndex={0} role="region" aria-label="Table">
+/**
+ * A table: a top-level one gets Copy Markdown and Copy CSV under it (openbot's
+ * data table); one whose option cells are all ✓ or — is a comparison, coloured
+ * by CSS and left without buttons. Tables inside lists or quotes stay plain.
+ */
+function ScrollTable({
+  children,
+  node,
+  "data-top": top,
+}: {
+  children?: React.ReactNode;
+  node?: HastNode;
+  "data-top"?: string;
+}): React.ReactElement {
+  const text = useMemo(() => (node ? tableText(node) : null), [node]);
+  const comparison = text !== null && isComparisonTable(text);
+  const [copied, setCopied] = useState<"markdown" | "csv" | null>(null);
+  const copy = useCallback(
+    (format: "markdown" | "csv") => {
+      if (!node) return;
+      const value =
+        format === "markdown" ? tableMarkdown(tableText(node, true)) : tableCsv(tableText(node));
+      void navigator.clipboard
+        .writeText(value)
+        .then(() => {
+          setCopied(format);
+          setTimeout(() => setCopied(null), 1500);
+        })
+        .catch(() => toast("Couldn't copy to the clipboard.", "error"));
+    },
+    [node],
+  );
+  const frame = (
+    <div
+      className="md-table-scroll"
+      tabIndex={0}
+      role="region"
+      aria-label={comparison ? "Comparison table" : "Table"}
+      data-comparison={comparison ? "" : undefined}
+    >
       <table>{children}</table>
+    </div>
+  );
+  if (top === undefined || comparison || !node) return frame;
+  const button = (format: "markdown" | "csv", label: string): React.ReactElement => (
+    <button type="button" className="code-btn" onClick={() => copy(format)}>
+      <SolarIcon name={copied === format ? "check" : "copy"} />
+      {copied === format ? "Copied" : label}
+    </button>
+  );
+  return (
+    <div className="md-table">
+      {frame}
+      <div className="md-table-actions">
+        {button("markdown", "Copy Markdown")}
+        {button("csv", "Copy CSV")}
+      </div>
     </div>
   );
 }
@@ -219,67 +292,15 @@ function TableCell({
   children?: React.ReactNode;
   style?: React.CSSProperties;
 }): React.ReactElement {
-  const prose = codeNodeText(children).length >= PROSE_CELL_CHARS;
+  const text = codeNodeText(children);
+  // ✓ and — are coloured only inside a comparison table (CSS).
+  const mark = text === "✓" ? "md-yes" : text === "—" ? "md-no" : undefined;
+  const prose = text.length >= PROSE_CELL_CHARS;
   return (
-    <td className={prose ? "md-cell-prose" : undefined} style={style}>
+    <td className={prose ? "md-cell-prose" : mark} style={style}>
       {children}
     </td>
   );
-}
-
-/**
- * Select the word under a point, bypassing the host webview's selection
- * granularity. macOS WKWebView (what Tauri renders in) double-clicks a
- * preformatted block by *paragraph*, selecting the entire code block instead
- * of one word. We override that: resolve the caret at the click, expand to the
- * surrounding word, and set the selection ourselves. Returns false if we can't
- * resolve a caret (then the native behavior stands).
- */
-function selectWordAtPoint(x: number, y: number): boolean {
-  const doc = document as Document & {
-    caretRangeFromPoint?: (x: number, y: number) => Range | null;
-    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-  };
-  let node: Node | null = null;
-  let offset = 0;
-  if (doc.caretRangeFromPoint) {
-    const r = doc.caretRangeFromPoint(x, y);
-    if (r) {
-      node = r.startContainer;
-      offset = r.startOffset;
-    }
-  } else if (doc.caretPositionFromPoint) {
-    const p = doc.caretPositionFromPoint(x, y);
-    if (p) {
-      node = p.offsetNode;
-      offset = p.offset;
-    }
-  }
-  if (!node || node.nodeType !== Node.TEXT_NODE) return false;
-  const text = node.textContent ?? "";
-  if (!text) return false;
-  // A "word" for code is a run of identifier characters; if the caret sits on a
-  // non-word, non-space character, select the run of such symbols instead.
-  const isWord = (c: string): boolean => /[A-Za-z0-9_$]/.test(c);
-  const isSpace = (c: string): boolean => /\s/.test(c);
-  let start = Math.min(offset, text.length);
-  const cls = (c: string): 0 | 1 | 2 => (isSpace(c) ? 0 : isWord(c) ? 1 : 2);
-  // Anchor on the character to the right of the caret, else the one to the left.
-  const here = start < text.length ? text[start] : (text[start - 1] ?? "");
-  const kind = cls(here);
-  if (kind === 0) return false; // whitespace — let the default (collapse) stand
-  if (start >= text.length) start = text.length - 1;
-  let end = start;
-  while (start > 0 && cls(text[start - 1]) === kind) start--;
-  while (end < text.length && cls(text[end]) === kind) end++;
-  const range = document.createRange();
-  range.setStart(node, start);
-  range.setEnd(node, end);
-  const sel = window.getSelection();
-  if (!sel) return false;
-  sel.removeAllRanges();
-  sel.addRange(range);
-  return true;
 }
 
 /**
@@ -336,7 +357,7 @@ function PromptBlock({ body }: { body: string }): React.ReactElement {
   return (
     <div className="chat-card ken-prompt" role="group" aria-label="Prompt for GG Coder">
       <div className="chat-card-head">
-        <PixelIcon name="enter" />
+        <SolarIcon name="enter" />
         <span>Prompt for GG Coder</span>
       </div>
       <div className="chat-card-text">{body.replace(/\n$/, "")}</div>
@@ -344,7 +365,7 @@ function PromptBlock({ body }: { body: string }): React.ReactElement {
         <div className="chat-card-foot">
           {sent ? (
             <span className="chat-card-state" role="status">
-              <PixelIcon name="check" /> <b>Sent to GG Coder</b>
+              <SolarIcon name="check" /> <b>Sent to GG Coder</b>
             </span>
           ) : (
             <>
@@ -370,13 +391,116 @@ function PromptBlock({ body }: { body: string }): React.ReactElement {
  * a ```prompt fence (Ken's runnable-prompt contract) renders as a PromptBlock
  * with a "Send to GG Coder" button; everything else is a normal CodeBlock.
  */
-function PreBlock({ children }: { children?: React.ReactNode }): React.ReactElement {
+function PreBlock({
+  children,
+  node,
+}: {
+  children?: React.ReactNode;
+  node?: HastNode;
+}): React.ReactElement {
   const language = codeLanguage(children);
   if (language === "prompt") {
     return <PromptBlock body={codeNodeText(children)} />;
   }
   if (language === "mermaid") return <MermaidFence>{children}</MermaidFence>;
-  return <CodeBlock>{children}</CodeBlock>;
+  if (language === "html" || language === "htm") return <HtmlFence>{children}</HtmlFence>;
+  if (isChartFence(language)) return <ChartFence language={language!}>{children}</ChartFence>;
+  if (language === "math") return <MathFence>{children}</MathFence>;
+  const meta = (node?.children?.[0] as { data?: { meta?: unknown } } | undefined)?.data?.meta;
+  return <CodeBlock filename={fenceFilename(meta)}>{children}</CodeBlock>;
+}
+
+// Charts load the first time a reply has one, not at startup.
+const ChartView = lazy(() => import("./ChartView"));
+
+/** A finished ```math block is a formula; while it streams, it's code. */
+function MathFence({ children }: { children?: React.ReactNode }): React.ReactElement {
+  const { closed } = useContext(FenceStateContext);
+  if (!closed) return <CodeBlock>{children}</CodeBlock>;
+  const tex = codeNodeText(children).trim();
+  return <MathFormula tex={tex} raw={`$$${tex}$$`} display block />;
+}
+
+const faceKey = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** The face of an agent in this Play thread by name, ignoring case and spacing. */
+function playFace(skin: PlaySkin, name: string): { name: string; critter: PlayCritter } | null {
+  const key = faceKey(name);
+  if (faceKey(skin.agent.name) === key) return skin.agent;
+  for (const [face, critter] of Object.entries(skin.faces)) {
+    if (faceKey(face) === key) return { name: face, critter };
+  }
+  return null;
+}
+
+/**
+ * `@name` in a reply. In Play, a captain or coder in the room shows as a chip
+ * with its face (openbot's reference chip); anywhere else it stays text.
+ */
+function Mention({ name }: { name?: string }): React.ReactElement {
+  const skin = usePlaySkin();
+  const face = skin && name ? playFace(skin, name) : null;
+  if (!face) return <>@{name}</>;
+  return (
+    <span className="md-mention" title={face.name}>
+      <span className="sr-only">Agent </span>
+      <span className="md-mention-face" aria-hidden="true">
+        <DotCritter critter={face.critter} size={16} fill />
+      </span>
+      <span className="md-mention-name">{face.name}</span>
+    </span>
+  );
+}
+
+/** Inline code, or math marked before parsing (chat-math.ts). */
+function CodeSpan({
+  node: _node,
+  ...props
+}: React.ComponentProps<"code"> & { node?: unknown }): React.ReactElement {
+  const math = markedMath(codeNodeText(props.children));
+  if (math) return <MathFormula tex={math.tex} raw={math.raw} display={math.display} />;
+  return <code {...props} />;
+}
+
+/**
+ * A finished ```chart block (or ```bar, ```pie…) draws as a chart; its parser
+ * and drawing load the first time a reply has one.
+ */
+function ChartFence({
+  language,
+  children,
+}: {
+  language: string;
+  children?: React.ReactNode;
+}): React.ReactElement {
+  const { closed } = useContext(FenceStateContext);
+  const code = <CodeBlock>{children}</CodeBlock>;
+  if (!closed) return code;
+  return (
+    // A fence merely named like a type is most likely code: it waits as code.
+    <Suspense fallback={language === "chart" ? <div className="chart-pending" /> : code}>
+      <ChartView language={language} source={codeNodeText(children)}>
+        {children}
+      </ChartView>
+    </Suspense>
+  );
+}
+
+/** A finished ```html block previews (sandboxed); while it streams, it's code. */
+function HtmlFence({ children }: { children?: React.ReactNode }): React.ReactElement {
+  const { closed } = useContext(FenceStateContext);
+  if (!closed) return <CodeBlock>{children}</CodeBlock>;
+  const source = codeNodeText(children);
+  return (
+    <CodePreview
+      kind="html"
+      language="html"
+      title="HTML preview"
+      preview={(fill) => <HtmlPreviewFrame source={source} fill={fill} />}
+    >
+      {children}
+    </CodePreview>
+  );
 }
 
 /** Whether this block's fence has closed, and whether its reply is still streaming in. */
@@ -402,79 +526,6 @@ function MermaidFence({ children }: { children?: React.ReactNode }): React.React
       live={live}
       fallback={<CodeBlock>{children}</CodeBlock>}
     />
-  );
-}
-
-/**
- * A fenced code block wrapped with a hover-revealed copy button. The raw text
- * is read from the rendered `<pre>` (so it includes the exact code, minus the
- * syntax-highlight markup). Double-click is handled manually (see
- * `selectWordAtPoint`) so it grabs one word, not the whole block.
- */
-function CodeBlock({ children }: { children?: React.ReactNode }): React.ReactElement {
-  const preRef = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const blockRef = useRef<HTMLDivElement>(null);
-
-  // Raw text drives both the copy fallback and the fold decision. The rendered
-  // `children` is the highlighted tree; while folded we deliberately do NOT
-  // mount it, so a thousand-line dump costs seven lines of DOM instead of a
-  // thousand highlighted spans. That withheld markup is the memory win.
-  const text = codeNodeText(children);
-  const captureHeight = useAnimatedHeight(blockRef, expanded, expanded ? text : undefined);
-  const collapsible = shouldCollapseCode(text);
-  const folded = collapsible && !expanded;
-  const { preview, hiddenLines } = collapsedCode(text);
-
-  const copy = useCallback(() => {
-    // Read the full source, not the folded preview, so copying a collapsed
-    // block still yields the whole thing.
-    const rendered = preRef.current?.innerText ?? "";
-    const value = text || rendered;
-    if (!value) return;
-    void navigator.clipboard
-      .writeText(value.replace(/\n$/, ""))
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      })
-      .catch(() => toast("Couldn't copy to the clipboard.", "error"));
-  }, [text]);
-
-  return (
-    <div ref={blockRef} className={`code-block${folded ? " folded" : ""}`}>
-      <button
-        type="button"
-        className="code-copy"
-        onClick={copy}
-        aria-label={copied ? "Copied" : "Copy code"}
-        title={copied ? "Copied" : "Copy code"}
-      >
-        {copied ? <PixelIcon name="check" /> : <PixelIcon name="copy" />}
-        {copied ? "Copied" : "Copy"}
-      </button>
-      <pre
-        ref={preRef}
-        onDoubleClick={(e) => {
-          if (selectWordAtPoint(e.clientX, e.clientY)) e.preventDefault();
-        }}
-      >
-        {folded ? preview : children}
-      </pre>
-      {collapsible && (
-        <button
-          type="button"
-          className="code-expand"
-          onClick={() => {
-            captureHeight();
-            setExpanded(!expanded);
-          }}
-        >
-          {folded ? `Show full output (${hiddenLines} more lines)` : "Show less"}
-        </button>
-      )}
-    </div>
   );
 }
 
@@ -512,16 +563,25 @@ function isPromptBlockComplete(raw: string): boolean {
   return /`{3,}\s*$/.test(body);
 }
 
-const ANIMATED_PLUGINS = [rehypeHighlight, rehypeArrows, rehypeAnimateWords];
+const ANIMATED_PLUGINS = [
+  rehypeHighlight,
+  rehypeCodeLines,
+  rehypeArrows,
+  rehypeTopTables,
+  rehypeMentions,
+  rehypeAnimateWords,
+];
 /**
  * How long a block keeps its word spans after a newer block starts below it.
  * Covers the reveal catching up plus the word fade (`--dur-row`, 220ms), so the
  * last words of a finished paragraph finish fading instead of snapping solid.
  */
 const WORD_FADE_HOLD_MS = 450;
-const PLUGINS = [rehypeHighlight, rehypeArrows];
+const PLUGINS = [rehypeHighlight, rehypeCodeLines, rehypeArrows, rehypeTopTables, rehypeMentions];
 const COMPONENTS = {
   a: ExternalLink,
+  code: CodeSpan,
+  [MENTION_TAG]: Mention,
   img: MarkdownImage,
   ol: StepList,
   pre: PreBlock,
@@ -534,8 +594,11 @@ const REMARK_PLUGINS = [remarkGfm];
 const BLOCK_CACHE_MAX = 1500;
 const blockCache = new Map<string, React.ReactElement>();
 
+/** Trims blank lines, marks math, and turns a model's literal `\\n` into newlines outside math. */
 const normalizeBlock = (content: string): string =>
-  content.replace(/\\n/g, "\n").replace(/^\n+|\n+$/g, "");
+  outsideMath(markMath(content.replace(/^\n+|\n+$/g, "")), (text) =>
+    text.replace(/\\n/g, "\n"),
+  ).replace(/^\n+|\n+$/g, "");
 
 /** A settled block's rendering, from the cache when it has been rendered before. */
 function settledBlock(normalized: string): React.ReactElement {
@@ -682,7 +745,7 @@ export const Markdown = memo(function Markdown({
           key={index}
           content={block}
           promptReady={isPromptBlockComplete(block)}
-          fenceClosed={isFenceClosed(block)}
+          fenceClosed={isFenceClosed(block) || isMathBlock(block)}
           // Only the trailing block is still growing; the ones just above it
           // keep their spans briefly so their last words finish fading. Older
           // blocks stay memoized and span-free.
@@ -693,6 +756,7 @@ export const Markdown = memo(function Markdown({
         <button
           type="button"
           className="code-expand"
+          data-dust=""
           onClick={() => {
             captureHeight();
             setRowExpanded(true);

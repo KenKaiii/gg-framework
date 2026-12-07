@@ -1,0 +1,626 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("./studio-ticker", () => ({
+  subscribeTick: () => () => {},
+  studioMotionAllowed: () => false,
+}));
+const api = vi.hoisted(() => ({
+  createPlayChannel: vi.fn(),
+  addPlayFolder: vi.fn(),
+  updatePlayChannel: vi.fn(),
+  getPlayState: vi.fn(),
+}));
+vi.mock("./agent", () => api);
+
+import { PlaySidebar, coderUnread, leadUnread } from "./PlaySidebar";
+import {
+  PlayChannelEmpty,
+  PlayTabTitle,
+  PlayView,
+  currentPlayThread,
+  playPlaceOf,
+  playThreadOf,
+} from "./PlayView";
+import { PlayChannelNew, validChannelName } from "./PlayChannelNew";
+import { PlayProjectsKey, PlayProjectsPane } from "./PlayProjectsPane";
+import type { PlayChannelState, PlayState } from "./agent";
+
+const critter = { body: "round", ears: "none", eyes: "big", tint: "sky" } as const;
+
+function channel(id: string, extra: Partial<PlayChannelState> = {}): PlayChannelState {
+  return {
+    id,
+    name: id,
+    lead: { name: id === "crew" ? "Kapitan" : "Taichō", critter },
+    folders: [],
+    about: {},
+    coders: [],
+    watch: { ci: true, pr: true },
+    projectWatch: {},
+    createdAt: "2026-12-07T00:00:00.000Z",
+    dir: `/home/.gg/play/channels/${id}`,
+    status: "idle",
+    reading: [],
+    ...extra,
+  };
+}
+
+const STATE: PlayState = {
+  channels: [
+    channel("crew", {
+      folders: ["/work/yaatuber", "/work/site"],
+      about: { "/work/yaatuber": "A video editor for YouTubers.\nTauri app." },
+      reading: ["/work/site"],
+      leadSessionPath: "/s/crew.jsonl",
+      status: "working",
+      coders: [
+        {
+          project: "/work/yaatuber",
+          sessionPath: "/s/yt.jsonl",
+          title: "Fix the export",
+          status: "working",
+          queued: 1,
+        },
+        {
+          project: "/work/site",
+          sessionPath: "/s/site.jsonl",
+          title: "New page",
+          status: "asking",
+          queued: 0,
+        },
+      ],
+    }),
+    channel("ops"),
+  ],
+  requests: [
+    {
+      sessionId: "c1",
+      channelId: "crew",
+      project: null,
+      sessionPath: "/s/crew.jsonl",
+      askId: "a1",
+      questions: [],
+    },
+    {
+      sessionId: "k1",
+      channelId: "crew",
+      project: "/work/site",
+      sessionPath: "/s/site.jsonl",
+      askId: "a2",
+      questions: [],
+    },
+  ],
+};
+
+const getContext = vi.fn(() => null);
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(getContext as never);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  api.createPlayChannel.mockReset();
+});
+
+function sidebar(overrides: Partial<Parameters<typeof PlaySidebar>[0]> = {}) {
+  const props = {
+    state: STATE,
+    current: null,
+    onChannel: vi.fn(),
+    onCoder: vi.fn(),
+    ...overrides,
+  };
+  render(<PlaySidebar {...props} />);
+  return props;
+}
+
+const rowNames = (): (string | undefined)[] =>
+  screen
+    .getAllByRole("button")
+    .filter((b) => b.classList.contains("play-row"))
+    .map((b) => b.getAttribute("aria-label")?.split(",")[0]);
+
+describe("PlaySidebar", () => {
+  it("lists each channel as a group: its captain, then its live coders", () => {
+    const props = sidebar();
+    expect(screen.getByRole("region", { name: "#crew" })).toBeTruthy();
+    expect(rowNames()).toEqual(["Kapitan", "yaatuber", "site", "Taichō"]);
+    expect(screen.getByRole("button", { name: "Kapitan, 2 projects, 1 unread" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "site, Coder, 1 unread" })).toBeTruthy();
+    // A live coder's line is its job's title.
+    expect(screen.getByText("Fix the export · 1 waiting")).toBeTruthy();
+    // The asking coder and the captain (its own question) both say so.
+    expect(screen.getAllByText("Needs you")).toHaveLength(2);
+    expect(screen.getByText("Add projects to start")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Kapitan/ }));
+    expect(props.onChannel).toHaveBeenCalledWith(STATE.channels[0]);
+    fireEvent.click(screen.getByRole("button", { name: /^yaatuber/ }));
+    expect(props.onCoder).toHaveBeenCalledWith(STATE.channels[0], STATE.channels[0]!.coders[0]);
+  });
+
+  it("marks the open captain or coder", () => {
+    sidebar({
+      current: {
+        kind: "coder",
+        channelId: "crew",
+        project: "/work/site",
+        sessionPath: "/s/site.jsonl",
+      },
+    });
+    expect(screen.getByRole("button", { name: /^site/ }).getAttribute("aria-current")).toBe("true");
+    cleanup();
+    // An earlier job's session in the same project isn't the live row.
+    sidebar({
+      current: {
+        kind: "coder",
+        channelId: "crew",
+        project: "/work/site",
+        sessionPath: "/s/old.jsonl",
+      },
+    });
+    expect(screen.getByRole("button", { name: /^site/ }).getAttribute("aria-current")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /^Kapitan/ }).getAttribute("aria-current"),
+    ).toBeNull();
+  });
+
+  it("folds a channel's group shut, and remembers it", () => {
+    sidebar();
+    fireEvent.click(screen.getByRole("button", { name: "crew", expanded: true }));
+    expect(rowNames()).toEqual(["Taichō"]);
+    cleanup();
+    sidebar();
+    expect(rowNames()).toEqual(["Taichō"]);
+  });
+
+  it("filters by search, with no All/Unread tabs", () => {
+    sidebar();
+    expect(screen.queryByRole("tab")).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "yaat" } });
+    expect(rowNames()).toEqual(["yaatuber"]);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ops" } });
+    expect(rowNames()).toEqual(["Taichō"]);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzz" } });
+    expect(screen.getByText("No matches.")).toBeTruthy();
+  });
+
+  it("opens a channel's Projects pane from its right-click menu", () => {
+    const onOpenProjects = vi.fn();
+    sidebar({ onOpenProjects });
+    // No "…" keys on the rows: the captain's right-click menu holds everything.
+    expect(screen.queryByRole("button", { name: /^More for/ })).toBeNull();
+    fireEvent.contextMenu(screen.getByRole("button", { name: /^Kapitan/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Projects/ }));
+    expect(onOpenProjects).toHaveBeenCalledWith(STATE.channels[0]);
+  });
+
+  it("renames, flips the watchers and removes a channel from its … menu", async () => {
+    const onUpdateChannel = vi.fn(async () => {});
+    const onRemoveChannel = vi.fn(async () => {});
+    sidebar({ onUpdateChannel, onRemoveChannel });
+    fireEvent.contextMenu(screen.getByRole("button", { name: /^Kapitan/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Rename/ }));
+    fireEvent.change(screen.getByLabelText(/Name/), { target: { value: "launch" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await waitFor(() => expect(onUpdateChannel).toHaveBeenCalledWith("crew", { name: "launch" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: /^Kapitan/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Stop watching CI/ }));
+    expect(onUpdateChannel).toHaveBeenLastCalledWith("crew", { watch: { ci: false } });
+    cleanup();
+    sidebar({
+      state: { ...STATE, channels: [channel("crew", { watch: { ci: true, pr: false } })] },
+      onUpdateChannel,
+      onRemoveChannel,
+    });
+    fireEvent.contextMenu(screen.getByRole("button", { name: /^Kapitan/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Watch PRs/ }));
+    expect(onUpdateChannel).toHaveBeenLastCalledWith("crew", { watch: { pr: true } });
+    cleanup();
+    // The menu speaks for every project: one still watching PRs offers Stop, for all of them.
+    sidebar({
+      state: {
+        ...STATE,
+        channels: [
+          channel("crew", {
+            folders: ["/work/site", "/work/api"],
+            watch: { ci: true, pr: false },
+            projectWatch: { "/work/site": { ci: false, pr: true } },
+          }),
+        ],
+      },
+      onUpdateChannel,
+      onRemoveChannel,
+    });
+    fireEvent.contextMenu(screen.getByRole("button", { name: /^Kapitan/ }));
+    expect(screen.getByRole("menuitem", { name: /^Stop watching CI/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Stop watching PRs/ }));
+    expect(onUpdateChannel).toHaveBeenLastCalledWith("crew", { watch: { pr: false } });
+    fireEvent.contextMenu(screen.getByRole("button", { name: /^Kapitan/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Remove/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(onRemoveChannel).toHaveBeenCalledWith("crew"));
+  });
+
+  it("offers New channel when there are none, and says why the channels couldn't load", () => {
+    sidebar({ state: { channels: [], requests: [] } });
+    expect(screen.getByText("No channels yet. Use + to start one.")).toBeTruthy();
+    cleanup();
+    const onRetry = vi.fn();
+    sidebar({ state: null, loadError: "daemon gone", onRetry });
+    expect(screen.getByRole("alert").textContent).toContain("daemon gone");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalled();
+  });
+
+  it("counts the captain's and each coder's questions apart", () => {
+    const crew = STATE.channels[0]!;
+    expect(leadUnread(crew, STATE.requests)).toBe(1);
+    expect(coderUnread(crew, crew.coders[1]!, STATE.requests)).toBe(1);
+    expect(coderUnread(crew, crew.coders[0]!, STATE.requests)).toBe(0);
+    // A question from a coder with no live row (an earlier job reopened) lands on the captain.
+    const late = {
+      ...STATE.requests[1]!,
+      sessionId: "k0",
+      askId: "a3",
+      sessionPath: "/s/site-old.jsonl",
+    };
+    expect(leadUnread(crew, [...STATE.requests, late])).toBe(2);
+    expect(coderUnread(crew, crew.coders[1]!, [...STATE.requests, late])).toBe(1);
+  });
+
+  it("shows a waiting job's title, and no rows once jobs end", () => {
+    const crew = STATE.channels[0]!;
+    sidebar({
+      state: {
+        channels: [
+          {
+            ...crew,
+            coders: [
+              {
+                project: "/work/site",
+                sessionPath: null,
+                title: "Add tests",
+                status: "queued",
+                queued: 1,
+              },
+            ],
+          },
+        ],
+        requests: [],
+      },
+    });
+    expect(screen.getByText("Waiting: Add tests")).toBeTruthy();
+    cleanup();
+    sidebar({ state: { channels: [{ ...crew, coders: [] }], requests: [] } });
+    expect(rowNames()).toEqual(["Kapitan"]);
+  });
+});
+
+describe("PlayChannelNew", () => {
+  it("takes one word of letters, digits and dashes, up to 10 characters", async () => {
+    const made = channel("web-app");
+    api.createPlayChannel.mockResolvedValue(made);
+    api.addPlayFolder.mockResolvedValue([]);
+    const props = {
+      onPickProjects: vi.fn(async () => ["/work/site", "/work/api"]),
+      onCancel: vi.fn(),
+      onCreated: vi.fn(),
+    };
+    render(<PlayChannelNew {...props} />);
+    const name = screen.getByLabelText("Channel name") as HTMLInputElement;
+    expect(name.maxLength).toBe(10);
+    const create = screen.getByRole("button", { name: "Create channel" }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    // Anything a name can't hold never lands; a dangling dash keeps Create off.
+    fireEvent.change(name, { target: { value: "two words!" } });
+    expect(name.value).toBe("twowords");
+    fireEvent.change(name, { target: { value: "web-" } });
+    expect(create.disabled).toBe(true);
+    expect(screen.queryByText(/One word/)).toBeNull();
+    fireEvent.change(name, { target: { value: "#web-app" } });
+    // A good name still needs a project.
+    expect(create.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText("site");
+    fireEvent.click(screen.getByRole("button", { name: "Remove api" }));
+    // It folds shut first, and only leaves once that ends.
+    const row = screen.getByText("api").closest("li")!;
+    expect(row.hasAttribute("data-leaving")).toBe(true);
+    // jsdom runs no CSS, and React listens under the prefixed name here: end it as the browser would.
+    for (const type of ["animationend", "webkitAnimationEnd"])
+      act(() => void row.dispatchEvent(new Event(type, { bubbles: true })));
+    expect(screen.queryByText("api")).toBeNull();
+    expect(create.disabled).toBe(false);
+    fireEvent.click(create);
+    await waitFor(() => expect(props.onCreated).toHaveBeenCalledWith(made, []));
+    expect(api.createPlayChannel).toHaveBeenCalledWith({ name: "web-app" });
+    expect(api.addPlayFolder.mock.calls).toEqual([["web-app", "/work/site"]]);
+  });
+
+  it("sets each project's watchers, or all at once, and creates with them", async () => {
+    const made = channel("web");
+    api.createPlayChannel.mockResolvedValue(made);
+    api.addPlayFolder.mockClear().mockResolvedValue([]);
+    api.updatePlayChannel.mockClear().mockResolvedValue(made);
+    const props = {
+      onPickProjects: vi.fn(async () => ["/work/site", "/work/api"]),
+      onCancel: vi.fn(),
+      onCreated: vi.fn(),
+    };
+    render(<PlayChannelNew {...props} />);
+    fireEvent.change(screen.getByLabelText("Channel name"), { target: { value: "web" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText("site");
+    const pressed = (name: string) =>
+      screen.getByRole("button", { name }).getAttribute("aria-pressed");
+    // Both on by default, for every project.
+    expect(pressed("Watch CI in site")).toBe("true");
+    expect(pressed("Watch PRs in all projects")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Watch PRs in all projects" }));
+    expect(pressed("Watch PRs in site")).toBe("false");
+    expect(pressed("Watch PRs in api")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Watch CI in api" }));
+    expect(pressed("Watch CI in all projects")).toBe("mixed");
+    fireEvent.click(screen.getByRole("button", { name: "Create channel" }));
+    await waitFor(() => expect(props.onCreated).toHaveBeenCalledWith(made, []));
+    // No project watches PRs, so the channel's default is off too; api differs from it.
+    expect(api.updatePlayChannel).toHaveBeenCalledWith("web", { watch: { ci: true, pr: false } });
+    expect(api.addPlayFolder.mock.calls).toEqual([
+      ["web", "/work/site"],
+      ["web", "/work/api", { ci: false, pr: false }],
+    ]);
+  });
+
+  it("says why it couldn't start, and closes on Cancel", async () => {
+    api.createPlayChannel.mockRejectedValue(new Error("There's already a channel called web"));
+    const props = {
+      onPickProjects: vi.fn(async () => ["/work/site"]),
+      onCancel: vi.fn(),
+      onCreated: vi.fn(),
+    };
+    render(<PlayChannelNew {...props} />);
+    fireEvent.change(screen.getByLabelText("Channel name"), { target: { value: "web" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText("site");
+    fireEvent.click(screen.getByRole("button", { name: "Create channel" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("already a channel");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(props.onCancel).toHaveBeenCalled();
+  });
+
+  it("checks names like the sidecar", () => {
+    for (const ok of ["a", "Web-App", "ops-2", "x".repeat(10)])
+      expect(validChannelName(ok)).toBe(true);
+    for (const bad of ["", "a b", "-a", "a-", "a--b", "x".repeat(11), "a.b"])
+      expect(validChannelName(bad)).toBe(false);
+  });
+});
+
+describe("Play threads", () => {
+  it("knows a captain by its channel's folder and a coder by its session", () => {
+    // A coder session says where it belongs, so an ended job's session still opens as a coder.
+    const ended = playThreadOf(STATE, "/work/site", "/s/old.jsonl", {
+      channelId: "crew",
+      project: "/work/site",
+    });
+    expect(ended).toMatchObject({ kind: "coder", project: "/work/site", coder: null });
+    expect(playPlaceOf(ended)).toEqual({
+      kind: "coder",
+      channelId: "crew",
+      project: "/work/site",
+      sessionPath: "/s/old.jsonl",
+    });
+    expect(
+      playThreadOf(STATE, "/work/site", "/s/site.jsonl", {
+        channelId: "crew",
+        project: "/work/site",
+      }),
+    ).toMatchObject({ coder: { title: "New page" } });
+    expect(playThreadOf(STATE, "/home/.gg/play/channels/crew/", null)).toMatchObject({
+      kind: "channel",
+      channel: { id: "crew" },
+    });
+    const coder = playThreadOf(STATE, "/work/site", "/s/site.jsonl");
+    expect(coder).toMatchObject({ kind: "coder", project: "/work/site", channel: { id: "crew" } });
+    expect(playPlaceOf(coder)).toEqual({
+      kind: "coder",
+      channelId: "crew",
+      project: "/work/site",
+      sessionPath: "/s/site.jsonl",
+    });
+    expect(playThreadOf(STATE, "/work/site", "/s/other.jsonl")).toBeNull();
+    expect(playThreadOf(STATE, "/home/.gg/play/lead", null)).toBeNull();
+  });
+
+  it("keeps the thread being opened while the switch has no session yet (regression)", () => {
+    const opening = { cwd: "/home/.gg/play/channels/crew", sessionPath: "/s/crew.jsonl" };
+    expect(currentPlayThread(STATE, null, opening)).toMatchObject({ kind: "channel" });
+    expect(currentPlayThread(STATE, { cwd: "/work/app" }, opening)).toBeNull();
+    expect(currentPlayThread(STATE, null, null)).toBeNull();
+  });
+
+  it("titles the tab with the channel, or the coder's project", () => {
+    render(<PlayTabTitle thread={{ kind: "channel", channel: STATE.channels[0]! }} />);
+    expect(screen.getByText("#crew")).toBeTruthy();
+    cleanup();
+    render(
+      <PlayTabTitle
+        thread={{
+          kind: "coder",
+          channel: STATE.channels[0]!,
+          project: "/work/site",
+          sessionPath: null,
+          coder: null,
+        }}
+      />,
+    );
+    expect(screen.getByText("site")).toBeTruthy();
+    expect(screen.getByText("Coder in #crew")).toBeTruthy();
+  });
+});
+
+describe("PlayView", () => {
+  it("offers a retry when Play couldn't open, and New channel when there are none", () => {
+    const retry = vi.fn();
+    render(<PlayView error="boom" onRetry={retry} />);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalled();
+    cleanup();
+    const onNewChannel = vi.fn();
+    render(<PlayView error={null} onRetry={retry} onNewChannel={onNewChannel} />);
+    fireEvent.click(screen.getByRole("button", { name: "New channel" }));
+    expect(onNewChannel).toHaveBeenCalled();
+  });
+
+  it("shows an empty channel's captain with Add projects, and the projects being read", () => {
+    const onAddProjects = vi.fn();
+    render(<PlayChannelEmpty channel={STATE.channels[1]!} onAddProjects={onAddProjects} />);
+    expect(screen.getByText(/captain of #ops/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add projects" }));
+    expect(onAddProjects).toHaveBeenCalled();
+    cleanup();
+    render(<PlayChannelEmpty channel={STATE.channels[0]!} onAddProjects={onAddProjects} />);
+    expect(screen.getByRole("status").textContent).toBe("Reading 1 project…");
+    expect(within(screen.getByRole("list", { name: "Projects being read" })).getByText("site"));
+  });
+});
+
+describe("PlayProjectsPane", () => {
+  const crew = STATE.channels[0]!;
+  const pane = (over: Partial<Parameters<typeof PlayProjectsPane>[0]> = {}) => {
+    const props = {
+      channel: crew,
+      open: true,
+      overlay: false,
+      paneKey: <PlayProjectsKey open count={crew.folders.length} onToggle={vi.fn()} />,
+      onAdd: vi.fn(async () => {}),
+      onRemove: vi.fn(async () => {}),
+      onSetAbout: vi.fn(async () => {}),
+      onRefresh: vi.fn(async () => {}),
+      onSetWatch: vi.fn(async () => {}),
+      onClose: vi.fn(),
+      ...over,
+    };
+    render(<PlayProjectsPane {...props} />);
+    return props;
+  };
+
+  it("lists projects by name; one opens in place to edit, and each re-reads or goes", async () => {
+    const props = pane();
+    const region = screen.getByRole("region", { name: "#crew's projects" });
+    expect(within(region).getByText(/Kapitan sends each job/)).toBeTruthy();
+    expect(within(region).getByText("Reading…")).toBeTruthy();
+    // Names over a description's first line, never whole paths (the path is the row's tooltip).
+    expect(within(region).queryByText("/work/yaatuber")).toBeNull();
+    expect(within(region).getByText("A video editor for YouTubers.")).toBeTruthy();
+    expect(within(region).queryByLabelText("About yaatuber")).toBeNull();
+    fireEvent.click(within(region).getByRole("button", { name: /^yaatuber/ }));
+    const about = within(region).getByLabelText("About yaatuber") as HTMLTextAreaElement;
+    fireEvent.change(about, { target: { value: "A video editor. " } });
+    fireEvent.click(within(region).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(props.onSetAbout).toHaveBeenCalledWith("/work/yaatuber", "A video editor."),
+    );
+    // Saved: it closes again.
+    await waitFor(() => expect(within(region).queryByLabelText("About yaatuber")).toBeNull());
+    fireEvent.click(within(region).getByRole("button", { name: "Read yaatuber again" }));
+    expect(props.onRefresh).toHaveBeenCalledWith("/work/yaatuber");
+    const remove = within(region).getByRole("button", { name: "Remove site" }) as HTMLButtonElement;
+    await waitFor(() => expect(remove.disabled).toBe(false));
+    fireEvent.click(remove);
+    await waitFor(() => expect(props.onRemove).toHaveBeenCalledWith("/work/site"));
+    fireEvent.click(within(region).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(props.onAdd).toHaveBeenCalled());
+  });
+
+  it("turns one project's watchers on or off, or every project's from the All row", async () => {
+    const props = pane({
+      channel: { ...crew, projectWatch: { "/work/site": { ci: true, pr: false } } },
+    });
+    const pressed = (name: string) =>
+      screen.getByRole("button", { name }).getAttribute("aria-pressed");
+    expect(pressed("Watch PRs in yaatuber")).toBe("true");
+    expect(pressed("Watch PRs in site")).toBe("false");
+    expect(pressed("Watch PRs in all projects")).toBe("mixed");
+    expect(pressed("Watch CI in all projects")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Watch CI in yaatuber" }));
+    expect(props.onSetWatch).toHaveBeenLastCalledWith("/work/yaatuber", { ci: false });
+    // It shows at once, before the channel updates.
+    expect(pressed("Watch CI in yaatuber")).toBe("false");
+    expect(pressed("Watch CI in all projects")).toBe("mixed");
+    // Mixed: pressing it turns the watcher on for every project.
+    fireEvent.click(screen.getByRole("button", { name: "Watch PRs in all projects" }));
+    expect(props.onSetWatch).toHaveBeenLastCalledWith(null, { pr: true });
+    expect(pressed("Watch PRs in site")).toBe("true");
+    expect(pressed("Watch PRs in all projects")).toBe("true");
+    await waitFor(() => expect(props.onSetWatch).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows no All row with one project, and says why a watcher change failed", async () => {
+    const onSetWatch = vi.fn(async () => {
+      throw new Error("Not one of its projects");
+    });
+    pane({ channel: { ...crew, folders: ["/work/site"] }, onSetWatch });
+    expect(screen.queryByRole("group", { name: "Watchers for all projects" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Watch CI in site" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Not one of its projects");
+    // The key goes back to what's saved.
+    expect(
+      screen.getByRole("button", { name: "Watch CI in site" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("opens a description at its top, not scrolled to its end", () => {
+    // jsdom has no layout, so watch the caret being put back at the start.
+    const caret = vi.spyOn(HTMLTextAreaElement.prototype, "setSelectionRange");
+    pane();
+    fireEvent.click(screen.getByRole("button", { name: /^yaatuber/ }));
+    const about = screen.getByLabelText("About yaatuber") as HTMLTextAreaElement;
+    expect(caret).toHaveBeenCalledWith(0, 0);
+    expect(about.scrollTop).toBe(0);
+    // Typing doesn't send it back to the top.
+    caret.mockClear();
+    fireEvent.change(about, { target: { value: "More words" } });
+    expect(caret).not.toHaveBeenCalled();
+  });
+
+  it("puts its head in the title row when that runs across the window, as Map does", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    pane({ toolsHost: host });
+    expect(host.querySelector('[role="toolbar"][aria-label="Projects"]')).toBeTruthy();
+    expect(within(host).getByRole("button", { name: /^Projects, 2/ })).toBeTruthy();
+    expect(within(host).getByRole("button", { name: "Add" })).toBeTruthy();
+    cleanup();
+    // Hidden, nothing of it stays in the title row.
+    pane({ toolsHost: host, open: false });
+    expect(host.childElementCount).toBe(0);
+    host.remove();
+  });
+
+  it("offers Add projects when empty, says why a change failed, and its key toggles it", async () => {
+    const onToggle = vi.fn();
+    const onAdd = vi.fn(async () => {
+      throw new Error("not a folder");
+    });
+    pane({
+      channel: { ...crew, folders: [], about: {}, reading: [] },
+      onAdd,
+      paneKey: <PlayProjectsKey open count={0} onToggle={onToggle} />,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add projects" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("not a folder");
+    fireEvent.click(screen.getByRole("button", { name: /^Projects, 0/ }));
+    expect(onToggle).toHaveBeenCalled();
+  });
+
+  it("goes back to the chat on Esc when it lies over it", () => {
+    const props = pane({ overlay: true });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(props.onClose).toHaveBeenCalled();
+  });
+});

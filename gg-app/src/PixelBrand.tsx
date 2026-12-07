@@ -1,7 +1,23 @@
 import { useMemo } from "react";
-import { pixelRuns } from "./PixelIcon";
 
-/** Capitals five pixels tall, in the icons' square pixels (# on, . off). */
+/** Pure: a grid's lit pixels as horizontal runs, one rect each. */
+export function pixelRuns(rows: readonly string[]): { x: number; y: number; w: number }[] {
+  const runs: { x: number; y: number; w: number }[] = [];
+  rows.forEach((row, y) => {
+    let start = -1;
+    for (let x = 0; x <= row.length; x++) {
+      const on = row[x] === "#";
+      if (on && start < 0) start = x;
+      if (!on && start >= 0) {
+        runs.push({ x: start, y, w: x - start });
+        start = -1;
+      }
+    }
+  });
+  return runs;
+}
+
+/** Capitals five pixels tall, in square pixels (# on, . off). */
 const FONT: Readonly<Record<string, readonly string[]>> = {
   A: [".##.", "#..#", "####", "#..#", "#..#"],
   C: [".###", "#...", "#...", "#...", ".###"],

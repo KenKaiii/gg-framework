@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { asciiFluidStyle, asciiStyle } from "./ascii-metrics";
+import { asciiFluidStyle } from "./ascii-metrics";
 import { createHeat, paintHeat } from "./ascii-heat";
 import { useHomeBackgroundEnabled } from "./home-background";
+import { PerchedCritters } from "./PerchedCritters";
 import { studioMotionAllowed } from "./studio-ticker";
+import { pickTerrain, TERRAINS, terrainText } from "./terrain";
+import { TerrainGround } from "./TerrainGround";
 import { readMotionLevel, subscribeMotion } from "./window-motion";
 import {
   dissolve,
@@ -10,7 +13,6 @@ import {
   meta as dissolveMeta,
   type DissolveIntro,
 } from "./vendor/ascii-rest/dissolve";
-import { icosahedron, meta as icosaMeta } from "./vendor/ascii-rest/icosahedron";
 import type { Frame } from "./vendor/ascii-rest/types";
 
 /** The phrases the hero's dissolve cycles through. */
@@ -109,21 +111,24 @@ export function usePiece(
 }
 
 /**
- * Home's hero: ascii.rest's icosahedron turning over its dissolve, which
- * cycles the four phrases. Decoration only; the heading says it in words.
+ * Home's hero: ascii.rest's dissolve cycling the four phrases, with the
+ * critters walking across the tops of its letters and a random terrain under
+ * it (the phrase forms in that terrain's colour). Decoration only; the heading
+ * says it in words.
  */
 const WORD_COLS = 176;
 
 export function AsciiHero({
   phrases = HERO_PHRASES,
   heading = "Let's have some fun",
-  children,
+  critters = [],
 }: {
   /** What the dissolve cycles through; keep each under about 22 characters. */
   readonly phrases?: readonly string[];
   /** The page's heading, for screen readers (the art itself is hidden). */
   readonly heading?: string;
-  readonly children?: React.ReactNode;
+  /** Critter keys (a project's folder, or a critter id) to walk on the letters. */
+  readonly critters?: readonly string[];
 }): React.ReactElement {
   // Measured once the bundled mono font has loaded, so cells are exact.
   const [fontsReady, setFontsReady] = useState(false);
@@ -134,7 +139,7 @@ export function AsciiHero({
       alive = false;
     };
   }, []);
-  const [icosa] = useState(() => icosahedron());
+  const [terrain] = useState(pickTerrain);
   // Keyed on the phrases, so a chat turning into a code session swaps them.
   const words = useMemo(() => dissolve({ words: phrases, cols: WORD_COLS, rows: 9 }), [phrases]);
   // The first phrase condenses from dust on mount; a later swap of phrases just cycles.
@@ -148,20 +153,30 @@ export function AsciiHero({
   );
   // Settings → Effects can hold the hero still.
   const still = !useHomeBackgroundEnabled();
-  const icosaRef = usePiece(icosa, icosaMeta.fps, still);
   const wordsRef = usePiece(words, dissolveMeta.fps, still, true, intro);
   return (
-    <div className="hero" data-fonts={fontsReady || undefined}>
-      <pre ref={icosaRef} className="ascii icosa" aria-hidden="true" style={asciiStyle(3.5)} />
+    <div
+      className="hero"
+      data-fonts={fontsReady || undefined}
+      style={{ "--hero-heat": `var(--play-${TERRAINS[terrain].topInk})` } as React.CSSProperties}
+    >
       <div className="hero-text">
         <h1 className="sr-only">{heading}</h1>
-        <pre
-          ref={wordsRef}
-          className="ascii hero-words"
-          aria-hidden="true"
-          style={asciiFluidStyle(4, WORD_COLS)}
+        <div className="hero-stage">
+          <pre
+            ref={wordsRef}
+            className="ascii hero-words"
+            aria-hidden="true"
+            style={asciiFluidStyle(4, WORD_COLS)}
+          />
+          <PerchedCritters critters={critters} wordsRef={wordsRef} cols={WORD_COLS} still={still} />
+        </div>
+        <TerrainGround
+          text={terrainText(WORD_COLS, terrain)}
+          terrain={terrain}
+          cw={4}
+          fluidCols={WORD_COLS}
         />
-        {children}
       </div>
     </div>
   );

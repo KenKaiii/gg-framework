@@ -188,7 +188,7 @@ describe("checklist workspace navigation", () => {
     try {
       render(<App />);
       const open = await findTool("Checklist");
-      const input = screen.getByRole<HTMLTextAreaElement>("textbox");
+      const input = screen.getByRole<HTMLTextAreaElement>("combobox");
       fireEvent.change(input, { target: { value: "visible message" } });
       fireEvent.keyDown(input, { key: "Enter" });
       await waitFor(() => expect(animate).toHaveBeenCalled());
@@ -290,7 +290,7 @@ describe("checklist workspace navigation", () => {
     const { sends } = harness();
     render(<App />);
     const open = await findTool("Checklist");
-    const draft = screen.getByRole<HTMLTextAreaElement>("textbox");
+    const draft = screen.getByRole<HTMLTextAreaElement>("combobox");
     fireEvent.change(draft, { target: { value: "Keep this draft" } });
     clickTool(open);
     fireEvent.click(await screen.findByRole("button", { name: "Check Agent setup" }));
@@ -319,7 +319,7 @@ describe("checklist workspace navigation", () => {
       // The title row names the session by its first prompt too; this is the bubble.
       expect(transcriptView().getByText("Keep this real user prompt")).toBeTruthy();
       expect(screen.getByText("The check is complete.")).toBeTruthy();
-      const input = screen.getByRole<HTMLTextAreaElement>("textbox");
+      const input = screen.getByRole<HTMLTextAreaElement>("combobox");
       fireEvent.keyDown(input, { key: "ArrowUp" });
       expect(input.value).toBe("Keep this real user prompt");
       // Recovery is display-only; retain the complete instructions in history.
@@ -339,7 +339,7 @@ describe("checklist workspace navigation", () => {
     const { fetches } = harness();
     render(<App />);
     const open = await findTool("Checklist");
-    const draft = screen.getByRole<HTMLTextAreaElement>("textbox");
+    const draft = screen.getByRole<HTMLTextAreaElement>("combobox");
     fireEvent.change(draft, { target: { value: "Keep this unfinished thought" } });
     clickTool(open);
     const checklist = await screen.findByRole("region", { name: "Project checklist" });
@@ -355,7 +355,7 @@ describe("checklist workspace navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close Checklist" }));
     expect(screen.queryByRole("region", { name: "Project checklist" })).toBeNull();
     expect(draft.value).toBe("Keep this unfinished thought");
-    expect(screen.getByRole("textbox")).toBe(draft);
+    expect(screen.getByRole("combobox")).toBe(draft);
     clickTool(open);
     await waitFor(() => expect(fetches).toHaveBeenCalledTimes(2));
   });
@@ -363,7 +363,7 @@ describe("checklist workspace navigation", () => {
     const { sends } = harness();
     render(<App />);
     const open = await findTool("Checklist");
-    const draft = screen.getByRole<HTMLTextAreaElement>("textbox");
+    const draft = screen.getByRole<HTMLTextAreaElement>("combobox");
     fireEvent.change(draft, { target: { value: "A draft before checking" } });
     clickTool(open);
     fireEvent.click(await screen.findByRole("button", { name: "Check Git & GitHub" }));
@@ -377,7 +377,7 @@ describe("checklist workspace navigation", () => {
     expect(
       transcriptView().getByText("Checking Git & GitHub").classList.contains("command-shimmer"),
     ).toBe(true);
-    expect(screen.getByRole("textbox")).toBe(draft);
+    expect(screen.getByRole("combobox")).toBe(draft);
     expect(draft.value).toBe("A draft before checking");
     clickTool(open);
     const check = await screen.findByRole("button", { name: "Check Git & GitHub" });
@@ -385,36 +385,5 @@ describe("checklist workspace navigation", () => {
     expect(screen.queryByRole("button", { name: /stop/i })).toBeNull();
     fireEvent.click(check);
     expect(sends).toHaveBeenCalledOnce();
-  });
-});
-
-describe("project health in a goal window", () => {
-  it("opens the breakdown from Usage and sends Review all", async () => {
-    const { sends } = harness([], {
-      goal: { id: "g1", name: "Ship it", needsKickoff: false, phase: "briefing" },
-      projectHealth: {
-        score: 64,
-        fixPrompt: "REVIEW ALL",
-        cappedBy: null,
-        truncated: false,
-        categories: [
-          {
-            id: "files",
-            label: "File size",
-            score: 40,
-            summary: "2 files over 800 lines",
-            findings: ["src/App.tsx · 2,400 lines"],
-            fixPrompt: "REVIEW FILES",
-          },
-        ],
-      },
-    });
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: /Usage$/ }));
-    fireEvent.click(await screen.findByTitle("Open the Project Health breakdown"));
-    expect(await screen.findByRole("meter", { name: "Project health" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Review all" }));
-    await waitFor(() => expect(sends).toHaveBeenCalledOnce());
-    expect(sends.mock.calls[0]?.[0]).toMatchObject({ text: "REVIEW ALL" });
   });
 });

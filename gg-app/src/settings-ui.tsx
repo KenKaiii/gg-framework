@@ -5,7 +5,7 @@ import type {
   TextareaHTMLAttributes,
 } from "react";
 import { openUrl } from "./agent";
-import { PixelCheck } from "./PixelCheck";
+import { SolarIcon } from "./SolarIcon";
 
 /*
  * The parts every Settings page is built from, as in the Studio mockup's
@@ -145,7 +145,7 @@ export function Field({
   );
 }
 
-/** A state, in the sidebar's marks: a pixel check done ("✓"), ? needs you, × failed; off has no mark. */
+/** A state, in the sidebar's marks: a check done ("✓"), ? needs you, × failed; off has no mark. */
 export function Val({
   glyph,
   tone,
@@ -159,7 +159,7 @@ export function Val({
     <span className="cs-val" data-tone={tone}>
       {glyph && (
         <span className="g" aria-hidden="true">
-          {glyph === "✓" ? <PixelCheck /> : glyph}
+          {glyph === "✓" ? <SolarIcon name="check" /> : glyph}
         </span>
       )}
       {children}

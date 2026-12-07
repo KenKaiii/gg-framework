@@ -67,6 +67,8 @@ export interface ToolCall {
   id: string;
   name: string;
   args: Record<string, unknown>;
+  /** Gemini's reasoning signature for this call, replayed so the model keeps its reasoning. */
+  thoughtSignature?: string;
 }
 
 export type ToolResultContent = string | (TextContent | ImageContent | VideoContent)[];

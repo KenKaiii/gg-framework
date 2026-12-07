@@ -23,24 +23,29 @@ const COMMANDS: SlashCommand[] = [
 ];
 
 describe("SlashMenu", () => {
-  it("names the list for assistive tech without a visible title", () => {
+  it("names the list, with a small heading hidden from assistive tech", () => {
     const { container } = render(
       <SlashMenu commands={COMMANDS} activeIndex={0} onSelect={vi.fn()} onHover={vi.fn()} />,
     );
-    expect(screen.getByRole("group", { name: "Commands" })).toBeTruthy();
-    expect(container.querySelector(".slash-menu-title")).toBeNull();
+    expect(screen.getByRole("listbox", { name: "Commands" })).toBeTruthy();
+    const title = container.querySelector(".slash-menu-title");
+    expect(title?.textContent).toBe("Commands");
+    expect(title?.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("lists each command with its name and description", () => {
-    render(<SlashMenu commands={COMMANDS} activeIndex={0} onSelect={vi.fn()} onHover={vi.fn()} />);
-    expect(screen.getByText("schedule")).toBeTruthy();
+  it("lists each command with a glyph, its /name and description", () => {
+    const { container } = render(
+      <SlashMenu commands={COMMANDS} activeIndex={0} onSelect={vi.fn()} onHover={vi.fn()} />,
+    );
+    expect(screen.getByText("/schedule")).toBeTruthy();
+    expect(container.querySelectorAll(".slash-item .menu-lead svg.solar")).toHaveLength(2);
     expect(screen.getByText("Run a prompt on a repeating schedule")).toBeTruthy();
   });
 
   it("selects a command on click", () => {
     const onSelect = vi.fn();
     render(<SlashMenu commands={COMMANDS} activeIndex={0} onSelect={onSelect} onHover={vi.fn()} />);
-    fireEvent.click(screen.getByText("schedule"));
+    fireEvent.click(screen.getByText("/schedule"));
     expect(onSelect).toHaveBeenCalledWith(COMMANDS[0]);
   });
 
@@ -48,5 +53,37 @@ describe("SlashMenu", () => {
     render(<SlashMenu commands={COMMANDS} activeIndex={1} onSelect={vi.fn()} onHover={vi.fn()} />);
     const active = document.querySelectorAll(".slash-item")[1];
     expect(active?.className).toContain("active");
+  });
+});
+
+describe("SlashMenu options", () => {
+  it("exposes each row as an option, the active one selected", () => {
+    render(
+      <SlashMenu
+        commands={COMMANDS}
+        activeIndex={1}
+        listId="cmds"
+        onSelect={vi.fn()}
+        onHover={vi.fn()}
+      />,
+    );
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.id)).toEqual(["cmds-opt-0", "cmds-opt-1"]);
+    expect(options[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(options[0]?.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("keeps the caret in the message box when a row is pressed", () => {
+    render(<SlashMenu commands={COMMANDS} activeIndex={0} onSelect={vi.fn()} onHover={vi.fn()} />);
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    screen.getAllByRole("option")[0]?.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+  });
+
+  it("says so when nothing matches", () => {
+    render(
+      <SlashMenu commands={[]} query="zz" activeIndex={0} onSelect={vi.fn()} onHover={vi.fn()} />,
+    );
+    expect(screen.getByText("No commands matching \u201czz\u201d")).toBeTruthy();
   });
 });

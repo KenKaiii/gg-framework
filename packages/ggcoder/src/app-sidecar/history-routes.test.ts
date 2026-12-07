@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { restoredGifPreview, restoredWorkerRows } from "./history-routes.js";
+import { parsePlayBubble, restoredGifPreview, restoredWorkerRows } from "./history-routes.js";
 
 const spawn = {
   name: "spawn_agent",
@@ -249,6 +249,21 @@ describe("/history image previews", () => {
           {
             role: "assistant",
             text: "",
+            tools: {
+              calls: [
+                {
+                  id: "a",
+                  name: "browser",
+                  args: {},
+                  isError: false,
+                  result: "Screenshots → /s/1.png, /s/2.png, /s/3.png",
+                },
+              ],
+            },
+          },
+          {
+            role: "assistant",
+            text: "",
             toolImages: [
               { src: `data:image/png;base64,${await b64(big)}`, path: "/s/1.png" },
               { src: `data:image/png;base64,${await b64(small)}`, path: "/s/2.png" },
@@ -265,6 +280,21 @@ describe("/history image previews", () => {
                 path: extra,
               },
             ],
+          },
+          {
+            role: "assistant",
+            text: "",
+            tools: {
+              calls: [
+                {
+                  id: "c",
+                  name: "read",
+                  args: {},
+                  isError: false,
+                  result: "Read image file /s/again.png [image/png]",
+                },
+              ],
+            },
           },
           {
             role: "assistant",
@@ -331,5 +361,101 @@ describe("/history stopped runs", () => {
       "stopped",
     ]);
     expect(rows[2]?.stopped).toEqual({ source: "esc" });
+  });
+});
+
+describe("parsePlayBubble", () => {
+  it("restores a Play message or reply label from a user bubble's hint", () => {
+    expect(parsePlayBubble({ playMessage: { from: "Lead", messageId: "m1" } })).toEqual({
+      kind: "message",
+      from: "Lead",
+    });
+    expect(parsePlayBubble({ playReply: { from: "Fern", messageId: "m1" } })).toEqual({
+      kind: "reply",
+      from: "Fern",
+    });
+    expect(
+      parsePlayBubble({
+        playReply: { from: "app", messageId: "m2", project: "/w/app", sessionPath: "/s/a.jsonl" },
+      }),
+    ).toEqual({ kind: "reply", from: "app", project: "/w/app", sessionPath: "/s/a.jsonl" });
+    expect(
+      parsePlayBubble({ playMessage: { from: "Kapitan", messageId: "m3", title: "Fix login" } }),
+    ).toEqual({ kind: "message", from: "Kapitan", title: "Fix login" });
+    expect(parsePlayBubble({ command: "/init" })).toBeNull();
+    expect(parsePlayBubble(undefined)).toBeNull();
+  });
+});
+
+describe("/history tool blocks", () => {
+  it("groups each run of tool calls between text, with results and the turn's time", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const messages = [
+      { role: "user", content: "fix the build" },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Looking." },
+          { type: "tool_call", id: "a", name: "bash", args: { command: "pnpm test" } },
+          { type: "tool_call", id: "b", name: "read", args: { file_path: "src/a.ts", limit: 5 } },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          { toolCallId: "a", content: "1 failed", isError: true },
+          { toolCallId: "b", content: [{ type: "text", text: "export {}" }] },
+        ],
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_call",
+            id: "c",
+            name: "write",
+            args: { file_path: "w.ts", content: "x".repeat(9_000) },
+          },
+          { type: "tool_call", id: "d", name: "subagent", args: { agent: "scout" } },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          { toolCallId: "c", content: "ok" },
+          { toolCallId: "d", content: "ok" },
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "Fixed." }] },
+    ];
+    const times = new Map<unknown, number>([
+      [messages[0], 1_000],
+      [messages[1], 2_000],
+      [messages[3], 3_000],
+      [messages[5], 13_000],
+    ]);
+    const history = await buildHistory({
+      getMessages: () => messages,
+      getMessageTime: (msg: unknown) => times.get(msg),
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0]);
+    const blocks = history.filter((row) => row.tools);
+    // Two assistant messages in a row with no text between: one block.
+    expect(blocks).toHaveLength(1);
+    const tools = blocks[0]!.tools!;
+    expect(tools.calls.map((c) => [c.id, c.name, c.isError])).toEqual([
+      ["a", "bash", true],
+      ["b", "read", false],
+      ["c", "write", false],
+    ]);
+    expect(tools.calls[0]!.result).toBe("1 failed");
+    expect(tools.calls[1]!.result).toBe("export {}");
+    // Only the arguments a row is worded from travel; file bodies stay home.
+    expect(tools.calls[2]!.args).toEqual({ file_path: "w.ts" });
+    expect(tools.turnMs).toBe(12_000);
+    expect(history.some((row) => row.subagentGroup)).toBe(true);
   });
 });

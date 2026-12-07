@@ -5,6 +5,8 @@ import type { ChildProcess } from "node:child_process";
 import type { RunOutcome } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import type { HfPullState, WorkspaceMode } from "@kenkaiiii/gg-protocol";
 import type { FixAllRunner } from "./fix-all-runner.js";
+import type { AskUserBridge } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
+import type { PlayHint } from "./play-mail.js";
 
 export interface SseClient {
   id: number;
@@ -49,6 +51,8 @@ export interface SessionContext {
   holdsState: () => boolean;
   /** Waiting on the user: a plan to review or an open question. */
   awaitsUser: () => boolean;
+  /** A plan waits for review and no question is open. */
+  planReady: () => boolean;
   /**
    * The folder this window reads git state from (a Goal window: its project
    * folder, not the goal folder). Absent for contexts without git state.
@@ -58,6 +62,16 @@ export interface SessionContext {
   ggWorktreeOf?: () => string | null;
   /** Its Fix all runner (code windows on a project), or null. */
   fixAll?: () => FixAllRunner | null;
+  /** The Play channel this session belongs to (its captain, or a coder), or null. */
+  playChannelId?: string | null;
+  /** A Play coder's project, or null (the captain, or not Play). */
+  playProject?: string | null;
+  /** Its open ask_user questions (Play's requests tray answers them). */
+  asks?: AskUserBridge;
+  /** Play sessions: run one delivered message, its bubble marked with the sender. */
+  playPrompt?: (text: string, hint: PlayHint) => Promise<void>;
+  /** Play sessions: the final assistant text of the latest run. */
+  lastAnswer?: () => string;
 }
 
 /** The sidecar's running `ollama pull`: the wire state plus its process. */

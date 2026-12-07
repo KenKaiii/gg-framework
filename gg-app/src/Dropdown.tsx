@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import { FloatingSurface } from "./FloatingSurface";
 import { useScrollEdges } from "./popover";
 
@@ -189,7 +189,7 @@ export function Dropdown({
         onKeyDown={onTriggerKeyDown}
       >
         <span className="dropdown-value">{selected?.label ?? placeholder}</span>
-        <PixelIcon name="chev" className="dropdown-chevron" />
+        <SolarIcon name="chev" className="dropdown-chevron" />
       </button>
       <FloatingSurface>
         {open && !unavailable && (
@@ -223,7 +223,7 @@ export function Dropdown({
                     )}
                   </span>
                   {option.value === value && (
-                    <PixelIcon name="check" className="dropdown-option-check" />
+                    <SolarIcon name="check" className="dropdown-option-check" />
                   )}
                 </div>
               ))}

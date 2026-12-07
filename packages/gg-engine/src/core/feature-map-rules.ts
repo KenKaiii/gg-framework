@@ -4,7 +4,7 @@ import path from "node:path";
 import type { FeatureMapAction } from "@kenkaiiii/gg-protocol";
 import { action, DONE, plural, type CheckContext } from "./feature-map-checks.js";
 import { UNCHARTED } from "./feature-map-scan.js";
-import { isTestPath } from "./project-health-scan.js";
+import { isTestPath } from "./source-paths.js";
 
 // Project rules: checks that only make sense for one codebase. Each runs only when the project's
 // AGENTS.md states the rule, and every finding quotes that line, so the map never invents a

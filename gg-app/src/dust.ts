@@ -10,12 +10,12 @@ import { prefersReducedMotion } from "./transcript-motion";
 
 /** Everything that takes dust, inside the Studio shell. */
 export const DUST_SELECTOR =
-  ".studio :is(.key, .settings-tab, .cs-pill, .send, .side-row, .srow, .rbtn, .card, [data-dust])";
+  ":is(.studio, .modal) :is(.key, .btn, .ghost, .settings-tab, .cs-pill, .send, .side-row, .srow, .rbtn, .deck-option, .card, [data-dust])";
 const GRAIN = ".card";
-const SOFT = ".side-row, .srow, .rbtn";
+const SOFT = ".side-row, .srow, .rbtn, .deck-option";
 const OFF = '[aria-disabled="true"], :disabled, [data-dust="off"]';
 const HELD =
-  '[aria-pressed="true"], [role="radio"][aria-checked="true"], [aria-current="true"], [aria-current="page"], [aria-expanded="true"], [aria-selected="true"]';
+  '[aria-pressed="true"], [role="radio"][aria-checked="true"], [role="checkbox"][aria-checked="true"], [aria-current="true"], [aria-current="page"], [aria-expanded="true"], [aria-selected="true"]';
 
 interface DustState {
   readonly el: HTMLElement;
@@ -58,6 +58,8 @@ function stateOf(el: HTMLElement): DustState {
     const cv = document.createElement("canvas");
     cv.className = "dust";
     cv.setAttribute("aria-hidden", "true");
+    // One fill per control: a canvas this module doesn't own would hold its last frame.
+    el.querySelectorAll(":scope > canvas.dust").forEach((old) => old.remove());
     el.prepend(cv);
     o = {
       el,
@@ -98,7 +100,7 @@ function draw(o: DustState, t: number): void {
   const cols = Math.ceil(W / cw);
   const rows = Math.ceil(H / ch);
   const grain = o.el.matches(GRAIN);
-  const primary = o.el.matches('.primary, [data-primary="true"]');
+  const primary = o.el.matches('.primary, .btn-primary, [data-primary="true"]');
   const soft = o.el.matches(SOFT);
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
@@ -235,7 +237,11 @@ export function installDust(doc: Document = document): () => void {
           r.addedNodes.forEach((n) => {
             if (n instanceof HTMLElement && n.className !== "dust") {
               if (n.matches(DUST_SELECTOR)) scanDust(n.parentNode ?? doc);
-              else if (n.querySelector(".card, [aria-pressed], [aria-current], [aria-expanded]"))
+              else if (
+                n.querySelector(
+                  '.card, [aria-pressed], [aria-current], [aria-expanded], [aria-checked="true"]',
+                )
+              )
                 scanDust(n);
             }
           });
@@ -246,9 +252,18 @@ export function installDust(doc: Document = document): () => void {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["aria-pressed", "aria-current", "aria-expanded", "aria-selected"],
+      attributeFilter: [
+        "aria-pressed",
+        "aria-current",
+        "aria-expanded",
+        "aria-selected",
+        "aria-checked",
+      ],
     });
   }
+  // A reinstall (a hot reload in dev) starts clean: the last install's canvases
+  // are frozen at whatever they last drew, so a key held then stays dusted.
+  doc.querySelectorAll(`${DUST_SELECTOR} > canvas.dust`).forEach((old) => old.remove());
   scanDust(doc);
   return () => {
     doc.removeEventListener("pointerover", over);

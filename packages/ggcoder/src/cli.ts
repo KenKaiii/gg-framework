@@ -433,7 +433,7 @@ function main(): void {
     if (p === "huggingface") return "moonshotai/Kimi-K2.7-Code";
     if (p === "opencode") return "opencode/kimi-k3";
     if (p === "opencode-go") return "opencode-go/kimi-k3";
-    if (p === "openrouter") return "qwen/qwen3.8-max";
+    if (p === "openrouter") return "qwen/qwen3.8-max-0902";
     if (p === "sakana") return "fugu";
     if (p === "xai") return "grok-4.7";
     return "claude-opus-5-5";

@@ -55,6 +55,7 @@ import type {
   RadioStation,
   BlockedSkill,
   SlashCommandInfo as SlashCommand,
+  SkillInfo,
   TrophyTier,
   TrophyView as Trophy,
   TrophySnapshot,
@@ -80,8 +81,38 @@ import type {
   PrCardData,
   PrRef,
   PrStatus,
+  PlayAskQuestion as PlayAskQuestionView,
+  PlayBubble,
+  PlayChannel,
+  PlayChannelCreateInput,
+  PlayChannelState,
+  PlayChannelUpdateInput,
+  PlayCoderState,
+  PlayCoderStatus,
+  PlayCritter,
+  PlayJobRecord,
+  PlayLead,
+  PlayRequest,
+  PlayState,
+  PlayTint,
+  PlayWatch,
 } from "@kenkaiiii/gg-protocol";
 export type {
+  PlayAskQuestionView,
+  PlayBubble,
+  PlayChannel,
+  PlayChannelCreateInput,
+  PlayChannelState,
+  PlayChannelUpdateInput,
+  PlayCoderState,
+  PlayCoderStatus,
+  PlayCritter,
+  PlayJobRecord,
+  PlayLead,
+  PlayRequest,
+  PlayState,
+  PlayTint,
+  PlayWatch,
   PrAnswer,
   PrCardData,
   PrRef,
@@ -124,6 +155,7 @@ export type {
   RadioStation,
   BlockedSkill,
   SlashCommand,
+  SkillInfo,
   TrophyTier,
   Trophy,
   TrophySnapshot,
@@ -288,6 +320,10 @@ export interface AgentState {
   worktreeOf?: string | null;
   /** The same, only for a GG-made worktree (`~/.gg/worktrees`): the sidebar lists it under that project. */
   ggWorktreeOf?: string | null;
+  /** A Play session (a channel's captain or a coder): its window reports mode "play". */
+  play?: boolean;
+  /** A Play session's channel, and its coder's project (null: the captain). Absent on older sidecars. */
+  playAt?: { channelId: string; project: string | null } | null;
   /** True when the project cwd is inside a git work tree. */
   isGitRepo?: boolean;
   /** Tracked, staged, and untracked files not yet committed. */
@@ -301,9 +337,6 @@ export interface AgentState {
   gitHubRepoUrl?: string | null;
   /** GitHub Actions for the current commit; null when no runs are available. */
   gitHubCI?: GitHubCI | null;
-  /** Raw Project Health from the sidecar (code mode); validate with
-   *  `parseProjectHealth` before use. null until the first scan lands. */
-  projectHealth?: unknown;
   /** Extra workspace roots added with /add-dir. Absent on older sidecars. */
   additionalRoots?: string[];
   /** True when the active model can accept native video input. */
@@ -1259,9 +1292,24 @@ export interface HistoryEntry {
   prCard?: PrCardData;
   /** On a user row: the PR card this message answered. */
   prAnswer?: PrAnswer;
+  /** On a user row: a Play message or reply, and who sent it. */
+  play?: PlayBubble;
   /** Tool-produced images rendered inline (same as live `images` items),
    *  reconstructed from ImageContent blocks in persisted tool results. */
   toolImages?: Array<{ src: string; path?: string }>;
+  /** A run of tool calls between reply text (same as live `tools` items). */
+  tools?: {
+    calls: Array<{
+      id: string;
+      name: string;
+      args: Record<string, unknown>;
+      isError: boolean;
+      result?: string;
+      at?: number;
+    }>;
+    /** The turn's last block: the turn's time, for "Worked for …". */
+    turnMs?: number;
+  };
   /** Sub-agent delegation group (same as live `subagent_group` items). */
   subagentGroup?: Array<{
     agentName?: string;
@@ -1818,6 +1866,18 @@ export async function listCommands(): Promise<SlashCommand[]> {
   }
 }
 
+/** List the skills the `$` picker offers; empty when the sidecar can't say. */
+export async function listSkills(): Promise<SkillInfo[]> {
+  try {
+    await waitForReady();
+    const res = await invoke<{ skills: SkillInfo[] }>("agent_skills");
+    return res.skills ?? [];
+  } catch (e) {
+    await logError(`agent_skills failed: ${String(e)}`);
+    return [];
+  }
+}
+
 /**
  * List models available to the logged-in providers, or `null` when the fetch
  * itself failed.
@@ -2067,6 +2127,102 @@ export async function setCritterModel(
   model: string | null,
 ): Promise<{ critterModel: string | null }> {
   return invoke<{ critterModel: string | null }>("agent_set_critter_model", { model });
+}
+
+// ── Play ─────────────────────────────────────────────────────────────────
+
+/** Play's channels, each captain's and coder's status and the open requests; kept current by `play_state` events. */
+export async function getPlayState(): Promise<PlayState> {
+  await waitForReady();
+  return invoke<PlayState>("agent_play_state");
+}
+
+/** Start a channel from its name; it gets its own captain. */
+export async function createPlayChannel(input: PlayChannelCreateInput): Promise<PlayChannel> {
+  await waitForReady();
+  const res = await invoke<{ channel: PlayChannel }>("agent_play_channel_create", { input });
+  return res.channel;
+}
+
+/** Rename a channel, or turn its CI or PR watcher on or off. */
+export async function updatePlayChannel(
+  id: string,
+  input: PlayChannelUpdateInput,
+): Promise<PlayChannel> {
+  await waitForReady();
+  const res = await invoke<{ channel: PlayChannel }>("agent_play_channel_update", { id, input });
+  return res.channel;
+}
+
+/** Turn one project's CI or PR watcher on or off. */
+export function setPlayProjectWatch(
+  id: string,
+  folder: string,
+  watch: Partial<PlayWatch>,
+): Promise<PlayChannel> {
+  return updatePlayChannel(id, { projectWatch: { folder, watch } });
+}
+
+/**
+ * Add one more project to a channel (it's read and described); returns the new list.
+ * `watch` sets its own watchers, else it uses the channel's default.
+ */
+export async function addPlayFolder(
+  id: string,
+  path: string,
+  watch?: Partial<PlayWatch>,
+): Promise<string[]> {
+  await waitForReady();
+  const res = await invoke<{ folders: string[] }>("agent_play_folder_add", {
+    id,
+    path,
+    ...(watch ? { watch } : {}),
+  });
+  return res.folders;
+}
+
+/** Take a project off a channel's list; returns the new list. */
+export async function removePlayFolder(id: string, path: string): Promise<string[]> {
+  await waitForReady();
+  const res = await invoke<{ folders: string[] }>("agent_play_folder_remove", { id, path });
+  return res.folders;
+}
+
+/** Set a channel project's description; returns the channel's descriptions. */
+export async function setPlayProjectAbout(
+  id: string,
+  folder: string,
+  text: string,
+): Promise<Record<string, string>> {
+  await waitForReady();
+  const res = await invoke<{ about: Record<string, string> }>("agent_play_about_set", {
+    id,
+    folder,
+    text,
+  });
+  return res.about;
+}
+
+/** Read a channel project again; its new description arrives with the next play state. */
+export async function refreshPlayProjectAbout(id: string, folder: string): Promise<void> {
+  await waitForReady();
+  await invoke("agent_play_about_refresh", { id, folder });
+}
+
+/** Delete a channel; its conversations stay where they were stored. */
+export async function removePlayChannel(id: string): Promise<void> {
+  await waitForReady();
+  await invoke("agent_play_channel_remove", { id });
+}
+
+/** Answer a captain's or coder's open question from the requests tray. */
+export async function answerPlayRequest(
+  sessionId: string,
+  askId: string,
+  answers: Record<string, string | string[]>,
+): Promise<void> {
+  await waitForReady();
+  await invoke("agent_play_answer", { sessionId, askId, answers });
 }
 
 /** Delete a Goal: its folder and coordinator sessions. Attached context is untouched. */
@@ -2407,11 +2563,15 @@ export async function onWindowOrder(cb: (e: WindowOrderEvent) => void): Promise<
 
 // ── Live sessions across windows (Rust's window_sessions.rs) ───────────────
 
-/** A session's state as the sidebar shows it. */
-export type SessionStatus = "run" | "ask" | "bad" | "ok" | "stop" | "idle";
+/**
+ * A session's state as the sidebar shows it. `ask`: a question waits on you;
+ * `plan`: a plan waits for review; `limited`: it hit a usage or rate limit.
+ */
+export type SessionStatus = "run" | "ask" | "plan" | "limited" | "bad" | "ok" | "stop" | "idle";
 
 /** The kind of session a window holds; a Goal is a code window with a goal. */
-export type WindowSessionMode = "code" | "chat" | "goal" | "motion";
+/** "play": a Play session, which Code's, Chat's and Motion's lists all skip. */
+export type WindowSessionMode = "code" | "chat" | "goal" | "motion" | "play";
 
 /** What one workspace window is working on right now. */
 export interface WindowSession {

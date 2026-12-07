@@ -113,7 +113,11 @@ export function ScheduleHint({ input, caret, onPickInterval }: Props): React.Rea
       <div className="schedule-presets">
         <span className="schedule-presets-label">every</span>
         {INTERVAL_PRESETS.map((preset) => (
-          <button key={preset} className="schedule-preset" onClick={() => onPickInterval(preset)}>
+          <button
+            key={preset}
+            className="key key-sm schedule-preset"
+            onClick={() => onPickInterval(preset)}
+          >
             {preset}
           </button>
         ))}

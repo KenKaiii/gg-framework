@@ -194,7 +194,7 @@
   }
 }
 
-/* Nothing to commit: a quiet pixel check and the word, in sentence case. */
+/* Nothing to commit: a quiet check and the word, in sentence case. */
 .clean-mark {
   display: inline-flex;
   align-items: center;
@@ -272,7 +272,7 @@
   margin-left: var(--space-2);
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -293,11 +293,11 @@
   outline-offset: 1px;
 }
 
-/* ── The deck ── */
+/* ── The deck: the field (message box or a panel), its footer below ── */
 .deck {
-  /* One leading gutter for every row (status, notices, message box, panels),
-     and one 8px column for each row's marker (status light, notice dot), so
-     their left edges line up down the deck. */
+  /* One leading gutter for every row in the field (notices, message box,
+     panels), and one 8px column for each row's marker (notice dot), so their
+     left edges line up down the deck. */
   --deck-gutter: var(--space-6);
   position: relative;
   z-index: 3;
@@ -306,28 +306,35 @@
   flex-direction: column;
   justify-content: flex-end;
   /* The same centred column as the transcript (see --gutter in App.css). */
-  margin: var(--space-2) var(--gutter) var(--space-5);
+  margin: var(--space-2) var(--gutter) var(--space-3);
+  container: deck / inline-size;
+}
+.deck > *,
+.deck-box > * {
+  flex-shrink: 0;
+}
+.deck-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface-1);
   box-shadow:
     inset 0 1px 0 var(--key-hi),
     var(--deck-shadow);
-  container: deck / inline-size;
 }
-.deck[data-plan-mode] {
+.deck[data-plan-mode] > .deck-box {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--primary) 70%, transparent);
-}
-.deck > * {
-  flex-shrink: 0;
 }
 .deck-spacer {
   flex: 1 1 auto;
 }
 
-/* The status line and message box. Away (a panel is up), they leave the flow
-   but keep their width and state; back, they fade in where they already are. */
+/* The message box. Away (a panel is up), it leaves the flow but keeps its
+   width and state; back, it fades in where it already is. */
 .deck-main {
   transition: opacity var(--dur-pop-in) var(--ease-out);
 }
@@ -342,32 +349,20 @@
   transition: none;
 }
 
-/* Status line: one row, never wraps. Long steps and errors end in "…". */
-.deck-status {
-  display: flex;
-  align-items: center;
+/* The plan review's footer: the mode and where the decision stands, one row. */
+.plan-review-foot > [role="status"] {
+  flex: 0 1 auto;
   min-width: 0;
-  border-bottom: 1px dashed var(--border-strong);
-}
-.deck-status > .task-activity {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.deck .statusrow {
-  /* One line tall in every state: a Plan or Fixes badge must not push the
-     message box's top edge when it comes or goes. */
-  box-sizing: border-box;
-  height: calc(var(--fs-sm) * 1.35 + 2 * var(--space-3));
-  padding: var(--space-3) var(--deck-gutter);
-  border-top: 0;
+  padding: 0 var(--space-2);
   font-size: var(--fs-sm);
-  line-height: 1.35;
+  line-height: 28px;
 }
-.deck .statusrow .activity-label-reveal {
+.plan-review-word {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
-}
-.deck .activity-meta {
-  font-size: var(--fs-xs);
 }
 .deck-flag {
   flex: none;
@@ -378,17 +373,7 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-/* Plan progress: one bar and a count, the same size at 5 steps or 50. */
-.plan-steps-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-.plan-steps-word {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-}
+/* A progress bar on a footer key (Fix all), and the context gauge. */
 .plan-steps-bar,
 .cbar {
   position: relative;
@@ -410,47 +395,20 @@
   background: var(--primary-fill);
   transition: width var(--t-out);
 }
-.plan-steps-count {
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--well);
-  color: var(--text);
-  font-size: var(--fs-xs);
-}
-
-/* Fix all: the Plan badge's anatomy as a key that opens the Fixes panel. It stays after a run
+/* Fix all: a footer key that opens the Fixes panel. It stays after a run
    ends (its summary) until dismissed, so it isn't tied to the agent working. */
-/* Doubled class: outranks .plan-steps-running's spacing wherever the sheets load. */
-.fixes-badge.plan-steps-running {
-  appearance: none;
-  border: 0;
-  margin-left: auto;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  background: transparent;
+.fixes-key .plan-steps-bar {
+  width: 32px;
+}
+.fixes-key .fixes-word {
   color: var(--text);
-  font: inherit;
-  line-height: 1.3;
-  cursor: pointer;
-  transition: background-color var(--t-fast);
-}
-.plan-steps-running + .fixes-badge.plan-steps-running {
-  margin-left: var(--space-4);
-}
-.fixes-badge:hover,
-.fixes-badge[aria-expanded="true"] {
-  background: var(--wash);
-}
-.fixes-badge:focus-visible {
-  outline: 2px solid var(--bright);
-  outline-offset: 1px;
 }
 .fixes-note {
   color: var(--text-muted);
   font-size: var(--fs-xs);
   font-weight: 500;
 }
-.fixes-badge[data-tone="waiting"] .fixes-note {
+.fixes-key[data-tone="waiting"] .fixes-note {
   color: var(--text);
 }
 
@@ -474,9 +432,9 @@
   background: transparent;
   box-shadow: none;
 }
-/* Attach: its glyph's left edge sits on the gutter, where the status line's
-   and the notice's words start. The 30px hit area keeps its size; only where
-   it sits moves (the glyph is 15px, centred). */
+/* The leading + (attach): its glyph's left edge sits on the gutter, where the
+   notice's words start. The 30px hit area keeps its size; only where it sits
+   moves (the glyph is about 15px, centred). */
 .deck .inputrow > .icon-circle:first-of-type {
   margin-left: calc(-1 * (30px - 15px) / 2);
 }
@@ -491,6 +449,21 @@
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.25),
     0 1px 0 var(--key-edge);
+}
+/* The box is one row tall now: Stop's rings pulse out only as far as its edge. */
+.deck .icon-circle-stop::before,
+.deck .icon-circle-stop::after {
+  animation-name: stop-ripple-tight;
+}
+@keyframes stop-ripple-tight {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
 }
 .deck .icon-circle-primary:disabled {
   background: var(--key);
@@ -580,11 +553,9 @@
   }
 }
 
-/* ── The send key's pixels (SendGlyph) ──
-   Empty: a faint arrow. A draft: it fills bottom-up, a row at a time, each
-   pixel stepping through the ramp (░▒▓█). Send: it shoots out the top with a
-   trail cooling from coral, and the next one rises in. Running: the stop
-   square builds outward from its centre. */
+/* ── The send key's face (SendGlyph): Solar's arrow ──
+   Empty: a faint arrow. A draft: it brightens. Send: a copy flies out the top
+   in coral and the next one rises in. Running: the stop square fades in. */
 .sk-clip {
   display: grid;
   place-items: center;
@@ -596,45 +567,39 @@
 }
 .sk {
   display: block;
+  grid-area: 1 / 1;
   overflow: visible;
 }
-.sk rect,
-.sk-ghost {
-  fill: currentColor;
-}
-.sk-arrow rect {
+.sk-arrow {
   opacity: 0.75;
-  transition: opacity 160ms steps(3, end);
-  /* Emptying drains from the top. */
-  transition-delay: calc(var(--r) * 22ms);
+  transition: opacity 160ms var(--ease-out);
 }
-.send-key[data-armed] .sk-arrow rect {
+.send-key[data-armed] .sk-arrow {
   opacity: 1;
-  transition-delay: calc((6 - var(--r)) * 30ms);
 }
-.send-key.icon-circle-stop .sk-arrow rect {
+.send-key.icon-circle-stop .sk-arrow {
   opacity: 0;
   transition-duration: 0s;
-  transition-delay: 0s;
 }
-.sk-stop rect {
+.sk-stop {
   opacity: 0;
-  transition: opacity 120ms steps(3, end);
-  transition-delay: calc((2 - var(--ring)) * 30ms);
+  transform: scale(0.6);
+  transition:
+    opacity 120ms var(--ease-out),
+    transform 160ms var(--ease-out);
 }
-.send-key.icon-circle-stop .sk-stop rect {
+.send-key.icon-circle-stop .sk-stop {
   opacity: 1;
-  transition-delay: calc(140ms + var(--ring) * 60ms);
+  transform: none;
+  transition-delay: 140ms;
 }
-.sk-ghost {
+.sk-fly {
+  color: var(--heat);
   opacity: 0;
-  animation: sk-fly 380ms steps(7, end) calc(var(--i) * 50ms) both;
-}
-.sk-ghost:not(:first-child) {
-  fill: var(--heat);
+  animation: sk-fly 380ms var(--ease-out) both;
 }
 .sk-arrow[data-rise] {
-  animation: sk-rise 280ms steps(5, end) 260ms both;
+  animation: sk-rise 280ms var(--ease-out) 260ms both;
 }
 @keyframes enhance-sweep {
   from {
@@ -647,10 +612,10 @@
 @keyframes sk-fly {
   from {
     transform: translateY(0);
-    opacity: calc(1 - var(--i) * 0.3);
+    opacity: 1;
   }
   to {
-    transform: translateY(-11px);
+    transform: translateY(-14px);
     opacity: 0;
   }
 }
@@ -665,7 +630,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sk rect {
+  .sk-arrow,
+  .sk-stop {
     transition: none;
   }
   .sk-arrow[data-rise] {
@@ -676,7 +642,7 @@
   }
 }
 @media (forced-colors: active) {
-  .sk-arrow rect {
+  .sk-arrow {
     opacity: 1;
   }
   .sk-fly {
@@ -684,17 +650,13 @@
   }
 }
 
-/* ── Readout rail ── */
+/* ── The footer: readouts under the field, outside it ── */
 .deck-rail {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-3) var(--space-4) var(--space-4);
-}
-/* The paperclip's glyph (centred in its 28px key) lands on the panels' 12px gutter. */
-.deck-rail:has(> .attach-key:first-child) {
-  padding-left: var(--space-3);
+  padding: var(--space-2) var(--space-1) 0;
 }
 .rail-key {
   flex: none;
@@ -704,9 +666,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.branch-key .rail-label {
+/* project › branch: the place quiet, the branch in ink. */
+.branch-key {
+  gap: var(--space-2);
+  min-width: 0;
+}
+.branch-key .crumb-project,
+.branch-key .crumb-sep {
+  color: var(--text-dim);
+}
+.branch-key .crumb-branch {
   font-weight: 600;
   color: var(--text);
+}
+.deck-rail .deck-flag {
+  margin: 0 var(--space-2);
 }
 .ctx-key[data-hot] .cbar::before {
   background: var(--bright);
@@ -724,6 +698,15 @@
 }
 .model-key .well {
   min-width: 0;
+}
+.model-key .pmark {
+  flex: none;
+}
+/* The thinking level after the model's name, quieter: "Opus 5.5 High". */
+.model-key .model-effort {
+  flex: none;
+  color: var(--text-dim);
+  font-weight: 400;
 }
 /* Real-money models (Claude fast mode) wear the same amber as a nearly full
    context: worth noticing, not an error. */
@@ -781,10 +764,6 @@
   padding: 0 var(--space-5);
   border: 0;
   border-radius: var(--radius-button);
-  background: var(--key);
-  box-shadow:
-    inset 0 1px 0 var(--key-hi),
-    0 1px 0 var(--key-edge);
   font-size: var(--fs-sm);
 }
 
@@ -856,7 +835,8 @@
 }
 .deck-option {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  /* Logo, name, note, context size, star. */
+  grid-template-columns: 16px auto minmax(0, 1fr) auto 16px;
   align-items: center;
   gap: var(--space-4);
   min-height: 28px;
@@ -904,6 +884,89 @@
   font-size: var(--fs-xs);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+}
+.opt-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* The star shows on the row under the pointer or keys, and stays once set. */
+.opt-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  opacity: 0;
+  transition:
+    opacity var(--t-fast),
+    color var(--t-fast);
+}
+.deck-option[aria-selected="true"] .opt-star,
+.opt-star[data-on] {
+  opacity: 1;
+}
+.opt-star:hover {
+  color: var(--text);
+}
+.opt-star[data-on] {
+  color: var(--warning);
+}
+@media (hover: none) {
+  .opt-star {
+    opacity: 1;
+  }
+}
+/* The provider strip: every provider's logo, then its models below. */
+.model-tabs {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.model-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast),
+    color var(--t-fast);
+}
+.model-tab:hover {
+  background: var(--wash);
+  color: var(--text);
+}
+.model-tab[aria-selected="true"] {
+  background: var(--wash);
+  color: var(--bright);
+}
+/* Hugging Face's yellow face all but vanishes on paper: a hairline edge keeps its shape. */
+:root[data-theme="light"] .pmark[data-mark="huggingface"][data-tone="color"] {
+  filter: drop-shadow(0 0 0.6px var(--text-dim));
+}
+.model-tab:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.model-search {
+  border-top: 0;
+  border-bottom: 1px solid var(--hairline);
+}
+/* Thinking, at the foot like Zeron's reasoning control. */
+.model-reasoning {
+  border-top: 1px solid var(--hairline);
+}
+.model-reasoning-label {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
 }
 .deck-field {
   display: flex;
@@ -1086,49 +1149,6 @@
 .level-row {
   flex-wrap: wrap;
   row-gap: var(--space-3);
-}
-/* Project Health in Usage: the same meter as the others, a key to its tool. */
-.meter-link {
-  height: 26px;
-  margin: 0 calc(-1 * var(--space-3));
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-button);
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-  transition: background-color var(--t-fast);
-}
-.meter-link:hover {
-  background: rgb(var(--ink-rgb) / 0.05);
-}
-.health-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-.health-panel .health-list {
-  margin: 0;
-  padding: 0;
-}
-.health-panel .health-category {
-  padding: var(--space-6) 0;
-  border-top: 1px solid var(--hairline);
-}
-/* The summary's bar: a fixed run of cells between "Score" and the number. */
-.health-summary-bar {
-  width: 112px;
-}
-.health-foot {
-  position: sticky;
-  bottom: calc(-1 * var(--space-5));
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin: 0 calc(-1 * var(--space-6)) calc(-1 * var(--space-5));
-  padding: var(--space-4) var(--space-6);
-  border-top: 1px solid var(--hairline);
-  background: var(--surface-1);
 }
 .level-key {
   padding-left: 3px;

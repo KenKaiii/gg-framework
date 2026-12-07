@@ -10,10 +10,13 @@
 // not the Studio's ~11fps ticker: it answers the pointer and the scroll
 // directly, and at 11fps that read as lag.
 import { useEffect, useRef } from "react";
+import type { PlayCritter } from "./agent";
 import { asciiHash } from "./ascii-ground";
 import { ASCII_FAMILY } from "./ascii-metrics";
-import { silhouetteFor, type SilhouettePair } from "./critter-silhouette";
+import { dotLookFor } from "./CritterMark";
+import { TINT_FALLBACK, drawDots, motionFor, type CritterMood } from "./dot-critter";
 import { heatRgb, inkRgb, mixRgb, tokenRgb, useThemeName } from "./studio-ink";
+import { TERRAINS, pickTerrain, terrainGlyph } from "./terrain";
 import { prefersReducedMotion } from "./transcript-motion";
 import { laneSize } from "./useGroundFit";
 import { readMotionLevel, subscribeMotion } from "./window-motion";
@@ -50,11 +53,9 @@ export function crewPx(width: number): number {
   return Math.max(2, Math.round(laneSize(width) / 9));
 }
 
-/** Pure: the ground's character at a cell, densest on the bottom row. */
-export function groundGlyph(col: number, row: 0 | 1): string {
-  const n = asciiHash(col, row + 7);
-  if (row === 0) return n < 0.55 ? "░" : n < 0.85 ? "▒" : " ";
-  return n < 0.3 ? "▒" : "▓";
+/** Pure: a crew critter's box edge in px, from its cell size. */
+export function crewBox(px: number): number {
+  return px * 9;
 }
 
 const STEP_HEADING =
@@ -75,11 +76,9 @@ export function stepItemsIn(root: ParentNode | null): HTMLLIElement[] {
   return [];
 }
 
-type Rows = readonly (readonly boolean[])[];
-
 interface Walker {
-  readonly pair: SilhouettePair;
-  readonly sit: Rows;
+  readonly look: PlayCritter;
+  readonly motion: ReturnType<typeof motionFor>;
   x: number;
   dir: 1 | -1;
   readonly lo: number;
@@ -122,32 +121,28 @@ interface Props {
   random?: () => number;
 }
 
-function sitting(pair: SilhouettePair): Rows {
-  // Eyes on the floor: a row shorter.
-  const rows = pair.frames[0].rows;
-  const mid = Math.floor(rows.length / 2);
-  return rows.filter((_, i) => i !== mid);
-}
-
-function paintRows(
+/** One crew critter as Play's dot creature, standing on `bottom` and facing its way. */
+function paintCritter(
   g: CanvasRenderingContext2D,
-  rows: Rows,
+  w: Walker,
   x: number,
   bottom: number,
-  px: number,
-  color: string,
-  flip: boolean,
+  box: number,
+  mood: CritterMood,
+  t: number,
+  rgb: string,
+  still: boolean,
 ): void {
-  g.fillStyle = color;
-  const h = rows.length;
-  rows.forEach((row, r) => {
-    const w = row.length;
-    for (let c = 0; c < w; c++) {
-      if (!row[flip ? w - 1 - c : c]) continue;
-      g.fillRect(Math.round(x + c * px), Math.round(bottom - (h - r) * px), px, px);
-    }
-  });
+  g.save();
+  // Its foot (y≈29 of 32) on the floor, mirrored when it walks left.
+  g.translate(w.dir < 0 ? x + box : x, bottom - box + (box * 2.8) / 32);
+  g.scale(((w.dir < 0 ? -1 : 1) * box) / 32, box / 32);
+  drawDots(g, w.look, box, mood, t, rgb, still, { ...w.motion, react: -1 });
+  g.restore();
 }
+
+const tintOf = (look: PlayCritter): string =>
+  tokenRgb(`--play-${look.tint}`, TINT_FALLBACK[look.tint]);
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
@@ -175,6 +170,8 @@ export function PlanCrew({
     const g = cv?.getContext("2d");
     if (!cv || !g) return;
     const still = prefersReducedMotion();
+    const terrainId = pickTerrain(random);
+    const terrain = TERRAINS[terrainId];
     const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
     const now0 = performance.now() / 1000;
     const sim: Sim = {
@@ -204,11 +201,10 @@ export function PlanCrew({
       cellW = g.measureText("▓").width || 4.8;
       if (sim.walkers.length === 0 && W > 0) {
         sim.walkers = critters.slice(0, 4).map((id, i) => {
-          const pair = silhouetteFor(id);
           const lo = Math.min(0.6, 0.05 + i * 0.18 + random() * 0.05);
           return {
-            pair,
-            sit: sitting(pair),
+            look: dotLookFor(id),
+            motion: motionFor(id),
             x: 20 + i * Math.max(0, (W - 120) / 3),
             dir: i % 2 ? -1 : 1,
             lo,
@@ -252,7 +248,12 @@ export function PlanCrew({
       const ink = inkRgb();
       const heat = heatRgb();
       const dim = tokenRgb("--text-dim", "142,150,161");
+      const groundInk = [
+        tokenRgb(`--play-${terrain.topInk}`, TINT_FALLBACK[terrain.topInk]),
+        tokenRgb(`--play-${terrain.underInk}`, TINT_FALLBACK[terrain.underInk]),
+      ] as const;
       const px = crewPx(W);
+      const box = crewBox(px);
       const fy = CREW_HEIGHT - ROW * 2;
       const age = t - sim.born;
       const now = live.current;
@@ -276,7 +277,7 @@ export function PlanCrew({
             w.hops = 1;
             w.beamOut = t + 0.35 + i * 0.1;
           } else {
-            const ww = w.pair.width * px;
+            const ww = box;
             const dist = w.x + ww / 2 < W / 2 ? w.x + ww : W - w.x;
             w.exitSpeed = Math.max(160, dist / 0.45);
           }
@@ -289,19 +290,21 @@ export function PlanCrew({
       g.font = `${FONT_PX}px ${ASCII_FAMILY}`;
       g.textBaseline = "top";
 
-      // Ground: rises bottom row first; footprints press in coral and cool.
+      // Ground (this showing's terrain): rises bottom row first; footprints press in coral and cool.
       sim.prints = sim.prints.filter((p) => t - p.t < PRINT_LIFE_S);
       const printAt = new Map(sim.prints.map((p) => [p.col, p.t]));
       const cols = Math.ceil(W / cellW);
       for (const r of [0, 1] as const) {
         for (let c = 0; c < cols; c++) {
-          let ch = groundGlyph(c, r);
-          let color = `rgba(${dim},0.55)`;
+          let ch = terrainGlyph(terrainId, c, r);
+          const base = groundInk[r];
+          const alpha = r === 0 ? 0.75 : 0.45;
+          let color = `rgba(${base},${alpha})`;
           const pt = r === 0 ? printAt.get(c) : undefined;
           if (pt !== undefined) {
             const k = 1 - (t - pt) / PRINT_LIFE_S;
             ch = "▒";
-            color = `rgba(${mixRgb(dim, heat, k)},${0.55 + 0.45 * k})`;
+            color = `rgba(${mixRgb(base, heat, k)},${alpha + (1 - alpha) * k})`;
           }
           if (ch === " ") continue;
           if (age < 1 && asciiHash(c, r + 99) > (age - (1 - r) * 0.18) / 0.45) continue;
@@ -368,7 +371,8 @@ export function PlanCrew({
       const stakes = stakeXs(steps, W);
       sim.walkers.forEach((w, i) => {
         if (w.gone) return;
-        const ww = w.pair.width * px;
+        const ww = box;
+        const own = tintOf(w.look);
         if (w.beamIn > 0) {
           const f = (t - w.beamIn) / BEAM_FRAME_S;
           if (f < 0) return;
@@ -376,15 +380,7 @@ export function PlanCrew({
             beam(w.x, ww, f, 1 - Math.abs(f - APPEAR_AT) / BEAM_FRAMES, t, fy);
             if (f < APPEAR_AT) return;
             w.heat = clamp01(1 - (f - APPEAR_AT) / (BEAM_FRAMES - APPEAR_AT));
-            paintRows(
-              g,
-              w.pair.frames[0].rows,
-              w.x,
-              fy + 1,
-              px,
-              `rgb(${mixRgb(ink, heat, w.heat)})`,
-              w.dir < 0,
-            );
+            paintCritter(g, w, w.x, fy + 1, box, "idle", t, mixRgb(own, heat, w.heat), still);
             return;
           }
           w.beamIn = -1;
@@ -450,15 +446,25 @@ export function PlanCrew({
           }
         }
         if (!shown) return;
-        const rows = sits
-          ? w.sit
-          : w.pair.frames[moving && Math.floor(t * 4.5 + i) % 2 ? 1 : 0].rows;
-        paintRows(g, rows, w.x, fy + 1 - lift, px, `rgb(${mixRgb(ink, heat, w.heat)})`, w.dir < 0);
+        const mood: CritterMood = sits ? "asleep" : moving ? "working" : "idle";
+        // A walking critter bobs a cell on its stride.
+        const bob = moving && !still && Math.floor(t * 4.5 + i) % 2 ? px : 0;
+        paintCritter(
+          g,
+          w,
+          w.x,
+          fy + 1 - lift - bob,
+          box,
+          mood,
+          t,
+          mixRgb(own, heat, w.heat),
+          still,
+        );
         if (sits) {
           g.save();
           g.font = `bold 13px ${ASCII_FAMILY}`;
           g.fillStyle = `rgb(${heat})`;
-          g.fillText("?", w.x + ww / 2 - 4, fy - w.sit.length * px - 16 + Math.sin(t * 2.4) * 1.5);
+          g.fillText("?", w.x + ww / 2 - 4, fy - box * 0.8 - 12 + Math.sin(t * 2.4) * 1.5);
           g.restore();
         }
       });

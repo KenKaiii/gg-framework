@@ -198,6 +198,28 @@ describe("AgentSession built-in tool tiering", () => {
     }
   }, 20_000);
 
+  it("withholds built-ins only, so a host tool may take a withheld name", async () => {
+    const own: AgentTool = {
+      name: "send_message",
+      description: "Play's own send_message",
+      parameters: { type: "object", properties: {} } as never,
+      execute: async () => "sent",
+    };
+    const session = await createSession({
+      withoutTools: ["send_message"],
+      additionalTools: [own],
+      coreTools: ["send_message"],
+    });
+    try {
+      const tools = (session as unknown as { tools: AgentTool[] }).tools;
+      const named = tools.filter((t) => t.name === "send_message");
+      expect(named).toHaveLength(1);
+      expect(named[0]?.description).toBe("Play's own send_message");
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
   it("discovers UI libraries in a normal session and executes the promoted tool offline", async () => {
     const session = await createSession();
     try {
@@ -526,6 +548,26 @@ describe("AgentSession caller-supplied skill reload", () => {
       current = [skill("first-skill"), skill("chat-late-skill")];
       await session.newSession();
       expect(skillTool()?.description).toContain("chat-late-skill");
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+});
+
+describe("AgentSession.getSkills", () => {
+  it("lists the skills a user can ask for, without hidden ones", async () => {
+    const skill = (name: string, hidden?: boolean) => ({
+      name,
+      description: `Use when testing ${name}.`,
+      content: `${name} body.`,
+      source: "project",
+      ...(hidden ? { hidden } : {}),
+    });
+    const session = await createSession({ skills: [skill("shown"), skill("secret", true)] });
+    try {
+      expect(session.getSkills()).toEqual([
+        { name: "shown", description: "Use when testing shown." },
+      ]);
     } finally {
       await session.dispose();
     }

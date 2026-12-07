@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import { AsciiHero } from "./AsciiHero";
-import { CritterParade, type ParadeWalker } from "./CritterParade";
-import { PixelMark, type PixelMarkName } from "./PixelMark";
+import { SolarIcon } from "./SolarIcon";
+import type { SolarIconName } from "./solar-icons";
 
 /** A suggestion card: built from what the app already knows (checks, git, setup). */
 export interface HomeCard {
   readonly id: string;
-  readonly icon: PixelMarkName;
+  readonly icon: SolarIconName;
   readonly text: string;
   /** A line more on what the card does, on hover. */
   readonly title?: string;
@@ -14,7 +14,7 @@ export interface HomeCard {
 }
 
 /**
- * The empty-session page: the ASCII hero with the critter parade under it,
+ * The empty-session page: the ASCII hero with the critters on its letters,
  * then suggestions (hidden when there's nothing to suggest) over whatever
  * starts the session: the real message box in a workspace, a start key on a
  * fresh window.
@@ -22,7 +22,7 @@ export interface HomeCard {
 export function HomeView({
   phrases,
   heading,
-  walkers,
+  critters,
   cards,
   lead,
   children,
@@ -30,7 +30,8 @@ export function HomeView({
   /** The hero's phrases and heading, when this page isn't the code one (AsciiHero). */
   readonly phrases?: readonly string[];
   readonly heading?: string;
-  readonly walkers: readonly ParadeWalker[];
+  /** Critter keys that walk on the hero's letters (the projects' folders). */
+  readonly critters: readonly string[];
   readonly cards: readonly HomeCard[];
   /** Left of the cards' header row (version, What's new). */
   readonly lead?: ReactNode;
@@ -38,9 +39,7 @@ export function HomeView({
 }): React.ReactElement {
   return (
     <div className="home2">
-      <AsciiHero phrases={phrases} heading={heading}>
-        <CritterParade walkers={walkers} />
-      </AsciiHero>
+      <AsciiHero phrases={phrases} heading={heading} critters={critters} />
       <div className="bottom">
         {lead && (
           <div className="sugg-head">
@@ -52,7 +51,7 @@ export function HomeView({
             {cards.map((card) => (
               <div key={card.id} role="listitem" className="sugg-item">
                 <button type="button" className="card" title={card.title} onClick={card.onPick}>
-                  <PixelMark name={card.icon} />
+                  <SolarIcon name={card.icon} size={24} />
                   <span>{card.text}</span>
                 </button>
               </div>

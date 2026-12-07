@@ -5,6 +5,7 @@ export type * from "./feature-map.js";
 export type * from "./fix-all.js";
 export type * from "./git.js";
 export type * from "./goals.js";
+export type * from "./play.js";
 export type * from "./progress.js";
 export type * from "./projects.js";
 export type * from "./pr.js";

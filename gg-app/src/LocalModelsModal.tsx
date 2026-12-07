@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { PixelIcon } from "./PixelIcon";
+import { SolarIcon } from "./SolarIcon";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
 import { ListSkeleton } from "./Skeleton";
@@ -356,7 +356,7 @@ export function LocalModelsModal({ onClose }: Props): React.ReactElement {
               onClick={() => void scan()}
               title="Re-check every local endpoint"
             >
-              <PixelIcon name="reload" />
+              <SolarIcon name="reload" />
               {scanning ? "Scanning\u2026" : "Scan"}
             </Pill>
           </>

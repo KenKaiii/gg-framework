@@ -3,12 +3,40 @@
    sidebar and rail, the ASCII pieces and the restyled screens. */
 
 /* ── Dust fill (dust.ts): a ░▒▓ canvas behind each control's label ── */
-.studio :is(.key, .settings-tab, .cs-pill, .send, .side-row, .srow, .rbtn, .card, [data-dust]) {
+/* Modals too: they portal to <body>, outside .studio. */
+:is(.studio, .modal)
+  :is(
+    .key,
+    .btn,
+    .ghost,
+    .settings-tab,
+    .cs-pill,
+    .send,
+    .side-row,
+    .srow,
+    .rbtn,
+    .deck-option,
+    .card,
+    [data-dust]
+  ) {
   position: relative;
   isolation: isolate;
 }
-.studio
-  :is(.key, .settings-tab, .cs-pill, .send, .side-row, .srow, .rbtn, .card, [data-dust])
+:is(.studio, .modal)
+  :is(
+    .key,
+    .btn,
+    .ghost,
+    .settings-tab,
+    .cs-pill,
+    .send,
+    .side-row,
+    .srow,
+    .rbtn,
+    .deck-option,
+    .card,
+    [data-dust]
+  )
   > canvas.dust {
   position: absolute;
   inset: 0;
@@ -18,6 +46,77 @@
   /* Rounded with its control, without clipping the control's own overflow. */
   border-radius: inherit;
   pointer-events: none;
+}
+
+/* Over the dust (hover, or held: pressed, checked, open, current, the active
+   option) every word on a control is bright ink. A dim readout (a key's well,
+   a rail label, a row's note) washes out in the ░▒▓. Filled keys and amber
+   cost notes keep their own ink. */
+:is(.studio, .modal)
+  :is(
+    .key,
+    .btn,
+    .ghost,
+    .settings-tab,
+    .cs-pill,
+    .side-row,
+    .srow,
+    .rbtn,
+    .deck-option,
+    [data-dust]
+  ):not(.primary, .btn-primary, [data-primary="true"]):is(
+    :hover:not(:disabled, [aria-disabled="true"]),
+    [aria-pressed="true"],
+    [role="radio"][aria-checked="true"],
+    [role="checkbox"][aria-checked="true"],
+    [aria-current="true"],
+    [aria-current="page"],
+    [aria-expanded="true"],
+    [aria-selected="true"]
+  ) {
+  color: var(--bright);
+}
+:is(.studio, .modal)
+  :is(
+    .key,
+    .btn,
+    .ghost,
+    .settings-tab,
+    .cs-pill,
+    .side-row,
+    .srow,
+    .rbtn,
+    .deck-option,
+    [data-dust]
+  ):not(.primary, .btn-primary, [data-primary="true"]):is(
+    :hover:not(:disabled, [aria-disabled="true"]),
+    [aria-pressed="true"],
+    [role="radio"][aria-checked="true"],
+    [role="checkbox"][aria-checked="true"],
+    [aria-current="true"],
+    [aria-current="page"],
+    [aria-expanded="true"],
+    [aria-selected="true"]
+  )
+  :is(
+    .well,
+    .rail-label,
+    .model-effort,
+    .srow-hint,
+    .srow-when,
+    .opt-sub,
+    .opt-end,
+    .opt-star,
+    .lb,
+    .ask-panel-key,
+    .ask-panel-hint
+  ):not(.model-cost, [data-paid]) {
+  color: var(--bright);
+}
+/* The model list's active row is the dust, like the sidebar's rows: no key fill. */
+.studio .deck-option[aria-selected="true"] {
+  background: transparent;
+  box-shadow: none;
 }
 
 /* ── The window ──
@@ -60,7 +159,7 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--text-dim);
   line-height: 1.25;
@@ -536,6 +635,30 @@
 .proj-row .sil {
   flex: none;
 }
+/* A project's critter, Play's breed in its own colour (project-critter.ts), drawn straight on the row. */
+.proj-critter {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+/* The project's most urgent session, as a dot on the critter's corner, ringed off the row. */
+.proj-tile-mark {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--glass-solid);
+}
+.proj-tile-mark:is([data-status="ask"], [data-status="plan"]) {
+  background: var(--heat);
+}
+.proj-tile-mark[data-status="limited"] {
+  background: var(--warning);
+}
 /* A project's row folds its sessions away and back; its chevron says which.
    Its keys (on hover or focus): … for the project's menu, + for a new session. */
 .proj-head {
@@ -600,10 +723,10 @@
   font-size: var(--fs-base);
 }
 /* Working, waiting on you, or finished since you last looked: bright until opened. */
-.srow:is([data-state="run"], [data-state="ask"], [data-unread]) {
+.srow:is([data-state="run"], [data-state="ask"], [data-state="plan"], [data-unread]) {
   color: var(--bright);
 }
-.srow:is([data-state="run"], [data-state="ask"], [data-unread]) .t {
+.srow:is([data-state="run"], [data-state="ask"], [data-state="plan"], [data-unread]) .t {
   font-weight: 500;
 }
 /* Pinned items reorder by drag. A grab hand says they can be picked up; the
@@ -678,63 +801,87 @@ html.pin-grabbing * {
 .srow[data-archived] {
   opacity: 0.55;
 }
-/* A session is two lines: its title, then its status word, project and age. */
-.srow:not(.srow-more) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: 1px;
-  height: auto;
-  min-height: 30px;
-  padding-block: 5px;
+/* A session is one line: its title, then a right-hand column with where it
+   belongs (Now, Pinned), its age when it's the open one, and its status. */
+.srow {
+  position: relative;
 }
-.srow-sub {
-  display: flex;
+.srow-end {
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-4);
+  max-width: 45%;
   min-width: 0;
   font-size: var(--fs-xs);
   font-weight: 400;
   color: var(--text-muted);
 }
-/* The mark is scaled to the 11px line (1.5px pixels, crisp on 2x screens) with room before its word. */
-.srow-sub .g {
+/* The mark fills the 11px line, in a fixed column. */
+.srow-end .g {
+  flex: none;
   width: 11px;
   height: 11px;
-  margin-right: var(--space-1);
   font-size: var(--fs-xs);
 }
-.srow-sub .g .pixel-check {
-  width: 10.5px;
-  height: 7.5px;
-}
-.srow-sub .g .pixel-cross {
-  width: 7.5px;
-  height: 7.5px;
-}
-.srow-word,
-.srow-dot,
-.srow-when {
-  flex: none;
-}
-.srow-word {
-  color: var(--text-dim);
+.srow-end .g .solar {
+  width: 11px;
+  height: 11px;
 }
 .srow-hint {
   flex: 0 1 auto;
   min-width: 0;
 }
 .srow-when {
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
-.srow[data-state="ask"] .srow-word {
-  color: var(--heat);
+.srow-mark {
+  flex: none;
+  display: inline-flex;
+}
+/* Done is the one quiet colour at rest besides the project tiles. */
+.srow-end .g[data-status="ok"] {
+  color: var(--success);
+}
+.srow-end .g[data-status="ask"] {
   font-weight: 600;
 }
-.srow:is([data-state="run"], [data-state="bad"]) .srow-word {
-  color: var(--text-secondary);
+/* A project's sessions hang off a line from its tile, each on a soft bend. The
+   line runs down the tile's centre (10px inset + half the 20px tile). */
+.proj-tree {
+  --tree-x: 20px;
+  --tree-bend: 6px;
 }
-.srow[data-state="ok"][data-unread] .srow-word {
-  color: var(--bright);
+.proj-tree > .srow {
+  padding-left: calc(var(--tree-x) + var(--space-10));
+}
+.proj-tree > .srow::before,
+.proj-tree > .srow:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--tree-x) - 0.5px);
+  pointer-events: none;
+}
+/* The bend: down from the row's top, curving into its middle. */
+.proj-tree > .srow::before {
+  top: 0;
+  width: var(--space-6);
+  height: calc(50% + 0.5px);
+  border-left: 1px solid var(--tree-line);
+  border-bottom: 1px solid var(--tree-line);
+  border-bottom-left-radius: var(--tree-bend);
+}
+/* The first bend reaches up to the tile. */
+.proj-tree > .srow:first-child::before {
+  top: calc(-1 * var(--space-2));
+  height: calc(50% + var(--space-2) + 0.5px);
+}
+/* The trunk carries on past every row but the last, through the gap below it. */
+.proj-tree > .srow:not(:last-child)::after {
+  top: calc(50% - var(--tree-bend));
+  bottom: calc(-1 * var(--space-2));
+  border-left: 1px solid var(--tree-line);
 }
 /* How many in a section, beside its name: the shared badge, snug around a number. */
 .side-count {
@@ -881,6 +1028,10 @@ html.pin-grabbing * {
 .g canvas.ring {
   display: block;
 }
+/* The done check is smaller than the circled ×; a heavier stroke keeps it as legible. */
+.g svg[data-icon="check"] path {
+  stroke-width: 2.25;
+}
 /* Marks share one cell, so a change crossfades in place. */
 .g-mark {
   grid-area: 1 / 1;
@@ -898,7 +1049,7 @@ html.pin-grabbing * {
     animation-name: fade-in;
   }
 }
-.srow:is([data-state="run"], [data-state="ask"], [data-unread]) .g,
+.srow:is([data-state="run"], [data-state="ask"], [data-state="plan"], [data-unread]) .g,
 .head-title .g,
 .wtitle .g {
   color: var(--bright);
@@ -910,10 +1061,14 @@ html.pin-grabbing * {
 .srow[data-state="ok"][data-unread] .g {
   color: var(--success);
 }
-/* Needs you: the one mark that keeps the heat, wherever the glyph sits. */
-.g[data-status="ask"] > .g-mark {
+/* Needs you (a question or a plan): the marks that keep the heat, wherever the glyph sits. */
+.g:is([data-status="ask"], [data-status="plan"]) > .g-mark {
   color: var(--heat);
   text-shadow: 0 0 8px var(--heat-bloom);
+}
+/* Hit a limit: it can't go on until the limit resets or you switch models. */
+.g[data-status="limited"] > .g-mark {
+  color: var(--warning);
 }
 
 /* The panel: a see-through grey a step lighter than the glass. */
@@ -1401,15 +1556,12 @@ html.pin-grabbing * {
 }
 
 /* ── The message box: one quiet field, no border; its footer keys are text ── */
-.deck,
-.deck[data-plan-mode] {
+.deck-box,
+.deck[data-plan-mode] > .deck-box {
   border: 0;
   border-radius: var(--radius-bubble);
   background: var(--field-solid);
   box-shadow: none;
-}
-.deck-status {
-  border-bottom: 0;
 }
 .deck .deck-rail .key {
   background: transparent;
@@ -1418,7 +1570,7 @@ html.pin-grabbing * {
 .deck .deck-rail .key:hover:not(:disabled),
 .deck .deck-rail .key:is([aria-expanded="true"], [aria-pressed="true"]) {
   background: var(--wash);
-  color: var(--text);
+  color: var(--bright);
 }
 .plan-steps-bar,
 .cbar {
@@ -1428,9 +1580,6 @@ html.pin-grabbing * {
 .plan-steps-bar::before,
 .cbar::before {
   background: var(--text-muted);
-}
-.plan-steps-count {
-  background: transparent;
 }
 .deck .icon-circle-primary,
 .deck .icon-circle-primary:hover:not(:disabled) {
@@ -1449,7 +1598,7 @@ html.pin-grabbing * {
   color: var(--on-heat);
 }
 
-/* ── Plan steps done in a reply: the status column's pixel check and a quiet
+/* ── Plan steps done in a reply: the status column's check and a quiet
    label in the UI's own type, on the reply's left edge. ── */
 .plan-step-done {
   gap: var(--space-4);
@@ -1490,7 +1639,13 @@ html.pin-grabbing * {
 .transcript > .home2 {
   /* In a session the message box floats below; the page fills what's above it. */
   min-height: 100%;
-  padding: 0 0 var(--space-6);
+  padding: 0;
+}
+/* An empty session's page ends where the message box starts, as on a fresh
+   window's Home: no room kept for the dock's frost, which only matters once a
+   conversation scrolls under it. */
+.studio-main .transcript:has(> .home2) {
+  padding-bottom: var(--dock-h, 0px);
 }
 .home2 .hero {
   /* The phrase sizes itself to this width (asciiFluidStyle), so a side panel shrinks it smoothly. */
@@ -1511,8 +1666,34 @@ html.pin-grabbing * {
   max-width: 100%;
   overflow: hidden;
 }
-.hero .icosa {
-  color: var(--text-secondary);
+/* The phrase with headroom over it, where the critters walk its letters (PerchedCritters). */
+.hero-stage {
+  position: relative;
+  max-width: 100%;
+  padding-top: var(--space-12);
+}
+.perch-layer {
+  position: absolute;
+  inset: var(--space-12) 0 0;
+  pointer-events: none;
+}
+.perch {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.perch .sil {
+  display: block;
+}
+.hero .ground {
+  max-width: 100%;
+}
+/* The phrase forms in the terrain's colour (--hero-heat, AsciiHero), not coral. */
+.hero .hero-words .ah-hot {
+  color: var(--hero-heat, var(--heat));
+}
+.hero .hero-words .ah-warm {
+  color: color-mix(in srgb, var(--hero-heat, var(--heat)) 55%, currentColor);
 }
 .hero .hero-words {
   max-width: 100%;
@@ -1597,10 +1778,10 @@ html.pin-grabbing * {
   outline: 2px solid var(--bright);
   outline-offset: 2px;
 }
-.card .pix {
+.card .solar {
   color: var(--text-secondary);
 }
-.card:hover .pix {
+.card:hover .solar {
   color: var(--bright);
 }
 @media (max-width: 760px) {
@@ -1612,18 +1793,20 @@ html.pin-grabbing * {
   }
 }
 /* A fresh window's start key, in the message box's shape. */
+/* A fresh window's start key: the message box's own shape (the deck's box and
+   its row's insets), so opening a project changes only the words in it. */
 .start-deck {
   display: flex;
   align-items: center;
   gap: var(--space-5);
   width: 100%;
-  min-height: 56px;
-  padding: var(--space-5) var(--space-5) var(--space-5) var(--space-8);
+  min-height: 42px;
+  padding: var(--space-3) var(--space-4) var(--space-2) calc(var(--space-4) + 5px);
   border: 0;
   border-radius: var(--radius-bubble);
   background: var(--field-solid);
   color: var(--text-dim);
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   line-height: 1.3;
   text-align: left;
   cursor: pointer;
@@ -1634,6 +1817,7 @@ html.pin-grabbing * {
 .start-deck:hover {
   color: var(--text);
 }
+/* As the deck's Send while there's nothing to send. */
 .start-deck .send {
   flex: none;
   display: grid;
@@ -1641,34 +1825,32 @@ html.pin-grabbing * {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: var(--wash-strong);
-  color: var(--text);
+  background: var(--key);
+  color: var(--text-dim);
 }
 .start-deck:focus-visible {
   outline: 2px solid var(--bright);
   outline-offset: 2px;
 }
 
-/* Critters pacing under the phrase; each turns round at the end of its track. */
-.parade {
-  width: 352px;
-  max-width: 100%;
-  margin-top: var(--space-6);
-}
-.parade .track,
+/* Sub-agents pacing the lane; each turns round at the end of its track. */
 .lane .track {
   position: relative;
   container-type: inline-size;
 }
-.parade .track {
-  height: 22px;
-}
-.parade .ground,
+.hero .ground,
 .lane .ground {
   /* Block glyphs start a little below the line top: pull the ground under the feet. */
   margin: -2px 0 0;
   overflow: hidden;
   color: var(--text-dim);
+}
+/* A terrain's rows wear its Play colours (TerrainGround); the ground under the surface sits back. */
+.ground .ground-top {
+  opacity: 0.85;
+}
+.ground .ground-under {
+  opacity: 0.5;
 }
 .walker {
   position: absolute;
@@ -1729,6 +1911,12 @@ html.pin-grabbing * {
 .studio-main > .home2 {
   min-height: 0;
   overflow-y: auto;
+  /* The deck's footer row (32px) and bottom margin, so the start key sits where the message box will. */
+  padding-bottom: calc(32px + var(--space-3));
+}
+/* The deck's centred column, so the start key is the message box's width too. */
+.studio-main > .home2 .bottom {
+  width: var(--column);
 }
 
 /* ── The deck's insides: no dashed rules, sentence-case labels ── */
@@ -1736,8 +1924,6 @@ html.pin-grabbing * {
 .deck-prow + .deck-prow,
 .deck-field,
 .model-head,
-.health-panel .health-category,
-.health-foot,
 .player,
 .tool-head,
 .git-tabs,
@@ -1799,14 +1985,18 @@ html.pin-grabbing * {
   grid-template-rows: 0fr;
   margin-bottom: 0;
 }
-/* Headroom above the critters, so the chat softens before it reaches them. */
+/* Headroom above the critters, so the chat softens before it reaches them.
+   It folds with the lane: kept while closed, it left 20px of dead space above
+   every message box. */
 .lane-inner {
   position: relative;
   min-height: 0;
   padding-top: var(--space-10);
+  transition: padding-top 0.45s var(--ease-out);
 }
 .lane.closed .lane-inner {
   overflow: hidden;
+  padding-top: 0;
 }
 .lane .track {
   height: var(--lane-size, 18px);
@@ -1883,7 +2073,8 @@ html.pin-grabbing * {
   grid-column: 1 / -1;
 }
 @media (prefers-reduced-motion: reduce) {
-  .lane {
+  .lane,
+  .lane-inner {
     transition: none;
   }
 }
@@ -1898,10 +2089,6 @@ html.pin-grabbing * {
   /* The /, @ and ! menus anchor to the whole message box, not its text row,
      so they float just above it at its width. */
   position: static;
-}
-.deck .statusrow .g {
-  width: 15px;
-  margin-right: 0;
 }
 
 /* ── Critter lines in the chat: a silhouette and a quiet line of words ── */
@@ -1958,6 +2145,16 @@ html.pin-grabbing * {
     ink-wipe var(--dur-ink) cubic-bezier(0.25, 0.6, 0.3, 1) backwards,
     ink-cool var(--dur-heat) var(--ease-out) backwards;
 }
+/* WebKit paints a colour emoji inside the glyph clip as a solid blob (an
+   emoji-only reply showed a coloured block), so a word with one fades instead. */
+.markdown .md-word.md-pict {
+  animation: ink-fade var(--dur-ink) var(--ease-out) backwards;
+}
+@keyframes ink-fade {
+  from {
+    opacity: 0;
+  }
+}
 @keyframes ink-cool {
   from {
     color: var(--heat);
@@ -2010,6 +2207,7 @@ html.pin-grabbing * {
 }
 @media (prefers-reduced-motion: reduce) {
   .markdown .md-word,
+  .markdown .md-word.md-pict,
   .activity-label-reveal {
     animation: none;
   }
@@ -2249,48 +2447,61 @@ html.pin-grabbing * {
   align-items: center;
   gap: var(--space-6);
 }
+/* Dialog and settings buttons are keys (Deck.css): a raised face, the primary filled. */
 .cs-pill {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  height: 30px;
-  padding: 0 var(--space-6);
+  height: 28px;
+  padding: 0 var(--space-5);
   border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
-  color: var(--text);
-  font-size: var(--fs-base);
-  line-height: 1.3;
+  border-radius: var(--radius-button);
+  background: var(--key);
+  box-shadow:
+    inset 0 1px 0 var(--key-hi),
+    0 1px 0 var(--key-edge),
+    0 2px 4px -2px var(--key-shadow);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.25;
   cursor: pointer;
+  transition:
+    background-color var(--t-fast),
+    color var(--t-fast);
+}
+.cs-pill:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--wash-strong);
+  color: var(--bright);
 }
 .cs-pill {
   flex: none;
   white-space: nowrap;
 }
 .cs-pill:focus-visible {
-  outline: 2px solid rgb(var(--ink-rgb) / 0.55);
+  outline: 2px solid var(--bright);
   outline-offset: 2px;
 }
-.cs-pill[data-primary="true"] {
-  background: var(--bright);
-  box-shadow: none;
-  color: var(--on-bright);
-  font-weight: 500;
+.cs-pill[data-primary="true"],
+.cs-pill[data-primary="true"]:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--primary-fill);
+  color: var(--on-primary-fill);
+}
+.cs-pill[data-primary="true"]:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--primary-fill-hi);
 }
 .cs-pill:disabled,
 .cs-pill[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
 }
-/* A primary that can't act yet waits as a plain pill, not a muddy fill. */
+/* A primary that can't act yet waits as a plain key, not a muddy fill. */
 .cs-pill[data-primary="true"]:disabled {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
-  color: var(--text);
+  background: var(--key);
+  color: var(--text-secondary);
 }
 .cs-pill.icon {
-  width: 30px;
+  width: 28px;
   justify-content: center;
   padding: 0;
 }
@@ -2307,8 +2518,8 @@ html.pin-grabbing * {
   gap: var(--space-3);
 }
 .cs-choice .cs-pill[aria-checked="true"] {
-  background: var(--wash-strong);
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.24);
+  background: var(--well);
+  box-shadow: inset 0 1px 2px var(--well-shadow);
   color: var(--bright);
 }
 
@@ -2345,7 +2556,7 @@ html.pin-grabbing * {
 .cs-val:is([data-tone="ask"], [data-tone="bad"]) .g {
   color: var(--bright);
 }
-.cs-val .g :is(.pixel-check, .pixel-cross) {
+.cs-val .g .solar {
   display: block;
 }
 .cs-note {
@@ -2637,12 +2848,6 @@ button.ilink {
 .cs-col .settings-page {
   padding-inline: 0;
 }
-/* Short windows (tiled): the phrase and parade stay; the icosahedron goes. */
-@media (max-height: 640px) {
-  .hero .icosa {
-    display: none;
-  }
-}
 
 /* ── Dialogs: one solid panel, no edge; the Settings pages' fields and pills ── */
 .modal {
@@ -2710,70 +2915,56 @@ textarea.modal-input {
   box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.45);
 }
 
-/* ── Buttons, app-wide: the Settings pills. A ring and words; the primary is
-   the bright fill; icon buttons are round and quiet. ── */
+/* ── Buttons, app-wide: the same face as the title bar's keys (.key) — a
+   faint wash, 8px corners, dust on hover; the primary is the bright fill. ── */
 .btn {
-  height: 30px;
-  min-height: 30px;
-  padding: 0 var(--space-6);
+  height: 28px;
+  min-height: 28px;
+  padding: 0 var(--space-5);
+  gap: var(--space-3);
   border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
-  color: var(--text);
+  border-radius: var(--radius-button);
+  background: var(--wash);
+  box-shadow: none;
+  color: var(--text-secondary);
   font-family: var(--sans);
-  font-size: var(--fs-base);
-  font-weight: 400;
-  line-height: 1.3;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.25;
 }
 .btn:hover:not(:disabled),
 .btn.btn-ghost:hover:not(:disabled) {
-  background: var(--wash);
-  color: var(--text);
+  background: var(--wash-strong);
+  color: var(--bright);
 }
 .btn.btn-ghost {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
-  color: var(--text);
+  background: var(--wash);
+  box-shadow: none;
+  color: var(--text-secondary);
 }
 .btn.btn-primary,
 .btn.btn-primary:hover:not(:disabled) {
   background: var(--bright);
   box-shadow: none;
   color: var(--on-bright);
-  font-weight: 500;
-}
-.btn.btn-primary:disabled {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
-  color: var(--text);
 }
 .btn:disabled {
   opacity: 0.45;
 }
 .btn.btn-sm {
-  height: 28px;
-  min-height: 28px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 var(--space-4);
+  font-size: 11.5px;
 }
 
 .btn:is(.btn-icon, .btn-nav-icon) {
-  width: 30px;
+  width: 28px;
   padding: 0;
-  box-shadow: none;
-  color: var(--text-dim);
-}
-.btn:is(.btn-icon, .btn-nav-icon):hover:not(:disabled) {
-  color: var(--text);
 }
 .btn:focus-visible {
   outline: 2px solid var(--bright);
   outline-offset: 2px;
-}
-/* An answer can run to two lines: those pills grow instead. */
-.ask-options .btn {
-  height: auto;
-  min-height: 30px;
-  padding: var(--space-3) var(--space-6);
 }
 
 /* ── Right-click menus: frosted panel, icon + words + letter key per item ── */
@@ -2909,7 +3100,7 @@ textarea.modal-input {
   outline-offset: 2px;
 }
 /* Remove: a white badge riding the tile's corner, ringed in the composer's
-   own colour so it reads as cut out of the edge. */
+   own colour so it reads as cut out of the edge. Play's project icons share it. */
 .attach-chip.tile .attach-remove {
   position: absolute;
   z-index: 1;
@@ -3004,14 +3195,18 @@ textarea.modal-input {
 .user-line > .msg-time {
   padding-bottom: var(--space-5);
 }
-.assistant-text > .msg-time {
-  display: block;
-  margin-top: var(--space-2);
+.assistant-text > .msg-time,
+.tool-block > .msg-time {
+  display: flex;
+  align-items: center;
+  height: var(--turn-lane);
 }
 .user-turn:hover .msg-time,
 .user-turn:has(:focus-visible) .msg-time,
 .assistant-msg:hover .msg-time,
-.assistant-msg:has(:focus-visible) .msg-time {
+.assistant-msg:has(:focus-visible) .msg-time,
+.tool-block:hover .msg-time,
+.tool-block:has(:focus-visible) .msg-time {
   opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3166,60 +3361,228 @@ textarea.modal-input {
   background: var(--wash-strong);
   color: var(--bright);
 }
-/* Commands read as a plain list: the name in the UI face, its description
-   right after in the dim ink, on compact rows. */
-.slash-commands .slash-item,
-.shell-commands .slash-item {
-  gap: var(--space-4);
-  min-height: 28px;
+/* The composer's pickers (/, @, !) share one row, as Zeron's mention menu:
+   a small heading, then 32px rows of an 18px glyph box, the name at the
+   list's weight and a smaller dim detail right after it. */
+.slash-menu > .slash-menu-title {
+  font-size: var(--fs-xs);
+  padding: var(--space-2) var(--space-4) var(--space-2);
 }
-.slash-name {
-  font-family: var(--sans);
+.slash-menu .slash-item {
+  gap: var(--space-4);
+  min-height: 32px;
+  padding: 0 var(--space-4);
+}
+.slash-menu .slash-item + .slash-item {
+  margin-top: var(--space-1);
+}
+.menu-lead {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--text-dim);
+}
+.slash-name,
+.mention-name,
+.shell-menu-command {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   font-size: var(--fs-base);
-  font-weight: 500;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text);
 }
-.slash-item.active .slash-name,
-.slash-item:hover .slash-name {
-  color: var(--bright);
+.slash-name,
+.mention-name {
+  font-family: var(--sans);
 }
 .slash-desc,
 .mention-dir,
-.shell-menu-note,
+.shell-menu-note {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  margin-inline-start: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+}
 .dropdown-option-description {
   font-size: var(--fs-base);
   color: var(--text-dim);
 }
-.mention-icon {
-  color: var(--text-dim);
+/* Their panel, as Zeron's: the message box's own material and hairline, not
+   a lifted grey, with a soft deep shadow; inks are the text at set strengths
+   (Zeron's 60% glyphs; details 55%, up from its 42%, to keep 4.5:1) and the
+   lit row a 5% wash that leaves the name's ink alone. */
+.slash-menu {
+  --menu-glyph: color-mix(in srgb, var(--text) 60%, transparent);
+  --menu-detail: color-mix(in srgb, var(--text) 55%, transparent);
+  --menu-wash: rgb(var(--ink-rgb) / 0.05);
+  --menu-press: rgb(var(--ink-rgb) / 0.09);
+  bottom: calc(100% + var(--space-4));
+  padding: var(--space-2);
+  border-radius: 12px;
+  background: var(--surface-1);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 20px 56px rgb(0 0 0 / 0.32);
 }
-.mention-name {
+:root[data-theme="light"] .slash-menu {
+  --menu-glyph: color-mix(in srgb, var(--text) 64%, transparent);
+  --menu-detail: color-mix(in srgb, var(--text) 60%, transparent);
+  --menu-wash: rgb(var(--ink-rgb) / 0.04);
+  --menu-press: rgb(var(--ink-rgb) / 0.07);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 18px 48px rgb(0 0 0 / 0.11);
+}
+.floating-surface[data-exiting] > .slash-menu {
+  background: var(--surface-1);
+}
+.slash-menu > .slash-menu-title {
+  color: var(--menu-detail);
+}
+.slash-menu .slash-item,
+.slash-menu .slash-item.active,
+.slash-menu .slash-item:hover {
   color: var(--text);
+}
+.slash-menu .slash-item.active,
+.slash-menu .slash-item:hover {
+  background: var(--menu-wash);
+}
+.slash-menu .slash-item:active {
+  background: var(--menu-press);
+}
+.slash-menu .menu-lead {
+  color: var(--menu-glyph);
+}
+.slash-menu :is(.slash-desc, .mention-dir, .shell-menu-note) {
+  color: var(--menu-detail);
 }
 .shell-menu-command,
 .input-shell {
   font-family: var(--ascii);
 }
-/* Commands read as code, at the list's weight; the note trails on the right. */
-.shell-menu-command {
-  font-weight: 400;
-  color: var(--text);
-}
-.shell-menu-item.active .shell-menu-command,
-.shell-menu-item:hover .shell-menu-command {
-  color: var(--bright);
-}
 .shell-menu-foot {
-  padding-inline: var(--space-5);
+  padding-inline: var(--space-4);
   border-top: 0;
-  box-shadow: inset 0 1px 0 rgb(var(--ink-rgb) / 0.1);
-  color: var(--text-dim);
+  box-shadow: inset 0 1px 0 var(--border);
+  color: var(--menu-detail, var(--text-dim));
 }
 .shell-menu-revoke {
   color: inherit;
   text-decoration: underline;
   text-decoration-color: rgb(var(--ink-rgb) / 0.3);
   text-underline-offset: 2px;
+}
+/* The composer's pickers are 320px wide, sit at the word that opened them
+   (--menu-x, set by Composer and kept inside the box), and show 7 rows
+   (7 x 32px + 6 x 2px gaps) before they scroll. */
+.slash-menu:not(.schedule-hint) {
+  left: var(--menu-x, 0px);
+  right: auto;
+  width: min(320px, 100%);
+}
+.slash-menu:not(.schedule-hint) > .slash-scroll {
+  max-height: 236px;
+}
+.slash-menu .slash-name,
+.slash-menu .mention-name,
+.slash-menu .shell-menu-command {
+  max-width: 180px;
+}
+/* Names and details fade out at their end instead of an ellipsis, and only
+   when they don't fit (FadeText sets data-overflow). */
+.fade-text {
+  text-overflow: clip;
+}
+.fade-text[data-overflow] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+/* A folder path is cut at its start (it reads right to left), so it fades there. */
+.fade-text.mention-dir[data-overflow] {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent);
+}
+.menu-empty {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--space-4);
+  font-size: var(--fs-sm);
+  color: var(--menu-detail, var(--text-dim));
+}
+.menu-placeholder {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 32px;
+  padding: 0 var(--space-4);
+  animation: menu-placeholder-pulse 1.2s var(--ease-out) infinite alternate;
+  animation-play-state: var(--loop-play-state, running);
+}
+.menu-placeholder + .menu-placeholder {
+  margin-top: var(--space-1);
+}
+.menu-placeholder > span {
+  flex: 0 0 auto;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: rgb(var(--ink-rgb) / 0.08);
+}
+.menu-placeholder > .menu-placeholder-lead {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-sm);
+}
+.menu-placeholder > .menu-placeholder-name {
+  width: 92px;
+}
+.menu-placeholder > .menu-placeholder-detail {
+  width: 120px;
+  background: rgb(var(--ink-rgb) / 0.05);
+}
+.menu-placeholder:nth-child(2) > .menu-placeholder-name {
+  width: 120px;
+}
+.menu-placeholder:nth-child(3) > .menu-placeholder-name {
+  width: 72px;
+}
+@keyframes menu-placeholder-pulse {
+  to {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-placeholder {
+    animation: none;
+  }
+}
+/* A known `/command` typed in the box: the textarea's own text goes clear (the
+   caret stays) and an aligned copy shows the `/` dim and the name in the
+   command colour. Colour only, so the glyphs keep the textarea's advance. */
+.input-stack .input.input-tokened {
+  color: transparent;
+  caret-color: var(--user-text);
+}
+.input-token-trigger {
+  color: var(--text-dim);
+}
+.input-token-name {
+  color: var(--primary);
 }
 .winlayout-divider {
   margin: var(--space-3) var(--space-5);
@@ -3256,19 +3619,6 @@ textarea.modal-input {
 .schedule-presets {
   border-top-color: rgb(var(--ink-rgb) / 0.1);
 }
-.schedule-preset {
-  height: 26px;
-  padding: 0 var(--space-5);
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
-  color: var(--text);
-}
-.schedule-preset:hover {
-  background: var(--wash);
-}
-
 /* Dropdown trigger: a field, like Settings' (ring on a faint fill). */
 .dropdown-trigger {
   border: 0;
@@ -3303,7 +3653,7 @@ textarea.modal-input {
 .user-file-chip {
   padding-right: var(--space-4);
 }
-.mention-chip-at,
+.mention-chip-icon,
 .user-file-chip svg {
   color: var(--text-dim);
 }
@@ -3313,6 +3663,168 @@ textarea.modal-input {
 .inputwrap.dragover {
   border-color: transparent;
   background: var(--wash-strong);
+}
+
+/* ── A question from GG, asked at the top of the message box (AskPanel) ──
+   One question per page; the box below takes the typed answer. */
+.ask-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: min(50vh, 440px);
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-2) var(--space-5);
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.08);
+  animation: fade-in var(--dur-row) var(--ease-out) both;
+}
+.ask-panel.leaving {
+  animation: fade-out var(--dur-exit) var(--ease-in) both;
+}
+.ask-panel-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 24px;
+}
+.ask-panel-label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.ask-panel-page {
+  font-variant-numeric: tabular-nums;
+}
+.ask-panel-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition:
+    background-color var(--t-out),
+    color var(--t-out);
+}
+.ask-panel-close:hover {
+  background: var(--wash-strong);
+  color: var(--text);
+  transition:
+    background-color var(--t-in),
+    color var(--t-in);
+}
+.ask-panel-close:focus-visible,
+.ask-panel-option:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 2px;
+}
+/* Each page fades in on its own (the body is keyed per page). */
+.ask-panel-body {
+  display: flex;
+  flex-direction: column;
+  animation: fade-in var(--dur-row) var(--ease-out) both;
+}
+.ask-panel-q {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.ask-panel-detail {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.ask-panel-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-5);
+}
+.ask-panel-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+  width: 100%;
+  padding: var(--space-4) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow var(--t-out);
+}
+/* Hover and picked take the dust fill (dust.ts), like the app's buttons. */
+.ask-panel-option:hover {
+  transition: box-shadow var(--t-in);
+}
+.ask-panel-option.is-on {
+  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.6);
+}
+.ask-panel-key {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.2);
+  font-family: var(--ascii);
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}
+.ask-panel-option.is-on .ask-panel-key {
+  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.6);
+  color: var(--text);
+}
+.ask-panel-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ask-panel-hint {
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.ask-panel-option .badge {
+  flex: none;
+}
+.ask-panel-option .ask-panel-recommended {
+  background: var(--heat);
+  color: var(--on-heat);
+}
+.ask-panel-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 20px;
+  color: var(--bright);
+}
+.ask-panel-check path {
+  stroke-width: 2.5;
+}
+.inputactions-trailing > .ask-back,
+.inputactions-trailing > .ask-next {
+  align-self: center;
 }
 .schedule-slot {
   color: var(--text-dim);
@@ -3350,19 +3862,6 @@ textarea.modal-input {
   color: var(--text);
   font-family: var(--ascii);
   font-size: 0.86em;
-}
-.markdown .code-copy {
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--panel-solid) 86%, transparent);
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-.markdown .code-copy:hover {
-  border-color: transparent;
-  background: var(--panel-solid);
-  color: var(--bright);
 }
 /* ── Mermaid diagrams (MermaidBlock.tsx): ASCII box art straight on the reply, no
    container. The drawing takes the panel's width it needs, centred on the column, over a
@@ -3769,12 +4268,6 @@ textarea.modal-input {
 .shell-run-more {
   margin: 0 var(--space-6) var(--space-3);
 }
-/* Copy on a code block: the pill, at a real line height. */
-.markdown .code-copy {
-  height: 24px;
-  padding: 0 var(--space-4);
-  line-height: 1.25;
-}
 
 /* `!` commands: terminal output in Cascadia, inside one ring. */
 .shell-run {
@@ -3799,7 +4292,7 @@ textarea.modal-input {
   box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.08);
 }
 
-/* Questions from GG: one quiet panel; answers are pills of the row. */
+/* The command approval: one quiet panel (an answered question keeps the class, bare). */
 .ask-band {
   border: 0;
   background: var(--wash);
@@ -3809,44 +4302,6 @@ textarea.modal-input {
 .ask-band:is(.is-done, .is-closed) {
   background: none;
   box-shadow: none;
-}
-.ask-options .btn {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
-  border-radius: var(--radius-button);
-}
-.ask-options .btn:hover:not(:disabled) {
-  background: var(--wash-strong);
-  border-color: transparent;
-}
-.ask-options .btn:active:not(:disabled),
-.ask-options .btn[data-key-press] {
-  background: var(--wash-strong);
-}
-.ask-options .btn:focus-visible {
-  outline-color: var(--bright);
-}
-.ask-num {
-  border: 0;
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.2);
-  font-family: var(--ascii);
-  font-weight: 400;
-  color: var(--text-dim);
-}
-.ask-box {
-  border-color: rgb(var(--ink-rgb) / 0.3);
-}
-.ask-text-input {
-  border: 0;
-  border-radius: var(--radius-button);
-  background: rgb(var(--ink-rgb) / 0.03);
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
-  font-family: var(--sans);
-}
-.ask-text-input:focus,
-.ask-text-input:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.45);
 }
 
 /* Notes: a tall notebook in a dialog; in the deck it fills the panel bare. */
@@ -3882,8 +4337,8 @@ textarea.modal-input {
   margin-right: auto;
 }
 .cs-pill.pop-action {
-  padding: 0 var(--space-6);
-  font-size: var(--fs-base);
+  padding: 0 var(--space-5);
+  font-size: var(--fs-sm);
 }
 .hf-results [role="option"] {
   cursor: pointer;
@@ -4278,7 +4733,7 @@ textarea.modal-input {
 
 /* The command menus sit a hair above the message box, never over it. */
 .deck .slash-menu {
-  bottom: calc(100% + var(--space-3));
+  bottom: calc(100% + var(--space-4));
 }
 
 /* Connect a provider: room for each option's line beside its keys. */
@@ -4361,10 +4816,9 @@ textarea.modal-input {
   }
 }
 
-/* Sticky rows inside the deck (the model list's provider headings, Project
-   Health's footer) wear the deck's own fill, so they don't band lighter in
-   light mode. */
-.deck :is(.deck-group, .health-foot) {
+/* Sticky rows inside the deck (the model list's provider headings) wear the
+   deck's own fill, so they don't band lighter in light mode. */
+.deck .deck-group {
   background: var(--field-solid);
 }
 

@@ -4,7 +4,7 @@
 
 - Who Ken is
 - Talking to Ken with @Ken
-- Ken's activity bar
+- Ken's working line
 - Ken's model
 - Autopilot
 - Plan decisions
@@ -26,18 +26,17 @@ Ken is GG Coder's second agent in a Code window. GG does the building; Ken is a 
 ## Talking to Ken with @Ken
 
 - Start your message with `@Ken` followed by your question, for example `@Ken is this approach sound?`. Upper or lower case both work, and a colon after it is fine.
-- The composer placeholder reminds you: **Type a message, / commands, @ files, @Ken for help**. Sometimes it shows a tip such as **Need a second opinion? Ask @Ken** instead.
+- The composer placeholder reads **Ask anything, @ to mention, / for commands**; `@Ken` is one of the mentions.
 - `@Ken` only counts at the very start of the message. While it's there, typing `@` doesn't open the file picker.
 - Your `@Ken` message shows as a ringed bubble, and Ken's reply streams in below it.
 - Ken can't take attachments. If you attach files to an `@Ken` message you'll see "Ken cannot receive attachments. Remove @Ken to send them to GG."
 - Ken can answer while GG is in the middle of a run; the two work at the same time.
 - An `@Ken` message with nothing after it isn't sent.
 
-## Ken's activity bar
+## Ken's working line
 
-- While Ken is answering, an activity bar shows **Ken is thinking…** in Ken's colour, with the elapsed time and his output token count.
+- While Ken is answering, the working line under his reply shows "Ken is thinking…" (then "Ken is writing…") in Ken's colour, with the time so far.
 - The red Stop button on the composer stops whichever of GG, Autopilot or Ken is busy.
-- During an Autopilot review the bar reads "Ken reviewing…".
 
 ## Ken's model
 

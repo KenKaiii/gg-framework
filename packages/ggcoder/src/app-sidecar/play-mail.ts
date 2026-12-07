@@ -1,0 +1,284 @@
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import type {
+  PlayChannel,
+  PlayJobRecord,
+  PlayMessageMarker,
+  PlayReplyMarker,
+} from "@kenkaiiii/gg-protocol";
+import { folderInside } from "@kenkaiiii/gg-engine/internal/core/play-store.js";
+import type { LeadJobInput } from "../play-agent/lead-agent.js";
+import { withRecipe } from "../play-agent/recipes.js";
+
+/** The display hint a delivered prompt carries on its user bubble. */
+export type PlayHint = { playMessage: PlayMessageMarker } | { playReply: PlayReplyMarker };
+
+/** What mail needs from a live session. */
+export interface PlayMailTarget {
+  id: string;
+  sessionPath: () => string | undefined;
+  isBusy: () => boolean;
+  /** Run one prompt carrying `hint`; resolves when the run ends. */
+  prompt: (text: string, hint: PlayHint) => Promise<void>;
+  /** The final assistant text of the latest run. */
+  lastAnswer: () => string;
+}
+
+export interface PlayMailDeps {
+  channels: () => Promise<PlayChannel[]>;
+  /** A fresh coder session for one job in a channel's project. */
+  openCoder: (channel: PlayChannel, project: string) => Promise<PlayMailTarget>;
+  /** Note a job's session on the channel, so it's known as a coder session later. */
+  recordJob: (channelId: string, record: PlayJobRecord) => Promise<void>;
+  /** A channel's captain session, opened headless when no window has it. */
+  lead: (channelId: string) => Promise<PlayMailTarget>;
+  /** Something about the channels' work changed: broadcast `play_state`. */
+  onChange: () => void;
+  newId?: () => string;
+  now?: () => Date;
+  sleep?: (ms: number) => Promise<void>;
+  log?: (message: string, data?: Record<string, string>) => void;
+}
+
+interface Job {
+  channelId: string;
+  /** The project as listed on the channel. */
+  project: string;
+  title: string;
+  text: string;
+  from: string;
+  messageId: string;
+}
+
+/** A coder's live state in a channel, as mail knows it. */
+export interface PlayCoderMail {
+  /** True while one of this channel's jobs runs in the project. */
+  running: boolean;
+  /** The running job's session, once it's open. */
+  sessionId: string | null;
+  sessionPath: string | null;
+  /** The running job's title, else the first waiting job's. */
+  title: string | null;
+  /** This channel's jobs waiting in the project. */
+  queued: number;
+}
+
+const IDLE_POLL_MS = 500;
+const BUSY_RETRIES = 20;
+const TITLE_MAX = 80;
+/** Jobs that can wait behind the running one in a project. */
+export const QUEUE_MAX = 1;
+
+/** Projects whose description's first line has every word of `named` (3+ letters). */
+function describedAs(channel: PlayChannel, named: string): string[] {
+  const words = named.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+  if (words.length === 0) return [];
+  return channel.folders.filter((f) => {
+    const first = (channel.about[f] ?? "").split("\n")[0]?.toLowerCase() ?? "";
+    return words.every((w) => first.includes(w));
+  });
+}
+
+export function jobTitle(text: string): string {
+  const line = text.trim().split("\n")[0]?.trim() ?? "";
+  return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX - 1)}…` : line || "Job";
+}
+
+/**
+ * The project a job runs in, as listed on the channel. Named by absolute path
+ * (a project, or a folder inside one), by folder name, or by words from the
+ * first line of its description.
+ */
+export function projectFor(channel: PlayChannel, named: string): string | { error: string } {
+  const list = channel.folders.length > 0 ? channel.folders.join(", ") : "none yet";
+  const add = "Add it with add_folders first.";
+  if (channel.folders.length === 0) {
+    return { error: `#${channel.name} has no projects yet. Add one with add_folders first.` };
+  }
+  const name = named.trim();
+  if (path.isAbsolute(name)) {
+    const dir = path.resolve(name);
+    const hit = channel.folders.find((f) => folderInside(f, dir));
+    return hit ?? { error: `${dir} isn't one of #${channel.name}'s projects (${list}). ${add}` };
+  }
+  const lower = name.toLowerCase();
+  const byName = channel.folders.filter((f) => path.basename(f).toLowerCase() === lower);
+  const hits = byName.length > 0 ? byName : describedAs(channel, lower);
+  if (hits.length === 1 && hits[0]) return hits[0];
+  if (hits.length > 1)
+    return { error: `"${name}" could mean ${hits.join(" or ")}; pass the full path.` };
+  return { error: `No project called "${name}" in #${channel.name} (${list}). ${add}` };
+}
+
+/**
+ * Play's mail: the captain's start_job delivered. Every job opens a fresh
+ * coder session; one job runs per project at a time (two writers in one
+ * checkout would trip over each other), and at most one more waits. When a
+ * job ends, the coder's final answer always goes back to the channel's
+ * captain, once the captain is idle; watcher notices reach it the same way.
+ */
+export function createPlayMail(deps: PlayMailDeps) {
+  const newId = deps.newId ?? (() => randomUUID());
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const log = deps.log ?? (() => {});
+  const now = deps.now ?? (() => new Date());
+  const running = new Map<
+    string,
+    { channelId: string; sessionId: string | null; sessionPath: string | null; title: string }
+  >();
+  const queues = new Map<string, Job[]>();
+  // One chain per captain: what it hears arrives in order, one turn at a time.
+  const leadChains = new Map<string, Promise<void>>();
+
+  const projectKey = (project: string): string => path.resolve(project);
+
+  const waitIdle = async (target: PlayMailTarget): Promise<void> => {
+    while (target.isBusy()) await sleep(IDLE_POLL_MS);
+  };
+
+  /** Prompt once the session is idle; someone typing in between only delays it. */
+  const promptWhenIdle = async (
+    target: PlayMailTarget,
+    text: string,
+    hint: PlayHint,
+  ): Promise<void> => {
+    for (let attempt = 0; ; attempt++) {
+      await waitIdle(target);
+      try {
+        await target.prompt(text, hint);
+        return;
+      } catch (error) {
+        const busy = error instanceof Error && /busy/i.test(error.message);
+        if (!busy || attempt >= BUSY_RETRIES) throw error;
+        await sleep(IDLE_POLL_MS);
+      }
+    }
+  };
+
+  const toLead = (channelId: string, text: string, hint: PlayHint): Promise<void> => {
+    const run = async (): Promise<void> => {
+      const lead = await deps.lead(channelId);
+      await promptWhenIdle(lead, text, hint);
+    };
+    const next = (leadChains.get(channelId) ?? Promise.resolve())
+      .then(run)
+      .catch((error: unknown) => {
+        log("message to the captain failed", { channelId, error: String(error) });
+      });
+    leadChains.set(channelId, next);
+    return next;
+  };
+
+  const start = async (job: Job): Promise<void> => {
+    const key = projectKey(job.project);
+    const folder = path.basename(job.project);
+    const { title } = job;
+    running.set(key, { channelId: job.channelId, sessionId: null, sessionPath: null, title });
+    deps.onChange();
+    let sessionPath: string | undefined;
+    const reply = (answer: string): Promise<void> =>
+      toLead(job.channelId, `Reply from ${folder}:\n\n${answer.trim() || "(no answer)"}`, {
+        playReply: {
+          from: folder,
+          messageId: job.messageId,
+          project: job.project,
+          ...(sessionPath ? { sessionPath } : {}),
+        },
+      });
+    try {
+      const channel = (await deps.channels()).find((c) => c.id === job.channelId);
+      if (!channel) throw new Error("The channel is gone.");
+      const session = await deps.openCoder(channel, job.project);
+      sessionPath = session.sessionPath();
+      if (sessionPath) {
+        await deps.recordJob(job.channelId, {
+          project: job.project,
+          sessionPath,
+          title,
+          startedAt: now().toISOString(),
+        });
+      }
+      running.set(key, {
+        channelId: job.channelId,
+        sessionId: session.id,
+        sessionPath: sessionPath ?? null,
+        title,
+      });
+      deps.onChange();
+      await promptWhenIdle(session, job.text, {
+        playMessage: { from: job.from, messageId: job.messageId, title },
+      });
+      void reply(session.lastAnswer());
+    } catch (error) {
+      log("play job failed", {
+        channelId: job.channelId,
+        project: job.project,
+        error: String(error),
+      });
+      void reply(`The job couldn't run: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      running.delete(key);
+      const queue = queues.get(key);
+      const next = queue?.shift();
+      if (queue && queue.length === 0) queues.delete(key);
+      deps.onChange();
+      if (next) void start(next);
+    }
+  };
+
+  return {
+    /** Start a job for a project's coder in a channel; returns what happened. */
+    async startJob(channelId: string, input: LeadJobInput, from: string): Promise<string> {
+      const channel = (await deps.channels()).find((c) => c.id === channelId);
+      if (!channel) return "This channel is gone.";
+      const project = projectFor(channel, input.project);
+      if (typeof project !== "string") return `Not started: ${project.error}`;
+      const job: Job = {
+        channelId,
+        project,
+        title: jobTitle(input.title?.trim() || input.text),
+        text: withRecipe(input.text, input.recipe),
+        from,
+        messageId: newId(),
+      };
+      const key = projectKey(project);
+      const folder = path.basename(project);
+      if (running.has(key)) {
+        const queue = queues.get(key) ?? [];
+        if (queue.length >= QUEUE_MAX) {
+          return `Not started: ${folder} already has a job running and one waiting. Wait for its reply first.`;
+        }
+        queues.set(key, [...queue, job]);
+        deps.onChange();
+        return `Queued in ${folder}: it starts when the current job there ends. Its coder's answer will come back to you.`;
+      }
+      void start(job);
+      return `Job started in ${folder}. Its coder's answer will come back to you.`;
+    },
+    /** A notice for a channel's captain (a watcher's event): one turn, once it's idle. */
+    notifyLead(channelId: string, from: string, text: string): Promise<void> {
+      return toLead(channelId, text, { playMessage: { from, messageId: newId() } });
+    },
+    /** A project's coder in a channel, as mail knows it. */
+    coder(channelId: string, project: string): PlayCoderMail {
+      const key = projectKey(project);
+      const entry = running.get(key);
+      const mine = entry?.channelId === channelId ? entry : undefined;
+      const waiting = (queues.get(key) ?? []).filter((j) => j.channelId === channelId);
+      const next = waiting[0];
+      return {
+        running: mine !== undefined,
+        sessionId: mine?.sessionId ?? null,
+        sessionPath: mine?.sessionPath ?? null,
+        title: mine?.title ?? next?.title ?? null,
+        queued: waiting.length,
+      };
+    },
+    /** Settles once every message so far has reached its captain (tests). */
+    flushReplies: async (): Promise<void> => {
+      await Promise.all(leadChains.values());
+    },
+  };
+}
+
+export type PlayMail = ReturnType<typeof createPlayMail>;

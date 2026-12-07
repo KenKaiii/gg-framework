@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { ToolResultContent } from "@kenkaiiii/gg-ai";
+import type { PlayBubble } from "@kenkaiiii/gg-protocol";
 import { restoreAppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import type {
   KenTurnPayload,
@@ -28,7 +29,7 @@ import {
 } from "@kenkaiiii/gg-engine/internal/utils/image.js";
 import { readFileBounded } from "@kenkaiiii/gg-engine/internal/tools/operations.js";
 import { json } from "./http.js";
-import { type HistoryEntryForWire, detectHookKind } from "./history.js";
+import { type HistoryEntryForWire, type HistoryToolCall, detectHookKind } from "./history.js";
 import type { SessionRouteContext } from "./route-context.js";
 import type { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import { parsePrAnswer, prRefFromUrl } from "./pr-card.js";
@@ -147,6 +148,56 @@ function createLimiter(max: number): <T>(task: () => Promise<T>) => Promise<T> {
 }
 
 type ToolImage = { src: string; path?: string };
+
+/** Tools the chat shows as their own row; they stay out of tool blocks (gg-app tool-summary.ts). */
+const OWN_ROW_TOOLS = new Set([
+  "subagent",
+  "spawn_agent",
+  "generate_image",
+  "ask_user",
+  "enter_plan",
+  "exit_plan",
+]);
+/** A restored row's output: enough for its preview and a good look. */
+const HISTORY_TOOL_RESULT_CAP = 4_000;
+const TARGET_ARGS = ["command", "file_path", "path", "pattern", "url", "query", "name", "action"];
+
+/** The arguments a tool row words itself from; the rest (file bodies, edits) stays home. */
+export function slimToolArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of TARGET_ARGS) {
+    const value = args[key];
+    if (typeof value === "string") out[key] = value.slice(0, 2_000);
+  }
+  if (Array.isArray(args.urls))
+    out.urls = args.urls.filter((u): u is string => typeof u === "string").slice(0, 10);
+  if (Array.isArray(args.files))
+    out.files = args.files
+      .map((f) =>
+        f && typeof f === "object" && typeof (f as { file_path?: unknown }).file_path === "string"
+          ? { file_path: (f as { file_path: string }).file_path }
+          : null,
+      )
+      .filter((f) => f !== null)
+      .slice(0, 50);
+  return out;
+}
+
+/** A tool result's words, cut to the history cap. */
+export function toolResultText(content: ToolResultContent): string {
+  const text =
+    typeof content === "string"
+      ? content
+      : content
+          .map((c) =>
+            c.type === "text" && "text" in c && typeof c.text === "string" ? c.text : "",
+          )
+          .filter(Boolean)
+          .join("\n");
+  return text.length > HISTORY_TOOL_RESULT_CAP
+    ? `${text.slice(0, HISTORY_TOOL_RESULT_CAP)}\n…`
+    : text;
+}
 
 /**
  * The preview rows of one tool result's images (screenshots, generate_image),
@@ -468,6 +519,18 @@ export async function buildHistory(source: HistorySource): Promise<HistoryEntryF
     }
   };
   let nonSystemCount = 0;
+  // The turn so far, for its last tool block's "Worked for …": from the
+  // user's message to the turn's last row.
+  let turnStartAt: number | undefined;
+  let turnLastAt: number | undefined;
+  let turnLastTools: HistoryEntryForWire | null = null;
+  const closeTurn = (): void => {
+    if (turnLastTools?.tools && turnStartAt !== undefined && turnLastAt !== undefined)
+      turnLastTools.tools.turnMs = Math.max(0, turnLastAt - turnStartAt);
+    turnLastTools = null;
+    turnStartAt = undefined;
+    turnLastAt = undefined;
+  };
   // Turns/markers recorded before any build message (anchor 0) render at
   // the top.
   flushKen(0);
@@ -480,6 +543,7 @@ export async function buildHistory(source: HistorySource): Promise<HistoryEntryF
       nonSystemCount = count;
       const visibility = getHistoryMessageVisibility(msg);
       if (visibility === "hidden") return;
+      if (msg.role !== "user") turnLastAt = source.getMessageTime(msg) ?? turnLastAt;
 
       if (msg.role === "tool") {
         // Tool result messages: check for ImageContent blocks (screenshots,
@@ -535,11 +599,16 @@ export async function buildHistory(source: HistorySource): Promise<HistoryEntryF
         // would fill a reopened session with machine-facing status lines
         // the user never saw while working.
         const prAnswer = parsePrAnswer(hint?.prAnswer);
+        const play = parsePlayBubble(hint);
         const at = source.getMessageTime(msg);
         if (
           (!msg.provenance || (!restored.autopilotInjected && !restored.notification)) &&
           (text.trim() || restored.images.length > 0 || restored.attachments.length > 0)
         ) {
+          if (!hook && !compacted) {
+            closeTurn();
+            turnStartAt = at;
+          }
           history.push({
             role: "user",
             text: command ?? text,
@@ -558,6 +627,7 @@ export async function buildHistory(source: HistorySource): Promise<HistoryEntryF
             ...(hint?.kenSent === true ? { kenSent: true } : {}),
             ...(Array.isArray(hint?.enhancements) ? { enhancements: hint.enhancements } : {}),
             ...(prAnswer ? { prAnswer } : {}),
+            ...(play ? { play } : {}),
           });
           // Live showed the video-capability warning right after the bubble.
           if (restored.videoWarning) {
@@ -583,8 +653,33 @@ export async function buildHistory(source: HistorySource): Promise<HistoryEntryF
         }
       }
 
-      // Assistant tool_call blocks: detect sub-agent delegations.
+      // Assistant tool_call blocks: tool blocks, then sub-agent delegations.
       if (msg.role === "assistant" && typeof msg.content !== "string") {
+        // Every other call joins the tool block the chat ended on, or starts
+        // one after text or any other row (as live).
+        const at = source.getMessageTime(msg);
+        const calls: HistoryToolCall[] = [];
+        for (const c of msg.content) {
+          if (c.type !== "tool_call" || OWN_ROW_TOOLS.has(c.name)) continue;
+          const result = toolResultMap.get(c.id);
+          calls.push({
+            id: c.id,
+            name: c.name,
+            args: slimToolArgs(c.args ?? {}),
+            isError: result?.isError ?? false,
+            ...(result ? { result: toolResultText(result.content) } : {}),
+            ...(at !== undefined ? { at } : {}),
+          });
+        }
+        if (calls.length > 0) {
+          const last = history[history.length - 1];
+          if (last?.tools && last === turnLastTools) last.tools.calls.push(...calls);
+          else {
+            const entry: HistoryEntryForWire = { role: "assistant", text: "", tools: { calls } };
+            history.push(entry);
+            turnLastTools = entry;
+          }
+        }
         const subagentCalls = msg.content.filter(
           (
             c,
@@ -618,6 +713,7 @@ export async function buildHistory(source: HistorySource): Promise<HistoryEntryF
     },
   );
 
+  closeTurn();
   // Flush remaining Ken turns whose anchor is at/after the message count so
   // none are dropped. Autopilot/app markers beyond the restored message
   // count were already filtered above; any remaining marker here is valid.
@@ -626,4 +722,28 @@ export async function buildHistory(source: HistorySource): Promise<HistoryEntryF
   for (const count of [...appMarkersByCount.keys()].sort((a, b) => a - b)) flushAppMarkers(count);
 
   return history;
+}
+
+/** A Play message or reply recorded on a user bubble's hint, or null. */
+export function parsePlayBubble(hint: Record<string, unknown> | undefined): PlayBubble | null {
+  for (const [key, kind] of [
+    ["playMessage", "message"],
+    ["playReply", "reply"],
+  ] as const) {
+    const value = hint?.[key];
+    if (typeof value === "object" && value !== null) {
+      const { from, title, project, sessionPath } = value as Record<string, unknown>;
+      if (typeof from === "string" && from) {
+        return {
+          kind,
+          from,
+          // A job's short title, and a reply's coder session (its Open work link).
+          ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}),
+          ...(typeof project === "string" && project ? { project } : {}),
+          ...(typeof sessionPath === "string" && sessionPath ? { sessionPath } : {}),
+        };
+      }
+    }
+  }
+  return null;
 }

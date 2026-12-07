@@ -148,7 +148,7 @@ describe("model settings on the wire", () => {
     ];
     const body = await captureRequest({
       provider: "openrouter",
-      model: "qwen/qwen3.8-max",
+      model: "qwen/qwen3.8-max-0902",
       supportsImages: true,
       supportsVideo: true,
       messages: toolResult

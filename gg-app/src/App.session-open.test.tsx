@@ -295,7 +295,7 @@ describe("reopening a long conversation", () => {
 });
 
 describe("switching back to a session mid-run", () => {
-  it("shows its run's time, tokens, step and plan from the state it fetches", async () => {
+  it("shows its run's time, step and plan from the state it fetches", async () => {
     stubMotionQuery();
     // Regression: the stream's `ready` frame landed before the switch cleared
     // the window, so plan steps, tokens, elapsed time and "Working…" vanished.
@@ -314,19 +314,15 @@ describe("switching back to a session mid-run", () => {
     const stateHeld = new Promise<AgentState>((resolve) => (answerState = () => resolve(working)));
     openSession((command) => (command === "agent_state" ? stateHeld : undefined));
     render(<App />);
-    // While it opens, the bar holds its space and shows nothing (no blank "0s" run).
-    const bar = () => document.querySelector(".task-activity");
-    await waitFor(() => expect(bar()?.getAttribute("aria-hidden")).toBe("true"));
+    // While it opens, no working line shows (no blank "0s" run).
+    const line = () => document.querySelector(".working-line");
+    expect(line()).toBeNull();
     answerState();
-    await waitFor(() => expect(bar()?.getAttribute("aria-hidden")).toBeNull());
     await waitFor(() =>
-      expect(document.querySelector(".plan-steps-running")?.getAttribute("title")).toBe(
-        "Plan: step 2 of 3",
-      ),
+      expect(line()?.querySelector(".working-step")?.textContent).toBe("step 2 of 3"),
     );
-    expect(document.querySelector(".task-activity")?.getAttribute("data-phase")).toBe("working");
-    expect(document.querySelector(".activity-elapsed")?.textContent).toMatch(/^2m/);
-    expect(document.querySelector(".activity-token-count")?.textContent).toMatch(/4,321/);
+    expect(line()?.getAttribute("data-state")).toBe("working");
+    expect(line()?.querySelector(".working-time")?.textContent).toMatch(/^2m/);
   });
 });
 

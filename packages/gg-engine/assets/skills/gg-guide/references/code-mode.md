@@ -19,10 +19,10 @@
 - Autopilot
 - Tasks
 - Notes
-- Checklist and project health
+- Checklist
 - Git in the title row
 - CI indicator
-- Activity bar and working beam
+- Working line and working beam
 - Sub-agents
 - Notices in the transcript
 - Moving around the transcript
@@ -33,15 +33,16 @@ A Code-mode window is one session on one project folder. You type in the compose
 ## The composer
 
 - Enter sends. Shift+Enter adds a new line.
-- The placeholder reads **Type a message, / commands, @ files, @Ken for help**. Every few seconds it rotates to another tip, such as **Start with ! to run a command, like !git status** or **Need a second opinion? Ask @Ken**. While GG is working the tips change to ones like **Got another thought? Queue it here**.
+- The placeholder reads **Ask anything, @ to mention, / for commands**. Start a message with `!` to run a command yourself, or with `@Ken` for a second opinion.
 - Up and Down in an empty composer bring back prompts you sent earlier. In a multi-line draft they move the cursor as usual.
 - Esc stops the current run (or Ken) when no menu is open. With the slash menu open, Esc clears the input.
-- `/` opens the command menu, `@` opens the file picker and `!` opens the command picker. Each menu works with Up/Down, Tab or Enter to pick, and Esc to close.
+- `/` opens the command menu, `@` opens the file picker, `$` opens the skill picker and `!` opens the command picker. Each menu works with Up/Down, Tab or Enter to pick, and Esc to close.
 
 ## Mentioning files with @
 
 - Type `@` and part of a file name to open the file picker. With nothing typed after `@`, it shows recent files.
 - Picking a file adds it as a chip above the input. GG gets the list under **Referenced files:** when you send. Remove a chip to drop that file.
+- Skills work the same way: type `$` and part of a skill's name, pick it, and it becomes a chip beside the file chips. GG is told to use those skills when you send. `$` followed by a digit is a price, not a skill.
 
 ## Attaching images and files
 
@@ -166,7 +167,7 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
   - A few critters walk a floor marked with one numbered stake per step. One keeps pace as you scroll, they react when you point at Accept or Reject, and they play out your decision before the screen closes. They're decoration.
   - Switching to another conversation doesn't lose the plan. Open that conversation again and the Plan review screen comes back.
 - While Autopilot is on, Ken may review the plan as well. The status then reads **Ken is reviewing it. Your call still wins**.
-- During a run, the activity bar shows plan progress as "Plan: step X of Y". Each finished step leaves a line in the chat such as "✓ Step 2 completed".
+- During a run, the working line under the reply shows plan progress as "step X of Y". Each finished step leaves a line in the chat such as "✓ Step 2 completed".
 
 ## Autopilot
 
@@ -184,10 +185,9 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 - **Notes** opens **Your notes**, a free-text notepad kept per project on this computer. GG never sees it, and it saves as you type.
 
-## Checklist and project health
+## Checklist
 
 - **Checklist** in the **More** panel, or **Project checklist** on the icon rail, opens the project checklist: tests, CI, security, design and more. It shows how many items pass, and you can run a check on any item.
-- The project health badge shows a score and **Rescans every 2 min**. Click it for a breakdown and an option to have GG review project health. **Project Health** in the deck opens the full scores for file size, hygiene, safety and debt.
 
 ## Git in the title row
 
@@ -212,19 +212,20 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 - A finished, passing result hides itself after about 10 seconds. A failure stays until you click **Dismiss CI failure**.
 - If the status can't be fetched it reads **CI unavailable**, and the last result may be out of date.
 
-## Activity bar and working beam
+## Working line and working beam
 
-- The activity bar above the composer shows what GG is doing. Idle, it shows lines like **Ready for work** or **Your move**. During a run it shows lines like **Working…** and a timer, then a short summary when it finishes.
-- The bar starts with the same status mark as the sidebar: a turning ring while GG works, a pixel check when a reply is ready, ? when it needs you, and × when the run failed.
-- On the right, the bar shows the elapsed time and the exact number of output tokens. The count rolls up each time the model reports a new total.
+- While GG works, a working line under the reply being written shows a turning mark, a word such as "Thinking…" (or what GG is doing right now, such as "Writing…") and the time so far. It says "Waiting for you", "Stopping…", "Retrying…" or "Interrupted" instead when that's what is happening, and it fades out when the run ends.
 - While GG, Ken or an Autopilot review is running, a light beam moves around the composer. It is decorative only.
-- During **Fix all**, a **Fixes** badge on the right shows how many are done (for example **14/41**), how many were set aside, and what it's doing between fixes (**Checking…**, **Committing…**). Click it to see the progress, the fix in hand and what it's doing right now, and to **Pause**, **Resume** or **Stop**, or **Open** the session doing the fixes. Under **needs a look** it lists each fix that was set aside or that the map still flags, with its reason; click one to see more of it. **Pause** takes effect at once: the unfinished fix is undone and runs again when you resume. **Stop** ends the run and clears the badge; the branch and its commits stay. A run that finishes shows its result until you dismiss it.
+- During **Fix all**, a **Fixes** key in the deck shows how many are done (for example **14/41**), how many were set aside, and what it's doing between fixes (**Checking…**, **Committing…**). Click it to see the progress, the fix in hand and what it's doing right now, and to **Pause**, **Resume** or **Stop**, or **Open** the session doing the fixes. Under **needs a look** it lists each fix that was set aside or that the map still flags, with its reason; click one to see more of it. **Pause** takes effect at once: the unfinished fix is undone and runs again when you resume. **Stop** ends the run and clears the key; the branch and its commits stay. A run that finishes shows its result until you dismiss it.
 
 ## Sub-agents
 
 - When GG sends out helpers, a lane of ASCII ground opens above the message box and each helper appears on it as a critter. A line in the chat tracks them: launched, still working, finished, failed or called back. See ken-and-autopilot.md, which also covers Ken and Autopilot.
 
 ## Notices in the transcript
+
+- Tool calls in a reply are grouped in a block with a one-line summary. Each row opens to the call and its output (long output shows its first lines, then "Show all N lines"). The block stays open while the run is live and folds when it ends, unless you opened or folded it yourself.
+- A `mermaid` diagram in a reply is drawn as box art, with its source and a copy key underneath. Kinds it can't draw stay as code.
 
 - Compaction: when the context is compacted, a line led by a critter silhouette shows it working and then done.
 - Hooks: when a project hook steps in, a shimmering line led by a critter says what it's doing, for example "A critter is running the project's checks…". Others cover reviewing the work, re-checking new edits, checking that tests weren't weakened, breaking out of a loop, or re-reading the request after compaction. They are informational; no action is needed.
@@ -286,6 +287,6 @@ A: Click **Add folder** in the **More** panel (the ⋯ key on the bottom bar) an
 Q: Where can I keep private notes?
 A: Open **Notes** in the deck. GG never sees them.
 Q: How do I fix everything on the Feature map at once?
-A: Open the map and click **Fix all**. It works on a new branch in its own folder, commits each fix after your checks pass, and never pushes. You can keep working in your folder meanwhile. Follow it with the **Fixes** badge in the activity bar.
+A: Open the map and click **Fix all**. It works on a new branch in its own folder, commits each fix after your checks pass, and never pushes. You can keep working in your folder meanwhile. Follow it with the **Fixes** key in the deck.
 Q: Why won't Fix all start?
 A: The dialog says why. Usually another Fix all run is already going in this project, the install in the run's folder failed, or your project's checks already fail before any fix.

@@ -6,10 +6,10 @@ import { SendGlyph } from "./SendGlyph";
 afterEach(cleanup);
 
 describe("SendGlyph", () => {
-  it("draws the arrow and the stop square a pixel at a time", () => {
+  it("draws the arrow and the stop square, hidden from screen readers", () => {
     const { container } = render(<SendGlyph sendCount={0} />);
-    expect(container.querySelectorAll(".sk-arrow rect")).toHaveLength(13);
-    expect(container.querySelectorAll(".sk-stop rect")).toHaveLength(25);
+    expect(container.querySelector(".sk-arrow path")).toBeTruthy();
+    expect(container.querySelector(".sk-stop path")).toBeTruthy();
     expect(container.querySelector(".sk-clip")?.getAttribute("aria-hidden")).toBe("true");
   });
 
@@ -19,7 +19,7 @@ describe("SendGlyph", () => {
     expect(container.querySelector(".sk-arrow[data-rise]")).toBeNull();
     rerender(<SendGlyph sendCount={5} />);
     const first = container.querySelector(".sk-fly");
-    expect(first?.querySelectorAll(".sk-ghost")).toHaveLength(3);
+    expect(first).toBeTruthy();
     expect(container.querySelector(".sk-arrow[data-rise]")).toBeTruthy();
     rerender(<SendGlyph sendCount={6} />);
     // A fresh node, so the flight plays again.

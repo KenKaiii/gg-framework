@@ -62,20 +62,22 @@ function agentSessionOptionBlocks(source: string): string[] {
 }
 
 describe("app-sidecar wires every window session for elicitation", () => {
-  it("passes an elicit handler to all three session factories", async () => {
+  it("passes an elicit handler to every session factory that connects MCP", async () => {
     const source = await fs.readFile(APP_SIDECAR, "utf8");
     const blocks = agentSessionOptionBlocks(source);
 
-    // Coding agent + Ken chat + Ken autopilot. If this count changes, a new
-    // session kind was added and it needs the same wiring decision made
-    // deliberately rather than inherited by accident.
-    expect(blocks).toHaveLength(3);
+    // Coding agent + Ken chat + Ken autopilot + Play's project reader. If this
+    // count changes, a new session kind was added and it needs the same wiring
+    // decision made deliberately rather than inherited by accident.
+    expect(blocks).toHaveLength(4);
 
     for (const block of blocks) {
       // Either wired directly, or via the shared base options object that
       // carries `onMcpElicit` for the coding session.
       const wired = block.includes("onMcpElicit") || block.includes("...baseSessionOptions");
-      expect(wired).toBe(true);
+      // A fixed tool list with no MCP allow-list never connects MCP, so it can't split the pool.
+      const noMcp = block.includes("allowedTools") && !block.includes("allowedMcpServers");
+      expect(wired || noMcp).toBe(true);
     }
   });
 

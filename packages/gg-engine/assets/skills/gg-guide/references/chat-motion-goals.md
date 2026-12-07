@@ -1,13 +1,14 @@
-# Chat, Motion and Goals
+# Chat, Motion, Goals and Play
 
 ## Contents
 
 - Chat
 - Motion
 - Goals
+- Play
 - Common questions
 
-The icon rail on the left has a button for each mode: **Code**, **Chat**, **Goal** and **Motion**. **Code** shows its start page, with your projects in the sidebar. **Chat** and **Motion** open a fresh chat or video straight away, and **Goal** opens the **New goal** page. If this window already has a session of that mode open, its own mode button goes back to it. Earlier chats, videos and goals are listed in the sidebar. Code is for working in a project folder. The other three are covered here. Chat and Motion both need a projects folder: set one in **Settings** first. You can switch modes while this window is working: the session you leave keeps working in the background.
+The icon rail on the left has a button for each mode: **Play**, **Code**, **Chat**, **Goal** and **Motion**. **Play** opens your channels. **Code** shows its start page, with your projects in the sidebar. **Chat** and **Motion** open a fresh chat or video straight away, and **Goal** opens the **New goal** page. If this window already has a session of that mode open, its own mode button goes back to it. Earlier chats, videos and goals are listed in the sidebar. Code is for working in a project folder. The other three are covered here. Chat and Motion both need a projects folder: set one in **Settings** first. You can switch modes while this window is working: the session you leave keeps working in the background.
 
 ## Chat
 
@@ -141,7 +142,7 @@ Briefing, then starting:
 Following a goal's work:
 
 - A goal window is its chat. Each worker GG Goals brings in shows as a critter row in the chat, and walks the lane above the message box while it works.
-- The title row has one readout for the goal. Its mark turns while the goal works, shows a pixel check once its tasks are done, "||" while paused and "×" if a task failed. Next to the mark are the counts that aren't zero: how many workers are working, and how many tasks are done and failed. Before anything has run it reads "Ready", or "Working" while GG Goals starts.
+- The title row has one readout for the goal. Its mark turns while the goal works, shows a check once its tasks are done, "||" while paused and "×" if a task failed. Next to the mark are the counts that aren't zero: how many workers are working, and how many tasks are done and failed. Before anything has run it reads "Ready", or "Working" while GG Goals starts.
 - The play/pause button at the end of the readout reads **Pause the goal**, **Resume the goal**, or "Not running. Carry the goal on" when the goal has stopped.
 - When a stretch of work finishes, GG Goals writes its summary in the chat.
 
@@ -163,6 +164,57 @@ Where does goal data live?
 
 - Each goal has a folder at `~/.gg/goals/<id>/`, containing `goal.json` with its name, goal text and the attached paths.
 - Goal folders never appear in the project list. A goal isn't a project and isn't a project task.
+
+## Play
+
+Play is where you run your projects through **channels**. Each channel has its own **captain**, a little dot-matrix critter with a name of its own: "captain" in one of 21 languages, like Capitano, Taichō or Kapitän. You talk to the captain. It never changes your code itself: it reads, decides what each project needs, and sends the work to a **coder** in that project: a GG Coder session that lives in the project. Every job gets a fresh coder with a new conversation that remembers nothing from earlier jobs, so the captain writes each job with everything the coder needs.
+
+Opening Play:
+
+- Click **Play** at the top of the icon rail. It opens the channel you were last in, or your newest one. With no channels yet, it offers **New channel**.
+- The sidebar shows each channel as its own group (click the group's name to fold it): the captain's row first, then a row for each coder that's working right now, marked **Coder**, with its job's title (or **Needs you**, or "Waiting:" and the title for a job waiting its turn). Click the captain to open the channel's conversation; click a coder to open its conversation, watch it work and type to steer it. When its job ends, the coder's row goes away.
+- A coral number counts the open questions on that row. **Search** filters by channel, captain or project name.
+
+Starting a channel:
+
+- Click **+** at the top of the icon rail. Type a **Channel name**: one word of letters, digits and dashes, up to 10 characters (like `clients` or `web-app`), then click **Create**. The channel gets its own captain straight away.
+- A new channel has no projects yet. It shows its captain and **Add projects**: pick the folders it works in (up to 20). You can also ask the captain to add one; it asks you to confirm.
+- Each project is read once and described in two or three lines. While that happens the channel shows "Reading…" with the projects being read, and it opens by itself when they're done. Reading uses a small model and only looks at files.
+
+Jobs:
+
+- Tell the captain what you need ("fix the video editor"). It picks the project by its description and sends the job to that project's coder.
+- Only one job works in a project at a time, and one more can wait behind it.
+- A coder's thread opens with "Message from" the captain: the job's short title, shown as the captain's own message (click the mark to fold it). The coder gets the whole job; the title is what you and the sidebar see. When the coder finishes, its answer always goes back to the captain's conversation under "Reply from" the project, and the captain decides what's next: it tells you, sends a follow-up, or starts work in another project.
+- Each reply has an **Open work** link to the conversation of the coder that did it, so a finished job's work stays one click away.
+- The captain checks before it tells you something is done or in place.
+- For routine work the captain can use one of GG's recipes (CI fixes, pull request reviews, releases, dependency updates and issue triage), which give the coder standing instructions for that kind of job.
+
+Watching CI and pull requests:
+
+- Each channel watches its projects' CI runs and your open pull requests every 5 minutes with GitHub's `gh` tool. Both are on for a new channel. Turn either off or on from the captain row's right-click menu: **Stop watching CI** / **Watch CI** and **Stop watching PRs** / **Watch PRs**.
+- When a CI run fails, or a pull request gets a review asking for changes, new comments or merge conflicts, the captain gets a notice "from GG watch". It decides whether to start a job for it or just tell you; nothing starts on its own. Failures and reviews from before the first check are skipped, and each one is noticed once.
+- Each project also has its own CI and PRs keys, when you add projects and in **Projects**, to turn its watchers on or off.
+- This needs `gh` installed and signed in (`gh auth login`); without it, watching stays off and the rest of Play works as usual.
+
+The channel's menu:
+
+- Right-click the captain's row.
+- **Projects** opens the channel's projects in a pane beside the conversation (the **Projects** key in the title row opens it too). Click a project to edit its description and click **Save**, click the reload key to read it again, or remove it. **Add** adds more; each new one is read before the captain hears about it. With the sidebar hidden, the pane's **Projects** and **Add** keys sit in the title row.
+- **Rename…** changes the channel's name (same rule: one word, up to 10 characters). **Remove** takes the channel and its captain off the sidebar; their conversations stay saved.
+
+Requests:
+
+- Risky steps always stop for your yes, even when the job asked for them: `git push`, `git merge`, `gh pr merge`, deleting a branch, installing packages, and editing dependency files (like `package.json`'s dependencies, `requirements.txt` or `go.mod`) or `.env` files. GG Coder checks each command and edit itself before it runs. **Reject**, or no answer in time, means the step doesn't run, and the coder carries on without it and says so. Restoring what's already listed (a plain `npm install`) doesn't ask.
+- Open questions collect in **Requests**, tucked behind the message box. In a captain's conversation it lists every open question in the channel, the captain's and all its coders'; in a coder's conversation, only that coder's. **Approve** or **Reject** a yes/no question in one click; **View** scrolls to the question, opening the coder's conversation first if it's a coder's.
+
+HTML in replies:
+
+- In Play, an HTML block in a reply shows as a live preview. Switch between **Preview** and **Code**, **Copy** it, or **Expand preview** for a large view. The preview runs no scripts and loads nothing from the internet.
+
+Where does Play's data live?
+
+- Channels, with their captains, projects, descriptions and a record of each job's coder conversation, are in `~/.gg/play/channels.json`. Each captain's own folder is `~/.gg/play/channels/<id>`. What the watchers have already seen is in `~/.gg/play/watch.json`. Coders' conversations are kept in `~/.gg/play/sessions`, so they don't show in Code's session lists; Play's folders and captains' conversations never show in Code, Chat or Motion either.
 
 ## Common questions
 
@@ -203,7 +255,7 @@ A: Pause the goal, then open **Goal settings** in the **More** panel, edit, and 
 Q: How do I watch the workers?
 A: In the goal's chat: each worker has a critter row, and the title row counts how many are working and how many tasks are done or failed.
 Q: What happens when a goal is done?
-A: The title row's mark shows a pixel check, and GG Goals writes its summary in the chat.
+A: The title row's mark shows a check, and GG Goals writes its summary in the chat.
 Q: How do I delete a goal?
 A: In the sidebar, right-click it, choose **Delete…**, then **Delete**. Your attached files are kept, but this can't be undone.
 Q: Can workers use a cheaper model?
@@ -213,3 +265,19 @@ A: In `~/.gg/goals/<id>/`, with the goal's details in `goal.json`.
 
 Q: Can the chat look at files in one of my folders?
 A: Yes. Click **Add folder** in the **More** panel (the ⋯ key on the bottom bar) and pick the folder. The agents are told about it before their next reply.
+Q: What is Play?
+A: Channels on the icon rail. Each channel has a captain you talk to, and a coder for each of its projects. The captain sends the coders work and reads their answers; it never writes code itself.
+Q: How do I start a channel?
+A: Click **+** on the icon rail in Play, type a one-word **Channel name** (letters, digits and dashes, up to 10 characters) and click **Create**. Then click **Add projects**.
+Q: How does the captain know which project I mean?
+A: Each project in a channel has a short description, written when it was added. Check or fix them in **Projects** (right-click the captain's row).
+Q: Why is a job waiting?
+A: Another job is already working in that project. The next one starts when it finishes.
+Q: A coder wants to push. Where do I say yes?
+A: In **Requests** behind the message box: click **Approve** or **Reject**. The push doesn't run until you approve it.
+Q: How do I stop a channel watching CI?
+A: Right-click the channel's captain and click **Stop watching CI**. **Stop watching PRs** does the same for pull requests.
+Q: Where is a project's earlier work?
+A: In the captain's conversation: each coder's reply has an **Open work** link to the conversation that did the job. The sidebar only lists coders while they work.
+Q: Can an HTML preview in Play run code?
+A: No. It runs no scripts and loads nothing from the internet. Use **Code** to see the source.

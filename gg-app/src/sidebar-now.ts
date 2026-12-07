@@ -1,4 +1,5 @@
 import { sessionKey } from "./session-marks";
+import { isWorking, needsYou } from "./session-status";
 import type { ModeRow, SidebarProject, SidebarSession } from "./useWindowSessions";
 
 // The Code sidebar's sections: Now (live work across every project), each
@@ -37,11 +38,13 @@ export interface ArrangedSidebar {
 }
 
 const isUnread = (s: SidebarSession, unread: ReadonlySet<string>): boolean =>
-  (s.status === "ok" || s.status === "bad") && s.path !== null && unread.has(sessionKey(s.path));
+  (s.status === "ok" || s.status === "bad" || s.status === "limited") &&
+  s.path !== null &&
+  unread.has(sessionKey(s.path));
 
 /** Pure: working, waiting on you, finished unread, or a window's new unsaved session. */
 export function isLive(s: SidebarSession, unread: ReadonlySet<string>): boolean {
-  if (s.status === "run" || s.status === "ask") return true;
+  if (isWorking(s.status)) return true;
   if (isUnread(s, unread)) return true;
   return s.path === null && s.windowLabel !== null;
 }
@@ -62,8 +65,7 @@ export interface Finishing {
   linger: ReadonlySet<string>;
 }
 
-const working = (status: SidebarSession["status"] | undefined): boolean =>
-  status === "run" || status === "ask";
+const working = isWorking;
 
 /**
  * Pure: a session that stops working stays in Now until its unread mark lands
@@ -120,9 +122,9 @@ export function inProjectOrder(
 }
 
 function nowRank(s: SidebarSession): number {
-  if (s.status === "ask") return 0;
+  if (needsYou(s.status)) return 0;
   if (s.status === "run") return 1;
-  if (s.status === "bad") return 2;
+  if (s.status === "bad" || s.status === "limited") return 2;
   if (s.status === "ok") return 3;
   return 4;
 }
@@ -153,7 +155,7 @@ export function arrangeSidebar({
       const place = held.get(session.key) ?? placementOf(session, unread, linger);
       if (place === "now") {
         now.push({ session, project });
-        if (session.status === "ask") nowCounts.ask++;
+        if (needsYou(session.status)) nowCounts.ask++;
         if (session.status === "run") nowCounts.run++;
       } else if (place === "pinned") pinned.push({ session, project });
       else home.push(session);

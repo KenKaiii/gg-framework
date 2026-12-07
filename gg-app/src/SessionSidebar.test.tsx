@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-log", () => ({ error: vi.fn(), info: vi.fn() }));
 
-import { SessionSidebar } from "./SessionSidebar";
+import { SessionSidebar, shortWhen } from "./SessionSidebar";
 import type { SidebarProject, SidebarSession } from "./useWindowSessions";
 
 const row = (key: string, over: Partial<SidebarSession> = {}): SidebarSession => ({
@@ -63,6 +63,86 @@ describe("SessionSidebar Now", () => {
     const done = alpha.querySelector<HTMLElement>('.srow[title^="Ship the docs"]')!;
     expect(done.querySelector(".srow-word")?.textContent).toBe("Done");
     expect(done.querySelector(".srow-hint")).toBeNull();
+  });
+});
+
+describe("SessionSidebar row end", () => {
+  const sidebar = (sessions: SidebarSession[]) =>
+    render(
+      <SessionSidebar
+        projects={[{ name: "alpha", path: "/p/alpha", busy: false, sessions }]}
+        loading={false}
+        onSession={vi.fn()}
+        onProject={vi.fn()}
+        onAddProject={vi.fn()}
+        query=""
+        onQuery={vi.fn()}
+      />,
+    );
+  const rowOf = (title: string) => document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+
+  it("shows the mark with its long name while it matters, else how long ago", () => {
+    sidebar([
+      row("Asking", { status: "ask", when: "2m ago" }),
+      row("Plan", { status: "plan" }),
+      row("Capped", { status: "limited" }),
+      row("Working", { status: "run", when: "now" }),
+      row("Seen", { when: "5m ago" }),
+      row("Stopped", { status: "stop", when: "just now" }),
+    ]);
+    const mark = (title: string) => rowOf(title).querySelector(".srow-mark")?.getAttribute("title");
+    expect(mark("Asking")).toBe("Waiting on your answer");
+    expect(mark("Plan")).toBe("Plan ready to review");
+    expect(mark("Capped")).toBe("Hit a usage or rate limit");
+    expect(mark("Working")).toBe("Working");
+    for (const live of ["Asking", "Plan", "Capped", "Working"])
+      expect(rowOf(live).querySelector(".srow-when")).toBeNull();
+
+    const seen = rowOf("Seen");
+    expect(seen.querySelector(".g")).toBeNull();
+    expect(seen.querySelector(".srow-when")?.textContent).toBe("5m");
+    // Screen readers still hear the status and the whole time.
+    expect(seen.querySelector(".srow-word")?.textContent).toBe("Done");
+    expect(seen.textContent).toContain(", 5m ago");
+    expect(rowOf("Stopped").querySelector(".srow-when")?.textContent).toBe("now");
+  });
+
+  it("marks the project tile with its most urgent held-up session", () => {
+    const { rerender } = sidebar([
+      row("Working", { status: "run" }),
+      row("Plan", { status: "plan" }),
+      row("Capped", { status: "limited" }),
+    ]);
+    const tileMark = () => document.querySelector(".proj-tile-mark")?.getAttribute("data-status");
+    expect(tileMark()).toBe("limited");
+    rerender(
+      <SessionSidebar
+        projects={[
+          {
+            name: "alpha",
+            path: "/p/alpha",
+            busy: false,
+            sessions: [row("Working", { status: "run" }), row("Done")],
+          },
+        ]}
+        loading={false}
+        onSession={vi.fn()}
+        onProject={vi.fn()}
+        onAddProject={vi.fn()}
+        query=""
+        onQuery={vi.fn()}
+      />,
+    );
+    expect(tileMark()).toBeUndefined();
+  });
+
+  it("shortens the time for its slot", () => {
+    expect(shortWhen("5m ago")).toBe("5m");
+    expect(shortWhen("3mo ago")).toBe("3mo");
+    expect(shortWhen("just now")).toBe("now");
+    expect(shortWhen("now")).toBe("now");
+    expect(shortWhen("\u2014")).toBe("");
+    expect(shortWhen("")).toBe("");
   });
 });
 

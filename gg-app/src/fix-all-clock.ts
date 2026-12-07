@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { formatElapsed } from "./ActivityBar";
+import { formatElapsed } from "./activity-format";
 import type { BoxClock } from "./fix-all";
 import { studioMotionAllowed, subscribeTick } from "./studio-ticker";
 

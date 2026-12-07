@@ -1,51 +1,5 @@
-import { asciiStyle } from "./ascii-metrics";
-
-/** 9×9 pixel marks for Home's suggestion cards (# on, . off). */
+/** The 9×9 pixel cup (# on, . off), drawn in half blocks by the trophy unlock. */
 export const PIXEL_MARKS = {
-  shield: [
-    ".#######.",
-    "#########",
-    "##.###.##",
-    "###.#.###",
-    "####.####",
-    "###.#.###",
-    ".#.###.#.",
-    "..#####..",
-    "...###...",
-  ],
-  diff: [
-    ".#######.",
-    "####.####",
-    "####.####",
-    "##.....##",
-    "####.####",
-    "####.####",
-    "##.....##",
-    "#########",
-    ".#######.",
-  ],
-  issue: [
-    "...###...",
-    ".##...##.",
-    ".#.....#.",
-    "#...#...#",
-    "#..###..#",
-    "#...#...#",
-    ".#.....#.",
-    ".##...##.",
-    "...###...",
-  ],
-  folder: [
-    ".........",
-    "####.....",
-    "#..#####.",
-    "#.......#",
-    "#########",
-    "#.......#",
-    "#.......#",
-    "#.......#",
-    "#########",
-  ],
   trophy: [
     "#########",
     "#.#####.#",
@@ -57,31 +11,7 @@ export const PIXEL_MARKS = {
     "...###...",
     "..#####..",
   ],
-  play: [
-    "#########",
-    "#.......#",
-    "#..#....#",
-    "#..##...#",
-    "#..###..#",
-    "#..##...#",
-    "#..#....#",
-    "#.......#",
-    "#########",
-  ],
-  key: [
-    "..###....",
-    ".#...#...",
-    ".#...#...",
-    ".#...#...",
-    "..###....",
-    "...#.....",
-    "...###...",
-    "...#.....",
-    "...##....",
-  ],
 } as const;
-
-export type PixelMarkName = keyof typeof PIXEL_MARKS;
 
 /** Pure: a pixel mark as half blocks, two pixel rows per text row. */
 export function pixelText(rows: readonly string[]): string {
@@ -98,25 +28,4 @@ export function pixelText(rows: readonly string[]): string {
     );
   }
   return out.join("\n");
-}
-
-export function PixelMark({
-  name,
-  cw = 3,
-  className = "",
-}: {
-  readonly name: PixelMarkName;
-  /** Character width in px (the mark is 9 characters wide). */
-  readonly cw?: number;
-  readonly className?: string;
-}): React.ReactElement {
-  return (
-    <pre
-      className={`ascii pix${className ? ` ${className}` : ""}`}
-      aria-hidden="true"
-      style={asciiStyle(cw)}
-    >
-      {pixelText(PIXEL_MARKS[name])}
-    </pre>
-  );
 }

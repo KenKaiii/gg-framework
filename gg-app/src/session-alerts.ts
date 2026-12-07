@@ -7,6 +7,7 @@ import type {
 } from "./agent";
 import { sessionKey } from "./session-marks";
 import { STATUS_WORD } from "./StatusGlyph";
+import { needsYou } from "./session-status";
 import { sessionPresence, type SessionPresence } from "./session-unread";
 
 /** "Finished" is only worth a banner after a run this long. */
@@ -72,9 +73,9 @@ function windowAlert(
   ranMs: number | null,
 ): string | null {
   if (prev.status === next.status || !sameSession(prev, next)) return null;
-  if (next.status === "ask") return STATUS_WORD.ask;
+  if (needsYou(next.status)) return STATUS_WORD[next.status];
   if (prev.status !== "run") return null;
-  if (next.status === "bad") return STATUS_WORD.bad;
+  if (next.status === "bad" || next.status === "limited") return STATUS_WORD[next.status];
   // A chat is a conversation, and a short run was being watched anyway.
   if (next.status === "ok" && next.mode !== "chat" && ranMs !== null && ranMs >= FINISHED_AFTER_MS)
     return STATUS_WORD.ok;
@@ -116,16 +117,18 @@ export function sessionAlerts(
     const bg = prev.background.find((b) => b.sessionPath && sessionKey(b.sessionPath) === key);
     if (after) {
       // Still held in the background, now waiting on the user (a plan, a question).
+      const held = next.background.find((b) => b.sessionPath && sessionKey(b.sessionPath) === key);
+      const status = held?.status === "plan" ? "plan" : "ask";
       alerts.push({
         key,
         title: bg?.title ?? "GG Coder",
-        body: STATUS_WORD.ask,
+        body: STATUS_WORD[status],
         label: null,
-        status: "ask",
+        status,
       });
       continue;
     }
-    // Questions stay listed as "ask" (above), so leaving the list means the run ended.
+    // Questions and plans stay listed (above), so leaving the list means the run ended.
     alerts.push({
       key,
       title: bg?.title ?? "GG Coder",
@@ -143,7 +146,7 @@ export function alertStillTrue(alert: SessionAlert, next: AlertSnapshot): boolea
   if (alert.label === null) {
     const now = next.presence.get(alert.key);
     // Waiting in the background: still true while nobody has opened it or picked it back up.
-    if (alert.status === "ask") return now !== undefined && now.owner === null && !now.working;
+    if (needsYou(alert.status)) return now !== undefined && now.owner === null && !now.working;
     return now === undefined;
   }
   const w = next.windows.find((x) => x.label === alert.label);

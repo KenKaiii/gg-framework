@@ -17,7 +17,7 @@ vi.mock("./agent", () => ({
 
 import { listModels } from "./agent";
 import { playSound } from "./sounds";
-import { useAgentEvents, type AgentEventsDeps } from "./useAgentEvents";
+import { playBubbleOf, useAgentEvents, type AgentEventsDeps } from "./useAgentEvents";
 import { createLiveTextStore } from "./live-text";
 import * as planSteps from "./plan-steps";
 import type { Item } from "./App";
@@ -1066,7 +1066,59 @@ describe("useAgentEvents", () => {
     });
     expect(getItems()).toEqual([
       expect.objectContaining({ kind: "assistant", text: "Checking the file" }),
+      expect.objectContaining({ kind: "tools" }),
     ]);
+  });
+
+  it("groups tool calls into one block per run of calls between text", () => {
+    const { hook, getItems } = setup();
+    const call = (id: string, name: string, args: Record<string, unknown> = {}) =>
+      hook.result.current.handleEvent(ev("tool_call_start", { toolCallId: id, name, args }));
+    act(() => {
+      hook.result.current.handleEvent(ev("run_start"));
+      call("a", "bash", { command: "pnpm test" });
+      call("b", "read", { file_path: "src/a.ts" });
+      hook.result.current.handleEvent(
+        ev("tool_call_end", { toolCallId: "a", isError: true, result: "boom" }),
+      );
+      hook.result.current.handleEvent(ev("text_delta", { text: "Now the fix." }));
+      call("c", "edit", { file_path: "src/a.ts" });
+      // Sub-agents keep their own row; they never join a tool block.
+      call("d", "subagent", { agent: "scout" });
+    });
+    const blocks = getItems().filter((it) => it.kind === "tools");
+    expect(blocks).toHaveLength(2);
+    const [first, second] = blocks;
+    if (first.kind !== "tools" || second.kind !== "tools") throw new Error("not a block");
+    expect(first.tools.map((t) => t.toolCallId)).toEqual(["a", "b"]);
+    expect(first.tools[0]).toMatchObject({ status: "done", isError: true, result: "boom" });
+    expect(first.tools[1].status).toBe("running");
+    expect(second.tools.map((t) => t.name)).toEqual(["edit"]);
+
+    act(() => {
+      hook.result.current.handleEvent(ev("run_end", {}));
+    });
+    const closed = getItems().filter((it) => it.kind === "tools");
+    // Every row is settled, and only the run's last block carries the turn's time.
+    for (const block of closed) {
+      if (block.kind !== "tools") continue;
+      expect(block.endedAt).toBeTypeOf("number");
+      expect(block.tools.every((t) => t.status === "done")).toBe(true);
+    }
+    expect(closed[0]).not.toHaveProperty("turnMs");
+    expect(closed[1]).toHaveProperty("turnMs");
+  });
+
+  it("starts a new block for a new run even when tools came last", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("run_start"));
+      hook.result.current.handleEvent(ev("tool_call_start", { toolCallId: "a", name: "ls" }));
+      hook.result.current.handleEvent(ev("run_end", {}));
+      hook.result.current.handleEvent(ev("run_start"));
+      hook.result.current.handleEvent(ev("tool_call_start", { toolCallId: "b", name: "ls" }));
+    });
+    expect(getItems().filter((it) => it.kind === "tools")).toHaveLength(2);
   });
 
   it("releases held text when the run ends without the review firing", () => {
@@ -1949,5 +2001,30 @@ describe("PR cards", () => {
     expect(after).toHaveLength(1);
     expect(after[0]).toMatchObject({ after: "ship" });
     expect(after[0]?.id).not.toBe(cards[0]?.id);
+  });
+});
+
+describe("playBubbleOf", () => {
+  it("reads who sent a delivered Play message or reply", () => {
+    expect(playBubbleOf({ playMessage: { from: "Kapitan", messageId: "m1" } })).toEqual({
+      kind: "message",
+      from: "Kapitan",
+    });
+    expect(playBubbleOf({ playReply: { from: "site", messageId: "m1" } })).toEqual({
+      kind: "reply",
+      from: "site",
+    });
+    expect(
+      playBubbleOf({
+        playReply: { from: "site", messageId: "m2", project: "/w/site", sessionPath: "/s/1.jsonl" },
+      }),
+    ).toEqual({ kind: "reply", from: "site", project: "/w/site", sessionPath: "/s/1.jsonl" });
+    expect(
+      playBubbleOf({ playMessage: { from: "Kapitan", messageId: "m3", title: "Fix login" } }),
+    ).toEqual({ kind: "message", from: "Kapitan", title: "Fix login" });
+    // Channel posts are gone: a frame carrying one is no Play bubble.
+    expect(playBubbleOf({ playPost: { from: "Fern" } })).toBeNull();
+    expect(playBubbleOf({ playMessage: { from: "" } })).toBeNull();
+    expect(playBubbleOf({})).toBeNull();
   });
 });

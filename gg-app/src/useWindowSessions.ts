@@ -33,6 +33,7 @@ import {
   type SessionMarks,
 } from "./session-marks";
 import { useUnreadTracking } from "./session-unread";
+import { isWorking } from "./session-status";
 import {
   MAX_SIDEBAR_DEPTH,
   SHOW_MORE_STEP,
@@ -147,7 +148,7 @@ export function withPendingOpen(
   return out;
 }
 
-const working = (status: SessionStatus): boolean => status === "run" || status === "ask";
+const working = isWorking;
 
 /**
  * A working session leaves the background list as it attaches here, before
@@ -345,8 +346,8 @@ function keptStatus(
 }
 
 /** A background session's mark: working, or waiting on you. Older sidecars only list working ones. */
-export function bgStatus(b: BackgroundSession): "run" | "ask" {
-  return b.status === "ask" ? "ask" : "run";
+export function bgStatus(b: BackgroundSession): "run" | "ask" | "plan" {
+  return b.status === "ask" || b.status === "plan" ? b.status : "run";
 }
 
 /** A listed session keeps its saved title (it may be renamed); a new one shows the window's. */
@@ -674,10 +675,11 @@ export function handedOff(
 ): BackgroundSession[] {
   const open = new Set(next.flatMap((w) => (w.sessionPath ? [sessionKey(w.sessionPath)] : [])));
   return prev.flatMap((w) =>
-    (w.status === "run" || w.status === "ask") &&
+    isWorking(w.status) &&
     w.sessionPath &&
     w.cwd &&
     w.mode !== "goal" &&
+    w.mode !== "play" &&
     !open.has(sessionKey(w.sessionPath)) &&
     // Its conversation moved on in the same window (an accepted plan's build): nothing was left.
     !continued.has(sessionKey(w.sessionPath))
@@ -690,7 +692,7 @@ export function handedOff(
             mode: w.mode,
             chatAgent: "general" as const,
             title: w.title,
-            status: w.status === "ask" ? ("ask" as const) : ("run" as const),
+            status: w.status === "ask" || w.status === "plan" ? w.status : ("run" as const),
           },
         ]
       : [],

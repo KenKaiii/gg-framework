@@ -138,7 +138,10 @@ describe("Fix all in the app", () => {
     act(() => emit({ type: "fix_all", data: { ...running(1), ...at } }));
     fireEvent.click(screen.getByRole("button", { name: /^Fixes/ }));
     const panel = await screen.findByRole("dialog", { name: "Fixes" });
-    const opened = vi.spyOn(agent, "selectProject").mockImplementation(async () => {});
+    // Never settles: a settled switch re-hydrates, which would outlive the test.
+    const opened = vi
+      .spyOn(agent, "selectProject")
+      .mockImplementation(() => new Promise<void>(() => {}));
     fireEvent.click(within(panel).getByRole("button", { name: "Open" }));
     await waitFor(() => expect(opened).toHaveBeenCalledWith(at.worktree, at.sessionPath));
   });

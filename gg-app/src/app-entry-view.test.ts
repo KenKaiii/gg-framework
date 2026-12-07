@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialEntryView, railStart } from "./app-entry-view";
+import { initialEntryView, railStart, sessionModeOf } from "./app-entry-view";
 
 describe("App initial entry view", () => {
   it("opens both primary and secondary windows on Home", () => {
@@ -31,5 +31,27 @@ describe("railStart", () => {
     expect(railStart("code", { ownMode: "code", needsProject: true })).toBe("code-home");
     expect(railStart("code", { ownMode: "chat", needsProject: false })).toBe("code-home");
     expect(railStart("code", { ownMode: "goal", needsProject: false })).toBe("code-home");
+  });
+});
+
+describe("railStart for Play", () => {
+  it("always opens the room, whatever is open", () => {
+    expect(railStart("play", { ownMode: "code", needsProject: false })).toBe("play");
+    expect(railStart("play", { ownMode: "play", needsProject: true })).toBe("play");
+  });
+});
+
+describe("sessionModeOf", () => {
+  it("files a Play or Goal session under its own mode, not Code's (regression)", () => {
+    expect(sessionModeOf({ play: true, mode: "code" })).toBe("play");
+    expect(sessionModeOf({ goal: { id: "g" }, mode: "code" })).toBe("goal");
+    expect(sessionModeOf({ mode: "chat" })).toBe("chat");
+    // So Code's rail key opens Code's start page instead of returning to the Play session.
+    expect(
+      railStart("code", {
+        ownMode: sessionModeOf({ play: true, mode: "code" }),
+        needsProject: false,
+      }),
+    ).toBe("code-home");
   });
 });

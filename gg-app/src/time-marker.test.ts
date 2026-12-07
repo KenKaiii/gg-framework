@@ -111,12 +111,21 @@ describe("decodeFrame", () => {
 describe("finalReplies", () => {
   it("times only the last reply of each turn", () => {
     const items = [user(1), reply(2), reply(3), reply(4), user(5), reply(6), reply(7)];
-    expect([...finalReplies(items, false)]).toEqual([4, 7]);
+    expect([...finalReplies(items, false).keys()]).toEqual([4, 7]);
   });
 
   it("waits for the live turn to end before timing its last reply", () => {
     const items = [user(1), reply(2), user(3), reply(4), reply(5)];
-    expect([...finalReplies(items, true)]).toEqual([2]);
+    expect([...finalReplies(items, true).keys()]).toEqual([2]);
+  });
+
+  it("moves the time under a tool block that follows the last reply", () => {
+    const tools = (id: number): Item => ({ kind: "tools", id, tools: [] });
+    const items = [user(1), tools(2), reply(3, 50), tools(4), user(5), reply(6, 90), tools(7)];
+    expect([...finalReplies(items, false)]).toEqual([
+      [4, 50],
+      [7, 90],
+    ]);
   });
 
   it("times nothing in a turn without a reply", () => {

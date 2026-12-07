@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { PixelIcon } from "./PixelIcon";
-import { formatElapsed } from "./ActivityBar";
+import { SolarIcon } from "./SolarIcon";
+import { formatElapsed } from "./activity-format";
 import {
   SHELL_PREVIEW_LINES,
   formatShellDuration,
@@ -192,7 +192,7 @@ function ShellRun({
               onClick={copy}
               aria-label={copied ? "Copied" : "Copy output"}
             >
-              {copied ? <PixelIcon name="check" /> : <PixelIcon name="copy" />}
+              {copied ? <SolarIcon name="check" /> : <SolarIcon name="copy" />}
               {copied ? "Copied" : "Copy"}
             </button>
           )

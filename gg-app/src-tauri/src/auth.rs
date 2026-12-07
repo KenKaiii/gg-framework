@@ -260,7 +260,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
     ProviderMeta {
         value: "gemini",
         label: "Gemini",
-        description: "Gemini 4 Hydrogen, 4 Argon, 4 Carbon, 3.8 Flash, 3.6 Flash, 3.5 Flash Lite, 3.1 Flash Lite, 3.5 Flash, 3.1 Pro (Preview)",
+        description: "Gemini 4 Hydrogen, 4 Neon, 4 Carbon, 3.8 Flash, 3.6 Flash, 3.5 Flash Lite, 3.1 Flash Lite, 3.1 Pro (Preview)",
         // Stored under `gemini-api`: `gemini` held the retired Google sign-in.
         methods: &["apikey"],
         oauth_key: None,
@@ -528,6 +528,26 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             },
         ],
         api_key_label: Some("OpenRouter"),
+        api_key_base_url: None,
+        api_key_variants: &[],
+    },
+    ProviderMeta {
+        value: "huggingface",
+        label: "Hugging Face",
+        description: "Kimi K2.7 Code, DeepSeek V4.1 Flash, GPT-OSS 120B",
+        methods: &["apikey"],
+        oauth_key: None,
+        oauth_label: None,
+        method_details: &[
+            MethodDetail {
+                method: "apikey",
+                label: "Hugging Face token",
+                billing: "Pay per token, from Hugging Face credits.",
+                when: "",
+                requires: None,
+            },
+        ],
+        api_key_label: Some("Hugging Face"),
         api_key_base_url: None,
         api_key_variants: &[],
     },
@@ -1127,7 +1147,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn auth_providers_keep_regional_groups_and_openrouter_last() {
+    fn auth_providers_keep_regional_groups_and_gateways_last() {
         let values: Vec<&str> = AUTH_PROVIDERS
             .iter()
             .map(|provider| provider.value)
@@ -1148,6 +1168,7 @@ mod tests {
                 "opencode-go",
                 "opencode",
                 "openrouter",
+                "huggingface",
             ]
         );
     }
@@ -1209,6 +1230,11 @@ mod tests {
         );
         // Unknown provider → None.
         assert!(resolve_apikey_target("nope", None).is_none());
+        // The app's Hugging Face row saves its token here (it was missing, so Connect never showed).
+        assert_eq!(
+            resolve_apikey_target("huggingface", None),
+            Some(("huggingface".to_string(), None)),
+        );
         // GLM defaults to the Coding Plan key; the pay-per-token key is the other variant.
         assert_eq!(
             resolve_apikey_target("glm", None),

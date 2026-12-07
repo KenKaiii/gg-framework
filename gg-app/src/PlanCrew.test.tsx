@@ -2,15 +2,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  MAX_STAKES,
-  PAYOFF_MS,
-  PlanCrew,
-  crewPx,
-  groundGlyph,
-  stakeXs,
-  stepItemsIn,
-} from "./PlanCrew";
+import { MAX_STAKES, PAYOFF_MS, PlanCrew, crewBox, crewPx, stakeXs, stepItemsIn } from "./PlanCrew";
 
 afterEach(() => {
   cleanup();
@@ -34,10 +26,9 @@ describe("PlanCrew", () => {
     expect(crewPx(1400)).toBe(3);
   });
 
-  it("draws ground densest on the bottom row", () => {
-    const bottom = Array.from({ length: 200 }, (_, c) => groundGlyph(c, 1));
-    expect(bottom.every((ch) => ch === "▒" || ch === "▓")).toBe(true);
-    expect(Array.from({ length: 200 }, (_, c) => groundGlyph(c, 0))).toContain(" ");
+  it("sizes each crew critter's box from its cell, growing with the floor", () => {
+    expect(crewBox(crewPx(840))).toBeGreaterThanOrEqual(crewBox(crewPx(400)));
+    expect(crewBox(4)).toBe(36);
   });
 
   it("finds the plan's steps as the first list under its steps heading", () => {
