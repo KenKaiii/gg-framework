@@ -7,7 +7,7 @@ import type { StopSource } from "./run-stopped";
 import { invoke } from "@tauri-apps/api/core";
 import type { ChatErrorData } from "./chat-error";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { error as logError, info as logInfo } from "@tauri-apps/plugin-log";
+import { error as pluginError, info as pluginInfo } from "@tauri-apps/plugin-log";
 import {
   isPermissionGranted,
   requestPermission,
@@ -178,6 +178,12 @@ export type {
   ChatAgentId,
   WorkspaceMode,
 };
+
+// A log write that fails (the bridge is gone) must not turn a handled error into a rejection.
+const logError = (...args: Parameters<typeof pluginError>): Promise<void> =>
+  pluginError(...args).catch(() => {});
+const logInfo = (...args: Parameters<typeof pluginInfo>): Promise<void> =>
+  pluginInfo(...args).catch(() => {});
 
 // Per-window event bus. The Rust side emits agent traffic with `emit_to` the
 // specific window label, so each window must listen on ITS OWN webview target —
