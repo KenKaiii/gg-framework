@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.141.1",
+    date: "2026-12-08",
+    items: [
+      "Long runs read cleaner now. Only the newest tool block stays open while GG works, older ones fold away on their own, and the `Worked for` line sits right under the final reply with every tool the turn used.",
+      "`Play` channels now light up in the rail when they finish while you're looking elsewhere, so you never miss a captain wrapping up a job.",
+      "Plain Code chats now get the full rich treatment too: tables, diagrams, `charts` and math whenever they beat a wall of text. And html previews finally show their real styling instead of bare unstyled pages.",
+    ],
+  },
+  {
     version: "0.141.0",
     date: "2026-12-08",
     items: [
