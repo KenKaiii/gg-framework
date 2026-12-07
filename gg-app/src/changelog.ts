@@ -23,9 +23,13 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.141.0",
-    date: "2026-12-07",
+    date: "2026-12-08",
     items: [
       "Meet `Play`, a whole new way to work, first on the rail. Start a channel, add your projects, and talk to its captain, a little dot-matrix critter with a name of its own. It never touches your code: it hands each job to a fresh `coder` in that project, reads every answer, and decides what happens next, and every reply links straight to the work. It keeps an eye on your CI and pull requests too, and anything risky like a `push`, a merge or a new package always stops for your one-click `Approve`, whatever the job said. Ask for a page and it previews right in the chat, safely sandboxed.",
+      "Replies got a serious glow-up. Ask about numbers and GG draws a real `chart` right in the chat, math lands as clean typeset formulas, and every code block now shows line numbers, wraps long lines on request and copies in one click.",
+      "Type `$` in the message box to pick any skill by name. It drops in as a chip right next to your files, and GG puts it to work the moment you hit send.",
+      "GG's questions now pop up right at the top of the message box with every option ready, so answering takes one click or one number key.",
+      "A fresh coat of paint everywhere: crisp new icons, a proper icon for every `file type`, and tool calls that tuck into tidy blocks with a one-line summary, so even long runs stay easy to follow.",
     ],
   },
   {
