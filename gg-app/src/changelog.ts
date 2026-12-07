@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.140.0",
+    date: "2026-12-07",
+    items: [
+      "Ask GG to diagram something and it now draws it right in the chat. Flowcharts and `sequence diagrams` land as crisp ASCII art that sweeps in from dust, spreads across the full panel so wide ones fit, and lights up whatever box you hover. Need the code behind it? `source` and `copy` sit right underneath.",
+    ],
+  },
+  {
     version: "0.139.2",
     date: "2026-12-06",
     items: [
