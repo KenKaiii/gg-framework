@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { ToolActivity, TOOL_OUTPUT_PREVIEW_LINES } from "./ToolActivity";
+import {
+  LatestToolsContext,
+  latestToolsId,
+  ToolActivity,
+  TOOL_OUTPUT_PREVIEW_LINES,
+} from "./ToolActivity";
 import type { ToolRow, ToolsItem } from "./transcript-item";
 
 let seq = 0;
@@ -41,12 +46,30 @@ describe("ToolActivity", () => {
     expect(screen.getByText("src/a.ts")).toBeTruthy();
   });
 
+  it("keeps only the newest live block open, folding the earlier ones mid-run", () => {
+    const first = block([row("bash", { command: "ls first" })]);
+    const second = block([row("bash", { command: "ls second" })]);
+    const items = [first, { kind: "assistant", id: ++seq }, second];
+    expect(latestToolsId(items)).toBe(second.id);
+    render(
+      <LatestToolsContext.Provider value={latestToolsId(items)}>
+        <ToolActivity item={first} />
+        <ToolActivity item={second} />
+      </LatestToolsContext.Provider>,
+    );
+    expect(screen.queryByText("ls first")).toBeNull();
+    expect(screen.getByText("ls second")).toBeTruthy();
+    // The user can still open an earlier one.
+    fireEvent.click(screen.getAllByRole("button", { name: /Ran 1 command/ })[0]!);
+    expect(screen.getByText("ls first")).toBeTruthy();
+  });
+
   it("folds when done, reads the turn's time, and remembers a reopen", () => {
     const item = block([row("bash", { command: "ls" }), row("edit", { file_path: "w.ts" })], {
       endedAt: 2,
       turnMs: 12_000,
     });
-    const { unmount } = render(<ToolActivity item={item} />);
+    const { unmount } = render(<ToolActivity item={item} turnEnd />);
     const head = screen.getByRole("button", {
       name: "Worked for 12s · ran 1 command · edited 1 file",
     });
@@ -56,8 +79,14 @@ describe("ToolActivity", () => {
     expect(screen.getByText("w.ts")).toBeTruthy();
     unmount();
     // Remounted (scrolled out and back): the reopened block stays open.
-    render(<ToolActivity item={item} />);
+    render(<ToolActivity item={item} turnEnd />);
     expect(screen.getByText("w.ts")).toBeTruthy();
+  });
+
+  it('leaves "Worked for" to the final reply when one follows it', () => {
+    const item = block([row("bash", { command: "ls" })], { endedAt: 2, turnMs: 12_000 });
+    render(<ToolActivity item={item} />);
+    expect(screen.getByRole("button", { name: "Ran 1 command" })).toBeTruthy();
   });
 
   it("opens a row to its call and capped output", () => {

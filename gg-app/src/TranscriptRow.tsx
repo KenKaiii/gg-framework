@@ -76,12 +76,15 @@ function AssistantReply({
   id,
   text: stored,
   at,
+  worked,
   onGrow,
 }: {
   id: number;
   text: string;
   /** When the reply arrived; shown on hover under its last text. */
   at?: number;
+  /** The turn's "Worked for …", under its final reply and above its time. */
+  worked?: string;
   onGrow?: () => void;
 }): React.ReactElement {
   const { text: raw, streaming } = useLiveText(id, stored);
@@ -127,6 +130,9 @@ function AssistantReply({
                   .map((tail, j) =>
                     tail.kind === "done" ? stepRow(tail.stepNum, i + 1 + j, false) : null,
                   )}
+              {worked !== undefined && i === lastText && (
+                <div className="turn-worked">{worked}</div>
+              )}
               {at !== undefined && i === lastText && <MessageTime at={at} />}
             </div>
           </div>
@@ -329,6 +335,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   timeMarkerShort,
   replyTime = false,
   replyAt,
+  worked,
   playContinues = false,
 }: {
   item: Item;
@@ -357,6 +364,8 @@ export const TranscriptRow = memo(function TranscriptRow({
   replyTime?: boolean;
   /** That time, for a tool block that ends the turn after the reply. */
   replyAt?: number;
+  /** For a turn's final reply: "Worked for …". */
+  worked?: string;
   /** In Play: the row above is by the same author, so this one skips the face and name. */
   playContinues?: boolean;
 }): React.ReactElement | null {
@@ -392,6 +401,7 @@ export const TranscriptRow = memo(function TranscriptRow({
       planOutcome={planOutcome}
       replyTime={replyTime}
       replyAt={replyAt}
+      worked={worked}
       playContinues={playContinues}
       timeMarker={
         timeMarkerLong !== undefined
@@ -524,6 +534,7 @@ function TranscriptRowBody({
   timeMarker,
   replyTime,
   replyAt,
+  worked,
   playContinues = false,
 }: {
   item: Item;
@@ -549,6 +560,7 @@ function TranscriptRowBody({
   timeMarker?: TimeLabel;
   replyTime?: boolean;
   replyAt?: number;
+  worked?: string;
   playContinues?: boolean;
 }): React.ReactElement | null {
   const skin = usePlaySkin();
@@ -628,14 +640,14 @@ function TranscriptRowBody({
       if (skin?.channel)
         return (
           <PlayAgentRow face={skin.agent} continues={playContinues} at={item.at}>
-            <AssistantReply id={item.id} text={item.text} onGrow={onContentGrow} />
+            <AssistantReply id={item.id} text={item.text} worked={worked} onGrow={onContentGrow} />
           </PlayAgentRow>
         );
       // In Play the thread's own agent speaks in plain bubbles, like an openbot DM.
       if (skin)
         return (
           <div className="play-own">
-            <AssistantReply id={item.id} text={item.text} onGrow={onContentGrow} />
+            <AssistantReply id={item.id} text={item.text} worked={worked} onGrow={onContentGrow} />
             {replyTime && item.at !== undefined && (
               <div className="play-msg-foot">
                 <MessageTime at={item.at} />
@@ -648,6 +660,7 @@ function TranscriptRowBody({
           id={item.id}
           text={item.text}
           at={replyTime ? item.at : undefined}
+          worked={worked}
           onGrow={onContentGrow}
         />
       );
@@ -762,7 +775,12 @@ function TranscriptRowBody({
       return <SubAgentFeed agents={item.agents} aborted={item.aborted} />;
     case "tools":
       return (
-        <ToolActivity item={item} onGrow={onContentGrow} at={replyTime ? replyAt : undefined} />
+        <ToolActivity
+          item={item}
+          onGrow={onContentGrow}
+          at={replyTime ? replyAt : undefined}
+          turnEnd={replyTime}
+        />
       );
     case "shell":
       return <ShellBlock item={item} actions={shellActions} onGrow={onContentGrow} />;

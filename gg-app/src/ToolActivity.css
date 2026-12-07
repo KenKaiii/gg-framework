@@ -173,3 +173,11 @@
     border-color: CanvasText;
   }
 }
+
+/* A turn's "Worked for …" under its final reply, above its time: the tool block's quiet summary. */
+.turn-worked {
+  margin-top: var(--space-4);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-muted);
+}

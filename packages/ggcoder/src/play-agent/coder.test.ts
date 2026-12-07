@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CODER_RISKY_STEPS, coderPromptTail } from "./coder.js";
+import { CODE_FORMATTING } from "./formatting.js";
 
 describe("Play coder", () => {
   it("names its project, channel and captain, and the risky-step rule", () => {
@@ -22,5 +23,14 @@ describe("Play coder", () => {
     expect(tail).toContain("draw a ```chart block");
     expect(tail).toContain("A ```mermaid block");
     expect(tail).toContain("you are @site");
+  });
+});
+
+describe("CODE_FORMATTING", () => {
+  it("tells an app Code session its html and chart blocks draw, without Play's @name faces", () => {
+    expect(CODE_FORMATTING).toContain("## Formatting");
+    expect(CODE_FORMATTING).toContain("A ```html block shows as a static page");
+    expect(CODE_FORMATTING).toContain("```chart");
+    expect(CODE_FORMATTING).not.toContain("@name");
   });
 });

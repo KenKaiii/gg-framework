@@ -37,7 +37,7 @@ export interface ArrangedSidebar {
   quiet: ProjectSlice[];
 }
 
-const isUnread = (s: SidebarSession, unread: ReadonlySet<string>): boolean =>
+export const isUnread = (s: SidebarSession, unread: ReadonlySet<string>): boolean =>
   (s.status === "ok" || s.status === "bad" || s.status === "limited") &&
   s.path !== null &&
   unread.has(sessionKey(s.path));

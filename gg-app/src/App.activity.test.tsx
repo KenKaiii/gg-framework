@@ -121,10 +121,13 @@ describe("GG's activity in the chat", () => {
     render(<App />);
     const head = await screen.findByRole(
       "button",
-      { name: "Worked for 12s · ran 1 command · read 1 file" },
+      { name: "Ran 1 command · read 1 file" },
       { timeout: APP_BOOT_MS },
     );
     expect(head.getAttribute("aria-expanded")).toBe("false");
+    // The turn's time sits under its final reply, not on the block above it.
+    const worked = screen.getByText("Worked for 12s · ran 1 command · read 1 file");
+    expect(worked.closest(".assistant-text")?.textContent).toContain("Fixed.");
     expect(screen.queryByText("pnpm test")).toBeNull();
     fireEvent.click(head);
     expect(screen.getByText("pnpm test")).toBeTruthy();

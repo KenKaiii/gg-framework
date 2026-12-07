@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { createContext, useContext, useId, useRef, useState } from "react";
 import { useAnimatedHeight } from "./animated-height";
 import { SolarIcon } from "./SolarIcon";
 import { StatusGlyph } from "./StatusGlyph";
@@ -20,6 +20,15 @@ function rememberChoice(key: string, open: boolean): void {
   if (openChoices.size > OPEN_CHOICES_MAX) openChoices.delete(openChoices.keys().next().value!);
 }
 
+/** The chat's newest tool block: only it stays open while its run is live. Unset: every live block. */
+export const LatestToolsContext = createContext<number | undefined>(undefined);
+
+/** Pure: the id of the newest tool block in a transcript. */
+export function latestToolsId(items: readonly { kind: string; id: number }[]): number | undefined {
+  for (let i = items.length - 1; i >= 0; i--) if (items[i]!.kind === "tools") return items[i]!.id;
+  return undefined;
+}
+
 function Chevron({ open }: { open: boolean }): React.ReactElement {
   return (
     <SolarIcon name="chevr" size={12} className={open ? "tool-chevron is-open" : "tool-chevron"} />
@@ -29,22 +38,27 @@ function Chevron({ open }: { open: boolean }): React.ReactElement {
 /**
  * A run of tool calls inside GG's reply: a header that sums them up, and a
  * tree of rows that each open to the call and its output. Open while the run
- * is live; folded once it ends, unless the user chose otherwise.
+ * is live and it's the newest block; folded once a newer one starts or the run
+ * ends, unless the user chose otherwise.
  */
 export function ToolActivity({
   item,
   onGrow,
   at,
+  turnEnd = false,
 }: {
   item: ToolsItem;
   onGrow?: () => void;
   /** The turn's time, when this block ends the turn. */
   at?: number;
+  /** This block ends its turn: it reads "Worked for …" (otherwise the final reply does). */
+  turnEnd?: boolean;
 }): React.ReactElement {
   const live = item.endedAt === undefined;
   const key = item.tools[0]?.toolCallId || `block-${item.id}`;
   const [choice, setChoice] = useState<boolean | undefined>(() => openChoices.get(key));
-  const open = choice ?? live;
+  const latest = useContext(LatestToolsContext);
+  const open = choice ?? (live && (latest === undefined || latest === item.id));
   const rootRef = useRef<HTMLDivElement>(null);
   // Only the user's own toggle animates here; rows arriving and the fold at
   // the run's end are transcript changes the chat glide already moves.
@@ -53,7 +67,7 @@ export function ToolActivity({
 
   const running = item.tools.some((t) => t.status === "running");
   const summary =
-    !live && item.turnMs !== undefined
+    !live && turnEnd && item.turnMs !== undefined
       ? workedFor(item.turnMs, item.tools)
       : summarizeTools(item.tools);
 

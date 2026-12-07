@@ -15,6 +15,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 }));
 
 import {
+  applyPageStyles,
   CodePreview,
   HTML_PREVIEW_POLICY,
   HtmlPreviewFrame,
@@ -92,6 +93,26 @@ describe("CodePreview", () => {
     render(<HtmlPreviewFrame source={source} />);
     const again = screen.getByTitle("HTML preview") as HTMLIFrameElement;
     expect(again.style.getPropertyValue("--code-preview-height")).toBe("300px");
+  });
+
+  it("applies the page's styles through CSSOM, which the app's inherited policy can't block", () => {
+    const host = document.createElement("iframe");
+    document.body.append(host);
+    const page = host.contentDocument!;
+    // jsdom has no adoptedStyleSheets; WebKit and Chromium do.
+    Object.defineProperty(page, "adoptedStyleSheets", { value: [], writable: true });
+    page.body.innerHTML =
+      '<style media="print">p{color:red}</style><style>.c{padding:4px}</style><p class="c" style="color: blue">x</p>';
+    applyPageStyles(page);
+    expect(page.querySelectorAll("style")).toHaveLength(0);
+    const sheets = page.adoptedStyleSheets;
+    expect(sheets.map((s) => s.cssRules[0]?.cssText)).toEqual([
+      "p { color: red; }",
+      ".c { padding: 4px; }",
+    ]);
+    expect(sheets[0]!.media.mediaText).toBe("print");
+    expect(page.querySelector("p")!.style.color).toBe("blue");
+    host.remove();
   });
 
   it("wraps the reply's HTML in a full document", () => {

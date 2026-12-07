@@ -33,6 +33,28 @@ export function htmlPreviewDocument(html: string): string {
   ].join("");
 }
 
+/**
+ * Tauri adds a nonce to the app's style-src, which voids 'unsafe-inline', and a srcdoc
+ * frame inherits that policy: the page's <style> and style="" never apply. CSP doesn't
+ * govern CSSOM writes, so the parent applies them that way instead.
+ */
+export function applyPageStyles(page: Document): void {
+  const view = page.defaultView as (Window & typeof globalThis) | null;
+  if (!view || !("adoptedStyleSheets" in page)) return;
+  const sheets: CSSStyleSheet[] = [];
+  for (const style of page.querySelectorAll("style")) {
+    const sheet = new view.CSSStyleSheet({ media: style.media });
+    sheet.replaceSync(style.textContent ?? "");
+    sheets.push(sheet);
+    // Where the policy let it apply (dev), the adopted copy replaces it.
+    style.remove();
+  }
+  page.adoptedStyleSheets = [...page.adoptedStyleSheets, ...sheets];
+  for (const el of page.querySelectorAll<HTMLElement>("[style]")) {
+    el.style.cssText = el.getAttribute("style") ?? "";
+  }
+}
+
 /** Links a preview may open: web and mail only, in the OS browser. */
 const OPENABLE_LINK = /^(https?:|mailto:)/i;
 
@@ -82,8 +104,9 @@ export function HtmlPreviewFrame({
   }, [measure]);
   const onLoad = useCallback(() => {
     loadedSource.current = source;
-    measure();
     const page = frameRef.current?.contentDocument;
+    if (page) applyPageStyles(page);
+    measure();
     // Following a link would navigate the frame itself: open it outside instead.
     page?.addEventListener("click", (event) => {
       const link = (event.target as Element | null)?.closest?.("a[href], area[href]");

@@ -124,6 +124,7 @@ import {
 } from "./transcript-motion";
 import { TranscriptJumpControls } from "./TranscriptJumpControls";
 import { createLiveTextStore, LiveTextContext } from "./live-text";
+import { LatestToolsContext, latestToolsId } from "./ToolActivity";
 import { WorkingLineSlot, type WorkingState } from "./WorkingLine";
 import { useTaskActivity } from "./useTaskActivity";
 import { useKenMentor } from "./useKenMentor";
@@ -265,6 +266,7 @@ import {
 } from "./attachments";
 import { TranscriptRow } from "./TranscriptRow";
 import { useFinalReplies, useTimeMarkers } from "./TimeMarker";
+import { workedLines } from "./time-marker";
 import { nextId, lastIssuedId, type Item, type LiveToolEntry } from "./transcript-item";
 import { createTranscriptCache } from "./transcript-cache";
 import { useTranscriptScroll } from "./useTranscriptScroll";
@@ -287,7 +289,7 @@ import { AppPreview, type PickedOnPage } from "./AppPreview";
 import { useAppPreview } from "./useAppPreview";
 import { devUrlFor, pickedLabel } from "./preview-pages";
 import { sessionKey, setProjectPinned, useSessionMarks } from "./session-marks";
-import { useUnreadViews } from "./session-unread";
+import { railUnread, usePlayUnreadTracking, useUnreadSnapshot } from "./session-unread";
 import { draftKey, useSessionDrafts } from "./session-drafts";
 import { useSessionAttachments } from "./session-attachments";
 import { dockGlides, nextDockHeight } from "./dock-height";
@@ -1035,6 +1037,8 @@ function App(): React.ReactElement {
   const planOutcomeById = useMemo(() => planOutcomes(items), [items]);
   const timeMarkerById = useTimeMarkers(items);
   const finalReplyTimes = useFinalReplies(items, running);
+  const newestToolsId = useMemo(() => latestToolsId(items), [items]);
+  const workedById = useMemo(() => workedLines(items, finalReplyTimes), [items, finalReplyTimes]);
   // The chat's last row ends in its own time lane (a finished turn's reply or tool
   // block), so the working line's slot can fold away.
   const lastItemId = items[items.length - 1]?.id;
@@ -4064,7 +4068,15 @@ function App(): React.ReactElement {
     [modeList, pendingOpen],
   );
   const railUsageWindow = usage.snapshot?.windows[0];
-  const unreadViews = useUnreadViews();
+  const unreadSnapshot = useUnreadSnapshot();
+  const unreadViews = useMemo(
+    () =>
+      railUnread(
+        unreadSnapshot,
+        sidebarData.projects.flatMap((p) => p.sessions),
+      ),
+    [unreadSnapshot, sidebarData.projects],
+  );
   const railUsageLabel = railUsageWindow ? `${railUsageWindow.label} usage` : null;
   const railUsagePercent = railUsageWindow?.usedPercent ?? 0;
   const railUsageTitle =
@@ -4082,6 +4094,10 @@ function App(): React.ReactElement {
   const playThread = currentPlayThread(play.state, state, playOpeningRef.current);
   const playShown = playOn && !needsProject;
   const playChannel = playThread?.kind === "channel" ? playThread.channel : null;
+  usePlayUnreadTracking(
+    play.state?.channels,
+    playShown && windowFocused && playChannel ? playChannel.id : null,
+  );
   const playThreadChannel = playThread?.channel ?? null;
   const playCoderProject = playThread?.kind === "coder" ? playThread.project : null;
   // A reply's Open work link: openPlayAt is rebuilt every render, the skin isn't.
@@ -5032,80 +5048,83 @@ function App(): React.ReactElement {
                     <PlaySkinContext.Provider value={playSkin}>
                       <PromptSendProvider value={sendKenRecommendedPrompt}>
                         <LiveTextContext.Provider value={liveText}>
-                          {mountedItems.flatMap((it) => {
-                            const row = (
-                              <TranscriptRow
-                                key={it.id}
-                                item={it}
-                                view={chatView}
-                                animateIn={it.id >= liveFromId}
-                                consumeEntrance={entrances.consume}
-                                kenTalking={it.id === talkingKenId}
-                                planOutcome={
-                                  it.kind === "plan" ? planOutcomeById.get(it.id) : undefined
-                                }
-                                timeMarkerLong={timeMarkerById.get(it.id)?.long}
-                                timeMarkerShort={timeMarkerById.get(it.id)?.short}
-                                replyTime={finalReplyTimes.has(it.id)}
-                                replyAt={finalReplyTimes.get(it.id)}
-                                playContinues={playRuns.has(it.id)}
-                                errorActive={it.id === currentErrorId}
-                                errorModelPicker={
-                                  it.kind === "error" && it.id === currentErrorId ? (
-                                    <ModelSelect
-                                      models={models}
-                                      currentModel={
-                                        it.scope === "ken_error" || it.scope === "autopilot_error"
-                                          ? (state?.kenModel ?? state?.model ?? "")
-                                          : (state?.model ?? "")
+                          <LatestToolsContext.Provider value={newestToolsId}>
+                            {mountedItems.flatMap((it) => {
+                              const row = (
+                                <TranscriptRow
+                                  key={it.id}
+                                  item={it}
+                                  view={chatView}
+                                  animateIn={it.id >= liveFromId}
+                                  consumeEntrance={entrances.consume}
+                                  kenTalking={it.id === talkingKenId}
+                                  planOutcome={
+                                    it.kind === "plan" ? planOutcomeById.get(it.id) : undefined
+                                  }
+                                  timeMarkerLong={timeMarkerById.get(it.id)?.long}
+                                  timeMarkerShort={timeMarkerById.get(it.id)?.short}
+                                  replyTime={finalReplyTimes.has(it.id)}
+                                  replyAt={finalReplyTimes.get(it.id)}
+                                  worked={workedById.get(it.id)}
+                                  playContinues={playRuns.has(it.id)}
+                                  errorActive={it.id === currentErrorId}
+                                  errorModelPicker={
+                                    it.kind === "error" && it.id === currentErrorId ? (
+                                      <ModelSelect
+                                        models={models}
+                                        currentModel={
+                                          it.scope === "ken_error" || it.scope === "autopilot_error"
+                                            ? (state?.kenModel ?? state?.model ?? "")
+                                            : (state?.model ?? "")
+                                        }
+                                        onSelect={
+                                          it.scope === "ken_error" || it.scope === "autopilot_error"
+                                            ? onSelectKenModel
+                                            : onSelectModel
+                                        }
+                                        disabled={running || kenRunning || autopilotReviewing}
+                                        title={
+                                          it.scope === "ken_error" || it.scope === "autopilot_error"
+                                            ? "Switch Ken's model"
+                                            : "Switch model"
+                                        }
+                                        label={
+                                          it.reason === "usage_limit"
+                                            ? "Switch provider"
+                                            : "Choose model"
+                                        }
+                                      />
+                                    ) : undefined
+                                  }
+                                  onContentGrow={maybeScrollToBottom}
+                                  queueId={queuedBubbleIds.get(it.id)}
+                                  onCancelQueued={cancelQueuedMessage}
+                                  shellActions={shellActions}
+                                  {...(it.kind === "pr_card"
+                                    ? {
+                                        prAnswer: prAnswerById.get(it.id),
+                                        running,
+                                        onPrShip: shipPr,
+                                        onPrRequestChanges: requestPrChanges,
                                       }
-                                      onSelect={
-                                        it.scope === "ken_error" || it.scope === "autopilot_error"
-                                          ? onSelectKenModel
-                                          : onSelectModel
-                                      }
-                                      disabled={running || kenRunning || autopilotReviewing}
-                                      title={
-                                        it.scope === "ken_error" || it.scope === "autopilot_error"
-                                          ? "Switch Ken's model"
-                                          : "Switch model"
-                                      }
-                                      label={
-                                        it.reason === "usage_limit"
-                                          ? "Switch provider"
-                                          : "Choose model"
-                                      }
-                                    />
-                                  ) : undefined
-                                }
-                                onContentGrow={maybeScrollToBottom}
-                                queueId={queuedBubbleIds.get(it.id)}
-                                onCancelQueued={cancelQueuedMessage}
-                                shellActions={shellActions}
-                                {...(it.kind === "pr_card"
-                                  ? {
-                                      prAnswer: prAnswerById.get(it.id),
-                                      running,
-                                      onPrShip: shipPr,
-                                      onPrRequestChanges: requestPrChanges,
-                                    }
-                                  : {})}
-                              />
-                            );
-                            // Zero-height landing spot for "You have new chats". A flat
-                            // keyed list, so rows never remount when it comes and goes.
-                            return it.id === firstNewId
-                              ? [
-                                  <div
-                                    key="new-marker"
-                                    ref={newMarkerRef}
-                                    className="transcript-new-marker"
-                                    aria-hidden="true"
-                                  />,
-                                  row,
-                                ]
-                              : [row];
-                          })}
+                                    : {})}
+                                />
+                              );
+                              // Zero-height landing spot for "You have new chats". A flat
+                              // keyed list, so rows never remount when it comes and goes.
+                              return it.id === firstNewId
+                                ? [
+                                    <div
+                                      key="new-marker"
+                                      ref={newMarkerRef}
+                                      className="transcript-new-marker"
+                                      aria-hidden="true"
+                                    />,
+                                    row,
+                                  ]
+                                : [row];
+                            })}
+                          </LatestToolsContext.Provider>
                         </LiveTextContext.Provider>
                       </PromptSendProvider>
                     </PlaySkinContext.Provider>

@@ -217,6 +217,7 @@ import {
   type LeadToolDeps,
 } from "./play-agent/lead-agent.js";
 import { coderPromptTail } from "./play-agent/coder.js";
+import { CODE_FORMATTING } from "./play-agent/formatting.js";
 import { riskyToolCall } from "./play-agent/risky-steps.js";
 import {
   READER_MAX_TURNS,
@@ -1971,7 +1972,7 @@ async function createSession(
       : null;
     session = new AgentSession({
       ...baseSessionOptions,
-      ...(coderTail ? { getSystemPromptTail: () => coderTail } : {}),
+      getSystemPromptTail: () => coderTail ?? CODE_FORMATTING,
       // Coders' sessions are stored apart, so Code's project lists never show them.
       ...(playCoder
         ? { sessionRootDir: playSessionsDir(paths.agentDir), wrapTool: gateRiskyStep }

@@ -1,7 +1,8 @@
 // When the transcript shows a time marker, what it says, and the Decode frames
 // it draws (approved in mockups/time-divider). Rows without a time never
 // trigger a marker: no marker beats a wrong one.
-import type { Item } from "./transcript-item";
+import { workedFor } from "./tool-summary";
+import type { Item, ToolsItem } from "./transcript-item";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -87,6 +88,32 @@ export function finalReplies(
     }
   }
   if (row !== undefined && !running) out.set(row, at);
+  return out;
+}
+
+/**
+ * Pure: "Worked for …" under each turn's final reply, keyed by its id: the run's
+ * time (on its last tool block) and every tool the turn used. A turn that ends
+ * on its tool block keeps the line on that block instead.
+ */
+export function workedLines(
+  items: readonly Item[],
+  finals: ReadonlyMap<number, number | undefined>,
+): Map<number, string> {
+  const out = new Map<number, string>();
+  let tools: ToolsItem["tools"] = [];
+  let turnMs: number | undefined;
+  for (const item of items) {
+    if (item.kind === "user") {
+      tools = [];
+      turnMs = undefined;
+    } else if (item.kind === "tools") {
+      tools = [...tools, ...item.tools];
+      if (item.turnMs !== undefined) turnMs = item.turnMs;
+    } else if (item.kind === "assistant" && finals.has(item.id) && turnMs !== undefined) {
+      out.set(item.id, workedFor(turnMs, tools));
+    }
+  }
   return out;
 }
 
