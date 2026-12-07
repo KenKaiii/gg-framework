@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.9.1
+
+### Patch Changes
+
+- Code sessions now get the rich reply formatting guide (tables, mermaid, charts, html, math)
+  - @kenkaiiii/gg-ai@7.9.1
+  - @kenkaiiii/gg-agent@7.9.1
+  - @kenkaiiii/gg-core@7.9.1
+  - @kenkaiiii/gg-engine@7.9.1
+  - @kenkaiiii/gg-protocol@7.9.1
+
 ## 7.9.0
 
 ### Minor Changes
