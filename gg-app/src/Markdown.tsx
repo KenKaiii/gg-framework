@@ -21,6 +21,8 @@ import { marked } from "marked";
 import { rehypeAnimateWords } from "./rehype-animate-words";
 import { rehypeArrows } from "./rehype-arrows";
 import { useAnimatedHeight } from "./animated-height";
+import { MermaidBlock } from "./MermaidBlock";
+import { isFenceClosed } from "./mermaid-ascii";
 import "highlight.js/styles/github-dark.css";
 import { PixelIcon } from "./PixelIcon";
 
@@ -369,10 +371,38 @@ function PromptBlock({ body }: { body: string }): React.ReactElement {
  * with a "Send to GG Coder" button; everything else is a normal CodeBlock.
  */
 function PreBlock({ children }: { children?: React.ReactNode }): React.ReactElement {
-  if (codeLanguage(children) === "prompt") {
+  const language = codeLanguage(children);
+  if (language === "prompt") {
     return <PromptBlock body={codeNodeText(children)} />;
   }
+  if (language === "mermaid") return <MermaidFence>{children}</MermaidFence>;
   return <CodeBlock>{children}</CodeBlock>;
+}
+
+/** Whether this block's fence has closed, and whether its reply is still streaming in. */
+interface FenceState {
+  closed: boolean;
+  live: boolean;
+}
+const FENCE_STATES: Readonly<Record<string, FenceState>> = {
+  "00": { closed: false, live: false },
+  "01": { closed: false, live: true },
+  "10": { closed: true, live: false },
+  "11": { closed: true, live: true },
+};
+const FenceStateContext = createContext<FenceState>(FENCE_STATES["10"]!);
+const MERMAID_FENCE = /^(`{3,}|~{3,})[ \t]*mermaid\b/i;
+
+function MermaidFence({ children }: { children?: React.ReactNode }): React.ReactElement {
+  const { closed, live } = useContext(FenceStateContext);
+  return (
+    <MermaidBlock
+      source={codeNodeText(children)}
+      closed={closed}
+      live={live}
+      fallback={<CodeBlock>{children}</CodeBlock>}
+    />
+  );
 }
 
 /**
@@ -555,33 +585,41 @@ const MemoizedMarkdownBlock = memo(
   function MarkdownBlock({
     content,
     promptReady,
+    fenceClosed,
     animate,
   }: {
     content: string;
     promptReady: boolean;
+    fenceClosed: boolean;
     animate: boolean;
   }): React.ReactElement {
     const normalized = normalizeBlock(content);
+    // A finished diagram has no words to fade in: render it settled from the moment its fence
+    // closes, so the reply settling later doesn't remount it mid draw-in.
+    const words = animate && !(fenceClosed && MERMAID_FENCE.test(normalized));
     return (
-      <PromptReadyContext.Provider value={promptReady}>
-        {animate ? (
-          <ReactMarkdown
-            remarkPlugins={REMARK_PLUGINS}
-            rehypePlugins={ANIMATED_PLUGINS}
-            components={COMPONENTS}
-            urlTransform={urlTransform}
-          >
-            {normalized}
-          </ReactMarkdown>
-        ) : (
-          settledBlock(normalized)
-        )}
-      </PromptReadyContext.Provider>
+      <FenceStateContext.Provider value={FENCE_STATES[`${+fenceClosed}${+animate}`]!}>
+        <PromptReadyContext.Provider value={promptReady}>
+          {words ? (
+            <ReactMarkdown
+              remarkPlugins={REMARK_PLUGINS}
+              rehypePlugins={ANIMATED_PLUGINS}
+              components={COMPONENTS}
+              urlTransform={urlTransform}
+            >
+              {normalized}
+            </ReactMarkdown>
+          ) : (
+            settledBlock(normalized)
+          )}
+        </PromptReadyContext.Provider>
+      </FenceStateContext.Provider>
     );
   },
   (prev, next) =>
     prev.content === next.content &&
     prev.promptReady === next.promptReady &&
+    prev.fenceClosed === next.fenceClosed &&
     prev.animate === next.animate,
 );
 
@@ -644,6 +682,7 @@ export const Markdown = memo(function Markdown({
           key={index}
           content={block}
           promptReady={isPromptBlockComplete(block)}
+          fenceClosed={isFenceClosed(block)}
           // Only the trailing block is still growing; the ones just above it
           // keep their spans briefly so their last words finish fading. Older
           // blocks stay memoized and span-free.

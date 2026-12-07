@@ -4119,7 +4119,7 @@ select {
 /* Prose and lists keep the ~72-character reading measure. Tables, code blocks
    and chat cards (Ken's prompts) are data, not lines of reading, so they take
    the full conversation column (long code lines wrap far less). */
-.assistant-text .markdown > :not(.md-table-scroll, .code-block, .chat-card) {
+.assistant-text .markdown > :not(.md-table-scroll, .code-block, .chat-card, .mermaid) {
   max-width: 36em;
 }
 /* A clear gap between paragraphs, lists and code: one blank line's worth. */

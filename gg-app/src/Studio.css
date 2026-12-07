@@ -3364,6 +3364,155 @@ textarea.modal-input {
   background: var(--panel-solid);
   color: var(--bright);
 }
+/* ── Mermaid diagrams (MermaidBlock.tsx): ASCII box art straight on the reply, no
+   container. The drawing takes the panel's width it needs, centred on the column, over a
+   rule that holds "source · copy". Inks are solid mixes toward the panel: translucent
+   glyphs overlap at their edges and leave seams in the box lines. ── */
+.mermaid {
+  --mm-ink: color-mix(in srgb, var(--text) 66%, var(--panel-solid));
+  margin: 0;
+  max-width: none;
+}
+.mermaid-scroll {
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mermaid-scroll::-webkit-scrollbar {
+  display: none;
+}
+/* Wider than the room even at 11px: it scrolls, and the cut edge fades. */
+.mermaid-scroll.clipped {
+  justify-content: flex-start;
+  -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+  mask-image: linear-gradient(to right, #000 88%, transparent);
+}
+.mermaid-grid {
+  position: relative;
+  flex: none;
+  font-size: var(--fs-base);
+  line-height: var(--mm-row, 15px);
+}
+/* Not a code block: the reply's pre styles (inset box, padding, wrapping) stay off. */
+.markdown .mermaid pre {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.markdown .mermaid .mermaid-grid pre {
+  font-family: var(--ascii);
+  font-size: inherit;
+  line-height: inherit;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.mermaid-ink.drawing {
+  visibility: hidden;
+}
+.mermaid-draw {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+}
+.mermaid-ink span {
+  transition: color var(--t-fast);
+}
+/* Wires hold 3:1 on the panel in both themes. */
+.mermaid .mm-w {
+  color: color-mix(in srgb, var(--text) 52%, var(--panel-solid));
+}
+.mermaid .mm-a {
+  color: var(--mm-ink);
+}
+.mermaid .mm-b {
+  color: color-mix(in srgb, var(--text) 58%, var(--panel-solid));
+}
+.mermaid .mm-t {
+  color: var(--text-secondary);
+}
+.mermaid .mm-l {
+  color: var(--text-dim);
+}
+.mermaid .mermaid-ink .hot {
+  color: var(--bright);
+}
+.mermaid-loops {
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  font: var(--fs-sm) / 1.6 var(--ascii);
+  color: var(--text-dim);
+  text-align: center;
+}
+/* The time marker's rule, closed by the block's own actions. */
+.mermaid-rule {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  margin-top: var(--space-5);
+  font: var(--fs-sm) / 1.45 var(--ascii);
+  color: var(--text-dim);
+}
+.mermaid-rule::before,
+.mermaid-rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: color-mix(in srgb, var(--text) 22%, var(--panel-solid));
+}
+.mermaid-act {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+  transition: color var(--t-fast);
+}
+.mermaid-act:hover,
+.mermaid-act:focus-visible {
+  color: var(--bright);
+}
+.mermaid-act:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--bright);
+}
+.markdown .mermaid .mermaid-src {
+  margin: 0;
+  color: var(--text-muted);
+  font: var(--fs-base) / 1.6 var(--ascii);
+  font-variant-ligatures: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mermaid-note {
+  margin: 0 0 var(--space-4);
+  font: var(--fs-sm) / 1.6 var(--ascii);
+  color: var(--text-dim);
+}
+.mermaid-x {
+  margin-right: var(--space-4);
+  color: var(--text-muted);
+}
+.mermaid-pending {
+  font: var(--fs-sm) / 1.6 var(--ascii);
+  color: var(--text-dim);
+}
+.mermaid-dust {
+  margin-right: var(--space-4);
+  color: color-mix(in srgb, var(--text) 45%, var(--panel-solid));
+}
+@media (prefers-reduced-motion: reduce) {
+  .mermaid-ink span,
+  .mermaid-act {
+    transition: none;
+  }
+}
+
 /* Tables: row hairlines only, the header in the quiet title colour. */
 .markdown th,
 .markdown td {
