@@ -1,6 +1,6 @@
 import type http from "node:http";
 import { createHash } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ToolResultContent } from "@kenkaiiii/gg-ai";
 import type { PlayBubble } from "@kenkaiiii/gg-protocol";
@@ -19,7 +19,11 @@ import {
   restoreAssistantTexts,
   resolveRestoredCommand,
   extractToolImagePaths,
+  extractToolVideoPaths,
+  extractProofFile,
 } from "@kenkaiiii/gg-engine/internal/core/session-history.js";
+import type { Proof, VisualMedia } from "@kenkaiiii/gg-protocol";
+import { imageSize } from "@kenkaiiii/gg-engine/internal/tools/device.js";
 import { spawnedTasks } from "@kenkaiiii/gg-engine/internal/tools/subagent-shared.js";
 import { PROMPT_COMMANDS } from "@kenkaiiii/gg-engine/internal/core/prompt-commands.js";
 import {
@@ -149,6 +153,63 @@ function createLimiter(max: number): <T>(task: () => Promise<T>) => Promise<T> {
 
 type ToolImage = { src: string; path?: string };
 
+const resultTexts = (content: ToolResultContent): string[] =>
+  typeof content === "string"
+    ? [content]
+    : content.flatMap((c) => (c.type === "text" && typeof c.text === "string" ? [c.text] : []));
+
+const exists = (p: string): Promise<boolean> =>
+  stat(p).then(
+    (s) => s.isFile(),
+    () => false,
+  );
+
+/** Recordings a browser/device result saved, with their posters, when the files still exist. */
+export async function toolResultVideos(
+  content: ToolResultContent,
+  toolName: string | undefined,
+): Promise<VisualMedia[]> {
+  if (toolName !== "browser" && toolName !== "device") return [];
+  const out: VisualMedia[] = [];
+  for (const text of resultTexts(content)) {
+    for (const file of extractToolVideoPaths(text)) {
+      if (!(await exists(file))) continue;
+      const poster = file.replace(/\.[^./\\]+$/, ".jpg");
+      const hasPoster = poster !== file && (await exists(poster));
+      // The poster is the video's own frame size: the card reserves it before loading.
+      const size = hasPoster
+        ? imageSize(await readFile(poster).catch(() => Buffer.alloc(0)))
+        : undefined;
+      out.push({
+        kind: "video",
+        path: file,
+        mediaType: file.endsWith(".webm") ? "video/webm" : "video/mp4",
+        ...(hasPoster ? { poster } : {}),
+        ...(size ? { width: size.width, height: size.height } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+/** The Proof a proof result recorded, as it stands now on disk. */
+export async function toolResultProof(
+  content: ToolResultContent,
+  toolName: string | undefined,
+): Promise<Proof | null> {
+  if (toolName !== "proof") return null;
+  for (const text of resultTexts(content)) {
+    const file = extractProofFile(text);
+    if (!file) continue;
+    try {
+      return JSON.parse(await readFile(file, "utf8")) as Proof;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /** Tools the chat shows as their own row; they stay out of tool blocks (gg-app tool-summary.ts). */
 const OWN_ROW_TOOLS = new Set([
   "subagent",
@@ -272,7 +333,7 @@ export function handleHistoryRoutes(
     // event-only and never persisted — we reconstruct from the raw
     // ImageContent in the tool result, downsampling on the sidecar side and
     // extracting the path from the text block ("Generated image → /path").
-    void buildHistory(ctx.session).then(
+    void buildHistory(ctx.session, ctx.running).then(
       (history) => json(res, 200, { history }),
       (error: unknown) => json(res, 500, { error: String(error) }),
     );
@@ -294,7 +355,11 @@ export type HistorySource = Pick<
 >;
 
 /** The transcript rows a session reopens with, 1:1 with what the live stream showed. */
-export async function buildHistory(source: HistorySource): Promise<HistoryEntryForWire[]> {
+export async function buildHistory(
+  source: HistorySource,
+  /** The session is mid-run: a call with no result yet is still running, not finished. */
+  running = false,
+): Promise<HistoryEntryForWire[]> {
   const commandCandidates = [...PROMPT_COMMANDS, ...(await source.loadCustomCommands())];
   const messages = source.getMessages();
 
@@ -550,8 +615,7 @@ export async function buildHistory(source: HistorySource): Promise<HistoryEntryF
         // generated images) and emit a toolImages entry.
         for (const tr of msg.content) {
           const pending = imagesByResult.get(tr);
-          if (!pending) continue;
-          const toolImages = await pending;
+          const toolImages = pending ? await pending : [];
           if (toolImages.length > 0) {
             history.push({
               role: "assistant",
@@ -559,6 +623,11 @@ export async function buildHistory(source: HistorySource): Promise<HistoryEntryF
               toolImages,
             });
           }
+          const toolName = toolNameById.get(tr.toolCallId);
+          const toolVideos = await toolResultVideos(tr.content, toolName);
+          if (toolVideos.length > 0) history.push({ role: "assistant", text: "", toolVideos });
+          const proof = await toolResultProof(tr.content, toolName);
+          if (proof) history.push({ role: "assistant", text: "", proof });
         }
         return;
       }
@@ -669,6 +738,7 @@ export async function buildHistory(source: HistorySource): Promise<HistoryEntryF
             isError: result?.isError ?? false,
             ...(result ? { result: toolResultText(result.content) } : {}),
             ...(at !== undefined ? { at } : {}),
+            ...(!result && running ? { running: true as const } : {}),
           });
         }
         if (calls.length > 0) {

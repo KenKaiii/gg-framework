@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRememberedToggle } from "./remembered-toggle";
 import { SolarIcon } from "./SolarIcon";
 import { formatElapsed } from "./activity-format";
 import {
@@ -101,7 +102,7 @@ function ShellRun({
   const { text } = useLiveText(item.id, item.output);
   const running = item.status === "running";
   const elapsed = useElapsed(item.startedAt, running);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useRememberedToggle(`shell:${item.runId}`, false);
   const [copied, setCopied] = useState(false);
   const { start, total } = shellTail(text);
   const folded = total > SHELL_PREVIEW_LINES && !expanded;

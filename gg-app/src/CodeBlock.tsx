@@ -1,4 +1,5 @@
 import { Children, cloneElement, isValidElement, useCallback, useRef, useState } from "react";
+import { contentKey, useRememberedToggle } from "./remembered-toggle";
 import { useAnimatedHeight } from "./animated-height";
 import { CODE_MOUNT_LINES } from "./collapse";
 import { codeLanguage, codeNodeText } from "./markdown-prompt";
@@ -159,16 +160,19 @@ export function CodeBlock({
   const blockRef = useRef<HTMLElement>(null);
   const [copied, setCopied] = useState(false);
   const [wrapped, setWrapped] = useState(true);
-  const [showAll, setShowAll] = useState(false);
   const language = codeLanguage(children);
   const tag = label ?? languageLabel(language);
   const text = codeNodeText(children);
-  const captureHeight = useAnimatedHeight(blockRef, showAll, showAll ? text : undefined);
-
   // Only the code element's line spans count; anything else renders whole.
   const lines = isValidElement(children)
     ? Children.toArray((children.props as { children?: React.ReactNode }).children)
     : [];
+  const [showAll, setShowAll] = useRememberedToggle(
+    lines.length > CODE_MOUNT_LINES ? contentKey("code", text) : null,
+    false,
+  );
+  const captureHeight = useAnimatedHeight(blockRef, showAll, showAll ? text : undefined);
+
   const cut = !showAll && lines.length > CODE_MOUNT_LINES;
   const shown =
     cut && isValidElement(children)

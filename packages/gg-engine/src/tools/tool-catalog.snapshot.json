@@ -50,7 +50,7 @@
     },
     {
       "name": "browser",
-      "description": "Test a web page in a real browser by running a short async JavaScript script that does several steps in one call. Return a value or log() what you want to see. New console errors and failed or slow requests are reported automatically; screenshots are attached. The page stays open between calls. Scripts run in a sandbox with only these functions, plus fetch (runs in the page).\nAPI (target = a ref like \"e12\", visible text, or {role, name} | {label} | {selector}, optional nth):\n  open(url) → controls with refs\n  snapshot({interactiveOnly}) → page tree with refs\n  click(target, {double}) → what changed on the page\n  fill({Label: value, ...} or [{...target, value, type: \"checkbox\"|\"radio\"|\"combobox\"}], {submit}) → what changed\n  check({text | texts | url | page_title | ...target, state, value, count, timeout_ms}) → {pass, detail}; retries until timeout_ms (default 3000)\n  resize(width, height) → elements that appeared or disappeared\n  screenshot({full_page, element}) → saved path; image attached\n  evaluate(fnOrExpression, arg) → value from the page\n  problems() → every console error and failed request so far\nOutput over 10,000 characters is cut: return only what you need.",
+      "description": "Test a web page in a real browser by running a short async JavaScript script that does several steps in one call. Return a value or log() what you want to see. New console errors and failed or slow requests are reported automatically; screenshots are attached. The page stays open between calls. Scripts run in a sandbox with only these functions, plus fetch (runs in the page).\nAPI (target = a ref like \"e12\", visible text, or {role, name} | {label} | {selector}, optional nth):\n  open(url) → controls with refs\n  snapshot({interactiveOnly}) → page tree with refs\n  click(target, {double}) → what changed on the page\n  fill({Label: value, ...} or [{...target, value, type: \"checkbox\"|\"radio\"|\"combobox\"}], {submit}) → what changed\n  check({text | texts | url | page_title | ...target, state, value, count, timeout_ms}) → {pass, detail}; retries until timeout_ms (default 3000)\n  resize(width, height) → elements that appeared or disappeared\n  screenshot({full_page, element, as, if_changed, annotate}) → saved path; image attached. as: \"before\" keeps it for compare(); if_changed: true skips an identical shot; annotate: [target | {target, label}] draws labelled boxes\n  variants({widths: [1280, 390], schemes: [\"light\", \"dark\"]}) → one grid image of every combination, plus sideways-scroll warnings\n  compare({before, after}) → side-by-side of two named shots (after defaults to the page now)\n  scheme(\"light\" | \"dark\" | null) → emulate prefers-color-scheme on every tab\n  record({title, steps}) → start an annotated video; it spans calls until stop()\n  note(text) → caption shown in the video at this moment\n  stop({verdict: \"pass\"|\"fail\"|\"partial\", title, lines}) → saved video with cursor, clicks, captions and an end slide\n  evaluate(fnOrExpression, arg) → value from the page\n  problems() → every console error and failed request so far\nOutput over 10,000 characters is cut: return only what you need.",
       "schema": {
         "type": "object",
         "properties": {
@@ -64,7 +64,7 @@
           "code"
         ]
       },
-      "hash": "7f734437dbea7917999099b7ddeeb97c69f048333b3631d1111cc12fc808a5cc"
+      "hash": "43d33ad6f9db1df06e90929495fea39d5f3721bd6b859a16432cb13f5a996a92"
     },
     {
       "name": "checklist",
@@ -84,6 +84,7 @@
             "type": "string",
             "enum": [
               "agent-setup",
+              "knowledge",
               "docs",
               "naming",
               "git-github",
@@ -163,7 +164,7 @@
           "action"
         ]
       },
-      "hash": "5e5248c22755d3e1cd14ca357f2c7b36398c411078739122f7db1b1f93f0f076"
+      "hash": "bb828b3bed69e185df8497068019770000d7470b06d1a44f8a00dfc6cf80ab08"
     },
     {
       "name": "debug",
@@ -455,6 +456,105 @@
         }
       },
       "hash": "dbcb46be053e47fbc49ff217b01a1ec43526189819d2ba2fc9a3685b07f8ee19"
+    },
+    {
+      "name": "proof",
+      "description": "Record a Proof: a reviewable verdict with evidence (plan → steps → verdict → screenshots and videos) that reaches the app, the phone, Telegram and the PR. Use it when the user is away, before opening a PR, or when asked, and only for behaviour a user can see. Call stage \"plan\" with the checks first, then test (browser record()/note()/stop(), device, screenshots), then call the verdict with each step and the evidence paths. A verdict is pass only when every step passed and you attached evidence; otherwise report fail or partial honestly.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "plan",
+              "running",
+              "pass",
+              "fail",
+              "partial"
+            ],
+            "description": "plan first (before testing), then the verdict"
+          },
+          "title": {
+            "description": "What is being proved, e.g. 'Sign-up works on mobile'",
+            "type": "string"
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "web",
+              "phone",
+              "desktop",
+              "cli"
+            ]
+          },
+          "plan": {
+            "description": "plan stage: the checks you will run",
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "steps": {
+            "description": "Each check and its result",
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "skipped",
+                    "pending"
+                  ]
+                },
+                "detail": {
+                  "description": "What you saw; for a failure, what went wrong",
+                  "type": "string"
+                },
+                "evidence": {
+                  "description": "Screenshot or video paths that show this step",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "title",
+                "status"
+              ]
+            }
+          },
+          "summary": {
+            "description": "One or two sentences on the outcome",
+            "type": "string"
+          },
+          "evidence": {
+            "description": "Screenshot and video paths from browser/device",
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "description": "Proof to update; defaults to the one this session started",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage"
+        ]
+      },
+      "hash": "8c24642eb44fae73e0682df76abdd18ef653a102b3eabe5fe9b1ec17f51fccde"
     },
     {
       "name": "read",

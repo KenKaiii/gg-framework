@@ -55,6 +55,16 @@ export const CHECKLIST_ITEMS = [
     setupCommand: "init",
   },
   {
+    id: "knowledge",
+    group: "Foundations",
+    title: "Project knowledge",
+    description:
+      "I use this so the agent builds things the way this project does. /knowledge writes and updates it.",
+    check:
+      "`.gg/knowledge/index.md` exists, lists one entry per area and repeating kind of work with when and covers lines, and its commit stamp is recent enough that the entries match the code today.",
+    setupCommand: "knowledge",
+  },
+  {
     id: "docs",
     group: "Foundations",
     title: "README & setup docs",

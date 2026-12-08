@@ -72,3 +72,12 @@ describe("plan review crew", () => {
     expect(ruleBody(studioCss, ".plan-review-lane")).toMatch(/padding-top:\s*var\(--space-10\)/);
   });
 });
+
+describe("answered ask_user bubble", () => {
+  // Regression: answered questions had no margin, so two in a row touched.
+  it("spaces an answered question like any other user message", () => {
+    const userMargin = /margin:\s*calc\(var\(--space-12\) \+ var\(--space-5\)\) 0 var\(--space-8\)/;
+    expect(ruleBody(appCss, ".user-msg")).toMatch(userMargin);
+    expect(ruleBody(appCss, ".ask-band.is-done")).toMatch(userMargin);
+  });
+});

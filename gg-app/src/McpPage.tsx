@@ -3,24 +3,39 @@ import { SolarIcon } from "./SolarIcon";
 import { open } from "@tauri-apps/plugin-dialog";
 import { theme } from "./theme";
 import { useSettingsPageReady } from "./settings-ready";
-import { Choice, Field, Pill, SetActions, SetRow, SetSection, SetWide, Val } from "./settings-ui";
+import {
+  Choice,
+  Field,
+  Pill,
+  SetActions,
+  SetRow,
+  SetSection,
+  SetWide,
+  TextArea,
+  Val,
+} from "./settings-ui";
 import {
   openUrl,
   listMcpServers,
   addMcpServer,
   removeMcpServer,
   loginMcpServer,
+  listMcpImportSources,
+  importMcpServers,
   subscribe,
+  type McpAddedServer,
+  type McpImportSource,
   type McpServerRow,
   type SidecarEvent,
 } from "./agent";
-import { toast } from "./toast";
+import { toast, type ToastTone } from "./toast";
 import { RowsSkeleton } from "./Skeleton";
 
 /**
  * Settings → MCP, mirroring `ggcoder mcp`. Lists configured servers with live
- * connection status + tool counts, adds them via the same paste-a-`claude mcp
- * add …` grammar (the sidecar reuses the CLI parser verbatim), and removes them.
+ * connection status + tool counts, adds them from whatever a server's docs hand
+ * the user (a `claude mcp add …` line, docs JSON, an install link, a URL or a
+ * launch command), imports ones other apps already have, and removes them.
  *
  * Scope: Global writes to ~/.gg/mcp.json (all sessions). Project writes to a
  * chosen project's `.gg/mcp.json`; a project field appears when Project is
@@ -67,6 +82,52 @@ function McpRowNotes({ server }: { server: McpServerRow }): React.ReactElement |
   );
 }
 
+const PLACEHOLDER = [
+  "claude mcp add --transport http notion https://mcp.notion.com/mcp",
+  "npx -y @upstash/context7-mcp",
+  '{ "mcpServers": { … } }',
+].join("\n");
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** One toast for a paste or an import, however many servers it saved. */
+export function addedSummary(results: McpAddedServer[]): { text: string; tone: ToastTone } {
+  const saved = results.filter((r) => r.ok);
+  const failed = results.filter((r) => !r.ok);
+  const failNote = failed.length
+    ? `Couldn't add ${failed.map((f) => `"${f.name}"`).join(", ")}: ${failed[0]?.error ?? "unknown error"}`
+    : "";
+  if (saved.length === 0) return { text: failNote || "Nothing was added.", tone: "error" };
+  if (saved.length === 1 && failed.length === 0) {
+    const r = saved[0]!;
+    if (r.connected)
+      return { text: `Added "${r.name}" — ${plural(r.toolCount, "tool")}.`, tone: "success" };
+    if (r.requiresAuth)
+      return { text: `Added "${r.name}". Click "Sign in" to connect.`, tone: "info" };
+    return {
+      text: `Saved "${r.name}" (not connected${r.error ? `: ${r.error}` : ""}).`,
+      tone: "warning",
+    };
+  }
+  const needAuth = saved.filter((r) => !r.connected && r.requiresAuth).length;
+  const down = saved.filter((r) => !r.connected && !r.requiresAuth).length;
+  const notes = [
+    needAuth ? `${needAuth} need${needAuth === 1 ? "s" : ""} "Sign in".` : "",
+    down ? `${down} not connected.` : "",
+    failNote,
+  ].filter(Boolean);
+  return {
+    text: [`Added ${saved.map((r) => `"${r.name}"`).join(", ")}.`, ...notes].join(" "),
+    tone: needAuth === 0 && down === 0 && failed.length === 0 ? "success" : "warning",
+  };
+}
+
+function sourceKey(s: McpImportSource): string {
+  return `${s.app}:${s.name}`;
+}
+
 export function McpPage(): React.ReactElement {
   const [servers, setServers] = useState<McpServerRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,6 +144,19 @@ export function McpPage(): React.ReactElement {
   const [listCwd, setListCwd] = useState<string | undefined>(undefined);
   // Name of the server currently mid-login (disables its button + shows status).
   const [loggingIn, setLoggingIn] = useState<string | null>(null);
+  // Servers other apps already have, offered for import.
+  const [sources, setSources] = useState<McpImportSource[]>([]);
+  // The source being imported (its key), "all", or null.
+  const [importing, setImporting] = useState<string | null>(null);
+
+  const loadSources = useCallback(async (cwd?: string): Promise<void> => {
+    try {
+      setSources(await listMcpImportSources(cwd));
+    } catch {
+      // Optional extra: the section just stays hidden.
+      setSources([]);
+    }
+  }, []);
 
   const refresh = useCallback(async (cwd?: string): Promise<void> => {
     setLoading(true);
@@ -137,9 +211,17 @@ export function McpPage(): React.ReactElement {
 
   // Re-list when the selected project changes (project servers differ per project).
   useEffect(() => {
-    if (scope === "project" && projectPath) void refresh(projectPath).catch(() => {});
-    if (scope === "global") void refresh().catch(() => {});
-  }, [scope, projectPath, refresh]);
+    if (scope === "project" && projectPath) {
+      void refresh(projectPath).catch(() => {});
+      void loadSources(projectPath);
+    }
+    if (scope === "global") {
+      void refresh().catch(() => {});
+      void loadSources();
+    }
+  }, [scope, projectPath, refresh, loadSources]);
+
+  const targetCwd = scope === "project" ? projectPath : undefined;
 
   async function add(): Promise<void> {
     const trimmed = line.trim();
@@ -150,27 +232,38 @@ export function McpPage(): React.ReactElement {
     }
     setBusy(true);
     try {
-      const result = await addMcpServer(
-        trimmed,
-        scope,
-        scope === "project" ? projectPath : undefined,
-      );
+      const result = await addMcpServer(trimmed, scope, targetCwd);
       setLine("");
-      if (result.connected) {
-        toast(`Added "${result.name}" — ${result.toolCount} tools.`, "success");
-      } else if (result.requiresAuth) {
-        toast(`Added "${result.name}". Click "Sign in" to connect.`, "info");
-      } else {
-        toast(
-          `Saved "${result.name}" (not connected${result.error ? `: ${result.error}` : ""}).`,
-          "warning",
-        );
-      }
-      await refresh(scope === "project" ? projectPath : undefined);
+      const { text, tone } = addedSummary(result.added ?? [{ ...result, ok: true }]);
+      toast(text, tone);
+      await Promise.all([refresh(targetCwd), loadSources(targetCwd)]);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function importServers(items: McpImportSource[], key: string): Promise<void> {
+    if (importing || items.length === 0) return;
+    if (scope === "project" && !projectPath) {
+      toast("Enter or pick a project path first.", "warning");
+      return;
+    }
+    setImporting(key);
+    try {
+      const results = await importMcpServers(
+        items.map((i) => ({ app: i.app, name: i.name })),
+        scope,
+        targetCwd,
+      );
+      const { text, tone } = addedSummary(results);
+      toast(text, tone);
+      await Promise.all([refresh(targetCwd), loadSources(targetCwd)]);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setImporting(null);
     }
   }
 
@@ -195,7 +288,7 @@ export function McpPage(): React.ReactElement {
       );
       if (removed) {
         toast(`Removed "${name}".`, "success");
-        await refresh(listCwd);
+        await Promise.all([refresh(listCwd), loadSources(listCwd)]);
       } else {
         toast(`No "${name}" found.`, "warning");
       }
@@ -277,23 +370,25 @@ export function McpPage(): React.ReactElement {
       </SetSection>
       <SetSection title="Add a server">
         <SetRow
-          name="Command"
-          desc={
-            <>
-              Paste a <code>claude mcp add</code> command. Open windows load it right away
-            </>
-          }
+          name="Paste"
+          desc="Paste a command, the JSON from a server's docs, an install link, a URL or a launch command. Open windows load it right away"
           stack
         />
         <SetWide>
-          <Field
-            wide
-            aria-label="MCP command"
+          <TextArea
+            aria-label="MCP server to add"
+            rows={3}
+            spellCheck={false}
+            autoComplete="off"
             value={line}
-            placeholder="claude mcp add --transport http notion https://mcp.notion.com/mcp"
+            placeholder={PLACEHOLDER}
             onChange={(e) => setLine(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") void add();
+              // Enter adds; Shift+Enter starts a new line.
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void add();
+              }
             }}
           />
         </SetWide>
@@ -328,6 +423,53 @@ export function McpPage(): React.ReactElement {
           </Pill>
         </SetActions>
       </SetSection>
+      {sources.length > 0 && (
+        <SetSection
+          title="Import from your apps"
+          count={scope === "global" ? "Global" : "This project"}
+        >
+          {sources.map((s) => (
+            <SetRow
+              key={sourceKey(s)}
+              name={s.name}
+              desc={
+                <>
+                  From {s.apps.join(" and ")}: <code className="mcp-import-cmd">{s.summary}</code>
+                </>
+              }
+            >
+              {s.added ? (
+                <Val glyph={"\u2713"} tone="ok">
+                  Added
+                </Val>
+              ) : (
+                <Pill
+                  disabled={importing !== null}
+                  aria-label={`Import ${s.name}`}
+                  onClick={() => void importServers([s], sourceKey(s))}
+                >
+                  {importing === sourceKey(s) ? "Importing\u2026" : "Import"}
+                </Pill>
+              )}
+            </SetRow>
+          ))}
+          {sources.filter((s) => !s.added).length > 1 && (
+            <SetActions>
+              <Pill
+                disabled={importing !== null}
+                onClick={() =>
+                  void importServers(
+                    sources.filter((s) => !s.added),
+                    "all",
+                  )
+                }
+              >
+                {importing === "all" ? "Importing\u2026" : "Import all"}
+              </Pill>
+            </SetActions>
+          )}
+        </SetSection>
+      )}
     </>
   );
 }

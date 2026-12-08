@@ -5,20 +5,11 @@ import { StatusGlyph } from "./StatusGlyph";
 import { MessageTime } from "./TimeMarker";
 import type { ToolRow, ToolsItem } from "./transcript-item";
 import { summarizeTools, toolKind, toolTarget, toolVerb, workedFor } from "./tool-summary";
+import { rememberChoice, rememberedChoice, useRememberedToggle } from "./remembered-toggle";
 import "./ToolActivity.css";
 
 /** Output lines a row shows before "Show all N lines". */
 export const TOOL_OUTPUT_PREVIEW_LINES = 12;
-
-// A block's open/fold choice, by its first call: survives the row remounting
-// (the transcript windows rows in and out) for as long as the window lives.
-const openChoices = new Map<string, boolean>();
-const OPEN_CHOICES_MAX = 500;
-function rememberChoice(key: string, open: boolean): void {
-  openChoices.delete(key);
-  openChoices.set(key, open);
-  if (openChoices.size > OPEN_CHOICES_MAX) openChoices.delete(openChoices.keys().next().value!);
-}
 
 /** The chat's newest tool block: only it stays open while its run is live. Unset: every live block. */
 export const LatestToolsContext = createContext<number | undefined>(undefined);
@@ -55,8 +46,9 @@ export function ToolActivity({
   turnEnd?: boolean;
 }): React.ReactElement {
   const live = item.endedAt === undefined;
-  const key = item.tools[0]?.toolCallId || `block-${item.id}`;
-  const [choice, setChoice] = useState<boolean | undefined>(() => openChoices.get(key));
+  // A block's open/fold choice, by its first call.
+  const key = `tools:${item.tools[0]?.toolCallId || `block-${item.id}`}`;
+  const [choice, setChoice] = useState<boolean | undefined>(() => rememberedChoice(key));
   const latest = useContext(LatestToolsContext);
   const open = choice ?? (live && (latest === undefined || latest === item.id));
   const rootRef = useRef<HTMLDivElement>(null);
@@ -111,7 +103,7 @@ function ToolRowView({
   live: boolean;
   onGrow?: () => void;
 }): React.ReactElement {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRememberedToggle(`tool-row:${row.toolCallId}`, false);
   const rowRef = useRef<HTMLLIElement>(null);
   const captureHeight = useAnimatedHeight(rowRef, open);
   const outId = useId();

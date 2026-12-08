@@ -78,6 +78,10 @@ describe("Play captain", () => {
     expect(prompt).toContain("without reading every project");
     // Every job is a fresh coder, so jobs carry their own context.
     expect(prompt).toContain("remembers nothing from earlier jobs");
+    // The user gets a TL;DR of each reply, not the coder's whole answer.
+    expect(prompt).toContain("TL;DR");
+    expect(prompt).toContain("don't relay its answer");
+    expect(prompt).toContain("heavy lifting");
     expect(prompt).toContain("write each job to stand on its own");
     expect(prompt).toContain("Give each job a short title");
     // Risky steps are enforced by GG Coder, and claims get checked first.

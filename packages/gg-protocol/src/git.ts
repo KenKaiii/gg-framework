@@ -1,3 +1,4 @@
+import type { ProofSummary } from "./proof.js";
 /** An open issue or pull request on the project's GitHub repo. */
 export interface GitHubItem {
   number: number;
@@ -83,6 +84,11 @@ export interface GitShipStatus {
   action: GitShipAction;
   /** Why shipping is unavailable right now (the agent is working), or null. */
   locked: string | null;
+  /**
+   * Whether a new pull request gets the project's latest Proof (opt-in per
+   * project, off by default), and that Proof. Absent from older sidecars.
+   */
+  proof?: { publish: boolean; latest: ProofSummary | null };
 }
 
 export interface GitCommitMessage {

@@ -46,6 +46,7 @@ Check and report only. Do not edit project files.
 const SNAPSHOT: ChecklistSnapshot = {
   staleAfterDays: 30,
   detectionWarnings: [],
+  knowledgeOff: false,
   items: [
     {
       id: "git-github",
@@ -91,12 +92,36 @@ const SNAPSHOT: ChecklistSnapshot = {
     },
   ],
 };
+
+const KNOWLEDGE_ITEM: ChecklistSnapshot["items"][number] = {
+  id: "knowledge",
+  group: "Foundations",
+  title: "Project knowledge",
+  description: "How this project builds things.",
+  check: "Inspect .gg/knowledge",
+  skill: null,
+  setupCommand: "knowledge",
+  status: "passed",
+  checkedAt: "2026-10-05T09:00:00Z",
+  commit: "abc1234",
+  uncommittedChanges: false,
+  result: "pass",
+  summary: "Knowledge is current",
+  findings: [],
+  evidence: [],
+  accepted: [],
+  changedSinceCheck: false,
+  detection: null,
+  runPrompt: CHECKLIST_PROMPT.replace("Git & GitHub", "Project knowledge"),
+};
+
 function harness(
   history: HistoryEntry[] = [],
   extra: Partial<AgentState> = {},
 ): {
   fetches: ReturnType<typeof vi.fn>;
   sends: ReturnType<typeof vi.fn>;
+  switches: ReturnType<typeof vi.fn>;
   emit: (event: SidecarEvent) => void;
 } {
   const listeners = new Set<(event: SidecarEvent) => void>();
@@ -116,6 +141,7 @@ function harness(
   };
   const fetches = vi.fn(() => SNAPSHOT);
   const sends = vi.fn();
+  const switches = vi.fn((_payload: unknown): unknown => ({ off: true }));
   mockWindows("main");
   mockIPC((command, payload) => {
     switch (command) {
@@ -138,6 +164,8 @@ function harness(
       case "agent_prompt":
         sends(payload);
         return null;
+      case "agent_set_knowledge_off":
+        return switches(payload);
       case "plugin:log|log":
         return null;
       default:
@@ -147,6 +175,7 @@ function harness(
   return {
     fetches,
     sends,
+    switches,
     emit: (event) => {
       for (const listener of listeners) listener(event);
     },
@@ -300,6 +329,54 @@ describe("checklist workspace navigation", () => {
     expect(transcriptView().getByText("/init").classList.contains("command-shimmer")).toBe(true);
     expect(screen.queryByText("Checking Agent setup")).toBeNull();
     expect(draft.value).toBe("Keep this draft");
+  });
+  it("runs /knowledge for Project knowledge and shows when it last ran", async () => {
+    const { fetches, sends } = harness();
+    fetches.mockReturnValue({ ...SNAPSHOT, items: [...SNAPSHOT.items, KNOWLEDGE_ITEM] });
+    render(<App />);
+    clickTool(await findTool("Checklist"));
+    const row = await screen.findByRole("group", { name: "Project knowledge" });
+    expect(within(row).getByText(/Checked 5 Oct 2026/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Check Project knowledge" }));
+    await waitFor(() => expect(sends).toHaveBeenCalledOnce());
+    expect(sends.mock.calls[0]?.[0]).toMatchObject({ text: "/knowledge", attachments: [] });
+    expect(transcriptView().getByText("/knowledge").classList.contains("command-shimmer")).toBe(
+      true,
+    );
+  });
+  it("turns Project knowledge off, then shows it from the refetched checklist", async () => {
+    const { fetches, sends, switches } = harness();
+    fetches.mockReturnValue({ ...SNAPSHOT, items: [...SNAPSHOT.items, KNOWLEDGE_ITEM] });
+    render(<App />);
+    clickTool(await findTool("Checklist"));
+    await screen.findByRole("group", { name: "Project knowledge" });
+    fetches.mockReturnValue({
+      ...SNAPSHOT,
+      items: [...SNAPSHOT.items, KNOWLEDGE_ITEM],
+      knowledgeOff: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Turn off Project knowledge" }));
+    await waitFor(() => expect(switches).toHaveBeenCalledWith({ off: true }));
+    const row = await screen.findByRole("group", { name: "Project knowledge" });
+    await waitFor(() => expect(within(row).getByText("Off for this project")).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Turn on Project knowledge" })).toBeTruthy();
+    expect(sends).not.toHaveBeenCalled();
+  });
+  it("keeps the knowledge setting and says so when the switch can't be saved", async () => {
+    const { fetches, switches } = harness();
+    fetches.mockReturnValue({ ...SNAPSHOT, items: [...SNAPSHOT.items, KNOWLEDGE_ITEM] });
+    switches.mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    render(<App />);
+    clickTool(await findTool("Checklist"));
+    await screen.findByRole("group", { name: "Project knowledge" });
+    fireEvent.click(screen.getByRole("button", { name: "Turn off Project knowledge" }));
+    const row = await screen.findByRole("group", { name: "Project knowledge" });
+    await waitFor(() =>
+      expect(within(row).getByText("Couldn't turn project knowledge off. Try again.")).toBeTruthy(),
+    );
+    expect(screen.getByRole("button", { name: "Turn off Project knowledge" })).toBeTruthy();
   });
   it("restores the same shimmer label on session return and reload without exposing or recalling the full prompt", async () => {
     const history: HistoryEntry[] = [

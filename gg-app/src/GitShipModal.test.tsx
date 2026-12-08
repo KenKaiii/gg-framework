@@ -13,6 +13,7 @@ vi.mock("./agent", () => ({
   getGitShipState: vi.fn(),
   shipGitChanges: vi.fn(),
   writeGitCommitMessage: vi.fn(),
+  setShipProofPublish: vi.fn(async (publish: boolean) => ({ publish, latest: null })),
 }));
 vi.mock("./sounds", () => ({ playSound: vi.fn() }));
 
@@ -76,6 +77,31 @@ function renderMenu(over: Partial<Parameters<typeof ShipMenu>[0]> = {}) {
 }
 
 describe("ShipMenu", () => {
+  it("offers to add the latest Proof to a PR and saves the choice", async () => {
+    const { setShipProofPublish } = await import("./agent");
+    const latest = {
+      id: "p1",
+      title: "Login works",
+      stage: "pass" as const,
+      target: "web" as const,
+      createdAt: "",
+      updatedAt: "",
+      stepsPassed: 2,
+      stepsTotal: 2,
+    };
+    renderMenu({ status: { ...status(), proof: { publish: false, latest } } });
+    const box = screen.getByRole("checkbox", { name: /Add the Proof to the pull request/ });
+    expect(screen.getByText(/"Login works", passed/)).toBeTruthy();
+    fireEvent.click(box);
+    expect(setShipProofPublish).toHaveBeenCalledWith(true);
+    expect((box as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("shows no Proof row without a recent Proof", () => {
+    renderMenu();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
   it("opens ready, writing nothing, and commits with what the user typed", () => {
     const props = renderMenu();
     expect(screen.getByRole("dialog", { name: "3 changed files" })).toBeDefined();

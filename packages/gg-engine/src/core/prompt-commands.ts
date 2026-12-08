@@ -232,6 +232,72 @@ Report in one line: which file, the block's bytes and line count, how many candi
 ${CLAUDE_MD_RESTART_NOTICE}`,
   },
   {
+    name: "knowledge",
+    aliases: [],
+    description: "Write or update how this project builds things",
+    prompt: `# Knowledge: how this project builds things
+
+Write or update \`.gg/knowledge/\`: short entries that tell a future agent how THIS project builds things. Every session's system prompt carries \`.gg/knowledge/index.md\`, and the agent reads the entries that match its task before building. Running sessions pick up a changed index at their next message.
+
+If the user passed arguments to /knowledge, treat them as the focus (an area or a kind of work) and write or update only the entries it touches.
+
+## What an entry holds
+
+One area of the code or one repeating kind of work (add an API route, add a screen, add a migration, add a tool), and only what an agent would otherwise guess wrong:
+
+- **Where it goes**: the folders and files a new one lives in, and the existing one to copy.
+- **The pattern**: the helpers, base types and conventions this project uses instead of the obvious ones.
+- **Steps**: for repeating work, every place that must change, in order (registration, exports, wiring, docs).
+- **Checks**: how to verify it here (the test file to extend, the command to run).
+- **Gotchas**: what breaks silently, late or on another platform.
+
+Rules:
+
+- Write only inside \`.gg/knowledge/\`. Never create a top-level \`knowledge/\` folder or change any other file.
+- Derive every line from the code, manifests and \`git log\`. README, docs and comments are hints: confirm them in code first. Cite the files each entry learned from on an \`Examples:\` line of real paths.
+- Each fact lives in one entry. Cross-cutting facts (errors, logging, naming, tests, config) get their own entry and other entries link to it instead of repeating it.
+- Each entry is under 60 lines: a \`# Name\` heading, a \`When:\` line (the task that should read it), a \`Covers:\` line of globs, an \`Examples:\` line, then only the sections above that have content.
+- Don't repeat the project context file (AGENTS.md, CLAUDE.md): it already reaches every session. No overview of what the project is, no directory trees, no generic advice.
+- File names are kebab-case \`.md\` directly in \`.gg/knowledge/\`.
+
+\`index.md\` is loaded into every prompt, so it stays under 4 KB: the stamp, a \`# Project knowledge\` heading, then one line per entry and nothing else:
+
+\`\`\`
+<!-- knowledge:commit <full HEAD sha> <YYYY-MM-DD> -->
+# Project knowledge
+
+- [Name](file.md) · when: <the task that should read it> · covers: \`glob\`, \`glob\`
+\`\`\`
+
+## Step 1: Pick the mode
+
+If \`.gg/knowledge/index.md\` exists and its first line is a \`knowledge:commit\` stamp whose commit still exists (\`git cat-file -e <sha>\`), run **Update**. Otherwise run **First run**; when entries already exist there, re-check and keep the ones that still hold instead of starting over. Outside a Git repo, use \`none\` as the commit and re-check every entry on each run.
+
+## First run
+
+1. **Map.** Read the manifests, entry points and \`git ls-files\`, and mine \`git log --name-only -n 300\` for the kinds of work that keep repeating (the same set of files changing together). Group the code into 2-6 areas (merge small ones until there are at most 6), each with its globs and the repeating work in it, and list the cross-cutting topics.
+2. **Fan out.** On a small repo (one package, its source fits in a handful of reads) write every entry yourself. Otherwise spawn exactly one sub-agent per area, all at once ${spawnParallel("N")}, where N is the number of areas from step 1, between 2 and 6. Spawn them in that one response and never again later: if one runs out of turns or misses something, write the rest yourself in step 3. They see none of this conversation, so give each: its area, globs and kinds of work; the "What an entry holds" section and its rules in full; the cross-cutting topics you will write yourself, so it links to them instead; the instruction to write its entries straight into \`.gg/knowledge/\` and return only one index line per entry; and a budget of at most 4 entries and about 25 tool calls, reading several files per command (\`cat\`, \`rg\`) instead of one at a time.
+3. **Cross-cutting.** Write the cross-cutting entries yourself.
+4. **Review.** Read every entry. Merge any fact that appears twice, check that every cited path exists, and cut each entry to under 60 lines.
+5. **Index.** Write \`index.md\`, stamped with \`git rev-parse HEAD\` and today's date. Measure it with \`wc -c\`: over 4000 bytes, shorten the \`when\` and \`covers\` text or merge entries until it fits.
+
+## Update
+
+1. List what changed since the stamp: \`git log --oneline <sha>..HEAD\`, \`git diff --stat <sha>..HEAD\` and \`git status --short\`. If nothing changed, say so and go to Step 2.
+2. Match the changed paths to entries through their \`covers\` globs. Re-read the changed files and edit only what is now wrong or missing in each affected entry.
+3. Add an entry for a new area or a new kind of repeating work. Delete an entry whose covered files are all gone, and drop its index line. Fix every cited path that moved.
+4. When 3 or more areas changed, spawn exactly one sub-agent per affected area, all at once ${spawnParallel("N")}, where N is the number of affected areas, at most 6 (merge areas to fit). Brief each as in First run step 2, plus its changed files and the entries to update. Fewer than 3 areas: update them yourself.
+5. Re-stamp \`index.md\` to \`git rev-parse HEAD\` and today's date.
+
+## Step 2: Update the checklist
+
+${checklistSetupStep(["knowledge"])}
+
+## Step 3: Report
+
+One line: first run or update, how many entries you wrote, changed and removed, the index size in bytes, and the commit it is stamped with.`,
+  },
+  {
     // The verification point for every project: replies leave checks to the
     // commit, which is the one real end of a piece of work. A project's own
     // `.gg/commands/commit.md` (from /setup-commit) is shadowed by this name,

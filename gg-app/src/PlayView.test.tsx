@@ -355,15 +355,17 @@ describe("PlayChannelNew", () => {
     fireEvent.change(screen.getByLabelText("Channel name"), { target: { value: "web" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await screen.findByText("site");
-    const pressed = (name: string) =>
-      screen.getByRole("button", { name }).getAttribute("aria-pressed");
+    const pressed = (name: string) => {
+      const toggle = screen.getByRole("switch", { name });
+      return toggle.hasAttribute("data-mixed") ? "mixed" : toggle.getAttribute("aria-checked");
+    };
     // Both on by default, for every project.
     expect(pressed("Watch CI in site")).toBe("true");
     expect(pressed("Watch PRs in all projects")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Watch PRs in all projects" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Watch PRs in all projects" }));
     expect(pressed("Watch PRs in site")).toBe("false");
     expect(pressed("Watch PRs in api")).toBe("false");
-    fireEvent.click(screen.getByRole("button", { name: "Watch CI in api" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Watch CI in api" }));
     expect(pressed("Watch CI in all projects")).toBe("mixed");
     fireEvent.click(screen.getByRole("button", { name: "Create channel" }));
     await waitFor(() => expect(props.onCreated).toHaveBeenCalledWith(made, []));
@@ -541,19 +543,21 @@ describe("PlayProjectsPane", () => {
     const props = pane({
       channel: { ...crew, projectWatch: { "/work/site": { ci: true, pr: false } } },
     });
-    const pressed = (name: string) =>
-      screen.getByRole("button", { name }).getAttribute("aria-pressed");
+    const pressed = (name: string) => {
+      const toggle = screen.getByRole("switch", { name });
+      return toggle.hasAttribute("data-mixed") ? "mixed" : toggle.getAttribute("aria-checked");
+    };
     expect(pressed("Watch PRs in yaatuber")).toBe("true");
     expect(pressed("Watch PRs in site")).toBe("false");
     expect(pressed("Watch PRs in all projects")).toBe("mixed");
     expect(pressed("Watch CI in all projects")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Watch CI in yaatuber" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Watch CI in yaatuber" }));
     expect(props.onSetWatch).toHaveBeenLastCalledWith("/work/yaatuber", { ci: false });
     // It shows at once, before the channel updates.
     expect(pressed("Watch CI in yaatuber")).toBe("false");
     expect(pressed("Watch CI in all projects")).toBe("mixed");
     // Mixed: pressing it turns the watcher on for every project.
-    fireEvent.click(screen.getByRole("button", { name: "Watch PRs in all projects" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Watch PRs in all projects" }));
     expect(props.onSetWatch).toHaveBeenLastCalledWith(null, { pr: true });
     expect(pressed("Watch PRs in site")).toBe("true");
     expect(pressed("Watch PRs in all projects")).toBe("true");
@@ -566,11 +570,11 @@ describe("PlayProjectsPane", () => {
     });
     pane({ channel: { ...crew, folders: ["/work/site"] }, onSetWatch });
     expect(screen.queryByRole("group", { name: "Watchers for all projects" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Watch CI in site" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Watch CI in site" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Not one of its projects");
-    // The key goes back to what's saved.
+    // The switch goes back to what's saved.
     expect(
-      screen.getByRole("button", { name: "Watch CI in site" }).getAttribute("aria-pressed"),
+      screen.getByRole("switch", { name: "Watch CI in site" }).getAttribute("aria-checked"),
     ).toBe("true");
   });
 

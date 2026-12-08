@@ -458,4 +458,109 @@ describe("/history tool blocks", () => {
     expect(tools.turnMs).toBe(12_000);
     expect(history.some((row) => row.subagentGroup)).toBe(true);
   });
+
+  it("marks a call with no result yet as still running, only while the session runs", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const source = {
+      getMessages: () => [
+        { role: "user", content: "go" },
+        {
+          role: "assistant",
+          content: [{ type: "tool_call", id: "t1", name: "bash", args: { command: "pnpm test" } }],
+        },
+      ],
+      getMessageTime: () => undefined,
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0];
+    const call = async (running: boolean) =>
+      (await buildHistory(source, running)).find((row) => row.tools)!.tools!.calls[0]!;
+    expect((await call(true)).running).toBe(true);
+    expect((await call(false)).running).toBeUndefined();
+  });
+});
+
+describe("restored recordings and Proofs", () => {
+  it("rebuilds video and Proof rows from the result's path lines", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const { createProof, updateProof } =
+      await import("@kenkaiiii/gg-engine/internal/core/proof-store.js");
+    const cwd = await mkdtemp(path.join(os.tmpdir(), "gg-hist-proof-"));
+    try {
+      const video = path.join(cwd, ".gg", "browser", "video-1.mp4");
+      const { mkdir } = await import("node:fs/promises");
+      await mkdir(path.dirname(video), { recursive: true });
+      await writeFile(video, "mp4");
+      await writeFile(video.replace(".mp4", ".jpg"), "jpg");
+      const gone = path.join(cwd, ".gg", "browser", "video-gone.mp4");
+      const p = await createProof(cwd, { title: "Login", target: "web", plan: ["Sign in"] });
+      await updateProof(cwd, p.id, {
+        stage: "pass",
+        steps: [{ title: "Sign in", status: "pass", evidence: [video] }],
+      });
+      const proofLine = `Proof → ${path.join(cwd, ".gg", "proof", p.id, "proof.json")}`;
+      const messages = [
+        { role: "user", content: "record it" },
+        {
+          role: "assistant",
+          content: [
+            { type: "tool_call", id: "b", name: "browser", args: { code: "…" } },
+            { type: "tool_call", id: "p", name: "proof", args: { stage: "pass" } },
+            { type: "tool_call", id: "x", name: "bash", args: { command: "echo" } },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              toolCallId: "b",
+              content: [
+                { type: "text", text: `Videos → ${video}, ${gone}` },
+                { type: "text", text: "Saved video" },
+              ],
+            },
+            {
+              toolCallId: "p",
+              content: [
+                { type: "text", text: proofLine },
+                { type: "text", text: "PASS" },
+              ],
+            },
+            // Another tool can't fake either row.
+            {
+              toolCallId: "x",
+              content: [
+                { type: "text", text: `Videos → ${video}` },
+                { type: "text", text: proofLine },
+              ],
+            },
+          ],
+        },
+      ];
+      const history = await buildHistory({
+        getMessages: () => messages,
+        getMessageTime: () => undefined,
+        getKenTurns: () => [],
+        getAutopilotMarkers: () => [],
+        getAppMarkers: () => [],
+        loadCustomCommands: async () => [],
+      } as unknown as Parameters<typeof buildHistory>[0]);
+      const videos = history.filter((r) => r.toolVideos).flatMap((r) => r.toolVideos!);
+      expect(videos).toEqual([
+        {
+          kind: "video",
+          path: video,
+          mediaType: "video/mp4",
+          poster: video.replace(".mp4", ".jpg"),
+        },
+      ]);
+      const proofs = history.filter((r) => r.proof);
+      expect(proofs).toHaveLength(1);
+      expect(proofs[0]!.proof).toMatchObject({ id: p.id, stage: "pass" });
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  });
 });

@@ -11,6 +11,7 @@ const openUrl = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("./agent", () => ({ openUrl }));
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ChatErrorNotice } from "./ChatErrorNotice";
+import { forgetChoices } from "./remembered-toggle";
 import {
   activeChatErrorId,
   chatErrorCopy,
@@ -20,6 +21,7 @@ import {
 } from "./chat-error";
 
 afterEach(() => {
+  forgetChoices();
   cleanup();
   Reflect.deleteProperty(Element.prototype, "animate");
   vi.useRealTimers();

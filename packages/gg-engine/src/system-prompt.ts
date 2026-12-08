@@ -17,6 +17,7 @@ import { resolveShell } from "./core/shell.js";
 import { detectVerifyCommands, renderVerifySection } from "./core/verify-commands.js";
 import { detectPlatformClis, renderPlatformClisSection } from "./core/platform-clis.js";
 import { extractPlanSteps } from "./utils/plan-steps.js";
+import { isKnowledgeOff } from "./core/knowledge-switch.js";
 import type { Provider } from "@kenkaiiii/gg-ai";
 
 // One instruction file per directory, first match wins (Codex-style selection).
@@ -332,8 +333,51 @@ function renderProjectContextSection(contextParts: readonly string[]): string {
   );
 }
 
+/** Where `/knowledge` keeps its index, relative to the project root. */
+export const KNOWLEDGE_INDEX_PATH = ".gg/knowledge/index.md";
+export const KNOWLEDGE_INDEX_MAX_BYTES = 4 * 1024;
+
+/**
+ * The project's knowledge index (`/knowledge`), cleaned like an instruction
+ * file and capped so a long index can't crowd the prompt. `null` when absent
+ * or empty, or when the user switched knowledge off for this project.
+ */
+export async function readKnowledgeIndex(cwd: string): Promise<string | null> {
+  if (await isKnowledgeOff(cwd)) return null;
+  let raw: string;
+  try {
+    raw = await fs.readFile(path.join(cwd, KNOWLEDGE_INDEX_PATH), "utf-8");
+  } catch {
+    return null;
+  }
+  const text = cleanInstructionText(raw).text.trim();
+  if (!text) return null;
+  if (Buffer.byteLength(text, "utf-8") <= KNOWLEDGE_INDEX_MAX_BYTES) return text;
+  const clamped = clampToBytes(text, KNOWLEDGE_INDEX_MAX_BYTES).text;
+  // Cut on a line boundary so no entry is half-listed.
+  const lastLine = clamped.lastIndexOf("\n");
+  const kept = (lastLine > 0 ? clamped.slice(0, lastLine) : clamped).trimEnd();
+  return `${kept}\n\n_Index truncated: read ${KNOWLEDGE_INDEX_PATH} for the rest._`;
+}
+
+export function renderKnowledgeSection(index: string): string {
+  return (
+    `## Project knowledge\n\n` +
+    `How this project builds things, from \`/knowledge\`. Before building, read the entries in \`.gg/knowledge/\` whose \`when\` or \`covers\` matches the task and follow them.\n\n` +
+    index
+  );
+}
+
 /** Extra Environment-section facts that vary per session rather than per host. */
+/** Why nobody is watching a run; only ever told to the model as an env-delta note. */
+export type UserAwayReason = "scheduled" | "telegram" | "phone" | "play" | "goal" | "fix_all";
+
 export interface SystemPromptEnvironment {
+  /**
+   * Set while the user is away. Never rendered into the prompt (it changes per
+   * run), so the env-delta note is the only place the model hears it.
+   */
+  userAway?: UserAwayReason;
   /** Extra workspace roots added with `/add-dir`. */
   additionalRoots?: readonly string[];
   /** Hosts the network allowlist permits, when `networkMode` is `allowlist`. */
@@ -344,6 +388,19 @@ export interface SystemPromptEnvironment {
    * own once-computed list so rebuilds keep the prompt byte-stable.
    */
   projectFiles?: ProjectFileList | null;
+  /**
+   * `.gg/knowledge/index.md` as of session start (`null`: none). Left
+   * undefined, the prompt builder reads it itself, like `projectFiles`.
+   */
+  knowledgeIndex?: string | null;
+}
+
+async function resolveKnowledgeIndex(
+  cwd: string,
+  environment: SystemPromptEnvironment | undefined,
+): Promise<string | null> {
+  if (environment?.knowledgeIndex !== undefined) return environment.knowledgeIndex;
+  return readKnowledgeIndex(cwd);
 }
 
 /** Fill in `projectFiles` when the caller didn't supply it. */
@@ -501,6 +558,8 @@ export async function buildSubAgentSystemPrompt(
 
   if ((opts.context ?? "project") === "project") {
     sections.push(renderProjectContextSection(await collectProjectContext(opts.cwd, limits)));
+    const knowledge = await resolveKnowledgeIndex(opts.cwd, opts.environment);
+    if (knowledge) sections.push(renderKnowledgeSection(knowledge));
     // A code-writing child follows the same per-language defaults as the
     // parent, or its code drifts from what the main session would write.
     sections.push(...renderLanguageGuidance(opts.activeLanguages, opts.cwd));
@@ -574,6 +633,9 @@ export async function buildSystemPrompt(
   if (delegationSection) sections.push(delegationSection);
 
   sections.push(renderProjectContextSection(await collectProjectContext(cwd, limits)));
+
+  const knowledge = await resolveKnowledgeIndex(cwd, environment);
+  if (knowledge) sections.push(renderKnowledgeSection(knowledge));
 
   sections.push(...renderLanguageGuidance(activeLanguages, cwd));
 

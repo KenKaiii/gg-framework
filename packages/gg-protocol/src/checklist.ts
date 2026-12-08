@@ -51,4 +51,6 @@ export interface ChecklistSnapshot {
   readonly staleAfterDays: number;
   readonly detectionWarnings: readonly string[];
   readonly items: readonly ChecklistSnapshotRow[];
+  /** The user left project knowledge out of prompts for this project (per user, not committed). */
+  readonly knowledgeOff: boolean;
 }

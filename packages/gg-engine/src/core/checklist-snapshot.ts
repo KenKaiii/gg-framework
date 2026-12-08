@@ -3,6 +3,7 @@ import { detectChecklist } from "./checklist-detection.js";
 import { changedSinceCheck, readGitState, type GitState } from "./checklist-git.js";
 import { checklistRunPrompt } from "./checklist-prompt.js";
 import { checklistView, readChecklist, type Result } from "./checklist-store.js";
+import { isKnowledgeOff } from "./knowledge-switch.js";
 import { log } from "@kenkaiiii/gg-core";
 import type { ChecklistSnapshotRow, ChecklistSnapshot } from "@kenkaiiii/gg-protocol";
 export type { ChecklistSnapshotRow, ChecklistSnapshot };
@@ -33,16 +34,18 @@ export async function readChecklistSnapshot(
   signal?: AbortSignal,
   gitState: ReadGitState = readGitState,
 ): Promise<Result<ChecklistSnapshot>> {
-  const [record, detection, git] = await Promise.all([
+  const [record, detection, git, knowledgeOff] = await Promise.all([
     readChecklist(cwd, now, signal),
     detectChecklist(cwd, signal),
     currentGitState(cwd, gitState, signal),
+    isKnowledgeOff(cwd),
   ]);
   if (!record.ok) return record;
   return {
     ok: true,
     value: {
       staleAfterDays: CHECKLIST_STALE_DAYS,
+      knowledgeOff,
       detectionWarnings: detection.warnings,
       items: checklistView(CHECKLIST_ITEMS, record.value, now).map((row) => {
         const item = getChecklistItem(row.id);

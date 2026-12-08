@@ -57,6 +57,83 @@ export function parseStoredEntry(
   };
 }
 
+const HTTP_TYPES = new Set(["http", "streamablehttp", "streamable_http", "streamable-http"]);
+
+function stringifyValues(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [
+      k,
+      typeof v === "number" || typeof v === "boolean" ? String(v) : v,
+    ]),
+  );
+}
+
+/**
+ * Rewrite another app's server entry (Claude Desktop, Cursor, Windsurf, VS Code,
+ * Gemini CLI…) into our stored shape: `serverUrl`/`httpUrl` → `url`, every
+ * Streamable HTTP spelling → `http`, `disabled` → `enabled`. Anything that
+ * isn't an object is returned untouched for `parseStoredEntry` to reject.
+ */
+export function normalizeForeignEntry(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const entry: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+  if (typeof entry.url !== "string") {
+    const alt = typeof entry.serverUrl === "string" ? entry.serverUrl : entry.httpUrl;
+    if (typeof alt === "string") {
+      entry.url = alt;
+      if (alt === entry.httpUrl && entry.type === undefined) entry.type = "http";
+    }
+  }
+  delete entry.serverUrl;
+  delete entry.httpUrl;
+  if (typeof entry.type === "string") {
+    const type = entry.type.toLowerCase();
+    if (HTTP_TYPES.has(type)) entry.type = "http";
+    else if (type === "sse" || type === "stdio") entry.type = type;
+    // Unknown spellings ("local", "remote"…): let command/url decide.
+    else delete entry.type;
+  }
+  if (typeof entry.disabled === "boolean") {
+    if (entry.enabled === undefined) entry.enabled = !entry.disabled;
+    delete entry.disabled;
+  }
+  if (Array.isArray(entry.args)) {
+    entry.args = entry.args.map((a: unknown) => (typeof a === "number" ? String(a) : a));
+  }
+  entry.env = stringifyValues(entry.env);
+  entry.headers = stringifyValues(entry.headers);
+  if (entry.env === undefined) delete entry.env;
+  if (entry.headers === undefined) delete entry.headers;
+  return entry;
+}
+
+/** Turn any app's server name into one we accept (letters, digits, `-`, `_`). */
+export function sanitizeServerName(name: string): string {
+  return name
+    .trim()
+    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** Validate a foreign (or our own) entry and map it to a runtime config. */
+export function parseForeignServer(
+  name: string,
+  raw: unknown,
+): { ok: true; value: MCPServerConfig } | { ok: false; error: string } {
+  const safeName = sanitizeServerName(name);
+  if (!safeName) return { ok: false, error: `Invalid server name "${name}".` };
+  const entry = parseStoredEntry(normalizeForeignEntry(raw));
+  if (!entry.ok) return { ok: false, error: `${safeName}: ${entry.error}` };
+  if (entry.value.type === "sse" || entry.value.type === "http" || entry.value.url) {
+    if (!entry.value.url)
+      return { ok: false, error: `${safeName}: an http/sse server needs a "url".` };
+  } else if (!entry.value.command) {
+    return { ok: false, error: `${safeName}: the server needs a "command" or a "url".` };
+  }
+  return { ok: true, value: fromStoredEntry(safeName, entry.value) };
+}
+
 const McpFileSchema = z.object({
   mcpServers: z.record(z.string(), StoredServerEntrySchema).default({}),
 });

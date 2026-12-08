@@ -22,6 +22,12 @@ function fakeContext(preview = "Fix the login bug") {
     asks: { openIds: () => [], openPrompts: () => [] },
     planProgressPayload: () => ({ done: 1, total: 3 }),
     runProgress: () => ({ startedAt: 1_000, outputTokens: 2_300, step: { kind: "thinking" } }),
+    liveRun: () => ({
+      streamingReply: "```html\n<div>",
+      kenStreamingReply: "",
+      armedHooks: ["ideal"],
+      compacting: false,
+    }),
     pendingPlanForHuman: () => null,
     kenStatePayload: () => ({}),
     footerExtras: () => ({}),
@@ -79,6 +85,11 @@ const expectedResume = {
   queued: { count: 1, messages: [{ text: "and the tests" }] },
   // The run in progress: its real start and tokens, not "just started".
   runProgress: { startedAt: 1_000, outputTokens: 2_300, step: { kind: "thinking" } },
+  // What history can't rebuild: the unsaved reply, armed hooks, compaction.
+  streamingReply: "```html\n<div>",
+  kenStreamingReply: "",
+  armedHooks: ["ideal"],
+  compacting: false,
 };
 
 describe("resumeExtras", () => {

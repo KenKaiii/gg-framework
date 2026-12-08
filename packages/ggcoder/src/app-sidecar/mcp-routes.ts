@@ -1,16 +1,17 @@
 import type http from "node:http";
 import { log } from "@kenkaiiii/gg-core";
 import {
-  addServer,
   removeServer,
   getServer,
-  parseMcpAddCommand,
+  parseMcpInput,
   MCPClientManager,
   McpOAuthStore,
   type MCPScope,
 } from "@kenkaiiii/gg-engine/internal/core/mcp/index.js";
 import { readBody, json } from "./http.js";
-import { buildMcpRows, probeMcp } from "./mcp-rows.js";
+import { buildMcpRows } from "./mcp-rows.js";
+import { handleMcpImportRoutes } from "./mcp-import-routes.js";
+import { saveMcpServers } from "./mcp-save.js";
 import type { SessionRouteContext } from "./route-context.js";
 
 export function handleMcpRoutes(
@@ -20,6 +21,8 @@ export function handleMcpRoutes(
   url: string,
   method: string,
 ): boolean {
+  if (handleMcpImportRoutes(ctx, req, res, url, method)) return true;
+
   // ── MCP server management (mirrors `ggcoder mcp`) ──────────────────
   // `targetCwd` (project scope) overrides the window cwd so a server can be
   // added/removed for ANY discovered project, not just this window's. Global
@@ -62,49 +65,32 @@ export function handleMcpRoutes(
         return;
       }
       const targetCwd = bodyCwd ?? ctx.cwd;
-      const parsed = parseMcpAddCommand(line);
+      const parsed = parseMcpInput(line);
       if (!parsed.ok) {
         json(res, 400, { error: parsed.error });
         return;
       }
-      const config = parsed.value.config;
       try {
-        // Best-effort probe — never blocks the save. A failed connect is
-        // surfaced to the UI but the config is still persisted (mirrors the
-        // CLI). probeMcp swallows connect errors; the try/catch guards the
-        // persist step so a write failure returns a 500 instead of becoming
-        // an unhandled rejection that would crash the sidecar.
-        const probe = await probeMcp(config);
-        const saved = await addServer(config, scope, targetCwd, true);
-        if (!saved.ok) {
-          json(res, 400, { error: saved.error });
+        // Pasted lines overwrite a same-named server, as `claude mcp add` does.
+        const added = await saveMcpServers(ctx, parsed.value.servers, scope, targetCwd, true);
+        const first = added.find((a) => a.ok);
+        if (!first) {
+          json(res, 400, { error: added[0]?.error ?? "Nothing was added." });
           return;
         }
-        // Adding a project-scope server is an explicit trust signal — the
-        // user chose to put a server in this repo's .gg/mcp.json. Auto-trust
-        // the project so all project-scope servers connect on next load.
-        if (scope === "project") {
-          await ctx.session.trustProject(targetCwd);
-        }
-        if (config.oauth?.clientId) {
-          await new McpOAuthStore().setClient(
-            config.name,
-            config.oauth.clientId,
-            parsed.value.clientSecret,
-          );
-        }
-        // Open windows load it now; the reply doesn't wait on a second connect.
-        void ctx.syncMcpServer(config.name);
-        void ctx.trophies.count("mcpServersAdded", ctx.sessionId);
+        // The first server's fields keep older callers working; `added` lists them all.
         json(res, 200, {
           ok: true,
-          name: config.name,
-          connected: probe.ok,
-          toolCount: probe.toolCount,
-          error: probe.error,
-          requiresAuth: probe.requiresAuth,
+          name: first.name,
+          connected: first.connected,
+          toolCount: first.toolCount,
+          error: first.error,
+          requiresAuth: first.requiresAuth,
+          added,
         });
       } catch (err) {
+        // Guards the persist step so a write failure returns a 500 instead of
+        // an unhandled rejection that would crash the sidecar.
         json(res, 500, {
           error: err instanceof Error ? err.message : String(err),
         });

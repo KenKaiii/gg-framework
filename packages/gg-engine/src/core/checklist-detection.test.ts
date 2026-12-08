@@ -5,13 +5,20 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { detectChecklist } from "./checklist-detection.js";
 import { readChecklistSnapshot } from "./checklist-snapshot.js";
+import { setKnowledgeOff } from "./knowledge-switch.js";
+import { configureAppDataDir } from "@kenkaiiii/gg-core";
 
 let root: string;
+let dataDir: string;
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "gg-checklist-detect-"));
+  dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "gg-checklist-data-"));
+  configureAppDataDir(dataDir);
 });
 afterEach(async () => {
+  configureAppDataDir(undefined);
   await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(dataDir, { recursive: true, force: true });
 });
 async function put(relative: string, content = ""): Promise<void> {
   const file = path.join(root, relative);
@@ -20,13 +27,21 @@ async function put(relative: string, content = ""): Promise<void> {
 }
 
 describe("checklist setup detection", () => {
+  it("reports whether project knowledge is switched off for this project", async () => {
+    const before = await readChecklistSnapshot(root, new Date());
+    expect(before.ok && before.value.knowledgeOff).toBe(false);
+    await setKnowledgeOff(root, true);
+    const after = await readChecklistSnapshot(root, new Date());
+    expect(after.ok && after.value.knowledgeOff).toBe(true);
+  });
+
   it("recognizes an initialized Git repository before its first commit, without recording a pass", async () => {
     execFileSync("git", ["init", "--quiet"], { cwd: root });
     await put(".gitignore", "node_modules\n");
     const result = await readChecklistSnapshot(root, new Date());
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.items).toHaveLength(24);
+    expect(result.value.items).toHaveLength(25);
     expect(result.value.items.find((item) => item.id === "git-github")).toMatchObject({
       status: "not-run",
       checkedAt: null,
@@ -47,6 +62,7 @@ describe("checklist setup detection", () => {
     await put("pnpm-lock.yaml");
     await put(".github/workflows/ci.yml", "unparsed workflow");
     await put(".gg/commands/commit.md");
+    await put(".gg/knowledge/index.md", "- [Forms](forms.md)");
     await put("eslint.config.js", "throw new Error('must not be imported');");
     await put(
       "packages/web/package.json",
@@ -57,6 +73,10 @@ describe("checklist setup detection", () => {
     );
     const result = await detectChecklist(root);
     expect(result.items["agent-setup"]?.summary).toBe("Agent instructions found");
+    expect(result.items.knowledge).toEqual({
+      summary: "Project knowledge found",
+      facts: ["Knowledge index found"],
+    });
     expect(result.items.docs?.facts).toEqual(["Licence file found", "README found"]);
     expect(result.items["quality-tools"]?.facts).toContain("Lint configuration found");
     expect(result.items.tests?.facts).toContain("Test script found");

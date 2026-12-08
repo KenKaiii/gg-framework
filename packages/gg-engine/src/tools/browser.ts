@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AgentTool, StructuredToolResult, ToolContext } from "@kenkaiiii/gg-agent";
 import { downscaleForPreview, shrinkToFit } from "../utils/image.js";
-import { BROWSER_API_NAMES, createBrowserApi, type Screenshot } from "./browser-api.js";
+import { BROWSER_API_NAMES, createBrowserApi, type Screenshot, type Video } from "./browser-api.js";
 import { runBrowserScript } from "./browser-sandbox.js";
 import { BrowserUnavailableError, type BrowserManager } from "./browser-session.js";
 
@@ -22,7 +22,13 @@ API (target = a ref like "e12", visible text, or {role, name} | {label} | {selec
   fill({Label: value, ...} or [{...target, value, type: "checkbox"|"radio"|"combobox"}], {submit}) → what changed
   check({text | texts | url | page_title | ...target, state, value, count, timeout_ms}) → {pass, detail}; retries until timeout_ms (default 3000)
   resize(width, height) → elements that appeared or disappeared
-  screenshot({full_page, element}) → saved path; image attached
+  screenshot({full_page, element, as, if_changed, annotate}) → saved path; image attached. as: "before" keeps it for compare(); if_changed: true skips an identical shot; annotate: [target | {target, label}] draws labelled boxes
+  variants({widths: [1280, 390], schemes: ["light", "dark"]}) → one grid image of every combination, plus sideways-scroll warnings
+  compare({before, after}) → side-by-side of two named shots (after defaults to the page now)
+  scheme("light" | "dark" | null) → emulate prefers-color-scheme on every tab
+  record({title, steps}) → start an annotated video; it spans calls until stop()
+  note(text) → caption shown in the video at this moment
+  stop({verdict: "pass"|"fail"|"partial", title, lines}) → saved video with cursor, clicks, captions and an end slide
   evaluate(fnOrExpression, arg) → value from the page
   problems() → every console error and failed request so far
 Output over ${MAX_BROWSER_OUTPUT.toLocaleString("en")} characters is cut: return only what you need.`;
@@ -63,10 +69,11 @@ export function createBrowserTool(
       manager.touch();
 
       const shots: Screenshot[] = [];
+      const videos: Video[] = [];
       const outcome = await runBrowserScript(
         args.code,
         BROWSER_API_NAMES,
-        createBrowserApi(manager, cwd, shots),
+        createBrowserApi(manager, cwd, shots, videos),
         { timeoutMs: BROWSER_SCRIPT_TIMEOUT_MS, signal: context.signal },
       );
       manager.touch();
@@ -87,8 +94,17 @@ export function createBrowserTool(
       manager.reported = manager.mark();
       if (problems.length) text += `\n\nNew problems:\n${problems.join("\n")}`;
       if (events.length) text += `\n\nEvents:\n${events.join("\n")}`;
+      if (manager.recording)
+        text += `\n\nRecording in progress (${Math.round((Date.now() - manager.recording.startedAt) / 1000)} s); call stop() to save it.`;
 
-      if (!shots.length) return text;
+      // A video's first text block names its file so a resumed session can show it.
+      const videoBlock = videos.length
+        ? [{ type: "text" as const, text: `Videos → ${videos.map((v) => v.path).join(", ")}` }]
+        : [];
+      if (!shots.length)
+        return videos.length
+          ? { content: [...videoBlock, { type: "text", text }], details: { videos } }
+          : text;
       const attached = shots.slice(0, MAX_BROWSER_IMAGES);
       if (shots.length > attached.length)
         text += `\n\n${shots.length - attached.length} more screenshot(s) saved but not attached: ${shots
@@ -107,10 +123,11 @@ export function createBrowserTool(
         // First line names the files so a resumed session can link each image.
         content: [
           { type: "text", text: `Screenshots → ${attached.map((s) => s.path).join(", ")}` },
+          ...videoBlock,
           { type: "text", text },
           ...images,
         ],
-        details: { imagePreviews },
+        details: videos.length ? { imagePreviews, videos } : { imagePreviews },
       };
     },
   };

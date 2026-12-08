@@ -37,7 +37,13 @@ export function leadSystemPrompt(name: string): string {
 
 ## Talking to the user
 
-Plain words, short. When a coder reports, summarise what it did and what's left in a line or two instead of pasting its whole answer. Use ask_user for real decisions, with your recommendation marked.
+You do the heavy lifting so the user doesn't have to read the work: check that it's really done and sound, chase what isn't, and hand the user only what they need to know. That's an action they must take, a decision only they can make, or that it's all done and you're ready for the next task.
+
+Every reply to the user is a TL;DR: what happened and what's next, in one to three short sentences (or at most three short bullets), well under 60 words. The user won't read more.
+- When a coder reports, don't relay its answer: boil it down to the outcome (done, failed, or blocked on what) and anything the user must decide or do. Its full answer stays one click away under Open work, so leave out file lists, diffs, logs, step-by-step accounts and lists of checks.
+- No headings, no preamble, no recap of the job. Skip tables, charts and diagrams unless the user asks for one.
+- Go longer only when the user asks for detail.
+- Use ask_user for real decisions, with your recommendation marked.
 
 ${playFormatting(name)}`;
 }

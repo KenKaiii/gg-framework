@@ -64,6 +64,7 @@ import {
   runTask,
   runAllTasks,
   deleteTask,
+  setKnowledgeOff,
   newWindow,
   focusWindowByOffset,
   arrangeAllWindows,
@@ -124,6 +125,8 @@ import {
 } from "./transcript-motion";
 import { TranscriptJumpControls } from "./TranscriptJumpControls";
 import { createLiveTextStore, LiveTextContext } from "./live-text";
+import { withLiveRows } from "./live-rows";
+import { mergeProofRows } from "./proof-items";
 import { LatestToolsContext, latestToolsId } from "./ToolActivity";
 import { WorkingLineSlot, type WorkingState } from "./WorkingLine";
 import { useTaskActivity } from "./useTaskActivity";
@@ -154,6 +157,7 @@ import { filterByName, hoistCommand, menuToken, type MenuToken } from "./compose
 import type { MenuCommand } from "./SlashMenu";
 import { TasksModal } from "./TasksModal";
 import { ChecklistScreen } from "./ChecklistScreen";
+import { checklistSetupRun } from "./checklist-setup";
 import { NotesModal } from "./NotesModal";
 import { FoldersPanel } from "./FoldersPanel";
 import { LivePreviewPanel } from "./LivePreviewPanel";
@@ -286,6 +290,7 @@ import { FixesPanel } from "./FixesPanel";
 import { fixAllBadge } from "./fix-all";
 import { useFixAll } from "./useFixAll";
 import { AppPreview, type PickedOnPage } from "./AppPreview";
+import { AgentBrowserPane, PaneSwitch } from "./AgentBrowserPane";
 import { useAppPreview } from "./useAppPreview";
 import { devUrlFor, pickedLabel } from "./preview-pages";
 import { sessionKey, setProjectPinned, useSessionMarks } from "./session-marks";
@@ -432,9 +437,14 @@ function itemsFromHistory(
           id: nextId(),
           images: h.toolImages.map((img) => ({ src: img.src, path: img.path })),
         };
+      if (h.toolVideos && h.toolVideos.length > 0)
+        return { kind: "videos", id: nextId(), videos: h.toolVideos };
+      if (h.proof) return { kind: "proof", id: nextId(), proof: h.proof };
       // A run of tool calls, folded as a finished live block would be.
       if (h.tools && h.tools.calls.length > 0) {
         const last = h.tools.calls[h.tools.calls.length - 1];
+        // A call still going keeps its block open, as live, until its end event or the run's.
+        const going = h.tools.calls.some((c) => c.running);
         return {
           kind: "tools",
           id: nextId(),
@@ -442,13 +452,13 @@ function itemsFromHistory(
             toolCallId: c.id,
             name: c.name,
             args: c.args,
-            status: "done" as const,
+            status: c.running ? ("running" as const) : ("done" as const),
             isError: c.isError,
             ...(c.result !== undefined ? { result: c.result } : {}),
             ...(c.at !== undefined ? { at: c.at } : {}),
           })),
           startedAt: h.tools.calls[0]?.at,
-          endedAt: last?.at ?? 0,
+          ...(going ? {} : { endedAt: last?.at ?? 0 }),
           ...(h.tools.turnMs !== undefined ? { turnMs: h.tools.turnMs } : {}),
         };
       }
@@ -554,7 +564,7 @@ function itemsFromHistory(
     }),
   );
   // The same PR opened again in a later run keeps only its newest card.
-  return latestPrCards(rows);
+  return mergeProofRows(latestPrCards(rows));
 }
 
 function App(): React.ReactElement {
@@ -1728,7 +1738,9 @@ function App(): React.ReactElement {
             // A reloaded transcript gives every worker a new row key; the goal
             // header's tally starts again from it (see tallySource).
             setTranscriptEpoch((epoch) => epoch + 1);
-            setItems(itemsFromHistory(history, pendingShellRuns));
+            setItems((prev) =>
+              withLiveRows(itemsFromHistory(history, pendingShellRuns), prev, liveText),
+            );
           }
         } else if (cachedViewRef.current) {
           setItems([]);
@@ -1795,7 +1807,7 @@ function App(): React.ReactElement {
           setFrozenDeck(null);
         });
     }
-  }, [stickToBottomRef, refreshShellTrust, setItems]);
+  }, [stickToBottomRef, refreshShellTrust, setItems, liveText]);
 
   // A switch underway (its id): the view already shows the session being
   // opened, so the old session's last events are not this view's.
@@ -1803,12 +1815,36 @@ function App(): React.ReactElement {
   const switchSeqRef = useRef(0);
   // The preview history on screen while its session opens, to compare with what loads.
   const shownHistoryRef = useRef<readonly HistoryEntry[] | null>(null);
+  // The event stream dropped and came back: what happened meanwhile (tool rows,
+  // finished tools, text) never arrived, so the transcript is read again, keeping
+  // what is still streaming.
+  const resyncTranscript = useCallback(async (): Promise<void> => {
+    const generation = hydrateGenerationRef.current;
+    const [st, history] = await Promise.all([getState().catch(() => null), listHistory()]);
+    if (hydrateGenerationRef.current !== generation || !st || history.length === 0) return;
+    const pendingShellRuns = Array.isArray(st.pendingShellRuns) ? st.pendingShellRuns : [];
+    const openAsks = parseOpenAskPrompts(st.openAskPrompts);
+    setTranscriptEpoch((epoch) => epoch + 1);
+    setItems((prev) => {
+      const loaded = withLiveRows(itemsFromHistory(history, pendingShellRuns), prev, liveText);
+      // Queued messages aren't in history until the agent takes them.
+      const queued = prev.filter((it) => it.kind === "user" && it.queued);
+      return withOpenAsks([...loaded, ...queued], openAsks, (ask) => askItemFor(ask, nextId()));
+    });
+  }, [liveText, setItems]);
+  const streamLostRef = useRef(false);
   useEffect(() => {
     const unsub = subscribe((event) => {
-      if (switchingRef.current === null) handleEvent(event);
+      if (switchingRef.current !== null) return;
+      if (event.type === "connection_lost") streamLostRef.current = true;
+      handleEvent(event);
+      if (event.type === "ready" && streamLostRef.current) {
+        streamLostRef.current = false;
+        void resyncTranscript();
+      }
     });
     return () => unsub();
-  }, [handleEvent]);
+  }, [handleEvent, resyncTranscript]);
 
   // Re-read the slash commands: each workspace root brings its own
   // `.gg/commands` (a goal's attached repos, `/add-dir`). An answer from a
@@ -2406,11 +2442,12 @@ function App(): React.ReactElement {
   const submitTextRef = useRef(submitText);
   submitTextRef.current = submitText;
 
-  // Return to chat without consuming the draft. Agent setup runs the existing
-  // /init workflow; audits require a recorded result, never an inferred pass.
+  // Return to chat without consuming the draft. Setup items run their command
+  // (/init, /knowledge); audits require a recorded result, never an inferred pass.
   function handleRunChecklistItem(item: ChecklistEntry): void {
-    const setup = item.id === "agent-setup";
-    const prompt = setup ? "/init" : item.runPrompt;
+    const setupCommand = checklistSetupRun(item.id)?.command ?? null;
+    const setup = setupCommand !== null;
+    const prompt = setupCommand ?? item.runPrompt;
     if (prompt === null || running || checklistRunRef.current || !readyRef.current) return;
     const run = { id: item.id, checkedAt: item.checkedAt, expectsRecord: !setup };
     checklistRunRef.current = run;
@@ -2423,13 +2460,13 @@ function App(): React.ReactElement {
       setChecklistNotice({
         id: item.id,
         checkedAt: item.checkedAt,
-        message: setup
-          ? "Couldn't start /init. Try again."
+        message: setupCommand
+          ? `Couldn't start ${setupCommand}. Try again.`
           : "Couldn't start this check. Try again.",
       });
     };
     if (
-      submitText(prompt, setup ? "/init" : `Checking ${item.title}`, {
+      submitText(prompt, setupCommand ?? `Checking ${item.title}`, {
         keepInput: true,
         onError: failed,
       })
@@ -2437,6 +2474,26 @@ function App(): React.ReactElement {
       setShowChecklist(false);
     } else {
       failed();
+    }
+  }
+
+  // Saved per user in ~/.gg; the next turn of any session here hears the change.
+  const [knowledgeSwitching, setKnowledgeSwitching] = useState(false);
+  async function handleSetKnowledgeOff(item: ChecklistEntry, off: boolean): Promise<void> {
+    if (knowledgeSwitching) return;
+    setKnowledgeSwitching(true);
+    setChecklistNotice(null);
+    try {
+      await setKnowledgeOff(off);
+      await refreshChecklist();
+    } catch {
+      setChecklistNotice({
+        id: item.id,
+        checkedAt: item.checkedAt,
+        message: `Couldn't turn project knowledge ${off ? "off" : "on"}. Try again.`,
+      });
+    } finally {
+      setKnowledgeSwitching(false);
     }
   }
 
@@ -3430,6 +3487,8 @@ function App(): React.ReactElement {
   const [fixesOpen, setFixesOpen] = useState(false);
   const fixesBadge = canFeatureMap ? fixAllBadge(fixAll.state) : null;
   const previewShown = canLivePreview && appPreview.open && !settingsOpen && !showPicker;
+  // The preview slot shows the user's app, or GG's own browser or device live.
+  const [agentView, setAgentView] = useState(false);
   const mapShown =
     canFeatureMap && featureMap.open && !previewShown && !settingsOpen && !showPicker;
   const { setAsideOpen } = shell;
@@ -3680,6 +3739,10 @@ function App(): React.ReactElement {
   const openPlay = (): void => {
     if (setup.checked && !gateSetup()) return;
     if (!needsProject && playOn && playThread !== null) return;
+    landInPlay();
+  };
+  /** Into the channel you were last in, else the newest, else no channels yet, even from a thread. */
+  const landInPlay = (): void => {
     // The screen stays as it is until Play can show its channel, its page or why it can't.
     leavingPlayRef.current = false;
     if (!playOn) setPlayOpening(true);
@@ -4240,8 +4303,9 @@ function App(): React.ReactElement {
           (playThread !== null && playThread.channel.id === id) ||
           (playPage?.kind === "channel" && playPage.id === id);
         await removePlayChannel(id);
-        play.refresh();
-        if (here) openPlay();
+        // openPlay would stay put: this render's thread is still the removed channel's.
+        if (here) landInPlay();
+        else play.refresh();
       }}
       loadError={play.error}
       onRetry={play.refresh}
@@ -4957,6 +5021,19 @@ function App(): React.ReactElement {
                         fixAll={canFeatureMap ? fixAll : null}
                         onClose={closeMap}
                       />
+                    ) : agentView ? (
+                      <AgentBrowserPane
+                        open={previewShown}
+                        toolsHost={shell.layout === "open" ? null : previewToolsHost}
+                        lead={
+                          previewShown ? (
+                            <>
+                              <LiveKey state={liveKeyState} open onToggle={closePreview} />
+                              <PaneSwitch agent onChange={setAgentView} />
+                            </>
+                          ) : null
+                        }
+                      />
                     ) : (
                       <AppPreview
                         preview={appPreview}
@@ -4965,7 +5042,10 @@ function App(): React.ReactElement {
                         toolsHost={shell.layout === "open" ? null : previewToolsHost}
                         liveKey={
                           previewShown ? (
-                            <LiveKey state={liveKeyState} open onToggle={closePreview} />
+                            <>
+                              <LiveKey state={liveKeyState} open onToggle={closePreview} />
+                              <PaneSwitch agent={false} onChange={setAgentView} />
+                            </>
                           ) : null
                         }
                         onClose={closePreview}
@@ -5322,6 +5402,10 @@ function App(): React.ReactElement {
                                 activeId={checklistRunId}
                                 notice={checklistNotice}
                                 onRun={handleRunChecklistItem}
+                                knowledgeSwitching={knowledgeSwitching}
+                                onSetKnowledgeOff={(item, off) =>
+                                  void handleSetKnowledgeOff(item, off)
+                                }
                                 onRetry={() => {
                                   setChecklistLoad({ kind: "loading" });
                                   void refreshChecklist();

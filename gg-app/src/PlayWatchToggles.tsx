@@ -7,8 +7,9 @@ const WATCHERS: readonly { key: keyof PlayWatch; label: string; what: string }[]
 ];
 
 /**
- * A project's two watcher keys, CI and PRs: pressed while that watcher is on.
- * For all projects at once a key can be mixed; pressing it turns it on for all.
+ * A project's two watcher switches, CI and PRs: keys with Autopilot's small
+ * track, lit while that watcher is on. For all projects at once a switch can
+ * be mixed (its knob halfway); flipping it turns that watcher on for all.
  */
 export function PlayWatchToggles({
   name,
@@ -31,20 +32,23 @@ export function PlayWatchToggles({
             key={key}
             type="button"
             className="key pw-key"
-            aria-pressed={state}
+            role="switch"
+            // A switch has no mixed state: some-on reads as off, the title says which.
+            aria-checked={state === true}
+            data-mixed={state === "mixed" || undefined}
             aria-label={`Watch ${label} in ${name}`}
             title={
               state === true
-                ? `Watching ${what}: press to stop`
+                ? `Watching ${what}`
                 : state === "mixed"
-                  ? `Watching ${what} in some projects: press to watch all`
-                  : `Watch ${what}`
+                  ? `Watching ${what} in some projects: turn on to watch all`
+                  : `Not watching ${what}`
             }
             disabled={disabled}
             onClick={() => onChange({ [key]: state !== true })}
           >
-            <span className="pw-dot" aria-hidden="true" />
             {label}
+            <span className="key-switch" aria-hidden="true" />
           </button>
         );
       })}

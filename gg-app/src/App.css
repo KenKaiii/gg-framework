@@ -6694,6 +6694,11 @@ img.user-img[data-sized] {
   background: transparent;
   border-color: transparent;
 }
+/* The bubble inside is a flex item, so it can't carry .user-msg's turn gap
+   itself; the row does, or back-to-back answers touch. */
+.ask-band.is-done {
+  margin: calc(var(--space-12) + var(--space-5)) 0 var(--space-8);
+}
 /* Answered: the reply IS a message the user sent, so it renders as a user
    bubble on the right like every other one — not as a left-aligned status
    line. Shimmer matches the "ideal?" hook treatment. */

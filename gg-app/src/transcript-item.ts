@@ -4,7 +4,9 @@ import type {
   PlayBubble,
   PrAnswer,
   PrRef,
+  Proof,
   PromptSegment,
+  VisualMedia,
 } from "./agent";
 import type { ChatErrorItem } from "./chat-error";
 import type { HookKind, VerificationReason } from "./HookNotice";
@@ -109,6 +111,10 @@ export type Item =
   | { kind: "hook"; id: number; hook: HookKind; verificationReason?: VerificationReason }
   // Images produced by a tool (screenshot / read of an image file).
   | { kind: "images"; id: number; images: TranscriptImage[]; caption?: string }
+  // Recordings a browser or device call saved (annotated reels), by file path.
+  | { kind: "videos"; id: number; videos: VisualMedia[] }
+  // A Proof: plan, steps, verdict and evidence; one card per Proof, updated in place.
+  | { kind: "proof"; id: number; proof: Proof }
   // Image generation in progress — a shimmering square placeholder that gets
   // replaced by the final image when the tool result arrives.
   | {

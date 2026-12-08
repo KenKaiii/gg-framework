@@ -25,6 +25,8 @@ import type { ShellActions } from "./useShellRuns";
 import { Markdown } from "./Markdown";
 import { ImageGenCard } from "./image-gen/ImageGenCard";
 import { ImageCard } from "./ImageCard";
+import { VideoCard } from "./VideoCard";
+import { ProofCard } from "./ProofCard";
 import { segmentDoneMarkers, hasDoneMarker } from "./plan-steps";
 import { hidePartialKenLine, stripKenLine } from "./goal-ken-talk";
 import { EnhancedSegments } from "./PromptEnhancement";
@@ -34,6 +36,7 @@ import type { TimeLabel } from "./time-marker";
 import { MessageTime, TimeMarker } from "./TimeMarker";
 import { usePlaySkin, type PlayFace, type PlaySkin } from "./play-skin";
 import { DotCritter } from "./DotCritter";
+import { contentKey, useRememberedToggle } from "./remembered-toggle";
 
 // Autopilot Ken's "all clear" line, rotated so the auto-review loop doesn't
 // repeat the exact same sentence every time GG Coder's work checks out.
@@ -204,8 +207,8 @@ const REPLY_PREFIX = /^Reply from [^\n]*:[ \t]*\n+/;
 
 /**
  * A message someone else sent into this thread (a job, a notice, a coder's reply),
- * as openbot's ChatActionMarker: "Message from [face] Kapitan 10:30 ⌃", open by
- * default onto the sender's own row (face, name in its colour, bubble).
+ * as openbot's ChatActionMarker: "Message from [face] Kapitan 10:30 ⌄", closed by
+ * default; its toggle opens the sender's own row (face, name in its colour, bubble).
  */
 function PlayFromMark({
   kind,
@@ -224,7 +227,7 @@ function PlayFromMark({
   /** A reply's coder session: an Open work link under its bubble. */
   onOpenWork?: () => void;
 }): React.ReactElement {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useRememberedToggle(contentKey(`play-${kind}:${face.name}`, text), false);
   const body = kind === "reply" ? text.replace(REPLY_PREFIX, "") : (title ?? text);
   return (
     <div className="play-from">
@@ -743,6 +746,16 @@ function TranscriptRowBody({
           })}
         </div>
       );
+    case "videos":
+      return (
+        <div className="img-grid">
+          {item.videos.map((v) => (
+            <VideoCard key={v.path} video={v} onLoad={onContentGrow} />
+          ))}
+        </div>
+      );
+    case "proof":
+      return <ProofCard proof={item.proof} onGrow={onContentGrow} />;
     case "generating_image":
       return (
         <div className="img-grid">

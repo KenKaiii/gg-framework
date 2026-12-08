@@ -1,3 +1,4 @@
+import type { UserAwayReason } from "@kenkaiiii/gg-engine/internal/system-prompt.js";
 import type { RunProgress } from "@kenkaiiii/gg-protocol";
 import type { JiwaStore } from "../chat-agents/jiwa.js";
 import type { MemoryStore } from "../chat-agents/memory.js";
@@ -95,6 +96,8 @@ export interface SessionRouteContext {
   goal: { dir: string; record: GoalRecord } | null;
   readonly broadcast: (type: string, data: unknown) => void;
   scheduledRunActive: boolean;
+  /** Why nobody watches this session's runs whatever started them (Play, Goal), or null. */
+  readonly awayReason: () => UserAwayReason | null;
   readonly loadWorkflowCommandSpecs: () => Promise<WorkflowCommandSpec[]>;
   autopilotCancelled: boolean;
   readonly clearPendingPlan: () => void;
@@ -145,6 +148,13 @@ export interface SessionRouteContext {
   readonly planProgressPayload: () => { total: number; completed: number[] };
   /** The run in progress (start, tokens, step), or null between runs. */
   readonly runProgress: () => RunProgress | null;
+  /** What a window joining mid-run can't rebuild from history: unsaved replies, armed hooks, compaction. */
+  readonly liveRun: () => {
+    streamingReply: string;
+    kenStreamingReply: string;
+    armedHooks: string[];
+    compacting: boolean;
+  };
   readonly authStatusPayload: () => Promise<{
     providers: (Omit<AuthProviderMeta, "methodDetails"> & {
       connected: boolean;

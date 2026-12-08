@@ -26,6 +26,9 @@ import {
   getServer,
   fromStoredEntry,
   toStoredEntry,
+  normalizeForeignEntry,
+  parseForeignServer,
+  sanitizeServerName,
   globalMcpPath,
   projectMcpPath,
 } from "./store.js";
@@ -157,5 +160,46 @@ describe("mcp store", () => {
       headers: { Authorization: "Bearer t" },
       transport: "sse",
     });
+  });
+});
+
+describe("other apps' entries", () => {
+  it("maps Windsurf serverUrl and Gemini httpUrl to url", () => {
+    expect(normalizeForeignEntry({ serverUrl: "https://w.dev/mcp" })).toEqual({
+      url: "https://w.dev/mcp",
+    });
+    expect(normalizeForeignEntry({ httpUrl: "https://g.dev/mcp" })).toEqual({
+      url: "https://g.dev/mcp",
+      type: "http",
+    });
+  });
+
+  it("maps every Streamable HTTP spelling to http and keeps sse", () => {
+    for (const type of ["streamableHttp", "streamable_http", "streamable-http", "http"]) {
+      expect(normalizeForeignEntry({ type, url: "https://x/mcp" })).toEqual({
+        type: "http",
+        url: "https://x/mcp",
+      });
+    }
+    expect(normalizeForeignEntry({ type: "sse", url: "https://x/sse" })).toMatchObject({
+      type: "sse",
+    });
+  });
+
+  it("maps disabled to enabled and stringifies env numbers", () => {
+    expect(normalizeForeignEntry({ command: "node", disabled: true, env: { PORT: 3000 } })).toEqual(
+      { command: "node", enabled: false, env: { PORT: "3000" } },
+    );
+  });
+
+  it("parses a foreign entry into a runtime config with a safe name", () => {
+    expect(
+      parseForeignServer("Roblox Studio", { serverUrl: "https://r.dev/mcp", disabled: false }),
+    ).toEqual({
+      ok: true,
+      value: { name: "Roblox-Studio", url: "https://r.dev/mcp", enabled: true },
+    });
+    expect(parseForeignServer("x", { args: [] })).toMatchObject({ ok: false });
+    expect(sanitizeServerName("github.com/foo")).toBe("github-com-foo");
   });
 });

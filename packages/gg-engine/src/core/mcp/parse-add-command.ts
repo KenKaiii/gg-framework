@@ -15,9 +15,16 @@ export interface ParsedAddCommand {
 const NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/;
 
+/** Characters a backslash escapes outside quotes; any other backslash is kept (Windows paths). */
+const ESCAPABLE = new Set([" ", "\t", "'", '"', "\\", "$", "`", "\n"]);
+/** Inside double quotes a shell only treats these as escapable. */
+const ESCAPABLE_IN_DOUBLE = new Set(['"', "\\", "$", "`", "\n"]);
+
 /**
  * Shell-style tokenizer: splits on whitespace but respects single/double
  * quotes and backslash escapes. Good enough for `claude mcp add …` lines.
+ * A backslash only escapes shell-special characters, so `C:\Users\…` and
+ * `\\server\share` survive as typed.
  */
 export function tokenize(input: string): Result<string[], string> {
   const tokens: string[] = [];
@@ -35,7 +42,14 @@ export function tokenize(input: string): Result<string[], string> {
         i += next === "\n" ? 1 : 2;
         continue;
       }
-      if (next !== undefined) {
+      // A UNC prefix (`\\server`) at the start of a word stays as typed.
+      if (current === "" && next === "\\" && /[A-Za-z0-9]/.test(input[i + 2] ?? "")) {
+        current += "\\\\";
+        hasToken = true;
+        i++;
+        continue;
+      }
+      if (next !== undefined && (inDouble ? ESCAPABLE_IN_DOUBLE : ESCAPABLE).has(next)) {
         current += next;
         hasToken = true;
         i++;
@@ -93,7 +107,7 @@ function mapScope(value: string): Result<MCPScope, string> {
 export interface McpCommandLine {
   /** `VAR=value` assignments in front of the command (e.g. MCP_CLIENT_SECRET). */
   env: Record<string, string>;
-  /** Whether the line started with `claude mcp` / `ggcoder mcp`. */
+  /** Whether the line started with `claude|ggcoder|codex|gemini mcp`. */
   prefixed: boolean;
   /** The words after `mcp` (or every word, when not prefixed). */
   args: string[];
@@ -115,7 +129,9 @@ export function splitMcpCommandLine(input: string): Result<McpCommandLine, strin
     tokens.shift();
   }
   const prefixed =
-    tokens.length >= 2 && /^(claude|ggcoder)$/i.test(tokens[0]!) && tokens[1] === "mcp";
+    tokens.length >= 2 &&
+    /^(claude|ggcoder|codex|gemini)$/i.test(tokens[0]!) &&
+    tokens[1] === "mcp";
   return { ok: true, value: { env, prefixed, args: prefixed ? tokens.slice(2) : tokens } };
 }
 
@@ -280,6 +296,21 @@ function parseAddArgs(
     }
     if (tok === "--client-secret") {
       wantsSecret = true;
+      continue;
+    }
+    // Codex: `codex mcp add <name> --url <url> [--bearer-token-env-var VAR]`.
+    if (tok === "--url") {
+      const next = needNext(tok);
+      if (!next.ok) return next;
+      transport ??= "http";
+      positionals.push(next.value);
+      continue;
+    }
+    if (tok === "--bearer-token-env-var") {
+      const next = needNext(tok);
+      if (!next.ok) return next;
+      // Expanded from the environment at connect time.
+      headers.Authorization = `Bearer \${${next.value}}`;
       continue;
     }
     if (tok.startsWith("-")) {

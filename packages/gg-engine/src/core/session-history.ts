@@ -561,6 +561,18 @@ export function extractToolImagePaths(text: string): string[] {
   return [];
 }
 
+/** Recordings a browser or device result names in its "Videos → a, b" line. */
+export function extractToolVideoPaths(text: string): string[] {
+  const m = /^Videos → (.+)$/.exec(text.trim());
+  return m?.[1] ? m[1].split(", ").filter((p) => p.length > 0) : [];
+}
+
+/** The proof.json a proof result names in its "Proof → <path>" line. */
+export function extractProofFile(text: string): string | null {
+  const m = /^Proof → (.+[\\/]\.gg[\\/]proof[\\/][\w.-]+[\\/]proof\.json)$/.exec(text.trim());
+  return m?.[1] ?? null;
+}
+
 /**
  * Split a persisted assistant message into per-bubble texts. Live streaming
  * ends the assistant bubble at every server_tool_call (see useAgentEvents'

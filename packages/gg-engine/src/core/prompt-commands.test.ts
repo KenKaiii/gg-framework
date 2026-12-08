@@ -297,9 +297,33 @@ describe("prompt commands", () => {
     expect(PROMPT_COMMANDS.map((command) => command.name)).toEqual([
       "expand",
       "init",
+      "knowledge",
       "commit",
       "setup-commit",
       "steroids",
     ]);
+  });
+
+  it("defines /knowledge: only .gg/knowledge, fan-out per area, updates by commit stamp", () => {
+    const knowledge = PROMPT_COMMANDS.find((command) => command.name === "knowledge");
+    expect(knowledge).toBeDefined();
+    const prompt = knowledge!.prompt;
+    expect(prompt).toContain("Write only inside `.gg/knowledge/`");
+    expect(prompt).toContain("Never create a top-level `knowledge/` folder");
+    expect(prompt).toContain(
+      "spawn exactly one sub-agent per area, all at once in parallel using the subagent tool (call the subagent tool N times in a single response), where N is the number of areas from step 1, between 2 and 6",
+    );
+    expect(prompt).toContain("never again later");
+    expect(prompt).toContain("a budget of at most 4 entries and about 25 tool calls");
+    expect(prompt).toContain("Measure it with `wc -c`: over 4000 bytes");
+    expect(prompt).toContain("Group the code into 2-6 areas");
+    expect(prompt).toContain("<!-- knowledge:commit <full HEAD sha> <YYYY-MM-DD> -->");
+    expect(prompt).toContain("- [Name](file.md) · when: <the task that should read it> · covers:");
+    expect(prompt).toContain("`git diff --stat <sha>..HEAD`");
+    expect(prompt).toContain("edit only what is now wrong or missing");
+    expect(prompt).toContain("Each fact lives in one entry");
+    expect(prompt).toContain("under 60 lines");
+    expect(prompt).toContain("re-check these project checklist items");
+    expect(prompt).toContain("- `knowledge` (Project knowledge):");
   });
 });

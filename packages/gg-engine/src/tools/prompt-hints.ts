@@ -25,6 +25,10 @@ export const TOOL_PROMPT_HINTS: Record<string, string> = {
   // Names the cues a request gives ("test", "click", "screenshot") so tool_search finds it.
   browser:
     "Real browser: test a web app by script (open, click, fill, check, screenshot) with console and network errors reported.",
+  device:
+    "Phone simulator/emulator or desktop app window: tap, type, screenshot and record a captioned video.",
+  proof:
+    "Proof of a user-visible change: plan, steps, verdict and screenshots/videos for the app, phone and PR.",
   debug: "Node debugger.",
   send_message: "Steer a child.",
   followup_task: "Re-task a child.",
@@ -94,6 +98,15 @@ export const TOOL_STEERING_CLAUSES: ReadonlyArray<{
     text: "Call `enter_plan` first only when the request needs research and careful step-by-step work (several files, real risk, or an unclear approach). Go straight to work on small or clear changes; planning slows them down. Never while the user is still asking or discussing.",
   },
   {
+    needs: ["browser", "proof"],
+    without: ["device"],
+    text: "After a change a user can see, look at it before saying done (`browser` screenshot; record a flow). When the user is away or before a PR, end with `proof`; the proof skill has the rules.",
+  },
+  {
+    needs: ["browser", "proof", "device"],
+    text: "After a change a user can see, look at it before saying done (`browser` for pages, `device` for phone and desktop apps; record a flow). When the user is away or before a PR, end with `proof`; the proof skill has the rules.",
+  },
+  {
     needs: ["read", "grep"],
     without: ["bash"],
     text: "Batch independent reads/searches in one turn; they run in parallel.",
@@ -139,6 +152,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "browser",
   "checklist",
   "debug",
+  "device",
   "edit",
   "enter_plan",
   "exit_plan",
@@ -149,6 +163,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "interrupt_agent",
   "list_agents",
   "ls",
+  "proof",
   "read",
   "send_message",
   "skill",

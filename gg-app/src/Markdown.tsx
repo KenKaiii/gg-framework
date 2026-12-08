@@ -30,6 +30,7 @@ import { DotCritter } from "./DotCritter";
 import { marked } from "marked";
 import { rehypeAnimateWords } from "./rehype-animate-words";
 import { rehypeArrows } from "./rehype-arrows";
+import { contentKey, useRememberedToggle } from "./remembered-toggle";
 import {
   isComparisonTable,
   rehypeTopTables,
@@ -701,14 +702,17 @@ export const Markdown = memo(function Markdown({
   contentRef,
 }: Props): React.ReactElement {
   const blocks = useMemo(() => parseMarkdownIntoBlocks(children), [children]);
-  const [rowExpanded, setRowExpanded] = useState(false);
-  const ownRootRef = useRef<HTMLDivElement>(null);
-  const rootRef = contentRef ?? ownRootRef;
-  const captureHeight = useAnimatedHeight(rootRef, rowExpanded, rowExpanded ? children : undefined);
   // Oversized content mounts only its leading blocks. Fenced-code folding above
   // handles one huge block; this handles the other shape, hundreds of ordinary
   // blocks in a single row, which no per-block rule would catch.
   const visibleCount = useMemo(() => visibleBlockCount(blocks), [blocks]);
+  const [rowExpanded, setRowExpanded] = useRememberedToggle(
+    visibleCount < blocks.length ? contentKey("markdown", children) : null,
+    false,
+  );
+  const ownRootRef = useRef<HTMLDivElement>(null);
+  const rootRef = contentRef ?? ownRootRef;
+  const captureHeight = useAnimatedHeight(rootRef, rowExpanded, rowExpanded ? children : undefined);
   const rowFolded = !rowExpanded && visibleCount < blocks.length;
   const visible = rowFolded ? blocks.slice(0, visibleCount) : blocks;
   const lastIndex = visible.length - 1;

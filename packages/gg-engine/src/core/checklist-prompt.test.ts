@@ -64,6 +64,7 @@ describe("checklistRunPrompt", () => {
       PROMPT_COMMANDS.find((command) => command.name === name)?.prompt ?? "";
     const expected: [string, ChecklistId[]][] = [
       ["init", ["agent-setup"]],
+      ["knowledge", ["knowledge"]],
       ["setup-commit", ["commit-gate"]],
     ];
     for (const [name, ids] of expected) {

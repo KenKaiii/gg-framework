@@ -9,10 +9,14 @@ import {
   buildSubAgentSystemPrompt,
   buildSystemPrompt,
   collectProjectContext,
+  KNOWLEDGE_INDEX_MAX_BYTES,
   PROJECT_CONTEXT_MAX_BYTES,
+  readKnowledgeIndex,
   renderApprovedPlanSection,
 } from "./system-prompt.js";
 import { buildKenSystemPrompt } from "./core/ken-prompt.js";
+import { setKnowledgeOff } from "./core/knowledge-switch.js";
+import { configureAppDataDir } from "@kenkaiiii/gg-core";
 import { resolveContextLimits } from "./core/context-limits.js";
 import type { LanguageId } from "./core/language-detector.js";
 
@@ -1093,5 +1097,100 @@ describe("renderApprovedPlanSection", () => {
     // Regression: steps finished without a marker were caught up at the end
     // of a later status reply, reading as work done after it.
     expect(section).toContain("Write it the moment that step is finished");
+  });
+});
+
+describe("project knowledge", () => {
+  const INDEX =
+    "Stamp: abc123\n\n- [API routes](api-routes.md) · when: adding an endpoint · covers: `src/api/**`";
+
+  it("renders the index after Project Context when .gg/knowledge/index.md exists", async () => {
+    const cwd = await makeProject({ "AGENTS.md": "Rules.", ".gg/knowledge/index.md": INDEX });
+
+    const prompt = await buildSystemPrompt(cwd);
+
+    expect(sectionIndex(prompt, "## Project Context")).toBeLessThan(
+      sectionIndex(prompt, "## Project knowledge"),
+    );
+    expect(prompt).toContain("[API routes](api-routes.md)");
+    expect(prompt).toContain("read the entries in `.gg/knowledge/`");
+    expect(sectionIndex(prompt, "## Project knowledge")).toBeLessThan(
+      prompt.indexOf("<!-- uncached -->"),
+    );
+  });
+
+  it("leaves the prompt unchanged without an index", async () => {
+    const cwd = await makeProject({ ".gg/knowledge/index.md": "  \n" });
+
+    expect(await readKnowledgeIndex(cwd)).toBeNull();
+    expect(await buildSystemPrompt(cwd)).not.toContain("## Project knowledge");
+  });
+
+  it("uses a supplied snapshot instead of reading the file", async () => {
+    const cwd = await makeProject({ ".gg/knowledge/index.md": INDEX });
+
+    const withNone = await buildSystemPrompt(
+      cwd,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { knowledgeIndex: null },
+    );
+    expect(withNone).not.toContain("## Project knowledge");
+  });
+
+  it("caps a long index on a line boundary and points at the file", async () => {
+    const line = "- [Entry](entry.md) · when: building a thing · covers: `src/**`\n";
+    const cwd = await makeProject({ ".gg/knowledge/index.md": line.repeat(200) });
+
+    const index = await readKnowledgeIndex(cwd);
+
+    expect(index).not.toBeNull();
+    expect(Buffer.byteLength(index!, "utf-8")).toBeLessThan(KNOWLEDGE_INDEX_MAX_BYTES + 100);
+    expect(index).toContain("read .gg/knowledge/index.md for the rest");
+    expect(index!.split("\n_Index truncated")[0].trimEnd().endsWith("`src/**`")).toBe(true);
+  });
+
+  it("reaches code-writing children but not children without project context", async () => {
+    const cwd = await makeProject({ ".gg/knowledge/index.md": INDEX });
+
+    const withContext = await buildSubAgentSystemPrompt("You are Bee.", {
+      cwd,
+      toolNames: ["read"],
+    });
+    const without = await buildSubAgentSystemPrompt("You are Owl.", {
+      cwd,
+      toolNames: ["read"],
+      context: "none",
+    });
+
+    expect(withContext).toContain("## Project knowledge");
+    expect(withContext).toContain("[API routes](api-routes.md)");
+    expect(without).not.toContain("## Project knowledge");
+  });
+
+  it("leaves the index out of main and sub-agent prompts when switched off", async () => {
+    const cwd = await makeProject({ ".gg/knowledge/index.md": INDEX });
+    const dataDir = await makeProject();
+    configureAppDataDir(dataDir);
+    try {
+      await setKnowledgeOff(cwd, true);
+
+      expect(await readKnowledgeIndex(cwd)).toBeNull();
+      expect(await buildSystemPrompt(cwd)).not.toContain("## Project knowledge");
+      const child = await buildSubAgentSystemPrompt("You are Bee.", { cwd, toolNames: ["read"] });
+      expect(child).not.toContain("## Project knowledge");
+      await expect(fs.readFile(path.join(cwd, ".gg/knowledge/index.md"), "utf-8")).resolves.toBe(
+        INDEX,
+      );
+
+      await setKnowledgeOff(cwd, false);
+      expect(await buildSystemPrompt(cwd)).toContain("## Project knowledge");
+    } finally {
+      configureAppDataDir(undefined);
+    }
   });
 });

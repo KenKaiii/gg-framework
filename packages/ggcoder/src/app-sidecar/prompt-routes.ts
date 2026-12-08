@@ -1,3 +1,4 @@
+import type { UserAwayReason } from "@kenkaiiii/gg-engine/internal/system-prompt.js";
 import type http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -77,6 +78,16 @@ async function recordPromptTrophies(
   }
 }
 
+/** Why nobody watches a prompt's run: scheduled, sent from the phone, or the session's own reason. */
+export function awayReasonFor(
+  meta: { scheduled?: boolean; origin?: unknown } | undefined,
+  base: UserAwayReason | null,
+): UserAwayReason | null {
+  if (meta?.scheduled === true) return "scheduled";
+  if (meta?.origin === "phone") return "phone";
+  return base;
+}
+
 export function handlePromptRoutes(
   ctx: SessionRouteContext,
   req: http.IncomingMessage,
@@ -145,6 +156,7 @@ export function handlePromptRoutes(
               planRevision?: boolean;
               livePreview?: unknown;
               prAnswer?: unknown;
+              origin?: unknown;
             }
           | undefined;
         try {
@@ -158,6 +170,8 @@ export function handlePromptRoutes(
               planRevision?: boolean;
               livePreview?: unknown;
               prAnswer?: unknown;
+              /** "phone": sent from a paired phone, so the user is away. */
+              origin?: unknown;
             };
           };
           text = body.text ?? "";
@@ -277,6 +291,8 @@ export function handlePromptRoutes(
         claimedStart = ctx.runClaim.claim();
         // A scheduled prompt has nobody watching: short ask deadline.
         ctx.scheduledRunActive = meta?.scheduled === true;
+        // The model hears this as an env-delta note at its first turn.
+        ctx.session.setUserAway(awayReasonFor(meta, ctx.awayReason()));
         json(res, 202, { accepted: true });
         // Gate inputs captured around the run: whether this turn is a workflow
         // slash command (attachment prompts skip slash expansion entirely), and

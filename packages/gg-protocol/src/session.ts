@@ -148,6 +148,33 @@ export interface McpServerRow {
   warning?: string;
 }
 
+/** Outcome of saving one MCP server from a paste or an import. */
+export interface McpAddedServer {
+  name: string;
+  /** False when it couldn't be saved; `error` says why. */
+  ok: boolean;
+  /** Whether the probe connection succeeded (the config is saved regardless). */
+  connected: boolean;
+  toolCount: number;
+  error?: string;
+  /** True when the server needs an interactive OAuth login before it connects. */
+  requiresAuth?: boolean;
+}
+
+/** An MCP server found in another app's config, offered for import. */
+export interface McpImportSource {
+  /** The app to import it from (first one it was found in). */
+  app: string;
+  /** Every app it was found in, by display name. */
+  apps: string[];
+  name: string;
+  kind: "stdio" | "http";
+  /** What will run or be reached: URL, or command and args. */
+  summary: string;
+  /** A server with this name is already configured. */
+  added: boolean;
+}
+
 export type SubscriptionUsageProvider = "anthropic" | "moonshot";
 
 export interface SubscriptionUsageWindow {

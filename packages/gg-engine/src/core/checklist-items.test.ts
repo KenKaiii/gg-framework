@@ -18,8 +18,8 @@ const SKILLS_DIR = path.resolve(
 );
 
 describe("checklist items", () => {
-  it("has 24 items with unique ids", () => {
-    expect(CHECKLIST_ITEMS).toHaveLength(24);
+  it("has 25 items with unique ids", () => {
+    expect(CHECKLIST_ITEMS).toHaveLength(25);
     expect(new Set(CHECKLIST_IDS).size).toBe(CHECKLIST_ITEMS.length);
   });
 

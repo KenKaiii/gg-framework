@@ -54,6 +54,8 @@ export interface AppSettings {
   projectModels?: Record<string, ProjectModelPrefs>;
   /** Autopilot (auto-review) on/off keyed by normalized project cwd. Per-window
    *  (one window = one cwd); absent/false → off. Restored on boot. */
+  /** Projects whose pull requests get their latest Proof (screenshots on the gg-proof branch). */
+  proofPublish?: string[];
   autopilot?: Record<string, boolean>;
   /** Ken's model override keyed by normalized project cwd. Absent → Ken follows
    *  GG Coder's model (the historical behavior). Set → Ken (chat + autopilot)
@@ -189,6 +191,20 @@ export async function saveAutopilot(cwd: string, enabled: boolean): Promise<void
   const key = projectModelKey(cwd);
   await updateAppSettings((s) => {
     s.autopilot = { ...(s.autopilot ?? {}), [key]: enabled };
+  });
+}
+
+/** Whether pull requests from this project get its latest Proof (default off). */
+export async function loadProofPublish(cwd: string): Promise<boolean> {
+  const s = await loadAppSettings();
+  return s.proofPublish?.includes(projectModelKey(cwd)) ?? false;
+}
+
+export async function saveProofPublish(cwd: string, enabled: boolean): Promise<void> {
+  const key = projectModelKey(cwd);
+  await updateAppSettings((s) => {
+    const rest = (s.proofPublish ?? []).filter((p) => p !== key);
+    s.proofPublish = enabled ? [...rest, key] : rest.length > 0 ? rest : undefined;
   });
 }
 

@@ -286,4 +286,45 @@ describe("ship (real repos)", () => {
       ],
     ]);
   });
+
+  it("adds the Proof section to a new PR's body, and words a blank message from the commit", async () => {
+    fs.writeFileSync(path.join(repo, "a.txt"), "changed\n");
+    const state = await readShipState(repo, noGh);
+    const calls: string[][] = [];
+    const gh: GhRunner = (args) => {
+      calls.push([...args]);
+      return Promise.resolve("https://github.com/o/r/pull/13\n");
+    };
+    await ship({
+      dir: repo,
+      state,
+      kind: "commit_push",
+      message: "Change a",
+      newBranch: "gg/change-a",
+      worktreesRoot: trees(),
+      gh,
+      proofSection: async () => "## Proof\n\n**✅ Passed**",
+    });
+    expect(calls[0]!.slice(-4)).toEqual([
+      "--title",
+      "Change a",
+      "--body",
+      "## Proof\n\n**✅ Passed**",
+    ]);
+    // A failing section never blocks the PR.
+    fs.writeFileSync(path.join(repo, "b.txt"), "new\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "Add b", "-m", "Because.");
+    const ahead = await readShipState(repo, noGh);
+    await ship({
+      dir: repo,
+      state: ahead,
+      kind: "push_pr",
+      message: "",
+      worktreesRoot: trees(),
+      gh,
+      proofSection: async () => "## Proof",
+    });
+    expect(calls[1]!.slice(-4)).toEqual(["--title", "Add b", "--body", "Because.\n\n## Proof"]);
+  });
 });

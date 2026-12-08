@@ -8,6 +8,11 @@ import { createAutopilotRunner, type AutopilotRunnerContext } from "./autopilot-
 import { handlePromptRoutes } from "./prompt-routes.js";
 import { handleTaskRoutes } from "./task-routes.js";
 import type { SessionRouteContext } from "./route-context.js";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { configureAppDataDir } from "@kenkaiiii/gg-core";
+import { isKnowledgeOff } from "@kenkaiiii/gg-engine/internal/core/knowledge-switch.js";
 
 // The real store writes under the user's home directory.
 const store = vi.hoisted(() => ({ tasks: [] as TaskRecord[] }));
@@ -93,6 +98,7 @@ function harness(tasks: TaskRecord[]) {
     getPlanMode: () => false,
     loadCustomCommands: async () => [],
     willExpandPromptTemplate: async () => false,
+    setUserAway: vi.fn(),
   };
   const ctx = {
     cwd: "/project",
@@ -105,6 +111,7 @@ function harness(tasks: TaskRecord[]) {
     taskRunAll: false,
     drainingStrandedQueue: false,
     scheduledRunActive: false,
+    awayReason: () => null,
     pendingPlanPath: null,
     injectedAutopilotPrompts: [] as string[],
     runClaim: new RunClaim(),
@@ -280,5 +287,32 @@ describe("live preview prompts", () => {
     });
     await vi.waitFor(() => expect(prompts).toEqual(["hello"]));
     expect(ctx.broadcast).not.toHaveBeenCalledWith("live_preview_prompt", expect.anything());
+  });
+});
+
+describe("POST /knowledge/switch", () => {
+  it("turns project knowledge off and on for the session's project", async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "knowledge-route-"));
+    configureAppDataDir(dataDir);
+    try {
+      const ctx = { cwd: path.join(dataDir, "project") };
+      expect(await post(handleTaskRoutes, ctx, "/knowledge/switch", { off: true })).toEqual({
+        status: 200,
+        body: { off: true },
+      });
+      expect(await isKnowledgeOff(ctx.cwd)).toBe(true);
+      await post(handleTaskRoutes, ctx, "/knowledge/switch", { off: false });
+      expect(await isKnowledgeOff(ctx.cwd)).toBe(false);
+    } finally {
+      configureAppDataDir(undefined);
+      await fs.rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a body without a boolean", async () => {
+    const reply = await post(handleTaskRoutes, { cwd: "/nowhere" }, "/knowledge/switch", {
+      off: "yes",
+    });
+    expect(reply.status).toBe(400);
   });
 });

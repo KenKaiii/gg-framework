@@ -74,7 +74,7 @@ describe("Play skin", () => {
     expect(own?.querySelector(".play-msg-foot .msg-time")).toBeTruthy();
   });
 
-  it('shows the captain\'s job under a "Message from" mark, open onto its row', () => {
+  it('shows the captain\'s job under a "Message from" mark, closed until its toggle opens it', () => {
     const { container } = render(
       <PlaySkinContext.Provider value={SKIN}>
         <TranscriptRow
@@ -90,7 +90,12 @@ describe("Play skin", () => {
     );
     expect(container.querySelector(".play-from-mark")?.textContent).toContain("Message from");
     expect(container.querySelector(".play-from-mark b")?.textContent).toBe("Kapitan");
-    // Open by default: the sender's own row, its face and name, then the bubble.
+    // Closed by default: only the mark shows until its toggle is clicked.
+    const toggle = container.querySelector(".play-from-mark button") as HTMLElement;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector(".play-from .play-msg")).toBeNull();
+    fireEvent.click(toggle);
+    // Open: the sender's own row, its face and name, then the bubble.
     expect(container.querySelector(".play-from-quote")).toBeNull();
     expect(container.querySelector(".play-from .play-msg-name .trunc")?.textContent).toBe(
       "Kapitan",
@@ -102,6 +107,31 @@ describe("Play skin", () => {
     expect(container.querySelector(".play-from .play-msg")).toBeNull();
     fireEvent.click(container.querySelector(".play-from-mark button") as HTMLElement);
     expect(container.querySelector(".play-from .play-msg-body")).toBeTruthy();
+  });
+
+  it("keeps a message open or closed when its row remounts", () => {
+    const view = (): React.ReactElement => (
+      <PlaySkinContext.Provider value={SKIN}>
+        <TranscriptRow
+          {...row({
+            id: 1,
+            kind: "user",
+            text: "Rename the settings page",
+            at: 1,
+            play: { kind: "message", from: "Kapitan" },
+          })}
+        />
+      </PlaySkinContext.Provider>
+    );
+    const first = render(view());
+    fireEvent.click(first.container.querySelector(".play-from-mark button") as HTMLElement);
+    first.unmount();
+    const second = render(view());
+    expect(second.container.querySelector(".play-from .play-msg-body")).toBeTruthy();
+    fireEvent.click(second.container.querySelector(".play-from-mark button") as HTMLElement);
+    second.unmount();
+    const third = render(view());
+    expect(third.container.querySelector(".play-from .play-msg")).toBeNull();
   });
 
   it("shows a job's short title, not the whole job", () => {
@@ -118,6 +148,7 @@ describe("Play skin", () => {
         />
       </PlaySkinContext.Provider>,
     );
+    fireEvent.click(container.querySelector(".play-from-mark button") as HTMLElement);
     const body = container.querySelector(".play-from .play-msg-body")?.textContent ?? "";
     expect(body).toContain("Fix the login loop");
     expect(body).not.toContain("redirect loops");
@@ -138,6 +169,8 @@ describe("Play skin", () => {
       </PlaySkinContext.Provider>,
     );
     expect(container.querySelector(".play-from-mark")?.textContent).toContain("Reply from");
+    expect(container.querySelector(".play-from .play-msg")).toBeNull();
+    fireEvent.click(container.querySelector(".play-from-mark button") as HTMLElement);
     expect(container.querySelector(".play-msg-name .trunc")?.textContent).toBe("app");
     expect(container.querySelector(".user-msg")).toBeNull();
     // The prompt's "Reply from app:" line is the mark's job now.

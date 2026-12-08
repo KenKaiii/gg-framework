@@ -13,8 +13,8 @@
     "windows": [],
     "macOSPrivateApi": true,
     "security": {
-      "csp": "default-src 'self'; script-src 'self' tauri://localhost http://tauri.localhost 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; frame-src 'self' http://localhost:* http://127.0.0.1:*",
-      "devCsp": "default-src 'self'; script-src 'self' tauri://localhost http://tauri.localhost 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; frame-src 'self' http://localhost:* http://127.0.0.1:*"
+      "csp": "default-src 'self'; script-src 'self' tauri://localhost http://tauri.localhost 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob: ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; frame-src 'self' http://localhost:* http://127.0.0.1:*",
+      "devCsp": "default-src 'self'; script-src 'self' tauri://localhost http://tauri.localhost 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob: ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; frame-src 'self' http://localhost:* http://127.0.0.1:*"
     }
   },
   "bundle": {

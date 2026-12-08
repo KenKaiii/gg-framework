@@ -387,8 +387,9 @@ pub(crate) async fn agent_mcp_list(
     sidecar_json(res).await
 }
 
-/// Proxy: add an MCP server from a pasted `claude mcp add …` line. Returns
-/// `{ ok, name, connected, toolCount, error? }`, or an error message on parse/save
+/// Proxy: add MCP servers from pasted text (a `claude mcp add …` line, docs JSON,
+/// an install link, a URL or a launch command). Returns `{ ok, name, connected,
+/// toolCount, error?, added: […] }`, or an error message on parse/save
 /// failure (the sidecar probes before saving but never blocks the save).
 /// `cwd` is required for project scope (the target project path).
 #[tauri::command]
@@ -421,6 +422,56 @@ pub(crate) async fn agent_mcp_add(
         return Err(msg.to_string());
     }
     Ok(body)
+}
+
+/// Proxy: MCP servers found in other apps' configs (`{ sources: […] }`), each
+/// marked `added` when `cwd`'s servers (or global ones) already have that name.
+#[tauri::command]
+pub(crate) async fn agent_mcp_import_sources(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    cwd: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let mut req = client
+        .get(format!("{}/mcp/import-sources", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid);
+    if let Some(c) = cwd.as_deref().filter(|c| !c.trim().is_empty()) {
+        req = req.query(&[("cwd", c)]);
+    }
+    let res = req.send().await.map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// One server to import, named by app and server name. The sidecar re-reads
+/// the app's config itself; the webview never supplies what runs.
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(crate) struct McpImportItem {
+    app: String,
+    name: String,
+}
+
+/// Proxy: import servers from other apps. Returns `{ results: […] }`, one per item.
+/// `cwd` is required for project scope (the target project path).
+#[tauri::command]
+pub(crate) async fn agent_mcp_import(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    items: Vec<McpImportItem>,
+    scope: String,
+    cwd: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/mcp/import", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({ "items": items, "scope": scope, "cwd": cwd }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
 }
 
 /// Proxy: remove an MCP server by name. Returns `{ removed: boolean }`.

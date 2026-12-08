@@ -283,6 +283,8 @@ export interface ShipRequest {
   newBranch?: string | null;
   worktreesRoot: string;
   gh?: GhRunner;
+  /** The Proof section for a new PR's body, or null for none. Never fails the ship. */
+  proofSection?: () => Promise<string | null>;
 }
 
 const COMMITS: ReadonlySet<GitShipActionKind> = new Set([
@@ -382,7 +384,16 @@ export async function ship(req: ShipRequest): Promise<GitShipResult> {
   let pr: GitShipResult["pr"] = null;
   if (PRS.has(kind) && branch) {
     const head = branch;
-    const { subject, body } = splitMessage(message);
+    let { subject, body } = splitMessage(message);
+    const section = req.proofSection ? await req.proofSection().catch(() => null) : null;
+    if (section) {
+      // gh's --fill can't take a body of ours: word the PR from the last commit instead.
+      if (!subject) {
+        subject = (await read(req.dir, ["log", "-1", "--format=%s"])) ?? "";
+        body = (await read(req.dir, ["log", "-1", "--format=%b"])) ?? "";
+      }
+      body = body ? `${body}\n\n${section}` : section;
+    }
     const base = req.state.defaultBranch;
     const out = await step("pr", () =>
       gh(

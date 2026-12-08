@@ -311,6 +311,21 @@ describe("AgentSession built-in tool tiering", () => {
     }
   }, 20_000);
 
+  it("keeps proof on demand and appends it when promoted", async () => {
+    const session = await createSession();
+    try {
+      const resolve = (
+        session as unknown as { promoteDeferredBuiltin(name: string): AgentTool | undefined }
+      ).promoteDeferredBuiltin.bind(session);
+      const before = liveToolNames(session);
+      expect(before).not.toContain("proof");
+      expect(resolve("proof")?.name).toBe("proof");
+      expect(liveToolNames(session)).toEqual([...before, "proof"]);
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
   it("loads a deferred built-in called by name, and the task tools once bash backgrounds", async () => {
     const session = await createSession();
     try {

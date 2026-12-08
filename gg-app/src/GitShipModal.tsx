@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom";
 import {
   getGitShipState,
+  setShipProofPublish,
   shipGitChanges,
   writeGitCommitMessage,
   type GitShipActionKind,
@@ -23,6 +24,11 @@ const COMMITS: ReadonlySet<GitShipActionKind> = new Set([
   "commit_push_pr",
 ]);
 const AGENT_BUSY = "Committing and pushing waits until the agent finishes.";
+const PROOF_WORD: Record<string, string> = {
+  pass: "passed",
+  fail: "failed",
+  partial: "partly passed",
+};
 
 export interface ShipFailure {
   error: string;
@@ -238,6 +244,16 @@ export function ShipMenu({
   const rowsRef = useRef<HTMLDivElement>(null);
   const onScroll = useScrollEdges(rowsRef, true);
   const ready = !commits || !unwritten || message.trim().length > 0;
+  const proof = status.proof?.latest ? status.proof : null;
+  const opensPr = action.kind === "commit_push_pr" || action.kind === "push_pr" || action.canBranch;
+  const [publishProof, setPublishProof] = useState(status.proof?.publish ?? false);
+  const toggleProof = (next: boolean): void => {
+    setPublishProof(next);
+    void setShipProofPublish(next).catch((e: unknown) => {
+      setPublishProof(!next);
+      toast(`Couldn't change it: ${String(e)}`, "error");
+    });
+  };
   // Enter goes to the review when there is one; otherwise straight to typing.
   const typing = commits && (unwritten || !canReview);
 
@@ -345,6 +361,21 @@ export function ShipMenu({
             disabled={!ready}
             onClick={() => onRun(message, true)}
           />
+        )}
+        {proof && opensPr && (
+          <label className="ship-proof pop-row" style={beat(4)}>
+            <input
+              type="checkbox"
+              checked={publishProof}
+              onChange={(e) => toggleProof(e.target.checked)}
+            />
+            <span className="ship-proof-text">
+              <span className="ship-row-label">Add the Proof to the pull request</span>
+              <span className="ship-row-note">
+                {`"${proof.latest!.title}", ${PROOF_WORD[proof.latest!.stage] ?? proof.latest!.stage}. Its screenshots go to the gg-proof branch.`}
+              </span>
+            </span>
+          </label>
         )}
       </div>
     </div>

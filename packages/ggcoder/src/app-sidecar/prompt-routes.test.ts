@@ -1,6 +1,6 @@
 import type http from "node:http";
 import { describe, expect, it } from "vitest";
-import { handlePromptRoutes } from "./prompt-routes.js";
+import { awayReasonFor, handlePromptRoutes } from "./prompt-routes.js";
 import type { SessionRouteContext } from "./route-context.js";
 
 function get(ctx: object, url: string): { handled: boolean; status: number; body: unknown } {
@@ -32,5 +32,14 @@ describe("GET /skills", () => {
     const skills = [{ name: "ui-design", description: "Use when styling a UI." }];
     const reply = get({ mode: "code", session: { getSkills: () => skills } }, "/skills");
     expect(reply).toEqual({ handled: true, status: 200, body: { skills } });
+  });
+});
+
+describe("awayReasonFor", () => {
+  it("marks scheduled and phone prompts as away, else keeps the session's reason", () => {
+    expect(awayReasonFor({ scheduled: true }, null)).toBe("scheduled");
+    expect(awayReasonFor({ origin: "phone" }, null)).toBe("phone");
+    expect(awayReasonFor(undefined, "play")).toBe("play");
+    expect(awayReasonFor({}, null)).toBeNull();
   });
 });

@@ -16,6 +16,7 @@ import {
 import { studioMotionAllowed, subscribeTick } from "./studio-ticker";
 import { toast } from "./toast";
 import { readMotionLevel } from "./window-motion";
+import { contentKey, useRememberedToggle } from "./remembered-toggle";
 
 /** Cascadia's advance, in em: a whole cell, so the drawing's width is known before it paints. */
 const ADVANCE = 1200 / 2048;
@@ -167,7 +168,7 @@ function MermaidFigure({
   diagram: Diagram;
   live: boolean;
 }): React.ReactElement {
-  const [showSource, setShowSource] = useState(false);
+  const [showSource, setShowSource] = useRememberedToggle(contentKey("mermaid", source), false);
   const { copied, copy } = useCopy(source);
   const [playFrom] = useState(() => drawStartFor(source, live));
   const [playing, setPlaying] = useState(playFrom !== null);

@@ -174,3 +174,139 @@ describe("AgentSession language verify commands (shared/app path)", () => {
     }
   }, 20_000);
 });
+
+describe("AgentSession project knowledge", () => {
+  const sessionOptions = () => ({
+    provider: "anthropic" as const,
+    model: "claude-sonnet-4-6",
+    cwd: tempProject,
+    transient: true,
+    projectCustomization: false,
+    loadExtensions: false,
+    orchestrationPrompt: false,
+    selfCorrectionHooks: false,
+  });
+  const knowledgeNotes = (session: { getMessages: () => { role: string; content: unknown }[] }) =>
+    session
+      .getMessages()
+      .filter(
+        (m) =>
+          m.role === "user" &&
+          typeof m.content === "string" &&
+          m.content.startsWith("Project knowledge update"),
+      );
+
+  it("renders an existing index into the opening prompt", async () => {
+    await fs.mkdir(path.join(tempProject, ".gg", "knowledge"), { recursive: true });
+    await fs.writeFile(
+      path.join(tempProject, ".gg", "knowledge", "index.md"),
+      "- [Forms](forms.md) · when: adding a form",
+    );
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession(sessionOptions());
+    await session.initialize();
+    try {
+      expect(systemPrompt(session)).toContain("## Project knowledge");
+      expect(systemPrompt(session)).toContain("[Forms](forms.md)");
+      await session.prompt("hello");
+      expect(knowledgeNotes(session)).toHaveLength(0);
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("appends an index created mid-session once, without re-rendering the prompt", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession(sessionOptions());
+    await session.initialize();
+    try {
+      session
+        .getMessages()
+        .push({ role: "user", content: "/knowledge" }, { role: "assistant", content: "done" });
+      const before = systemPrompt(session);
+      expect(before).not.toContain("## Project knowledge");
+
+      await fs.mkdir(path.join(tempProject, ".gg", "knowledge"), { recursive: true });
+      await fs.writeFile(
+        path.join(tempProject, ".gg", "knowledge", "index.md"),
+        "- [Forms](forms.md) · when: adding a form",
+      );
+      await session.prompt("add a signup form");
+
+      expect(systemPrompt(session)).toBe(before);
+      const notes = knowledgeNotes(session);
+      expect(notes).toHaveLength(1);
+      expect(String(notes[0]?.content)).toContain("[Forms](forms.md)");
+      const messages = session.getMessages();
+      expect(messages[messages.findIndex((m) => m === notes[0]) + 1]).toMatchObject({
+        role: "user",
+        content: "add a signup form",
+      });
+
+      await session.prompt("next task");
+      expect(knowledgeNotes(session)).toHaveLength(1);
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("announces a mid-session switch off and back on without re-rendering the prompt", async () => {
+    await fs.mkdir(path.join(tempProject, ".gg", "knowledge"), { recursive: true });
+    await fs.writeFile(
+      path.join(tempProject, ".gg", "knowledge", "index.md"),
+      "- [Forms](forms.md) · when: adding a form",
+    );
+    const { setKnowledgeOff } = await import("./knowledge-switch.js");
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession(sessionOptions());
+    await session.initialize();
+    try {
+      await session.prompt("hello");
+      const before = systemPrompt(session);
+      expect(before).toContain("## Project knowledge");
+
+      await setKnowledgeOff(tempProject, true);
+      await session.prompt("next");
+      await session.prompt("again");
+      let notes = knowledgeNotes(session);
+      expect(notes).toHaveLength(1);
+      expect(String(notes[0]?.content)).toContain("removed");
+
+      await setKnowledgeOff(tempProject, false);
+      await session.prompt("back on");
+      notes = knowledgeNotes(session);
+      expect(notes).toHaveLength(2);
+      expect(String(notes[1]?.content)).toContain("[Forms](forms.md)");
+      expect(systemPrompt(session)).toBe(before);
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("leaves agents without project context alone", async () => {
+    await fs.mkdir(path.join(tempProject, ".gg", "knowledge"), { recursive: true });
+    await fs.writeFile(
+      path.join(tempProject, ".gg", "knowledge", "index.md"),
+      "- [Forms](forms.md)",
+    );
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      ...sessionOptions(),
+      agentPrompt: "You are Motion.",
+      agentRole: "primary",
+      agentContext: "none",
+    });
+    await session.initialize();
+    try {
+      expect(systemPrompt(session)).not.toContain("## Project knowledge");
+      await fs.writeFile(
+        path.join(tempProject, ".gg", "knowledge", "index.md"),
+        "- [Changed](c.md)",
+      );
+      await session.prompt("hello");
+      expect(knowledgeNotes(session)).toHaveLength(0);
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+});

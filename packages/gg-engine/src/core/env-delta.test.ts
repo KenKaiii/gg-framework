@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { buildEnvDeltaMessage, fingerprintEnvironment } from "./env-delta.js";
+import {
+  buildEnvDeltaMessage,
+  buildKnowledgeUpdateMessage,
+  fingerprintEnvironment,
+} from "./env-delta.js";
 
 describe("buildEnvDeltaMessage", () => {
   it("says nothing when the environment has not moved", () => {
@@ -85,5 +89,35 @@ describe("fingerprintEnvironment", () => {
     expect(fingerprintEnvironment({})).toBe(
       fingerprintEnvironment({ additionalRoots: [], networkAllow: [] }),
     );
+  });
+});
+
+describe("user away note", () => {
+  it("tells the model the user is away and to end with a Proof", () => {
+    const msg = buildEnvDeltaMessage({}, { userAway: "scheduled" });
+    expect(String(msg?.content)).toContain("The user is away (a scheduled run)");
+    expect(String(msg?.content)).toContain("Proof");
+  });
+
+  it("says when the user is back, and nothing while it stays the same", () => {
+    expect(String(buildEnvDeltaMessage({ userAway: "phone" }, {})?.content)).toContain(
+      "The user is back and watching",
+    );
+    expect(buildEnvDeltaMessage({ userAway: "goal" }, { userAway: "goal" })).toBeNull();
+  });
+});
+
+describe("buildKnowledgeUpdateMessage", () => {
+  it("carries the new index as a hidden runtime note", () => {
+    const note = buildKnowledgeUpdateMessage("- [API](api.md) · when: adding an endpoint");
+    expect(note.provenance).toMatchObject({ source: "runtime", visibility: "hidden" });
+    expect(String(note.content)).toContain("## Project knowledge");
+    expect(String(note.content)).toContain("[API](api.md)");
+  });
+
+  it("says the index is gone when it was removed", () => {
+    const note = buildKnowledgeUpdateMessage(null);
+    expect(String(note.content)).toContain(".gg/knowledge/index.md was removed");
+    expect(String(note.content)).not.toContain("## Project knowledge");
   });
 });

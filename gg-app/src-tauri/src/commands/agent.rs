@@ -1058,6 +1058,26 @@ pub(crate) async fn agent_delete_task(
     sidecar_json(res).await
 }
 
+/// Proxy: switch project knowledge off (or back on) for this window's project.
+/// Per user; the `.gg/knowledge/` files stay.
+#[tauri::command]
+pub(crate) async fn agent_set_knowledge_off(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    off: bool,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/knowledge/switch", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({ "off": off }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
 /// Proxy: accept the pending plan — bakes its `## Steps` into the system prompt
 /// so the agent emits `[DONE:n]` progress markers while implementing — then,
 /// with `implement` (`{ text, meta }`), send the "implement it now" prompt to

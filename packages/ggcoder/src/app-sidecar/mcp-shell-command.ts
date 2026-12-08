@@ -25,7 +25,7 @@ import {
 import type { SessionRouteContext } from "./route-context.js";
 
 /**
- * `!claude mcp …` / `!ggcoder mcp …` typed in the app's input. Handled here
+ * `!claude mcp …` / `!ggcoder mcp …` (or codex/gemini) typed in the app's input. Handled here
  * instead of in a shell so the line pasted from an MCP server's docs manages
  * GG Coder's own servers (the same files as the MCP modal), not Claude Code's.
  */
@@ -77,8 +77,8 @@ Scopes (--scope):
   local / project   .gg/mcp.json in this project (default)
   user / global     ~/.gg/mcp.json, for every project
 
-\`ggcoder mcp …\` works the same. To run Claude Code's own CLI instead, use
-\`!command claude mcp …\`.`;
+\`ggcoder mcp …\`, \`codex mcp …\` and \`gemini mcp …\` work the same. To run
+another app's own CLI instead, use \`!command claude mcp …\`.`;
 
 function scopeFile(scope: MCPScope, cwd: string): string {
   return scope === "global" ? globalMcpPath() : projectMcpPath(cwd);

@@ -1,9 +1,11 @@
+import { proofFromDetails, upsertProof, videosFromDetails } from "./proof-items";
 import { stoppedText } from "./run-stopped";
 import { useCallback, useEffect, useRef } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { isHookKind, type HookKind } from "./HookNotice";
 import { continueSession } from "./session-continuations";
 import {
+  getState,
   listCommands,
   listModels,
   type SidecarEvent,
@@ -33,6 +35,7 @@ import {
 } from "./ask-user";
 import { formatElapsed, formatTokenCount } from "./activity-format";
 import { parseRunProgress } from "./task-activity";
+import { filledReply } from "./live-text";
 import type { LiveToolEntry, ToolRow } from "./transcript-item";
 import { inToolBlock } from "./tool-summary";
 
@@ -417,6 +420,67 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     [flushChunks, liveText, nextId, setItems],
   );
 
+  // Where the current reply stands: `replyEndRef` in the sidecar's count
+  // (each chunk's `offset` + length), `replyLenRef` in this window's text. They
+  // part when the window missed text: it joined mid-reply (a ```html block
+  // showed without its opening fence, as raw tags), or its stream dropped.
+  const replyEndRef = useRef(0);
+  const replyLenRef = useRef(0);
+  // The draft held under arming, and the bubble it was released into, if any.
+  const heldSegRef = useRef<{ releasedTo: number | null; dropped: boolean } | null>(null);
+
+  // Put back the text this window missed, from the sidecar's copy of the reply.
+  const fillReplyGap = useCallback(
+    (
+      target: { id: number } | { held: { releasedTo: number | null; dropped: boolean } },
+      appAt: number,
+      offset: number,
+      chunk: string,
+    ) => {
+      void getState().then(
+        (st) => {
+          const sofar = typeof st.streamingReply === "string" ? st.streamingReply : "";
+          const fill = (text: string): string | null =>
+            filledReply(text, appAt, sofar, offset, chunk);
+          let id: number | null;
+          if ("held" in target) {
+            if (target.held.dropped) return;
+            id = target.held.releasedTo;
+            if (id === null) {
+              const next = fill(heldTextRef.current);
+              if (next === null) return;
+              heldTextRef.current = next;
+              replyLenRef.current += offset - appAt;
+              return;
+            }
+          } else id = target.id;
+          const bubble = id;
+          // Buffered chunks belong after the gap: land them before rewriting.
+          if (streamingIdRef.current === bubble) flushChunks();
+          let filled = false;
+          const live = liveText.update(bubble, (text) => {
+            const next = fill(text);
+            filled = next !== null;
+            return next ?? text;
+          });
+          if (!live) {
+            setItems((prev) =>
+              prev.map((it) =>
+                it.kind === "assistant" && it.id === bubble
+                  ? { ...it, text: fill(it.text) ?? it.text }
+                  : it,
+              ),
+            );
+          } else if (filled && streamingIdRef.current === bubble) {
+            replyLenRef.current += offset - appAt;
+          }
+        },
+        () => undefined,
+      );
+    },
+    [flushChunks, liveText, setItems],
+  );
+
   // Paint text held under arming. Called the moment the turn proves it was not
   // a review draft — a tool call, a server tool, a non-ideal hook, or the run
   // ending without the review firing. It lands as one complete bubble rather
@@ -424,8 +488,11 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   const releaseHeldText = useCallback(() => {
     const held = heldTextRef.current;
     heldTextRef.current = "";
+    const seg = heldSegRef.current;
+    heldSegRef.current = null;
     if (!held) return;
     const id = nextId();
+    if (seg) seg.releasedTo = id;
     streamingIdRef.current = id;
     liveText.begin(id, held);
     setItems((prev) => [...prev, { kind: "assistant", id, text: held, at: Date.now() }]);
@@ -471,6 +538,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     }
     pendingChunksRef.current = "";
     heldTextRef.current = "";
+    if (heldSegRef.current) heldSegRef.current.dropped = true;
+    heldSegRef.current = null;
     const current = streamingIdRef.current;
     streamingIdRef.current = null;
     if (current !== null) {
@@ -749,6 +818,35 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           openPlanReview(d.pendingPlan);
           setTasks(Array.isArray(d.tasks) ? (d.tasks as BackgroundTask[]) : []);
           restoreSessionProgress(d, d.fromState === true);
+          // What the window missed before it joined: a pre-final hook already
+          // armed (its draft stays held, as for a window that saw it arm) and a
+          // compaction already under way.
+          if (readyState.running && Array.isArray(d.armedHooks)) {
+            armedHooksRef.current = new Set(
+              d.armedHooks.filter(
+                (kind): kind is PreFinalHookKind => kind === "ideal" || kind === "verification",
+              ),
+            );
+            if (armedHooksRef.current.size === 0) releaseHeldText();
+          }
+          if (d.compacting === true && compactionIdRef.current === null) {
+            const id = nextId();
+            compactionIdRef.current = id;
+            pushItem({ kind: "compaction", id, status: "running" });
+          } else if (
+            d.compacting === false &&
+            d.fromState !== true &&
+            compactionIdRef.current !== null
+          ) {
+            // It finished while the stream was down; a state read may be older than the stream.
+            const id = compactionIdRef.current;
+            compactionIdRef.current = null;
+            setItems((prev) =>
+              prev.map((it) =>
+                it.kind === "compaction" && it.id === id ? { ...it, status: "done" as const } : it,
+              ),
+            );
+          }
           setStatus(readyState.runState === "cancelling" ? "cancelling..." : "ready");
           // Close question cards this daemon can't answer (a restart killed
           // their run), so none is left as a dead button.
@@ -827,6 +925,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // live and let hook_armed hold text back once a gate is crossed.
           armedHooksRef.current.clear();
           heldTextRef.current = "";
+          if (heldSegRef.current) heldSegRef.current.dropped = true;
+          heldSegRef.current = null;
           thinkingStartRef.current = null;
           thinkingAccumRef.current = 0;
           setLiveToolFeed([]);
@@ -853,7 +953,26 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             turnEndedRef.current = false;
             endStreamingText();
           }
+          const offset = typeof d.offset === "number" ? d.offset : null;
+          if (streamingIdRef.current === null && heldTextRef.current === "") {
+            replyEndRef.current = 0;
+            replyLenRef.current = 0;
+          }
+          const holding = armedHooksRef.current.size > 0;
+          if (holding && heldTextRef.current === "") {
+            heldSegRef.current = { releasedTo: null, dropped: false };
+          }
+          const appAt = replyLenRef.current;
+          const missed = offset !== null && chunk !== "" && offset > replyEndRef.current;
           appendAssistant(chunk);
+          replyLenRef.current += chunk.length;
+          if (offset !== null) replyEndRef.current = offset + chunk.length;
+          if (missed) {
+            const target = holding ? heldSegRef.current : null;
+            const bubble = streamingIdRef.current;
+            if (target) fillReplyGap({ held: target }, appAt, offset, chunk);
+            else if (bubble !== null) fillReplyGap({ id: bubble }, appAt, offset, chunk);
+          }
           // Track plan-step completion for the activity bar. Accumulate the
           // run's assistant text (markers can split across deltas) and union in
           // any [DONE:n] step numbers seen so far.
@@ -1076,6 +1195,18 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                 path: p.path,
               })),
             });
+          }
+          // Recordings (browser/device record → stop) play inline.
+          const videos = videosFromDetails(details);
+          if (videos.length > 0) {
+            endStreamingText();
+            pushItem({ kind: "videos", id: nextId(), videos });
+          }
+          // A Proof keeps one card that moves from plan to verdict.
+          const proof = proofFromDetails(details);
+          if (proof) {
+            endStreamingText();
+            setItems((prev) => upsertProof(prev, proof));
           }
           break;
         }
@@ -1660,6 +1791,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           queueSnapshotRef.current = [];
           armedHooksRef.current.clear();
           heldTextRef.current = "";
+          if (heldSegRef.current) heldSegRef.current.dropped = true;
+          heldSegRef.current = null;
           // Its row is going away with the transcript; nothing left to show.
           if (streamingIdRef.current !== null) liveText.release(streamingIdRef.current);
           stickToBottomRef.current = true;
@@ -1780,6 +1913,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       handleShellEvent,
       handleActivityEvent,
       appendAssistant,
+      fillReplyGap,
       pushItem,
       finalizeThinking,
       endStreamingText,

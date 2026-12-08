@@ -13,9 +13,10 @@ vi.mock("./sounds", () => ({ playSound: vi.fn() }));
 vi.mock("./agent", () => ({
   listCommands: vi.fn().mockResolvedValue([]),
   listModels: vi.fn().mockResolvedValue([]),
+  getState: vi.fn().mockResolvedValue({}),
 }));
 
-import { listModels } from "./agent";
+import { getState, listModels } from "./agent";
 import { playSound } from "./sounds";
 import { playBubbleOf, useAgentEvents, type AgentEventsDeps } from "./useAgentEvents";
 import { createLiveTextStore } from "./live-text";
@@ -748,6 +749,86 @@ describe("useAgentEvents", () => {
     expect(items[0]).toMatchObject({ kind: "assistant", text: "Hello world" });
   });
 
+  it("puts back the start of a reply joined midway, so its code fence isn't lost", async () => {
+    vi.mocked(getState).mockResolvedValueOnce({
+      streamingReply: "Options:\n\n```html\n<div>a</div>",
+    } as AgentState);
+    const { hook, getItems } = setup();
+    await act(async () => {
+      hook.result.current.handleEvent(ev("text_delta", { text: "<div>a</div>", offset: 18 }));
+      await Promise.resolve();
+    });
+    act(() => {
+      hook.result.current.handleEvent(ev("text_delta", { text: "\n```", offset: 30 }));
+      hook.result.current.endStreamingText();
+    });
+    expect(getItems()).toMatchObject([
+      { kind: "assistant", text: "Options:\n\n```html\n<div>a</div>\n```" },
+    ]);
+  });
+
+  it("leaves a joined reply alone when the sidecar has moved on to another", async () => {
+    vi.mocked(getState).mockResolvedValueOnce({ streamingReply: "Something else" } as AgentState);
+    const { hook, getItems } = setup();
+    await act(async () => {
+      hook.result.current.handleEvent(ev("text_delta", { text: "tail", offset: 40 }));
+      await Promise.resolve();
+      hook.result.current.endStreamingText();
+    });
+    expect(getItems()).toMatchObject([{ kind: "assistant", text: "tail" }]);
+  });
+
+  it("fills the middle of a reply its dropped stream missed", async () => {
+    vi.mocked(getState).mockResolvedValueOnce({
+      streamingReply: "One two three four",
+    } as AgentState);
+    const { hook, getItems } = setup();
+    await act(async () => {
+      hook.result.current.handleEvent(ev("text_delta", { text: "One ", offset: 0 }));
+      // " two " never arrived.
+      hook.result.current.handleEvent(ev("text_delta", { text: "three", offset: 8 }));
+      await Promise.resolve();
+    });
+    act(() => {
+      hook.result.current.handleEvent(ev("text_delta", { text: " four", offset: 13 }));
+      hook.result.current.endStreamingText();
+    });
+    expect(getItems()).toMatchObject([{ kind: "assistant", text: "One two three four" }]);
+  });
+
+  it("holds a draft for a hook armed before the window joined, with the draft's start filled in", async () => {
+    vi.mocked(getState).mockResolvedValueOnce({ streamingReply: "Draft answer" } as AgentState);
+    const { hook, getItems } = setup();
+    await act(async () => {
+      hook.result.current.handleEvent(
+        ev("ready", { running: true, armedHooks: ["ideal"], compacting: false }),
+      );
+      hook.result.current.handleEvent(ev("text_delta", { text: "answer", offset: 6 }));
+      await Promise.resolve();
+    });
+    expect(getItems().filter((it) => it.kind === "assistant")).toEqual([]);
+    // The run ended without the review: the held draft was the answer, whole.
+    act(() => {
+      hook.result.current.handleEvent(ev("agent_done", {}));
+      hook.result.current.endStreamingText();
+    });
+    expect(getItems().filter((it) => it.kind === "assistant")).toMatchObject([
+      { text: "Draft answer" },
+    ]);
+  });
+
+  it("shows a compaction already under way when the window joins, and closes it when it ends", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("ready", { running: true, compacting: true }));
+    });
+    expect(getItems()).toMatchObject([{ kind: "compaction", status: "running" }]);
+    act(() => {
+      hook.result.current.handleEvent(ev("compaction_end", { compacted: true, newCount: 3 }));
+    });
+    expect(getItems()).toMatchObject([{ kind: "compaction", status: "done", newCount: 3 }]);
+  });
+
   it("gives each model turn's text its own bubble, but keeps an auto-continued reply in one", () => {
     const { hook, getItems } = setup();
     act(() => {
@@ -1244,6 +1325,49 @@ describe("useAgentEvents", () => {
     expect(images).toMatchObject({
       images: [{ src: "data:image/gif;base64,R0lGODlhAQ", path: "/p/.gg/generated/a.gif" }],
     });
+  });
+
+  it("plays recordings inline and keeps one Proof card that moves to its verdict", () => {
+    const { hook, getItems } = setup();
+    const proof = (stage: string) => ({
+      id: "p1",
+      title: "Login",
+      stage,
+      target: "web",
+      steps: [{ title: "Sign in", status: stage === "pass" ? "pass" : "pending" }],
+      evidence: [],
+      plan: ["Sign in"],
+    });
+    act(() => {
+      hook.result.current.handleEvent(
+        ev("tool_call_end", { toolCallId: "p", isError: false, details: { proof: proof("plan") } }),
+      );
+      hook.result.current.handleEvent(
+        ev("tool_call_end", {
+          toolCallId: "b",
+          isError: false,
+          details: {
+            videos: [
+              {
+                path: "/p/.gg/browser/video-1.mp4",
+                poster: "/p/.gg/browser/video-1.jpg",
+                mediaType: "video/mp4",
+                durationMs: 9000,
+              },
+            ],
+          },
+        }),
+      );
+      hook.result.current.handleEvent(
+        ev("tool_call_end", { toolCallId: "q", isError: false, details: { proof: proof("pass") } }),
+      );
+    });
+    expect(getItems().find((it) => it.kind === "videos")).toMatchObject({
+      videos: [{ kind: "video", path: "/p/.gg/browser/video-1.mp4", durationMs: 9000 }],
+    });
+    const cards = getItems().filter((it) => it.kind === "proof");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ proof: { id: "p1", stage: "pass" } });
   });
 
   it("turn_end accumulates output tokens across turns", () => {

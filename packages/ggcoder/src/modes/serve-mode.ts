@@ -1,3 +1,5 @@
+import type { Proof } from "@kenkaiiii/gg-protocol";
+import { sendProofToTelegram } from "@kenkaiiii/gg-engine/internal/core/proof-telegram.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
@@ -122,6 +124,8 @@ interface ChatState {
   activeTools: Map<string, { name: string; startTime: number; args: Record<string, unknown> }>;
   isProcessing: boolean;
   typingInterval: ReturnType<typeof setInterval> | null;
+  /** The latest Proof verdict this run recorded; sent when the run ends. */
+  proof?: Proof;
 }
 
 /**
@@ -174,6 +178,8 @@ export async function startServeMode(options: ServeModeOptions): Promise<ServeCo
       });
 
       await session.initialize();
+      // Telegram runs have nobody at the screen: the model learns it from an env-delta note.
+      session.setUserAway("telegram");
       log("INFO", "serve", `Session initialized for chat ${chatId}`, { cwd });
 
       const state: ChatState = {
@@ -247,7 +253,10 @@ export async function startServeMode(options: ServeModeOptions): Promise<ServeCo
       state.activeTools.set(toolCallId, { name, startTime: Date.now(), args });
     });
 
-    session.eventBus.on("tool_call_end", ({ toolCallId, isError, durationMs }) => {
+    session.eventBus.on("tool_call_end", ({ toolCallId, isError, durationMs, details }) => {
+      const proof = (details as { proof?: Proof } | undefined)?.proof;
+      if (proof && (proof.stage === "pass" || proof.stage === "fail" || proof.stage === "partial"))
+        state.proof = proof;
       const tool = state.activeTools.get(toolCallId);
       state.activeTools.delete(toolCallId);
       if (tool) {
@@ -293,7 +302,22 @@ export async function startServeMode(options: ServeModeOptions): Promise<ServeCo
         contextPctRaw > 0 && contextPctRaw < 1 ? "<1" : String(Math.round(contextPctRaw));
 
       state.textBuffer += `\n\n_${tokens} tokens · ${turns} · ${contextStr}% context_`;
-      flushText(state).catch(() => {});
+      const proof = state.proof;
+      state.proof = undefined;
+      // The reply first, then what proves it: verdict, shots and the clip.
+      void flushText(state)
+        .catch(() => {})
+        .then(() =>
+          proof
+            ? sendProofToTelegram(bot, chatId, proof).catch((err: unknown) =>
+                log(
+                  "WARN",
+                  "telegram",
+                  `Failed to send the Proof: ${err instanceof Error ? err.message : String(err)}`,
+                ),
+              )
+            : undefined,
+        );
     });
 
     session.eventBus.on("error", ({ error }) => {

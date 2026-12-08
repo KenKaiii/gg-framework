@@ -49,6 +49,7 @@ export function resumeExtras(ctx: SessionRouteContext) {
     contextTokens: ctx.session.getContextUsage().used,
     planProgress: ctx.planProgressPayload(),
     runProgress: ctx.runProgress(),
+    ...ctx.liveRun(),
     kenRunning: ctx.kenRunning,
     queued: { count: ctx.session.getQueuedCount(), messages: ctx.session.listQueuedMessages() },
   };

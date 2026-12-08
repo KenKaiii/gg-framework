@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useRememberedToggle } from "./remembered-toggle";
 import {
   answerPlayRequest,
   type PlayAskQuestionView,
@@ -69,7 +70,7 @@ export function PlayRequestsTray({
   /** Show the question where it was asked: here, or in the coder session asking it. */
   readonly onView: (request: PlayRequest) => void;
 }): React.ReactElement | null {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useRememberedToggle("play-requests-tray", true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const requests = requestsFor(state?.requests ?? [], place);

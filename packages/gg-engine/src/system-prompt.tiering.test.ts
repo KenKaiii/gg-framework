@@ -288,6 +288,20 @@ describe("parallel tool-call steering", () => {
   });
 });
 
+describe("visual proof steering", () => {
+  it("tells an agent with browser and proof to look before saying done", () => {
+    const steering = buildToolSteering(["bash", "browser", "proof"]);
+    expect(steering).toContain("look at it before saying done (`browser` screenshot");
+    expect(steering).toContain("end with `proof`");
+    expect(steering).not.toContain("`device`");
+  });
+
+  it("names device when the app gives it, and stays silent without proof", () => {
+    expect(buildToolSteering(["browser", "proof", "device"])).toContain("`device` for phone");
+    expect(buildToolSteering(["bash", "browser"])).not.toContain("proof");
+  });
+});
+
 describe("one-command change steering", () => {
   let previousGgBash: string | undefined;
   beforeEach(() => {

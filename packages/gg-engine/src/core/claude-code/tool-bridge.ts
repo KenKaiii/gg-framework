@@ -355,6 +355,11 @@ export function createToolBridge(initial: ToolBridgeOptions): ToolBridge {
                   name: tool.name,
                   description: tool.description,
                   inputSchema: resolveToolSchema(tool),
+                  // Claude Code runs a tool alongside others only with readOnlyHint, so
+                  // without it parallel tools (subagent fan-outs, reads) ran one at a time.
+                  ...(tool.executionMode === "sequential"
+                    ? {}
+                    : { annotations: { readOnlyHint: true } }),
                   _meta: { "anthropic/alwaysLoad": true },
                 });
               } catch {

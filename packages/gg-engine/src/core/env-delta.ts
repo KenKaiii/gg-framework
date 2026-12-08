@@ -1,5 +1,11 @@
 import type { Message } from "@kenkaiiii/gg-ai";
-import { renderLanguageGuidance, type SystemPromptEnvironment } from "../system-prompt.js";
+import {
+  KNOWLEDGE_INDEX_PATH,
+  renderKnowledgeSection,
+  renderLanguageGuidance,
+  type SystemPromptEnvironment,
+  type UserAwayReason,
+} from "../system-prompt.js";
 import type { LanguageId } from "./language-detector.js";
 
 /**
@@ -25,8 +31,18 @@ export function fingerprintEnvironment(env: SystemPromptEnvironment): string {
   return JSON.stringify({
     roots: [...(env.additionalRoots ?? [])],
     allow: [...(env.networkAllow ?? [])],
+    away: env.userAway ?? null,
   });
 }
+
+const AWAY_LABEL: Record<UserAwayReason, string> = {
+  scheduled: "a scheduled run",
+  telegram: "a Telegram message",
+  phone: "a message from their phone",
+  play: "a Play job",
+  goal: "a Goal",
+  fix_all: "a Fix all run",
+};
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, i) => value === b[i]);
@@ -58,6 +74,14 @@ export function buildEnvDeltaMessage(
       currentAllow.length > 0
         ? `- Network allowlist is now: ${describeList(currentAllow, "(none)")} (other hosts are blocked)`
         : "- The network allowlist no longer restricts hosts",
+    );
+  }
+
+  if ((rendered.userAway ?? null) !== (current.userAway ?? null)) {
+    lines.push(
+      current.userAway
+        ? `- The user is away (${AWAY_LABEL[current.userAway]}) and won't watch this run. If you change something a user can see, end with a Proof (load the proof skill) so the result reaches them.`
+        : "- The user is back and watching: show screenshots of visible changes; a Proof only before a PR or when asked.",
     );
   }
 
@@ -98,5 +122,24 @@ export function buildLanguageUpdateMessage(
       "Project update: new languages are now in use, with these checks.\n\n" +
       sections.join("\n\n") +
       "\n\nDo not restate this note; just proceed.",
+  };
+}
+
+/**
+ * The project knowledge index changed after the prompt was cached (e.g. this
+ * session just ran `/knowledge`). Append-only like the notes above; `null`
+ * means the index was removed.
+ */
+export function buildKnowledgeUpdateMessage(index: string | null): Message {
+  return {
+    role: "user",
+    provenance: { source: "runtime", kind: "notification", visibility: "hidden" },
+    content: index
+      ? `Project knowledge update: ${KNOWLEDGE_INDEX_PATH} changed after your instructions were written. ` +
+        "This is the current index and replaces any earlier one.\n\n" +
+        renderKnowledgeSection(index) +
+        "\n\nDo not restate this note; just proceed."
+      : `Project knowledge update: ${KNOWLEDGE_INDEX_PATH} was removed, so ignore any earlier project knowledge index. ` +
+        "Do not restate this note; just proceed.",
   };
 }

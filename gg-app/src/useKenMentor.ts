@@ -1,9 +1,9 @@
 import { useCallback, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import type { SidecarEvent } from "./agent";
+import { getState, type SidecarEvent } from "./agent";
 import type { Item } from "./App";
 import { readChatError } from "./chat-error";
-import type { LiveTextStore } from "./live-text";
+import { filledReply, type LiveTextStore } from "./live-text";
 
 /**
  * Ken Kai (mentor agent) client state + event handling, extracted from App.tsx.
@@ -80,6 +80,40 @@ export function useKenMentor(opts: {
     [liveText, setItems, nextId],
   );
 
+  // Where Ken's reply stands, in the sidecar's count and in this window's text.
+  // They part when the window missed some of it (joined mid-reply, or its
+  // stream dropped); the sidecar's copy fills the gap.
+  const kenReplyEndRef = useRef(0);
+  const kenReplyLenRef = useRef(0);
+  const fillKenGap = useCallback(
+    (id: number, appAt: number, offset: number, chunk: string) => {
+      void getState().then(
+        (st) => {
+          const sofar = typeof st.kenStreamingReply === "string" ? st.kenStreamingReply : "";
+          const fill = (text: string): string | null =>
+            filledReply(text, appAt, sofar, offset, chunk);
+          let filled = false;
+          const live = liveText.update(id, (text) => {
+            const next = fill(text);
+            filled = next !== null;
+            return next ?? text;
+          });
+          if (!live) {
+            setItems((prev) =>
+              prev.map((it) =>
+                it.kind === "ken" && it.id === id ? { ...it, text: fill(it.text) ?? it.text } : it,
+              ),
+            );
+          } else if (filled && kenStreamingIdRef.current === id) {
+            kenReplyLenRef.current += offset - appAt;
+          }
+        },
+        () => undefined,
+      );
+    },
+    [liveText, setItems],
+  );
+
   // Ends the CURRENT Ken streaming bubble (also called mid-turn on tool calls to
   // break the bubble so post-tool text starts a fresh paragraph), writing its
   // final text into `items` once.
@@ -145,7 +179,21 @@ export function useKenMentor(opts: {
         case "ken_text_delta":
           // First visible output ends any thinking span (mirrors finalizeThinking).
           finalizeKenThinking();
-          appendKen(String(d.text ?? ""));
+          {
+            const chunk = String(d.text ?? "");
+            const offset = typeof d.offset === "number" ? d.offset : null;
+            if (kenStreamingIdRef.current === null) {
+              kenReplyEndRef.current = 0;
+              kenReplyLenRef.current = 0;
+            }
+            const appAt = kenReplyLenRef.current;
+            const missed = offset !== null && chunk !== "" && offset > kenReplyEndRef.current;
+            appendKen(chunk);
+            kenReplyLenRef.current += chunk.length;
+            if (offset !== null) kenReplyEndRef.current = offset + chunk.length;
+            const bubble = kenStreamingIdRef.current;
+            if (missed && bubble !== null) fillKenGap(bubble, appAt, offset, chunk);
+          }
           return true;
         case "ken_thinking_delta":
           if (kenThinkingStartRef.current === null) {
@@ -205,7 +253,7 @@ export function useKenMentor(opts: {
           return false;
       }
     },
-    [appendKen, endKenStreaming, finalizeKenThinking, setItems, nextId],
+    [appendKen, endKenStreaming, finalizeKenThinking, fillKenGap, setItems, nextId],
   );
 
   return {

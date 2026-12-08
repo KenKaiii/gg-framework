@@ -1,9 +1,12 @@
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import type { Locator, Page, Request } from "playwright";
 import type { BrowserHost } from "./browser-sandbox.js";
 import { SLOW_REQUEST_MS, shortUrl, type BrowserManager } from "./browser-session.js";
 import { describeResize, interactiveLines, snapshotChanges } from "./browser-snapshot.js";
+import { Recording } from "./browser-capture.js";
+import { renderReel, type SlideTone } from "./reel.js";
 
 /** Host functions the sandbox exposes by name (evaluate, wait and log have their own wrappers). */
 export const BROWSER_API_NAMES = [
@@ -14,6 +17,12 @@ export const BROWSER_API_NAMES = [
   "check",
   "resize",
   "screenshot",
+  "variants",
+  "compare",
+  "scheme",
+  "record",
+  "note",
+  "stop",
   "problems",
   "requests",
   "request",
@@ -36,6 +45,67 @@ export interface Target {
 export interface Screenshot {
   path: string;
   data: Buffer;
+}
+
+/** A finished recording the tool result carries in `details.videos`. */
+export interface Video {
+  path: string;
+  poster: string;
+  durationMs: number;
+  mediaType: string;
+  width: number;
+  height: number;
+}
+
+// Calls that only read what was already recorded still work while the user drives.
+const READ_ONLY_CALLS = new Set(["problems", "requests", "request", "note"]);
+
+/** Width and height from a PNG header. */
+export function pngSize(data: Buffer): { width: number; height: number } {
+  if (data.length < 24 || data.readUInt32BE(12) !== 0x49484452) return { width: 0, height: 0 };
+  return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
+}
+
+const esc = (s: string): string =>
+  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+const CELL_HEIGHT = 520;
+
+/** Lay labelled images out in rows on a scratch page and screenshot the grid. */
+export async function composeGrid(
+  m: BrowserManager,
+  rows: { label: string; data: Buffer }[][],
+): Promise<Buffer> {
+  const gap = 16;
+  const label = 28;
+  const widthOf = (d: Buffer): number => {
+    const { width, height } = pngSize(d);
+    return height ? Math.round((width / height) * CELL_HEIGHT) : CELL_HEIGHT;
+  };
+  const pageWidth = Math.max(
+    ...rows.map((r) => r.reduce((n, c) => n + widthOf(c.data), 0) + gap * (r.length + 1)),
+  );
+  const html = `<!doctype html><body style="margin:0;background:#f3f4f6;font:600 15px system-ui,sans-serif;color:#111">
+${rows
+  .map(
+    (r) =>
+      `<div style="display:flex;gap:${gap}px;padding:${gap}px ${gap}px 0">${r
+        .map(
+          (
+            c,
+          ) => `<figure style="margin:0"><figcaption style="height:${label}px">${esc(c.label)}</figcaption>
+<img style="display:block;height:${CELL_HEIGHT}px;box-shadow:0 0 0 1px #d0d4da" src="data:image/png;base64,${c.data.toString("base64")}"></figure>`,
+        )
+        .join("")}</div>`,
+  )
+  .join("\n")}<div style="height:${gap}px"></div></body>`;
+  const page = await m.scratchPage(Math.min(pageWidth, 4000), 400);
+  try {
+    await page.setContent(html, { waitUntil: "load" });
+    return await page.screenshot({ fullPage: true });
+  } finally {
+    await page.close().catch(() => {});
+  }
 }
 
 const TARGET_KEYS = [
@@ -142,6 +212,43 @@ async function onElement<T>(p: Page, t: Target, fn: (loc: Locator) => Promise<T>
   }
 }
 
+/** Draw labelled boxes over elements for one screenshot; returns how many were drawn. */
+async function annotate(p: Page, marks: unknown[]): Promise<number> {
+  const boxes: { x: number; y: number; w: number; h: number; label: string }[] = [];
+  for (const [i, raw] of marks.slice(0, 12).entries()) {
+    const o = obj(raw);
+    const t = toTarget(typeof raw === "string" ? raw : (o.target ?? o));
+    if (!hasTarget(t)) continue;
+    const box = await locate(p, t)
+      .first()
+      .boundingBox({ timeout: 1000 })
+      .catch(() => null);
+    if (box)
+      boxes.push({
+        x: box.x,
+        y: box.y,
+        w: box.width,
+        h: box.height,
+        label: str(o.label) ?? String(i + 1),
+      });
+  }
+  if (!boxes.length) return 0;
+  await p.evaluate((list) => {
+    for (const b of list) {
+      const d = document.createElement("div");
+      d.setAttribute("data-gg-annotation", "");
+      d.style.cssText = `position:absolute;left:${b.x + scrollX - 3}px;top:${b.y + scrollY - 3}px;width:${b.w + 6}px;height:${b.h + 6}px;border:3px solid #e5484d;border-radius:6px;z-index:2147483647;pointer-events:none;box-sizing:border-box`;
+      const tag = document.createElement("span");
+      tag.textContent = b.label;
+      tag.style.cssText =
+        "position:absolute;left:-3px;top:-26px;background:#e5484d;color:#fff;font:600 13px system-ui,sans-serif;padding:2px 7px;border-radius:5px;white-space:nowrap";
+      d.appendChild(tag);
+      document.body.appendChild(d);
+    }
+  }, boxes);
+  return boxes.length;
+}
+
 /** Resolve to `fallback` if `promise` takes longer than `ms`. */
 const within = <T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> =>
   Promise.race([
@@ -155,7 +262,28 @@ const clip = (s: string, n: number): string =>
 // Request types an action's effects depend on; long-lived streams and media are ignored.
 const AWAITED = new Set(["document", "fetch", "xhr", "script", "stylesheet"]);
 
-export function createBrowserApi(m: BrowserManager, cwd: string, shots: Screenshot[]): BrowserHost {
+export function createBrowserApi(
+  m: BrowserManager,
+  cwd: string,
+  shots: Screenshot[],
+  videos: Video[] = [],
+): BrowserHost {
+  const outDir = path.join(cwd, ".gg", "browser");
+  const saveShot = async (data: Buffer, kind = "shot"): Promise<string> => {
+    const out = path.join(outDir, `${kind}-${Date.now()}-${shots.length + 1}.png`);
+    await mkdir(outDir, { recursive: true });
+    await writeFile(out, data);
+    shots.push({ path: out, data });
+    return out;
+  };
+
+  /** Mark where a click lands so the reel can draw the cursor and ripple there. */
+  const markClick = async (loc: Locator): Promise<void> => {
+    if (!m.recording) return;
+    const box = await loc.boundingBox({ timeout: 500 }).catch(() => null);
+    if (box) m.recording.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+
   /** Let an action's effects land; a slow endpoint costs at most ~0.5 s. Returns what's still loading. */
   const settle = async (p: Page, since = performance.now()): Promise<string[]> => {
     await p.waitForLoadState("domcontentloaded").catch(() => {});
@@ -266,11 +394,12 @@ export function createBrowserApi(m: BrowserManager, cwd: string, shots: Screensh
       const double = obj(opts).double === true;
       const p = await m.page();
       return act(p, async () => {
-        await onElement(p, t, (loc) =>
-          double
+        await onElement(p, t, async (loc) => {
+          await markClick(loc);
+          return double
             ? loc.dblclick({ timeout: ACTION_TIMEOUT_MS })
-            : loc.click({ timeout: ACTION_TIMEOUT_MS }),
-        );
+            : loc.click({ timeout: ACTION_TIMEOUT_MS });
+        });
         return `${double ? "Double-clicked" : "Clicked"} ${describeTarget(t)}.`;
       });
     },
@@ -292,7 +421,8 @@ export function createBrowserApi(m: BrowserManager, cwd: string, shots: Screensh
       const p = await m.page();
       return act(p, async () => {
         for (const f of list) {
-          await onElement(p, f.t, (loc) => {
+          await onElement(p, f.t, async (loc) => {
+            await markClick(loc);
             if (f.type === "checkbox" || f.type === "radio")
               return loc.setChecked(f.value === "true", { timeout: ACTION_TIMEOUT_MS });
             if (f.type === "combobox")
@@ -414,15 +544,186 @@ export function createBrowserApi(m: BrowserManager, cwd: string, shots: Screensh
       const o = obj(opts);
       const p = await m.page();
       const element = o.element === undefined ? undefined : toTarget(o.element);
-      const data =
-        element && hasTarget(element)
-          ? await onElement(p, element, (loc) => loc.screenshot({ timeout: ACTION_TIMEOUT_MS }))
-          : await p.screenshot({ fullPage: o.full_page === true });
-      const out = path.join(cwd, ".gg", "browser", `shot-${Date.now()}-${shots.length + 1}.png`);
-      await mkdir(path.dirname(out), { recursive: true });
-      await writeFile(out, data);
-      shots.push({ path: out, data });
-      return `Saved ${out}`;
+      const marks = Array.isArray(o.annotate) ? o.annotate : [];
+      const overlays = marks.length ? await annotate(p, marks) : 0;
+      let data: Buffer;
+      try {
+        data =
+          element && hasTarget(element)
+            ? await onElement(p, element, (loc) => loc.screenshot({ timeout: ACTION_TIMEOUT_MS }))
+            : await p.screenshot({ fullPage: o.full_page === true });
+      } finally {
+        if (overlays)
+          await p
+            .evaluate(() =>
+              document.querySelectorAll("[data-gg-annotation]").forEach((n) => n.remove()),
+            )
+            .catch(() => {});
+      }
+      const hash = createHash("sha1").update(data).digest("hex");
+      const unchanged = m.lastShotHash.get(p) === hash;
+      m.lastShotHash.set(p, hash);
+      const name = str(o.as);
+      if (o.if_changed === true && unchanged) {
+        if (name) m.namedShots.set(name, m.namedShots.get(name) ?? { path: "", data });
+        return "Unchanged since the last screenshot (not attached).";
+      }
+      const out = await saveShot(data);
+      if (name) m.namedShots.set(name, { path: out, data });
+      return `Saved ${out}${name ? ` as "${name}"` : ""}${overlays ? ` with ${overlays} annotation(s)` : ""}`;
+    },
+
+    async variants(opts) {
+      const o = obj(opts);
+      const p = await m.page();
+      const widths = (Array.isArray(o.widths) ? o.widths : [1280, 390])
+        .map(num)
+        .filter((n): n is number => n !== undefined && n >= 200)
+        .slice(0, 4);
+      const schemes = (Array.isArray(o.schemes) ? o.schemes : [m.scheme ?? "light"])
+        .filter((x): x is "light" | "dark" => x === "light" || x === "dark")
+        .slice(0, 2);
+      if (!widths.length || !schemes.length)
+        throw new Error('variants() needs widths like [1280, 390] and schemes ["light", "dark"].');
+      const viewport = p.viewportSize() ?? { width: 1280, height: 800 };
+      const scheme0 = m.scheme;
+      const rows: { label: string; data: Buffer }[][] = [];
+      const notes: string[] = [];
+      try {
+        for (const scheme of schemes) {
+          await m.setScheme(scheme);
+          const row: { label: string; data: Buffer }[] = [];
+          for (const w of widths) {
+            await p.setViewportSize({ width: w, height: w <= 480 ? 844 : 800 });
+            await settle(p);
+            const label = `${w}px ${scheme}`;
+            row.push({ label, data: await p.screenshot({ fullPage: o.full_page === true }) });
+            const scroll = await p
+              .evaluate(() => document.documentElement.scrollWidth)
+              .catch(() => 0);
+            if (scroll > w + 1)
+              notes.push(`${label}: the page scrolls sideways (${scroll}px wide).`);
+          }
+          rows.push(row);
+        }
+      } finally {
+        await p.setViewportSize(viewport).catch(() => {});
+        await m.setScheme(scheme0).catch(() => {});
+      }
+      const out = await saveShot(await composeGrid(m, rows), "variants");
+      const labels = rows.flat().map((c) => c.label);
+      return [`Saved ${out}: ${labels.join(", ")}`, ...notes].join("\n");
+    },
+
+    async compare(opts) {
+      const o = obj(opts);
+      const beforeName = str(o.before) ?? "before";
+      const before = m.namedShots.get(beforeName);
+      if (!before)
+        throw new Error(
+          `No screenshot named "${beforeName}". Take screenshot({as: "${beforeName}"}) before editing.`,
+        );
+      const afterName = str(o.after);
+      let after = afterName ? m.namedShots.get(afterName) : undefined;
+      if (afterName && !after) throw new Error(`No screenshot named "${afterName}".`);
+      if (!after) {
+        const data = await (await m.page()).screenshot();
+        after = { path: "", data };
+        m.namedShots.set("after", after);
+      }
+      const out = await saveShot(
+        await composeGrid(m, [
+          [
+            { label: "Before", data: before.data },
+            { label: "After", data: after.data },
+          ],
+        ]),
+        "compare",
+      );
+      return before.data.equals(after.data)
+        ? `Saved ${out}. Before and after are pixel-identical: the change isn't visible here.`
+        : `Saved ${out}`;
+    },
+
+    async scheme(value) {
+      if (value !== "light" && value !== "dark" && value !== null)
+        throw new Error('scheme() takes "light", "dark" or null (the page default).');
+      await m.page();
+      await m.setScheme(value ?? undefined);
+      return value ? `Colour scheme: ${value}.` : "Colour scheme: page default.";
+    },
+
+    async record(opts) {
+      if (m.recording)
+        return `Already recording (started ${Math.round((Date.now() - m.recording.startedAt) / 1000)} s ago).`;
+      const o = obj(opts);
+      const p = await m.page();
+      const rec = new Recording(path.join(outDir, `rec-${Date.now()}`));
+      await rec.init();
+      const title = str(o.title);
+      if (title)
+        rec.intro = {
+          title,
+          lines: Array.isArray(o.steps) ? o.steps.map(String).slice(0, 6) : undefined,
+        };
+      m.recording = rec;
+      rec.follow(await m.capture(p));
+      return "Recording. Use note(text) for captions, then stop().";
+    },
+
+    async note(text) {
+      if (typeof text !== "string" || !text.trim()) throw new Error("note(text) needs a caption.");
+      if (!m.recording) return "Not recording; call record() first.";
+      m.recording.note(text.trim().slice(0, 140));
+      return "Noted.";
+    },
+
+    async stop(opts) {
+      const rec = m.recording;
+      if (!rec) return "Not recording.";
+      m.recording = undefined;
+      await rec.stop();
+      try {
+        if (!rec.frames.length) throw new Error("The recording captured no frames.");
+        const o = obj(opts);
+        const verdict = str(o.verdict);
+        const tone: SlideTone | undefined =
+          verdict === "pass" || verdict === "fail" || verdict === "partial" ? verdict : undefined;
+        const outroTitle = str(o.title);
+        const out = await renderReel(
+          {
+            source: { kind: "frames", frames: rec.frames },
+            events: rec.events,
+            startedAt: rec.startedAt,
+            stoppedAt: rec.stoppedAt ?? Date.now(),
+            intro: rec.intro,
+            outro:
+              outroTitle || tone
+                ? {
+                    title: outroTitle ?? (tone === "pass" ? "Works" : "Needs work"),
+                    tone: tone ?? "neutral",
+                    lines: Array.isArray(o.lines) ? o.lines.map(String) : undefined,
+                  }
+                : undefined,
+          },
+          {
+            newPage: (w, h) => m.scratchPage(w, h),
+            outBase: path.join(outDir, `video-${Date.now()}`),
+          },
+        );
+        videos.push({
+          path: out.path,
+          poster: out.poster,
+          durationMs: out.durationMs,
+          mediaType: out.mediaType,
+          width: out.width,
+          height: out.height,
+        });
+        const notes = rec.events.filter((e) => e.kind === "note").length;
+        return `Saved video ${out.path} (${(out.durationMs / 1000).toFixed(1)} s, ${notes} caption(s); poster ${out.poster})`;
+      } finally {
+        await rm(rec.dir, { recursive: true, force: true }).catch(() => {});
+      }
     },
 
     async evaluate(what, ...rest) {
@@ -530,6 +831,10 @@ export function createBrowserApi(m: BrowserManager, cwd: string, shots: Screensh
   return async (name, args) => {
     const fn = Object.hasOwn(api, name) ? api[name] : undefined;
     if (!fn) throw new Error(`Unknown browser function ${name}.`);
+    if (!READ_ONLY_CALLS.has(name) && (await m.owner()) === "human")
+      throw new Error(
+        "The user has taken over the browser. Wait until they give it back, then call again.",
+      );
     return fn(...args);
   };
 }

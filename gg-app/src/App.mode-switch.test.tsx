@@ -549,6 +549,30 @@ describe("the rail's Play key", () => {
     localStorage.removeItem("gg.play.last");
   });
 
+  // Regression: removing the channel you were in left its chat on screen.
+  it("leaves a removed channel you were in", async () => {
+    const state = openCodeSession();
+    state.cwd = "/home/me/.gg/play/channels/older";
+    state.sessionPath = "/s/older.jsonl";
+    const loaded = vi.spyOn(agent, "getPlayState").mockResolvedValue({
+      channels: [channel("older", "2026-12-01")],
+      requests: [],
+    });
+    vi.spyOn(agent, "selectWorkspace").mockResolvedValue(undefined);
+    const remove = vi.spyOn(agent, "removePlayChannel").mockResolvedValue(undefined);
+    render(<App />);
+    await screen.findByRole("button", { name: "More" });
+    fireEvent.click(rail("Play"));
+    const side = await screen.findByRole("navigation", { name: "Play" });
+
+    loaded.mockResolvedValue({ channels: [], requests: [] });
+    fireEvent.contextMenu(await within(side).findByRole("button", { name: /^Kapitan/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Remove/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledWith("older"));
+    expect(await screen.findByText(/No channels yet\. Each channel gets a captain/)).toBeTruthy();
+  });
+
   it("offers New channel when there are none, and + opens it straight away", async () => {
     openCodeSession();
     vi.spyOn(agent, "getPlayState").mockResolvedValue({ channels: [], requests: [] });

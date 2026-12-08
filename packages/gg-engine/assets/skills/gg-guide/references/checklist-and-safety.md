@@ -29,7 +29,7 @@ This page covers two things: checking the user's own project (the Checklist), an
 
 ## Every group and item
 
-- Foundations: Agent setup; README & setup docs; Shared vocabulary (one name per concept, a glossary, written-down decisions).
+- Foundations: Agent setup; Project knowledge (`.gg/knowledge/` exists and matches the code); README & setup docs; Shared vocabulary (one name per concept, a glossary, written-down decisions).
 - Source control: Git & GitHub (repo, GitHub remote, .gitignore, protected main branch, no large binaries); Secrets kept out (no keys, tokens or passwords in tracked files or Git history).
 - Code quality: Lint, format & type checks; Tests; CI; Commit checks (a project `/commit` that runs checks and a review); Code health (duplication, dead code, very large files); Errors & logging; Dependencies (committed lockfile, clean audit, no unused or abandoned packages).
 - Design & UX: Design system; Consistent styling; Consistent animation (including reduced motion); Accessibility; Loading, empty & error states. These are not applicable to projects without a UI.
@@ -44,12 +44,14 @@ Several items load a bundled skill first: Secrets kept out, Dependencies and Sec
 
 - Agent setup is the first item. It checks that a context file (AGENTS.md or CLAUDE.md) exists, matches the code today, and that the project has the skills its recurring work needs.
 - Its button runs `/init` (tooltip: "Run /init to create or update project instructions"). This is setup that writes project instructions, not an audit.
+- Project knowledge comes next. Its button runs `/knowledge` (tooltip: "Run /knowledge to create or update project knowledge"), which writes `.gg/knowledge/`: how this project builds things, read by the agent before it builds. The row's "Checked <date>" line shows when `/knowledge` last ran.
+- The Project knowledge row also has **Turn off** (tooltip: "Leave project knowledge out of the agent's instructions for this project. The files stay."). It removes the knowledge index from every prompt for this project without deleting `.gg/knowledge/`, and the row reads "Off for this project". **Turn on** brings it back. A running session hears the change on its next turn. The setting is yours alone (saved in `~/.gg/knowledge-off.json`, not in the project), so it never changes a teammate's setup. A worktree or other copy of the project is switched separately.
 - Commit checks points to `/setup-commit` as the setup command that fixes most gaps. Git & GitHub and CI have no setup command: run the check, then pick a fix.
 
 ## Running a check
 
 - Click **Check** on an item. It shows "Checking…" while the agent works, and checks wait if "The agent is busy".
-- Every check apart from Agent setup is report-only ("Check and report, then choose what to fix"). The agent inspects the project and changes no project file. After reading the report, you decide what to fix and ask GG to do it.
+- Every check apart from Agent setup and Project knowledge is report-only ("Check and report, then choose what to fix"). The agent inspects the project and changes no project file. After reading the report, you decide what to fix and ask GG to do it.
 - Each review states its scope and what it excluded.
 - The verdict, date, commit and evidence are recorded in `.gg-checklist.json` at the project root. That file is meant to be committed, so the whole team shares one record.
 - A check you ask for in normal chat ("check my tests", "run a security audit") can be recorded on the checklist too.

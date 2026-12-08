@@ -272,6 +272,17 @@ import {
   type LivePreviewResult,
 } from "@kenkaiiii/gg-engine/internal/tools/live-preview.js";
 import { ShellRunner } from "./app-sidecar/shell-runs.js";
+import { handleProofRoutes } from "./app-sidecar/proof-routes.js";
+import { createProofPr } from "./app-sidecar/proof-pr.js";
+import { phoneRunStatus } from "./app-sidecar/phone-status.js";
+import { listProofs } from "@kenkaiiii/gg-engine/internal/core/proof-store.js";
+import { AgentStream } from "./app-sidecar/agent-stream.js";
+import {
+  handleAgentStreamRoutes,
+  type AgentStreamRouteContext,
+} from "./app-sidecar/agent-stream-routes.js";
+import { createDeviceHandler } from "./app-sidecar/live-preview/device-handler.js";
+import { createDeviceTool, DeviceState } from "@kenkaiiii/gg-engine/internal/tools/device.js";
 import { syncMcpServerAcross } from "./app-sidecar/mcp-sync.js";
 import type { SessionRouteContext } from "./app-sidecar/route-context.js";
 import { PrCardQueue } from "./app-sidecar/pr-card.js";
@@ -1006,6 +1017,38 @@ async function main(): Promise<void> {
     onChange: (windowId, status) => sessions.get(windowId)?.broadcast("live_preview", status),
   });
 
+  // Run states for a phone's list, Live Activities and widgets (GET /run-status).
+  const proofCache = new Map<
+    string,
+    { at: number; latest: Awaited<ReturnType<typeof listProofs>>[number] | undefined }
+  >();
+  const latestProof = async (cwd: string) => {
+    const hit = proofCache.get(cwd);
+    if (hit && Date.now() - hit.at < 10_000) return hit.latest;
+    const latest = (await listProofs(cwd).catch(() => []))[0];
+    proofCache.set(cwd, { at: Date.now(), latest });
+    return latest;
+  };
+  const runStatuses = () =>
+    Promise.all(
+      [...sessions.values()]
+        .filter((c) => c.mode === "code" && !livePreview.isPreviewSession(c.id))
+        .map(async (c) =>
+          phoneRunStatus(
+            {
+              id: c.id,
+              cwd: c.cwd,
+              sessionPath: c.session.getState().sessionPath || null,
+              title: c.session.getSessionPreview(),
+              busy: c.isBusy(),
+              awaitsUser: c.awaitsUser(),
+              outcome: c.lastRunOutcome(),
+            },
+            await latestProof(c.cwd),
+          ),
+        ),
+    );
+
   // git status / GitHub counts / CI pollers, one per repo however many windows
   // have it open (each window used to run its own).
   const repoPolls = createRepoPolls();
@@ -1175,21 +1218,25 @@ async function main(): Promise<void> {
         return;
       }
       void (async () => {
+        let running = false;
         const source = await readHistorySource(
           sessionPath,
           query.get("cwd") ?? path.dirname(sessionPath),
           paths.sessionsDir,
-          (canonical) =>
-            Array.from(sessions.values()).find((ctx) => {
+          (canonical) => {
+            const open = Array.from(sessions.values()).find((ctx) => {
               const own = ctx.session.getState().sessionPath;
               return own !== undefined && samePath(own, canonical);
-            })?.session,
+            });
+            running = open?.isBusy() ?? false;
+            return open?.session;
+          },
         );
         if (!source) {
           daemonJson(res, 404, { error: "this session can't be previewed" });
           return;
         }
-        daemonJson(res, 200, { history: await buildHistory(source) });
+        daemonJson(res, 200, { history: await buildHistory(source, running) });
       })().catch((error: unknown) => daemonJson(res, 500, { error: String(error) }));
       return;
     }
@@ -1279,6 +1326,13 @@ async function main(): Promise<void> {
 
     // Play's team, requests and the Lead's folder are app-wide.
     if (handlePlayRoutes(playRoutes, req, res, url, method)) return;
+    if (method === "GET" && url === "/run-status") {
+      void runStatuses().then(
+        (sessions) => daemonJson(res, 200, { sessions }),
+        (error: unknown) => daemonJson(res, 500, { error: String(error) }),
+      );
+      return;
+    }
 
     // ── Per-session delegation ───────────────────────────────────────────
     const id = sessionIdFromReq(req, url);
@@ -1394,6 +1448,11 @@ let lastLocalScanSummary: string | undefined;
  * isolated (separate AgentSession, cwd, history, model) — only the HTTP server,
  * logger, PATH, shared auth file, and radio live at the daemon level.
  */
+// Daemon-wide: one detection of simctl/idb/adb serves every window's device tool.
+let deviceHandler: ReturnType<typeof createDeviceHandler> | undefined;
+const getDeviceHandler = (): ReturnType<typeof createDeviceHandler> =>
+  (deviceHandler ??= createDeviceHandler());
+
 async function createSession(
   deps: {
     auth: AuthStorage;
@@ -1864,6 +1923,7 @@ async function createSession(
       describeOtherWindows(await otherWindowsOnCheckout(root, opts.id)),
   };
   let session!: AgentSession;
+  let deviceState: DeviceState | undefined;
   if (mode === "chat") {
     // Only GG Chat's own skills: GG Coder's global and built-in ones stay in code mode.
     const loadChatSkills = async () => {
@@ -1966,6 +2026,9 @@ async function createSession(
     });
   } else {
     const startLivePreview = deps.livePreview;
+    // Simulator, emulator and desktop-window capture; its recordings stop with the session.
+    deviceState = new DeviceState();
+    const deviceTool = createDeviceTool(cwd, getDeviceHandler(), deviceState);
     // A Play coder's project, channel and captain, fixed for the session's life.
     const coderTail = playCoder
       ? coderPromptTail(playCoder.project, playCoder.channel, playCoder.channel.lead.name)
@@ -1978,8 +2041,12 @@ async function createSession(
         ? { sessionRootDir: playSessionsDir(paths.agentDir), wrapTool: gateRiskyStep }
         : {}),
       additionalTools: startLivePreview
-        ? [askUserTool, createLivePreviewTool((args) => startLivePreview(opts.id, args))]
-        : [askUserTool],
+        ? [
+            askUserTool,
+            createLivePreviewTool((args) => startLivePreview(opts.id, args)),
+            deviceTool,
+          ]
+        : [askUserTool, deviceTool],
       // A run must not end mid-plan with nothing submitted: nobody could review it.
       planSubmissionGate: true,
       // Plan mode belongs only to the coding agent.
@@ -2495,7 +2562,8 @@ async function createSession(
 
   // Forward every relevant bus event to the webview.
   session.eventBus.on("text_delta", (d) => {
-    broadcast("text_delta", d);
+    // `offset` lets a window that joins mid-reply fetch the start it missed.
+    broadcast("text_delta", { ...d, offset: runProgress.replyOffset() });
     recordApprovedPlanMarkers(d.text);
   });
   session.eventBus.on("thinking_delta", (d) => broadcast("thinking_delta", d));
@@ -2860,7 +2928,9 @@ async function createSession(
     await ken.initialize();
     // Bridge Ken's bus to the shared SSE fan-out with ken_-prefixed types so the
     // webview routes them to the Ken bubble, never GG Coder's.
-    ken.eventBus.on("text_delta", (d) => broadcast("ken_text_delta", d));
+    ken.eventBus.on("text_delta", (d) =>
+      broadcast("ken_text_delta", { ...d, offset: runProgress.kenReplyOffset() }),
+    );
     ken.eventBus.on("thinking_delta", (d) => broadcast("ken_thinking_delta", d));
     ken.eventBus.on("tool_call_start", (d) => {
       kenToolCallNames.set(d.toolCallId, d.name);
@@ -3371,6 +3441,7 @@ async function createSession(
           let failure: unknown = null;
           await runAgent(label, async () => {
             try {
+              session.setUserAway("fix_all");
               await session.prompt(text, AUTOMATION_PROVENANCE);
             } catch (error) {
               failure = error;
@@ -3739,6 +3810,16 @@ async function createSession(
     emit: (type, data) => broadcast(type, data),
     onEnd: (run) => finishShellRun(routeCtx, run),
   });
+  // Live view of the agent's browser or device, for the app's pane and a paired phone.
+  const agentStreamCtx: AgentStreamRouteContext = {
+    agentStream: new AgentStream({
+      browser: () => session.getBrowserManager(),
+      device: () => deviceState,
+    }),
+    broadcast,
+    hasClients: () => clients.size > 0,
+    appWatch: null,
+  };
   const routeCtx: SessionRouteContext = {
     shell,
     prCards,
@@ -3815,6 +3896,7 @@ async function createSession(
     get scheduledRunActive() {
       return scheduledRunActive;
     },
+    awayReason: () => (isPlaySession ? "play" : goal ? "goal" : null),
     set scheduledRunActive(v) {
       scheduledRunActive = v;
     },
@@ -3932,6 +4014,12 @@ async function createSession(
     activateApprovedPlan,
     planProgressPayload,
     runProgress: () => runProgress.snapshot(),
+    liveRun: () => ({
+      streamingReply: runProgress.streamingReply(),
+      kenStreamingReply: runProgress.kenStreamingReply(),
+      armedHooks: runProgress.armedHooks(),
+      compacting: runProgress.compacting(),
+    }),
     authStatusPayload,
     broadcastAll,
     get oauthInFlight() {
@@ -3981,6 +4069,7 @@ async function createSession(
     autopilotActive ||
     session.listSubAgents().some((w) => w.state === "running" || w.state === "starting");
   const branchCtx: BranchRouteContext = {
+    proofPr: createProofPr(() => cwd),
     gitDir: () => gitCwd,
     isBusy,
     canMove: () => mode === "code" && goal === null,
@@ -4057,6 +4146,8 @@ async function createSession(
     if (handleWorkspaceRoutes(routeCtx, req, res, url, method)) return;
     if (handleGoalRoutes(routeCtx, req, res, url, method)) return;
     if (handleHistoryRoutes(routeCtx, req, res, url, method)) return;
+    if (handleProofRoutes(routeCtx, req, res, url, method)) return;
+    if (handleAgentStreamRoutes(agentStreamCtx, req, res, url, method)) return;
     if (handlePromptRoutes(routeCtx, req, res, url, method)) return;
     if (handleTaskRoutes(routeCtx, req, res, url, method)) return;
     if (handleBranchRoutes(branchCtx, req, res, url, method)) return;
@@ -4102,6 +4193,9 @@ async function createSession(
     await kenSession?.dispose().catch(() => {});
     await kenAutoSession?.dispose().catch(() => {});
     await session.dispose().catch(() => {});
+    agentStreamCtx.appWatch?.();
+    agentStreamCtx.appWatch = null;
+    await deviceState?.shutdown().catch(() => {});
     await fixAllCleanup.closed();
   }
 
@@ -4146,6 +4240,7 @@ async function createSession(
     broadcast,
     handle,
     dispose,
+    agentStream: agentStreamCtx.agentStream,
     stopBackgroundProcesses,
     isBusy,
     lastRunOutcome: () => lastRunOutcome,

@@ -38,6 +38,7 @@ import { createChecklistTool } from "./checklist.js";
 
 import { createSkillTool } from "./skill.js";
 import { BrowserManager, createBrowserTool } from "./browser.js";
+import { createProofTool } from "./proof.js";
 import { createGenerateImageTool, type GenerateImageAuth } from "./generate-image.js";
 import { createEnterPlanTool } from "./enter-plan.js";
 import { createExitPlanTool } from "./exit-plan.js";
@@ -168,6 +169,8 @@ export interface CreateToolsOptions {
    * turn polling.
    */
   notifications?: AgentNotificationQueue;
+  /** The session's file, recorded on each Proof so the app can link back to the run. */
+  getSessionPath?: () => string | undefined;
 }
 
 export interface CreateToolsResult {
@@ -313,6 +316,10 @@ export async function createTools(
     // run on this machine: local operations only, like LSP.
     ...(debugManager
       ? [createDebugTool(cwd, debugManager, ops, planModeRef, opts?.getSandboxPolicy)]
+      : []),
+    // Proofs live in the project's .gg/proof, so local operations only.
+    ...(ops === localOperations
+      ? [createProofTool(cwd, { getSessionPath: opts?.getSessionPath })]
       : []),
   ];
 
@@ -460,6 +467,8 @@ export { createTasksTool } from "./tasks.js";
 export { createChecklistTool } from "./checklist.js";
 export { createSkillTool } from "./skill.js";
 export { BrowserManager, createBrowserTool } from "./browser.js";
+export { createProofTool } from "./proof.js";
+export { createDeviceTool, DeviceState, type DeviceHandler } from "./device.js";
 export { createGenerateImageTool, type GenerateImageAuth } from "./generate-image.js";
 export { createEnterPlanTool } from "./enter-plan.js";
 export { createExitPlanTool } from "./exit-plan.js";

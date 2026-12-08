@@ -28,6 +28,7 @@ import { McpOAuthStore } from "./oauth-store.js";
 import { isLocalhost, alternateLoopback, isNetworkError } from "./loopback.js";
 import { toToolResult } from "./content.js";
 import { resolveStdioCommand } from "./resolve-stdio.js";
+import { expandServerVars } from "./expand-vars.js";
 import { checkMcpLaunch } from "../package-threats.js";
 import { launchCooldownEnv } from "../package-cooldown.js";
 import { McpCatalogCache, type ProtocolEra } from "./catalog-cache.js";
@@ -638,10 +639,11 @@ export class MCPClientManager {
    * browser; the CLI prints it). Never throws — returns `{ ok:false, error }`.
    */
   async login(
-    config: MCPServerConfig,
+    stored: MCPServerConfig,
     onAuthorizationUrl: (url: string) => void,
     timeoutMs = 180_000,
   ): Promise<MCPLoginResult> {
+    const config = this.liveConfig(stored);
     if (!config.url) {
       return { ok: false, toolCount: 0, error: "Login is only supported for HTTP MCP servers." };
     }
@@ -767,6 +769,17 @@ export class MCPClientManager {
     }
   }
 
+  /** The config as it reaches the process/network: `${VAR}` expanded, stored copy untouched. */
+  private liveConfig(config: MCPServerConfig): MCPServerConfig {
+    const { config: live, missing } = expandServerVars(config);
+    if (missing.length > 0) {
+      log("WARN", "mcp", `MCP server "${config.name}" uses unset variables`, {
+        variables: missing.join(", "),
+      });
+    }
+    return live;
+  }
+
   private async connectServer(
     config: MCPServerConfig,
     opts: { probe?: boolean; restart?: boolean } = {},
@@ -809,19 +822,21 @@ export class MCPClientManager {
       // unchanged. Mirrors the LSP `process.execPath`+bin pattern.
       // Same package guard as bash installs: a flagged `npx`/`uvx` package is
       // never started (P7). Throws like any other connect failure.
-      const packageBlocked = await checkMcpLaunch(config.command, config.args ?? []);
+      const live = this.liveConfig(config);
+      const command = live.command ?? config.command;
+      const packageBlocked = await checkMcpLaunch(command, live.args ?? []);
       if (packageBlocked) {
         log("WARN", "mcp", `not starting "${config.name}": ${packageBlocked}`);
         throw new Error(`MCP server "${config.name}" not started. ${packageBlocked}`);
       }
-      const cooldownEnv = await launchCooldownEnv(config.command, config.args ?? [], os.homedir());
-      const resolved = resolveStdioCommand(config.command, config.args);
+      const cooldownEnv = await launchCooldownEnv(command, live.args ?? [], os.homedir());
+      const resolved = resolveStdioCommand(command, live.args);
       const closed = disposedSince();
       if (closed) throw closed;
       transport = new StdioClientTransport({
         command: resolved.command,
         args: resolved.args,
-        env: { ...process.env, ...cooldownEnv, ...config.env } as Record<string, string>,
+        env: { ...process.env, ...cooldownEnv, ...live.env } as Record<string, string>,
         cwd: os.homedir(),
         stderr: "pipe",
       });
@@ -849,12 +864,13 @@ export class MCPClientManager {
     } else {
       // HTTP transport (Streamable HTTP or SSE). See connectHttp for the
       // transport-selection + auth logic.
-      if (!config.url) throw new Error(`MCP server "${config.name}" needs a command or a url`);
-      const url = new URL(config.url);
+      const live = this.liveConfig(config);
+      if (!live.url) throw new Error(`MCP server "${config.name}" needs a command or a url`);
+      const url = new URL(live.url);
       const isLocal = isLocalhost(url);
 
       try {
-        const r = await this.connectHttp(url, config, isLocal, negotiate, connectOptions);
+        const r = await this.connectHttp(url, live, isLocal, negotiate, connectOptions);
         client = r.client;
         transport = r.transport;
       } catch (err) {
@@ -869,7 +885,7 @@ export class MCPClientManager {
         });
         const altUrl = new URL(url);
         altUrl.hostname = alt;
-        const r = await this.connectHttp(altUrl, config, isLocal, negotiate, connectOptions);
+        const r = await this.connectHttp(altUrl, live, isLocal, negotiate, connectOptions);
         client = r.client;
         transport = r.transport;
       }

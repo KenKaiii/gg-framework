@@ -1,3 +1,4 @@
+import type { Proof, VisualMedia } from "@kenkaiiii/gg-protocol";
 import type { AppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import type { ToolDetail } from "@kenkaiiii/gg-engine/internal/core/session-export.js";
 import type { PlayBubble, PrAnswer, PrCardData } from "@kenkaiiii/gg-protocol";
@@ -71,6 +72,10 @@ export interface HistoryEntryForWire {
   /** On a user row: a Play message or reply, and who sent it (persisted `user_hint`). */
   play?: PlayBubble;
   toolImages?: Array<{ src: string; path?: string }>;
+  /** Recordings a browser or device call saved (live `details.videos`), by path. */
+  toolVideos?: VisualMedia[];
+  /** A Proof card, read from its proof.json as it is now (live `details.proof`). */
+  proof?: Proof;
   /** A run of tool calls between reply text (same as live `tools` items). */
   tools?: {
     calls: HistoryToolCall[];
@@ -92,6 +97,8 @@ export interface HistoryToolCall {
   isError: boolean;
   result?: string;
   at?: number;
+  /** No result yet while the session is running: the tool is still going. */
+  running?: true;
 }
 
 // ── Chat attachments (images / videos / files dropped into the input) ──────

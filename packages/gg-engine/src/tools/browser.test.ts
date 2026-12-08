@@ -9,12 +9,15 @@ import type { StructuredToolResult, ToolContext } from "@kenkaiiii/gg-agent";
 import { BrowserManager, createBrowserTool } from "./browser.js";
 import { extractToolImagePaths } from "../core/session-history.js";
 
-// Real-browser tests need Playwright's Chromium, which CI doesn't download.
+// Real-browser tests need Playwright's headless Chromium, which CI doesn't download.
 async function hasChromium(): Promise<boolean> {
   try {
     const name: string = "playwright";
-    const { chromium } = (await import(name)) as { chromium: { executablePath(): string } };
-    return existsSync(chromium.executablePath());
+    const { chromium } = (await import(name)) as {
+      chromium: { launch(o: object): Promise<{ close(): Promise<void> }> };
+    };
+    await (await chromium.launch({ headless: true })).close();
+    return true;
   } catch {
     return false;
   }
@@ -175,5 +178,109 @@ return await fill({ Title: "Second" });`,
     );
     expect(out).toContain("Opened http://127.0.0.1");
     expect(manager.isOpen).toBe(true);
+  });
+});
+
+describe.skipIf(noBrowser)("browser visual capture", { timeout: 90_000 }, () => {
+  let server: http.Server;
+  let url: string;
+  let cwd: string;
+  const manager = new BrowserManager();
+  const tool = () => createBrowserTool(cwd, manager);
+  const VISUAL = `<!doctype html><title>Visual</title>
+<style>body{background:#fff;margin:0} @media (prefers-color-scheme: dark){body{background:#111;color:#eee}}</style>
+<h1>Counter</h1><p id="n">0</p>
+<button onclick="document.getElementById('n').textContent=Number(document.getElementById('n').textContent)+1">Add one</button>`;
+
+  beforeAll(async () => {
+    cwd = await mkdtemp(path.join(os.tmpdir(), "gg-browser-visual-"));
+    server = http.createServer((_req, res) => {
+      res.setHeader("content-type", "text/html");
+      res.end(VISUAL);
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  });
+
+  afterAll(async () => {
+    await manager.shutdown();
+    server.close();
+    await rm(cwd, { recursive: true, force: true });
+  });
+
+  it("records a captioned flow into a video carried in details.videos", async () => {
+    const r = (await tool().execute(
+      {
+        code: `await open(${JSON.stringify(url)});
+await record({ title: "Counter adds one", steps: ["Click Add one"] });
+await note("Adding one");
+await click("Add one");
+await click("Add one");
+return await stop({ verdict: "pass", title: "Counter works" });`,
+      },
+      ctx(),
+    )) as StructuredToolResult;
+    expect(typeof r).not.toBe("string");
+    const blocks = r.content as { type: string; text?: string }[];
+    expect(blocks[0]?.text).toMatch(/^Videos → .*video-\d+\.(mp4|webm)$/);
+    const videos = (r.details as { videos: { path: string; poster: string; durationMs: number }[] })
+      .videos;
+    expect(videos).toHaveLength(1);
+    expect(existsSync(videos[0]!.path)).toBe(true);
+    expect(existsSync(videos[0]!.poster)).toBe(true);
+    expect(videos[0]!.durationMs).toBeGreaterThan(4000);
+    expect(manager.recording).toBeUndefined();
+  });
+
+  it("skips identical screenshots, compares before and after and annotates", async () => {
+    const out = text(
+      await tool().execute(
+        {
+          code: `await open(${JSON.stringify(url)});
+log(await screenshot({ as: "before" }));
+log(await screenshot({ if_changed: true }));
+await click("Add one");
+log(await compare());
+log(await screenshot({ annotate: [{ target: "Add one", label: "Adds one" }] }));
+return await evaluate(() => document.querySelectorAll("[data-gg-annotation]").length);`,
+        },
+        ctx(),
+      ),
+    );
+    expect(out).toContain('as "before"');
+    expect(out).toContain("Unchanged since the last screenshot");
+    expect(out).toMatch(/Saved .*compare-\d+-\d+\.png/);
+    expect(out).not.toContain("pixel-identical");
+    expect(out).toContain("with 1 annotation(s)");
+    expect(out).toContain("Result: 0");
+  });
+
+  it("emulates dark mode and shoots every width and scheme in one grid", async () => {
+    const r = (await tool().execute(
+      {
+        code: `await open(${JSON.stringify(url)});
+log(await variants({ widths: [900, 390], schemes: ["light", "dark"] }));
+await scheme("dark");
+const dark = await evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
+await scheme(null);
+return [dark, await evaluate(() => innerWidth)];`,
+      },
+      ctx(),
+    )) as StructuredToolResult;
+    const out = text(r);
+    expect(out).toContain("900px light, 390px light, 900px dark, 390px dark");
+    expect(out).toMatch(/true,\s*1280/);
+    expect((r.content as { type: string }[]).filter((b) => b.type === "image")).toHaveLength(1);
+  });
+
+  it("refuses to act while the user has taken over", async () => {
+    const cap = await manager.capture(await manager.page());
+    cap.owner = "human";
+    try {
+      const out = text(await tool().execute({ code: `await click("Add one");` }, ctx()));
+      expect(out).toContain("The user has taken over the browser");
+    } finally {
+      cap.owner = "agent";
+    }
   });
 });
