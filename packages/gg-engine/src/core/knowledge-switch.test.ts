@@ -37,7 +37,9 @@ describe("knowledge switch", () => {
     await setKnowledgeOff(project, true);
     await setKnowledgeOff(project, true);
     const saved = JSON.parse(await fs.readFile(path.join(dataDir, "knowledge-off.json"), "utf-8"));
-    expect(saved.projects).toEqual([path.resolve(project)]);
+    // Windows keys are lower-cased, so compare the count, not the spelling.
+    expect(saved.projects).toHaveLength(1);
+    expect(await isKnowledgeOff(project)).toBe(true);
     await setKnowledgeOff(project, false);
     await setKnowledgeOff(project, false);
     expect(await isKnowledgeOff(project)).toBe(false);

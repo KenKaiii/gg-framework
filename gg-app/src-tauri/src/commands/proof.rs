@@ -22,7 +22,12 @@ pub(crate) async fn agent_proof(
     client: State<'_, reqwest::Client>,
     id: String,
 ) -> Result<serde_json::Value, String> {
-    sidecar_get_json(&webview, &client, &format!("/proofs/get?id={}", urlencoding(&id))).await
+    sidecar_get_json(
+        &webview,
+        &client,
+        &format!("/proofs/get?id={}", urlencoding(&id)),
+    )
+    .await
 }
 
 /// Proxy: a screenshot, recording or poster under the project's `.gg/proof`,
