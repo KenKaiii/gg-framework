@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.10.0
+
+### Minor Changes
+
+- Add Proofs (screenshots, recordings and verdicts for visible changes), the device tool for phones and desktop windows, MCP import from other apps, and a per-project switch to leave project knowledge out of prompts.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.10.0
+- @kenkaiiii/gg-agent@7.10.0
+- @kenkaiiii/gg-core@7.10.0
+- @kenkaiiii/gg-engine@7.10.0
+- @kenkaiiii/gg-protocol@7.10.0
+
 ## 7.9.1
 
 ### Patch Changes
