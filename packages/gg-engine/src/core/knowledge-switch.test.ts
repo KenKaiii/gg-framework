@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { configureAppDataDir } from "@kenkaiiii/gg-core";
-import { isKnowledgeOff, setKnowledgeOff } from "./knowledge-switch.js";
+import { isKnowledgeOff, projectKey, setKnowledgeOff } from "./knowledge-switch.js";
 
 let dataDir: string;
 
@@ -37,12 +37,30 @@ describe("knowledge switch", () => {
     await setKnowledgeOff(project, true);
     await setKnowledgeOff(project, true);
     const saved = JSON.parse(await fs.readFile(path.join(dataDir, "knowledge-off.json"), "utf-8"));
-    // Windows keys are lower-cased, so compare the count, not the spelling.
-    expect(saved.projects).toHaveLength(1);
+    expect(saved.projects).toEqual([projectKey(project)]);
     expect(await isKnowledgeOff(project)).toBe(true);
     await setKnowledgeOff(project, false);
     await setKnowledgeOff(project, false);
     expect(await isKnowledgeOff(project)).toBe(false);
+  });
+
+  it("matches projects case-insensitively on Windows only", async () => {
+    const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+    const project = path.join(dataDir, "MixedCase");
+    try {
+      Object.defineProperty(process, "platform", { ...real, value: "win32" });
+      expect(projectKey(project)).toBe(path.resolve(project).toLowerCase());
+      await setKnowledgeOff(project, true);
+      expect(await isKnowledgeOff(project.toUpperCase())).toBe(true);
+      await setKnowledgeOff(project, false);
+
+      Object.defineProperty(process, "platform", { ...real, value: "linux" });
+      expect(projectKey(project)).toBe(path.resolve(project));
+      await setKnowledgeOff(project, true);
+      expect(await isKnowledgeOff(project.toUpperCase())).toBe(false);
+    } finally {
+      Object.defineProperty(process, "platform", real);
+    }
   });
 
   it("reads a corrupt file as on and recovers on the next write", async () => {

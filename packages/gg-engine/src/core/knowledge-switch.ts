@@ -13,7 +13,8 @@ function switchFile(): string {
   return path.join(getAppPaths().agentDir, FILE_NAME);
 }
 
-function projectKey(cwd: string): string {
+// Windows paths are case-insensitive, so keys are lower-cased there.
+export function projectKey(cwd: string): string {
   const resolved = path.resolve(cwd);
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
