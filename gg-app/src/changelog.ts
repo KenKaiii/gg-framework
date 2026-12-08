@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.142.0",
+    date: "2026-12-09",
+    items: [
+      "GG now shows its work instead of just saying done. When it changes something you can see, it records a `Proof`: screenshots, a captioned recording and a clear pass or fail verdict in one card right in the chat. Away from your desk? It lands on Telegram, and one tick tacks it onto your pull request.",
+      "Watch GG drive in real time. Its browser, a phone simulator or any desktop window streams live into the preview, and one click on `Take over` puts you in the driver's seat until you hand it back.",
+      "Adding MCP servers got painless. Paste a command, a docs snippet, an install link or a URL and it just works, or hit `Import all` to pull in every server you already set up in Claude Desktop, Cursor, VS Code and friends.",
+      "Meet `/knowledge`. GG writes down how your project builds things, so every later session follows your patterns instead of guessing, and a new Checklist row keeps it fresh. Want it quiet in one project? Hit `Turn off` and GG ignores the notes while they stay safe on disk.",
+    ],
+  },
+  {
     version: "0.141.1",
     date: "2026-12-08",
     items: [
