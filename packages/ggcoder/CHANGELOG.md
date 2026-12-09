@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.13.0
+
+### Minor Changes
+
+- Play captains now keep a per-channel memory plus shared facts about you and a work log, channels get per-kind approval switches and "This job" approvals for risky steps, and two GG Coders on one computer no longer drop each other's paired phones.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.13.0
+- @kenkaiiii/gg-agent@7.13.0
+- @kenkaiiii/gg-core@7.13.0
+- @kenkaiiii/gg-engine@7.13.0
+- @kenkaiiii/gg-protocol@7.13.0
+
 ## 7.12.0
 
 ### Patch Changes

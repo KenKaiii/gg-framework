@@ -1,6 +1,6 @@
 {
   "name": "@kenkaiiii/gg-protocol",
-  "version": "7.12.0",
+  "version": "7.13.0",
   "type": "module",
   "description": "TypeScript types for the HTTP contract between the GG Coder desktop app and its engine sidecar. Types only, no runtime code.",
   "author": "Ken Kai",
