@@ -1,4 +1,3 @@
-import React from "react";
 import type { ThemeName } from "../theme/theme.js";
 import { SlashStyledSelectList } from "./SlashStyledSelectList.js";
 

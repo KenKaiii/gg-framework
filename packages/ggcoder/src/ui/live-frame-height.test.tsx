@@ -1,4 +1,3 @@
-import React from "react";
 import { renderToString } from "ink";
 import { describe, expect, it } from "vitest";
 import { renderTranscriptItem } from "./transcript/TranscriptRenderer.js";

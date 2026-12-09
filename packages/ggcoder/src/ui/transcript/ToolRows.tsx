@@ -1,4 +1,3 @@
-import React from "react";
 import { ToolExecution } from "../components/ToolExecution.js";
 import { ToolGroupExecution } from "../components/ToolGroupExecution.js";
 import { ServerToolExecution } from "../components/ServerToolExecution.js";

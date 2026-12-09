@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import { useRef } from "react";
 import { render } from "ink";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";

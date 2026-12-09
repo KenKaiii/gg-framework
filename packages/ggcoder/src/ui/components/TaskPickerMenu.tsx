@@ -1,4 +1,3 @@
-import React from "react";
 import { Box, Text } from "ink";
 import { useTheme } from "../theme/theme.js";
 import type { TaskRecord } from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";

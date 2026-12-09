@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { Box, Text } from "ink";
 import type { SessionSummary } from "../session-summary.js";
 import { getToolSuccessRate } from "../session-summary.js";

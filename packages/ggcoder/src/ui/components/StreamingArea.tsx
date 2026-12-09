@@ -1,4 +1,4 @@
-import React, { memo, useMemo } from "react";
+import { memo, useMemo } from "react";
 import { Box } from "ink";
 import { stripDoneMarkers } from "@kenkaiiii/gg-engine/internal/utils/plan-steps.js";
 import { AssistantMessage } from "./AssistantMessage.js";

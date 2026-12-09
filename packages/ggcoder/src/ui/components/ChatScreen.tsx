@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import type { DOMElement } from "ink";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
 import type { ContextWindowOptions } from "@kenkaiiii/gg-core";

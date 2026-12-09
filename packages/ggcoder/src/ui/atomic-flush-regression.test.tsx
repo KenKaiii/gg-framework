@@ -12,7 +12,7 @@
 //   (b) the footer never moves UP in the terminal buffer, and
 //   (c) the controls sit directly under the last transcript row after done —
 //       no stranded blank gap.
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { render, Text, useStdout } from "ink";
 import { describe, expect, it } from "vitest";
 import stripAnsi from "strip-ansi";
