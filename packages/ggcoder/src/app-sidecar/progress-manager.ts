@@ -2,13 +2,24 @@ import { watch as fsWatch } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { CHAT_AGENT_IDS, chatAgentSessionsDir } from "../chat-agents/index.js";
-import { log } from "../core/logger.js";
-import { buildSnapshot, levelForXp, rankForLevel } from "../core/progress/ranks.js";
-import { loadProgress, peekProgress, updateProgress } from "../core/progress/store.js";
-import { awardPrompt, awardCommits } from "../core/progress/engine.js";
-import { detectNewCommits, repoKey } from "../core/progress/git-xp.js";
-import { rebuildFromSessions } from "../core/progress/rebuild.js";
-import type { ProgressFile, ProgressSnapshot } from "../core/progress/types.js";
+import { log } from "@kenkaiiii/gg-core";
+import {
+  buildSnapshot,
+  levelForXp,
+  rankForLevel,
+} from "@kenkaiiii/gg-engine/internal/core/progress/ranks.js";
+import {
+  loadProgress,
+  peekProgress,
+  updateProgress,
+} from "@kenkaiiii/gg-engine/internal/core/progress/store.js";
+import { awardPrompt, awardCommits } from "@kenkaiiii/gg-engine/internal/core/progress/engine.js";
+import { detectNewCommits, repoKey } from "@kenkaiiii/gg-engine/internal/core/progress/git-xp.js";
+import { rebuildFromSessions } from "@kenkaiiii/gg-engine/internal/core/progress/rebuild.js";
+import type {
+  ProgressFile,
+  ProgressSnapshot,
+} from "@kenkaiiii/gg-engine/internal/core/progress/types.js";
 
 // ── Progress ("Ranks") ──────────────────────────────────────────────────
 // Daemon-level XP/rank manager: one durable file (~/.gg/progress.json), awards

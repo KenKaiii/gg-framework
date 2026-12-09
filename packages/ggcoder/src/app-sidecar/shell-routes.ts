@@ -1,5 +1,5 @@
 import type http from "node:http";
-import { log } from "../core/logger.js";
+import { log } from "@kenkaiiii/gg-core";
 import { readBody, json } from "./http.js";
 import { loadShellTrusted, saveShellTrusted } from "./app-settings.js";
 import { formatShellContext, parseShellRunBody, type ShellRunEnd } from "./shell-runs.js";
@@ -99,6 +99,12 @@ export function handleShellRoutes(
       if (raw === null) return;
       if (ctx.mode !== "code") {
         json(res, 403, { error: "commands run only in code mode" });
+        return;
+      }
+      // A command could change files the run is about to check, commit or undo.
+      const held = await ctx.fixAllHolds();
+      if (held) {
+        json(res, 409, { error: held });
         return;
       }
       const parsed = parseShellRunBody(raw);

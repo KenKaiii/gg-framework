@@ -10,7 +10,6 @@
 // rows - 2 so that poisoned state can never be entered. This test renders a
 // frame that overflows the terminal, then shrinks it, and asserts the footer
 // ends at the bottom of the written content — not stranded above blank rows.
-import React from "react";
 import { render, Text, Box } from "ink";
 import { describe, expect, it } from "vitest";
 import stripAnsi from "strip-ansi";

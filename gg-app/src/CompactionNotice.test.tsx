@@ -46,8 +46,8 @@ describe("describeCompaction", () => {
 });
 
 describe("CompactionNotice", () => {
-  const img = (container: HTMLElement): HTMLImageElement => {
-    const el = container.querySelector<HTMLImageElement>(".subagents-critter-img");
+  const img = (container: HTMLElement): HTMLCanvasElement => {
+    const el = container.querySelector<HTMLCanvasElement>("canvas.sil");
     if (!el) throw new Error("critter missing");
     return el;
   };
@@ -63,11 +63,11 @@ describe("CompactionNotice", () => {
     const { container, rerender } = render(
       <CompactionNotice status="running" variantKey="compaction-1" />,
     );
-    const runningSprite = img(container).getAttribute("src");
+    const runningSprite = img(container).getAttribute("data-critter");
     rerender(
       <CompactionNotice status="done" variantKey="compaction-1" originalCount={60} newCount={14} />,
     );
-    expect(img(container).getAttribute("src")).toBe(runningSprite);
+    expect(img(container).getAttribute("data-critter")).toBe(runningSprite);
     expect(img(container).classList.contains("subagents-critter-working")).toBe(false);
     expect(container.textContent).toContain("60");
     expect(container.textContent).toContain("14");

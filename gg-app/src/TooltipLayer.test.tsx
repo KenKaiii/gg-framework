@@ -31,6 +31,19 @@ describe("placeTooltip", () => {
   ])("$name", ({ anchor, want }) => {
     expect(placeTooltip(anchor, tip, viewport)).toEqual(want);
   });
+  it("sits beside a sidebar row, centred on it, so it never covers the rows around it", () => {
+    const row = { left: 60, top: 300, width: 230, height: 30 };
+    expect(placeTooltip(row, tip, viewport, "right")).toEqual({
+      left: 296,
+      top: 300,
+      side: "right",
+    });
+  });
+
+  it("falls back to above when there's no room on the right", () => {
+    const row = { left: 650, top: 300, width: 100, height: 30 };
+    expect(placeTooltip(row, tip, viewport, "right").side).toBe("top");
+  });
 });
 
 describe("TooltipLayer", () => {
@@ -223,5 +236,44 @@ describe("TooltipLayer", () => {
       vi.advanceTimersByTime(200);
     });
     expect(screen.getByRole("tooltip").textContent).toBe("Installs and restarts");
+  });
+
+  it("splits a data-tip=split hint into a headline and a detail line", () => {
+    render(
+      <>
+        <TooltipLayer />
+        <div
+          role="meter"
+          aria-label="Weekly usage"
+          data-tip="split"
+          title={"Weekly usage · 79% used\nAnthropic · Resets in 4h"}
+        />
+      </>,
+    );
+    hover(screen.getByRole("meter"));
+    act(() => {
+      vi.advanceTimersByTime(450);
+    });
+    const tip = screen.getByRole("tooltip");
+    expect(tip.querySelector(".gg-tooltip-head")?.textContent).toBe("Weekly usage · 79% used");
+    expect(tip.querySelector(".gg-tooltip-detail")?.textContent).toBe("Anthropic · Resets in 4h");
+  });
+
+  it("keeps a one-line split hint plain", () => {
+    render(
+      <>
+        <TooltipLayer />
+        <button type="button" data-tip="split" title="Pricing table">
+          Row
+        </button>
+      </>,
+    );
+    hover(screen.getByRole("button", { name: "Row" }));
+    act(() => {
+      vi.advanceTimersByTime(450);
+    });
+    const tip = screen.getByRole("tooltip");
+    expect(tip.hasAttribute("data-split")).toBe(false);
+    expect(tip.textContent).toBe("Pricing table");
   });
 });

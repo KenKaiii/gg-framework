@@ -11,10 +11,8 @@ const FILES = [
   "ChecklistScreen.css",
   "ChatErrorNotice.css",
   "AboutPage.css",
-  "HomeUpdateButton.css",
-  "UpdateBanner.css",
-  "UpdateKeyParts.css",
   "WhatsNew.css",
+  "Studio.css",
 ];
 const sheets = FILES.map((name) => ({
   name,

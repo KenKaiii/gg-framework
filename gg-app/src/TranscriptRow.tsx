@@ -1,30 +1,42 @@
 import { memo, useLayoutEffect, useRef, useState } from "react";
-import { AtIcon, FileTextIcon, FilmStripIcon, XIcon } from "@phosphor-icons/react";
+import { reservedImageProps } from "./image-size";
+import { FileIcon } from "./FileIcon";
+import { SolarIcon } from "./SolarIcon";
 import { theme } from "./theme";
 import { ChatErrorNotice } from "./ChatErrorNotice";
-import { openImageDataUrl, openProjectPath } from "./agent";
+import { openImage } from "./ImageViewer";
 import { enterTranscriptRow } from "./transcript-motion";
 import { useLiveText } from "./live-text";
 import { StreamingMarkdown } from "./StreamingMarkdown";
 import { HookNotice } from "./HookNotice";
 import { SubAgentFeed } from "./SubAgentFeed";
+import { ToolActivity } from "./ToolActivity";
 import { CompactionNotice } from "./CompactionNotice";
 import { PlanModeLogo } from "./PlanModeLogo";
-import { KenFace } from "./KenFace";
-import { PlanDecisionNotice } from "./PlanDecisionNotice";
+import { CritterMark } from "./CritterMark";
+import { KEN_CRITTER } from "./KenPowerBanner";
+import { PlanDecisionNotice, type PlanDecision } from "./PlanDecisionNotice";
 import { SecurityNotice } from "./SecurityNotice";
 import { AskBand } from "./AskBand";
 import { ShellBlock } from "./ShellBlock";
+import { PrCard, type PrReply } from "./PrCard";
+import type { PrRef } from "./agent";
 import type { ShellActions } from "./useShellRuns";
 import { Markdown } from "./Markdown";
 import { ImageGenCard } from "./image-gen/ImageGenCard";
 import { ImageCard } from "./ImageCard";
+import { VideoCard } from "./VideoCard";
+import { ProofCard } from "./ProofCard";
 import { segmentDoneMarkers, hasDoneMarker } from "./plan-steps";
-import { PLAN_STEP_TICK } from "./plan-step-tick";
 import { hidePartialKenLine, stripKenLine } from "./goal-ken-talk";
 import { EnhancedSegments } from "./PromptEnhancement";
 import { basename } from "./tool-format";
 import type { Item } from "./transcript-item";
+import type { TimeLabel } from "./time-marker";
+import { MessageTime, TimeMarker } from "./TimeMarker";
+import { usePlaySkin, type PlayFace, type PlaySkin } from "./play-skin";
+import { DotCritter } from "./DotCritter";
+import { contentKey, useRememberedToggle } from "./remembered-toggle";
 
 // Autopilot Ken's "all clear" line, rotated so the auto-review loop doesn't
 // repeat the exact same sentence every time GG Coder's work checks out.
@@ -66,15 +78,21 @@ function allClearCopy(seed: string | undefined, fallbackId: number): string {
 function AssistantReply({
   id,
   text: stored,
+  at,
+  worked,
   onGrow,
 }: {
   id: number;
   text: string;
+  /** When the reply arrived; shown on hover under its last text. */
+  at?: number;
+  /** The turn's "Worked for …", under its final reply and above its time. */
+  worked?: string;
   onGrow?: () => void;
 }): React.ReactElement {
   const { text: raw, streaming } = useLiveText(id, stored);
-  // GG Goals' spoken line for the farm (`[ken:face] …`) never shows in the
-  // chat, not even half-streamed (see goal-ken-talk).
+  // An older goal chat's spoken line (`[ken:face] …`) never shows, not even
+  // half-streamed (see goal-ken-talk).
   const text = streaming ? hidePartialKenLine(raw) : stripKenLine(raw);
   // Split out [DONE:n] plan-step markers so each renders as a "✓ Step n"
   // completion row instead of leaking the raw marker into the prose.
@@ -84,31 +102,182 @@ function AssistantReply({
   // Step rows that arrive mid-stream dissolve in; ones already in the reply
   // when it mounted (restored history) don't.
   const [mountedSegments] = useState(segments.length);
+  let lastText = -1;
+  segments.forEach((seg, i) => {
+    if (seg.kind === "text") lastText = i;
+  });
+  // A finished reply that ends in step rows keeps them inside its last block,
+  // above its time: the time closes the reply, never sits between its parts.
+  const foldTail = !streaming && lastText >= 0;
+  const stepRow = (stepNum: number, i: number, enter: boolean): React.ReactElement => (
+    <div key={i} className={`plan-step-done${enter ? " dissolve-in" : ""}`}>
+      <span className="g plan-step-check" aria-hidden="true">
+        <SolarIcon name="check" />
+      </span>
+      <span className="plan-step-label">{`Step ${stepNum} completed`}</span>
+    </div>
+  );
   return (
     <>
-      {segments.map((seg, i) =>
-        seg.kind === "done" ? (
-          <div key={i} className={`plan-step-done${i >= mountedSegments ? " dissolve-in" : ""}`}>
-            <img className="plan-step-check" src={PLAN_STEP_TICK} alt="" draggable={false} />
-            <span className="plan-step-label">{`Step ${seg.stepNum} completed`}</span>
-          </div>
-        ) : (
+      {segments.map((seg, i) => {
+        if (seg.kind === "done")
+          return foldTail && i > lastText ? null : stepRow(seg.stepNum, i, i >= mountedSegments);
+        return (
           <div key={i} className="assistant-msg">
             <div className="assistant-text">
               <StreamingMarkdown text={seg.text} streaming={streaming} onGrow={onGrow} />
+              {foldTail &&
+                i === lastText &&
+                segments
+                  .slice(i + 1)
+                  .map((tail, j) =>
+                    tail.kind === "done" ? stepRow(tail.stepNum, i + 1 + j, false) : null,
+                  )}
+              {worked !== undefined && i === lastText && (
+                <div className="turn-worked">{worked}</div>
+              )}
+              {at !== undefined && i === lastText && <MessageTime at={at} />}
             </div>
           </div>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }
 
-/** Ken's face and name on their own row above his reply (the face talks while he types). */
+const GREY_CRITTER: PlayFace["critter"] = {
+  body: "wide",
+  ears: "cat",
+  eyes: "normal",
+  tint: "grey",
+};
+
+/**
+ * Another agent's message in a Play thread (a coder's reply to the captain), laid out
+ * like an openbot channel member: its face beside the bubble's foot, its name in its
+ * colour above the first bubble of a run with the time beside it on hover (a continuing
+ * bubble has no name, so its time sits under it).
+ */
+function PlayAgentRow({
+  face,
+  continues,
+  at,
+  foot,
+  children,
+}: {
+  face: PlayFace;
+  continues: boolean;
+  at?: number;
+  /** Under the bubble, so the face stays beside the bubble's foot. */
+  foot?: React.ReactNode;
+  children: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div
+      className="play-msg"
+      data-continues={continues || undefined}
+      style={{ "--play-author": `var(--play-${face.critter.tint})` } as React.CSSProperties}
+    >
+      {continues ? (
+        <span className="play-msg-gutter" aria-hidden="true" />
+      ) : (
+        <>
+          <span className="play-msg-face" aria-hidden="true">
+            <DotCritter critter={face.critter} size={32} fill />
+          </span>
+          <div className="play-msg-name">
+            <span className="trunc">{face.name}</span>
+            {at !== undefined && <MessageTime at={at} />}
+          </div>
+        </>
+      )}
+      <div className="play-msg-body">{children}</div>
+      {(foot || (continues && at !== undefined)) && (
+        <div className="play-msg-foot">
+          {continues && at !== undefined && <MessageTime at={at} />}
+          {foot}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The "Reply from app:" line the captain's prompt carries: its mark says it instead. */
+const REPLY_PREFIX = /^Reply from [^\n]*:[ \t]*\n+/;
+
+/**
+ * A message someone else sent into this thread (a job, a notice, a coder's reply),
+ * as openbot's ChatActionMarker: "Message from [face] Kapitan 10:30 ⌄", closed by
+ * default; its toggle opens the sender's own row (face, name in its colour, bubble).
+ */
+function PlayFromMark({
+  kind,
+  face,
+  at,
+  text,
+  title,
+  onOpenWork,
+}: {
+  kind: "message" | "reply";
+  face: PlayFace;
+  at?: number;
+  text: string;
+  /** A job's short title: shown in place of the whole job, which the coder has. */
+  title?: string;
+  /** A reply's coder session: an Open work link under its bubble. */
+  onOpenWork?: () => void;
+}): React.ReactElement {
+  const [open, setOpen] = useRememberedToggle(contentKey(`play-${kind}:${face.name}`, text), false);
+  const body = kind === "reply" ? text.replace(REPLY_PREFIX, "") : (title ?? text);
+  return (
+    <div className="play-from">
+      <div className="play-from-mark">
+        <span>{kind === "reply" ? "Reply from" : "Message from"}</span>
+        <span className="play-from-who">
+          <DotCritter critter={face.critter} size={16} fill />
+          <b>{face.name}</b>
+        </span>
+        {at !== undefined && <MessageTime at={at} />}
+        <button
+          type="button"
+          className="play-from-toggle"
+          data-dust=""
+          aria-expanded={open}
+          aria-label={`${open ? "Hide" : "Show"} the ${kind} from ${face.name}`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <SolarIcon name="chev" size={16} />
+        </button>
+      </div>
+      {open && (
+        <PlayAgentRow
+          face={face}
+          continues={false}
+          foot={
+            onOpenWork && (
+              <button type="button" className="play-work-link" data-dust="" onClick={onOpenWork}>
+                <SolarIcon name="window" size={14} />
+                Open work
+              </button>
+            )
+          }
+        >
+          <div className="assistant-msg">
+            <div className="assistant-text">
+              <Markdown>{body}</Markdown>
+            </div>
+          </div>
+        </PlayAgentRow>
+      )}
+    </div>
+  );
+}
+
+/** Ken's mark and name on their own row above his reply (the mark walks while he types). */
 function KenByline({ talking = false }: { talking?: boolean }): React.ReactElement {
   return (
     <div className="ken-byline">
-      <KenFace mood="chat" talking={talking} />
+      <CritterMark critter={KEN_CRITTER} size={18} walking={talking} />
       <span className="ken-byline-name">Ken</span>
     </div>
   );
@@ -159,9 +328,18 @@ export const TranscriptRow = memo(function TranscriptRow({
   onContentGrow,
   queueId,
   onCancelQueued,
-  onAskAnswer,
-  onAskType,
   shellActions,
+  prAnswer,
+  running,
+  onPrShip,
+  onPrRequestChanges,
+  planOutcome,
+  timeMarkerLong,
+  timeMarkerShort,
+  replyTime = false,
+  replyAt,
+  worked,
+  playContinues = false,
 }: {
   item: Item;
   view: { readonly visible: boolean };
@@ -175,13 +353,24 @@ export const TranscriptRow = memo(function TranscriptRow({
   onContentGrow?: () => void;
   queueId?: string;
   onCancelQueued?: (id: string) => void;
-  onAskAnswer?: (
-    itemId: number,
-    promptId: string,
-    delta: Record<string, string | string[]>,
-  ) => void;
-  onAskType?: (itemId: number, promptId: string, questionId: string, seed?: string) => void;
   shellActions?: ShellActions;
+  prAnswer?: PrReply;
+  running?: boolean;
+  onPrShip?: (pr: PrRef) => void;
+  onPrRequestChanges?: (pr: PrRef) => void;
+  /** For a plan row: what the user did with that plan, once decided. */
+  planOutcome?: PlanDecision;
+  /** For a user row: the time marker's words above it, when one is due (strings keep the memo). */
+  timeMarkerLong?: string;
+  timeMarkerShort?: string;
+  /** For a reply: it ends its turn, so it shows its time. */
+  replyTime?: boolean;
+  /** That time, for a tool block that ends the turn after the reply. */
+  replyAt?: number;
+  /** For a turn's final reply: "Worked for …". */
+  worked?: string;
+  /** In Play: the row above is by the same author, so this one skips the face and name. */
+  playContinues?: boolean;
 }): React.ReactElement | null {
   const entranceRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -191,7 +380,7 @@ export const TranscriptRow = memo(function TranscriptRow({
       // Also covers rows first mounted while Activity was hidden: their word
       // effects have no earlier cleanup from which to recognize a reactivation.
       for (const word of el?.querySelectorAll(".md-word") ?? []) {
-        for (const animation of word.getAnimations?.() ?? []) animation.cancel();
+        for (const animation of word.getAnimations?.({ subtree: true }) ?? []) animation.cancel();
       }
       return;
     }
@@ -206,9 +395,22 @@ export const TranscriptRow = memo(function TranscriptRow({
       onContentGrow={onContentGrow}
       queueId={queueId}
       onCancelQueued={onCancelQueued}
-      onAskAnswer={onAskAnswer}
-      onAskType={onAskType}
       shellActions={shellActions}
+      prAnswer={prAnswer}
+      running={running}
+      onPrShip={onPrShip}
+      onPrRequestChanges={onPrRequestChanges}
+      animateIn={animateIn}
+      planOutcome={planOutcome}
+      replyTime={replyTime}
+      replyAt={replyAt}
+      worked={worked}
+      playContinues={playContinues}
+      timeMarker={
+        timeMarkerLong !== undefined
+          ? { long: timeMarkerLong, short: timeMarkerShort ?? timeMarkerLong }
+          : undefined
+      }
     />
   );
   if (!animateIn) return row;
@@ -220,6 +422,103 @@ export const TranscriptRow = memo(function TranscriptRow({
   );
 });
 
+/** The user's bubble: a command chip, Ken's "Sent to GG Coder", or the message. */
+function userBubble(
+  item: Extract<Item, { kind: "user" }>,
+  queueId: string | undefined,
+  onCancelQueued: ((id: string) => void) | undefined,
+  skin: PlaySkin | null = null,
+): React.ReactElement {
+  if (item.kenSent) {
+    // Sent from a Ken "Send to GG Coder" button: show a shimmering "Sent to GG
+    // Coder" in Ken's color (like a slash command shows `/name`), not the
+    // full prompt body. The full body still went to GG Coder.
+    return (
+      <div className="user-msg command labelled user-ken-sent">
+        <span className="command-shimmer" style={{ color: theme.ken }}>
+          Sent to GG Coder
+        </span>
+      </div>
+    );
+  }
+  if (item.command) {
+    // Workflow command: show just the short `/name` (or a friendly `label`
+    // phrase) with a highlight + shimmer sweep. The full expanded prompt
+    // was sent to the agent. Labels read as prose, so drop the mono font.
+    return (
+      <div className={`user-msg command${item.label ? " labelled" : ""}`}>
+        <span className="command-shimmer" style={{ color: theme.commandColor }}>
+          {item.label ?? item.text}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div
+      className={`user-msg${item.queued ? " queued" : ""}${
+        item.promoted ? " promoted" : ""
+      }${item.ken ? " user-ken" : ""}${skin ? " play-bubble" : ""}`}
+      // In Play your bubble takes the tint of the agent you're talking to.
+      style={
+        skin ? ({ "--play-tint": `var(--play-${skin.tint})` } as React.CSSProperties) : undefined
+      }
+    >
+      {/* Kept mounted through the promotion beat so it can fade out. Hidden
+          from screen readers as soon as the message stops actually being
+          queued, since the remaining frames are decoration. */}
+      {(item.queued || item.promoted) && (
+        <span
+          className="queued-tag"
+          aria-hidden={item.promoted}
+          title="Sends at the agent's next turn"
+        >
+          <span className="queued-pill">queued</span>
+          {item.queued && queueId !== undefined && onCancelQueued && (
+            <button
+              type="button"
+              className="queued-cancel"
+              title="Cancel this queued message"
+              aria-label="Cancel queued message"
+              onClick={() => onCancelQueued(queueId)}
+            >
+              <SolarIcon name="close" />
+            </button>
+          )}
+        </span>
+      )}
+      {item.enhancements && item.enhancements.some((s) => s.kind === "term") ? (
+        <EnhancedSegments segments={item.enhancements} />
+      ) : (
+        item.text
+      )}
+      {((item.attachments && item.attachments.length > 0) ||
+        (item.files && item.files.length > 0) ||
+        (item.skills && item.skills.length > 0)) && (
+        <div className="user-files-row">
+          {item.attachments?.map((a, i) => (
+            <span key={`attachment-${i}`} className="user-file-chip" title={a.name}>
+              <FileIcon name={a.name} />
+              <span>{a.name}</span>
+            </span>
+          ))}
+          {item.files?.map((p) => (
+            <span key={p} className="user-file-chip" title={p}>
+              <FileIcon name={p} />
+              <span>{p}</span>
+            </span>
+          ))}
+          {item.skills?.map((name) => (
+            <span key={`skill-${name}`} className="user-file-chip" title={`Skill: ${name}`}>
+              <SolarIcon name="skill" />
+              <span>{name}</span>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TranscriptRowBody({
   item,
   kenTalking = false,
@@ -228,9 +527,18 @@ function TranscriptRowBody({
   onContentGrow,
   queueId,
   onCancelQueued,
-  onAskAnswer,
-  onAskType,
   shellActions,
+  prAnswer,
+  running,
+  onPrShip,
+  onPrRequestChanges,
+  animateIn = false,
+  planOutcome,
+  timeMarker,
+  replyTime,
+  replyAt,
+  worked,
+  playContinues = false,
 }: {
   item: Item;
   /** This is the Ken reply currently streaming in, so his face talks. */
@@ -241,118 +549,124 @@ function TranscriptRowBody({
   /** The sidecar queue entry this queued bubble is, while it can still be cancelled. */
   queueId?: string;
   onCancelQueued?: (id: string) => void;
-  /** Record answers for an `ask_user` band (App settles the tool call). */
-  onAskAnswer?: (
-    itemId: number,
-    promptId: string,
-    delta: Record<string, string | string[]>,
-  ) => void;
-  /** Answer this question by typing in the composer instead of clicking. */
-  onAskType?: (itemId: number, promptId: string, questionId: string, seed?: string) => void;
   /** Run, cancel or stop the user's own `!` commands. */
   shellActions?: ShellActions;
+  /** A PR card's answer, read from the user's later replies. */
+  prAnswer?: PrReply;
+  /** A run is going (a PR card re-reads GitHub when it ends). */
+  running?: boolean;
+  onPrShip?: (pr: PrRef) => void;
+  onPrRequestChanges?: (pr: PrRef) => void;
+  /** A row that just arrived (plays its entrance). */
+  animateIn?: boolean;
+  planOutcome?: PlanDecision;
+  timeMarker?: TimeLabel;
+  replyTime?: boolean;
+  replyAt?: number;
+  worked?: string;
+  playContinues?: boolean;
 }): React.ReactElement | null {
+  const skin = usePlaySkin();
   switch (item.kind) {
-    case "user":
-      if (item.kenSent) {
-        // Sent from a Ken "Send to GG Coder" button: show a shimmering "Sent to GG
-        // Coder" in Ken's color (like a slash command shows `/name`), not the
-        // full prompt body. The full body still went to GG Coder.
+    case "user": {
+      // A job or notice someone sent, or a coder's reply to the captain: its sender, then the text.
+      if (item.play) {
+        const { from, kind, title, project, sessionPath } = item.play;
+        const face = { name: from, critter: skin?.faces[from] ?? GREY_CRITTER };
+        const openCoder = skin?.onOpenCoder;
         return (
-          <div className="user-msg command labelled user-ken-sent">
-            <span className="command-shimmer" style={{ color: theme.ken }}>
-              Sent to GG Coder
-            </span>
-          </div>
+          <PlayFromMark
+            kind={kind}
+            face={face}
+            at={item.at}
+            text={item.text}
+            {...(title ? { title } : {})}
+            {...(kind === "reply" && project && sessionPath && openCoder
+              ? { onOpenWork: () => openCoder(project, sessionPath) }
+              : {})}
+          />
         );
       }
-      if (item.command) {
-        // Workflow command: show just the short `/name` (or a friendly `label`
-        // phrase) with a highlight + shimmer sweep. The full expanded prompt
-        // was sent to the agent. Labels read as prose, so drop the mono font.
-        return (
-          <div className={`user-msg command${item.label ? " labelled" : ""}`}>
-            <span className="command-shimmer" style={{ color: theme.commandColor }}>
-              {item.label ?? item.text}
-            </span>
-          </div>
-        );
-      }
+      const images = !item.kenSent && !item.command && item.images?.length ? item.images : null;
+      // Sent images sit above the bubble, on their own, like the composer's tiles.
+      const hasBody =
+        !images ||
+        item.text.trim() !== "" ||
+        item.queued ||
+        item.promoted ||
+        (item.attachments?.length ?? 0) > 0 ||
+        (item.files?.length ?? 0) > 0 ||
+        (item.skills?.length ?? 0) > 0;
+      const bubble = userBubble(item, queueId, onCancelQueued, skin);
+      if (!images && item.at === undefined && !timeMarker) return bubble;
       return (
-        <div
-          className={`user-msg${item.queued ? " queued" : ""}${
-            item.promoted ? " promoted" : ""
-          }${item.ken ? " user-ken" : ""}`}
-        >
-          {/* Kept mounted through the promotion beat so it can fade out. Hidden
-              from screen readers as soon as the message stops actually being
-              queued, since the remaining frames are decoration. */}
-          {(item.queued || item.promoted) && (
-            <span
-              className="queued-tag"
-              aria-hidden={item.promoted}
-              title="Sends at the agent's next turn"
-            >
-              <span className="queued-pill">queued</span>
-              {item.queued && queueId !== undefined && onCancelQueued && (
-                <button
-                  type="button"
-                  className="queued-cancel"
-                  title="Cancel this queued message"
-                  aria-label="Cancel queued message"
-                  onClick={() => onCancelQueued(queueId)}
-                >
-                  <XIcon size={12} weight="bold" aria-hidden="true" />
-                </button>
-              )}
-            </span>
+        <div className="user-turn">
+          {timeMarker && (
+            <TimeMarker long={timeMarker.long} short={timeMarker.short} animateIn={animateIn} />
           )}
-          {item.images && item.images.length > 0 && (
+          {images && (
             <div className="user-img-row">
-              {item.images.map((src, i) => (
+              {images.map((src, i) => (
                 <button
                   key={i}
                   type="button"
                   className="user-img-open"
                   aria-label="Open attached image"
-                  title="Open in image viewer"
-                  onClick={() => void openImageDataUrl(src)}
+                  title="Open image"
+                  onClick={(e) => openImage(src, e.currentTarget)}
                 >
-                  <img className="user-img" src={src} alt="" onLoad={onContentGrow} />
+                  <img
+                    className="user-img"
+                    src={src}
+                    alt=""
+                    onLoad={onContentGrow}
+                    {...reservedImageProps(src)}
+                  />
                 </button>
               ))}
             </div>
           )}
-          {item.enhancements && item.enhancements.some((s) => s.kind === "term") ? (
-            <EnhancedSegments segments={item.enhancements} />
-          ) : (
-            item.text
-          )}
-          {((item.attachments && item.attachments.length > 0) ||
-            (item.files && item.files.length > 0)) && (
-            <div className="user-files-row">
-              {item.attachments?.map((a, i) => (
-                <span key={`attachment-${i}`} className="user-file-chip" title={a.name}>
-                  {a.kind === "video" ? (
-                    <FilmStripIcon size={11} aria-hidden style={{ color: theme.textMuted }} />
-                  ) : (
-                    <FileTextIcon size={11} aria-hidden style={{ color: theme.textMuted }} />
-                  )}
-                  <span>{a.name}</span>
-                </span>
-              ))}
-              {item.files?.map((p) => (
-                <span key={p} className="user-file-chip" title={p}>
-                  <AtIcon size={11} style={{ color: theme.accent }} />
-                  <span style={{ color: theme.code }}>{p}</span>
-                </span>
-              ))}
-            </div>
-          )}
+          {hasBody &&
+            (item.at !== undefined ? (
+              <div className="user-line">
+                <MessageTime at={item.at} />
+                {bubble}
+              </div>
+            ) : (
+              bubble
+            ))}
         </div>
       );
+    }
     case "assistant":
-      return <AssistantReply id={item.id} text={item.text} onGrow={onContentGrow} />;
+      // In a channel the Lead is one speaker of several: its face and name, like a member's.
+      if (skin?.channel)
+        return (
+          <PlayAgentRow face={skin.agent} continues={playContinues} at={item.at}>
+            <AssistantReply id={item.id} text={item.text} worked={worked} onGrow={onContentGrow} />
+          </PlayAgentRow>
+        );
+      // In Play the thread's own agent speaks in plain bubbles, like an openbot DM.
+      if (skin)
+        return (
+          <div className="play-own">
+            <AssistantReply id={item.id} text={item.text} worked={worked} onGrow={onContentGrow} />
+            {replyTime && item.at !== undefined && (
+              <div className="play-msg-foot">
+                <MessageTime at={item.at} />
+              </div>
+            )}
+          </div>
+        );
+      return (
+        <AssistantReply
+          id={item.id}
+          text={item.text}
+          at={replyTime ? item.at : undefined}
+          worked={worked}
+          onGrow={onContentGrow}
+        />
+      );
     case "ken":
       return <KenReply id={item.id} text={item.text} talking={kenTalking} onGrow={onContentGrow} />;
     case "autopilot": {
@@ -422,15 +736,26 @@ function TranscriptRowBody({
                 src={img.src}
                 alt={path ?? "image"}
                 path={path}
+                // Tool images arrive as small previews; open the file itself.
+                original={path}
                 caption={path ? basename(path) : undefined}
-                title={path ? `Open ${path}` : undefined}
-                onOpen={path ? () => void openProjectPath(path) : undefined}
+                title={path}
                 onLoad={onContentGrow}
               />
             );
           })}
         </div>
       );
+    case "videos":
+      return (
+        <div className="img-grid">
+          {item.videos.map((v) => (
+            <VideoCard key={v.path} video={v} onLoad={onContentGrow} />
+          ))}
+        </div>
+      );
+    case "proof":
+      return <ProofCard proof={item.proof} onGrow={onContentGrow} />;
     case "generating_image":
       return (
         <div className="img-grid">
@@ -438,7 +763,7 @@ function TranscriptRowBody({
         </div>
       );
     case "plan":
-      return <PlanModeLogo reason={item.reason} />;
+      return <PlanModeLogo reason={item.reason} fresh={animateIn} outcome={planOutcome} />;
     case "plan_decision":
       return <PlanDecisionNotice decision={item.decision} variantKey={String(item.id)} />;
     case "ask":
@@ -449,13 +774,7 @@ function TranscriptRowBody({
           sent={item.sent}
           answeredLive={item.answeredLive}
           cancelled={item.cancelled}
-          deferred={item.deferred}
           answeredBy={item.answeredBy}
-          kenLeft={item.kenLeft}
-          onAnswer={(delta) => onAskAnswer?.(item.id, item.prompt.id, delta)}
-          onTypeInstead={(questionId, seed) =>
-            onAskType?.(item.id, item.prompt.id, questionId, seed)
-          }
         />
       );
     case "task":
@@ -467,8 +786,28 @@ function TranscriptRowBody({
       );
     case "subagent_group":
       return <SubAgentFeed agents={item.agents} aborted={item.aborted} />;
+    case "tools":
+      return (
+        <ToolActivity
+          item={item}
+          onGrow={onContentGrow}
+          at={replyTime ? replyAt : undefined}
+          turnEnd={replyTime}
+        />
+      );
     case "shell":
       return <ShellBlock item={item} actions={shellActions} onGrow={onContentGrow} />;
+    case "pr_card":
+      return (
+        <PrCard
+          pr={item.pr}
+          answer={prAnswer}
+          after={item.after}
+          running={running ?? false}
+          onShip={(pr) => onPrShip?.(pr)}
+          onRequestChanges={(pr) => onPrRequestChanges?.(pr)}
+        />
+      );
     case "security":
       return (
         <SecurityNotice

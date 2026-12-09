@@ -1,0 +1,11 @@
+// Types only: the package ships declarations and no JavaScript.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Builds resolve other workspace packages through their dist, not their src.
+    "customConditions": [],
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false
+  }
+}

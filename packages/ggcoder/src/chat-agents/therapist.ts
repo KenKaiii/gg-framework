@@ -1,4 +1,4 @@
-import type { AgentSession } from "../core/agent-session.js";
+import type { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import { createChatAgentSession, type ChatAgentOptions } from "./shared.js";
 
 export const THERAPIST_CHAT_AGENT_ID = "therapist" as const;

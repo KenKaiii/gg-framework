@@ -1,4 +1,3 @@
-import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "ink";
 import { Writable } from "node:stream";
@@ -27,7 +26,7 @@ vi.mock("./AnimationContext.js", () => ({
   useFocusedAnimation: () => ({ active: false, tick: 0 }),
 }));
 
-vi.mock("../../utils/image.js", () => {
+vi.mock("@kenkaiiii/gg-engine/internal/utils/image.js", () => {
   const extractImagePaths = async () => ({ imagePaths: [], cleanText: "" });
   const readImageFile = async () => ({ kind: "text", fileName: "unused", content: "" });
   return {

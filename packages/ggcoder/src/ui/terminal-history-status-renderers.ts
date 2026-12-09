@@ -1,4 +1,4 @@
-import type { LanguageId } from "../core/language-detector.js";
+import type { LanguageId } from "@kenkaiiii/gg-engine/internal/core/language-detector.js";
 import type { TerminalHistoryContext } from "./terminal-history.js";
 import { BLACK_CIRCLE } from "./constants/figures.js";
 import {

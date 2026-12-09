@@ -15,7 +15,7 @@
 //   A) the gap genuinely forms at the submit boundary (the bug), and
 //   B) the mid-run off→on reclaim pulse (App's fix) collapses it while keeping
 //      the footer bottom-pinned.
-import React from "react";
+import type React from "react";
 import { Box, render, Text } from "ink";
 import { describe, expect, it } from "vitest";
 import stripAnsi from "strip-ansi";

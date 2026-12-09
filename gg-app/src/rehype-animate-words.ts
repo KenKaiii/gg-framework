@@ -22,6 +22,8 @@ interface HastNode {
 
 /** Text inside these never splits: it is code, math, or markup, not prose. */
 const OPAQUE = new Set(["code", "pre", "svg", "math", "style", "script", "textarea"]);
+/** A word with an emoji: WebKit paints colour glyphs inside the wipe's text clip as a solid blob. */
+const PICTOGRAPHIC = /\p{Extended_Pictographic}/u;
 
 function splitWords(node: HastNode): void {
   if (!node.children) return;
@@ -37,7 +39,9 @@ function splitWords(node: HastNode): void {
             : {
                 type: "element",
                 tagName: "span",
-                properties: { className: ["md-word"] },
+                properties: {
+                  className: PICTOGRAPHIC.test(part) ? ["md-word", "md-pict"] : ["md-word"],
+                },
                 children: [{ type: "text", value: part }],
               },
         );

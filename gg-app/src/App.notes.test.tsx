@@ -75,11 +75,8 @@ describe("session navigation notes", () => {
       // the conversation, rather than as a pop-up dialog.
       const openNotes = async (): Promise<void> => {
         fireEvent.click(await screen.findByRole("button", { name: "More" }));
-        expect(
-          screen.getByRole("button", {
-            name: mode === "chat" ? "Back to chats" : "Back to motion sessions",
-          }),
-        ).toBeTruthy();
+        // Chats and videos are listed in the sidebar, so there's no back key.
+        expect(screen.queryByRole("button", { name: "All sessions" })).toBeNull();
         fireEvent.click(screen.getByRole("button", { name: "Notes" }));
         expect(screen.getByRole("region", { name: "Notes" })).toBeTruthy();
         expect(screen.queryByRole("dialog")).toBeNull();

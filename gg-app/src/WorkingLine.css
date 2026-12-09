@@ -1,0 +1,75 @@
+/* ── The turn's lane: under the reply being written (Zeron's message lane) ──
+   A fixed strip after the chat's last row. While GG works it holds the working
+   line; once the turn's last reply shows its own time lane (the same height,
+   Studio.css) the slot folds to nothing in that same frame, so the chat never
+   moves. A turn that ends on anything else keeps the strip as air. */
+.turn-lane {
+  position: relative;
+  height: var(--turn-lane);
+}
+.turn-lane[data-folded] {
+  height: 0;
+}
+/* Pinned to the slot's foot: when the slot folds, the leaving line stays where
+   it was, over the reply's time lane, and fades there. */
+.working-line {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: var(--turn-lane);
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-muted);
+  animation: dissolve-in var(--dur-dissolve) var(--ease-out) backwards;
+}
+.working-line[data-leaving] {
+  pointer-events: none;
+  animation: working-leave 240ms var(--ease-out) forwards;
+}
+@keyframes working-leave {
+  to {
+    opacity: 0;
+  }
+}
+.working-parts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.working-parts .g {
+  flex: none;
+}
+.working-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.working-line[data-state="interrupted"] .working-word,
+.working-line[data-state="waiting"] .working-word {
+  color: var(--text);
+}
+.working-line[data-who="ken"] .working-word {
+  color: var(--ken);
+}
+.working-time,
+.working-step {
+  flex: none;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.working-step::before {
+  content: "\00b7";
+  margin-right: var(--space-3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .working-line,
+  .working-line[data-leaving] {
+    animation: none;
+  }
+}

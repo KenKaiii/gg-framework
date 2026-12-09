@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // size-gate — bundle-size report against .github/ci/baseline/sizes.json.
 // Artifacts:
+//   dist:gg-engine — total bytes of packages/gg-engine/dist (the engine).
 //   dist:ggcoder — total bytes of packages/ggcoder/dist (the shipped CLI).
 //   frontend:initial — entry JS + static imports, excluding on-demand chunks.
 //   sidecar      — app-sidecar.mjs + bundled skills bytes (gg-app/src-tauri/sidecar).
@@ -57,6 +58,7 @@ function initialFrontendBytes() {
 }
 
 const ARTIFACTS = {
+  "dist:gg-engine": () => dirBytes(path.join(REPO_ROOT, "packages/gg-engine/dist")),
   "dist:ggcoder": () => dirBytes(path.join(REPO_ROOT, "packages/ggcoder/dist")),
   "frontend:initial": initialFrontendBytes,
   sidecar: () =>
@@ -64,7 +66,7 @@ const ARTIFACTS = {
     dirBytes(path.join(REPO_ROOT, "gg-app/src-tauri/sidecar/skills")),
   "sidecar:deps": () => dirBytes(path.join(REPO_ROOT, "gg-app/src-tauri/sidecar/node_modules")),
   "prompt:prefix": () =>
-    dirBytes(path.join(REPO_ROOT, "packages/ggcoder/src/__golden__/system-prompt-prefix.md")),
+    dirBytes(path.join(REPO_ROOT, "packages/gg-engine/src/__golden__/system-prompt-prefix.md")),
 };
 const ABSOLUTE_TOLERANCE = { "frontend:initial": 10 * 1024, "prompt:prefix": 1024 };
 const PER_PLATFORM = new Set(["sidecar:deps"]);

@@ -1,4 +1,4 @@
-import type { AgentDefinition } from "../core/agents.js";
+import type { AgentDefinition } from "@kenkaiiii/gg-engine/internal/core/agents.js";
 
 /**
  * GG Goals' own team: the only agents its workers can be, separate from GG

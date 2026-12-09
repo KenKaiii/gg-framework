@@ -1,6 +1,19 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
-import { findPicked, pickedFrom, selectorFor } from "./page";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  connectLiveChannel,
+  createEmbeddedPicker,
+  createReporter,
+  findPicked,
+  isAppMessage,
+  overlayMessage,
+  pickedFrom,
+  readScroll,
+  saveScroll,
+  selectorFor,
+  type LiveReport,
+} from "./page";
+import type { PageToApp } from "./protocol";
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -30,5 +43,193 @@ describe("live preview picker", () => {
     expect(findPicked(picked, document, "/other")).toBeNull();
     document.body.innerHTML = `<p>gone</p>`;
     expect(findPicked(picked, document, "/")).toBeNull();
+  });
+});
+
+describe("embedded picker (the app's preview panel)", () => {
+  it("only answers GG Coder's own window framing the page", () => {
+    const parent = {} as Window;
+    expect(isAppMessage(parent, "tauri://localhost", parent)).toBe(true);
+    expect(isAppMessage(parent, "http://tauri.localhost", parent)).toBe(true);
+    expect(isAppMessage(parent, "https://evil.example", parent)).toBe(false);
+    expect(isAppMessage({} as Window, "tauri://localhost", parent)).toBe(false);
+    expect(isAppMessage(null, "tauri://localhost", parent)).toBe(false);
+  });
+
+  it("says where it is, and picks on click without the page seeing it, staying in pick mode", () => {
+    document.body.innerHTML = `<main><button class="pay">Pay $48</button></main>`;
+    const sent: PageToApp[] = [];
+    const picker = createEmbeddedPicker((m) => sent.push(m));
+    picker.receive({ type: "gg-embed:hello" });
+    expect(sent[0]).toMatchObject({ type: "gg-embed:url", url: location.href });
+
+    const button = document.querySelector("button")!;
+    let pageClicks = 0;
+    button.addEventListener("click", () => pageClicks++);
+    picker.receive({ type: "gg-embed:picking", on: true });
+    expect(document.documentElement.classList.contains("gg-live-picking")).toBe(true);
+    button.click();
+    expect(pageClicks).toBe(0);
+    expect(sent.some((m) => m.type === "gg-embed:picking" && !m.on)).toBe(false);
+    expect(sent[sent.length - 1]).toMatchObject({
+      type: "gg-embed:picked",
+      url: location.href,
+      element: { tag: "button", text: "Pay $48", selector: "main > button.pay" },
+    });
+    // Still picking: the next click picks again instead of reaching the page.
+    expect(document.documentElement.classList.contains("gg-live-picking")).toBe(true);
+    button.click();
+    expect(pageClicks).toBe(0);
+    picker.receive({ type: "gg-embed:picking", on: false });
+    button.click();
+    expect(pageClicks).toBe(1);
+  });
+
+  it("leaves pick mode on Escape and tells the app", () => {
+    const sent: PageToApp[] = [];
+    const picker = createEmbeddedPicker((m) => sent.push(m));
+    picker.receive({ type: "gg-embed:picking", on: true });
+    expect(sent).toEqual([]);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(sent).toEqual([{ type: "gg-embed:picking", on: false }]);
+  });
+});
+
+describe("embedded zoom", () => {
+  it("hands pinch and ⌘/Ctrl+scroll to the app once connected; a plain scroll stays the page's", () => {
+    const sent: PageToApp[] = [];
+    const picker = createEmbeddedPicker((m) => sent.push(m));
+    const wheel = (init: WheelEventInit) => {
+      const e = new WheelEvent("wheel", { cancelable: true, clientX: 40, clientY: 30, ...init });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    // Not connected: nothing goes to an app.
+    wheel({ deltaY: -10, ctrlKey: true });
+    expect(sent).toEqual([]);
+    picker.receive({ type: "gg-embed:hello" });
+    sent.length = 0;
+    expect(wheel({ deltaY: 10 })).toBe(false);
+    expect(sent).toEqual([]);
+    expect(wheel({ deltaY: -10, ctrlKey: true })).toBe(true);
+    expect(sent).toEqual([{ type: "gg-embed:zoom", factor: Math.exp(0.1), x: 40, y: 30 }]);
+  });
+});
+
+describe("staying current", () => {
+  it("keeps the scroll spot across a reload, separately for the page and its frames", () => {
+    const store = window.sessionStorage;
+    saveScroll(store, "/a?x=1", true, 0, 640, 1000);
+    expect(readScroll(store, "/a?x=1", true, 2000)).toEqual({ x: 0, y: 640 });
+    expect(readScroll(store, "/a?x=1", false, 2000)).toBeNull();
+    expect(readScroll(store, "/b", true, 2000)).toBeNull();
+    // A spot from long ago is not this reload's.
+    expect(readScroll(store, "/a?x=1", true, 60_000)).toBeNull();
+  });
+
+  it("reads Vite's and Next's error overlays, and ignores Next's dev badge", () => {
+    expect(overlayMessage()).toBeNull();
+    const badge = document.createElement("nextjs-portal");
+    badge.attachShadow({ mode: "open" }).innerHTML = "<div>N</div>";
+    document.body.appendChild(badge);
+    expect(overlayMessage()).toBeNull();
+
+    const next = document.createElement("nextjs-portal");
+    next.attachShadow({ mode: "open" }).innerHTML =
+      `<div data-nextjs-dialog><p id="nextjs__container_errors_desc">Module not found: './Nav'</p></div>`;
+    document.body.appendChild(next);
+    expect(overlayMessage()).toBe("Module not found: './Nav'");
+    document.body.innerHTML = "";
+
+    const vite = document.createElement("vite-error-overlay");
+    vite.attachShadow({ mode: "open" }).innerHTML =
+      `<div class="window"><pre class="message">[plugin:vite:react-babel] Unexpected token</pre></div>`;
+    document.body.appendChild(vite);
+    expect(overlayMessage()).toBe("[plugin:vite:react-babel] Unexpected token");
+  });
+
+  it("reports errors as one capped line, not repeated or too often", () => {
+    const sent: LiveReport[] = [];
+    let t = 0;
+    const report = createReporter(
+      (r) => sent.push(r),
+      () => t,
+    );
+    expect(report("error", "TypeError:\n  boom", "/")).toBe(true);
+    t = 2500;
+    expect(report("error", "TypeError: boom", "/")).toBe(false);
+    t = 2600;
+    expect(report("error", "x".repeat(900), "/")).toBe(true);
+    t = 3000;
+    expect(report("error", "another", "/")).toBe(false);
+    expect(sent.map((r) => r.message.length)).toEqual(["TypeError: boom".length, 300]);
+    expect(sent[0]).toEqual({ kind: "error", message: "TypeError: boom", page: "/" });
+  });
+
+  it("reloads when GG says so, and passes it on to the page's other frames", () => {
+    const sources: FakeSource[] = [];
+    class FakeSource {
+      listeners = new Map<string, () => void>();
+      closed = false;
+      constructor(public url: string) {
+        sources.push(this);
+      }
+      addEventListener(type: string, fn: () => void) {
+        this.listeners.set(type, fn);
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+    const posted: unknown[] = [];
+    const reload = vi.fn();
+    const stop = connectLiveChannel({
+      reload,
+      EventSourceCtor: FakeSource as unknown as typeof EventSource,
+      BroadcastChannelCtor: class {
+        addEventListener() {}
+        postMessage(m: unknown) {
+          posted.push(m);
+        }
+        close() {}
+      } as unknown as typeof BroadcastChannel,
+    });
+    expect(sources).toHaveLength(1);
+    expect(sources[0]!.url).toBe("/__gg_live/events");
+    sources[0]!.listeners.get("reload")!();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(posted).toEqual(["reload"]);
+    stop();
+    expect(sources[0]!.closed).toBe(true);
+  });
+
+  it("follows the leader's reloads without a connection of its own", async () => {
+    const reload = vi.fn();
+    let deliver: ((e: { data: unknown }) => void) | null = null;
+    const opened = vi.fn();
+    const stop = connectLiveChannel({
+      reload,
+      EventSourceCtor: class {
+        constructor() {
+          opened();
+        }
+        addEventListener() {}
+        close() {}
+      } as unknown as typeof EventSource,
+      // Another page holds the lock: this one never gets it.
+      locks: { request: () => new Promise(() => {}) } as unknown as LockManager,
+      BroadcastChannelCtor: class {
+        addEventListener(_t: string, fn: (e: { data: unknown }) => void) {
+          deliver = fn;
+        }
+        postMessage() {}
+        close() {}
+      } as unknown as typeof BroadcastChannel,
+    });
+    await Promise.resolve();
+    expect(opened).not.toHaveBeenCalled();
+    deliver!({ data: "reload" });
+    expect(reload).toHaveBeenCalledTimes(1);
+    stop();
   });
 });

@@ -3,8 +3,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
-import { createAskUserBridge, type AskUserPrompt } from "./core/ask-user.js";
-import { createAskUserTool } from "./tools/ask-user.js";
+import {
+  createAskUserBridge,
+  type AskUserPrompt,
+} from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
+import { createAskUserTool } from "@kenkaiiii/gg-engine/internal/tools/ask-user.js";
 
 /**
  * A prompt typed while a question is on screen is the user's answer: they chose

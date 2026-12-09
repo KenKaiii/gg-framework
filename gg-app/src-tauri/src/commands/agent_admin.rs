@@ -1,4 +1,4 @@
-//! Daemon-global proxy commands: telegram, local models, serve, MCP, projects.
+//! Daemon-global proxy commands: telegram, phone, local models, serve, MCP, projects.
 
 use super::agent::sidecar_json;
 use crate::*;
@@ -257,6 +257,84 @@ pub(crate) async fn agent_telegram_save(
     Ok(body)
 }
 
+/// One `/phone…` call to the daemon (GG Coder Mobile pairing).
+async fn phone_call(
+    webview: &WebviewWindow,
+    client: &reqwest::Client,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(webview).ok_or("session not ready")?;
+    let url = format!("{}{}", sidecar_base(port), path);
+    let req = match body {
+        Some(body) => client.post(url).json(&body),
+        None => client.get(url),
+    };
+    let res = req
+        .header("x-gg-session", &gg_sid)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: phone link status (relay, paired phones, pending pairing code).
+#[tauri::command]
+pub(crate) async fn agent_phone_status(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+) -> Result<serde_json::Value, String> {
+    phone_call(&webview, &client, "/phone", None).await
+}
+
+/// Proxy: set the relay address phones connect through.
+#[tauri::command]
+pub(crate) async fn agent_phone_relay(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    url: String,
+) -> Result<serde_json::Value, String> {
+    phone_call(
+        &webview,
+        &client,
+        "/phone/relay",
+        Some(serde_json::json!({ "url": url })),
+    )
+    .await
+}
+
+/// Proxy: show a fresh single-use pairing code (`cancel`: withdraw it).
+#[tauri::command]
+pub(crate) async fn agent_phone_pair(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    cancel: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let path = if cancel.unwrap_or(false) {
+        "/phone/pair/cancel"
+    } else {
+        "/phone/pair"
+    };
+    phone_call(&webview, &client, path, Some(serde_json::json!({}))).await
+}
+
+/// Proxy: unpair a phone; its relay token is revoked at once.
+#[tauri::command]
+pub(crate) async fn agent_phone_unpair(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    phone_call(
+        &webview,
+        &client,
+        "/phone/unpair",
+        Some(serde_json::json!({ "id": id })),
+    )
+    .await
+}
+
 /// Proxy: Telegram serve status (`{ running, configured }`).
 #[tauri::command]
 pub(crate) async fn agent_serve_status(
@@ -387,8 +465,9 @@ pub(crate) async fn agent_mcp_list(
     sidecar_json(res).await
 }
 
-/// Proxy: add an MCP server from a pasted `claude mcp add …` line. Returns
-/// `{ ok, name, connected, toolCount, error? }`, or an error message on parse/save
+/// Proxy: add MCP servers from pasted text (a `claude mcp add …` line, docs JSON,
+/// an install link, a URL or a launch command). Returns `{ ok, name, connected,
+/// toolCount, error?, added: […] }`, or an error message on parse/save
 /// failure (the sidecar probes before saving but never blocks the save).
 /// `cwd` is required for project scope (the target project path).
 #[tauri::command]
@@ -421,6 +500,56 @@ pub(crate) async fn agent_mcp_add(
         return Err(msg.to_string());
     }
     Ok(body)
+}
+
+/// Proxy: MCP servers found in other apps' configs (`{ sources: […] }`), each
+/// marked `added` when `cwd`'s servers (or global ones) already have that name.
+#[tauri::command]
+pub(crate) async fn agent_mcp_import_sources(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    cwd: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let mut req = client
+        .get(format!("{}/mcp/import-sources", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid);
+    if let Some(c) = cwd.as_deref().filter(|c| !c.trim().is_empty()) {
+        req = req.query(&[("cwd", c)]);
+    }
+    let res = req.send().await.map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// One server to import, named by app and server name. The sidecar re-reads
+/// the app's config itself; the webview never supplies what runs.
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(crate) struct McpImportItem {
+    app: String,
+    name: String,
+}
+
+/// Proxy: import servers from other apps. Returns `{ results: […] }`, one per item.
+/// `cwd` is required for project scope (the target project path).
+#[tauri::command]
+pub(crate) async fn agent_mcp_import(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    items: Vec<McpImportItem>,
+    scope: String,
+    cwd: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/mcp/import", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({ "items": items, "scope": scope, "cwd": cwd }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
 }
 
 /// Proxy: remove an MCP server by name. Returns `{ removed: boolean }`.
@@ -766,6 +895,8 @@ pub(crate) async fn agent_sessions(
     client: State<'_, reqwest::Client>,
     cwd: String,
     chat_agent: Option<String>,
+    limit: Option<u32>,
+    query: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
     let gg_sid = session_for(&webview).ok_or("session not ready")?;
@@ -774,6 +905,14 @@ pub(crate) async fn agent_sessions(
     if let Some(agent) = chat_agent {
         url.push_str("&chatAgent=");
         url.push_str(&urlencoding(&agent));
+    }
+    // A sidebar page: how many, and an optional search over the whole history.
+    if let Some(limit) = limit {
+        url.push_str(&format!("&limit={limit}"));
+    }
+    if let Some(query) = query.filter(|q| !q.trim().is_empty()) {
+        url.push_str("&q=");
+        url.push_str(&urlencoding(&query));
     }
     let res = client
         .get(url)
@@ -816,4 +955,250 @@ pub(crate) fn urlencoding(s: &str) -> String {
         }
     }
     out
+}
+
+/// `/play/channels/<id>`, the id encoded as one path segment.
+pub(crate) fn play_channel_path(id: &str) -> String {
+    format!("/play/channels/{}", urlencoding(id).replace('/', "%2F"))
+}
+
+/// Proxy: Play's channels, each captain's and coder's status and the open
+/// requests. Daemon-level (channels are app-wide), so no session header.
+#[tauri::command]
+pub(crate) async fn agent_play_state(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .get(format!("{}/play", sidecar_base(port)))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: start a channel from its name (New channel); it gets its own captain.
+#[tauri::command]
+pub(crate) async fn agent_play_channel_create(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .post(format!("{}/play/channels", sidecar_base(port)))
+        .json(&input)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: rename a channel, or turn its CI or PR watcher on or off.
+#[tauri::command]
+pub(crate) async fn agent_play_channel_update(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+    input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .patch(format!("{}{}", sidecar_base(port), play_channel_path(&id)))
+        .json(&input)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: delete a channel. Its conversations stay where they were stored.
+#[tauri::command]
+pub(crate) async fn agent_play_channel_remove(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .delete(format!("{}{}", sidecar_base(port), play_channel_path(&id)))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// `/play/channels/<id>/folders`.
+pub(crate) fn play_folders_path(id: &str) -> String {
+    format!("{}/folders", play_channel_path(id))
+}
+
+/// The body adding a project: its path, and its own watchers when chosen.
+pub(crate) fn play_folder_add_body(
+    path: &str,
+    watch: Option<serde_json::Value>,
+) -> serde_json::Value {
+    let mut body = serde_json::json!({ "path": path });
+    if let Some(watch) = watch {
+        body["watch"] = watch;
+    }
+    body
+}
+
+/// `/play/channels/<id>/about`, or its `/refresh`.
+pub(crate) fn play_about_path(id: &str, refresh: bool) -> String {
+    let base = format!("{}/about", play_channel_path(id));
+    if refresh {
+        format!("{base}/refresh")
+    } else {
+        base
+    }
+}
+
+/// Proxy: add one more project to a channel; it's read and described.
+#[tauri::command]
+pub(crate) async fn agent_play_folder_add(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+    path: String,
+    watch: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .post(format!("{}{}", sidecar_base(port), play_folders_path(&id)))
+        .json(&play_folder_add_body(&path, watch))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: take a project off a channel's list.
+#[tauri::command]
+pub(crate) async fn agent_play_folder_remove(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+    path: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .delete(format!("{}{}", sidecar_base(port), play_folders_path(&id)))
+        .json(&serde_json::json!({ "path": path }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: set a channel project's description (the Projects dialog).
+#[tauri::command]
+pub(crate) async fn agent_play_about_set(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+    folder: String,
+    text: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .put(format!(
+            "{}{}",
+            sidecar_base(port),
+            play_about_path(&id, false)
+        ))
+        .json(&serde_json::json!({ "folder": folder, "text": text }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: read a channel project again and replace its description.
+#[tauri::command]
+pub(crate) async fn agent_play_about_refresh(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+    folder: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .post(format!(
+            "{}{}",
+            sidecar_base(port),
+            play_about_path(&id, true)
+        ))
+        .json(&serde_json::json!({ "folder": folder }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: answer a captain's or coder's open question from the requests tray.
+#[tauri::command]
+pub(crate) async fn agent_play_answer(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    session_id: String,
+    ask_id: String,
+    answers: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .post(format!("{}/play/answer", sidecar_base(port)))
+        .json(&serde_json::json!({
+            "sessionId": session_id,
+            "askId": ask_id,
+            "answers": answers,
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+#[cfg(test)]
+mod play_tests {
+    use super::*;
+
+    #[test]
+    fn play_channel_path_keeps_the_id_one_segment() {
+        assert_eq!(play_channel_path("crew"), "/play/channels/crew");
+        assert_eq!(play_channel_path("a/b?c"), "/play/channels/a%2Fb%3Fc");
+    }
+
+    #[test]
+    fn play_folders_path_is_the_channels() {
+        assert_eq!(play_folders_path("crew"), "/play/channels/crew/folders");
+        assert_eq!(play_folders_path("a/b"), "/play/channels/a%2Fb/folders");
+    }
+
+    #[test]
+    fn play_folder_add_body_sends_watch_only_when_chosen() {
+        assert_eq!(
+            play_folder_add_body("/p", None),
+            serde_json::json!({ "path": "/p" })
+        );
+        assert_eq!(
+            play_folder_add_body("/p", Some(serde_json::json!({ "ci": false, "pr": true }))),
+            serde_json::json!({ "path": "/p", "watch": { "ci": false, "pr": true } })
+        );
+    }
+
+    #[test]
+    fn play_about_path_names_the_channel_and_refresh() {
+        assert_eq!(play_about_path("crew", false), "/play/channels/crew/about");
+        assert_eq!(
+            play_about_path("crew", true),
+            "/play/channels/crew/about/refresh"
+        );
+        assert_eq!(
+            play_about_path("../x", false),
+            "/play/channels/..%2Fx/about"
+        );
+    }
 }

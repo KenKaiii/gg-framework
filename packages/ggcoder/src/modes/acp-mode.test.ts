@@ -1,38 +1,15 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { build, type Plugin } from "esbuild";
+import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { bundleFromSource } from "../test-support/source-bundle.js";
 import { ACP_PROTOCOL_VERSION } from "./acp-mode.js";
 
 const MODES_DIR = path.dirname(fileURLToPath(import.meta.url));
-const PACKAGE_ROOT = path.resolve(MODES_DIR, "../..");
 const FIXTURE = path.join(MODES_DIR, "__fixtures__", "acp-stdio-agent.mjs");
-
-/**
- * Keep `import.meta.url` pointing at each ORIGINAL source file inside the
- * bundle. Several modules locate files relative to themselves (bundled skills,
- * LSP binaries, MCP launchers); without this they would resolve relative to the
- * bundle's temp directory and quietly change what the fixture sees.
- */
-const preserveModuleUrls: Plugin = {
-  name: "preserve-module-urls",
-  setup(pluginBuild) {
-    pluginBuild.onLoad({ filter: /[\\/]src[\\/].*\.(ts|mjs)$/ }, async (args) => {
-      const source = await fs.readFile(args.path, "utf8");
-      return {
-        contents: source.replaceAll(
-          "import.meta.url",
-          JSON.stringify(pathToFileURL(args.path).href),
-        ),
-        loader: args.path.endsWith(".ts") ? "ts" : "js",
-        resolveDir: path.dirname(args.path),
-      };
-    });
-  },
-};
 
 /** Directory holding the prebuilt fixture; removed after the suite. */
 let bundleDir: string;
@@ -41,25 +18,12 @@ let agentBundle: string;
 
 // Every test starts a fresh agent process. Loading ~150 source modules through
 // `tsx` cost ~0.8s per start locally and ~3s on Windows CI, which made this the
-// slowest file in the suite. Bundling the fixture's own sources once (third
-// party packages stay external and load from node_modules as usual) roughly
-// halves every start without changing the code under test.
+// slowest file in the suite. Bundling the fixture's sources once (third party
+// packages stay external) roughly halves every start without changing the code
+// under test.
 beforeAll(async () => {
-  // Inside the package's node_modules so the external imports resolve.
-  const cacheDir = path.join(PACKAGE_ROOT, "node_modules", ".cache");
-  await fs.mkdir(cacheDir, { recursive: true });
-  bundleDir = await fs.mkdtemp(path.join(cacheDir, "acp-fixture-"));
-  agentBundle = path.join(bundleDir, "acp-stdio-agent.mjs");
-  await build({
-    entryPoints: [FIXTURE],
-    outfile: agentBundle,
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    packages: "external",
-    plugins: [preserveModuleUrls],
-    logLevel: "error",
-  });
+  agentBundle = await bundleFromSource(FIXTURE);
+  bundleDir = path.dirname(agentBundle);
 }, 60_000);
 
 afterAll(async () => {
@@ -724,7 +688,7 @@ describe("ACP mode over stdio", () => {
     // template beats a project file, and it is listed once.
     expect(commands.filter((command) => command.name === "init")).toHaveLength(1);
     expect(byName.get("init")!.description).toBe(
-      "Generate or update AGENTS.md / CLAUDE.md for this project",
+      "Generate or update this project's CLAUDE.md (or its existing AGENTS.md)",
     );
     // ...but a project file beats a REGISTRY command, because that is the order
     // `resolveSlashInput` uses. Advertising the registry's `/new` here would
@@ -2149,5 +2113,108 @@ describe("ACP mode GG extensions", () => {
       expect(back.returned.map((r) => r.text)).toEqual(["also this"]);
       expect(back.turnEnded).toBe(true);
     });
+  });
+});
+
+describe("ACP mode GG tasks", () => {
+  const createdAt = "2026-01-01T00:00:00.000Z";
+  const seeded = [
+    {
+      id: "aaaaaaaa-1111",
+      title: "First",
+      prompt: "Do the first thing",
+      status: "pending",
+      createdAt,
+    },
+    { id: "bbbbbbbb-2222", title: "Running", prompt: "Busy", status: "in-progress", createdAt },
+    { id: "cccccccc-3333", title: "Finished", prompt: "Old", status: "done", createdAt },
+  ];
+
+  /** GG's own layout: `~/.gg-tasks/projects/<sha256(cwd) first 16>/tasks.json`. */
+  function taskFile(): string {
+    const hash = createHash("sha256").update(tmpProject).digest("hex").slice(0, 16);
+    return path.join(tmpHome, ".gg-tasks", "projects", hash, "tasks.json");
+  }
+
+  async function seed(): Promise<void> {
+    await fs.mkdir(path.dirname(taskFile()), { recursive: true });
+    await fs.writeFile(taskFile(), JSON.stringify(seeded, null, 2) + "\n");
+  }
+
+  async function stored(): Promise<unknown> {
+    return JSON.parse(await fs.readFile(taskFile(), "utf8"));
+  }
+
+  async function open(): Promise<{ acp: AcpClient; sessionId: string; init: Frame }> {
+    const acp = new AcpClient();
+    client = acp;
+    const init = await request(acp, 1, "initialize", { protocolVersion: 1 });
+    const created = await request(acp, 2, "session/new", { cwd: tmpProject, mcpServers: [] });
+    return { acp, sessionId: created.result!.sessionId as string, init };
+  }
+
+  const runTask = (acp: AcpClient, id: number, sessionId: string, taskId: string) =>
+    acp.send({
+      jsonrpc: "2.0",
+      id,
+      method: "session/prompt",
+      params: { sessionId, prompt: [], _meta: { gg: { taskRun: { id: taskId } } } },
+    });
+
+  it("advertises tasks and lists the project's task file", async () => {
+    await seed();
+    const { acp, sessionId, init } = await open();
+    expect(init.result!.agentCapabilities).toMatchObject({ _meta: { gg: { tasks: 1 } } });
+    const listed = await request(acp, 3, "_gg/tasks", { sessionId });
+    expect(listed.result).toEqual({ tasks: seeded });
+  });
+
+  it("runs a task in a fresh context, tagged reset first, then prunes it", async () => {
+    await seed();
+    const { acp, sessionId } = await open();
+    runTask(acp, 3, sessionId, "aaaaaaaa-1111");
+    const frames = await acp.until(3);
+    const reset = frames.find((f) => f.method === "_gg/session_reset")!;
+    expect(reset.params).toEqual({
+      sessionId,
+      agentSessionId: "acp-fixture-session-fresh",
+      task: { id: "aaaaaaaa-1111", title: "First" },
+    });
+    expect(frames.indexOf(reset)).toBeLessThan(
+      frames.findIndex(
+        (f) =>
+          (f.params as { update?: { sessionUpdate?: string } })?.update?.sessionUpdate ===
+          "agent_message_chunk",
+      ),
+    );
+    const text = updatesOfKind(frames, "agent_message_chunk")
+      .map((u) => (u.content as { text: string }).text)
+      .join("");
+    // The prompt went in hidden, with the done-line, while the task was marked running.
+    expect(text).toContain("goal-turn:Do the first thing");
+    expect(text).toContain("task-done:aaaaaaaa:in-progress");
+    expect(updatesOfKind(frames, "user_message_chunk")).toHaveLength(0);
+    expect(frames.at(-1)!.result).toEqual({ stopReason: "end_turn" });
+    // Finished tasks are pruned, as the desktop does after a run.
+    expect(await stored()).toEqual([seeded[1]]);
+  });
+
+  it("refuses a done, running or missing task without touching the file", async () => {
+    await seed();
+    const { acp, sessionId } = await open();
+    const cases: Array<[string, string]> = [
+      ["cccccccc-3333", "That task is already done."],
+      ["bbbbbbbb-2222", "That task is already running."],
+      ["nope", "That task no longer exists."],
+    ];
+    let id = 3;
+    for (const [taskId, message] of cases) {
+      runTask(acp, id, sessionId, taskId);
+      const reply = (await acp.until(id)).at(-1)!;
+      expect(reply.error).toMatchObject({ code: -32602, message });
+      id += 1;
+    }
+    expect(acp.received().some((f) => f.method === "_gg/session_reset")).toBe(false);
+    expect(await stored()).toEqual(seeded);
   });
 });

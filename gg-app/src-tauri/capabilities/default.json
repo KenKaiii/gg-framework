@@ -7,9 +7,11 @@
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-close",
+    "core:window:allow-set-theme",
     "opener:default",
     "log:default",
     "dialog:default",
+    "notification:default",
     "updater:default",
     "process:default"
   ]

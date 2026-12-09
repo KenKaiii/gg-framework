@@ -1,24 +1,56 @@
 // Live preview's page proxy: sits in front of the project's dev server on its
 // own local port, adds the overlay's page script to HTML documents, and passes
 // everything else (assets, API calls, hot-reload websockets) straight through.
+// Without a dev server it serves the project's own folders (`roots`). It also
+// answers `/__gg_live/*` on the page's own origin: a reload channel and page
+// error reports.
+import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import path from "node:path";
 import type { AddressInfo } from "node:net";
 
+/** A page error the page script saw: an uncaught error, or a hot-reload error overlay. */
+export interface PageReport {
+  kind: "error" | "overlay";
+  message: string;
+  /** The page's path. */
+  page?: string;
+}
+
 export interface PreviewProxyOptions {
-  /** The dev server, e.g. http://localhost:5173/. */
+  /** The dev server, e.g. http://localhost:5173/. Unused when `roots` is set. */
   target: URL;
   /** Tags added right after `<head>` of every HTML document. */
   inject: string;
   /** The page served when the dev server can't be reached. */
   downPage: (target: URL) => string;
+  /** Serve these folders (looked up in order) instead of proxying a dev server. */
+  roots?: readonly string[];
+  onReport?: (report: PageReport) => void;
+}
+
+export interface HmrActivity {
+  /** Open websockets to the dev server (its hot-reload channel, usually). */
+  sockets: number;
+  /** When the dev server last sent bytes on any of them (epoch ms, 0 for never). */
+  lastBytesAt: number;
 }
 
 export interface PreviewProxy {
   server: http.Server;
   listen: (port: number) => Promise<number>;
   close: () => Promise<void>;
+  /** Tell every open page to reload; returns how many were told. */
+  reload: () => number;
+  /** Pages listening on the reload channel. */
+  liveClients: () => number;
+  hmr: () => HmrActivity;
 }
+
+export const LIVE_PREFIX = "/__gg_live/";
+export const REPORT_MAX_BYTES = 4096;
+export const REPORT_MAX_CHARS = 300;
 
 // Header marking our own "dev server is down" page, so its reload probe can tell it apart.
 export const DOWN_HEADER = "x-gg-preview-down";
@@ -96,7 +128,11 @@ export function injectionPoint(text: string): number | null {
  * a `<meta>` CSP in it can be removed), then the page script is added and the
  * rest streams as it arrives, so streamed (SSR/Suspense) pages aren't held back.
  */
-function injectStream(upRes: http.IncomingMessage, res: http.ServerResponse, inject: Buffer): void {
+function injectStream(
+  upRes: NodeJS.ReadableStream,
+  res: http.ServerResponse,
+  inject: Buffer,
+): void {
   let pending = Buffer.alloc(0);
   let done = false;
   const flush = (final: boolean): boolean => {
@@ -153,16 +189,253 @@ export function defaultDownPage(target: URL, inject: string): string {
 </body></html>`;
 }
 
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".cjs": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/plain; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".wasm": "application/wasm",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".pdf": "application/pdf",
+};
+
+/**
+ * The file a URL path names inside the served folders, first match wins:
+ * the file itself, its `index.html`, or `<path>.html`. Never leaves a root,
+ * and never serves dotfiles (`.env`) except under `.well-known`.
+ */
+export function resolveStatic(
+  roots: readonly string[],
+  urlPath: string,
+): { file: string } | { redirect: string } | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(urlPath.split("?")[0]!.split("#")[0]!);
+  } catch {
+    return null;
+  }
+  if (decoded.includes("\0") || decoded.includes("\\")) return null;
+  const segments = decoded.split("/").filter(Boolean);
+  if (segments.some((s) => s === ".." || (s.startsWith(".") && s !== ".well-known"))) return null;
+  for (const root of roots) {
+    const base = path.resolve(root);
+    const full = path.resolve(base, ...segments);
+    const rel = path.relative(base, full);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
+    const stat = statOrNull(full);
+    if (stat?.isFile()) return { file: full };
+    if (stat?.isDirectory()) {
+      const index = path.join(full, "index.html");
+      if (!statOrNull(index)?.isFile()) continue;
+      // Relative links in the index resolve against the folder only with the slash.
+      if (!decoded.endsWith("/")) return { redirect: `${urlPath.split("?")[0]}/` };
+      return { file: index };
+    }
+    if (segments.length > 0 && !path.extname(full) && statOrNull(`${full}.html`)?.isFile())
+      return { file: `${full}.html` };
+  }
+  return null;
+}
+
+function statOrNull(p: string): fs.Stats | null {
+  try {
+    return fs.statSync(p);
+  } catch {
+    return null;
+  }
+}
+
+/** Insert the page script into a whole HTML document (static mode). */
+export function injectHtml(html: string, inject: string): string {
+  const stripped = stripMetaCsp(html);
+  const at = injectionPoint(stripped);
+  return at === null ? stripped : stripped.slice(0, at) + inject + stripped.slice(at);
+}
+
+/** One line of untrusted page text, capped: it reaches the agent as information only. */
+export function cleanReport(raw: unknown): PageReport | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (r.kind !== "error" && r.kind !== "overlay") return null;
+  if (typeof r.message !== "string") return null;
+  const line = (s: string, max: number) => {
+    const one = s
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u001f\u007f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return one.length <= max ? one : `${one.slice(0, max - 1)}\u2026`;
+  };
+  const message = line(r.message, REPORT_MAX_CHARS);
+  if (!message) return null;
+  return {
+    kind: r.kind,
+    message,
+    ...(typeof r.page === "string" && r.page ? { page: line(r.page, 200) } : {}),
+  };
+}
+
 export function createPreviewProxy(opts: PreviewProxyOptions): PreviewProxy {
   const { target } = opts;
+  const roots = opts.roots && opts.roots.length > 0 ? opts.roots : null;
   const inject = Buffer.from(opts.inject);
   const port = (): number => (server.address() as AddressInfo | null)?.port ?? 0;
   const hostOk = (host: string | undefined): host is string =>
     typeof host === "string" && allowedHosts(port()).has(host.toLowerCase());
+  // A cross-site page could otherwise post fake errors to the agent.
+  const originOk = (origin: string | undefined): boolean =>
+    origin === undefined ||
+    origin === `http://localhost:${port()}` ||
+    origin === `http://127.0.0.1:${port()}`;
+  const liveStreams = new Set<http.ServerResponse>();
+  const hmrSockets = new Set<net.Socket>();
+  let lastHmrBytesAt = 0;
+
+  function handleLive(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const route = (req.url ?? "").split("?")[0];
+    if (route === `${LIVE_PREFIX}events` && req.method === "GET") {
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-store",
+        connection: "keep-alive",
+      });
+      res.write("retry: 1000\n\n");
+      liveStreams.add(res);
+      req.on("close", () => liveStreams.delete(res));
+      return;
+    }
+    if (route === `${LIVE_PREFIX}report` && req.method === "POST") {
+      if (!originOk(req.headers.origin)) {
+        res.writeHead(403, { "content-type": "text/plain" }).end("forbidden origin");
+        return;
+      }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      req.on("data", (c: Buffer) => {
+        if (res.headersSent) return;
+        size += c.length;
+        if (size > REPORT_MAX_BYTES) {
+          res
+            .writeHead(413, { "content-type": "text/plain", connection: "close" })
+            .end("too large");
+          return;
+        }
+        chunks.push(c);
+      });
+      req.on("end", () => {
+        if (res.headersSent) return;
+        let report: PageReport | null;
+        try {
+          report = cleanReport(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        } catch {
+          report = null;
+        }
+        if (!report) {
+          res.writeHead(400, { "content-type": "text/plain" }).end("bad report");
+          return;
+        }
+        res.writeHead(204).end();
+        try {
+          opts.onReport?.(report);
+        } catch {
+          // An observer must never break the page's request.
+        }
+      });
+      return;
+    }
+    res.writeHead(404, { "content-type": "text/plain" }).end("not found");
+  }
+
+  function serveStatic(
+    dirs: readonly string[],
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): void {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.writeHead(405, { allow: "GET, HEAD", "content-type": "text/plain" }).end();
+      return;
+    }
+    const found = resolveStatic(dirs, req.url ?? "/");
+    if (found && "redirect" in found) {
+      res.writeHead(301, { location: found.redirect, "cache-control": "no-store" }).end();
+      return;
+    }
+    if (!found) {
+      const page = isDocumentRequest(req);
+      res.writeHead(404, {
+        "content-type": page ? "text/html; charset=utf-8" : "text/plain",
+        "cache-control": "no-store",
+      });
+      res.end(
+        req.method === "HEAD"
+          ? undefined
+          : page
+            ? injectHtml(
+                "<!doctype html><html><head><title>Not found</title></head><body><p>Nothing here in the served folders.</p></body></html>",
+                opts.inject,
+              )
+            : "not found",
+      );
+      return;
+    }
+    const ext = path.extname(found.file).toLowerCase();
+    const type = MIME[ext] ?? "application/octet-stream";
+    const headers = { "content-type": type, "cache-control": "no-store" };
+    if (type.startsWith("text/html") && isDocumentRequest(req)) {
+      fs.readFile(found.file, "utf8", (err, html) => {
+        if (err) {
+          res.writeHead(500, { "content-type": "text/plain" }).end("can't read the file");
+          return;
+        }
+        res
+          .writeHead(200, headers)
+          .end(req.method === "HEAD" ? undefined : injectHtml(html, opts.inject));
+      });
+      return;
+    }
+    res.writeHead(200, headers);
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    const stream = fs.createReadStream(found.file);
+    stream.on("error", () => res.destroy());
+    stream.pipe(res);
+  }
 
   const server = http.createServer((req, res) => {
     if (!hostOk(req.headers.host)) {
       res.writeHead(403, { "content-type": "text/plain" }).end("forbidden host");
+      return;
+    }
+    if ((req.url ?? "").startsWith(LIVE_PREFIX)) {
+      handleLive(req, res);
+      return;
+    }
+    if (roots) {
+      serveStatic(roots, req, res);
       return;
     }
     const proxyHost = req.headers.host;
@@ -193,6 +466,8 @@ export function createPreviewProxy(opts: PreviewProxyOptions): PreviewProxy {
         delete out["content-encoding"];
         delete out["content-security-policy"];
         delete out["content-security-policy-report-only"];
+        // The app's preview panel shows the page in a frame, which this would refuse.
+        delete out["x-frame-options"];
         res.writeHead(upRes.statusCode ?? 200, out);
         injectStream(upRes, res, inject);
       },
@@ -221,11 +496,15 @@ export function createPreviewProxy(opts: PreviewProxyOptions): PreviewProxy {
 
   // Hot-reload websockets (Vite, Next, etc.) pass straight through.
   server.on("upgrade", (req: http.IncomingMessage, socket: net.Socket, head: Buffer) => {
-    if (!hostOk(req.headers.host)) {
+    if (!hostOk(req.headers.host) || roots) {
       socket.destroy();
       return;
     }
     const proxyHost = req.headers.host;
+    hmrSockets.add(socket);
+    // The page hanging up half-closes the socket: it no longer counts.
+    socket.on("end", () => hmrSockets.delete(socket));
+    socket.on("close", () => hmrSockets.delete(socket));
     const up = net.connect(Number(target.port || 80), target.hostname, () => {
       const headers = upstreamHeaders(req.headers, target, proxyHost);
       const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
@@ -235,6 +514,9 @@ export function createPreviewProxy(opts: PreviewProxyOptions): PreviewProxy {
       }
       up.write(`${lines.join("\r\n")}\r\n\r\n`);
       if (head?.length) up.write(head);
+      up.on("data", () => {
+        lastHmrBytesAt = Date.now();
+      });
       up.pipe(socket).pipe(up);
     });
     up.on("error", () => socket.destroy());
@@ -258,8 +540,16 @@ export function createPreviewProxy(opts: PreviewProxyOptions): PreviewProxy {
           resolve(port());
         });
       }),
+    reload: () => {
+      for (const res of liveStreams) res.write("event: reload\ndata: {}\n\n");
+      return liveStreams.size;
+    },
+    liveClients: () => liveStreams.size,
+    hmr: () => ({ sockets: hmrSockets.size, lastBytesAt: lastHmrBytesAt }),
     close: () =>
       new Promise((resolve) => {
+        for (const res of liveStreams) res.end();
+        liveStreams.clear();
         // Keep-alive and upgraded sockets would hold close() open forever.
         for (const s of sockets) s.destroy();
         server.close(() => resolve());

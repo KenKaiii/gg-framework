@@ -1,4 +1,3 @@
-import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, Text } from "ink";
 import type * as InkModule from "ink";

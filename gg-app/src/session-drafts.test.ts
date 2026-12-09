@@ -1,0 +1,83 @@
+// @vitest-environment jsdom
+import { act, renderHook } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  DRAFTS_KEY,
+  MAX_DRAFTS,
+  draftKey,
+  readDrafts,
+  useSessionDrafts,
+  withDraft,
+} from "./session-drafts";
+
+function useComposer(initialKey: string | null) {
+  const [key, setKey] = useState(initialKey);
+  const [input, setInput] = useState("");
+  useSessionDrafts(key, input, setInput, localStorage);
+  return { input, setInput, setKey };
+}
+
+afterEach(() => localStorage.clear());
+
+describe("useSessionDrafts", () => {
+  // Regression: text typed in one session stayed in the box after switching to another.
+  it("keeps each session's text with that session across switches", () => {
+    const { result } = renderHook(() => useComposer("/s/a.jsonl"));
+    act(() => result.current.setInput("draft for A"));
+    act(() => result.current.setKey(null));
+    act(() => result.current.setKey("/s/b.jsonl"));
+    expect(result.current.input).toBe("");
+    act(() => result.current.setInput("draft for B"));
+    act(() => result.current.setKey(null));
+    act(() => result.current.setKey("/s/a.jsonl"));
+    expect(result.current.input).toBe("draft for A");
+    act(() => result.current.setKey("/s/b.jsonl"));
+    expect(result.current.input).toBe("draft for B");
+  });
+
+  it("keeps the text when a new session gets its file on its first message", () => {
+    const { result } = renderHook(() => useComposer("new:main:code:/p"));
+    act(() => result.current.setInput("follow-up"));
+    act(() => result.current.setKey("/s/new.jsonl"));
+    expect(result.current.input).toBe("follow-up");
+    expect(readDrafts(localStorage)["new:main:code:/p"]).toBeUndefined();
+  });
+
+  it("swaps when leaving a new session for a saved one", () => {
+    const { result } = renderHook(() => useComposer("new:main:code:/p"));
+    act(() => result.current.setInput("unsent idea"));
+    act(() => result.current.setKey(null));
+    act(() => result.current.setKey("/s/a.jsonl"));
+    expect(result.current.input).toBe("");
+    act(() => result.current.setKey(null));
+    act(() => result.current.setKey("new:main:code:/p"));
+    expect(result.current.input).toBe("unsent idea");
+  });
+
+  it("brings a saved draft back when the window opens its session", () => {
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify({ "/s/a.jsonl": "from last time" }));
+    const { result } = renderHook(() => useComposer("/s/a.jsonl"));
+    expect(result.current.input).toBe("from last time");
+  });
+});
+
+describe("draft helpers", () => {
+  it("keys a saved session by its file and a new one by window, mode and folder", () => {
+    expect(draftKey({ sessionPath: "/s/a.jsonl.gz", cwd: "/p", mode: "code" }, "main")).toBe(
+      "/s/a.jsonl",
+    );
+    expect(draftKey({ sessionPath: "", cwd: "/p", mode: "chat" }, "project-2")).toBe(
+      "new:project-2:chat:/p",
+    );
+    expect(draftKey(null, "main")).toBeNull();
+  });
+
+  it("drops empty drafts and keeps only the newest", () => {
+    expect(withDraft({ a: "x" }, "a", "  ")).toEqual({});
+    let drafts: Record<string, string> = {};
+    for (let i = 0; i <= MAX_DRAFTS; i++) drafts = withDraft(drafts, `k${i}`, "t");
+    expect(Object.keys(drafts)).toHaveLength(MAX_DRAFTS);
+    expect(drafts.k0).toBeUndefined();
+  });
+});

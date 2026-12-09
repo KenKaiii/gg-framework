@@ -1,0 +1,135 @@
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { sessionKey } from "./session-marks";
+
+// Unsent composer text, kept per session so switching sessions never carries
+// one session's draft into another. Saved on this computer (localStorage), so
+// a draft also survives a restart.
+
+export const DRAFTS_KEY = "gg-composer-drafts";
+/** The most drafts kept; the oldest go first. */
+export const MAX_DRAFTS = 50;
+const SAVE_DELAY_MS = 250;
+/** Keys for a session with no file yet. */
+export const NEW_DRAFT_PREFIX = "new:";
+const NEW_PREFIX = NEW_DRAFT_PREFIX;
+
+/**
+ * Pure: whose draft the composer holds. A saved session is its file; a new one
+ * (no file until its first message) is this window's new session in that folder.
+ */
+export function draftKey(
+  state: { sessionPath?: string; cwd: string; mode: string } | null,
+  windowLabel: string,
+): string | null {
+  if (!state) return null;
+  const path = state.sessionPath?.trim();
+  return path ? sessionKey(path) : `${NEW_PREFIX}${windowLabel}:${state.mode}:${state.cwd}`;
+}
+
+export function readDrafts(storage: Storage): Record<string, string> {
+  try {
+    const raw = JSON.parse(storage.getItem(DRAFTS_KEY) ?? "{}") as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    return Object.fromEntries(
+      Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === "string"),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** Pure: the drafts with `key` set to `text` (removed when empty), newest last, capped. */
+export function withDraft(
+  drafts: Readonly<Record<string, string>>,
+  key: string,
+  text: string,
+): Record<string, string> {
+  const next = { ...drafts };
+  delete next[key];
+  if (text.trim() !== "") next[key] = text;
+  const keys = Object.keys(next);
+  for (const old of keys.slice(0, Math.max(0, keys.length - MAX_DRAFTS))) delete next[old];
+  return next;
+}
+
+function saveDraft(storage: Storage, key: string, text: string): void {
+  try {
+    storage.setItem(DRAFTS_KEY, JSON.stringify(withDraft(readDrafts(storage), key, text)));
+  } catch {
+    // Storage full or unavailable: the draft just isn't kept.
+  }
+}
+
+/**
+ * Keep the composer's text with its session: switching away saves it,
+ * switching back brings it back. A new session that gets its file on its
+ * first message keeps the draft being typed (it's the same session).
+ */
+export function useSessionDrafts(
+  key: string | null,
+  input: string,
+  setInput: (text: string) => void,
+  storage: Storage = localStorage,
+): void {
+  const ownerRef = useRef<string | null>(null);
+  // Set while the window is between sessions (state cleared for a switch).
+  const switchingRef = useRef(false);
+  const inputRef = useRef(input);
+  // Layout effects run before the effects below, so they see the latest text.
+  useLayoutEffect(() => {
+    inputRef.current = input;
+  }, [input]);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flush = (): void => {
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    if (ownerRef.current !== null) saveDraft(storage, ownerRef.current, inputRef.current);
+  };
+
+  useEffect(() => {
+    if (key === null) {
+      if (ownerRef.current !== null) switchingRef.current = true;
+      return;
+    }
+    const owner = ownerRef.current;
+    const switching = switchingRef.current;
+    switchingRef.current = false;
+    if (owner === key) return;
+    if (owner === null) {
+      ownerRef.current = key;
+      if (inputRef.current === "") {
+        const saved = readDrafts(storage)[key];
+        if (saved) setInput(saved);
+      }
+      return;
+    }
+    if (!switching && owner.startsWith(NEW_PREFIX) && !key.startsWith(NEW_PREFIX)) {
+      // The new session saved its first message: same session, same draft.
+      saveDraft(storage, owner, "");
+      ownerRef.current = key;
+      saveDraft(storage, key, inputRef.current);
+      return;
+    }
+    flush();
+    ownerRef.current = key;
+    setInput(readDrafts(storage)[key] ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  useEffect(() => {
+    if (ownerRef.current === null) return;
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(flush, SAVE_DELAY_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [input]);
+
+  useEffect(() => {
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}

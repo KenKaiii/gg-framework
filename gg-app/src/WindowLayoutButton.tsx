@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { AppWindowIcon } from "@phosphor-icons/react";
+import { SolarIcon } from "./SolarIcon";
 import { setupWindows, arrangeAllWindows } from "./agent";
 import { supportsNativeSelectPopup } from "./platform";
 import { playSound } from "./sounds";
-import { theme } from "./theme";
 
 /**
  * Titlebar control that tiles the app into a 2-, 4-, or 6-window grid, or
@@ -12,10 +11,8 @@ import { theme } from "./theme";
  * regressions that can open a list without allowing a selection.
  */
 export function WindowLayoutButton({
-  onArrange,
   label,
 }: {
-  onArrange?: () => void;
   /** Show a text label beside the icon (the deck's ⋯ keypad). */
   label?: string;
 }): React.ReactElement {
@@ -60,7 +57,6 @@ export function WindowLayoutButton({
       } else {
         const count = Number(choice);
         if (count > 1) {
-          onArrange?.();
           playSound("hover");
         }
         await setupWindows(count);
@@ -92,7 +88,7 @@ export function WindowLayoutButton({
     return (
       <span className="winlayout">
         <span className="winlayout-icon-btn btn btn-ghost btn-sm btn-nav-icon" aria-hidden="true">
-          <AppWindowIcon size={16} />
+          <SolarIcon name="window" />
           {label && <span className="winlayout-label">{label}</span>}
         </span>
         <select
@@ -130,7 +126,7 @@ export function WindowLayoutButton({
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((current) => !current)}
       >
-        <AppWindowIcon size={16} />
+        <SolarIcon name="window" />
         {label && <span className="winlayout-label">{label}</span>}
       </button>
       {open && (
@@ -142,7 +138,6 @@ export function WindowLayoutButton({
             role="menu"
             aria-label="Window layout"
             onKeyDown={moveMenuFocus}
-            style={{ background: theme.surface2, borderColor: theme.border }}
           >
             <button role="menuitem" className="winlayout-item" onClick={() => void run("2")}>
               2 windows

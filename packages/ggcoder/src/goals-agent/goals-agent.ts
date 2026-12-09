@@ -1,5 +1,8 @@
 import type { AgentTool } from "@kenkaiiii/gg-agent";
-import { AgentSession, type AgentSessionOptions } from "../core/agent-session.js";
+import {
+  AgentSession,
+  type AgentSessionOptions,
+} from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import {
   GOAL_HOLD_OPTION,
   GOAL_START_OPTION,
@@ -7,31 +10,12 @@ import {
   renderGoalPrompt,
   type GoalBriefExtras,
   type GoalRecord,
-} from "../core/goals-store.js";
-import { collectProjectContext } from "../system-prompt.js";
-import { getModel, withoutPaidTier } from "../core/model-registry.js";
-import type { ChildModelPick } from "../core/subagent-manager.js";
-import { holdGoalRun } from "../core/goal-run-marker.js";
+} from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
+import { collectProjectContext } from "@kenkaiiii/gg-engine/internal/system-prompt.js";
+import { getModel, withoutPaidTier } from "@kenkaiiii/gg-core";
+import type { ChildModelPick } from "@kenkaiiii/gg-engine/internal/core/subagent-manager.js";
+import { holdGoalRun } from "@kenkaiiii/gg-engine/internal/core/goal-run-marker.js";
 import { GOAL_TEAM } from "./goal-team.js";
-
-/**
- * Little Ken's faces in the Workers view's dialogue box. GG Goals picks one
- * for the spoken line it ends a message with (`[ken:face] …`). Must match
- * KEN_FACES in gg-app/src/goal-ken-talk.ts, which reads the line (an unknown
- * face falls back to neutral there).
- */
-export const KEN_FACES = [
-  "neutral",
-  "happy",
-  "excited",
-  "thinking",
-  "focused",
-  "surprised",
-  "worried",
-  "sad",
-  "proud",
-  "wink",
-] as const;
 
 /**
  * GG Goals: the orchestrator a Goal window talks to. It is its own agent, not
@@ -65,17 +49,7 @@ export const GOALS_SYSTEM_PROMPT = `You are GG Goals, inside GG Coder. The user 
 
 ## Talking to the user
 
-Plain words, short paragraphs, no jargon the user did not use. Lead with the answer or the outcome. Use ask_user for real decisions, with your recommendation marked; never ask in prose what a clickable choice can answer.
-
-## Your line on the farm
-
-Once the goal has started, the user often watches the Workers view instead of the chat, where you are little Ken on a farm with a dialogue box that pops up now and then. Short progress notes between tool calls are said there as they are, so keep those to one plain sentence or two. After the start, the message that ends your turn (your summary, a blocker, a question) always ends with one spoken line for it, as its very last line and nowhere else, in exactly this form:
-
-[ken:face] what you'd say out loud
-
-- face is one of: ${KEN_FACES.join(", ")}. Match the moment: focused while working, happy when a part is done, proud when a result beats the target, surprised when you find something, worried about a risk, sad when something failed, excited when the goal is reached, thinking when weighing a choice, wink for a tip, neutral otherwise.
-- The line is one or two short sentences (under 120 characters) of plain speech, the gist for someone glancing over: no Markdown, tables, code, file paths or links. For example: [ken:happy] Images done. Mobile load is down to 1.4 seconds.
-- The chat hides this line, so never refer to it, and keep everything the user needs in the message itself. Skip it before the start.`;
+Plain words, short paragraphs, no jargon the user did not use. Lead with the answer or the outcome. Use ask_user for real decisions, with your recommendation marked; never ask in prose what a clickable choice can answer.`;
 
 /** Agent tools GG Goals always has, instead of finding them via tool_search. */
 export const GOALS_CORE_TOOLS: readonly string[] = [

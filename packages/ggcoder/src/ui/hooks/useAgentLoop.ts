@@ -22,22 +22,22 @@ import {
   ToolCallProgressTracker,
   type CycleDetection,
   type LoopBreakStats,
-} from "../../core/loop-breaker.js";
+} from "@kenkaiiii/gg-engine/internal/core/loop-breaker.js";
 import {
   resolveSessionToolResultCharLimit,
   resolveSessionTurnToolResultCharLimit,
-} from "../../core/agent-session.js";
-import { claudeCodeLoop } from "../../core/claude-code/loop.js";
-import type { ClaudeCodeProcess } from "../../core/claude-code/complete.js";
+} from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
+import { claudeCodeLoop } from "@kenkaiiii/gg-engine/internal/core/claude-code/loop.js";
+import type { ClaudeCodeProcess } from "@kenkaiiii/gg-engine/internal/core/claude-code/complete.js";
 import {
   CLAUDE_CODE_SEED_CHARS,
   claudeCodeResumeId,
   type ClaudeCodeSessionState,
-} from "../../core/claude-code/session-sync.js";
-import { flagUntrustedToolResult } from "../../core/injection-detect.js";
-import { log } from "../../core/logger.js";
-import { recordUserDecision } from "../../core/regrounding.js";
-import { wrapSteeringContent } from "../../core/steering.js";
+} from "@kenkaiiii/gg-engine/internal/core/claude-code/session-sync.js";
+import { flagUntrustedToolResult } from "@kenkaiiii/gg-engine/internal/core/injection-detect.js";
+import { log } from "@kenkaiiii/gg-core";
+import { recordUserDecision } from "@kenkaiiii/gg-engine/internal/core/regrounding.js";
+import { wrapSteeringContent } from "@kenkaiiii/gg-engine/internal/core/steering.js";
 
 /** Extract plain text from this run's user input — the verbatim request that
  *  the re-grounding hook re-pins after a compaction. Captured at run start so

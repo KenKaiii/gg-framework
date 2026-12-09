@@ -178,12 +178,17 @@ export function useTranscriptScroll({
   // Anything that re-pins the chat to the bottom without a scroll (a session
   // reset, a hydrate, a project switch) also drops the reader's scrolled-up
   // state: a short new chat never scrolls, so no scroll event would.
+  //
+  // Only a value that is actually off gets set. While a transition is pending
+  // on App (the opening history), a no-op set still forces an urgent render,
+  // which re-applies queued item updates into a new `items` array and runs
+  // this again: an endless loop that blanked the window.
   useLayoutEffect(() => {
     if (!stickToBottomRef.current) return;
-    setFollowing(true);
-    setSeenUpToId(null);
-    setWindowStartId(null);
-  }, [items]);
+    if (!following) setFollowing(true);
+    if (seenUpToId !== null) setSeenUpToId(null);
+    if (windowStartId !== null) setWindowStartId(null);
+  }, [items, following, seenUpToId, windowStartId]);
 
   useEffect(() => () => cancelTeleportRef.current?.(), []);
   const jumpTo = useCallback(
@@ -248,30 +253,38 @@ export function useTranscriptScroll({
     return () => observer.disconnect();
   }, [openAskPromptId, windowStart, scrollRef]);
 
-  // "You have a new question": dissolve to the open question, with a little
-  // room above it, mounting its page of history first if it was unloaded.
-  const jumpToAsk = useCallback(() => {
-    const askId = openAskId;
-    const promptId = openAskPromptId;
-    if (askId === null || promptId === null) return;
-    jumpTo((el) => {
-      const selector = `.ask-band[data-ask-prompt="${CSS.escape(promptId)}"]`;
-      // Reading it means leaving the bottom: stop following, and count what is
-      // below it as already seen, so the "new chats" pill doesn't pop up too.
-      stickToBottomRef.current = false;
-      const { items: all } = windowRef.current;
-      flushSync(() => {
-        setFollowing(false);
-        setSeenUpToId(all[all.length - 1]?.id ?? null);
-        if (!el.querySelector(selector)) setWindowStartId(askId);
+  // "You have a new question": dissolve to the open question (or the one asked
+  // as `target`, by its prompt id), with a little room above it, mounting its
+  // page of history first if it was unloaded.
+  const jumpToAsk = useCallback(
+    (target?: unknown) => {
+      const wanted =
+        typeof target === "string"
+          ? windowRef.current.items.find((it) => it.kind === "ask" && it.prompt.id === target)
+          : undefined;
+      const askId = wanted ? wanted.id : openAskId;
+      const promptId = typeof target === "string" && wanted ? target : openAskPromptId;
+      if (askId === null || promptId === null) return;
+      jumpTo((el) => {
+        const selector = `.ask-band[data-ask-prompt="${CSS.escape(promptId)}"]`;
+        // Reading it means leaving the bottom: stop following, and count what is
+        // below it as already seen, so the "new chats" pill doesn't pop up too.
+        stickToBottomRef.current = false;
+        const { items: all } = windowRef.current;
+        flushSync(() => {
+          setFollowing(false);
+          setSeenUpToId(all[all.length - 1]?.id ?? null);
+          if (!el.querySelector(selector)) setWindowStartId(askId);
+        });
+        const band = el.querySelector(selector);
+        if (!band) return;
+        // The reply the question belongs to sits just above it: keep a line of it.
+        el.scrollTop += band.getBoundingClientRect().top - el.getBoundingClientRect().top - 56;
+        lastScrollTopRef.current = el.scrollTop;
       });
-      const band = el.querySelector(selector);
-      if (!band) return;
-      // The reply the question belongs to sits just above it: keep a line of it.
-      el.scrollTop += band.getBoundingClientRect().top - el.getBoundingClientRect().top - 56;
-      lastScrollTopRef.current = el.scrollTop;
-    });
-  }, [jumpTo, openAskId, openAskPromptId]);
+    },
+    [jumpTo, openAskId, openAskPromptId],
+  );
   return {
     stickToBottomRef,
     lastScrollTopRef,

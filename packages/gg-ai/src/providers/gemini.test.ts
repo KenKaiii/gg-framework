@@ -366,8 +366,7 @@ describe("streamGemini", () => {
 
     const result = streamGemini({
       provider: "gemini",
-      // The registry id for 3.5 Flash; the public API calls it gemini-3.5-flash.
-      model: "gemini-3-flash",
+      model: "gemini-4-neon",
       apiKey: "aistudio-key",
       baseUrl: "https://generativelanguage.googleapis.com/v1beta",
       promptCacheKey: "ggcoder:session-1",
@@ -379,7 +378,7 @@ describe("streamGemini", () => {
 
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
     expect(String(url)).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent",
     );
     const headers = init.headers as Record<string, string>;
     expect(headers["x-goog-api-key"]).toBe("aistudio-key");
@@ -527,5 +526,76 @@ describe("streamGemini", () => {
     });
 
     await expect(result.response).resolves.toMatchObject({ usage: expectedUsage });
+  });
+});
+
+describe("streamGemini thought signatures", () => {
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("keeps a call's real signature and replays it instead of the bypass value", async () => {
+    const body = `data: ${JSON.stringify({
+      candidates: [
+        {
+          content: {
+            parts: [
+              { text: "plan", thought: true },
+              {
+                functionCall: { id: "call_9", name: "read", args: { file_path: "a.ts" } },
+                thoughtSignature: "real-signature",
+              },
+            ],
+          },
+          finishReason: "STOP",
+        },
+      ],
+    })}\n\n`;
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }),
+      );
+    const first = await streamGemini({
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+      apiKey: "k",
+      messages: [{ role: "user", content: "hi" }],
+    }).response;
+    const call = (first.message.content as { type: string }[]).find((p) => p.type === "tool_call");
+    expect(call).toMatchObject({ id: "call_9", thoughtSignature: "real-signature" });
+
+    const replay = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    globalThis.fetch = replay;
+    await streamGemini({
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+      apiKey: "k",
+      streaming: false,
+      messages: [
+        { role: "user", content: "hi" },
+        first.message,
+        {
+          role: "tool",
+          content: [{ type: "tool_result", toolCallId: "call_9", content: "file" }],
+        },
+      ],
+    }).response;
+    const sent = JSON.parse((replay.mock.calls[0] as [URL, RequestInit])[1].body as string);
+    expect(sent.contents[1]).toEqual({
+      role: "model",
+      parts: [
+        {
+          functionCall: { id: "call_9", name: "read", args: { file_path: "a.ts" } },
+          thoughtSignature: "real-signature",
+        },
+      ],
+    });
   });
 });

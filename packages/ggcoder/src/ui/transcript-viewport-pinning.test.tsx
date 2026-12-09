@@ -1,4 +1,3 @@
-import React from "react";
 import { render, renderToString, Text } from "ink";
 import { beforeEach, describe, expect, it } from "vitest";
 import stripAnsi from "strip-ansi";

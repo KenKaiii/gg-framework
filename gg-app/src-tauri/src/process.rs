@@ -352,10 +352,216 @@ pub(crate) fn prune_sidecar_ledger(ledger: &HashSet<i32>, snapshot: &[ProcInfo])
     let _ = std::fs::write(&path, format!("{body}\n"));
 }
 
-/// Snapshot the process table, classify orphaned sidecar trees, and force-kill
-/// each. Best-effort + logged; never panics. Runs once at startup before any
-/// sidecar is spawned.
-pub(crate) fn sweep_orphan_sidecars() {
+// ── Background-command ledger ───────────────────────────────────────────────
+// Background commands (the agent's `run_in_background`, a worktree's setup) run
+// in their OWN process groups, so stopping a foreground command never takes
+// them down. Whoever started them stops them on a clean exit. If that process
+// is killed instead, they are in no sidecar group and match no name, so every
+// owner keeps a small file under `~/.gg/bg/ledger` listing what it has running
+// (gg-engine `process-manager.ts`), and the sweep stops what a dead owner left.
+
+/// One owner's file: its pid and the background commands it had running.
+#[derive(serde::Deserialize, Debug, Clone)]
+pub(crate) struct BgLedger {
+    pub(crate) owner: i32,
+    #[serde(default)]
+    pub(crate) processes: Vec<BgEntry>,
+}
+
+#[derive(serde::Deserialize, Debug, Clone)]
+pub(crate) struct BgEntry {
+    pub(crate) pid: i32,
+    /// When the command was started, in Unix milliseconds.
+    #[serde(rename = "startedAt")]
+    pub(crate) started_at: i64,
+}
+
+/// How far a process's start time may sit from its ledger entry and still be
+/// the same process: `ps` reports elapsed time in whole seconds.
+const BG_START_TOLERANCE_MS: i64 = 5_000;
+
+pub(crate) fn bg_ledger_dir() -> PathBuf {
+    home_dir().join(".gg").join("bg").join("ledger")
+}
+
+/// Every readable ledger file with its path. A missing folder or a damaged
+/// file is skipped: the sweep is best-effort.
+pub(crate) fn read_bg_ledgers(dir: &Path) -> Vec<(PathBuf, BgLedger)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(&path).ok()?;
+            let ledger = serde_json::from_str::<BgLedger>(&text).ok()?;
+            Some((path, ledger))
+        })
+        .collect()
+}
+
+/// Pure: is this ledger's owner gone? `dead_owners` names owners the caller
+/// knows are dead (or is killing) even though they are still in the snapshot.
+pub(crate) fn bg_owner_dead(snapshot: &[ProcInfo], owner: i32, dead_owners: &HashSet<i32>) -> bool {
+    owner > 1 && (dead_owners.contains(&owner) || !snapshot.iter().any(|p| p.pid == owner))
+}
+
+/// Pure (no I/O beyond `started_ms`): the background commands to kill, each
+/// with its process group and descendants.
+///
+/// A ledgered command is killed only when BOTH hold:
+///
+/// 1. **Its owner is dead** (`bg_owner_dead`). A live owner still manages its
+///    own commands, and an unrelated process that recycled the owner's pid
+///    makes it look alive, which only ever errs towards leaving things running.
+/// 2. **The pid is still that command**, not a process that recycled the pid:
+///    where a start time is available (Unix), it leads its own process group
+///    and started within `BG_START_TOLERANCE_MS` of the ledger entry; where it
+///    is not (Windows), its parent pid is still the dead owner's, which Windows
+///    never rewrites.
+pub(crate) fn bg_killset(
+    snapshot: &[ProcInfo],
+    self_pid: i32,
+    ledgers: &[BgLedger],
+    dead_owners: &HashSet<i32>,
+    started_ms: &dyn Fn(i32) -> Option<i64>,
+) -> Vec<i32> {
+    let by_pid: HashMap<i32, &ProcInfo> = snapshot.iter().map(|p| (p.pid, p)).collect();
+    let mut roots: HashSet<i32> = HashSet::new();
+    for ledger in ledgers {
+        if !bg_owner_dead(snapshot, ledger.owner, dead_owners) {
+            continue;
+        }
+        for entry in &ledger.processes {
+            if entry.pid <= 1 || entry.pid == self_pid {
+                continue;
+            }
+            let Some(p) = by_pid.get(&entry.pid) else {
+                continue;
+            };
+            let same_process = match started_ms(p.pid) {
+                Some(ms) => {
+                    (p.pgid == 0 || p.pgid == p.pid)
+                        && (ms - entry.started_at).abs() <= BG_START_TOLERANCE_MS
+                }
+                None => p.ppid == ledger.owner,
+            };
+            if same_process {
+                roots.insert(p.pid);
+            }
+        }
+    }
+
+    let mut killset: HashSet<i32> = roots.clone();
+    let mut parent_children: HashMap<i32, Vec<i32>> = HashMap::new();
+    for p in snapshot {
+        parent_children.entry(p.ppid).or_default().push(p.pid);
+        // The command's own group: a dev server and everything it started.
+        if p.pgid > 1 && roots.contains(&p.pgid) && p.pid != self_pid {
+            killset.insert(p.pid);
+        }
+    }
+    let mut stack: Vec<i32> = killset.iter().copied().collect();
+    while let Some(parent) = stack.pop() {
+        for &child in parent_children.get(&parent).into_iter().flatten() {
+            if child != self_pid && killset.insert(child) {
+                stack.push(child);
+            }
+        }
+    }
+    let mut result: Vec<i32> = killset.into_iter().collect();
+    result.sort_unstable();
+    result
+}
+
+/// Pure parser for `ps -o etime=`: `[[dd-]hh:]mm:ss`, as seconds.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn parse_etime(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let (days, clock) = match text.split_once('-') {
+        Some((days, clock)) => (days.parse::<i64>().ok()?, clock),
+        None => (0, text),
+    };
+    let parts: Vec<i64> = clock
+        .split(':')
+        .map(|part| part.parse::<i64>().ok())
+        .collect::<Option<_>>()?;
+    let (hours, minutes, seconds) = match parts[..] {
+        [m, s] => (0, m, s),
+        [h, m, s] => (h, m, s),
+        _ => return None,
+    };
+    if days < 0 || hours < 0 || minutes < 0 || seconds < 0 {
+        return None;
+    }
+    Some(((days * 24 + hours) * 60 + minutes) * 60 + seconds)
+}
+
+/// When a live process started, in Unix milliseconds (whole-second precision).
+#[cfg(unix)]
+pub(crate) fn process_started_ms(pid: i32) -> Option<i64> {
+    let output = Command::new("ps")
+        .args(["-o", "etime=", "-p", &pid.to_string()])
+        .output()
+        .ok()?;
+    let elapsed = parse_etime(&String::from_utf8_lossy(&output.stdout))?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis() as i64;
+    Some(now - elapsed * 1000)
+}
+
+/// Windows has no cheap start time here; `bg_killset` checks the parent pid.
+#[cfg(not(unix))]
+pub(crate) fn process_started_ms(_pid: i32) -> Option<i64> {
+    None
+}
+
+/// Stop the background commands of owners that died without stopping them, and
+/// drop those owners' ledger files. `dead_owners`: see `bg_owner_dead`.
+fn sweep_orphan_background(
+    dir: &Path,
+    snapshot: &[ProcInfo],
+    self_pid: i32,
+    dead_owners: &HashSet<i32>,
+) {
+    let files = read_bg_ledgers(dir);
+    if files.is_empty() {
+        return;
+    }
+    let ledgers: Vec<BgLedger> = files.iter().map(|(_, ledger)| ledger.clone()).collect();
+    let killset = bg_killset(
+        snapshot,
+        self_pid,
+        &ledgers,
+        dead_owners,
+        &process_started_ms,
+    );
+    for pid in &killset {
+        let cmd = snapshot
+            .iter()
+            .find(|p| &p.pid == pid)
+            .map(|p| p.command.as_str())
+            .unwrap_or("?");
+        log::info!("orphan sweep: killing leftover background pid {pid}: {cmd}");
+        force_kill_pid(*pid);
+    }
+    for (path, ledger) in &files {
+        if bg_owner_dead(snapshot, ledger.owner, dead_owners) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Snapshot the process table, classify orphaned sidecar trees and leftover
+/// background commands, and force-kill each. Best-effort + logged; never
+/// panics. Runs at startup before any sidecar is spawned, and when the daemon
+/// dies: `dead_daemon` is then its pid, known dead even if a snapshot taken
+/// this instant still lists it.
+pub(crate) fn sweep_orphan_sidecars(dead_daemon: Option<i32>) {
     let Some(snapshot) = process_snapshot() else {
         log::warn!("orphan sweep: process listing unavailable, skipping");
         return;
@@ -366,11 +572,9 @@ pub(crate) fn sweep_orphan_sidecars() {
     let killset = orphan_killset(&snapshot, self_pid, &ledger);
     if killset.is_empty() {
         log::info!("orphan sweep: no stale sidecars found");
-        prune_sidecar_ledger(&ledger, &snapshot);
-        return;
+    } else {
+        log::info!("orphan sweep: killing {} stale process(es)", killset.len());
     }
-
-    log::info!("orphan sweep: killing {} stale process(es)", killset.len());
     for pid in &killset {
         let cmd = snapshot
             .iter()
@@ -380,6 +584,10 @@ pub(crate) fn sweep_orphan_sidecars() {
         log::info!("orphan sweep: killing pid {pid}: {cmd}");
         force_kill_pid(*pid);
     }
+    // A sidecar being killed here is as good as dead: its commands go too.
+    let mut dead_owners: HashSet<i32> = killset.iter().copied().collect();
+    dead_owners.extend(dead_daemon);
+    sweep_orphan_background(&bg_ledger_dir(), &snapshot, self_pid, &dead_owners);
     prune_sidecar_ledger(&ledger, &snapshot);
 }
 
@@ -747,5 +955,264 @@ mod tests {
         // Live sidecar (6001) must NOT be killed.
         assert!(!killset.contains(&6001));
         assert_eq!(killset.len(), 2);
+    }
+
+    // ── bg_killset: leftover background commands ─────────────────────────────
+
+    const T0: i64 = 1_800_000_000_000;
+
+    fn bg_ledger(owner: i32, entries: &[(i32, i64)]) -> BgLedger {
+        BgLedger {
+            owner,
+            processes: entries
+                .iter()
+                .map(|&(pid, started_at)| BgEntry { pid, started_at })
+                .collect(),
+        }
+    }
+
+    /// Start times for the given pids; any other pid has none (as on Windows).
+    fn starts(pairs: &[(i32, i64)]) -> impl Fn(i32) -> Option<i64> {
+        let map: HashMap<i32, i64> = pairs.iter().copied().collect();
+        move |pid| map.get(&pid).copied()
+    }
+
+    fn none_dead() -> HashSet<i32> {
+        HashSet::new()
+    }
+
+    #[test]
+    fn a_dead_daemons_background_commands_are_killed_with_their_groups() {
+        // Daemon 500 was SIGKILLed. Its dev server (700) leads its own group,
+        // with a child in the group (701) and one that left it (702 under 701).
+        let snap = vec![
+            proc(100, 1, "gg-app"),
+            proc(700, 1, "bash -c pnpm dev"),
+            proc_g(701, 700, 700, "node vite"),
+            proc_g(702, 701, 702, "esbuild --service"),
+            proc(900, 1, "unrelated daemon"),
+        ];
+        let ledgers = [bg_ledger(500, &[(700, T0)])];
+        let ks = bg_killset(
+            &snap,
+            100,
+            &ledgers,
+            &none_dead(),
+            &starts(&[(700, T0 + 900)]),
+        );
+        assert_eq!(ks, vec![700, 701, 702]);
+    }
+
+    #[test]
+    fn a_live_owners_commands_are_left_alone() {
+        // Owner 500 (a running daemon, or a CLI in a terminal) is alive.
+        let snap = vec![
+            proc(100, 1, "gg-app"),
+            proc(500, 100, "ggnode app-sidecar.mjs"),
+            proc(700, 500, "bash -c pnpm dev"),
+        ];
+        let ledgers = [bg_ledger(500, &[(700, T0)])];
+        let ks = bg_killset(&snap, 100, &ledgers, &none_dead(), &starts(&[(700, T0)]));
+        assert!(ks.is_empty());
+    }
+
+    #[test]
+    fn a_recycled_pid_is_never_killed() {
+        // The command exited after its owner died; pid 700 now belongs to a
+        // process that started an hour later and looks just like a daemon.
+        let snap = vec![proc(100, 1, "gg-app"), proc(700, 1, "postgres")];
+        let ledgers = [bg_ledger(500, &[(700, T0)])];
+        let ks = bg_killset(
+            &snap,
+            100,
+            &ledgers,
+            &none_dead(),
+            &starts(&[(700, T0 + 3_600_000)]),
+        );
+        assert!(ks.is_empty());
+    }
+
+    #[test]
+    fn a_pid_that_no_longer_leads_its_group_is_not_the_command() {
+        // Same start second, but 700 now sits in someone else's group.
+        let snap = vec![proc(100, 1, "gg-app"), proc_g(700, 1, 650, "worker")];
+        let ledgers = [bg_ledger(500, &[(700, T0)])];
+        let ks = bg_killset(&snap, 100, &ledgers, &none_dead(), &starts(&[(700, T0)]));
+        assert!(ks.is_empty());
+    }
+
+    #[test]
+    fn a_daemon_known_dead_counts_as_dead_while_still_listed() {
+        // The crash handler runs the instant the daemon dies: a snapshot can
+        // still list it, and its commands still name it as their parent.
+        let snap = vec![
+            proc(100, 1, "gg-app"),
+            proc(500, 100, "ggnode app-sidecar.mjs"),
+            proc(700, 500, "bash -c pnpm dev"),
+        ];
+        let ledgers = [bg_ledger(500, &[(700, T0)])];
+        let dead: HashSet<i32> = [500].into_iter().collect();
+        let ks = bg_killset(&snap, 100, &ledgers, &dead, &starts(&[(700, T0)]));
+        assert_eq!(ks, vec![700]);
+    }
+
+    #[test]
+    fn without_start_times_the_parent_link_identifies_the_command() {
+        // Windows: no process groups (pgid 0), no start time, and a dead
+        // parent's pid stays on its children.
+        let win = |pid, ppid, command: &str| proc_g(pid, ppid, 0, command);
+        let snap = vec![
+            win(100, 4, "gg-app.exe"),
+            win(700, 500, "bash.exe -c pnpm dev"),
+            win(701, 700, "node.exe vite"),
+            // Recycled: pid 710 is ledgered too, but its parent is not 500.
+            win(710, 4, "svchost.exe"),
+        ];
+        let ledgers = [bg_ledger(500, &[(700, T0), (710, T0)])];
+        let ks = bg_killset(&snap, 100, &ledgers, &none_dead(), &starts(&[]));
+        assert_eq!(ks, vec![700, 701]);
+    }
+
+    #[test]
+    fn the_app_itself_is_never_in_the_killset() {
+        // A ledger naming our own pid, or a group that contains us.
+        let snap = vec![proc(100, 1, "gg-app"), proc(700, 1, "bash -c pnpm dev")];
+        let ledgers = [bg_ledger(500, &[(100, T0), (700, T0)])];
+        let ks = bg_killset(
+            &snap,
+            100,
+            &ledgers,
+            &none_dead(),
+            &starts(&[(100, T0), (700, T0)]),
+        );
+        assert_eq!(ks, vec![700]);
+    }
+
+    #[test]
+    fn etime_parses_every_shape_ps_prints() {
+        assert_eq!(parse_etime("00:07"), Some(7));
+        assert_eq!(parse_etime("   12:34\n"), Some(754));
+        assert_eq!(parse_etime("01:02:03"), Some(3723));
+        assert_eq!(parse_etime("2-01:02:03"), Some(2 * 86_400 + 3723));
+        assert_eq!(parse_etime(""), None);
+        assert_eq!(parse_etime("ELAPSED"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_running_process_reports_when_it_started() {
+        let started = process_started_ms(std::process::id() as i32).expect("ps answers for self");
+        // Read the clock after it: the start is "its now minus the elapsed
+        // seconds", so a clock read first lands a few ms before a 0 s answer.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        // This test process started moments ago.
+        assert!(
+            started <= now && now - started < 600_000,
+            "{started} vs {now}"
+        );
+        assert_eq!(process_started_ms(i32::MAX), None);
+    }
+
+    /// The whole path on a real process: a command in its own group whose
+    /// owner is gone is killed with its children, and its ledger file removed;
+    /// the same command under a live owner is untouched.
+    #[cfg(unix)]
+    #[test]
+    fn the_sweep_stops_a_real_leftover_command_and_only_that() {
+        use std::os::unix::process::ExitStatusExt;
+        let dir = std::env::temp_dir().join(format!("gg-bg-ledger-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let now_ms = || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64
+        };
+        let spawn_command = || {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", "sleep 60 & wait"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .process_group(0);
+            cmd.spawn().expect("spawn sh")
+        };
+        // An owner that is certainly dead: a child that has exited and been reaped.
+        let mut gone = Command::new("true").spawn().expect("spawn true");
+        let dead_owner = gone.id() as i32;
+        gone.wait().unwrap();
+        let self_pid = std::process::id() as i32;
+
+        let mut orphan = spawn_command();
+        let mut kept = spawn_command();
+        let write = |name: &str, owner: i32, pid: u32| {
+            let body = format!(
+                r#"{{"owner":{owner},"processes":[{{"pid":{pid},"startedAt":{}}}]}}"#,
+                now_ms()
+            );
+            std::fs::write(dir.join(name), body).unwrap();
+        };
+        write("dead.json", dead_owner, orphan.id());
+        write("live.json", self_pid, kept.id());
+        // Let each shell start its `sleep` so the group has a second member.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+
+        let snapshot = process_snapshot().expect("ps");
+        let group_of = |leader: u32| -> Vec<i32> {
+            snapshot
+                .iter()
+                .filter(|p| p.pgid == leader as i32)
+                .map(|p| p.pid)
+                .collect()
+        };
+        let orphan_group = group_of(orphan.id());
+        assert_eq!(orphan_group.len(), 2, "the shell and its sleep");
+        sweep_orphan_background(&dir, &snapshot, self_pid, &HashSet::new());
+
+        let status = orphan.wait().unwrap();
+        assert_eq!(
+            status.signal(),
+            Some(libc::SIGKILL),
+            "the leftover was killed"
+        );
+        let after = process_snapshot().expect("ps");
+        for pid in &orphan_group {
+            let alive = after
+                .iter()
+                .any(|p| p.pid == *pid && !p.command.contains("<defunct>"));
+            assert!(!alive, "group member {pid} survived the sweep");
+        }
+        assert!(
+            !dir.join("dead.json").exists(),
+            "a dead owner's file is dropped"
+        );
+
+        assert!(
+            matches!(kept.try_wait(), Ok(None)),
+            "a live owner's command keeps running"
+        );
+        assert!(dir.join("live.json").exists());
+        unsafe {
+            libc::kill(-(kept.id() as i32), libc::SIGKILL);
+        }
+        let _ = kept.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_damaged_ledger_file_reads_as_nothing() {
+        assert!(serde_json::from_str::<BgLedger>("{").is_err());
+        let ledger: BgLedger = serde_json::from_str(r#"{"owner":5}"#).unwrap();
+        assert_eq!(ledger.owner, 5);
+        assert!(ledger.processes.is_empty());
+        let ledger: BgLedger = serde_json::from_str(
+            r#"{"owner":5,"processes":[{"pid":7,"startedAt":1800000000000}]}"#,
+        )
+        .unwrap();
+        assert_eq!(ledger.processes[0].pid, 7);
+        assert_eq!(ledger.processes[0].started_at, T0);
     }
 }

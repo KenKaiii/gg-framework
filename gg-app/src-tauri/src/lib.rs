@@ -48,6 +48,7 @@ use tauri::{
 };
 
 mod auth;
+mod close_guard;
 mod commands;
 mod daemon;
 mod events;
@@ -58,6 +59,9 @@ mod process;
 mod settings;
 mod state;
 mod tray;
+mod window_drag;
+mod window_sessions;
+mod window_zoom;
 mod windows;
 
 use commands::agent_admin::*;
@@ -122,9 +126,15 @@ pub fn run() {
     let daemon_token = uuid::Uuid::new_v4().to_string();
     let (http_client, event_stream_client) = daemon_clients(&daemon_token);
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(close_guard::build_app_menu)
+        .on_menu_event(close_guard::on_app_menu_event);
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(
@@ -145,12 +155,17 @@ pub fn run() {
             ..Default::default()
         })
         .manage(Windows::default())
+        .manage(windows::PendingReveals::default())
         .manage(RestoreTargets::default())
         .manage(AppExiting::default())
         .manage(FocusedWindow::default())
+        .manage(window_sessions::WindowSessions::default())
+        .manage(window_zoom::ZoomState::default())
         .manage(MoveDebounce::default())
         .manage(TrayState::default())
         .manage(TrayIntents::default())
+        .manage(close_guard::ClosedWindows::default())
+        .manage(close_guard::CloseGuard::default())
         .manage(http_client)
         .manage(event_stream_client)
         .invoke_handler(tauri::generate_handler![
@@ -163,7 +178,6 @@ pub fn run() {
             paths::open_permissions_settings,
             commands::files::read_dropped_file_attachment,
             commands::files::open_project_path,
-            commands::files::open_image_data,
             commands::files::read_chat_image,
             commands::files::save_chat_image,
             commands::files::open_url,
@@ -174,10 +188,12 @@ pub fn run() {
             commands::agent::agent_delete_jiwa,
             commands::agent::agent_progress,
             commands::agent::agent_trophies,
-            commands::poll::agent_poll_get,
-            commands::poll::agent_poll_vote,
+            commands::agent::agent_background_sessions,
+            commands::agent::agent_pr_status,
             commands::agent::agent_keep_awake_get,
             commands::agent::agent_keep_awake_set,
+            commands::agent::agent_session_rename,
+            commands::agent::agent_session_trash,
             commands::agent::agent_usage,
             commands::agent::agent_prompt,
             commands::agent::agent_cancel,
@@ -193,6 +209,7 @@ pub fn run() {
             commands::agent::agent_accept_plan,
             commands::agent::agent_new_session,
             commands::agent::agent_history,
+            commands::agent::agent_history_preview,
             commands::agent::agent_export_transcript,
             commands::agent::agent_auth_oauth_start,
             commands::agent::agent_auth_oauth_code,
@@ -206,13 +223,22 @@ pub fn run() {
             commands::agent::agent_radio_volume,
             commands::agent::agent_tasks,
             commands::agent::agent_checklist,
+            commands::agent::agent_feature_map,
+            commands::agent::agent_feature_map_act,
+            commands::agent::agent_fix_all_state,
+            commands::agent::agent_fix_all_start,
+            commands::agent::agent_fix_all_control,
             commands::agent::agent_git_overview,
             commands::agent::agent_git_branches,
             commands::agent::agent_git_switch_branch,
+            commands::agent::agent_git_ship_state,
+            commands::agent::agent_git_ship_message,
+            commands::agent::agent_git_ship,
             commands::agent_admin::agent_git_worktrees,
             commands::agent_admin::agent_git_remove_worktree,
             commands::agent::agent_run_tasks,
             commands::agent::agent_delete_task,
+            commands::agent::agent_set_knowledge_off,
             commands::agent::agent_set_thinking,
             commands::agent::agent_prewarm,
             commands::agent::agent_models,
@@ -220,10 +246,13 @@ pub fn run() {
             commands::agent::agent_switch_ken_model,
             commands::agent::agent_enhance_prompt,
             commands::agent::agent_commands,
+            commands::agent::agent_skills,
             windows::setup_windows,
             windows::new_window,
+            windows::open_session_window,
             windows::open_whatsnew_window,
             windows::reveal_whatsnew_window,
+            windows::reveal_window,
             windows::select_project,
             commands::agent_admin::agent_projects,
             commands::agent_admin::agent_goals,
@@ -234,6 +263,15 @@ pub fn run() {
             commands::agent_admin::agent_goal_resume,
             commands::agent_admin::agent_delete_goal,
             commands::agent_admin::agent_set_critter_model,
+            commands::agent_admin::agent_play_state,
+            commands::agent_admin::agent_play_channel_create,
+            commands::agent_admin::agent_play_channel_update,
+            commands::agent_admin::agent_play_channel_remove,
+            commands::agent_admin::agent_play_folder_add,
+            commands::agent_admin::agent_play_folder_remove,
+            commands::agent_admin::agent_play_about_set,
+            commands::agent_admin::agent_play_about_refresh,
+            commands::agent_admin::agent_play_answer,
             commands::agent_admin::agent_sessions,
             commands::agent_admin::agent_files,
             commands::agent_admin::agent_set_project_hidden,
@@ -247,6 +285,10 @@ pub fn run() {
             auth::app_auth_logout,
             commands::agent_admin::agent_telegram_get,
             commands::agent_admin::agent_telegram_save,
+            commands::agent_admin::agent_phone_status,
+            commands::agent_admin::agent_phone_relay,
+            commands::agent_admin::agent_phone_pair,
+            commands::agent_admin::agent_phone_unpair,
             commands::agent_admin::agent_local,
             commands::agent_admin::agent_local_scan,
             commands::agent_admin::agent_openrouter_catalog,
@@ -259,21 +301,42 @@ pub fn run() {
             commands::agent_admin::agent_serve_status,
             commands::agent_admin::agent_serve_start,
             commands::agent_admin::agent_serve_stop,
+            commands::proof::agent_proofs,
+            commands::proof::agent_proof,
+            commands::proof::agent_proof_media,
+            commands::proof::agent_stream_status,
+            commands::proof::agent_stream_watch,
+            commands::proof::agent_stream_input,
+            commands::proof::agent_git_ship_proof,
             commands::live_preview::live_preview_start,
             commands::live_preview::live_preview_stop,
             commands::live_preview::live_preview_status,
+            commands::live_preview::live_preview_pages,
             commands::agent_admin::agent_steroids_status,
             commands::agent_admin::agent_steroids_install,
             commands::agent_admin::agent_mcp_list,
             commands::agent_admin::agent_mcp_add,
+            commands::agent_admin::agent_mcp_import_sources,
+            commands::agent_admin::agent_mcp_import,
             commands::agent_admin::agent_mcp_remove,
             commands::agent_admin::agent_mcp_login,
             windows::focus_window_by_offset,
             windows::arrange_all,
+            window_sessions::report_window_session,
+            window_sessions::list_window_sessions,
+            window_sessions::focus_window,
+            window_sessions::app_focused,
+            window_zoom::zoom_window,
+            window_drag::begin_window_drag,
             settings::window_restore_target,
             tray::window_tray_intent,
+            close_guard::close_guard_ack,
+            close_guard::close_guard_answer,
+            close_guard::quit_app,
+            close_guard::running_agent_count,
             tray::set_update_available,
-            tray::set_remote_active
+            tray::set_remote_active,
+            tray::set_tray_background
         ])
         .setup(|app| {
             // Windows-only: track per-window minimized state so restoring one
@@ -284,7 +347,7 @@ pub fn run() {
             // instances BEFORE spawning any new sidecars — they'd otherwise
             // accumulate forever across launches. Best-effort + logged.
             // Cross-platform: uses `ps` on Unix, PowerShell CIM on Windows.
-            sweep_orphan_sidecars();
+            sweep_orphan_sidecars(None);
             // macOS menu-bar / Windows notification-area presence. Built before
             // the windows so the status item is there even if window restore is
             // slow. Non-fatal: a tray failure must never stop the app launching.
@@ -304,10 +367,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                close_guard::on_close_requested(window, api);
+            }
             tauri::WindowEvent::Destroyed => {
                 let app = window.app_handle();
                 // A target can remain pending when a webview closes before mount.
-                remove_restore_target(
+                let target = remove_restore_target(
                     &mut app.state::<RestoreTargets>().map.lock_or_recover(),
                     window.label(),
                 );
@@ -317,6 +383,27 @@ pub fn run() {
                 let exiting = app.state::<AppExiting>().0.load(Ordering::SeqCst);
                 if !exiting {
                     remove_window_from_workspace(app, window.label());
+                    // Remembered (before its state goes) so ⌘⇧T can reopen it.
+                    let daemon_window = window
+                        .state::<Windows>()
+                        .map
+                        .lock_or_recover()
+                        .get(window.label())
+                        .cloned();
+                    let reported = app
+                        .state::<window_sessions::WindowSessions>()
+                        .0
+                        .lock_or_recover()
+                        .get(window.label())
+                        .cloned();
+                    let entry = close_guard::closed_entry(
+                        target,
+                        daemon_window.as_ref(),
+                        reported.as_ref(),
+                    );
+                    if let Some(entry) = entry {
+                        app.state::<close_guard::ClosedWindows>().push(entry);
+                    }
                 }
                 // Dispose only THIS window's session in the shared daemon so
                 // other projects keep running. The daemon process itself is
@@ -335,8 +422,10 @@ pub fn run() {
                         });
                     }
                 }
-                // Update peers: the closed window is gone from the reading order.
+                // Update peers: the closed window is gone from the reading order
+                // and from every sidebar's live status.
                 broadcast_window_order(app);
+                window_sessions::remove_window_session(app, window.label());
                 // The last workspace window closed: transient windows (the
                 // whatsnew) must not keep the app alive
                 // on their own, so close them and let the normal quit run.
@@ -395,11 +484,22 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
-            if let RunEvent::ExitRequested { .. } = event {
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = event
+            {
+                close_guard::show_hidden_windows(app);
+            }
+            // macOS Cmd+Q ends the loop with `Exit` alone (no `ExitRequested`),
+            // so the quit work runs on whichever arrives first.
+            if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit)
                 // Mark the quit BEFORE windows start tearing down, so the
                 // Destroyed handlers preserve the snapshot, then write the final
                 // snapshot (current geometry + each window's live cwd/session).
-                app.state::<AppExiting>().0.store(true, Ordering::SeqCst);
+                && app.state::<AppExiting>().begin()
+            {
                 refresh_live_sessions(app);
                 snapshot_workspace(app);
                 // Terminate the daemon's process group once — reaps every

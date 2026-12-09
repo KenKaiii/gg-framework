@@ -1,0 +1,16 @@
+/* ui-design: keep spent-accent — brand blue from the client's style guide, page 4 */
+:root {
+  --paper: oklch(96% 0.01 250);
+  --ink: oklch(22% 0.02 250);
+  --brand: #2563eb;
+}
+body {
+  background: var(--paper);
+  color: var(--ink);
+}
+a {
+  color: var(--brand);
+}
+a:focus-visible {
+  outline: 2px solid var(--brand);
+}

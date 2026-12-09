@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatTitle, firstUserPrompt } from "./chat-title";
+import { IMPLEMENT_PLAN_PROMPT, chatTitle, firstPromptTitle, firstUserPrompt } from "./chat-title";
 import type { Item } from "./transcript-item";
 
 describe("chatTitle", () => {
@@ -27,5 +27,17 @@ describe("firstUserPrompt", () => {
     ] as Item[];
     expect(firstUserPrompt(items)).toBe("Plan my week");
     expect(firstUserPrompt([])).toBeNull();
+  });
+});
+
+// Regression: a reopened plan build was titled by Accept's prompt, not its conversation.
+describe("firstPromptTitle", () => {
+  it("skips Accept's implement prompt", () => {
+    const items = [
+      { kind: "user", id: 1, text: IMPLEMENT_PLAN_PROMPT },
+      { kind: "user", id: 2, text: "next thing" },
+    ] as Item[];
+    expect(firstPromptTitle(items)).toBe("next thing");
+    expect(firstPromptTitle(items.slice(0, 1))).toBeNull();
   });
 });

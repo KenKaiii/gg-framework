@@ -1,9 +1,12 @@
 import type http from "node:http";
-import { getModel } from "../core/model-registry.js";
-import { goalNeedsKickoff, goalPhase, goalWasInterrupted } from "../core/goals-store.js";
-import { goalRunningElsewhere } from "../core/goal-run-marker.js";
+import { getModel, getSupportedThinkingLevels } from "@kenkaiiii/gg-core";
+import {
+  goalNeedsKickoff,
+  goalPhase,
+  goalWasInterrupted,
+} from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
+import { goalRunningElsewhere } from "@kenkaiiii/gg-engine/internal/core/goal-run-marker.js";
 import { goalCritterPick } from "../goals-agent/goals-agent.js";
-import { getSupportedThinkingLevels } from "../core/thinking-level.js";
 import { json } from "./http.js";
 import type { SseClient } from "./session-types.js";
 import type { SessionRouteContext } from "./route-context.js";
@@ -36,6 +39,22 @@ function goalStatePayload(ctx: SessionRouteContext) {
   };
 }
 
+/**
+ * What the app otherwise learns only from live events: a window that switches
+ * back to a session (or reconnects) would show 0% context, no plan steps and
+ * no queued messages until the next turn.
+ */
+export function resumeExtras(ctx: SessionRouteContext) {
+  return {
+    contextTokens: ctx.session.getContextUsage().used,
+    planProgress: ctx.planProgressPayload(),
+    runProgress: ctx.runProgress(),
+    ...ctx.liveRun(),
+    kenRunning: ctx.kenRunning,
+    queued: { count: ctx.session.getQueuedCount(), messages: ctx.session.listQueuedMessages() },
+  };
+}
+
 export function handleSessionRoutes(
   ctx: SessionRouteContext,
   req: http.IncomingMessage,
@@ -63,8 +82,12 @@ export function handleSessionRoutes(
       // The user's own commands still waiting to reach the agent with their
       // next message (a reopened window shows them as pending).
       pendingShellRuns: ctx.session.getPendingUserShellRunIds(),
+      ...resumeExtras(ctx),
       running: ctx.running,
       runState: ctx.runLifecycle.state,
+      // As on `ready`: a window opening this session puts these back too.
+      reviewPending: ctx.autopilotActive,
+      pendingPlan: ctx.pendingPlanForHuman(-1),
       ready: true,
       thinkingLevel: ctx.session.getThinkingLevel() ?? null,
       supportedThinkingLevels: getSupportedThinkingLevels(st.provider, st.model),
@@ -168,6 +191,7 @@ export function handleSessionRoutes(
           // The user's own commands still waiting to reach the agent with their
           // next message (a reopened window shows them as pending).
           pendingShellRuns: ctx.session.getPendingUserShellRunIds(),
+          ...resumeExtras(ctx),
           running: ctx.running,
           reviewPending: ctx.autopilotActive,
           // A reconnecting window (reload/reopen) re-opens the review box for

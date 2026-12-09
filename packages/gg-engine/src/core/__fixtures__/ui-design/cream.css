@@ -1,0 +1,15 @@
+:root {
+  --bg: #f9f4ee;
+  --ink: #2a211b;
+  --accent: #a84811;
+}
+body {
+  background: var(--bg);
+  color: var(--ink);
+}
+a {
+  color: var(--accent);
+}
+a:focus-visible {
+  outline: 2px solid var(--accent);
+}

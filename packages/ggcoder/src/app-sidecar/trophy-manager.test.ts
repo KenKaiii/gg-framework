@@ -3,8 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTrophyManager } from "./trophy-manager.js";
-import { EMPTY_PROGRESS_FACTS } from "../core/trophies/engine.js";
-import type { TrophyProgressFacts, TrophySnapshot } from "../core/trophies/types.js";
+import { EMPTY_PROGRESS_FACTS } from "@kenkaiiii/gg-engine/internal/core/trophies/engine.js";
+import type {
+  TrophyProgressFacts,
+  TrophySnapshot,
+} from "@kenkaiiii/gg-engine/internal/core/trophies/types.js";
 
 let dir: string;
 let filePath: string;

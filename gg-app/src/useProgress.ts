@@ -1,7 +1,7 @@
 // XP/rank progress state for one window: initial GET /progress paint, then live
 // `progress` SSE frames (broadcast by the sidecar to EVERY window on any award,
 // including awards earned in other windows). `levelUpNonce` changes exactly once
-// per rank-up event so the UI can fire the toast + confetti celebration once.
+// per rank-up event so the UI can fire the toast + level notice once.
 import { useEffect, useRef, useState } from "react";
 import {
   getProgress,

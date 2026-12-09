@@ -6,6 +6,8 @@ import path from "node:path";
 import { z } from "zod";
 import type { AgentTool } from "@kenkaiiii/gg-agent";
 import { withFileLock } from "@kenkaiiii/gg-core";
+import type { MemoryCategory, Memory } from "@kenkaiiii/gg-protocol";
+export type { MemoryCategory, Memory };
 
 export const MEMORY_SOFT_LIMIT = 60;
 export const MEMORY_HARD_LIMIT = 90;
@@ -20,18 +22,12 @@ export const MEMORY_CATEGORIES = [
   "relationship",
   "health",
   "other",
-] as const;
+] as const satisfies readonly MemoryCategory[];
 
-export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
-
-export interface Memory {
-  id: string;
-  text: string;
-  category: MemoryCategory;
-  importance: number;
-  createdAt: string;
-  updatedAt: string;
-}
+// Fails to compile, naming the value, if the protocol gains one this list lacks.
+type MissingMemoryCategory = Exclude<MemoryCategory, (typeof MEMORY_CATEGORIES)[number]>;
+const _allMemoryCategorys: [MissingMemoryCategory] extends [never] ? true : MissingMemoryCategory =
+  true;
 
 export interface MemorySnapshot {
   memories: Memory[];

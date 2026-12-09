@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { findMotionBundle } from "../core/skills.js";
-import { missingSystemTools } from "../test-support/system-tools.js";
+import { findMotionBundle } from "./motion-bundle.js";
+import { missingSystemTools } from "@kenkaiiii/gg-engine/internal/test-support/system-tools.js";
 
 const run = promisify(execFile);
 const SR = 48000;

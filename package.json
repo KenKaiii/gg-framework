@@ -7,7 +7,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "check": "pnpm -r check",
-    "lint": "eslint 'packages/*/src/**/*.{ts,tsx}' && pnpm --filter gg-app lint",
+    "lint": "eslint --cache 'packages/*/src/**/*.{ts,tsx}' && pnpm --filter gg-app lint",
     "lint:fix": "eslint 'packages/*/src/**/*.{ts,tsx}' --fix && pnpm --filter gg-app lint:fix",
     "format": "prettier --write 'packages/*/src/**/*.{ts,tsx}' && pnpm --filter gg-app format",
     "format:check": "prettier --check 'packages/*/src/**/*.{ts,tsx}' && pnpm --filter gg-app format:check",
@@ -16,10 +16,10 @@
   "devDependencies": {
     "@changesets/cli": "^2.31.1",
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.15.0",
-    "eslint-config-prettier": "^10.1.8",
-    "prettier": "^3.10.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "prettier": "^3.10.2",
     "tsup": "^9.0.0",
-    "typescript-eslint": "^8.73.0"
+    "typescript-eslint": "^8.74.0"
   }
 }

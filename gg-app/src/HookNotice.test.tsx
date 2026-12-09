@@ -49,12 +49,12 @@ describe("describeHook", () => {
 });
 
 describe("HookNotice", () => {
-  it("renders a hopping critter with shimmering pink text instead of a dot", () => {
+  it("renders a walking critter with shimmering text instead of a dot", () => {
     const { container } = render(<HookNotice hook="verification" variantKey="hook-1" />);
-    const img = container.querySelector(".subagents-critter-img");
+    const img = container.querySelector("canvas.sil");
     const text = container.querySelector<HTMLElement>(".subagents-compact-text");
     expect(img?.classList.contains("subagents-critter-working")).toBe(true);
-    expect(text?.style.color).toBe(theme.critter);
+    expect(text?.style.color).toBe(theme.textSecondary);
     expect(container.querySelector(".shimmer-text")).not.toBeNull();
     expect(container.textContent).not.toContain("\u23FA");
     expect(HOOK_LINES.verification).toContain(container.textContent);

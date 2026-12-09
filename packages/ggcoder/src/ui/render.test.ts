@@ -5,7 +5,7 @@ import {
   type RuntimeState,
   type SessionStore,
 } from "./render.js";
-import type { SubAgentManager } from "../core/subagent-manager.js";
+import type { SubAgentManager } from "@kenkaiiii/gg-engine/internal/core/subagent-manager.js";
 
 describe("getResetClearMode", () => {
   it("uses a full screen redraw for terminal resize remounts", () => {

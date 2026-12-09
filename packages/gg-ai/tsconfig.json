@@ -2,7 +2,9 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "outDir": "dist",
-    "rootDir": "src"
+    "rootDir": "src",
+    // Workspace packages resolve to their src/ (see each package.json "exports").
+    "customConditions": ["@kenkaiiii/source"]
   },
   "include": ["src"]
 }

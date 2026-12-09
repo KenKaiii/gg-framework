@@ -8,10 +8,10 @@ import type { SettingsScreen as SettingsScreenType } from "./SettingsScreen";
 // from a screen that has never loaded it (a fresh module graph), and the chunk
 // arrives only when the test says so.
 const about = { requested: false, arrive: () => {} };
-vi.mock("./SettingsModal", () => ({ SettingsModal: () => <p>general page</p> }));
-vi.mock("./McpModal", () => ({ McpModal: () => <p>mcp page</p> }));
-vi.mock("./SteroidsModal", () => ({ SteroidsModal: () => <p>steroids page</p> }));
-vi.mock("./TelegramSettingsModal", () => ({ TelegramSettingsModal: () => <p>telegram setup</p> }));
+vi.mock("./GeneralPage", () => ({ GeneralPage: () => <p>general page</p> }));
+vi.mock("./McpPage", () => ({ McpPage: () => <p>mcp page</p> }));
+vi.mock("./SteroidsPage", () => ({ SteroidsPage: () => <p>steroids page</p> }));
+
 vi.mock("./LoginScreen", () => ({ LoginScreen: () => <p>providers page</p> }));
 vi.mock("./agent", () => ({
   waitForReady: () => Promise.resolve(),
@@ -22,6 +22,7 @@ vi.mock("./agent", () => ({
   setRemoteActive: vi.fn(),
   getSteroidsStatus: () => Promise.resolve({ installed: true, connected: true }),
   onSteroidsChange: () => () => {},
+  getPhoneStatus: () => Promise.resolve({ relay: null, online: false, phones: [], pairing: null }),
 }));
 
 let SettingsScreen: typeof SettingsScreenType;
@@ -99,9 +100,9 @@ describe("SettingsScreen's About tab", () => {
     await chunkArrives();
     expect(waiting()).toBe(false);
 
-    // A page that is held itself (Remote waits for its status) in between
+    // A page that is held itself (Phone waits for its status) in between
     // must not bring About's hold back with it.
-    fireEvent.click(screen.getByRole("tab", { name: "Remote" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Phone" }));
     fireEvent.click(screen.getByRole("tab", { name: "About" }));
 
     expect(waiting()).toBe(false);

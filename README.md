@@ -40,7 +40,7 @@ GG Coder is a desktop coding agent that gets more out of the AI subscription you
 - **More work per plan.** Fastest and leanest of 20 agents I raced on the same model. Claude Code used 169% more for the same work.
 - **Real code, not guesses.** Agent Steroids searches real, current open-source code on your machine. No rate-limited MCP server, no limits.
 - **Done means checked.** Ken Autopilot keeps the work going until it's actually verified.
-- **Ship it properly, even as a beginner.** Coding is only part of it. One-click checks for security, compliance, data safety, accessibility, tests and more, plus a Project health score, so you don't need to know what to ask for.
+- **Ship it properly, even as a beginner.** Coding is only part of it. One-click checks for security, compliance, data safety, accessibility, tests and more, so you don't need to know what to ask for.
 - **Your subscriptions.** Claude, ChatGPT, Kimi Code, MiniMax and MiMo plans, any API key, or local models.
 
 | Agent              | Time for the full suite | Usage per suite | Time vs GG Coder | Usage vs GG Coder |
@@ -103,7 +103,9 @@ Want the engine without the desktop app? Use the same packages in your own apps.
 - [**@kenkaiiii/gg-ai**](packages/gg-ai/README.md): Connect to AI providers and stream responses.
 - [**@kenkaiiii/gg-agent**](packages/gg-agent/README.md): Build agents that use your tools and work through tasks.
 - [**@kenkaiiii/gg-core**](packages/gg-core/README.md): Model selection, authentication, and local model discovery.
-- [**@kenkaiiii/ggcoder**](packages/ggcoder/README.md): The coding agent, sessions, and tools behind the app and CLI.
+- [**@kenkaiiii/gg-engine**](packages/gg-engine/README.md): The coding agent, sessions, and tools behind the app and CLI.
+- [**@kenkaiiii/gg-protocol**](packages/gg-protocol/README.md): Types for the app's HTTP contract with the engine.
+- [**@kenkaiiii/ggcoder**](packages/ggcoder/README.md): The command-line app.
 
 For your own agent, start here:
 

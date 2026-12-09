@@ -7,6 +7,8 @@
       "@kenkaiiii/gg-ai",
       "@kenkaiiii/gg-agent",
       "@kenkaiiii/gg-core",
+      "@kenkaiiii/gg-engine",
+      "@kenkaiiii/gg-protocol",
       "@kenkaiiii/ggcoder"
     ]
   ],

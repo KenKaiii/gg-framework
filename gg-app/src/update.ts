@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { getVersion } from "@tauri-apps/api/app";
 import { error as logError, info as logInfo } from "@tauri-apps/plugin-log";
 import { playSound } from "./sounds";
 import { announceUpdate } from "./update-announce";
 import { installUpdate } from "./update-install";
 import { claimUpdateCheck, recordUpdateCheck, versionFromStorageEvent } from "./update-schedule";
+import { recordPendingUpdate, unappliedUpdate } from "./update-verify";
 
 /**
  * App self-update, driven by the Tauri updater plugin (GitHub releases of this
@@ -65,6 +67,8 @@ export function useAppUpdate(): UpdateInfo {
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fakeVersion, setFakeVersion] = useState<string | null>(null);
+  /** An install that relaunched into the old version (macOS can refuse it quietly). */
+  const [unapplied, setUnapplied] = useState<string | null>(null);
 
   const hasUpdateRef = useRef(false);
 
@@ -80,7 +84,7 @@ export function useAppUpdate(): UpdateInfo {
     const decision = force ? { kind: "check" as const } : claimUpdateCheck(storage, Date.now());
     if (decision.kind === "skip") return;
     // Don't interrupt an in-flight install with a re-check.
-    setPhase((p) => (p === "installing" ? p : "checking"));
+    setPhase((p) => (p === "installing" || p === "error" ? p : "checking"));
     try {
       const found = await check();
       hasUpdateRef.current = Boolean(found?.available);
@@ -91,18 +95,36 @@ export function useAppUpdate(): UpdateInfo {
       }
       if (found?.available) {
         setUpdate(found);
-        setPhase((p) => (p === "installing" ? p : "available"));
+        setPhase((p) => (p === "installing" || p === "error" ? p : "available"));
         announce(found.version);
         logInfo(`Update available: ${found.version}`);
       } else {
         setUpdate(null);
-        setPhase((p) => (p === "installing" ? p : "idle"));
+        setPhase((p) => (p === "installing" || p === "error" ? p : "idle"));
       }
     } catch (e) {
       // No endpoint / no release yet / offline — stay quiet, just no banner.
-      setPhase((p) => (p === "installing" ? p : "idle"));
+      setPhase((p) => (p === "installing" || p === "error" ? p : "idle"));
       logError(`Update check failed: ${String(e)}`);
     }
+  }, []);
+
+  useEffect(() => {
+    if (devFakeEnabled) return;
+    let live = true;
+    void getVersion()
+      .then((running) => {
+        const promised = unappliedUpdate(storageOrNull(), running);
+        if (!live || !promised) return;
+        setUnapplied(promised);
+        setPhase("error");
+        setError(`The update to v${promised} didn't install. This is still v${running}.`);
+        logError(`Update to ${promised} didn't apply: still running ${running}`);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -163,6 +185,7 @@ export function useAppUpdate(): UpdateInfo {
           setProgress(100);
         }
       });
+      recordPendingUpdate(storageOrNull(), update.version);
       await relaunch();
     } catch (e) {
       setPhase("error");
@@ -174,7 +197,7 @@ export function useAppUpdate(): UpdateInfo {
 
   return {
     update,
-    version: update?.version ?? fakeVersion,
+    version: update?.version ?? unapplied ?? fakeVersion,
     phase,
     progress,
     error,

@@ -10,7 +10,11 @@ import { getChecklist, type ChecklistSnapshot } from "./agent";
 
 afterEach(() => clearMocks());
 
-function snapshot(): ChecklistSnapshot {
+// The wire may omit detectionWarnings; getChecklist fills it in.
+// knowledgeOff may be missing too (an older sidecar); it means on.
+type WireSnapshot = Omit<ChecklistSnapshot, "detectionWarnings" | "knowledgeOff">;
+
+function snapshot(): WireSnapshot {
   return {
     staleAfterDays: 30,
     items: [
@@ -30,6 +34,8 @@ function snapshot(): ChecklistSnapshot {
         summary: "Tests passed",
         findings: [],
         evidence: ["Ran the test suite"],
+        accepted: [],
+        changedSinceCheck: false,
         detection: null,
         runPrompt: "Report only",
       },
@@ -48,10 +54,19 @@ describe("getChecklist boundary", () => {
   it("accepts the same SHA-256 commit length as the shared record store", async () => {
     const value = snapshot();
     respond(value);
-    expect(await getChecklist()).toEqual({ ...value, detectionWarnings: [] });
+    expect(await getChecklist()).toEqual({
+      ...value,
+      detectionWarnings: [],
+      knowledgeOff: false,
+    });
   });
 
-  const invalid: [string, (value: ChecklistSnapshot) => unknown][] = [
+  it("passes through a project with knowledge switched off", async () => {
+    respond({ ...snapshot(), knowledgeOff: true });
+    expect((await getChecklist())?.knowledgeOff).toBe(true);
+  });
+
+  const invalid: [string, (value: WireSnapshot) => unknown][] = [
     ["duplicate ids", (value) => ({ ...value, items: [...value.items, ...value.items] })],
     [
       "invalid date",
@@ -81,6 +96,7 @@ describe("getChecklist boundary", () => {
         items: value.items.map((item) => ({ ...item, evidence: ["x".repeat(201)] })),
       }),
     ],
+    ["non-boolean knowledge switch", (value) => ({ ...value, knowledgeOff: "true" })],
     [
       "non-boolean changes flag",
       (value) => ({

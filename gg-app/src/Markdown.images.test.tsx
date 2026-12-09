@@ -8,6 +8,8 @@ const { openUrl, openProjectPath, readChatImage } = vi.hoisted(() => ({
   readChatImage: vi.fn(),
 }));
 vi.mock("./agent", () => ({ openProjectPath, openUrl, readChatImage, sendPrompt: vi.fn() }));
+const { openImage } = vi.hoisted(() => ({ openImage: vi.fn() }));
+vi.mock("./ImageViewer", () => ({ openImage }));
 
 import { Markdown } from "./Markdown";
 
@@ -25,8 +27,11 @@ describe("markdown images", () => {
     const img = await screen.findByRole("img", { name: "transcript" });
     expect(img.getAttribute("src")).toBe(PNG);
     expect(readChatImage).toHaveBeenCalledWith("/tmp/gg-shell-mock/transcript.png");
+    // It opens in the app's own viewer, not another app.
     fireEvent.click(screen.getByRole("button", { name: "Open transcript" }));
-    expect(openProjectPath).toHaveBeenCalledWith("/tmp/gg-shell-mock/transcript.png");
+    // Already the full file, so no second read.
+    expect(openImage).toHaveBeenCalledWith(PNG, expect.any(HTMLElement), "transcript", undefined);
+    expect(openProjectPath).not.toHaveBeenCalled();
   });
 
   it("keeps file:// sources instead of blanking them", async () => {
@@ -42,7 +47,8 @@ describe("markdown images", () => {
     expect(await screen.findByText(/Couldn't show image/)).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();
     fireEvent.click(screen.getByText("mock"));
-    expect(openProjectPath).toHaveBeenCalledWith("/tmp/missing.png");
+    // It tries the in-app viewer first, then hands the file to the OS.
+    await vi.waitFor(() => expect(openProjectPath).toHaveBeenCalledWith("/tmp/missing.png"));
   });
 
   it("falls back to a link for web images, which the app's CSP blocks", () => {

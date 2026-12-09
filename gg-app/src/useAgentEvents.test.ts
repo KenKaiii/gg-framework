@@ -13,20 +13,18 @@ vi.mock("./sounds", () => ({ playSound: vi.fn() }));
 vi.mock("./agent", () => ({
   listCommands: vi.fn().mockResolvedValue([]),
   listModels: vi.fn().mockResolvedValue([]),
+  getState: vi.fn().mockResolvedValue({}),
 }));
 
-import { listModels } from "./agent";
+import { getState, listModels } from "./agent";
 import { playSound } from "./sounds";
-import { useAgentEvents, type AgentEventsDeps } from "./useAgentEvents";
+import { playBubbleOf, useAgentEvents, type AgentEventsDeps } from "./useAgentEvents";
 import { createLiveTextStore } from "./live-text";
 import * as planSteps from "./plan-steps";
 import type { Item } from "./App";
 import type { AgentState, SidecarEvent } from "./agent";
-import type { LiveToolEntry } from "./LiveToolPanel";
-import { collectFloorAgents, type CritterGroup } from "./CritterFloor";
-import { collectWorldAgents, goalViewFor } from "./goal-world-agents";
-import { buildFarm } from "./goal-farm-map";
-import { createFarmWorld, stepFarm, syncFarm } from "./goal-farm-sim";
+import type { LiveToolEntry } from "./transcript-item";
+import { collectFloorAgents, type CritterGroup } from "./floor-agents";
 import { EMPTY_TALLY, floorPhase, tallyGoal } from "./goal-progress";
 
 const ev = (type: string, data: Record<string, unknown> = {}): SidecarEvent =>
@@ -119,6 +117,7 @@ function setup(
     planTotalRef: { current: 0 },
     planReviewPathRef: { current: null },
     pendingPlanTotalRef: { current: null },
+    pendingPlanDecisionRef: { current: null },
     stickToBottomRef: { current: true },
     liveText: createLiveTextStore(),
   };
@@ -157,6 +156,28 @@ describe("useAgentEvents", () => {
         kind: "user",
         text: "Change to Spanish Latte",
         attachments: [{ kind: "file", name: "<h2> Iced latte" }],
+      }),
+    ]);
+  });
+
+  it("shows files pasted into the live preview chat on its bubble, even with no text", () => {
+    const { hook, getItems } = setup();
+    act(() =>
+      hook.result.current.handleEvent(
+        ev("live_preview_prompt", {
+          text: "",
+          element: null,
+          queued: false,
+          images: ["data:image/png;base64,iVBORw0K", "javascript:alert(1)"],
+          attachments: [{ kind: "file", name: "spec.pdf" }],
+        }),
+      ),
+    );
+    expect(getItems()).toEqual([
+      expect.objectContaining({
+        kind: "user",
+        images: ["data:image/png;base64,iVBORw0K"],
+        attachments: [{ kind: "file", name: "spec.pdf" }],
       }),
     ]);
   });
@@ -638,6 +659,40 @@ describe("useAgentEvents", () => {
     expect(deps.setDoneStatus).toHaveBeenLastCalledWith(null);
   });
 
+  it("drops the old session's title and file on a new session, and learns the new file", () => {
+    const { hook, getState } = setup(undefined, {
+      sessionTitle: "hi there",
+      sessionPath: "/s/old.jsonl",
+    });
+
+    act(() => hook.result.current.handleEvent(ev("session_reset")));
+    expect(getState()?.sessionTitle).toBeUndefined();
+    expect(getState()?.sessionPath).toBe("");
+
+    act(() => hook.result.current.handleEvent(ev("extras", { sessionPath: "/s/new.jsonl" })));
+    expect(getState()?.sessionPath).toBe("/s/new.jsonl");
+  });
+
+  it("keeps the conversation's title when an accepted plan's build resets the session", () => {
+    const { hook, getState } = setup(undefined, {
+      sessionTitle: "plan the thing",
+      sessionPath: "/s/plan.jsonl",
+    });
+
+    act(() =>
+      hook.result.current.handleEvent(
+        ev("session_reset", {
+          planTotal: 3,
+          sessionTitle: "plan the thing",
+          sessionPath: "/s/build.jsonl",
+        }),
+      ),
+    );
+    expect(getState()?.sessionTitle).toBe("plan the thing");
+    // Regression: the build's file only arrived at the run's end, so the sidebar listed it twice.
+    expect(getState()?.sessionPath).toBe("/s/build.jsonl");
+  });
+
   it("refreshes branch and uncommitted-file count from workspace extras", () => {
     const { hook, getState } = setup();
 
@@ -692,6 +747,86 @@ describe("useAgentEvents", () => {
     items = getItems();
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ kind: "assistant", text: "Hello world" });
+  });
+
+  it("puts back the start of a reply joined midway, so its code fence isn't lost", async () => {
+    vi.mocked(getState).mockResolvedValueOnce({
+      streamingReply: "Options:\n\n```html\n<div>a</div>",
+    } as AgentState);
+    const { hook, getItems } = setup();
+    await act(async () => {
+      hook.result.current.handleEvent(ev("text_delta", { text: "<div>a</div>", offset: 18 }));
+      await Promise.resolve();
+    });
+    act(() => {
+      hook.result.current.handleEvent(ev("text_delta", { text: "\n```", offset: 30 }));
+      hook.result.current.endStreamingText();
+    });
+    expect(getItems()).toMatchObject([
+      { kind: "assistant", text: "Options:\n\n```html\n<div>a</div>\n```" },
+    ]);
+  });
+
+  it("leaves a joined reply alone when the sidecar has moved on to another", async () => {
+    vi.mocked(getState).mockResolvedValueOnce({ streamingReply: "Something else" } as AgentState);
+    const { hook, getItems } = setup();
+    await act(async () => {
+      hook.result.current.handleEvent(ev("text_delta", { text: "tail", offset: 40 }));
+      await Promise.resolve();
+      hook.result.current.endStreamingText();
+    });
+    expect(getItems()).toMatchObject([{ kind: "assistant", text: "tail" }]);
+  });
+
+  it("fills the middle of a reply its dropped stream missed", async () => {
+    vi.mocked(getState).mockResolvedValueOnce({
+      streamingReply: "One two three four",
+    } as AgentState);
+    const { hook, getItems } = setup();
+    await act(async () => {
+      hook.result.current.handleEvent(ev("text_delta", { text: "One ", offset: 0 }));
+      // " two " never arrived.
+      hook.result.current.handleEvent(ev("text_delta", { text: "three", offset: 8 }));
+      await Promise.resolve();
+    });
+    act(() => {
+      hook.result.current.handleEvent(ev("text_delta", { text: " four", offset: 13 }));
+      hook.result.current.endStreamingText();
+    });
+    expect(getItems()).toMatchObject([{ kind: "assistant", text: "One two three four" }]);
+  });
+
+  it("holds a draft for a hook armed before the window joined, with the draft's start filled in", async () => {
+    vi.mocked(getState).mockResolvedValueOnce({ streamingReply: "Draft answer" } as AgentState);
+    const { hook, getItems } = setup();
+    await act(async () => {
+      hook.result.current.handleEvent(
+        ev("ready", { running: true, armedHooks: ["ideal"], compacting: false }),
+      );
+      hook.result.current.handleEvent(ev("text_delta", { text: "answer", offset: 6 }));
+      await Promise.resolve();
+    });
+    expect(getItems().filter((it) => it.kind === "assistant")).toEqual([]);
+    // The run ended without the review: the held draft was the answer, whole.
+    act(() => {
+      hook.result.current.handleEvent(ev("agent_done", {}));
+      hook.result.current.endStreamingText();
+    });
+    expect(getItems().filter((it) => it.kind === "assistant")).toMatchObject([
+      { text: "Draft answer" },
+    ]);
+  });
+
+  it("shows a compaction already under way when the window joins, and closes it when it ends", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("ready", { running: true, compacting: true }));
+    });
+    expect(getItems()).toMatchObject([{ kind: "compaction", status: "running" }]);
+    act(() => {
+      hook.result.current.handleEvent(ev("compaction_end", { compacted: true, newCount: 3 }));
+    });
+    expect(getItems()).toMatchObject([{ kind: "compaction", status: "done", newCount: 3 }]);
   });
 
   it("gives each model turn's text its own bubble, but keeps an auto-continued reply in one", () => {
@@ -1012,7 +1147,59 @@ describe("useAgentEvents", () => {
     });
     expect(getItems()).toEqual([
       expect.objectContaining({ kind: "assistant", text: "Checking the file" }),
+      expect.objectContaining({ kind: "tools" }),
     ]);
+  });
+
+  it("groups tool calls into one block per run of calls between text", () => {
+    const { hook, getItems } = setup();
+    const call = (id: string, name: string, args: Record<string, unknown> = {}) =>
+      hook.result.current.handleEvent(ev("tool_call_start", { toolCallId: id, name, args }));
+    act(() => {
+      hook.result.current.handleEvent(ev("run_start"));
+      call("a", "bash", { command: "pnpm test" });
+      call("b", "read", { file_path: "src/a.ts" });
+      hook.result.current.handleEvent(
+        ev("tool_call_end", { toolCallId: "a", isError: true, result: "boom" }),
+      );
+      hook.result.current.handleEvent(ev("text_delta", { text: "Now the fix." }));
+      call("c", "edit", { file_path: "src/a.ts" });
+      // Sub-agents keep their own row; they never join a tool block.
+      call("d", "subagent", { agent: "scout" });
+    });
+    const blocks = getItems().filter((it) => it.kind === "tools");
+    expect(blocks).toHaveLength(2);
+    const [first, second] = blocks;
+    if (first.kind !== "tools" || second.kind !== "tools") throw new Error("not a block");
+    expect(first.tools.map((t) => t.toolCallId)).toEqual(["a", "b"]);
+    expect(first.tools[0]).toMatchObject({ status: "done", isError: true, result: "boom" });
+    expect(first.tools[1].status).toBe("running");
+    expect(second.tools.map((t) => t.name)).toEqual(["edit"]);
+
+    act(() => {
+      hook.result.current.handleEvent(ev("run_end", {}));
+    });
+    const closed = getItems().filter((it) => it.kind === "tools");
+    // Every row is settled, and only the run's last block carries the turn's time.
+    for (const block of closed) {
+      if (block.kind !== "tools") continue;
+      expect(block.endedAt).toBeTypeOf("number");
+      expect(block.tools.every((t) => t.status === "done")).toBe(true);
+    }
+    expect(closed[0]).not.toHaveProperty("turnMs");
+    expect(closed[1]).toHaveProperty("turnMs");
+  });
+
+  it("starts a new block for a new run even when tools came last", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("run_start"));
+      hook.result.current.handleEvent(ev("tool_call_start", { toolCallId: "a", name: "ls" }));
+      hook.result.current.handleEvent(ev("run_end", {}));
+      hook.result.current.handleEvent(ev("run_start"));
+      hook.result.current.handleEvent(ev("tool_call_start", { toolCallId: "b", name: "ls" }));
+    });
+    expect(getItems().filter((it) => it.kind === "tools")).toHaveLength(2);
   });
 
   it("releases held text when the run ends without the review firing", () => {
@@ -1138,6 +1325,49 @@ describe("useAgentEvents", () => {
     expect(images).toMatchObject({
       images: [{ src: "data:image/gif;base64,R0lGODlhAQ", path: "/p/.gg/generated/a.gif" }],
     });
+  });
+
+  it("plays recordings inline and keeps one Proof card that moves to its verdict", () => {
+    const { hook, getItems } = setup();
+    const proof = (stage: string) => ({
+      id: "p1",
+      title: "Login",
+      stage,
+      target: "web",
+      steps: [{ title: "Sign in", status: stage === "pass" ? "pass" : "pending" }],
+      evidence: [],
+      plan: ["Sign in"],
+    });
+    act(() => {
+      hook.result.current.handleEvent(
+        ev("tool_call_end", { toolCallId: "p", isError: false, details: { proof: proof("plan") } }),
+      );
+      hook.result.current.handleEvent(
+        ev("tool_call_end", {
+          toolCallId: "b",
+          isError: false,
+          details: {
+            videos: [
+              {
+                path: "/p/.gg/browser/video-1.mp4",
+                poster: "/p/.gg/browser/video-1.jpg",
+                mediaType: "video/mp4",
+                durationMs: 9000,
+              },
+            ],
+          },
+        }),
+      );
+      hook.result.current.handleEvent(
+        ev("tool_call_end", { toolCallId: "q", isError: false, details: { proof: proof("pass") } }),
+      );
+    });
+    expect(getItems().find((it) => it.kind === "videos")).toMatchObject({
+      videos: [{ kind: "video", path: "/p/.gg/browser/video-1.mp4", durationMs: 9000 }],
+    });
+    const cards = getItems().filter((it) => it.kind === "proof");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ proof: { id: "p1", stage: "pass" } });
   });
 
   it("turn_end accumulates output tokens across turns", () => {
@@ -1548,19 +1778,16 @@ describe("useAgentEvents", () => {
   });
 });
 
-describe("goal start to workers on the farm", () => {
-  it("opens Workers when the goal starts, and walks each spawned worker to its work", async () => {
+describe("goal start to the header's counts", () => {
+  it("starts the goal, and counts each spawned worker's work", async () => {
     // The whole chain after "Start the goal now", from the sidecar's events:
-    // goal_state flips the window to Workers (the chat stays one switch
-    // away), and every worker GG Goals spawns becomes a critter at the
-    // station for the tool it's using.
+    // goal_state starts the goal, and every worker GG Goals spawns is counted
+    // in the header while it works and once it's done.
     const goal = { id: "g-1", name: "Ship it", needsKickoff: false, phase: "briefing" as const };
     const { hook, getItems, getState } = setup(() => false, { goal });
-    expect(goalViewFor(getState()?.goal, null).view).toBeNull();
 
     act(() => hook.result.current.handleEvent(ev("goal_state", { id: "g-1", phase: "active" })));
-    expect(goalViewFor(getState()?.goal, null)).toEqual({ activeGoalId: "g-1", view: "workers" });
-    expect(goalViewFor(getState()?.goal, "g-1").view).toBe("chat");
+    expect(getState()?.goal?.phase).toBe("active");
     // Another goal's event changes nothing.
     act(() =>
       hook.result.current.handleEvent(ev("goal_state", { id: "other", phase: "briefing" })),
@@ -1617,28 +1844,10 @@ describe("goal start to workers on the farm", () => {
       "bash: pnpm test",
     ]);
 
-    const agents = collectWorldAgents({
-      running: true,
-      liveTools: [],
-      waitingOnUser: false,
-      workers,
-    });
-    expect(agents.slice(1).map((a) => [a.kind, a.status])).toEqual([
-      ["read", "working"],
-      ["edit", "working"],
-      ["run", "working"],
-    ]);
-    const world = createFarmWorld(buildFarm(), () => 0.5);
-    for (let t = 0; t <= 40_000; t += 100) {
-      syncFarm(world, agents, t);
-      stepFarm(world, t);
-    }
-    const stations = workers.map((w) => world.actors.get(w.key)?.station);
-    expect(stations).toEqual(["bookcase", "workbench", "machine"]);
+    expect(workers.map((w) => floorPhase(w.status))).toEqual(["working", "working", "working"]);
 
-    // One finishes ("completed": its task is done, kept for a follow-up). The
-    // same events that drive the open Workers view drop it at once: it walks
-    // off the farm and the header counts one fewer working, one done.
+    // One finishes ("completed": its task is done, kept for a follow-up): the
+    // header counts one fewer working, one done.
     act(() => {
       hook.result.current.handleEvent(
         ev("subagent_state", {
@@ -1662,18 +1871,8 @@ describe("goal start to workers on the farm", () => {
       after.map((w) => ({ key: w.key, phase: floorPhase(w.status) })),
     );
     expect([tally.working, tally.done]).toEqual([2, 1]);
-    const next = collectWorldAgents({
-      running: true,
-      liveTools: [],
-      waitingOnUser: false,
-      workers: after,
-    });
-    for (let t = 40_100; t <= 80_000; t += 100) {
-      syncFarm(world, next, t);
-      stepFarm(world, t);
-    }
-    expect(world.actors.has(workers[0]?.key ?? "")).toBe(false);
-    expect(world.actors.get(workers[1]?.key ?? "")?.state).toBe("working");
+    // The finished worker waits for a follow-up (counted done); the others work on.
+    expect(after.map((w) => floorPhase(w.status))).toEqual(["done", "working", "working"]);
   });
 });
 
@@ -1830,5 +2029,126 @@ describe("models_change", () => {
         }),
       ]);
     });
+  });
+});
+
+describe("ready frame after switching back to a session", () => {
+  it("restores the context meter, plan steps and queued messages", () => {
+    const { hook, deps } = setup();
+    const setContextTokens = vi.fn();
+    const setPlanTotal = vi.fn();
+    deps.setContextTokens = setContextTokens as unknown as AgentEventsDeps["setContextTokens"];
+    deps.setPlanTotal = setPlanTotal as unknown as AgentEventsDeps["setPlanTotal"];
+    hook.rerender();
+    const queued = [{ id: "q1", text: "and the tests" }];
+    act(() =>
+      hook.result.current.handleEvent(
+        ev("ready", {
+          provider: "anthropic",
+          model: "claude-opus-5-5",
+          cwd: "/tmp/proj",
+          running: true,
+          contextTokens: 42_000,
+          planProgress: { total: 3, completed: [1, 9] },
+          queued: { count: 1, messages: queued },
+        }),
+      ),
+    );
+    expect(setContextTokens).toHaveBeenCalledWith(42_000);
+    expect(setPlanTotal).toHaveBeenCalledWith(3);
+    expect(deps.planDoneRef.current).toEqual(new Set([1]));
+    expect(deps.setQueuedCount).toHaveBeenCalledWith(1);
+    expect(deps.setQueuedMessages).toHaveBeenCalledWith(queued);
+  });
+
+  it("keeps counting a live run's tokens from its real total, then adds each turn", () => {
+    const { hook, deps } = setup();
+    const ready = (running: boolean) =>
+      ev("ready", {
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        cwd: "/tmp/proj",
+        running,
+        runProgress: { startedAt: 1_000, outputTokens: 2_300, step: null },
+      });
+    act(() => hook.result.current.handleEvent(ready(true)));
+    expect(deps.setTokens).toHaveBeenLastCalledWith(2_300);
+    act(() => hook.result.current.handleEvent(ev("turn_end", { usage: { outputTokens: 100 } })));
+    expect(deps.setTokens).toHaveBeenLastCalledWith(2_400);
+
+    // Not running: nothing to pick up.
+    const idle = setup();
+    act(() => idle.hook.result.current.handleEvent(ready(false)));
+    expect(idle.deps.setTokens).not.toHaveBeenCalled();
+  });
+});
+
+describe("PR cards", () => {
+  const card = (n: number, after?: "ship") => ({
+    owner: "acme",
+    repo: "app",
+    number: n,
+    url: `https://github.com/acme/app/pull/${n}`,
+    ...(after ? { after } : {}),
+  });
+
+  it("adds the sidecar's card after the reply, replacing an older card for the PR", () => {
+    const { hook, getItems } = setup();
+    const send = (type: string, data: Record<string, unknown>) =>
+      act(() => hook.result.current.handleEvent(ev(type, data)));
+    send("run_start", {});
+    send("tool_call_start", {
+      toolCallId: "t1",
+      name: "bash",
+      args: { command: "gh pr create --fill" },
+    });
+    send("tool_call_end", {
+      toolCallId: "t1",
+      isError: false,
+      result: "https://github.com/acme/app/pull/9\n",
+    });
+    // Detection is the sidecar's: a tool result alone adds no card.
+    send("run_end", {});
+    expect(getItems().some((it) => it.kind === "pr_card")).toBe(false);
+
+    send("pr_card", card(9));
+    const cards = getItems().filter((it) => it.kind === "pr_card");
+    expect(cards).toEqual([
+      expect.objectContaining({
+        pr: { owner: "acme", repo: "app", number: 9, url: "https://github.com/acme/app/pull/9" },
+      }),
+    ]);
+
+    send("pr_card", card(9, "ship"));
+    send("pr_card", { url: 3 });
+    const after = getItems().filter((it) => it.kind === "pr_card");
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ after: "ship" });
+    expect(after[0]?.id).not.toBe(cards[0]?.id);
+  });
+});
+
+describe("playBubbleOf", () => {
+  it("reads who sent a delivered Play message or reply", () => {
+    expect(playBubbleOf({ playMessage: { from: "Kapitan", messageId: "m1" } })).toEqual({
+      kind: "message",
+      from: "Kapitan",
+    });
+    expect(playBubbleOf({ playReply: { from: "site", messageId: "m1" } })).toEqual({
+      kind: "reply",
+      from: "site",
+    });
+    expect(
+      playBubbleOf({
+        playReply: { from: "site", messageId: "m2", project: "/w/site", sessionPath: "/s/1.jsonl" },
+      }),
+    ).toEqual({ kind: "reply", from: "site", project: "/w/site", sessionPath: "/s/1.jsonl" });
+    expect(
+      playBubbleOf({ playMessage: { from: "Kapitan", messageId: "m3", title: "Fix login" } }),
+    ).toEqual({ kind: "message", from: "Kapitan", title: "Fix login" });
+    // Channel posts are gone: a frame carrying one is no Play bubble.
+    expect(playBubbleOf({ playPost: { from: "Fern" } })).toBeNull();
+    expect(playBubbleOf({ playMessage: { from: "" } })).toBeNull();
+    expect(playBubbleOf({})).toBeNull();
   });
 });

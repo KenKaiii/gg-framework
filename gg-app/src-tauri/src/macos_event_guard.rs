@@ -58,6 +58,11 @@ unsafe extern "C-unwind" fn guarded_window_send_event(
     sel: Sel,
     event: *mut AnyObject,
 ) {
+    // A window drag the app runs itself (window_drag.rs) takes the mouse-drag
+    // events it uses, so the page doesn't also select text under the pointer.
+    if unsafe { crate::window_drag::on_window_event(this, event) } {
+        return;
+    }
     dispatch_guarded(&WINDOW_SEND_EVENT, "NSWindow", this, sel, event);
 }
 

@@ -83,3 +83,6 @@ packages/*/.bench-*.mjs
 
 # agent-race: local race harness (Claude Code vs GG Coder), see agent-race/README.md
 /agent-race/
+
+# Steady skill reports
+.steady/

@@ -54,7 +54,12 @@ function routeCtx(start = vi.fn(() => ({ ok: true as const }))): {
   ctx: SessionRouteContext;
   start: typeof start;
 } {
-  const ctx = { mode: "code", cwd: "/p", shell: { start } } as unknown as SessionRouteContext;
+  const ctx = {
+    mode: "code",
+    cwd: "/p",
+    shell: { start },
+    fixAllHolds: async () => null,
+  } as unknown as SessionRouteContext;
   return { ctx, start };
 }
 

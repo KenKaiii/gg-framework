@@ -1,5 +1,391 @@
 # @kenkaiiii/ggcoder
 
+## 7.11.0
+
+### Minor Changes
+
+- Add the app sidecar's phone bridge: pair GG Coder Mobile by QR code over an end-to-end encrypted relay, list paired phones with live connection status, and drive sessions from the phone. GG now defaults to CLAUDE.md for project instructions (feature map rules, Initialize Git and /init), falling back to an existing AGENTS.md.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.11.0
+- @kenkaiiii/gg-agent@7.11.0
+- @kenkaiiii/gg-core@7.11.0
+- @kenkaiiii/gg-engine@7.11.0
+- @kenkaiiii/gg-protocol@7.11.0
+
+## 7.10.0
+
+### Minor Changes
+
+- Add Proofs (screenshots, recordings and verdicts for visible changes), the device tool for phones and desktop windows, MCP import from other apps, and a per-project switch to leave project knowledge out of prompts.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.10.0
+- @kenkaiiii/gg-agent@7.10.0
+- @kenkaiiii/gg-core@7.10.0
+- @kenkaiiii/gg-engine@7.10.0
+- @kenkaiiii/gg-protocol@7.10.0
+
+## 7.9.1
+
+### Patch Changes
+
+- Code sessions now get the rich reply formatting guide (tables, mermaid, charts, html, math)
+  - @kenkaiiii/gg-ai@7.9.1
+  - @kenkaiiii/gg-agent@7.9.1
+  - @kenkaiiii/gg-core@7.9.1
+  - @kenkaiiii/gg-engine@7.9.1
+  - @kenkaiiii/gg-protocol@7.9.1
+
+## 7.9.0
+
+### Minor Changes
+
+- Add Play channels (captains, per-project coders, CI/PR watchers and approval-gated risky steps), a `/skills` route for the `$` skill picker, restored tool blocks in history, and Gemini 4 model updates; remove Project Health.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.9.0
+- @kenkaiiii/gg-agent@7.9.0
+- @kenkaiiii/gg-core@7.9.0
+- @kenkaiiii/gg-engine@7.9.0
+- @kenkaiiii/gg-protocol@7.9.0
+
+## 7.8.1
+
+### Patch Changes
+
+- Faster project and session listing, hand-edited mcp.json and new skills reach open sessions, compaction keeps the last reply, and closing a session stops MCP servers still connecting
+  - @kenkaiiii/gg-ai@7.8.1
+  - @kenkaiiii/gg-agent@7.8.1
+  - @kenkaiiii/gg-core@7.8.1
+  - @kenkaiiii/gg-engine@7.8.1
+  - @kenkaiiii/gg-protocol@7.8.1
+
+## 7.8.0
+
+### Minor Changes
+
+- Add the ui-design skill (color, contrast and slop-lint scripts) and a history-preview route that lets the app show a saved session instantly, including any interrupted-run notice
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.8.0
+- @kenkaiiii/gg-agent@7.8.0
+- @kenkaiiii/gg-core@7.8.0
+- @kenkaiiii/gg-engine@7.8.0
+- @kenkaiiii/gg-protocol@7.8.0
+
+## 7.7.6
+
+### Patch Changes
+
+- Session lists now include each session's last-active time (`lastActiveMs`), so the desktop sidebar can group recent work, and the in-app guide covers the new sidebar layout.
+  - @kenkaiiii/gg-ai@7.7.6
+  - @kenkaiiii/gg-agent@7.7.6
+  - @kenkaiiii/gg-core@7.7.6
+  - @kenkaiiii/gg-engine@7.7.6
+  - @kenkaiiii/gg-protocol@7.7.6
+
+## 7.7.5
+
+### Patch Changes
+
+- Document the desktop app's close guard and hold-⌘Q-to-quit in the gg-guide skill
+  - @kenkaiiii/gg-ai@7.7.5
+  - @kenkaiiii/gg-agent@7.7.5
+  - @kenkaiiii/gg-core@7.7.5
+  - @kenkaiiii/gg-engine@7.7.5
+  - @kenkaiiii/gg-protocol@7.7.5
+
+## 7.7.4
+
+### Patch Changes
+
+- Update the in-app guide for the redesigned sidebar: the mode name beside the sidebar toggle and an always-open session search.
+  - @kenkaiiii/gg-ai@7.7.4
+  - @kenkaiiii/gg-agent@7.7.4
+  - @kenkaiiii/gg-core@7.7.4
+  - @kenkaiiii/gg-engine@7.7.4
+  - @kenkaiiii/gg-protocol@7.7.4
+
+## 7.7.3
+
+### Patch Changes
+
+- Update the GG Coder guide for the + new-item button on the icon rail and sidebar-only session search.
+  - @kenkaiiii/gg-ai@7.7.3
+  - @kenkaiiii/gg-agent@7.7.3
+  - @kenkaiiii/gg-core@7.7.3
+  - @kenkaiiii/gg-engine@7.7.3
+  - @kenkaiiii/gg-protocol@7.7.3
+
+## 7.7.2
+
+### Patch Changes
+
+- Background commands left running after a crash or force quit are now recorded and cleaned up. The daemon and subagent workers start lighter: the TypeScript compiler and the Claude agent SDK load on first use. A stopped run now records how it was stopped, and a session's run state is restored when it is reopened.
+  - @kenkaiiii/gg-ai@7.7.2
+  - @kenkaiiii/gg-agent@7.7.2
+  - @kenkaiiii/gg-core@7.7.2
+  - @kenkaiiii/gg-engine@7.7.2
+  - @kenkaiiii/gg-protocol@7.7.2
+
+## 7.7.1
+
+### Patch Changes
+
+- Republish 7.7.0's changes: the registry held 7.7.0 back, so it never went live.
+  - @kenkaiiii/gg-ai@7.7.1
+  - @kenkaiiii/gg-agent@7.7.1
+  - @kenkaiiii/gg-core@7.7.1
+  - @kenkaiiii/gg-engine@7.7.1
+  - @kenkaiiii/gg-protocol@7.7.1
+
+## 7.7.0
+
+### Minor Changes
+
+- Open saved sessions about twice as fast (parallel git reads, a skipped git probe outside repos, a cached `/history` preview and a kept-alive Feature map), keep archived sessions archived when opened, stop re-archiving from corrupting stored images, and start each app mode straight into work.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.7.0
+- @kenkaiiii/gg-agent@7.7.0
+- @kenkaiiii/gg-core@7.7.0
+- @kenkaiiii/gg-engine@7.7.0
+- @kenkaiiii/gg-protocol@7.7.0
+
+## 7.6.0
+
+### Minor Changes
+
+- Chat messages record when they were sent, and old conversations and uploads move to a 7-day trash instead of being deleted. Fix all keeps a fix the map still flags with a note instead of retrying it blindly, counts tests named after a file, stops flagging config files and entry points as untested, accepts a `:focus-visible` ring on any matching class, and runs a subproject's own checks when the root's checks don't reach it.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.6.0
+- @kenkaiiii/gg-agent@7.6.0
+- @kenkaiiii/gg-core@7.6.0
+- @kenkaiiii/gg-engine@7.6.0
+- @kenkaiiii/gg-protocol@7.6.0
+
+## 7.5.0
+
+### Minor Changes
+
+- Live preview keeps itself current: web pages reload or hot-reload on their own, project folders are served directly with no file server, phone apps show from the iOS Simulator or Android emulator, native apps rebuild after each change and command-line apps re-run with their output shown. Fix all can be hidden while it starts and folds a failing check's output away.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.5.0
+- @kenkaiiii/gg-agent@7.5.0
+- @kenkaiiii/gg-core@7.5.0
+- @kenkaiiii/gg-engine@7.5.0
+- @kenkaiiii/gg-protocol@7.5.0
+
+## 7.4.1
+
+### Patch Changes
+
+- A resumed Fix all run no longer shows as interrupted after it finishes: its journal writes now land in order, so a slow save (a retried rename on Windows) can't put back a stale "running" copy after the run removed it.
+  - @kenkaiiii/gg-ai@7.4.1
+  - @kenkaiiii/gg-agent@7.4.1
+  - @kenkaiiii/gg-core@7.4.1
+  - @kenkaiiii/gg-engine@7.4.1
+  - @kenkaiiii/gg-protocol@7.4.1
+
+## 7.4.0
+
+### Minor Changes
+
+- Run Fix all on a new branch in its own worktree and background session, so the project's folder and branch are never touched and every session of the repository can keep working, see the run and control it (#182). A session's activity bar also keeps its elapsed time, tokens and current step when you switch back to it.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.4.0
+- @kenkaiiii/gg-agent@7.4.0
+- @kenkaiiii/gg-core@7.4.0
+- @kenkaiiii/gg-engine@7.4.0
+- @kenkaiiii/gg-protocol@7.4.0
+
+## 7.3.1
+
+### Patch Changes
+
+- Stop forcing more turns once the model answers the pre-stop gates without acting: a run whose helper agent never settled could keep replying "verified, no further changes" indefinitely (#180).
+  - @kenkaiiii/gg-ai@7.3.1
+  - @kenkaiiii/gg-agent@7.3.1
+  - @kenkaiiii/gg-core@7.3.1
+  - @kenkaiiii/gg-engine@7.3.1
+  - @kenkaiiii/gg-protocol@7.3.1
+
+## 7.3.0
+
+### Minor Changes
+
+- Add the Feature map: the engine maps a project's features, measures each one (oversized files, complex functions, untested hotspots, copy-paste, dead code, accessibility and more) and keeps the findings live as the agent edits, served to the app through new sidecar routes.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.3.0
+- @kenkaiiii/gg-agent@7.3.0
+- @kenkaiiii/gg-core@7.3.0
+- @kenkaiiii/gg-engine@7.3.0
+- @kenkaiiii/gg-protocol@7.3.0
+
+## 7.2.0
+
+### Minor Changes
+
+- Add session paging and search for the app sidebar and project picker
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.2.0
+- @kenkaiiii/gg-agent@7.2.0
+- @kenkaiiii/gg-core@7.2.0
+- @kenkaiiii/gg-engine@7.2.0
+- @kenkaiiii/gg-protocol@7.2.0
+
+## 7.1.0
+
+### Minor Changes
+
+- The app sidecar detects every GitHub pull request a session opens (`gh pr create`, including one that already exists, `gh api` POSTs to `/pulls`, GitHub MCP tools, sub-agents, background workers and the Git panel) and persists a PR card for each, with its branch names. OpenAI-compatible models that write tool calls as text (Qwen, Hermes-style local models) now have those calls run instead of shown as XML.
+
+### Patch Changes
+
+- Updated dependencies [6462c39]
+  - @kenkaiiii/gg-engine@7.1.0
+  - @kenkaiiii/gg-ai@7.1.0
+  - @kenkaiiii/gg-agent@7.1.0
+  - @kenkaiiii/gg-core@7.1.0
+  - @kenkaiiii/gg-protocol@7.1.0
+
+## 7.0.0
+
+### Major Changes
+
+- c703808: The framework packages can now be reused by other apps. The engine moves out of `ggcoder` into the new `@kenkaiiii/gg-engine`, the desktop app's HTTP contract gets its own type-only package `@kenkaiiii/gg-protocol`, and gg-ai and gg-core no longer hard-code GG Coder's name or data folder. GG Coder itself behaves the same.
+
+  New packages:
+
+  - `@kenkaiiii/gg-engine`: `AgentSession`, the built-in tools, sessions, compaction, skills, extensions, MCP, the system prompt and the bundled skills. Its public API is `@kenkaiiii/gg-engine`. `@kenkaiiii/gg-engine/internal/*` exists for `ggcoder` only and can change in any release.
+  - `@kenkaiiii/gg-protocol`: types for the HTTP contract between the desktop app and its sidecar (progress, trophies, checklist, Git and CI, sessions, goals, MCP rows, slash commands and more). Types only, no JavaScript.
+
+  gg-ai:
+
+  - New `configureAppIdentity({ name, userAgent })`, `getAppIdentity()`, `resetAppIdentity()` and the `AppIdentity` type. They default to "GG Coder" and GG Coder's User-Agent. Error headlines, guidance and ChatGPT hints use the configured name.
+  - Removed `GG_CODER_USER_AGENT`. Use `getAppIdentity().userAgent`.
+  - `ErrorSource` value `"ggcoder"` is now `"app"`. That covers `GGAIError`'s default `source`, `formatError()` results for unexpected errors and `formatChatError()`.
+
+  gg-core:
+
+  - New `configureAppDataDir(dir)`. `getAppPaths()` returns paths under that folder, defaulting to `~/.gg`.
+  - The ChatGPT sign-in registers, and its pages and errors name, the app set with gg-ai's `configureAppIdentity`.
+  - Removed `CHATGPT_PLAN_NOT_ENABLED_MESSAGE`. Use `new ChatGPTPlanNotEnabledError().message`.
+  - Removed the Telegram bot (`TelegramBot`, `TelegramConfig`, `TelegramUpdate`, `TelegramMessage`, `TelegramVoiceMessage`, `InlineButton`), voice transcription (`transcribeVoice`, `isModelLoaded`, `setProgressCallback`, `resample`, `downmixToMono`, `decodeOggOpus`, `ProgressCallback`) and the self-updater (`createAutoUpdater`, `AutoUpdateConfig`, `AutoUpdater`). They now live in gg-engine as GG Coder internals, with no public replacement. gg-core no longer has the optional dependencies `@huggingface/transformers` and `ogg-opus-decoder`.
+
+  ggcoder:
+
+  - The package root now exports only the CLI's entry points, `runPrintMode` and `renderApp`. Import everything else it used to export from `@kenkaiiii/gg-engine`, under the same names: `createTools`, `createReadTool`, `createWriteTool`, `createEditTool`, `createBashTool`, `createFindTool`, `createGrepTool`, `createLsTool`, `createSourcePathTool`, `buildSystemPrompt`, `createSession`, `loadSession`, `listSessions`, `getMostRecentSession`, `persistMessage`, `EventBus`, `AgentSession`, `SessionManager`, `SettingsManager`, `AuthStorage`, `SlashCommandRegistry`, `ExtensionLoader`, `MODELS`, `getModel`, `getModelsForProvider`, `getDefaultModel`, `getContextWindow`, `usesOpenAICodexTransport`, `getMaxThinkingLevel`, `getDefaultThinkingLevel`, `getNextThinkingLevel`, `getSupportedThinkingLevels`, `isThinkingLevelSupported`, `shouldCompact`, `compact`, `discoverSkills`, `estimateTokens`, `estimateConversationTokens`, `APP_NAME`, `VERSION`, `getAppPaths`, `ensureAppDirs`, `discoverProjects`, `listRecentSessions`, and the types `DiscoveredProject`, `ProjectSource`, `RecentSession`, `CliConfig`, `LegacySessionHeader`, `SessionMessageEntry`, `LegacySessionEntry`, `LegacySessionInfo`, `AgentSessionOptions`, `AgentSessionState`, `BusEventMap`, `ContextWindowOptions`, `ModelInfo`, `Settings`, `SlashCommand`, `SlashCommandContext`, `Skill`, `Extension`, `ExtensionContext`, `CompactionResult`, `SessionEntry`, `SessionInfo` and `SessionHeader`.
+  - Removed subpath exports:
+    - `@kenkaiiii/ggcoder/mcp` and `@kenkaiiii/ggcoder/web`: use `@kenkaiiii/gg-engine`, which exports the same names.
+    - `@kenkaiiii/ggcoder/models`: use `@kenkaiiii/gg-core` or `@kenkaiiii/gg-core/models`.
+    - `@kenkaiiii/ggcoder/auth`: use `@kenkaiiii/gg-core` (`loginChatGPT`, `refreshChatGPTToken`, `revokeChatGPTSignIn`, `AuthStorage`, `NotLoggedInError`, `OAuthCredentials`, `OAuthLoginCallbacks`).
+    - `@kenkaiiii/ggcoder/utils/open-browser`: use `openBrowser` from `@kenkaiiii/gg-engine`.
+    - `@kenkaiiii/ggcoder/ui`, `/ui/theme`, `/ui/theme/detect`, `/ui/hooks/terminal-size`, `/ui/hooks/agent-loop`, `/ui/hooks/double-press`, `/ui/hooks/transcript-history`, `/ui/transcript/spacing`, `/ui/transcript/frame`, `/ui/transcript/tool-presentation`, `/ui/terminal-history`, `/ui/terminal-history-format`, `/ui/tool-group-summary` and `/ui/login`: removed with no replacement. The terminal UI is the CLI's own.
+  - `SessionManager.getDisplayItems()` now returns gg-engine's `DisplayItem` (`kind` and `id` checked). Pass your own item type as its type parameter.
+  - `loadMotionSkills()` takes `{ skillsDir }`. `findMotionBundle()` and `MotionBundle` moved into ggcoder's Motion mode.
+
+### Patch Changes
+
+- Updated dependencies [c703808]
+  - @kenkaiiii/gg-ai@7.0.0
+  - @kenkaiiii/gg-agent@7.0.0
+  - @kenkaiiii/gg-core@7.0.0
+  - @kenkaiiii/gg-engine@7.0.0
+  - @kenkaiiii/gg-protocol@7.0.0
+
+## 6.4.0
+
+### Minor Changes
+
+- Keep app sessions alive while they hold a pending plan, plan mode, an accepted plan, open asks or unsent `!` output; live preview now finds the served folder, detects the project's stack and desktop shells (Tauri, Electrobun, Electron), and checks routes against the running server.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@6.4.0
+- @kenkaiiii/gg-agent@6.4.0
+- @kenkaiiii/gg-core@6.4.0
+
+## 6.3.0
+
+### Minor Changes
+
+- Serve the desktop app's in-app live preview: list a project's pages from its routes, start a preview for the app's panel without opening a browser or a spare session, report whether the dev server still answers, and let framed pages load by dropping X-Frame-Options.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@6.3.0
+- @kenkaiiii/gg-agent@6.3.0
+- @kenkaiiii/gg-core@6.3.0
+
+## 6.2.2
+
+### Patch Changes
+
+- Keep a session alive in the background when it still has a running app (like a dev server) after its window switches away, without listing it as working
+  - @kenkaiiii/gg-ai@6.2.2
+  - @kenkaiiii/gg-agent@6.2.2
+  - @kenkaiiii/gg-core@6.2.2
+
+## 6.2.1
+
+### Patch Changes
+
+- Prune stale Claude Code transcripts, session folders and subagent records on a daily retention pass, and stop listing OS temp folders as projects.
+  - @kenkaiiii/gg-ai@6.2.1
+  - @kenkaiiii/gg-agent@6.2.1
+  - @kenkaiiii/gg-core@6.2.1
+
+## 6.2.0
+
+### Minor Changes
+
+- fb704ef: ACP clients can now list and run a project's tasks natively. GG Coder advertises `agentCapabilities._meta.gg.tasks: 1`, answers `_gg/tasks` with the project's task list, and runs a task when a prompt carries `_meta.gg.taskRun: { id }`: it resets the context, marks the task in progress, emits `_gg/session_reset` with `task: { id, title }`, runs the task's prompt without Autopilot, then prunes done tasks. Goal sessions, and tasks that are missing, running or done, are refused with InvalidParams.
+- App sidecar support for the gg-app Studio shell: sessions keep running in the background when a window switches away (detached sessions), new session file routes rename, archive and move sessions to `~/.gg/trash/sessions`, project discovery and goals feed the session sidebar, and the weekly poll routes are removed. The bundled `gg-guide` skill now documents the Studio layout.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@6.2.0
+- @kenkaiiii/gg-agent@6.2.0
+- @kenkaiiii/gg-core@6.2.0
+
+## 6.1.0
+
+### Minor Changes
+
+- Live preview: every browser tab gets its own chat session, pasted and dropped files reach the agent with image thumbnails in the chat, and music-fit rejects an out-of-range `--land` before beat analysis.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@6.1.0
+- @kenkaiiii/gg-agent@6.1.0
+- @kenkaiiii/gg-core@6.1.0
+
+## 6.0.2
+
+### Patch Changes
+
+- Sharper security audits: the bulletproof skill now checks webhooks, money and race bugs, cached private pages, account linking and derived data copies, separates "needs validation" items from findings, and carries a 27 Nov 2026 fact refresh. Claude Code tool-call deltas now report GG tool names without the mcp__gg__ prefix.
+  - @kenkaiiii/gg-ai@6.0.2
+  - @kenkaiiii/gg-agent@6.0.2
+  - @kenkaiiii/gg-core@6.0.2
+
 ## 6.0.1
 
 ### Patch Changes

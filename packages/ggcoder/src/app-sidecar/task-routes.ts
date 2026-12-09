@@ -1,7 +1,12 @@
 import type http from "node:http";
-import { loadTasksSync, saveTasksSync, pruneDoneTasksSync } from "../core/tasks-store.js";
-import { readChecklistSnapshot } from "../core/checklist-snapshot.js";
-import { log } from "../core/logger.js";
+import {
+  loadTasksSync,
+  saveTasksSync,
+  pruneDoneTasksSync,
+} from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
+import { readChecklistSnapshot } from "@kenkaiiii/gg-engine/internal/core/checklist-snapshot.js";
+import { setKnowledgeOff } from "@kenkaiiii/gg-engine/internal/core/knowledge-switch.js";
+import { log } from "@kenkaiiii/gg-core";
 import {
   RADIO_STATIONS,
   getCurrentStation,
@@ -9,8 +14,8 @@ import {
   playRadio,
   setRadioVolume,
   stopRadio,
-} from "../core/radio.js";
-import { getGitHubRepoSlug } from "../utils/github.js";
+} from "@kenkaiiii/gg-engine/internal/core/radio.js";
+import { getGitHubRepoSlug } from "@kenkaiiii/gg-engine/internal/utils/github.js";
 import { getGitOverview } from "../utils/git-overview.js";
 import { readBody, json } from "./http.js";
 import type { SessionRouteContext } from "./route-context.js";
@@ -45,6 +50,32 @@ export function handleTaskRoutes(
         if (!res.destroyed) json(res, 500, { error: "Could not read the project checklist" });
       }
     })();
+    return true;
+  }
+
+  if (method === "POST" && url === "/knowledge/switch") {
+    void readBody(req, res).then(async (raw) => {
+      if (raw === null) return;
+      let off: unknown;
+      try {
+        off = (JSON.parse(raw) as { off?: unknown } | null)?.off;
+      } catch {
+        json(res, 400, { error: "invalid JSON body" });
+        return;
+      }
+      if (typeof off !== "boolean") {
+        json(res, 400, { error: "off must be true or false" });
+        return;
+      }
+      try {
+        await setKnowledgeOff(ctx.cwd, off);
+        json(res, 200, { off });
+      } catch (error) {
+        log("WARN", "app-sidecar", "knowledge switch failed", { error: String(error) });
+        if (!res.destroyed)
+          json(res, 500, { error: "Could not save the project knowledge setting" });
+      }
+    });
     return true;
   }
 

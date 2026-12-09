@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SolarIcon } from "./SolarIcon";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { error as logError } from "@tauri-apps/plugin-log";
@@ -94,7 +95,7 @@ export function WhatsNewWindow({
       <WhatsNewLounge latest={latest} earlier={earlier} mode={mode} onClose={close} />
       <button className="wn-close" type="button" aria-label="Close" title="Close" onClick={close}>
         {/* A 5×5 pixel x, drawn rather than typed so it sits dead centre. */}
-        <span className="wn-close-x" aria-hidden="true" />
+        <SolarIcon name="close" />
       </button>
     </div>
   );

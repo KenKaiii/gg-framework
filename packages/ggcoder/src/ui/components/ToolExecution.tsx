@@ -1,4 +1,5 @@
-import React, { memo } from "react";
+import type React from "react";
+import { memo } from "react";
 import { Text, Box } from "ink";
 import { useTheme, type Theme } from "../theme/theme.js";
 import { steroidsQuery } from "../tool-group-summary.js";
@@ -12,7 +13,10 @@ import { computeWordDiff, type WordSegment } from "../utils/word-diff.js";
 import { DiffFrame } from "./DiffFrame.js";
 import { NoSelect } from "./NoSelect.js";
 import { toolAccentColor, toolNameColor } from "../transcript/tool-presentation.js";
-import { editTargetLabel, editTargetPaths } from "../../tools/edit-targets.js";
+import {
+  editTargetLabel,
+  editTargetPaths,
+} from "@kenkaiiii/gg-engine/internal/tools/edit-targets.js";
 
 const MAX_OUTPUT_LINES = 4; // max lines shown per tool result
 const RESPONSE_LEFT_PADDING = 1;

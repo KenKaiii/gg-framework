@@ -5,6 +5,7 @@ import { prefersReducedMotion } from "./transcript-motion";
 import { usePresenceList } from "./usePresenceList";
 import { openUrl } from "./agent";
 import { CHATGPT_USAGE_URL, chatErrorCopy, chatErrorTone, type ChatErrorData } from "./chat-error";
+import { contentKey, useRememberedToggle } from "./remembered-toggle";
 import "./ChatErrorNotice.css";
 
 /** How long to keep the notice in view after Details: the fold, plus a frame. */
@@ -44,7 +45,10 @@ export function ChatErrorNotice({
   modelPicker?: ReactNode;
   onContentGrow?: (() => void) | undefined;
 }): React.ReactElement {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useRememberedToggle(
+    contentKey("error", JSON.stringify(error)),
+    false,
+  );
   const detailsRef = useRef<HTMLDivElement>(null);
   const capture = useAnimatedHeight(detailsRef, expanded, error);
   const immediate = prefersReducedMotion() || typeof Element.prototype.animate !== "function";
@@ -110,7 +114,7 @@ export function ChatErrorNotice({
           <div className="chat-error-headline">{copy.headline}</div>
           <button
             type="button"
-            className="chat-error-details-toggle"
+            className="btn btn-sm btn-ghost chat-error-details-toggle"
             aria-label={expanded ? "Hide error details" : "Show error details"}
             aria-expanded={expanded}
             aria-controls={detailsId}

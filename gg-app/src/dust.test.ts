@@ -1,0 +1,112 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dustLevel, installDust } from "./dust";
+
+function stubReducedMotion(reduce: boolean): void {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    matches: reduce && media.includes("reduce"),
+    media,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+let uninstall: () => void = () => {};
+beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  document.body.innerHTML = `<div class="studio"><button class="key" type="button">Commit</button><button class="key" type="button" aria-pressed="true">On</button><button class="key" type="button" disabled>Off</button></div>`;
+});
+afterEach(() => {
+  uninstall();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
+
+const keys = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>(".key")];
+
+describe("dust fill", () => {
+  it("starts held controls filled and leaves disabled ones alone", () => {
+    stubReducedMotion(false);
+    uninstall = installDust(document);
+    const [plain, pressed, disabled] = keys();
+    expect(dustLevel(pressed!)).toBe(1.4);
+    expect(dustLevel(plain!)).toBeNull();
+    expect(dustLevel(disabled!)).toBeNull();
+    expect(pressed!.querySelector(":scope > canvas.dust")?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+  });
+
+  it("fills a pill in a modal, which portals outside .studio (regression)", () => {
+    stubReducedMotion(true);
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div class="modal-backdrop"><div class="modal"><button class="cs-pill" type="button">Add</button></div></div>`,
+    );
+    uninstall = installDust(document);
+    const pill = document.querySelector<HTMLButtonElement>(".modal .cs-pill")!;
+    pill.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(dustLevel(pill)).toBe(1);
+  });
+
+  it("clears a previous install's canvases, so a key held then doesn't stay dusted (regression)", () => {
+    stubReducedMotion(true);
+    const [plain] = keys();
+    const stale = document.createElement("canvas");
+    stale.className = "dust";
+    plain!.prepend(stale);
+    uninstall = installDust(document);
+    expect(plain!.querySelector(":scope > canvas.dust")).toBeNull();
+    plain!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(plain!.querySelectorAll(":scope > canvas.dust")).toHaveLength(1);
+  });
+
+  it("leaves the canvas's box to CSS, so it never overhangs a fractional-width row (regression)", () => {
+    stubReducedMotion(true);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(218);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(30);
+    uninstall = installDust(document);
+    const [plain] = keys();
+    plain!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    const canvas = plain!.querySelector<HTMLCanvasElement>(":scope > canvas.dust")!;
+    expect(canvas.width).toBe(218);
+    expect(canvas.style.width).toBe("");
+    expect(canvas.style.height).toBe("");
+  });
+
+  it("with reduced motion, fills at once on hover and empties at once on leave", () => {
+    stubReducedMotion(true);
+    const raf = vi.spyOn(window, "requestAnimationFrame");
+    uninstall = installDust(document);
+    const [plain] = keys();
+    plain!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(dustLevel(plain!)).toBe(1);
+    plain!.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+    expect(dustLevel(plain!)).toBe(0);
+    expect(raf).not.toHaveBeenCalled();
+  });
+
+  it("animates the sweep when motion is allowed", () => {
+    stubReducedMotion(false);
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    uninstall = installDust(document);
+    const [plain] = keys();
+    plain!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(raf).toHaveBeenCalled();
+    expect(dustLevel(plain!)).toBe(0);
+  });
+
+  it("fills a question option picked by key, with no pointer (regression)", async () => {
+    stubReducedMotion(true);
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div class="studio"><button type="button" role="checkbox" aria-checked="false" data-dust="">Tests</button></div>`,
+    );
+    uninstall = installDust(document);
+    const option = document.querySelector<HTMLButtonElement>('[role="checkbox"]')!;
+    option.setAttribute("aria-checked", "true");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dustLevel(option)).toBe(1.4);
+  });
+});

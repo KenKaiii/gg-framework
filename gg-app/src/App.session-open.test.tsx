@@ -1,0 +1,559 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import type { AgentState, HistoryEntry } from "./agent";
+import { TAIL_FIRST_ROWS } from "./useTailFirst";
+
+mockWindows("main");
+mockIPC(() => new Promise(() => {}));
+const { default: App } = await import("./App");
+const agent = await import("./agent");
+const scrollToDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTo");
+
+beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  clearMocks();
+  localStorage.clear();
+  if (scrollToDescriptor)
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", scrollToDescriptor);
+  else Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+});
+
+const state: AgentState = {
+  cwd: "/workspaces/app",
+  mode: "code",
+  provider: "anthropic",
+  model: "claude-sonnet-4-6",
+  running: false,
+};
+
+const row = (text: string, role: "user" | "assistant" = "user"): HistoryEntry => ({
+  role,
+  text,
+  images: [],
+  hook: null,
+  command: false,
+  compacted: false,
+});
+
+/** A window restoring into an open code session; `answer` overrides any IPC reply. */
+function openSession(answer: (command: string, args: unknown) => unknown = () => undefined): void {
+  vi.spyOn(agent, "subscribe").mockImplementation(() => () => {});
+  vi.spyOn(agent, "hasModelSource").mockResolvedValue(true);
+  mockWindows("main");
+  mockIPC((command, args) => {
+    const own = answer(command, args);
+    if (own !== undefined) return own;
+    switch (command) {
+      case "window_restore_target":
+        return { mode: "code", cwd: state.cwd, sessionPath: null };
+      case "sidecar_port":
+        return 12345;
+      case "agent_state":
+        return state;
+      case "agent_models":
+        return { models: [{ id: state.model, provider: state.provider }] };
+      case "agent_commands":
+        return { commands: [] };
+      case "agent_tasks":
+        return { tasks: [] };
+      case "agent_history":
+        return { history: [] };
+      case "app_settings_get":
+        return { configured: true, projectsRoot: "/workspaces" };
+      case "plugin:log|log":
+        return null;
+      default:
+        return new Promise(() => {});
+    }
+  });
+}
+
+/** A working window draws its beam, which asks for the motion preference (jsdom has none). */
+function stubMotionQuery(): void {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    })),
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+}
+
+describe("opening a session", () => {
+  it("asks for the state, commands, tasks and history at once", async () => {
+    // Regression: each waited for the one before, so the transcript landed
+    // after four round trips instead of one.
+    const asked: string[] = [];
+    let answerState!: () => void;
+    const stateHeld = new Promise<AgentState>((resolve) => (answerState = () => resolve(state)));
+    openSession((command) => {
+      if (!["agent_state", "agent_commands", "agent_tasks", "agent_history"].includes(command))
+        return undefined;
+      asked.push(command);
+      if (command === "agent_state") return stateHeld;
+      if (command === "agent_history") return { history: [row("earlier question")] };
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() =>
+      expect([...asked].sort()).toEqual([
+        "agent_commands",
+        "agent_history",
+        "agent_state",
+        "agent_tasks",
+      ]),
+    );
+    const bubble = () => document.querySelector(".user-msg");
+    expect(bubble()).toBeNull();
+    answerState();
+    await waitFor(() => expect(bubble()?.textContent).toBe("earlier question"));
+  });
+});
+
+describe("clicking a session in the sidebar", () => {
+  const recent = (id: string, preview: string) => ({
+    id,
+    path: `/s/${id}.jsonl`,
+    preview,
+    lastActiveDisplay: "now",
+    messageCount: 4,
+  });
+
+  it("marks the row current at once, and back when opening it fails", async () => {
+    let failOpen!: (error: Error) => void;
+    openSession((command) => {
+      switch (command) {
+        case "agent_projects":
+          return {
+            projects: [
+              {
+                name: "app",
+                path: state.cwd,
+                lastActiveMs: Date.now(),
+                lastActiveDisplay: "now",
+                sources: ["ggcoder"],
+              },
+            ],
+          };
+        case "agent_sessions":
+          return {
+            sessions: [recent("current", "Current work"), recent("older", "Older work")],
+            hasMore: false,
+          };
+        case "list_window_sessions":
+          return [
+            {
+              label: "main",
+              mode: "code",
+              cwd: state.cwd,
+              sessionPath: "/s/current.jsonl",
+              title: null,
+              status: "idle",
+            },
+          ];
+        case "select_project":
+          return new Promise((_, reject) => (failOpen = reject));
+        default:
+          return undefined;
+      }
+    });
+    render(<App />);
+    const row = (title: string): HTMLElement =>
+      document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+    await waitFor(() => expect(row("Current work")?.getAttribute("aria-current")).toBe("true"));
+
+    fireEvent.click(row("Older work"));
+    // Before the agent has answered: the clicked row is this window's, and opening.
+    expect(row("Older work").getAttribute("aria-current")).toBe("true");
+    expect(row("Older work").getAttribute("aria-busy")).toBe("true");
+    expect(row("Current work").getAttribute("aria-current")).toBeNull();
+
+    failOpen(new Error("disk on fire"));
+    await waitFor(() => expect(row("Older work").getAttribute("aria-current")).toBeNull());
+    expect(row("Current work").getAttribute("aria-current")).toBe("true");
+    expect(await screen.findAllByText(/Couldn't open that session: disk on fire/)).not.toHaveLength(
+      0,
+    );
+  });
+});
+
+describe("switching back to a session", () => {
+  it("paints the transcript it showed at once, while the fresh copy loads", async () => {
+    let open = "/s/alpha.jsonl";
+    let holdAlpha = false;
+    const said: Record<string, string> = {
+      "/s/alpha.jsonl": "alpha question",
+      "/s/beta.jsonl": "beta question",
+    };
+    const session = (id: string, preview: string) => ({
+      id,
+      path: `/s/${id}.jsonl`,
+      preview,
+      lastActiveDisplay: "now",
+      lastActiveMs: Date.now(),
+      messageCount: 2,
+    });
+    openSession((command, args) => {
+      switch (command) {
+        case "agent_projects":
+          return {
+            projects: [
+              {
+                name: "app",
+                path: state.cwd,
+                lastActiveMs: Date.now(),
+                lastActiveDisplay: "now",
+                sources: ["ggcoder"],
+              },
+            ],
+          };
+        case "agent_sessions":
+          return {
+            sessions: [session("alpha", "Alpha work"), session("beta", "Beta work")],
+            hasMore: false,
+          };
+        // No window report: a row the window already has open would just stay put.
+        case "list_window_sessions":
+          return [];
+        case "select_project":
+          open = (args as { sessionPath: string }).sessionPath;
+          return null;
+        case "agent_state":
+          return { ...state, sessionPath: open };
+        case "agent_history":
+          if (open === "/s/alpha.jsonl" && holdAlpha) return new Promise(() => {});
+          return { history: [row(said[open]!)] };
+        default:
+          return undefined;
+      }
+    });
+    render(<App />);
+    const bubble = () => document.querySelector(".user-msg")?.textContent;
+    const sidebarRow = (title: string): HTMLElement =>
+      document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+    await waitFor(() => expect(bubble()).toBe("alpha question"));
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(bubble()).toBe("beta question"));
+
+    holdAlpha = true;
+    fireEvent.click(sidebarRow("Alpha work"));
+    // Its history never answers here: what shows is the copy this window kept.
+    await waitFor(() => expect(open).toBe("/s/alpha.jsonl"));
+    await waitFor(() => expect(bubble()).toBe("alpha question"));
+    expect(document.querySelector(".transcript-skeleton")).toBeNull();
+  });
+});
+
+describe("reopening a long conversation", () => {
+  it("paints the newest rows first, then every row", async () => {
+    let frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    const flushFrame = () =>
+      act(() => {
+        const now = frames;
+        frames = [];
+        for (const cb of now) cb(0);
+      });
+    // 20 turns of 5 rows each: 100 rows, all inside the newest-turns window.
+    const history = Array.from({ length: 20 }, (_, turn) => [
+      row(`question ${turn}`),
+      ...Array.from({ length: 4 }, (_, i) => row(`answer ${turn}.${i}`, "assistant")),
+    ]).flat();
+    openSession((command) => (command === "agent_history" ? { history } : undefined));
+    render(<App />);
+    const questions = () => [...document.querySelectorAll(".user-msg")].map((el) => el.textContent);
+    await waitFor(() => expect(questions()).toContain("question 19"));
+    // Only the newest rows first (jsdom has no layout, so the view counts as full).
+    expect(questions()).toEqual(
+      history
+        .slice(-TAIL_FIRST_ROWS)
+        .filter((h) => h.role === "user")
+        .map((h) => h.text),
+    );
+    // Then a few older rows each frame, never all in one.
+    flushFrame();
+    expect(questions().length).toBeLessThan(20);
+    for (let i = 0; i < 12; i++) flushFrame();
+    await waitFor(() => expect(questions()).toHaveLength(20));
+    expect(questions()[0]).toBe("question 0");
+  });
+});
+
+describe("switching back to a session mid-run", () => {
+  it("shows its run's time, step and plan from the state it fetches", async () => {
+    stubMotionQuery();
+    // Regression: the stream's `ready` frame landed before the switch cleared
+    // the window, so plan steps, tokens, elapsed time and "Working…" vanished.
+    const working = {
+      ...state,
+      running: true,
+      runState: "running",
+      runProgress: {
+        startedAt: Date.now() - 125_000,
+        outputTokens: 4321,
+        step: { kind: "tool", name: "bash", command: "pnpm test" },
+      },
+      planProgress: { total: 3, completed: [1] },
+    } as AgentState;
+    let answerState!: () => void;
+    const stateHeld = new Promise<AgentState>((resolve) => (answerState = () => resolve(working)));
+    openSession((command) => (command === "agent_state" ? stateHeld : undefined));
+    render(<App />);
+    // While it opens, no working line shows (no blank "0s" run).
+    const line = () => document.querySelector(".working-line");
+    expect(line()).toBeNull();
+    answerState();
+    await waitFor(() =>
+      expect(line()?.querySelector(".working-step")?.textContent).toBe("step 2 of 3"),
+    );
+    expect(line()?.getAttribute("data-state")).toBe("working");
+    expect(line()?.querySelector(".working-time")?.textContent).toMatch(/^2m/);
+  });
+});
+
+describe("reopening a session shows how it stands", () => {
+  // Regression: these came only with the stream's `ready` frame, which a switch
+  // cleared, so the plan box vanished and a stopped run left no trace.
+  it("puts back a plan waiting for review", async () => {
+    const waiting = {
+      ...state,
+      pendingPlan: { planPath: "/p/plan.md", content: "1. Do the thing\n2. Check it" },
+    } as AgentState;
+    openSession((command) => (command === "agent_state" ? waiting : undefined));
+    render(<App />);
+    await waitFor(() => expect(document.querySelector(".plan-review")).not.toBeNull());
+  });
+
+  it("says where the user stopped a run, and with what", async () => {
+    const stopped: HistoryEntry = { ...row("", "assistant"), stopped: { source: "esc" } };
+    openSession((command) =>
+      command === "agent_history"
+        ? { history: [row("measure it"), row("Measuring now.", "assistant"), stopped] }
+        : undefined,
+    );
+    render(<App />);
+    expect(await screen.findByText("You stopped this run with Esc.")).toBeTruthy();
+  });
+});
+
+describe("switching sessions", () => {
+  // Regression: coming from a working session marked the next one ✓ (a run
+  // "finished" as the flag fell), and a stopped run's ✗ followed you too.
+  it("reports the opened session as idle, not as a run that just finished", async () => {
+    stubMotionQuery();
+    let current: AgentState = { ...state, running: true, runState: "running" };
+    const reports: Array<{ status: string; sessionPath: string | null }> = [];
+    openSession((command, args) => {
+      switch (command) {
+        case "agent_state":
+          return current;
+        case "report_window_session":
+          reports.push((args as { report: { status: string; sessionPath: string | null } }).report);
+          return null;
+        case "agent_projects":
+          return {
+            projects: [
+              {
+                name: "app",
+                path: state.cwd,
+                lastActiveMs: Date.now(),
+                lastActiveDisplay: "now",
+                sources: ["ggcoder"],
+              },
+            ],
+          };
+        case "agent_sessions":
+          return {
+            sessions: [
+              {
+                id: "busy",
+                path: "/s/busy.jsonl",
+                preview: "Busy work",
+                lastActiveDisplay: "now",
+                messageCount: 4,
+              },
+              {
+                id: "quiet",
+                path: "/s/quiet.jsonl",
+                preview: "Quiet work",
+                lastActiveDisplay: "now",
+                messageCount: 4,
+              },
+            ],
+            hasMore: false,
+          };
+        case "list_window_sessions":
+          return [];
+        case "select_project":
+          current = { ...state, running: false, runState: "idle", sessionPath: "/s/quiet.jsonl" };
+          return null;
+        default:
+          return undefined;
+      }
+    });
+    render(<App />);
+    await waitFor(() => expect(reports.some((r) => r.status === "run")).toBe(true));
+    const quiet = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('.srow[title^="Quiet work"]');
+      if (!el) throw new Error("no row yet");
+      return el;
+    });
+    fireEvent.click(quiet);
+    await waitFor(() => expect(reports.some((r) => r.sessionPath === "/s/quiet.jsonl")).toBe(true));
+    const opened = reports.filter((r) => r.sessionPath === "/s/quiet.jsonl");
+    expect(opened.map((r) => r.status)).not.toContain("ok");
+    expect(opened[opened.length - 1]?.status).toBe("idle");
+  });
+});
+
+describe("the title row while a switch lands", () => {
+  const projects = [
+    { name: "alpha", path: "/p/alpha" },
+    { name: "beta", path: "/p/beta" },
+  ];
+  const sessionsOf: Record<string, { id: string; preview: string }[]> = {
+    "/p/alpha": [
+      { id: "a1", preview: "Alpha one" },
+      { id: "a2", preview: "Alpha two" },
+    ],
+    "/p/beta": [{ id: "b1", preview: "Beta work" }],
+  };
+  const head = () => ({
+    folder: document.querySelector(".head-title .sub")?.textContent ?? null,
+    title: document.querySelector(".head-title .trunc:not(.sub)")?.textContent ?? null,
+  });
+
+  function twoProjects(answer: (command: string, args: unknown) => unknown): void {
+    openSession((command, args) => {
+      const own = answer(command, args);
+      if (own !== undefined) return own;
+      switch (command) {
+        case "window_restore_target":
+          return { mode: "code", cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+        case "agent_projects":
+          return {
+            projects: projects.map((p) => ({
+              ...p,
+              lastActiveMs: Date.now(),
+              lastActiveDisplay: "now",
+              sources: ["ggcoder"],
+            })),
+          };
+        case "agent_sessions":
+          return {
+            sessions: sessionsOf[(args as { cwd: string }).cwd]!.map((s) => ({
+              id: s.id,
+              path: `/s/${s.id}.jsonl`,
+              preview: s.preview,
+              lastActiveDisplay: "now",
+              lastActiveMs: Date.now(),
+              messageCount: 2,
+            })),
+            hasMore: false,
+          };
+        case "list_window_sessions":
+          return [];
+        default:
+          return undefined;
+      }
+    });
+  }
+  const sidebarRow = (title: string): HTMLElement =>
+    document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+
+  it("shows the clicked session's folder and title before its state loads", async () => {
+    // Regression: the folder emptied and the title read "New session" until the
+    // switch landed, so the row flashed through states on every click.
+    twoProjects((command) => {
+      if (command === "agent_state")
+        return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl", sessionTitle: "Alpha one" };
+      if (command === "select_project") return new Promise(() => {});
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(head()).toEqual({ folder: "alpha", title: "Alpha one" }));
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(head()).toEqual({ folder: "beta", title: "Beta work" }));
+  });
+
+  it("keeps the row's title for a session with none of its own once it loads", async () => {
+    // Regression: a Fix all step (its prompt sent by Ken) showed its row's title,
+    // then "New session" once its state loaded.
+    let open = "/s/a1.jsonl";
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        open = (args as { sessionPath: string }).sessionPath;
+        return null;
+      }
+      if (command === "agent_state")
+        return {
+          ...state,
+          cwd: open === "/s/b1.jsonl" ? "/p/beta" : "/p/alpha",
+          sessionPath: open,
+          sessionTitle: open === "/s/a1.jsonl" ? "Alpha one" : undefined,
+        };
+      if (command === "agent_history") return { history: [row("Done.", "assistant")] };
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(head()).toEqual({ folder: "alpha", title: "Alpha one" }));
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(open).toBe("/s/b1.jsonl"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(head()).toEqual({ folder: "beta", title: "Beta work" });
+  });
+
+  it("ignores a superseded session's state landing after a newer click", async () => {
+    let open = { cwd: "/p/alpha", sessionPath: "/s/a1.jsonl", sessionTitle: "Alpha one" };
+    let releaseBeta!: () => void;
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        const a = args as { cwd: string; sessionPath: string };
+        // The second click's switch never lands; the first's does at once.
+        if (a.sessionPath === "/s/a2.jsonl") return new Promise(() => {});
+        open = { cwd: a.cwd, sessionPath: a.sessionPath, sessionTitle: "Beta work" };
+        return null;
+      }
+      if (command === "agent_state") {
+        const now = { ...state, ...open };
+        if (open.sessionPath !== "/s/b1.jsonl") return now;
+        return new Promise((resolve) => (releaseBeta = () => resolve(now)));
+      }
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(head()).toEqual({ folder: "alpha", title: "Alpha one" }));
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(releaseBeta).toBeDefined());
+    fireEvent.click(sidebarRow("Alpha two"));
+    await waitFor(() => expect(head()).toEqual({ folder: "alpha", title: "Alpha two" }));
+    await act(async () => {
+      releaseBeta();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(head()).toEqual({ folder: "alpha", title: "Alpha two" });
+  });
+});

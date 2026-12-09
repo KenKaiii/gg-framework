@@ -4,6 +4,12 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+// GPU execution providers. The app only runs ONNX on the CPU (transformers.js
+// default device), and onnxruntime dlopens these only when a GPU device is
+// requested. The 272 MB CUDA one also made tauri's RPM bundler (rpm-rs 0.16
+// re-hashes the unwritten tail on every write) take ~45 min on the Linux leg.
+const GPU_PROVIDER = /^(lib)?onnxruntime_providers_(cuda|tensorrt)\./;
+
 export function pruneOnnxRuntimePayloads(
   nodeModulesDir,
   platform = process.platform,
@@ -32,6 +38,10 @@ export function pruneOnnxRuntimePayloads(
       for (const cpu of readdirSync(join(runtimes, os))) {
         if (cpu !== arch) rmSync(join(runtimes, os, cpu), { recursive: true, force: true });
       }
+    }
+    const kept = join(runtimes, platform, arch);
+    for (const file of readdirSync(kept)) {
+      if (GPU_PROVIDER.test(file)) rmSync(join(kept, file), { force: true });
     }
   }
   return abiDirs;

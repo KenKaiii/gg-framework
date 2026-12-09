@@ -36,7 +36,7 @@ GG Coder ist ein Coding-Agent für den Desktop, der mehr aus dem KI-Abo herausho
 - **Mehr Arbeit pro Abo.** Der schnellste und sparsamste von 20 Agents, die ich auf demselben Modell gegeneinander antreten ließ. Claude Code verbrauchte für dieselbe Arbeit 169 % mehr.
 - **Echter Code statt Raten.** Agent Steroids durchsucht echten, aktuellen Open-Source-Code auf deinem Rechner. Kein MCP-Server mit Rate-Limit, keine Limits.
 - **Fertig heißt geprüft.** Ken Autopilot arbeitet weiter, bis alles wirklich verifiziert ist.
-- **Sauber veröffentlichen, auch als Einsteiger.** Programmieren ist nur ein Teil. Prüfungen per Klick für Sicherheit, Compliance, Datensicherheit, Barrierefreiheit, Tests und mehr, dazu ein Project-health-Score, damit du nicht wissen musst, wonach du fragen sollst.
+- **Sauber veröffentlichen, auch als Einsteiger.** Programmieren ist nur ein Teil. Prüfungen per Klick für Sicherheit, Compliance, Datensicherheit, Barrierefreiheit, Tests und mehr, damit du nicht wissen musst, wonach du fragen sollst.
 - **Deine Abos.** Claude-, ChatGPT-, Kimi-Code-, MiniMax- und MiMo-Pläne, jeder API-Schlüssel oder lokale Modelle.
 
 | Agent              | Zeit für die ganze Suite | Verbrauch pro Suite | Zeit vs. GG Coder | Verbrauch vs. GG Coder |

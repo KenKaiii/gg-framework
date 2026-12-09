@@ -80,4 +80,8 @@ export const confirm = async () => false;
 export const relaunch = async () => {};
 export const exit = async () => {};
 export const check = async () => null;
+// plugin-notification: the frame never shows OS notifications.
+export const isPermissionGranted = async () => false;
+export const requestPermission = async () => "denied" as const;
+export const sendNotification = () => {};
 export default {};

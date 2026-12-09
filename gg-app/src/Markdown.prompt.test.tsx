@@ -35,7 +35,9 @@ describe("Ken prompt block", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /send to gg coder/i }));
     await waitFor(() => expect(onSend).toHaveBeenCalledWith("Add a retry to the upload"));
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: /sent/i }).disabled).toBe(true);
+    // Sent: a status line takes the button's place, so it can't fire twice.
+    expect(screen.getByRole("status").textContent).toContain("Sent to GG Coder");
+    expect(screen.queryByRole("button", { name: /send to gg coder/i })).toBeNull();
   });
 
   it("re-enables the button when the App handler reports a failed send", async () => {

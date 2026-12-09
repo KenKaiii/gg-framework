@@ -6,6 +6,8 @@ import path from "node:path";
 import { z } from "zod";
 import type { AgentTool } from "@kenkaiiii/gg-agent";
 import { withFileLock } from "@kenkaiiii/gg-core";
+import type { JiwaCategory, JiwaEntry } from "@kenkaiiii/gg-protocol";
+export type { JiwaCategory, JiwaEntry };
 
 export const JIWA_SOFT_LIMIT = 60;
 export const JIWA_HARD_LIMIT = 90;
@@ -20,18 +22,11 @@ export const JIWA_CATEGORIES = [
   "boundaries",
   "workflow",
   "other",
-] as const;
+] as const satisfies readonly JiwaCategory[];
 
-export type JiwaCategory = (typeof JIWA_CATEGORIES)[number];
-
-export interface JiwaEntry {
-  id: string;
-  text: string;
-  category: JiwaCategory;
-  importance: number;
-  createdAt: string;
-  updatedAt: string;
-}
+// Fails to compile, naming the value, if the protocol gains one this list lacks.
+type MissingJiwaCategory = Exclude<JiwaCategory, (typeof JIWA_CATEGORIES)[number]>;
+const _allJiwaCategorys: [MissingJiwaCategory] extends [never] ? true : MissingJiwaCategory = true;
 
 export interface JiwaSnapshot {
   jiwa: JiwaEntry[];

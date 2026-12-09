@@ -10,7 +10,8 @@
 // frame. No frame ever shows the paragraph in both scrollback and the live
 // region, so the footer offset from the bottom stays constant. This test
 // models that flow and asserts exactly that.
-import React, { useEffect, useRef, useState } from "react";
+import type React from "react";
+import { useEffect, useRef, useState } from "react";
 import { render, Text, useStdout } from "ink";
 import { describe, expect, it } from "vitest";
 import stripAnsi from "strip-ansi";
@@ -25,7 +26,7 @@ import type { TerminalHistoryContext } from "./terminal-history.js";
 import { useTranscriptHistory } from "./hooks/useTranscriptHistory.js";
 import { ScreenRecorder, makeRecordingStdout } from "./testing/screen-recorder.js";
 import { splitAssistantStreamingText } from "./utils/assistant-stream-split.js";
-import { stripDoneMarkers } from "../utils/plan-steps.js";
+import { stripDoneMarkers } from "@kenkaiiii/gg-engine/internal/utils/plan-steps.js";
 
 const COLUMNS = 80;
 const ROWS = 24;

@@ -122,3 +122,73 @@ export function toDevUrl(pageUrl: string, devUrl: string, proxyOrigins: readonly
 
 export const chipName = (el: Pick<PickedElement, "tag" | "text">): string =>
   `<${el.tag}> ${el.text}`.trim();
+
+// ── Embedded mode: the page in a frame of GG Coder's own preview panel ──
+// No chat here: the app only asks the page to pick an element, and the page
+// answers with that element and where it is. Both sides check the other's origin.
+
+/** GG Coder's windows: Tauri on macOS and Linux, on Windows, and `tauri dev`. */
+export const APP_ORIGINS: readonly string[] = [
+  "tauri://localhost",
+  "http://tauri.localhost",
+  "https://tauri.localhost",
+  "http://localhost:1420",
+];
+
+export type AppToPage =
+  | { type: "gg-embed:hello" }
+  | { type: "gg-embed:picking"; on: boolean }
+  | { type: "gg-embed:clear-pick" };
+
+export type PageToApp =
+  | { type: "gg-embed:url"; url: string; title: string }
+  | { type: "gg-embed:picking"; on: boolean }
+  | { type: "gg-embed:picked"; element: PickedElement; url: string }
+  /** A pinch or ⌘/Ctrl+scroll on the page: zoom the panel by `factor` around (x, y), in page px. */
+  | { type: "gg-embed:zoom"; factor: number; x: number; y: number };
+
+const coord = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 100_000 ? v : null;
+
+/** A message from the app's panel, validated; null for anything else. */
+export function parseAppMessage(data: unknown): AppToPage | null {
+  if (!isObj(data) || typeof data.type !== "string") return null;
+  switch (data.type) {
+    case "gg-embed:hello":
+    case "gg-embed:clear-pick":
+      return { type: data.type };
+    case "gg-embed:picking":
+      return { type: data.type, on: data.on === true };
+    default:
+      return null;
+  }
+}
+
+/** A message from the framed page (untrusted), validated and capped; null for anything else. */
+export function parseEmbedMessage(data: unknown): PageToApp | null {
+  if (!isObj(data) || typeof data.type !== "string") return null;
+  switch (data.type) {
+    case "gg-embed:url": {
+      const url = str(data.url, LIMITS.url);
+      const title = str(data.title, LIMITS.text) ?? "";
+      return url !== null ? { type: data.type, url, title } : null;
+    }
+    case "gg-embed:picking":
+      return { type: data.type, on: data.on === true };
+    case "gg-embed:zoom": {
+      const factor = coord(data.factor);
+      const x = coord(data.x);
+      const y = coord(data.y);
+      if (factor === null || x === null || y === null || factor <= 0) return null;
+      // One event never zooms by more than 2x either way.
+      return { type: data.type, factor: Math.min(2, Math.max(0.5, factor)), x, y };
+    }
+    case "gg-embed:picked": {
+      const url = str(data.url, LIMITS.url);
+      const el = element(data.element);
+      return url !== null && el ? { type: data.type, element: el, url } : null;
+    }
+    default:
+      return null;
+  }
+}

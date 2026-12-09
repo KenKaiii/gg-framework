@@ -134,7 +134,10 @@ export { continuesTurn, opensTurn } from "./utils/turn-continuation.js";
 
 // GPT-6 model family (reasoning floor, low verbosity)
 export { usesResponsesLite } from "./providers/openai-responses.js";
-export { GG_CODER_USER_AGENT } from "./user-agent.js";
+
+// App identity (name + User-Agent) for apps built on gg-ai
+export { configureAppIdentity, getAppIdentity, resetAppIdentity } from "./app-identity.js";
+export type { AppIdentity } from "./app-identity.js";
 
 // Cache pre-warming (Anthropic — fires a max_tokens:1 warm-up to prime the KV cache)
 export { prewarmAnthropicCache } from "./providers/anthropic.js";

@@ -21,7 +21,7 @@ const require = createRequire(
     "..",
     "..",
     "packages",
-    "ggcoder",
+    "gg-engine",
     "package.json",
   ),
 );

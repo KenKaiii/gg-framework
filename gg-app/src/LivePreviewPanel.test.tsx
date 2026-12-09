@@ -73,4 +73,17 @@ describe("livePreviewAvailable", () => {
     expect(livePreviewAvailable("code", true, {})).toBe(false);
     expect(livePreviewAvailable("code", false, null)).toBe(false);
   });
+
+  it("names the start key after the project's stack", () => {
+    const startDevServer = vi.fn();
+    render(
+      <LivePreviewPanel
+        preview={preview({ needsUrl: true })}
+        stack={{ kind: "desktop", shell: "Electrobun" }}
+        onStartDevServer={startDevServer}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Preview its UI" }));
+    expect(startDevServer).toHaveBeenCalledOnce();
+  });
 });

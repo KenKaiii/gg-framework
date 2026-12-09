@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { findMotionBundle } from "../core/skills.js";
+import { findMotionBundle } from "./motion-bundle.js";
 
 const execFileAsync = promisify(execFile);
 

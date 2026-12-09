@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { z } from "zod";
-import { runBackgroundGit } from "./git.js";
+import { runBackgroundGit } from "@kenkaiiii/gg-engine/internal/utils/git.js";
+import type { GitHubItem, ChangedFile, GitOverview } from "@kenkaiiii/gg-protocol";
+export type { GitHubItem, ChangedFile, GitOverview };
 
 /**
  * Everything the app's Git panel shows for a project: the open issues and pull
@@ -9,31 +11,6 @@ import { runBackgroundGit } from "./git.js";
  * origin) still lists the changes, and a non-git folder still lists nothing
  * rather than erroring.
  */
-export interface GitHubItem {
-  number: number;
-  title: string;
-  url: string;
-  author: string;
-  updatedAt: string;
-  /** Pull requests only. */
-  draft?: boolean;
-}
-
-export interface ChangedFile {
-  path: string;
-  /** null for binary files, which have no line counts. */
-  added: number | null;
-  removed: number | null;
-  /** M modified, A added (incl. untracked), D deleted, R renamed. */
-  status: "M" | "A" | "D" | "R";
-}
-
-export interface GitOverview {
-  /** null when GitHub couldn't be asked (no gh, not signed in, not GitHub). */
-  issues: GitHubItem[] | null;
-  pulls: GitHubItem[] | null;
-  changes: ChangedFile[];
-}
 
 /** How many of each to fetch; the panel shows the newest. */
 export const GITHUB_ITEM_LIMIT = 20;

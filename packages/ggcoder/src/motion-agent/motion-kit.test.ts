@@ -3,7 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
-import { findMotionBundle } from "../core/skills.js";
+import { findMotionBundle } from "./motion-bundle.js";
 
 type Pose = { x: number; y: number; zoom: number; rotate: number };
 type CameraState = Pose & { offsetX: number; offsetY: number };

@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { resolveWindowsTaskkillPath } from "../../utils/process.js";
+import { resolveWindowsTaskkillPath } from "@kenkaiiii/gg-engine/internal/utils/process.js";
 
 export interface Listener {
   pid: number;

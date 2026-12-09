@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   EMPTY_TALLY,
-  ASK_QUESTION_MAX,
-  blockingAsk,
   coordinatorAtWork,
   describeTally,
+  tallyParts,
   floorPhase,
   tallyGoal,
   type WorkerPhase,
 } from "./goal-progress";
-import type { Item } from "./transcript-item";
 
 const seen = (...phases: Array<[string, WorkerPhase]>) =>
   phases.map(([key, phase]) => ({ key, phase }));
@@ -20,7 +18,7 @@ describe("tallyGoal", () => {
     expect([tally.working, tally.done, tally.failed]).toEqual([3, 0, 0]);
     tally = tallyGoal(tally, seen(["a", "done"], ["b", "working"], ["c", "failed"]));
     expect([tally.working, tally.done, tally.failed]).toEqual([1, 1, 1]);
-    expect(describeTally(tally)).toBe("1 working · 1 done · 1 failed");
+    expect(describeTally(tally, "running")).toBe("1 working · 1 done · 1 failed");
   });
 
   it("keeps a finished task counted when its worker takes a follow-up, and counts that one too", () => {
@@ -61,46 +59,14 @@ describe("tallyGoal", () => {
   });
 });
 
-describe("blockingAsk", () => {
-  const ask = (id: string, extra: Partial<Extract<Item, { kind: "ask" }>> = {}): Item => ({
-    kind: "ask",
-    id: 1,
-    prompt: {
-      id,
-      questions: [
-        { id: "q1", question: `Question ${id}?`, kind: "choice", options: [] },
-        { id: "q2", question: "Second?", kind: "choice", options: [] },
-      ],
-    } as unknown as Extract<Item, { kind: "ask" }>["prompt"],
-    ...extra,
-  });
-
-  it("finds the latest question GG Goals is still waiting on", () => {
-    expect(blockingAsk([ask("old"), ask("new")])).toEqual({
-      id: "new",
-      question: "Question new?",
-      more: 1,
-    });
-  });
-
-  it("clips a long question at a word for the farm's sign", () => {
-    const long = ask("x");
-    if (long.kind === "ask") {
-      const [first] = long.prompt.questions;
-      if (first) (first as { question: string }).question = `${"Should we ".repeat(30)}go?`;
-    }
-    const shown = blockingAsk([long])?.question ?? "";
-    expect(shown.length).toBeLessThanOrEqual(ASK_QUESTION_MAX);
-    expect(shown.endsWith("…")).toBe(true);
-  });
-
-  it("ignores answered, cancelled and deferred questions (it isn't blocked on those)", () => {
-    expect(
-      blockingAsk([
-        ask("a", { sent: true }),
-        ask("b", { cancelled: true }),
-        ask("c", { deferred: true }),
-      ]),
-    ).toBeNull();
+describe("tally readout", () => {
+  it("leaves out counts at zero, and names the state when the counts don't", () => {
+    const done = tallyGoal(EMPTY_TALLY, seen(["a", "done"], ["b", "done"]));
+    expect(describeTally(done, "stopped")).toBe("2 done");
+    expect(describeTally(done, "running")).toBe("Working · 2 done");
+    expect(describeTally(done, "paused")).toBe("Paused · 2 done");
+    expect(describeTally(EMPTY_TALLY, "stopped")).toBe("Ready");
+    const busy = tallyGoal(EMPTY_TALLY, seen(["a", "working"]));
+    expect(tallyParts(busy, "running")).toEqual({ lead: null, counts: [[1, "working"]] });
   });
 });

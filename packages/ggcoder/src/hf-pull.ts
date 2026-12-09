@@ -8,6 +8,9 @@
  */
 
 /** `org/repo` only — no tags, no traversal, no leading slashes. */
+import type { PullPhase } from "@kenkaiiii/gg-protocol";
+export type { PullPhase };
+
 export function isValidHfRepoId(id: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id);
 }
@@ -134,8 +137,6 @@ export function pickGgufQuant(files: readonly GgufFile[]): QuantChoice | null {
 /** Shown when a repo only ships split GGUF shards — an Ollama limitation. */
 export const SHARDED_MESSAGE =
   "That repo only ships split GGUF shards, which Ollama can't pull. Pick a repo with single-file quants (bartowski, lmstudio-community, or the non-split unsloth build).";
-
-export type PullPhase = "preparing" | "downloading" | "verifying" | "success" | "error";
 
 /**
  * A pull only moves forward. ollama redraws a multi-line TUI frame, so a single

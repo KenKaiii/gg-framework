@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Harbour tide tables</title>
+    <style>
+      :root {
+        --paper: oklch(95% 0.02 160);
+        --ink: oklch(22% 0.03 160);
+        --signal: oklch(45% 0.12 150);
+        --font-body: "Literata", Georgia, serif;
+      }
+      body {
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--font-body);
+      }
+      a {
+        color: var(--signal);
+        transition: color 120ms ease-out;
+      }
+      a:hover {
+        color: var(--ink);
+      }
+      a:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--signal);
+        outline-offset: 2px;
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      .in {
+        animation: rise 200ms;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .in {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>High water at the north quay</h1>
+    <p class="in">Tables for the next seven days, from the harbour master's gauge.</p>
+    <a href="/tables">Open the tables</a>
+    <button type="button">Print</button>
+  </body>
+</html>

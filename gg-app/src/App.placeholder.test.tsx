@@ -23,8 +23,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("placeholder work outside the composer", () => {
-  it.each([true, false])("does not animate while restoring (focused=%s)", (focused) => {
+describe("the composer's placeholder", () => {
+  it.each([true, false])("is static: no placeholder timers (focused=%s)", (focused) => {
     vi.spyOn(document, "hasFocus").mockReturnValue(focused);
     const interval = vi.spyOn(window, "setInterval");
     const view = render(<App />);

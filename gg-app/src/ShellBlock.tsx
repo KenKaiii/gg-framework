@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
-import { formatElapsed } from "./ActivityBar";
+import { useRememberedToggle } from "./remembered-toggle";
+import { SolarIcon } from "./SolarIcon";
+import { formatElapsed } from "./activity-format";
 import {
   SHELL_PREVIEW_LINES,
   formatShellDuration,
@@ -101,7 +102,7 @@ function ShellRun({
   const { text } = useLiveText(item.id, item.output);
   const running = item.status === "running";
   const elapsed = useElapsed(item.startedAt, running);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useRememberedToggle(`shell:${item.runId}`, false);
   const [copied, setCopied] = useState(false);
   const { start, total } = shellTail(text);
   const folded = total > SHELL_PREVIEW_LINES && !expanded;
@@ -192,7 +193,7 @@ function ShellRun({
               onClick={copy}
               aria-label={copied ? "Copied" : "Copy output"}
             >
-              {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+              {copied ? <SolarIcon name="check" /> : <SolarIcon name="copy" />}
               {copied ? "Copied" : "Copy"}
             </button>
           )

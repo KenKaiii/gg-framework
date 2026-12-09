@@ -52,8 +52,8 @@ console.log(models.map((m) => m.id));
 | Provider list   | `AUTH_PROVIDERS`: each provider's name, models, sign-in methods and plan/pay-per-token keys, ready for a login screen         |
 | Local models    | `discoverLocalModels`, `probeEndpoint`: Ollama by default, plus LM Studio, llama.cpp, vLLM or any custom URL                  |
 | Plan usage      | `fetchSubscriptionUsage`: remaining Kimi Code plan usage (Claude reports its own; ChatGPT's is at chatgpt.com/settings/usage) |
-| Paths           | `getAppPaths`: every file GG Coder keeps under `~/.gg/`                                                                       |
-| Other           | Logger, file lock, Telegram bot, voice transcription, auto-update                                                             |
+| Paths           | `getAppPaths`: every file kept under `~/.gg/`; `configureAppDataDir` moves them to your own folder                            |
+| Other           | Logger, file lock                                                                                                             |
 
 `AuthStorage` shares `~/.gg/auth.json` with GG Coder, so a user who has signed in there is already signed in to your tool. Pass a different file path to the constructor to keep your own.
 
@@ -66,16 +66,27 @@ import { getModel } from "@kenkaiiii/gg-core/models";
 import { getAppPaths } from "@kenkaiiii/gg-core/paths";
 ```
 
-Voice transcription uses two optional dependencies (`@huggingface/transformers`, `ogg-opus-decoder`). Everything else works without them.
+## Your own app
+
+By default gg-core shares GG Coder's data folder (`~/.gg`) and names GG Coder on sign-in pages and in errors. Set both once at startup:
+
+```ts
+import { configureAppIdentity } from "@kenkaiiii/gg-ai";
+import { configureAppDataDir } from "@kenkaiiii/gg-core";
+
+configureAppIdentity({ name: "My App", userAgent: "my-app/1.0 (+https://example.com)" });
+configureAppDataDir("/path/to/my-app-data");
+```
 
 ## The GG Framework
 
-| Package                                                                  | What it does                                                                     |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| [@kenkaiiii/gg-ai](https://www.npmjs.com/package/@kenkaiiii/gg-ai)       | One streaming API for every provider                                             |
-| [@kenkaiiii/gg-agent](https://www.npmjs.com/package/@kenkaiiii/gg-agent) | The agent loop: runs tools and feeds results back to the model                   |
-| **@kenkaiiii/gg-core**                                                   | Model list, sign-in and stored credentials, local model discovery (this package) |
-| [@kenkaiiii/ggcoder](https://www.npmjs.com/package/@kenkaiiii/ggcoder)   | The GG Coder coding agent: CLI, tools and sessions                               |
+| Package                                                                    | What it does                                                                     |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [@kenkaiiii/gg-ai](https://www.npmjs.com/package/@kenkaiiii/gg-ai)         | One streaming API for every provider                                             |
+| [@kenkaiiii/gg-agent](https://www.npmjs.com/package/@kenkaiiii/gg-agent)   | The agent loop: runs tools and feeds results back to the model                   |
+| **@kenkaiiii/gg-core**                                                     | Model list, sign-in and stored credentials, local model discovery (this package) |
+| [@kenkaiiii/gg-engine](https://www.npmjs.com/package/@kenkaiiii/gg-engine) | The coding-agent engine: sessions, tools, skills and MCP                         |
+| [@kenkaiiii/ggcoder](https://www.npmjs.com/package/@kenkaiiii/ggcoder)     | The GG Coder command-line app                                                    |
 
 Source, issues and the desktop app: [github.com/KenKaiii/gg-framework](https://github.com/KenKaiii/gg-framework).
 

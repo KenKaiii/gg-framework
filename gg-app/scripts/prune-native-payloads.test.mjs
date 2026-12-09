@@ -35,6 +35,27 @@ describe("pruneOnnxRuntimePayloads", () => {
     expect(existsSync(join(runtimes, "darwin", "arm64", "onnxruntime_binding.node"))).toBe(true);
   });
 
+  it("drops the GPU execution providers but keeps the CPU runtime", () => {
+    const root = fakeNodeModules("napi-v6", ["linux/x64"]);
+    const dir = join(root, "onnxruntime-node", "bin", "napi-v6", "linux", "x64");
+    for (const lib of [
+      "libonnxruntime.so.1",
+      "libonnxruntime_providers_shared.so",
+      "libonnxruntime_providers_cuda.so",
+      "libonnxruntime_providers_tensorrt.so",
+    ]) {
+      writeFileSync(join(dir, lib), "x");
+    }
+
+    pruneOnnxRuntimePayloads(root, "linux", "x64");
+
+    expect(readdirSync(dir).sort()).toEqual([
+      "libonnxruntime.so.1",
+      "libonnxruntime_providers_shared.so",
+      "onnxruntime_binding.node",
+    ]);
+  });
+
   it("fails loudly when the binaries are not under bin/napi-v*", () => {
     const root = fakeNodeModules("prebuilds", ALL);
     expect(() => pruneOnnxRuntimePayloads(root, "linux", "x64")).toThrow(/layout changed/);

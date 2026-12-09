@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { chipName, parseFrameMessage, parsePageMessage, toDevUrl } from "./protocol";
+import {
+  chipName,
+  parseAppMessage,
+  parseEmbedMessage,
+  parseFrameMessage,
+  parsePageMessage,
+  toDevUrl,
+} from "./protocol";
 
 describe("live preview protocol", () => {
   it("accepts well-formed page messages and caps their fields", () => {
@@ -54,5 +61,50 @@ describe("live preview protocol", () => {
       "http://elsewhere/",
     );
     expect(chipName({ tag: "h2", text: "Iced latte" })).toBe("<h2> Iced latte");
+  });
+});
+
+describe("embedded preview protocol", () => {
+  it("accepts the app's three requests and nothing else", () => {
+    expect(parseAppMessage({ type: "gg-embed:picking", on: true })).toEqual({
+      type: "gg-embed:picking",
+      on: true,
+    });
+    expect(parseAppMessage({ type: "gg-embed:hello" })).toEqual({ type: "gg-embed:hello" });
+    expect(parseAppMessage({ type: "gg-live:open", open: true })).toBeNull();
+    expect(parseAppMessage("gg-embed:hello")).toBeNull();
+  });
+
+  it("validates and caps what the framed page sends", () => {
+    expect(
+      parseEmbedMessage({
+        type: "gg-embed:picked",
+        url: "http://localhost:4100/cart",
+        element: { selector: "b", tag: "b", text: "x".repeat(500), html: "<b>" },
+      }),
+    ).toMatchObject({ element: { text: "x".repeat(120) } });
+    expect(parseEmbedMessage({ type: "gg-embed:picked", url: "u", element: null })).toBeNull();
+    expect(parseEmbedMessage({ type: "gg-embed:url", url: "http://x/", title: 3 })).toEqual({
+      type: "gg-embed:url",
+      url: "http://x/",
+      title: "",
+    });
+    expect(parseEmbedMessage({ type: "gg-embed:prompt", text: "rm -rf" })).toBeNull();
+  });
+});
+
+describe("embedded zoom message", () => {
+  it("keeps a sane factor and drops bad numbers", () => {
+    expect(parseEmbedMessage({ type: "gg-embed:zoom", factor: 1.1, x: -5, y: 20 })).toEqual({
+      type: "gg-embed:zoom",
+      factor: 1.1,
+      x: -5,
+      y: 20,
+    });
+    expect(parseEmbedMessage({ type: "gg-embed:zoom", factor: 50, x: 0, y: 0 })).toMatchObject({
+      factor: 2,
+    });
+    expect(parseEmbedMessage({ type: "gg-embed:zoom", factor: 0, x: 0, y: 0 })).toBeNull();
+    expect(parseEmbedMessage({ type: "gg-embed:zoom", factor: 1, x: "1", y: 0 })).toBeNull();
   });
 });

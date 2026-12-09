@@ -20,10 +20,11 @@
 import os from "node:os";
 import path from "node:path";
 import { writeFileSync } from "node:fs";
-import { EventBus } from "../../core/event-bus.js";
-import { SessionManager } from "../../core/session-manager.js";
-import { loadSession } from "../../session.js";
+import { EventBus } from "@kenkaiiii/gg-engine/internal/core/event-bus.js";
+import { SessionManager } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { loadSession } from "@kenkaiiii/gg-engine/internal/session.js";
 import { runAcpMode } from "../acp-mode.js";
+import { loadTasksSync, saveTasksSync } from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
 
 const cwd = process.argv[2];
 // A second project, so the test can prove that an unscoped list spans
@@ -364,6 +365,17 @@ class ScriptedSession {
       this.#messages.push({ role: "user", content, provenance });
       this.#messages.push({ role: "assistant", content: [{ type: "text", text: "Hi." }] });
       this.eventBus.emit("text_delta", { text: `goal-turn:${content.split("\n")[0]}` });
+      // A task run's done-line: tick the task off as the tasks tool would.
+      const done = /tasks\(\{ action: "done", id: "([^"]+)" \}\)$/.exec(content);
+      if (done) {
+        const tasks = loadTasksSync(cwd);
+        const was = tasks.find((t) => t.id.startsWith(done[1]))?.status;
+        this.eventBus.emit("text_delta", { text: ` task-done:${done[1]}:${was}` });
+        saveTasksSync(
+          cwd,
+          tasks.map((t) => (t.id.startsWith(done[1]) ? { ...t, status: "done" } : t)),
+        );
+      }
       this.#workers = [
         {
           agent_id: "w1",

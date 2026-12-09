@@ -1,5 +1,6 @@
 //! System tray (macOS menu bar / Windows notification area).
 
+use crate::window_sessions::WindowSession as WinEntry;
 use crate::*;
 
 // ── System tray (macOS menu bar / Windows notification area) ──────────────
@@ -31,11 +32,159 @@ pub(crate) mod tray_id {
     pub const NEW_CODE: &str = "tray:new-code";
     pub const REMOTE: &str = "tray:remote";
     pub const SETTINGS: &str = "tray:settings";
+    /// Followed by the row's index in `tray_sessions`.
+    pub const SESSION_PREFIX: &str = "tray:session:";
 }
 
-/// Everything the tray menu's labels depend on. Both fields are pushed down by
-/// the webview (Rust owns neither the updater nor the Telegram serve loop), and
-/// any change rebuilds the menu.
+#[cfg(any(target_os = "macos", windows, test))]
+/// How many live sessions the tray menu lists.
+pub(crate) const TRAY_SESSION_ROWS: usize = 8;
+const TRAY_TITLE_CHARS: usize = 48;
+
+/// A session working with no window, as the webview reports it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrayBackground {
+    pub(crate) session_path: Option<String>,
+    pub(crate) cwd: String,
+    pub(crate) mode: WorkspaceMode,
+    #[serde(default)]
+    pub(crate) chat_agent: ChatAgent,
+    pub(crate) title: Option<String>,
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrayLive {
+    Run,
+    Ask,
+    Plan,
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+/// Where clicking a row goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TrayTarget {
+    Window(String),
+    Background {
+        mode: WorkspaceMode,
+        chat_agent: ChatAgent,
+        cwd: String,
+        session_path: Option<String>,
+    },
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+/// One live session row in the tray menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TraySession {
+    pub(crate) title: String,
+    pub(crate) status: TrayLive,
+    pub(crate) target: TrayTarget,
+}
+
+pub(crate) fn path_key(path: &str) -> String {
+    // Windows paths compare case-insensitively, like the webview's sessionKey.
+    path.replace('\\', "/").to_lowercase()
+}
+
+pub(crate) fn row_title(title: Option<&str>, cwd: Option<&str>) -> String {
+    let fallback = cwd
+        .and_then(|c| std::path::Path::new(c).file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Untitled session".into());
+    let title = title.map(str::trim).filter(|t| !t.is_empty());
+    let text = title.map(str::to_string).unwrap_or(fallback);
+    if text.chars().count() <= TRAY_TITLE_CHARS {
+        return text;
+    }
+    let cut: String = text.chars().take(TRAY_TITLE_CHARS - 1).collect();
+    format!("{}\u{2026}", cut.trim_end())
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+/// Pure: the menu's live rows — sessions needing the user first, then working
+/// ones; windows before background sessions. A background session a window has
+/// open shows as that window (working until it reports otherwise).
+pub(crate) fn tray_sessions(
+    windows: &[WinEntry],
+    background: &[TrayBackground],
+) -> Vec<TraySession> {
+    use crate::window_sessions::SessionStatus as WinStatus;
+    let bg_keys: HashSet<String> = background
+        .iter()
+        .filter_map(|b| b.session_path.as_deref().map(path_key))
+        .collect();
+    let mut window_paths = HashSet::new();
+    let mut rows = Vec::new();
+    for w in windows {
+        let in_bg = w
+            .session_path
+            .as_deref()
+            .is_some_and(|p| bg_keys.contains(&path_key(p)));
+        if let Some(p) = w.session_path.as_deref() {
+            window_paths.insert(path_key(p));
+        }
+        let status = match w.status {
+            WinStatus::Run => TrayLive::Run,
+            WinStatus::Ask => TrayLive::Ask,
+            WinStatus::Plan => TrayLive::Plan,
+            WinStatus::Idle if in_bg => TrayLive::Run,
+            _ => continue,
+        };
+        rows.push(TraySession {
+            title: row_title(w.title.as_deref(), w.cwd.as_deref()),
+            status,
+            target: TrayTarget::Window(w.label.clone()),
+        });
+    }
+    for b in background {
+        if b.session_path
+            .as_deref()
+            .is_some_and(|p| window_paths.contains(&path_key(p)))
+        {
+            continue;
+        }
+        rows.push(TraySession {
+            title: row_title(b.title.as_deref(), Some(&b.cwd)),
+            status: TrayLive::Run,
+            target: TrayTarget::Background {
+                mode: b.mode,
+                chat_agent: b.chat_agent,
+                cwd: b.cwd.clone(),
+                session_path: b.session_path.clone(),
+            },
+        });
+    }
+    // Stable: keeps windows-then-background order within each group.
+    rows.sort_by_key(|r| r.status == TrayLive::Run);
+    rows.truncate(TRAY_SESSION_ROWS);
+    rows
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+/// Pure: a row's menu label.
+pub(crate) fn tray_row_label(row: &TraySession) -> String {
+    match row.status {
+        TrayLive::Ask => format!("Needs you \u{b7} {}", row.title),
+        TrayLive::Plan => format!("Plan ready \u{b7} {}", row.title),
+        TrayLive::Run => format!("Running \u{b7} {}", row.title),
+    }
+}
+
+#[cfg(any(target_os = "macos", windows, test))]
+/// Pure: the icon's hover text.
+pub(crate) fn tray_tooltip(live: usize) -> String {
+    match live {
+        0 => "GG Coder".into(),
+        1 => "GG Coder \u{b7} 1 session live".into(),
+        n => format!("GG Coder \u{b7} {n} sessions live"),
+    }
+}
+
+/// Everything the tray menu's labels depend on. The update and remote fields are
+/// pushed down by the webview (Rust owns neither the updater nor the Telegram
+/// serve loop), and any change rebuilds the menu.
 #[derive(Default, Clone, PartialEq, Eq)]
 pub(crate) struct TrayStatus {
     /// Pending update version, or `None` when up to date. Drives whether the
@@ -44,6 +193,18 @@ pub(crate) struct TrayStatus {
     /// True while the Telegram serve loop is running. Flips the Remote item
     /// between "Remote" and "Remote · Turn off".
     pub(crate) remote_active: bool,
+    /// Every window's entry (from `WindowSessions`).
+    pub(crate) windows: Vec<WinEntry>,
+    /// Sessions working with no window, pushed by the webview.
+    pub(crate) background: Vec<TrayBackground>,
+}
+
+// Only the macOS/Windows tray reads it; tests call `tray_sessions` directly.
+#[cfg(any(target_os = "macos", windows))]
+impl TrayStatus {
+    pub(crate) fn sessions(&self) -> Vec<TraySession> {
+        tray_sessions(&self.windows, &self.background)
+    }
 }
 
 #[derive(Default)]
@@ -92,6 +253,19 @@ pub(crate) fn build_tray_menu(
 ) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     let menu = Menu::new(app)?;
+    let sessions = status.sessions();
+    for (i, row) in sessions.iter().enumerate() {
+        menu.append(&MenuItem::with_id(
+            app,
+            format!("{}{i}", tray_id::SESSION_PREFIX),
+            tray_row_label(row),
+            true,
+            None::<&str>,
+        )?)?;
+    }
+    if !sessions.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
     if let Some(version) = status.update_version.as_deref() {
         menu.append(&MenuItem::with_id(
             app,
@@ -172,6 +346,15 @@ pub(crate) fn init_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         // don't "fix" this by copying their `cfg(windows)` override.
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| {
+            if let Some(n) = event
+                .id()
+                .as_ref()
+                .strip_prefix(tray_id::SESSION_PREFIX)
+                .and_then(|n| n.parse::<usize>().ok())
+            {
+                open_tray_session(app.clone(), n);
+                return;
+            }
             let action = match event.id().as_ref() {
                 tray_id::UPDATE => "update",
                 tray_id::NEW_CHAT => "new-chat",
@@ -243,6 +426,44 @@ pub(crate) fn dispatch_tray_action(app: tauri::AppHandle, action: &'static str) 
     });
 }
 
+/// Open the live session at row `n`: focus its window, or open a window for a
+/// background session.
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) fn open_tray_session(app: tauri::AppHandle, n: usize) {
+    let row = app
+        .state::<TrayState>()
+        .0
+        .lock_or_recover()
+        .sessions()
+        .into_iter()
+        .nth(n);
+    let Some(row) = row else {
+        return;
+    };
+    match row.target {
+        TrayTarget::Window(label) => {
+            if let Err(e) = crate::window_sessions::focus_window(app, label) {
+                log::warn!("tray: focus window failed: {e}");
+            }
+        }
+        TrayTarget::Background {
+            mode,
+            chat_agent,
+            cwd,
+            session_path,
+        } => {
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) =
+                    crate::windows::open_session_window(app, mode, chat_agent, cwd, session_path)
+                        .await
+                {
+                    log::warn!("tray: open session window failed: {e}");
+                }
+            });
+        }
+    }
+}
+
 /// Claim (once) the tray action this window was opened for. Returns `None` for
 /// windows the user opened themselves.
 #[tauri::command]
@@ -279,6 +500,11 @@ pub(crate) fn update_tray_status(app: &tauri::AppHandle, edit: impl FnOnce(&mut 
                 }
                 Err(e) => log::warn!("tray menu rebuild failed: {e}"),
             }
+            let live = next.sessions().len();
+            let _ = tray.set_tooltip(Some(tray_tooltip(live)));
+            // A count beside the menu-bar icon; Windows has no tray title.
+            #[cfg(target_os = "macos")]
+            let _ = tray.set_title((live > 0).then(|| live.to_string()));
         }
     }
 }
@@ -295,4 +521,139 @@ pub(crate) fn set_update_available(app: tauri::AppHandle, version: Option<String
 #[tauri::command]
 pub(crate) fn set_remote_active(app: tauri::AppHandle, active: bool) {
     update_tray_status(&app, |s| s.remote_active = active);
+}
+
+/// Every window pushes the background list it sees (the same daemon broadcast),
+/// so duplicate pushes are dropped by the no-change guard.
+#[tauri::command]
+pub(crate) fn set_tray_background(app: tauri::AppHandle, sessions: Vec<TrayBackground>) {
+    update_tray_status(&app, |s| s.background = sessions);
+}
+
+/// The window registry changed: refresh the tray's live rows.
+pub(crate) fn set_tray_windows(app: &tauri::AppHandle, windows: Vec<WinEntry>) {
+    update_tray_status(app, |s| s.windows = windows);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::window_sessions::SessionStatus as WinStatus;
+
+    fn win(label: &str, status: WinStatus, path: Option<&str>, title: Option<&str>) -> WinEntry {
+        WinEntry {
+            label: label.into(),
+            mode: "code".into(),
+            cwd: Some("/Users/me/aurora-store".into()),
+            session_path: path.map(Into::into),
+            title: title.map(Into::into),
+            status,
+            gg_worktree_of: None,
+            unverified: false,
+        }
+    }
+
+    fn bg(path: &str, title: Option<&str>) -> TrayBackground {
+        TrayBackground {
+            session_path: Some(path.into()),
+            cwd: "/Users/me/ledger".into(),
+            mode: WorkspaceMode::Code,
+            chat_agent: ChatAgent::General,
+            title: title.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn lists_live_sessions_with_questions_first() {
+        let windows = [
+            win("main", WinStatus::Run, Some("/s/a"), Some("Checkout")),
+            win("project-2", WinStatus::Ok, Some("/s/b"), Some("Done one")),
+            win(
+                "project-3",
+                WinStatus::Ask,
+                Some("/s/c"),
+                Some("Pick a plan"),
+            ),
+        ];
+        let rows = tray_sessions(&windows, &[bg("/s/d", Some("Refactor"))]);
+        let labels: Vec<String> = rows.iter().map(tray_row_label).collect();
+        assert_eq!(
+            labels,
+            [
+                "Needs you \u{b7} Pick a plan",
+                "Running \u{b7} Checkout",
+                "Running \u{b7} Refactor"
+            ]
+        );
+        assert_eq!(rows[0].target, TrayTarget::Window("project-3".into()));
+        assert!(matches!(rows[2].target, TrayTarget::Background { .. }));
+    }
+
+    #[test]
+    fn a_plan_to_review_sits_with_the_questions_and_a_limit_is_not_live() {
+        let windows = [
+            win("main", WinStatus::Run, Some("/s/a"), Some("Checkout")),
+            win(
+                "project-2",
+                WinStatus::Plan,
+                Some("/s/b"),
+                Some("New sidebar"),
+            ),
+            win(
+                "project-3",
+                WinStatus::Limited,
+                Some("/s/c"),
+                Some("Capped"),
+            ),
+        ];
+        let labels: Vec<String> = tray_sessions(&windows, &[])
+            .iter()
+            .map(tray_row_label)
+            .collect();
+        assert_eq!(
+            labels,
+            ["Plan ready \u{b7} New sidebar", "Running \u{b7} Checkout"]
+        );
+    }
+
+    #[test]
+    fn a_background_session_open_in_a_window_shows_once_as_that_window() {
+        let windows = [win("main", WinStatus::Idle, Some("/S/A"), Some("Resumed"))];
+        let rows = tray_sessions(&windows, &[bg("/s/a", None)]);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].status, TrayLive::Run);
+        assert_eq!(rows[0].target, TrayTarget::Window("main".into()));
+    }
+
+    #[test]
+    fn untitled_and_long_titles_are_tidied() {
+        let rows = tray_sessions(&[], &[bg("/s/a", None), bg("/s/b", Some(&"x".repeat(90)))]);
+        assert_eq!(rows[0].title, "ledger");
+        assert_eq!(rows[1].title.chars().count(), TRAY_TITLE_CHARS);
+        assert!(rows[1].title.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn lists_at_most_eight_rows() {
+        let many: Vec<TrayBackground> = (0..12).map(|i| bg(&format!("/s/{i}"), None)).collect();
+        assert_eq!(tray_sessions(&[], &many).len(), TRAY_SESSION_ROWS);
+    }
+
+    #[test]
+    fn nothing_live_means_no_rows_and_a_plain_tooltip() {
+        let windows = [win("main", WinStatus::Ok, None, None)];
+        assert!(tray_sessions(&windows, &[]).is_empty());
+        assert_eq!(tray_tooltip(0), "GG Coder");
+        assert_eq!(tray_tooltip(3), "GG Coder \u{b7} 3 sessions live");
+    }
+
+    #[test]
+    fn background_lists_parse_from_the_webview_shape() {
+        let parsed: Vec<TrayBackground> = serde_json::from_str(
+            r#"[{"sessionId":"x","sessionPath":"/s/a","cwd":"/p","mode":"chat","chatAgent":"research","title":null}]"#,
+        )
+        .unwrap();
+        assert_eq!(parsed[0].mode, WorkspaceMode::Chat);
+        assert_eq!(parsed[0].chat_agent, ChatAgent::Research);
+    }
 }

@@ -1,6 +1,6 @@
 import type { PasteInfo } from "./components/InputArea.js";
 import type { SubAgentInfo } from "./components/SubAgentPanel.js";
-import type { LanguageId } from "../core/language-detector.js";
+import type { LanguageId } from "@kenkaiiii/gg-engine/internal/core/language-detector.js";
 import type { SessionSummary } from "./session-summary.js";
 
 /** Decoded image bytes for inline terminal-graphics preview (kitty/iTerm2). */

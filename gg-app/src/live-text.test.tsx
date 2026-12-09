@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { createLiveTextStore, LiveTextContext, useLiveText, type LiveTextStore } from "./live-text";
+import {
+  createLiveTextStore,
+  LiveTextContext,
+  filledReply,
+  useLiveText,
+  type LiveTextStore,
+} from "./live-text";
 
 afterEach(cleanup);
 
@@ -72,5 +78,23 @@ describe("live text", () => {
       store.release(3);
       store.append(3, "x"); // ignored, but would notify if still live
     });
+  });
+});
+
+describe("filledReply", () => {
+  it("puts back the start a window missed, and the middle after a dropped stream", () => {
+    const sofar = "Intro\n\n```html\n<div>a</div>\n```";
+    expect(filledReply("<div>a", 0, sofar, 15, "<div>a")).toBe("Intro\n\n```html\n<div>a");
+    // Had "Intro", then missed up to the chunk at 15: the app's 5 chars stand for 15.
+    expect(filledReply("Intro<div>a", 5, sofar, 15, "<div>a")).toBe("Intro\n\n```html\n<div>a");
+    expect(filledReply("x", 0, "another reply", 15, "x")).toBeNull();
+  });
+
+  it("lets a store rewrite a live entry", () => {
+    const store = createLiveTextStore();
+    store.begin(3, "tail");
+    expect(store.update(3, (t) => `head ${t}`)).toBe(true);
+    expect(store.get(3)).toBe("head tail");
+    expect(store.update(4, (t) => t)).toBe(false);
   });
 });

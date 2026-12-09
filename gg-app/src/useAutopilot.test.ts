@@ -7,11 +7,11 @@ import { useAutopilot } from "./useAutopilot";
 
 // playSound builds an <audio> element, which jsdom can't play.
 vi.mock("./sounds", () => ({ playSound: vi.fn() }));
-import { driveAutopilotCycle } from "../../packages/ggcoder/src/core/autopilot-cycle";
+import { driveAutopilotCycle } from "@kenkaiiii/gg-engine/internal/core/autopilot-cycle.js";
 import {
   CORPUS_UNVERIFIED_REASON,
   parseAutopilotVerdict,
-} from "../../packages/ggcoder/src/core/autopilot-verdict";
+} from "@kenkaiiii/gg-engine/internal/core/autopilot-verdict.js";
 
 describe("Autopilot evidence limitation delivery", () => {
   it("carries a parsed warning through the cycle event into the live transcript", async () => {

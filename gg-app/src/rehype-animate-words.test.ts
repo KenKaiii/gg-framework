@@ -38,6 +38,13 @@ describe("rehypeAnimateWords", () => {
     expect(code?.children).toEqual([text("const a = 1")]);
   });
 
+  it("marks words with an emoji so they fade instead of wiping", () => {
+    // Regression: under the wipe's glyph clip WebKit painted an emoji-only reply as a solid block.
+    const tree = run(el("p", [text("😄 glad")]));
+    expect(tree.children?.[0].properties).toEqual({ className: ["md-word", "md-pict"] });
+    expect(tree.children?.[2].properties).toEqual({ className: ["md-word"] });
+  });
+
   it("descends into inline markup", () => {
     const tree = run(el("p", [el("strong", [text("two words")])]));
     expect(tree.children?.[0].children?.map((c) => c.tagName ?? c.value)).toEqual([

@@ -31,6 +31,6 @@ describe("security chat row", () => {
       <SecurityNotice rule="malicious-package" target="npm install chalk@5.6.1" variantKey="7" />,
     );
     expect(screen.getByText(/Blocked for safety: known malware/)).toBeTruthy();
-    expect(container.querySelector(".subagents-critter-stopped")).toBeTruthy();
+    expect(container.querySelector(".subagents-critter-failed")).toBeTruthy();
   });
 });

@@ -8,7 +8,7 @@
 // The fix gates the repaint on the CURRENT frame still being fullscreen; this
 // test asserts the streaming→done transition performs zero full-screen
 // repaints and keeps the footer pinned to the bottom row.
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { render, Text, useStdout } from "ink";
 import { describe, expect, it } from "vitest";
 import stripAnsi from "strip-ansi";

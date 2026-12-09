@@ -1,17 +1,20 @@
 import type http from "node:http";
 import { isValidHfRepoId } from "../hf-pull.js";
-import { parseLocalModelId } from "@kenkaiiii/gg-core";
+import { parseLocalModelId, clearRuntimeModels, log } from "@kenkaiiii/gg-core";
 import {
   LocalEndpointError,
   addCustomEndpoint,
   removeCustomEndpoint,
-} from "../core/local-endpoint-store.js";
-import { clearRuntimeModels } from "../core/model-registry.js";
-import { log } from "../core/logger.js";
+} from "@kenkaiiii/gg-engine/internal/core/local-endpoint-store.js";
 import { startServeMode } from "../modes/serve-mode.js";
-import { installSteroids, probeSteroids } from "../core/steroids.js";
-import { loadTelegramConfig, saveTelegramConfig, verifyBotToken } from "../core/telegram-config.js";
+import { installSteroids, probeSteroids } from "@kenkaiiii/gg-engine/internal/core/steroids.js";
+import {
+  loadTelegramConfig,
+  saveTelegramConfig,
+  verifyBotToken,
+} from "@kenkaiiii/gg-engine/internal/core/telegram-config.js";
 import { readBody, json } from "./http.js";
+import { handlePhoneRoutes } from "./phone-bridge/routes.js";
 import type { SessionRouteContext } from "./route-context.js";
 
 export function handleIntegrationRoutes(
@@ -21,6 +24,9 @@ export function handleIntegrationRoutes(
   url: string,
   method: string,
 ): boolean {
+  // ── Phone pairing (GG Coder Mobile, through the relay) ─────────
+  if (handlePhoneRoutes(ctx.phone(), req, res, url, method)) return true;
+
   // ── Telegram config (mirrors `ggcoder telegram`) ─────────
   // ── Local models ──────────────────────────────────────
   // GET returns the last scan (cheap, no probing) so opening the modal is

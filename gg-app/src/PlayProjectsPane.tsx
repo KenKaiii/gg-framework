@@ -1,0 +1,343 @@
+import { useEffect, useId, useState } from "react";
+import type { PlayChannelState, PlayWatch } from "./agent";
+import { allWatch, applyWatch, projectWatchOf } from "./play-watch";
+import { PlayWatchToggles } from "./PlayWatchToggles";
+import { PaneHead, PreviewDivider, type HeadTarget } from "./AppPreview";
+import { SolarIcon } from "./SolarIcon";
+import { CHANNEL_PROJECTS_MAX, folderName } from "./PlayDialogs";
+import { TextArea } from "./settings-ui";
+
+const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const ABOUT_MAX = 600;
+/** The title row's Projects key: opens the pane, and heads it while it shows. */
+export function PlayProjectsKey({
+  open,
+  count,
+  onToggle,
+}: {
+  readonly open: boolean;
+  readonly count: number;
+  readonly onToggle: () => void;
+}): React.ReactElement {
+  const action = open ? "Hide the projects" : "Show the projects";
+  return (
+    <button
+      type="button"
+      id="play-projects-key"
+      className="key key-sm"
+      aria-expanded={open}
+      aria-label={`Projects, ${count}. ${action}`}
+      title={action}
+      onClick={onToggle}
+    >
+      <SolarIcon name="folder" />
+      Projects
+      <span className="well">{count}</span>
+    </button>
+  );
+}
+
+/** One project: its name over the first line of its description; it opens in place to edit that. */
+function PaneRow({
+  path,
+  about,
+  reading,
+  watch,
+  open,
+  busy,
+  fresh,
+  onWatch,
+  onToggle,
+  onSave,
+  onRefresh,
+  onRemove,
+}: {
+  readonly path: string;
+  readonly about: string | undefined;
+  readonly reading: boolean;
+  readonly watch: PlayWatch;
+  readonly open: boolean;
+  readonly busy: boolean;
+  /** Added while the pane showed: it fades in. */
+  readonly fresh: boolean;
+  readonly onWatch: (watch: Partial<PlayWatch>) => void;
+  readonly onToggle: () => void;
+  readonly onSave: (text: string) => Promise<void>;
+  readonly onRefresh: () => void;
+  readonly onRemove: () => void;
+}): React.ReactElement {
+  const id = useId();
+  const [draft, setDraft] = useState(about ?? "");
+  const [shown, setShown] = useState(about);
+  // A fresh read replaces the draft.
+  if (about !== shown) {
+    setShown(about);
+    setDraft(about ?? "");
+  }
+  const name = folderName(path);
+  const next = draft.trim();
+  const changed = next.length > 0 && next !== (about ?? "");
+  const sub = reading
+    ? "Reading…"
+    : about === undefined
+      ? "Not read yet"
+      : (about.split("\n")[0] ?? "");
+  return (
+    <li className="pp-row" data-open={open || undefined} data-fresh={fresh || undefined}>
+      <div className="pp-main">
+        <button
+          type="button"
+          className="pp-hit"
+          aria-expanded={open}
+          aria-label={`${name}, ${reading ? "reading" : "edit its description"}`}
+          title={path}
+          disabled={about === undefined}
+          onClick={() => {
+            if (!open) setDraft(about ?? "");
+            onToggle();
+          }}
+        >
+          <SolarIcon name="folder" />
+          <span className="pp-text">
+            <b className="trunc">{name}</b>
+            <span className="trunc" data-reading={reading || undefined}>
+              {sub}
+            </span>
+          </span>
+        </button>
+        <PlayWatchToggles name={name} watch={watch} onChange={onWatch} />
+        <span className="pp-acts">
+          <button
+            type="button"
+            className="pp-icon"
+            data-dust=""
+            aria-label={`Read ${name} again`}
+            title="Read it again"
+            disabled={busy || reading || about === undefined}
+            onClick={onRefresh}
+          >
+            <SolarIcon name="reload" />
+          </button>
+          <button
+            type="button"
+            className="pp-icon"
+            data-dust=""
+            aria-label={`Remove ${name}`}
+            title="Remove"
+            disabled={busy}
+            onClick={onRemove}
+          >
+            <SolarIcon name="close" size={14} />
+          </button>
+        </span>
+      </div>
+      {open && (
+        <div className="pp-edit">
+          <label className="sr-only" htmlFor={id}>
+            {`About ${name}`}
+          </label>
+          <TextArea
+            id={id}
+            rows={5}
+            value={draft}
+            maxLength={ABOUT_MAX}
+            disabled={busy}
+            autoFocus
+            // Autofocus puts the caret at the end and scrolls there: open at the top instead.
+            ref={(el) => {
+              if (el && el.dataset.opened !== "1") {
+                el.dataset.opened = "1";
+                el.setSelectionRange(0, 0);
+                el.scrollTop = 0;
+              }
+            }}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <div className="pp-edit-acts">
+            <button type="button" className="key key-sm" onClick={onToggle}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="key key-sm primary"
+              disabled={busy || !changed}
+              onClick={() => void onSave(next).then(onToggle, () => {})}
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * A channel's projects in the side pane (where Code shows its Feature map): one
+ * outlined list, each project's name over the first line its captain routes work
+ * by. A row opens to edit that; its keys read it again or take it off.
+ */
+export function PlayProjectsPane({
+  channel,
+  open,
+  overlay,
+  toolsHost = null,
+  paneKey,
+  onAdd,
+  onRemove,
+  onSetAbout,
+  onRefresh,
+  onSetWatch,
+  onClose,
+}: {
+  readonly channel: Pick<
+    PlayChannelState,
+    "name" | "lead" | "folders" | "about" | "reading" | "watch" | "projectWatch"
+  >;
+  readonly open: boolean;
+  /** Narrow window: the pane lies over the chat (Esc goes back to it). */
+  readonly overlay: boolean;
+  /** The window's title row when it runs across the window: the pane's head goes there, as Map's does. */
+  readonly toolsHost?: HTMLElement | null;
+  /** The Projects key while the pane shows: it heads the pane. */
+  readonly paneKey: React.ReactNode;
+  /** Picks folders and adds them; resolves once they're added or the pick was cancelled. */
+  readonly onAdd: () => Promise<void>;
+  readonly onRemove: (path: string) => Promise<void>;
+  readonly onSetAbout: (path: string, text: string) => Promise<void>;
+  readonly onRefresh: (path: string) => Promise<void>;
+  /** Turn a project's watchers on or off, or (null) every project's. */
+  readonly onSetWatch: (folder: string | null, watch: Partial<PlayWatch>) => Promise<void>;
+  readonly onClose: () => void;
+}): React.ReactElement {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The one project open to edit its description (null: none).
+  const [editing, setEditing] = useState<string | null>(null);
+  // Projects already here when the pane opened don't slide in; ones added after do.
+  const [seen] = useState(() => new Set(channel.folders));
+  const run = (change: () => Promise<void>): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    return change()
+      .catch((e: unknown) => {
+        setError(reason(e));
+        throw e;
+      })
+      .finally(() => setBusy(false));
+  };
+  const quiet = (change: () => Promise<void>): void => void run(change).catch(() => {});
+  // A pressed watcher key shows at once; the next channel update replaces it.
+  const saved = {
+    folders: channel.folders,
+    watch: channel.watch,
+    projectWatch: channel.projectWatch,
+  };
+  const [pressed, setPressed] = useState<{ from: typeof saved; to: typeof saved } | null>(null);
+  const watched =
+    pressed &&
+    pressed.from.watch === channel.watch &&
+    pressed.from.projectWatch === channel.projectWatch
+      ? pressed.to
+      : saved;
+  const setWatch = (folder: string | null, watch: Partial<PlayWatch>): void => {
+    setError(null);
+    setPressed({ from: saved, to: { ...watched, ...applyWatch(watched, folder, watch) } });
+    void onSetWatch(folder, watch).catch((e: unknown) => {
+      setPressed(null);
+      setError(reason(e));
+    });
+  };
+
+  useEffect(() => {
+    if (!open || !overlay) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, overlay, onClose]);
+
+  const target: HeadTarget = toolsHost ? (open ? toolsHost : null) : "inline";
+  const { folders } = channel;
+  const full = folders.length >= CHANNEL_PROJECTS_MAX;
+  return (
+    <section
+      className="pv play-pane"
+      aria-label={`#${channel.name}'s projects`}
+      data-tools-in-title={toolsHost ? "" : undefined}
+    >
+      {!overlay && <PreviewDivider label="Resize the projects" />}
+      <PaneHead target={target} lead={paneKey} label="Projects">
+        <button
+          type="button"
+          className="key key-sm"
+          disabled={busy || full}
+          title={full ? `A channel holds up to ${CHANNEL_PROJECTS_MAX} projects` : undefined}
+          onClick={() => quiet(onAdd)}
+        >
+          <SolarIcon name="add" />
+          Add
+        </button>
+      </PaneHead>
+      <div className="play-pane-body">
+        {folders.length === 0 ? (
+          <div className="play-pane-empty">
+            <p>No projects yet</p>
+            <button
+              type="button"
+              className="key primary"
+              disabled={busy}
+              onClick={() => quiet(onAdd)}
+            >
+              <SolarIcon name="add" />
+              Add projects
+            </button>
+          </div>
+        ) : (
+          <div className="pp-block">
+            {folders.length > 1 && (
+              <div className="pp-all">
+                <span>All projects</span>
+                <PlayWatchToggles
+                  name="all projects"
+                  watch={allWatch(watched)}
+                  onChange={(w) => setWatch(null, w)}
+                />
+              </div>
+            )}
+            <ul className="pp-list" aria-label="Projects">
+              {folders.map((path) => (
+                <PaneRow
+                  key={path}
+                  path={path}
+                  about={channel.about[path]}
+                  reading={channel.reading.includes(path)}
+                  watch={projectWatchOf(watched, path)}
+                  open={editing === path}
+                  busy={busy}
+                  fresh={!seen.has(path)}
+                  onWatch={(w) => setWatch(path, w)}
+                  onToggle={() => setEditing((e) => (e === path ? null : path))}
+                  onSave={(text) => run(() => onSetAbout(path, text))}
+                  onRefresh={() => quiet(() => onRefresh(path))}
+                  onRemove={() => quiet(() => onRemove(path))}
+                />
+              ))}
+            </ul>
+          </div>
+        )}
+        {folders.length > 0 && (
+          <p className="play-pane-note">
+            {channel.lead.name} sends each job to the project whose description fits it.
+          </p>
+        )}
+        {error && (
+          <p className="play-pane-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { z } from "zod";
 import type { Message, StreamEvent, StreamOptions, StreamResponse } from "@kenkaiiii/gg-ai";
-import { agentLoop, STEER_INTERRUPTED_TEXT } from "./agent-loop.js";
+import { agentLoop, isSteerInterrupted, STEER_INTERRUPTED_TEXT } from "./agent-loop.js";
 import { Agent } from "./agent.js";
 import type { AgentEvent, AgentOptions, AgentResult, AgentTool } from "./types.js";
 
@@ -269,5 +269,17 @@ describe("instant interrupt (steering preempts tools)", () => {
     }
     expect(Date.now() - t0).toBeLessThan(2_000);
     expect(calls[1]!.at(-1)).toMatchObject({ role: "user", content: "new direction" });
+  });
+});
+
+describe("isSteerInterrupted", () => {
+  it("recognises a steer interrupt with or without partial output", () => {
+    expect(isSteerInterrupted(STEER_INTERRUPTED_TEXT)).toBe(true);
+    expect(isSteerInterrupted(`${STEER_INTERRUPTED_TEXT}\nPartial output:\nline 1`)).toBe(true);
+  });
+
+  it("does not hide real tool failures", () => {
+    expect(isSteerInterrupted("Invalid arguments for tool `task_output`")).toBe(false);
+    expect(isSteerInterrupted(`Command failed. ${STEER_INTERRUPTED_TEXT}`)).toBe(false);
   });
 });

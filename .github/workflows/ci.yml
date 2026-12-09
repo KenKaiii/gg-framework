@@ -15,22 +15,117 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
 
-# Cross-platform smoke matrix. Every push to main and every PR runs build +
-# typecheck + test + bin-smoke on macOS, Linux, and Windows so we catch
-# platform-specific regressions before they hit npm.
+# Cross-platform smoke matrix. Every push to main runs build + typecheck +
+# test + bin-smoke on macOS, Linux and Windows, so platform regressions are
+# caught before they hit npm. Pull requests (mostly dependabot) run the Linux
+# legs only; main pushes and releases keep the full matrix, and release.yml
+# will not publish until this workflow passes on the tagged commit.
 #
-# The framework release spine is gg-ai, gg-agent, gg-core, and ggcoder.
+# The `changes` job skips work a change cannot affect: docs-only changes run
+# nothing, gg-app-only changes skip the framework `test` job. An unknown base
+# (new branch, force push, empty diff) runs everything.
+#
+# The framework release spine is gg-ai, gg-agent, gg-core, gg-protocol,
+# gg-engine and ggcoder.
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      framework: ${{ steps.classify.outputs.framework }}
+      app: ${{ steps.classify.outputs.app }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # framework: a changed file outside gg-app/ and outside docs-only paths.
+      # app: any changed file outside docs-only paths (packages and root config
+      # feed the sidecar, so they count). Docs-only: docs/, .changeset/, .gg/,
+      # root *.md.
+      - name: Classify changed files
+        id: classify
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          everything() {
+            echo "$1; running every job."
+            { echo "framework=true"; echo "app=true"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push) base="$PUSH_BEFORE" ;;
+            *) everything "Event $EVENT has no base" ;;
+          esac
+          [[ -n "$base" && ! "$base" =~ ^0+$ ]] || everything "No base commit"
+          git cat-file -e "$base^{commit}" 2>/dev/null || everything "Base $base is not in history"
+          files=$(git diff --name-only "$base...$GITHUB_SHA") || everything "git diff failed"
+          [[ -n "$files" ]] || everything "Empty diff"
+          code=$(grep -Ev '^(docs/|\.changeset/|\.gg/|[^/]+\.md$)' <<<"$files" || true)
+          framework=false
+          app=false
+          if [[ -n "$code" ]]; then
+            app=true
+            grep -qv '^gg-app/' <<<"$code" && framework=true
+          fi
+          echo "Changed files:"
+          sed 's/^/  /' <<<"$files"
+          echo "framework=$framework app=$app"
+          { echo "framework=$framework"; echo "app=$app"; } >> "$GITHUB_OUTPUT"
+
+  # Lint and formatting are OS-independent, so one Linux leg covers both the
+  # framework packages and gg-app.
+  lint:
+    name: lint
+    needs: changes
+    if: needs.changes.outputs.framework == 'true' || needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm version comes from package.json's packageManager field.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint + format check
+        shell: bash
+        run: |
+          pnpm lint
+          pnpm format:check
+          # The on-demand Claude Code download must match the pinned Agent SDK.
+          node .github/ci/claude-code-manifest.mjs --check
+
+  # Two shards per OS run in parallel: the framework packages' tests and
+  # ggcoder's tests (plus its Motion media provisioning) took ~3 and ~3.5 min
+  # back to back. Every step still runs on every OS, in one shard or the other.
   test:
-    name: ${{ matrix.os }} · node ${{ matrix.node }}
+    name: ${{ matrix.os }} · ${{ matrix.shard }} · node ${{ matrix.node }}
+    needs: changes
+    if: needs.changes.outputs.framework == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Pull requests: Linux only. Main pushes: every OS (Windows is a blocking gate).
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
         node: [24.x]
+        shard: [framework, ggcoder]
     steps:
       - uses: actions/checkout@v7
 
@@ -90,57 +185,80 @@ jobs:
           pnpm --filter @kenkaiiii/gg-ai build
           pnpm --filter @kenkaiiii/gg-agent build
           pnpm --filter @kenkaiiii/gg-core build
+          pnpm --filter @kenkaiiii/gg-protocol build
+          pnpm --filter @kenkaiiii/gg-engine build
           pnpm --filter @kenkaiiii/ggcoder build
 
       # Bundle growth is informational; measured CLI startup remains blocking.
       # Reference sizes live in .github/ci/baseline/sizes.json.
       - name: Size report + startup gate
+        if: matrix.shard == 'ggcoder'
         shell: bash
         run: |
           # --only: a positional arg is ignored by the script, which then checks
           # every artifact — including the sidecar this job never builds (that
           # one is reported in the `app` job, which bundles it).
+          node .github/ci/size-gate.mjs --only dist:gg-engine
           node .github/ci/size-gate.mjs --only dist:ggcoder
           # Fixed cost of every request: the cached system-prompt prefix.
           node .github/ci/size-gate.mjs --only prompt:prefix
           node .github/ci/startup-gate.mjs
           node .github/ci/sidecar-startup-gate.mjs
 
-      # Lint and formatting are OS-independent, so one leg is enough.
-      - name: Lint + format check
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          pnpm lint
-          pnpm format:check
-          # The on-demand Claude Code download must match the pinned Agent SDK.
-          node .github/ci/claude-code-manifest.mjs --check
-
-      - name: Typecheck
+      - name: Typecheck framework packages
+        if: matrix.shard == 'framework'
         shell: bash
         run: |
           pnpm --filter @kenkaiiii/gg-ai check
           pnpm --filter @kenkaiiii/gg-agent check
           pnpm --filter @kenkaiiii/gg-core check
-          pnpm --filter @kenkaiiii/ggcoder check
+          pnpm --filter @kenkaiiii/gg-protocol check
+          pnpm --filter @kenkaiiii/gg-engine check
+
+      - name: Typecheck ggcoder
+        if: matrix.shard == 'ggcoder'
+        run: pnpm --filter @kenkaiiii/ggcoder check
 
       - name: Test framework packages
+        if: matrix.shard == 'framework'
         shell: bash
         run: |
           pnpm --filter @kenkaiiii/gg-ai test
           pnpm --filter @kenkaiiii/gg-agent test
           pnpm --filter @kenkaiiii/gg-core test
+          pnpm --filter @kenkaiiii/gg-engine test
 
       # Motion's media regressions decode real clips on every OS. CI-only
       # provisioning is intentional; never skip these tests when a tool is absent.
       - name: Ensure FFmpeg and ffprobe for Motion media tests
+        if: matrix.shard == 'ggcoder'
         shell: bash
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             case "$RUNNER_OS" in
               Linux)
-                sudo apt-get update
-                sudo apt-get install -y --no-install-recommends ffmpeg
+                # The runner's Azure apt mirror sometimes crawls (9 MB took 6
+                # minutes, where this normally takes under 30 seconds) and ran
+                # the job into its time limit. Bound each attempt; after a slow
+                # one, drop that mirror so apt uses the main archive.
+                for attempt in 1 2 3; do
+                  if sudo timeout 60 apt-get update &&
+                    sudo timeout 120 apt-get install -y --no-install-recommends ffmpeg; then
+                    break
+                  fi
+                  if [ "$attempt" -eq 3 ]; then
+                    echo "apt-get install ffmpeg failed after $attempt attempts" >&2
+                    exit 1
+                  fi
+                  echo "apt was too slow or failed (attempt $attempt); retrying off the Azure mirror" >&2
+                  mirrors=/etc/apt/apt-mirrors.txt
+                  # Only when another mirror is listed, so the list is never left empty.
+                  if [ -f "$mirrors" ] && grep -v 'azure\.archive\.ubuntu\.com' "$mirrors" | grep -q .; then
+                    sudo sed -i '/azure\.archive\.ubuntu\.com/d' "$mirrors"
+                  fi
+                  # An install stopped mid-unpack leaves packages half set up.
+                  sudo dpkg --configure -a || true
+                done
                 ;;
               macOS) HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg ;;
               Windows)
@@ -165,30 +283,53 @@ jobs:
           ffmpeg -version
           ffprobe -version
 
+      # Motion's render and cue tests launch HyperFrames' browser. Without its
+      # pinned chrome-headless-shell they fall back to the runner's system
+      # Chrome, which moves with every image update (Windows Chrome 158 never
+      # started headless on the 23 Nov 2026 image). `browser ensure` downloads
+      # the pinned build even when a system Chrome exists (`--force` hangs
+      # after downloading in hyperframes 0.8.82); fail if it is not what we get.
+      - name: Ensure HyperFrames' pinned Chrome for Motion tests
+        if: matrix.shard == 'ggcoder'
+        shell: bash
+        run: |
+          hf="packages/ggcoder/assets/motion/bin/hyperframes.mjs"
+          node "$hf" browser ensure
+          chrome="$(node "$hf" browser path | tail -n 1)"
+          echo "HyperFrames browser: $chrome"
+          case "$(basename "$chrome")" in
+            chrome-headless-shell|chrome-headless-shell.exe) ;;
+            *) echo "Expected HyperFrames' pinned chrome-headless-shell, got: $chrome" >&2; exit 1 ;;
+          esac
+
       # Blocking on every OS, Windows included. This started as a 72-failure
       # Windows backlog that had been invisible because the default PowerShell
       # shell swallowed it (see above); it is now zero, so the leg is a real
       # gate again. Do NOT reintroduce continue-on-error to get a red build
       # green — a non-blocking Windows leg is how the original bugs shipped.
       - name: Test ggcoder
+        if: matrix.shard == 'ggcoder'
         shell: bash
         run: pnpm --filter @kenkaiiii/ggcoder test
 
   # Distribution-critical cross-OS job: stages the per-platform Node runtime,
   # bundles the sidecar, boots it with the bundled runtime (smoke), and runs the
   # Rust unit tests that gate path/window-chrome resolution. The full
-  # `tauri build` lives in release.yml; this keeps CI fast while still
-  # exercising the per-OS spawn path that breaks installed bundles.
+  # `tauri build` lives in release.yml, and the packaged-installer smokes run
+  # in parallel in `package-smoke`; this keeps CI fast while still exercising
+  # the per-OS spawn path that breaks installed bundles.
   app:
     name: app · ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ${{ matrix.os }}
-    # 30 not 15: the Windows and Linux legs compile the Tauri tree and
-    # build/launch an MSI or .deb (~12 min warm; much slower cold-cache).
+    # Compiles the Tauri tree for clippy + cargo test (much slower cold-cache).
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Pull requests: Linux only. Main pushes: every OS (Windows is a blocking gate).
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -204,9 +345,8 @@ jobs:
         with:
           components: clippy, rustfmt
 
-      # Both `cargo test` and the Windows packaged build compile the same large
-      # Tauri dependency tree; without a cache the packaged smoke would rebuild
-      # it from scratch on every run.
+      # `cargo clippy` and `cargo test` compile the large Tauri dependency
+      # tree; without a cache every run rebuilds it from scratch.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: gg-app/src-tauri
@@ -214,8 +354,27 @@ jobs:
       - name: Linux system deps (tauri)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev
+          # The runner's Azure apt mirror sometimes crawls and has hung this step
+          # for 20+ minutes. Bound each attempt; after a slow one, drop that
+          # mirror so apt uses the main archive (as the FFmpeg step does).
+          for attempt in 1 2 3; do
+            if sudo timeout 90 apt-get update &&
+              sudo timeout 300 apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "apt-get install of the Tauri deps failed after $attempt attempts" >&2
+              exit 1
+            fi
+            echo "apt was too slow or failed (attempt $attempt); retrying off the Azure mirror" >&2
+            mirrors=/etc/apt/apt-mirrors.txt
+            # Only when another mirror is listed, so the list is never left empty.
+            if [ -f "$mirrors" ] && grep -v 'azure\.archive\.ubuntu\.com' "$mirrors" | grep -q .; then
+              sudo sed -i '/azure\.archive\.ubuntu\.com/d' "$mirrors"
+            fi
+            # An install stopped mid-unpack leaves packages half set up.
+            sudo dpkg --configure -a || true
+          done
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -229,6 +388,8 @@ jobs:
           pnpm --filter @kenkaiiii/gg-ai build
           pnpm --filter @kenkaiiii/gg-agent build
           pnpm --filter @kenkaiiii/gg-core build
+          pnpm --filter @kenkaiiii/gg-protocol build
+          pnpm --filter @kenkaiiii/gg-engine build
           pnpm --filter @kenkaiiii/ggcoder build
 
       - name: Stage node runtime + bundle sidecar
@@ -277,17 +438,94 @@ jobs:
         working-directory: gg-app/src-tauri
         run: cargo test
 
-      # Windows-only, and the ONLY job that exercises real installer output.
-      # `smoke-sidecar` above proves the bundled runtime loads, but it launches
-      # the sidecar directly — it cannot catch what actually breaks for a
-      # Windows user who installed the app: the shell failing to find
-      # `ggnode.exe` beside the exe, the sidecar resource missing from the MSI,
-      # or the app starting with no visible window. This builds an MSI,
+  # The ONLY jobs that exercise real installer output, split out of `app` so
+  # they run in parallel with it instead of after it. macOS has no leg here:
+  # release.yml builds, signs and notarizes the .dmg.
+  package-smoke:
+    name: package smoke · ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ${{ matrix.os }}
+    # Compiles the Tauri tree in release mode and builds an MSI or .deb
+    # (~8 min warm; much slower cold-cache).
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pull requests: Linux only. Main pushes: Linux + Windows.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm version comes from package.json's packageManager field.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # The release-profile Tauri tree; its own cache, separate from `app`'s.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gg-app/src-tauri
+
+      - name: Linux system deps (tauri)
+        if: runner.os == 'Linux'
+        run: |
+          # The runner's Azure apt mirror sometimes crawls and has hung this step
+          # for 20+ minutes. Bound each attempt; after a slow one, drop that
+          # mirror so apt uses the main archive (as the FFmpeg step does).
+          for attempt in 1 2 3; do
+            if sudo timeout 90 apt-get update &&
+              sudo timeout 300 apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "apt-get install of the Tauri deps failed after $attempt attempts" >&2
+              exit 1
+            fi
+            echo "apt was too slow or failed (attempt $attempt); retrying off the Azure mirror" >&2
+            mirrors=/etc/apt/apt-mirrors.txt
+            # Only when another mirror is listed, so the list is never left empty.
+            if [ -f "$mirrors" ] && grep -v 'azure\.archive\.ubuntu\.com' "$mirrors" | grep -q .; then
+              sudo sed -i '/azure\.archive\.ubuntu\.com/d' "$mirrors"
+            fi
+            # An install stopped mid-unpack leaves packages half set up.
+            sudo dpkg --configure -a || true
+          done
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # shell: bash for the same reason as the `test` job.
+      - name: Build framework packages
+        shell: bash
+        run: |
+          pnpm --filter @kenkaiiii/gg-ai build
+          pnpm --filter @kenkaiiii/gg-agent build
+          pnpm --filter @kenkaiiii/gg-core build
+          pnpm --filter @kenkaiiii/gg-protocol build
+          pnpm --filter @kenkaiiii/gg-engine build
+          pnpm --filter @kenkaiiii/ggcoder build
+
+      - name: Stage node runtime + bundle sidecar
+        run: |
+          pnpm --filter gg-app stage:node
+          pnpm --filter gg-app bundle:sidecar
+        shell: bash
+
+      # Windows leg. `smoke-sidecar` in the `app` job proves the bundled
+      # runtime loads, but it launches the sidecar directly — it cannot catch
+      # what actually breaks for a Windows user who installed the app: the
+      # shell failing to find `ggnode.exe` beside the exe, the sidecar resource
+      # missing from the MSI, or the app starting with no visible window. This
+      # builds an MSI,
       # administratively extracts it (installs nothing), launches it with a
       # throwaway user profile, and requires a visible window plus a packaged
       # ggnode child running the packaged bundle.
-      #
-      # The macOS leg skips the release build; it runs in parallel and stays fast.
       - name: Packaged app smoke (MSI build + launch)
         if: runner.os == 'Windows'
         working-directory: gg-app

@@ -6,9 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   WorktreeRemoveError,
   WorktreeSetups,
+  ggWorktreeProject,
   listWorktrees,
   mainCheckoutOf,
+  managedWorktreePaths,
   parseWorktreePorcelain,
+  pruneIdleWorktrees,
   removeWorktree,
   resolveSetupCommand,
   setupNote,
@@ -95,6 +98,12 @@ describe("listWorktrees", () => {
     expect(await mainCheckoutOf(root)).toBeNull();
   });
 
+  it("names only GG's own worktrees for a session list, from one git call", async () => {
+    // The session list ran listWorktrees, a few git calls per worktree, to keep only these paths.
+    expect(await managedWorktreePaths(repo, managed)).toEqual([mine]);
+    expect(await managedWorktreePaths(root, managed)).toEqual([]);
+  });
+
   it("parses detached and prunable entries", () => {
     const parsed = parseWorktreePorcelain(
       "worktree /a\nHEAD 1\nbranch refs/heads/x\n\nworktree /b\nHEAD 2\ndetached\nprunable gitdir file points to non-existent location\n",
@@ -174,6 +183,69 @@ describe("removeWorktree", () => {
   });
 });
 
+describe("pruneIdleWorktrees", () => {
+  const MONTH_LATER = Date.now() + 30 * 86_400_000;
+  const prune = (over: Partial<Parameters<typeof pruneIdleWorktrees>[0]> = {}) =>
+    pruneIdleWorktrees({
+      managedRoot: managed,
+      openWindowsIn: async () => 0,
+      setupRunningIn: async () => false,
+      busyRoots: [],
+      now: MONTH_LATER,
+      ...over,
+    });
+
+  it("removes a clean GG worktree idle for 14 days, keeping its branch and the user's own", async () => {
+    const result = await prune();
+    expect(result.removed).toEqual([mine]);
+    expect(fs.existsSync(mine)).toBe(false);
+    expect(fs.existsSync(own)).toBe(true);
+    expect(git(repo, "branch", "--list", "feature").trim()).toContain("feature");
+  });
+
+  it("leaves one touched within 14 days alone", async () => {
+    const result = await prune({ now: Date.now() });
+    expect(result).toEqual({ removed: [], kept: [] });
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+
+  it("keeps one with uncommitted changes", async () => {
+    fs.writeFileSync(path.join(mine, "dirty.txt"), "x\n");
+    const result = await prune();
+    expect(result.removed).toEqual([]);
+    expect(result.kept[0]?.reason).toMatch(/uncommitted/);
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+
+  it("keeps one on a detached HEAD with commits no branch has", async () => {
+    git(mine, "checkout", "-q", "--detach");
+    fs.writeFileSync(path.join(mine, "c.txt"), "c\n");
+    git(mine, "add", "-A");
+    git(mine, "commit", "-q", "-m", "loose");
+    const result = await prune();
+    expect(result.kept[0]?.reason).toMatch(/detached HEAD/);
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+
+  it("keeps one a window is open in", async () => {
+    const result = await prune({ openWindowsIn: async (root) => (root === mine ? 1 : 0) });
+    expect(result.kept[0]?.reason).toMatch(/window is open/);
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+
+  it("keeps one whose setup is still running", async () => {
+    const result = await prune({ setupRunningIn: async () => true });
+    expect(result.kept[0]?.reason).toMatch(/setup is still running/);
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+
+  it("keeps the root of a Fix all run in progress", async () => {
+    const result = await prune({ busyRoots: [mine] });
+    expect(result.kept).toEqual([{ path: mine, reason: "A Fix all run is using it." }]);
+    expect(fs.existsSync(mine)).toBe(true);
+  });
+});
+
 describe("resolveSetupCommand", () => {
   it("prefers .gg/worktree.json, then the lockfile, else nothing", async () => {
     expect(await resolveSetupCommand(repo)).toBeNull();
@@ -245,5 +317,17 @@ describe("WorktreeSetups (removal waits for a worktree's setup)", () => {
     expect(await setups.stillRunning(mine, 10_000, 20)).toBe(false);
     await exited(child);
     expect(child.exitCode).toBe(0);
+  });
+});
+
+describe("ggWorktreeProject", () => {
+  const root = path.join(os.tmpdir(), ".gg", "worktrees");
+  it("names the project only for a GG-made worktree", () => {
+    const made = path.join(root, "app-1a2b", "gg-fix-all-1155");
+    expect(ggWorktreeProject(made, "/code/app", root)).toBe("/code/app");
+    // The user's own worktree, and a project's main folder, are left alone.
+    expect(ggWorktreeProject(path.join(os.tmpdir(), "app-feature"), "/code/app", root)).toBeNull();
+    expect(ggWorktreeProject(made, null, root)).toBeNull();
+    expect(ggWorktreeProject(`${root}-other/x`, "/code/app", root)).toBeNull();
   });
 });

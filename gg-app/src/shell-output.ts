@@ -1,4 +1,4 @@
-import { formatElapsed } from "./ActivityBar";
+import { formatElapsed } from "./activity-format";
 
 /** Lines shown while a long output is folded: the end, where results are. */
 export const SHELL_PREVIEW_LINES = 12;

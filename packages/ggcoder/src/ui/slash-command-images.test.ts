@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ImageAttachment } from "../utils/image.js";
+import type { ImageAttachment } from "@kenkaiiii/gg-engine/internal/utils/image.js";
 import { buildUserContentWithAttachments, routePromptCommandInput } from "./prompt-routing.js";
 
 describe("prompt-template slash commands with attachments", () => {

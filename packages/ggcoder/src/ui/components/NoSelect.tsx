@@ -1,4 +1,5 @@
-import React, { type PropsWithChildren } from "react";
+import type React from "react";
+import { type PropsWithChildren } from "react";
 import { Box, type BoxProps } from "ink";
 
 type Props = Omit<BoxProps, "children"> & {

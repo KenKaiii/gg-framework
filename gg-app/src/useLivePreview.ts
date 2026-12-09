@@ -49,7 +49,7 @@ export function useLivePreview(enabled: boolean): LivePreview {
     setBusy(true);
     setError(null);
     try {
-      const next = await startLivePreview(url);
+      const next = await startLivePreview(url, { inApp: false });
       setStatus(next);
       setNeedsUrl(Boolean(next.needsUrl));
       setError(next.error ?? null);

@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { describe, expect, it } from "vitest";
 import { render } from "ink";
 import { Writable } from "node:stream";

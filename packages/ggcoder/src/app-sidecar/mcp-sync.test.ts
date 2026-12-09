@@ -2,9 +2,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentSession } from "../core/agent-session.js";
-import { addServer } from "../core/mcp/index.js";
-import { useFakeHome } from "../test-support/fake-home.js";
+import type { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
+import { addServer } from "@kenkaiiii/gg-engine/internal/core/mcp/index.js";
+import { useFakeHome } from "@kenkaiiii/gg-engine/internal/test-support/fake-home.js";
 import { effectiveMcpServer, syncMcpServerAcross } from "./mcp-sync.js";
 
 let restoreHome: (() => void) | undefined;

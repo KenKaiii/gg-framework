@@ -1,6 +1,6 @@
 {
   "name": "@kenkaiiii/gg-ai",
-  "version": "6.0.1",
+  "version": "7.11.0",
   "type": "module",
   "description": "One streaming API for 12 LLM providers and local models: Anthropic, OpenAI, Gemini, xAI, Moonshot, GLM, DeepSeek, OpenRouter and more. Tool calls, reasoning, embeddings and reranking.",
   "author": "Ken Kai",
@@ -31,6 +31,7 @@
   },
   "exports": {
     ".": {
+      "@kenkaiiii/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
@@ -49,15 +50,15 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.11.0",
-    "openai": "^7.62.0",
-    "undici": "7.30.2",
+    "@anthropic-ai/sdk": "^1.17.0",
+    "openai": "^7.71.0",
+    "undici": "8.14.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.4"
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "access": "public"

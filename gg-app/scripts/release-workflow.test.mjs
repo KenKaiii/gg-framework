@@ -17,6 +17,8 @@ describe("release framework build", () => {
       "pnpm --filter @kenkaiiii/gg-ai build",
       "pnpm --filter @kenkaiiii/gg-agent build",
       "pnpm --filter @kenkaiiii/gg-core build",
+      "pnpm --filter @kenkaiiii/gg-protocol build",
+      "pnpm --filter @kenkaiiii/gg-engine build",
       "pnpm --filter @kenkaiiii/ggcoder build",
     ]);
   });

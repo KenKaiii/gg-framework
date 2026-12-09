@@ -1,4 +1,5 @@
-import React, { useRef, useState, useLayoutEffect, useCallback } from "react";
+import type React from "react";
+import { useRef, useState, useLayoutEffect, useCallback } from "react";
 import { Box, measureElement, type DOMElement } from "ink";
 
 interface Props {

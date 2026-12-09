@@ -7,7 +7,7 @@
 // backfills the screen from sessionStore.history; when those rows were only
 // in the pending-flush queue, the repaint redrew a stale screen and the
 // just-finalized assistant message visibly vanished into blank space.
-import React, { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { render, useStdout } from "ink";
 import { describe, expect, it } from "vitest";
 import { PassThrough } from "node:stream";

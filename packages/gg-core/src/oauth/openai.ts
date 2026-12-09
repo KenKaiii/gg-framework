@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { getAppIdentity } from "@kenkaiiii/gg-ai";
 import { getAppPaths } from "../paths.js";
 import { generatePKCE } from "./pkce.js";
 import { oauthRequestSignal } from "./request-timeout.js";
@@ -17,14 +18,13 @@ const REVOKE_URL = `${ISSUER}/api/accounts/oauth/revoke`;
 const JWKS_URL = `${ISSUER}/.well-known/jwks.json`;
 /** First-time registration entrypoint; never saved or used for token exchange. */
 const REGISTRATION_CLIENT_ID = "dynamic_agent_client";
-const AGENT_NAME = "GG Coder";
 const RESOURCE = "https://api.openai.com/v1";
-/** The scope that lets GG Coder use the user's ChatGPT plan. */
+/** The scope that lets the app use the user's ChatGPT plan. */
 export const CHATGPT_PLAN_SCOPE = "chatgpt.tokens.use.direct";
 const SCOPES = `openid profile email offline_access resource.invoke ${CHATGPT_PLAN_SCOPE}`;
 /** Responses API base for ChatGPT plan inference. */
 export const CHATGPT_PLAN_BASE_URL = "https://api.openai.com/v1";
-/** Where users review and limit what GG Coder may use of their plan. */
+/** Where users review and limit what the app may use of their plan. */
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 const CALLBACK_PATH = "/auth/callback";
 const PREFERRED_PORT = 1455;
@@ -34,13 +34,16 @@ const CALLBACK_TIMEOUT_MS = 120_000;
 const MAX_PASTE_ATTEMPTS = 3;
 const ID_TOKEN_CLOCK_SKEW_S = 60;
 
-export const CHATGPT_PLAN_NOT_ENABLED_MESSAGE =
-  "ChatGPT plan use isn't enabled for GG Coder. Allow Use your ChatGPT plan, or add an OpenAI API key.";
+const appName = (): string => getAppIdentity().name;
+
+function chatgptPlanNotEnabledMessage(): string {
+  return `ChatGPT plan use isn't enabled for ${appName()}. Allow Use your ChatGPT plan, or add an OpenAI API key.`;
+}
 
 /** A sign-in that worked but can't be used to bill the user's ChatGPT plan. */
 export class ChatGPTPlanNotEnabledError extends Error {
   constructor() {
-    super(CHATGPT_PLAN_NOT_ENABLED_MESSAGE);
+    super(chatgptPlanNotEnabledMessage());
     this.name = "ChatGPTPlanNotEnabledError";
   }
 }
@@ -71,7 +74,7 @@ export class ChatGPTSignInError extends Error {
 }
 
 /**
- * One registration of GG Coder in a ChatGPT account. OpenAI binds each issued
+ * One registration of the app in a ChatGPT account. OpenAI binds each issued
  * client ID to the account and workspace chosen when it was registered, so a
  * machine keeps one per account/workspace it has signed in with.
  */
@@ -200,7 +203,7 @@ function chooseRegistration(
 }
 
 /**
- * Continue with ChatGPT. Registers GG Coder for this ChatGPT account on first
+ * Continue with ChatGPT. Registers the app for this ChatGPT account on first
  * use (the user names and approves it in the browser), then reuses the issued
  * client ID. Throws {@link ChatGPTPlanNotEnabledError} when the user signed in
  * but didn't allow plan use, and {@link ChatGPTSignInError} when OpenAI refuses
@@ -230,7 +233,7 @@ export async function loginChatGPT(
       const redirectUri = `http://127.0.0.1:${listener.port}${CALLBACK_PATH}`;
       const url = new URL(AUTHORIZE_URL);
       url.searchParams.set("client_id", knownClientId ?? REGISTRATION_CLIENT_ID);
-      if (!knownClientId) url.searchParams.set("agent_name_hint", AGENT_NAME);
+      if (!knownClientId) url.searchParams.set("agent_name_hint", appName());
       url.searchParams.set("ext_agent_host_id", hostId);
       if (registration && current && options.previous?.idToken) {
         url.searchParams.set("id_token_hint", options.previous.idToken);
@@ -265,7 +268,7 @@ export async function loginChatGPT(
       const clientId = knownClientId ?? issued;
       if (!clientId || clientId === REGISTRATION_CLIENT_ID) {
         throw new Error(
-          "ChatGPT didn't finish registering GG Coder. Start the sign-in again, and paste the full callback URL if you're on another machine.",
+          `ChatGPT didn't finish registering ${appName()}. Start the sign-in again, and paste the full callback URL if you're on another machine.`,
         );
       }
       issuedClientId = clientId;
@@ -401,7 +404,7 @@ async function startCallbackListener(
     }
     res.writeHead(200, { "Content-Type": "text/html" });
     res.end(
-      "<html><body><h1>You're signed in to GG Coder.</h1><p>You can close this tab.</p></body></html>",
+      `<html><body><h1>You're signed in to ${escapeHtml(appName())}.</h1><p>You can close this tab.</p></body></html>`,
     );
     settle?.resolve(url.searchParams);
     server.close();
@@ -731,4 +734,8 @@ export async function verifyIdToken(
   }
   if (claims.nonce !== expected.nonce) throw new Error("ChatGPT ID token nonce mismatch.");
   return claims;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

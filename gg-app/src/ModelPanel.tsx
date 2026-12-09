@@ -1,12 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { SolarIcon } from "./SolarIcon";
+import { ProviderMark } from "./ProviderMark";
+import { toggleModelFavorite, useModelFavorites } from "./model-favorites";
 import { authStatus, openUrl, setThinkingLevel, type AgentState, type ModelOption } from "./agent";
 import { CHATGPT_USAGE_URL } from "./chat-error";
 import { PanelHead } from "./DeckPanelHead";
-import { Icon } from "./icons";
-import { modelDisplayName } from "./model-name";
+import { droppedBrand, modelDisplayName, modelShortName, shortModelName } from "./model-name";
 import { searchModels } from "./model-search";
-import { modelSourceLabel } from "./provider-labels";
+import { groupByProvider, modelSourceLabel } from "./provider-labels";
 import { thinkingLabel, ThinkingDots } from "./thinking-display";
+import { RowsSkeleton } from "./Skeleton";
 
 /** Who the picker is choosing for: GG itself, or its second agent. */
 export type ModelTarget = "gg" | "second";
@@ -25,12 +28,17 @@ export interface SecondAgent {
 }
 
 const FOLLOW_ID = "__follow__";
+/** The provider strip's first tab: starred models from every provider. */
+const FAVORITES_TAB = "__favorites__";
 
 interface Option {
   id: string;
   name: string;
   /** Group heading shown with flat (search) results. */
   provider: string;
+  /** Provider id and local server, for the row's logo. */
+  providerId?: string;
+  endpoint?: string;
   disabled: boolean;
   hint?: string;
   /** Picking this model spends real money (Claude fast mode). */
@@ -92,6 +100,9 @@ export function ModelPanel({
 }): React.ReactElement {
   const [target, setTarget] = useState<ModelTarget>("gg");
   const [query, setQuery] = useState("");
+  // The provider strip's choice; null rests on the current model's provider.
+  const [tab, setTab] = useState<string | null>(null);
+  const favorites = useModelFavorites();
   // null: rest on the current model; a number once the user moves or types.
   const [active, setActive] = useState<number | null>(null);
   const [thinkingError, setThinkingError] = useState<string | null>(null);
@@ -125,6 +136,22 @@ export function ModelPanel({
   const currentId = forSecond ? second.model : (state?.model ?? "");
   const locked = forSecond ? second.disabled : running;
 
+  const tabs = useMemo(() => groupByProvider(models), [models]);
+  const starred = useMemo(
+    () => models.filter((model) => favorites.includes(model.id)),
+    [models, favorites],
+  );
+  const restingTab =
+    tabs.find((group) => group.models.some((model) => model.id === currentId))?.key ??
+    tabs[0]?.key ??
+    null;
+  const shownTab =
+    tab === FAVORITES_TAB && starred.length > 0
+      ? FAVORITES_TAB
+      : tabs.some((group) => group.key === tab)
+        ? tab
+        : restingTab;
+
   const groups = useMemo(() => {
     const out: { label: string; options: Option[] }[] = [];
     if (forSecond && !query.trim()) {
@@ -141,7 +168,13 @@ export function ModelPanel({
         ],
       });
     }
-    for (const group of searchModels(models, query)) {
+    // A search looks across every provider; otherwise the list is the chosen tab.
+    const listed = query.trim()
+      ? searchModels(models, query)
+      : shownTab === FAVORITES_TAB
+        ? [{ key: FAVORITES_TAB, provider: "", label: "Favourites", models: starred }]
+        : tabs.filter((group) => group.key === shownTab);
+    for (const group of listed) {
       out.push({
         label: group.label,
         options: group.models.map((model) => {
@@ -152,6 +185,8 @@ export function ModelPanel({
             id: model.id,
             name: model.name,
             provider: modelSourceLabel(model),
+            providerId: model.provider,
+            endpoint: model.endpoint,
             disabled: model.supportsTools === false || paidForSecond || Boolean(model.unavailable),
             // Fast modes change what the user pays, so the row says so up front.
             // A model the user's plan or keys can't run says why, rather than
@@ -174,7 +209,7 @@ export function ModelPanel({
       });
     }
     return out;
-  }, [forSecond, models, query, second, state?.model]);
+  }, [forSecond, models, query, second, state?.model, shownTab, starred, tabs]);
 
   const flat = useMemo(() => groups.flatMap((group) => group.options), [groups]);
   const searching = query.trim() !== "";
@@ -211,6 +246,13 @@ export function ModelPanel({
     onClose();
   }
 
+  function pickTab(key: string): void {
+    setTab(key);
+    setQuery("");
+    setActive(null);
+    inputRef.current?.focus({ preventScroll: true });
+  }
+
   function cancelPaid(): void {
     setPendingPaid(null);
     requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
@@ -225,6 +267,10 @@ export function ModelPanel({
     } else if (event.key === "Enter") {
       event.preventDefault();
       choose(flat[activeIndex]);
+    } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "d") {
+      event.preventDefault();
+      const option = flat[activeIndex];
+      if (option && option.id !== FOLLOW_ID) toggleModelFavorite(option.id);
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -242,65 +288,48 @@ export function ModelPanel({
   return (
     <div className="deck-panel model-panel">
       <PanelHead title="Model" onClose={onClose} />
-      <div className="deck-prow model-head">
-        {second && (
-          <div className="key-group" role="radiogroup" aria-label="Choose a model for">
-            <button
-              type="button"
-              className="key key-sm target-key"
-              role="radio"
-              aria-checked={target === "gg"}
-              onClick={() => {
-                setTarget("gg");
-                setActive(null);
-              }}
-            >
-              GG
-              <span className="well trunc">{modelDisplayName(models, state?.model)}</span>
-            </button>
-            <button
-              type="button"
-              className="key key-sm target-key"
-              role="radio"
-              aria-checked={target === "second"}
-              title={
-                second.following
-                  ? `${second.name} follows ${second.followLabel}'s model`
-                  : `${second.name} is pinned to ${modelDisplayName(models, second.model)}`
-              }
-              onClick={() => {
-                setTarget("second");
-                setActive(null);
-              }}
-            >
-              {second.name}
-              <span className="well trunc">
-                {second.following
-                  ? `= ${second.followLabel}`
-                  : modelDisplayName(models, second.model)}
-              </span>
-            </button>
-          </div>
-        )}
-        <span className="deck-spacer" />
-        {!forSecond && levels.length > 0 && (
-          <ThinkingKeys
-            levels={levels}
-            level={level}
-            locked={running}
-            onChange={(choice) => {
-              setThinkingError(null);
-              setThinkingLevel(choice).catch((reason: unknown) =>
-                setThinkingError(reason instanceof Error ? reason.message : String(reason)),
-              );
-            }}
-          />
-        )}
-      </div>
-      {thinkingError && !forSecond && (
-        <p className="deck-note" role="alert">
-          Couldn't change thinking: {thinkingError}
-        </p>
+      {second && (
+        <div className="deck-prow model-head">
+          {
+            <div className="key-group" role="radiogroup" aria-label="Choose a model for">
+              <button
+                type="button"
+                className="key key-sm target-key"
+                role="radio"
+                aria-checked={target === "gg"}
+                onClick={() => {
+                  setTarget("gg");
+                  setActive(null);
+                }}
+              >
+                GG
+                <span className="well trunc">{modelShortName(models, state?.model)}</span>
+              </button>
+              <button
+                type="button"
+                className="key key-sm target-key"
+                role="radio"
+                aria-checked={target === "second"}
+                title={
+                  second.following
+                    ? `${second.name} follows ${second.followLabel}'s model`
+                    : `${second.name} is pinned to ${modelDisplayName(models, second.model)}`
+                }
+                onClick={() => {
+                  setTarget("second");
+                  setActive(null);
+                }}
+              >
+                {second.name}
+                <span className="well trunc">
+                  {second.following
+                    ? `= ${second.followLabel}`
+                    : modelShortName(models, second.model)}
+                </span>
+              </button>
+            </div>
+          }
+        </div>
       )}
       {pendingPaid && (
         <PaidConfirm
@@ -333,67 +362,54 @@ export function ModelPanel({
           Can't switch models while the agent is working. Stop it or wait.
         </p>
       )}
-      {models.length === 0 && (
-        <p className="deck-note">
-          {modelsFailed
-            ? "Couldn't load models from the agent. Reopen the project to try again."
-            : "Loading models\u2026"}
-        </p>
+      {tabs.length > 0 && (
+        <div
+          className="model-tabs"
+          role="tablist"
+          aria-label="Providers"
+          hidden={pendingPaid !== null}
+        >
+          {starred.length > 0 && (
+            <button
+              type="button"
+              className="model-tab"
+              data-dust=""
+              role="tab"
+              aria-selected={!searching && shownTab === FAVORITES_TAB}
+              aria-controls={listId}
+              aria-label="Favourites"
+              title="Favourites"
+              onClick={() => pickTab(FAVORITES_TAB)}
+            >
+              <SolarIcon name="star" size={16} />
+            </button>
+          )}
+          {tabs.map((group) => (
+            <button
+              key={group.key}
+              type="button"
+              className="model-tab"
+              data-dust=""
+              role="tab"
+              aria-selected={!searching && shownTab === group.key}
+              aria-controls={listId}
+              aria-label={group.label}
+              title={group.label}
+              onClick={() => pickTab(group.key)}
+            >
+              {/* Plain until chosen; the chosen provider wears its colours. */}
+              <ProviderMark
+                provider={group.provider}
+                endpoint={group.models[0]?.endpoint}
+                size={16}
+                tone={!searching && shownTab === group.key ? "color" : "plain"}
+              />
+            </button>
+          ))}
+        </div>
       )}
-      <div
-        ref={listRef}
-        id={listId}
-        hidden={pendingPaid !== null}
-        className="deck-list model-list"
-        role="listbox"
-        aria-label={forSecond ? `${second.name}'s model` : "GG's model"}
-      >
-        {groups.map((group) =>
-          group.options.length === 0 ? null : (
-            <div key={group.label} role="group" aria-label={group.label}>
-              <div className="deck-group" aria-hidden="true">
-                {group.label}
-                {!searching && <span className="deck-count">{group.options.length}</span>}
-              </div>
-              {group.options.map((option) => {
-                const i = index++;
-                const current =
-                  option.id === FOLLOW_ID ? Boolean(second?.following) : option.id === currentId;
-                return (
-                  <div
-                    key={`${group.label}:${option.id}`}
-                    id={`${listId}-${i}`}
-                    data-index={i}
-                    className="deck-option"
-                    role="option"
-                    aria-selected={i === activeIndex}
-                    aria-disabled={option.disabled || locked || undefined}
-                    data-current={current || undefined}
-                    onMouseMove={() => setActive(i)}
-                    onClick={() => choose(option)}
-                  >
-                    <span className="opt-name">
-                      <Highlighted name={option.name} query={query} />
-                    </span>
-                    {/* Always present so the context size keeps to the right edge. */}
-                    <span className="opt-sub" data-paid={option.paid || undefined}>
-                      {searching || option.hint ? (option.hint ?? option.provider) : ""}
-                    </span>
-                    <span className="opt-end">{contextLabel(option.contextWindow)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          ),
-        )}
-        {searching && flat.length === 0 && (
-          <p className="deck-note">
-            No model matches &ldquo;{query}&rdquo;. Try a provider name, like &ldquo;grok&rdquo;.
-          </p>
-        )}
-      </div>
-      <label className="deck-field" hidden={pendingPaid !== null}>
-        <Icon name="search" size={15} />
+      <label className="deck-field model-search" hidden={pendingPaid !== null}>
+        <SolarIcon name="search" size={15} />
         <input
           ref={inputRef}
           type="text"
@@ -413,10 +429,117 @@ export function ModelPanel({
           }}
           onKeyDown={onKeyDown}
         />
-        <span className="deck-hint" aria-hidden="true">
-          ↑↓ ↵
-        </span>
       </label>
+      {models.length === 0 &&
+        (modelsFailed ? (
+          <p className="deck-note">
+            Couldn&apos;t load models from the agent. Reopen the project to try again.
+          </p>
+        ) : (
+          <RowsSkeleton rows={4} label="Loading models…" />
+        ))}
+      <div
+        ref={listRef}
+        id={listId}
+        hidden={pendingPaid !== null}
+        className="deck-list model-list"
+        role="listbox"
+        aria-label={forSecond ? `${second.name}'s model` : "GG's model"}
+      >
+        {groups.map((group) =>
+          group.options.length === 0 ? null : (
+            <div key={group.label} role="group" aria-label={group.label}>
+              <div className="deck-group" aria-hidden="true">
+                {group.label}
+                {!searching && <span className="deck-count">{group.options.length}</span>}
+              </div>
+              {group.options.map((option) => {
+                const i = index++;
+                const current =
+                  option.id === FOLLOW_ID ? Boolean(second?.following) : option.id === currentId;
+                const starredRow = favorites.includes(option.id);
+                return (
+                  <div
+                    key={`${group.label}:${option.id}`}
+                    id={`${listId}-${i}`}
+                    data-index={i}
+                    className="deck-option"
+                    role="option"
+                    aria-selected={i === activeIndex}
+                    aria-disabled={option.disabled || locked || undefined}
+                    data-current={current || undefined}
+                    onMouseMove={() => setActive(i)}
+                    onClick={() => choose(option)}
+                  >
+                    <span className="opt-mark" aria-hidden="true">
+                      {option.providerId && (
+                        <ProviderMark provider={option.providerId} endpoint={option.endpoint} />
+                      )}
+                    </span>
+                    <span className="opt-name">
+                      {/* The logo says whose it is; screen readers still hear the brand. */}
+                      {droppedBrand(option.name) && (
+                        <>
+                          <span className="sr-only">{droppedBrand(option.name)}</span>{" "}
+                        </>
+                      )}
+                      <Highlighted name={shortModelName(option.name)} query={query} />
+                    </span>
+                    {/* Always present so the context size keeps to the right edge. */}
+                    <span className="opt-sub" data-paid={option.paid || undefined}>
+                      {searching || option.hint ? (option.hint ?? option.provider) : ""}
+                    </span>
+                    <span className="opt-end">{contextLabel(option.contextWindow)}</span>
+                    {/* Pointer only: inside an option it can't be a button. ⌘D / Ctrl+D stars from the keyboard. */}
+                    <span
+                      className="opt-star"
+                      aria-hidden="true"
+                      data-on={starredRow || undefined}
+                      title={starredRow ? "Unstar (⌘D)" : "Star (⌘D)"}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (option.id !== FOLLOW_ID) toggleModelFavorite(option.id);
+                      }}
+                    >
+                      {option.id !== FOLLOW_ID && (
+                        <SolarIcon name={starredRow ? "star-filled" : "star"} size={14} />
+                      )}
+                    </span>
+                    {starredRow && <span className="sr-only">, starred</span>}
+                  </div>
+                );
+              })}
+            </div>
+          ),
+        )}
+        {searching && flat.length === 0 && (
+          <p className="deck-note">
+            No model matches &ldquo;{query}&rdquo;. Try a provider name, like &ldquo;grok&rdquo;.
+          </p>
+        )}
+      </div>
+      {!forSecond && levels.length > 0 && pendingPaid === null && (
+        <div className="deck-prow model-reasoning">
+          <span className="model-reasoning-label">Reasoning</span>
+          <span className="deck-spacer" />
+          <ThinkingKeys
+            levels={levels}
+            level={level}
+            locked={running}
+            onChange={(choice) => {
+              setThinkingError(null);
+              setThinkingLevel(choice).catch((reason: unknown) =>
+                setThinkingError(reason instanceof Error ? reason.message : String(reason)),
+              );
+            }}
+          />
+        </div>
+      )}
+      {thinkingError && !forSecond && (
+        <p className="deck-note" role="alert">
+          Couldn't change thinking: {thinkingError}
+        </p>
+      )}
     </div>
   );
 }

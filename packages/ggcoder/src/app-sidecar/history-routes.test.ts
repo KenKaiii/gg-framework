@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { restoredGifPreview, restoredWorkerRows } from "./history-routes.js";
+import { parsePlayBubble, restoredGifPreview, restoredWorkerRows } from "./history-routes.js";
 
 const spawn = {
   name: "spawn_agent",
@@ -66,6 +66,501 @@ describe("restoredGifPreview", () => {
       expect(await restoredGifPreview("generate_image", path.join(dir, "gone.gif"))).toBeNull();
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("/history PR cards", () => {
+  it("restores PR cards and card answers where the live run put them", async () => {
+    const { handleHistoryRoutes } = await import("./history-routes.js");
+    const url = "https://github.com/acme/app/pull/9";
+    const messages = [
+      { role: "user", content: "open a PR" },
+      { role: "assistant", content: [{ type: "text", text: "Opened #9." }] },
+      { role: "user", content: "Merge it please" },
+      { role: "assistant", content: [{ type: "text", text: "Merge failed." }] },
+    ];
+    const marker = (afterMessageCount: number, kind: string, data: Record<string, unknown>) => ({
+      version: 1,
+      kind,
+      afterMessageCount,
+      data,
+    });
+    const ctx = {
+      session: {
+        getMessages: () => messages,
+        getMessageTime: () => undefined,
+        getKenTurns: () => [],
+        getAutopilotMarkers: () => [],
+        getAppMarkers: () => [
+          marker(2, "pr_card", { owner: "acme", repo: "app", number: 9, url }),
+          marker(3, "user_hint", { prAnswer: { url, answer: "ship" } }),
+          marker(4, "pr_card", { owner: "acme", repo: "app", number: 9, url, after: "ship" }),
+          marker(4, "pr_card", { url: "https://example.com/a/b/pull/1" }),
+        ],
+        loadCustomCommands: async () => [],
+      },
+    } as unknown as Parameters<typeof handleHistoryRoutes>[0];
+    const body = await new Promise<string>((resolve) => {
+      const res = { writeHead: () => {}, end: resolve } as unknown as Parameters<
+        typeof handleHistoryRoutes
+      >[2];
+      handleHistoryRoutes(
+        ctx,
+        {} as Parameters<typeof handleHistoryRoutes>[1],
+        res,
+        "/history",
+        "GET",
+      );
+    });
+    const rows = (
+      JSON.parse(body) as {
+        history: Array<{ text: string; prCard?: { after?: string }; prAnswer?: unknown }>;
+      }
+    ).history;
+    expect(
+      rows.map((r) => (r.prCard ? `card${r.prCard.after ? `:${r.prCard.after}` : ""}` : r.text)),
+    ).toEqual(["open a PR", "Opened #9.", "card", "Merge it please", "Merge failed.", "card:ship"]);
+    expect(rows[2]?.prCard).toEqual({ owner: "acme", repo: "app", number: 9, url });
+    expect(rows[3]?.prAnswer).toEqual({ url, answer: "ship" });
+  });
+});
+
+describe("/history times", () => {
+  it("sends each user and assistant row's recorded time, and none for summaries", async () => {
+    const { handleHistoryRoutes } = await import("./history-routes.js");
+    const messages = [
+      { role: "user", content: "[Previous conversation summary]\nolder work" },
+      { role: "user", content: "fix the build" },
+      { role: "assistant", content: [{ type: "text", text: "Fixed." }] },
+      { role: "user", content: "untimed" },
+    ];
+    const times = new Map<unknown, number>([
+      [messages[0], 1_000],
+      [messages[1], 2_000],
+      [messages[2], 3_000],
+    ]);
+    const ctx = {
+      session: {
+        getMessages: () => messages,
+        getMessageTime: (msg: unknown) => times.get(msg),
+        getKenTurns: () => [],
+        getAutopilotMarkers: () => [],
+        getAppMarkers: () => [],
+        loadCustomCommands: async () => [],
+      },
+    } as unknown as Parameters<typeof handleHistoryRoutes>[0];
+    const body = await new Promise<string>((resolve) => {
+      const res = { writeHead: () => {}, end: resolve } as unknown as Parameters<
+        typeof handleHistoryRoutes
+      >[2];
+      handleHistoryRoutes(
+        ctx,
+        {} as Parameters<typeof handleHistoryRoutes>[1],
+        res,
+        "/history",
+        "GET",
+      );
+    });
+    const rows = (JSON.parse(body) as { history: Array<{ text: string; at?: number }> }).history;
+    expect(rows.map((row) => [row.text.slice(0, 13), row.at])).toEqual([
+      ["[Previous con", undefined],
+      ["fix the build", 2_000],
+      ["Fixed.", 3_000],
+      ["untimed", undefined],
+    ]);
+  });
+});
+
+describe("/history image previews", () => {
+  async function png(width: number, color: { r: number; g: number; b: number }) {
+    return sharp({
+      create: { width, height: Math.round(width / 2), channels: 3, background: color },
+    })
+      .png()
+      .toBuffer();
+  }
+
+  async function getHistory(messages: unknown[]): Promise<string> {
+    const { handleHistoryRoutes } = await import("./history-routes.js");
+    const ctx = {
+      session: {
+        getMessages: () => messages,
+        getMessageTime: () => undefined,
+        getKenTurns: () => [],
+        getAutopilotMarkers: () => [],
+        getAppMarkers: () => [],
+        loadCustomCommands: async () => [],
+      },
+    } as unknown as Parameters<typeof handleHistoryRoutes>[0];
+    return new Promise<string>((resolve) => {
+      const res = { writeHead: () => {}, end: resolve } as unknown as Parameters<
+        typeof handleHistoryRoutes
+      >[2];
+      handleHistoryRoutes(
+        ctx,
+        {} as Parameters<typeof handleHistoryRoutes>[1],
+        res,
+        "/history",
+        "GET",
+      );
+    });
+  }
+
+  it("sends the same rows, in order, as resizing each image one by one", async () => {
+    // Regression for the concurrent + cached restore: output must not change.
+    const { downscaleForPreview } = await import("@kenkaiiii/gg-engine/internal/utils/image.js");
+    const dir = await mkdtemp(path.join(os.tmpdir(), "gg-history-img-"));
+    try {
+      const big = await png(1600, { r: 200, g: 30, b: 30 });
+      const small = await png(200, { r: 30, g: 200, b: 30 });
+      const wide = await png(900, { r: 30, g: 30, b: 200 });
+      const extra = path.join(dir, "second.png");
+      await writeFile(extra, await png(1200, { r: 90, g: 90, b: 0 }));
+      const img = (buf: Buffer) => ({
+        type: "image",
+        data: buf.toString("base64"),
+        mediaType: "image/png",
+      });
+      const call = (id: string, name: string) => ({
+        role: "assistant",
+        content: [{ type: "tool_call", id, name, args: {} }],
+      });
+      const result = (id: string, text: string, images: Buffer[]) => ({
+        role: "tool",
+        content: [{ toolCallId: id, content: [{ type: "text", text }, ...images.map(img)] }],
+      });
+      const messages = [
+        { role: "user", content: "look" },
+        call("a", "browser"),
+        // A slow (large) image first, then quick ones: order must still hold.
+        result("a", "Screenshots → /s/1.png, /s/2.png, /s/3.png", [big, small, wide]),
+        call("b", "generate_image"),
+        result("b", `Generated 2 images → /gone/first.png, ${extra}`, [wide]),
+        call("c", "read"),
+        result("c", "Read image file /s/again.png [image/png]", [big]),
+        { role: "assistant", content: [{ type: "text", text: "Done." }] },
+      ];
+
+      const b64 = async (buf: Buffer) => (await downscaleForPreview(buf)).toString("base64");
+      const expected = JSON.stringify({
+        history: [
+          { role: "user", text: "look", images: [], hook: null, command: false, compacted: false },
+          {
+            role: "assistant",
+            text: "",
+            tools: {
+              calls: [
+                {
+                  id: "a",
+                  name: "browser",
+                  args: {},
+                  isError: false,
+                  result: "Screenshots → /s/1.png, /s/2.png, /s/3.png",
+                },
+              ],
+            },
+          },
+          {
+            role: "assistant",
+            text: "",
+            toolImages: [
+              { src: `data:image/png;base64,${await b64(big)}`, path: "/s/1.png" },
+              { src: `data:image/png;base64,${await b64(small)}`, path: "/s/2.png" },
+              { src: `data:image/png;base64,${await b64(wide)}`, path: "/s/3.png" },
+            ],
+          },
+          {
+            role: "assistant",
+            text: "",
+            toolImages: [
+              { src: `data:image/png;base64,${await b64(wide)}`, path: "/gone/first.png" },
+              {
+                src: `data:image/png;base64,${await b64(await png(1200, { r: 90, g: 90, b: 0 }))}`,
+                path: extra,
+              },
+            ],
+          },
+          {
+            role: "assistant",
+            text: "",
+            tools: {
+              calls: [
+                {
+                  id: "c",
+                  name: "read",
+                  args: {},
+                  isError: false,
+                  result: "Read image file /s/again.png [image/png]",
+                },
+              ],
+            },
+          },
+          {
+            role: "assistant",
+            text: "",
+            toolImages: [{ src: `data:image/png;base64,${await b64(big)}`, path: "/s/again.png" }],
+          },
+          {
+            role: "assistant",
+            text: "Done.",
+            images: [],
+            hook: null,
+            command: false,
+            compacted: false,
+          },
+        ],
+      });
+
+      const first = await getHistory(messages);
+      expect(first).toBe(expected);
+      // Reopened: previews come from the cache, byte for byte the same.
+      expect(await getHistory(messages)).toBe(first);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("/history stopped runs", () => {
+  it("puts back the 'stopped' row where the user stopped the run", async () => {
+    const { handleHistoryRoutes } = await import("./history-routes.js");
+    const messages = [
+      { role: "user", content: "measure it" },
+      { role: "assistant", content: [{ type: "text", text: "Measuring now." }] },
+    ];
+    const ctx = {
+      session: {
+        getMessages: () => messages,
+        getMessageTime: () => undefined,
+        getKenTurns: () => [],
+        getAutopilotMarkers: () => [],
+        getAppMarkers: () => [
+          { version: 1, kind: "run_stopped", afterMessageCount: 2, data: { source: "esc" } },
+        ],
+        loadCustomCommands: async () => [],
+      },
+    } as unknown as Parameters<typeof handleHistoryRoutes>[0];
+    const body = await new Promise<string>((resolve) => {
+      const res = { writeHead: () => {}, end: resolve } as unknown as Parameters<
+        typeof handleHistoryRoutes
+      >[2];
+      handleHistoryRoutes(
+        ctx,
+        {} as Parameters<typeof handleHistoryRoutes>[1],
+        res,
+        "/history",
+        "GET",
+      );
+    });
+    const rows = (JSON.parse(body) as { history: Array<{ text: string; stopped?: unknown }> })
+      .history;
+    expect(rows.map((r) => (r.stopped ? "stopped" : r.text))).toEqual([
+      "measure it",
+      "Measuring now.",
+      "stopped",
+    ]);
+    expect(rows[2]?.stopped).toEqual({ source: "esc" });
+  });
+});
+
+describe("parsePlayBubble", () => {
+  it("restores a Play message or reply label from a user bubble's hint", () => {
+    expect(parsePlayBubble({ playMessage: { from: "Lead", messageId: "m1" } })).toEqual({
+      kind: "message",
+      from: "Lead",
+    });
+    expect(parsePlayBubble({ playReply: { from: "Fern", messageId: "m1" } })).toEqual({
+      kind: "reply",
+      from: "Fern",
+    });
+    expect(
+      parsePlayBubble({
+        playReply: { from: "app", messageId: "m2", project: "/w/app", sessionPath: "/s/a.jsonl" },
+      }),
+    ).toEqual({ kind: "reply", from: "app", project: "/w/app", sessionPath: "/s/a.jsonl" });
+    expect(
+      parsePlayBubble({ playMessage: { from: "Kapitan", messageId: "m3", title: "Fix login" } }),
+    ).toEqual({ kind: "message", from: "Kapitan", title: "Fix login" });
+    expect(parsePlayBubble({ command: "/init" })).toBeNull();
+    expect(parsePlayBubble(undefined)).toBeNull();
+  });
+});
+
+describe("/history tool blocks", () => {
+  it("groups each run of tool calls between text, with results and the turn's time", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const messages = [
+      { role: "user", content: "fix the build" },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Looking." },
+          { type: "tool_call", id: "a", name: "bash", args: { command: "pnpm test" } },
+          { type: "tool_call", id: "b", name: "read", args: { file_path: "src/a.ts", limit: 5 } },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          { toolCallId: "a", content: "1 failed", isError: true },
+          { toolCallId: "b", content: [{ type: "text", text: "export {}" }] },
+        ],
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_call",
+            id: "c",
+            name: "write",
+            args: { file_path: "w.ts", content: "x".repeat(9_000) },
+          },
+          { type: "tool_call", id: "d", name: "subagent", args: { agent: "scout" } },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          { toolCallId: "c", content: "ok" },
+          { toolCallId: "d", content: "ok" },
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "Fixed." }] },
+    ];
+    const times = new Map<unknown, number>([
+      [messages[0], 1_000],
+      [messages[1], 2_000],
+      [messages[3], 3_000],
+      [messages[5], 13_000],
+    ]);
+    const history = await buildHistory({
+      getMessages: () => messages,
+      getMessageTime: (msg: unknown) => times.get(msg),
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0]);
+    const blocks = history.filter((row) => row.tools);
+    // Two assistant messages in a row with no text between: one block.
+    expect(blocks).toHaveLength(1);
+    const tools = blocks[0]!.tools!;
+    expect(tools.calls.map((c) => [c.id, c.name, c.isError])).toEqual([
+      ["a", "bash", true],
+      ["b", "read", false],
+      ["c", "write", false],
+    ]);
+    expect(tools.calls[0]!.result).toBe("1 failed");
+    expect(tools.calls[1]!.result).toBe("export {}");
+    // Only the arguments a row is worded from travel; file bodies stay home.
+    expect(tools.calls[2]!.args).toEqual({ file_path: "w.ts" });
+    expect(tools.turnMs).toBe(12_000);
+    expect(history.some((row) => row.subagentGroup)).toBe(true);
+  });
+
+  it("marks a call with no result yet as still running, only while the session runs", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const source = {
+      getMessages: () => [
+        { role: "user", content: "go" },
+        {
+          role: "assistant",
+          content: [{ type: "tool_call", id: "t1", name: "bash", args: { command: "pnpm test" } }],
+        },
+      ],
+      getMessageTime: () => undefined,
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0];
+    const call = async (running: boolean) =>
+      (await buildHistory(source, running)).find((row) => row.tools)!.tools!.calls[0]!;
+    expect((await call(true)).running).toBe(true);
+    expect((await call(false)).running).toBeUndefined();
+  });
+});
+
+describe("restored recordings and Proofs", () => {
+  it("rebuilds video and Proof rows from the result's path lines", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const { createProof, updateProof } =
+      await import("@kenkaiiii/gg-engine/internal/core/proof-store.js");
+    const cwd = await mkdtemp(path.join(os.tmpdir(), "gg-hist-proof-"));
+    try {
+      const video = path.join(cwd, ".gg", "browser", "video-1.mp4");
+      const { mkdir } = await import("node:fs/promises");
+      await mkdir(path.dirname(video), { recursive: true });
+      await writeFile(video, "mp4");
+      await writeFile(video.replace(".mp4", ".jpg"), "jpg");
+      const gone = path.join(cwd, ".gg", "browser", "video-gone.mp4");
+      const p = await createProof(cwd, { title: "Login", target: "web", plan: ["Sign in"] });
+      await updateProof(cwd, p.id, {
+        stage: "pass",
+        steps: [{ title: "Sign in", status: "pass", evidence: [video] }],
+      });
+      const proofLine = `Proof → ${path.join(cwd, ".gg", "proof", p.id, "proof.json")}`;
+      const messages = [
+        { role: "user", content: "record it" },
+        {
+          role: "assistant",
+          content: [
+            { type: "tool_call", id: "b", name: "browser", args: { code: "…" } },
+            { type: "tool_call", id: "p", name: "proof", args: { stage: "pass" } },
+            { type: "tool_call", id: "x", name: "bash", args: { command: "echo" } },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              toolCallId: "b",
+              content: [
+                { type: "text", text: `Videos → ${video}, ${gone}` },
+                { type: "text", text: "Saved video" },
+              ],
+            },
+            {
+              toolCallId: "p",
+              content: [
+                { type: "text", text: proofLine },
+                { type: "text", text: "PASS" },
+              ],
+            },
+            // Another tool can't fake either row.
+            {
+              toolCallId: "x",
+              content: [
+                { type: "text", text: `Videos → ${video}` },
+                { type: "text", text: proofLine },
+              ],
+            },
+          ],
+        },
+      ];
+      const history = await buildHistory({
+        getMessages: () => messages,
+        getMessageTime: () => undefined,
+        getKenTurns: () => [],
+        getAutopilotMarkers: () => [],
+        getAppMarkers: () => [],
+        loadCustomCommands: async () => [],
+      } as unknown as Parameters<typeof buildHistory>[0]);
+      const videos = history.filter((r) => r.toolVideos).flatMap((r) => r.toolVideos!);
+      expect(videos).toEqual([
+        {
+          kind: "video",
+          path: video,
+          mediaType: "video/mp4",
+          poster: video.replace(".mp4", ".jpg"),
+        },
+      ]);
+      const proofs = history.filter((r) => r.proof);
+      expect(proofs).toHaveLength(1);
+      expect(proofs[0]!.proof).toMatchObject({ id: p.id, stage: "pass" });
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
     }
   });
 });

@@ -1,48 +1,25 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import {
-  getSettings,
-  importTranscript,
-  listProjects,
-  listSessions,
-  selectProject,
-  setProjectHidden,
-  waitForReady,
-  type DiscoveredProject,
-  type RecentSession,
-} from "./agent";
+import { importTranscript, listSessionPage, selectProject, type RecentSession } from "./agent";
 import { ProjectPicker } from "./ProjectPicker";
 
 vi.mock("./agent", () => ({
   arrangeAllWindows: vi.fn(),
   focusWindowByOffset: vi.fn(),
-  getSettings: vi.fn(),
   importTranscript: vi.fn(),
-  listProjects: vi.fn(),
-  listSessions: vi.fn(),
+  listSessionPage: vi.fn(),
   selectProject: vi.fn(),
-  setProjectHidden: vi.fn(),
-  waitForReady: vi.fn(),
 }));
-vi.mock("./RadioButton", () => ({ RadioButton: () => <button>Radio</button> }));
-vi.mock("./WindowLayoutButton", () => ({ WindowLayoutButton: () => <button>Windows</button> }));
-vi.mock("./NewProjectModal", () => ({ NewProjectModal: () => null }));
 vi.mock("./ProjectWorktrees", () => ({ ProjectWorktrees: () => null }));
 
-const getSettingsMock = vi.mocked(getSettings);
 const importTranscriptMock = vi.mocked(importTranscript);
-const listProjectsMock = vi.mocked(listProjects);
-const listSessionsMock = vi.mocked(listSessions);
+const listSessionPageMock = vi.mocked(listSessionPage);
 const selectProjectMock = vi.mocked(selectProject);
-const setProjectHiddenMock = vi.mocked(setProjectHidden);
-const waitForReadyMock = vi.mocked(waitForReady);
 
-const PROJECT: DiscoveredProject = {
+const PROJECT = {
   name: "ui-test",
   path: "/Users/dev/ui-test",
-  lastActiveDisplay: "1w ago",
-  sources: ["claude-code"],
 };
 
 const NATIVE_SESSION: RecentSession = {
@@ -64,13 +41,10 @@ const FOREIGN_SESSION: RecentSession = {
 
 /** Render the picker already opened on the project's session list. */
 async function renderSessionList(sessions: RecentSession[]): Promise<void> {
-  getSettingsMock.mockResolvedValue({ projectsRoot: "/Users/dev", configured: true });
-  waitForReadyMock.mockResolvedValue();
-  listProjectsMock.mockResolvedValue([PROJECT]);
-  listSessionsMock.mockResolvedValue(sessions);
+  listSessionPageMock.mockResolvedValue({ sessions: sessions, hasMore: false });
   selectProjectMock.mockResolvedValue();
 
-  render(<ProjectPicker onChosen={vi.fn()} initialProjectPath={PROJECT.path} />);
+  render(<ProjectPicker onChosen={vi.fn()} projectPath={PROJECT.path} />);
   await screen.findByText(sessions[0]!.preview);
 }
 
@@ -83,80 +57,17 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const OTHER_PROJECT: DiscoveredProject = {
-  name: "scratch",
-  path: "/private/tmp",
-  lastActiveDisplay: "1d ago",
-  sources: ["ggcoder"],
-};
-
-/** Render the picker on the project list (no deep link). */
-async function renderProjectList(projects: DiscoveredProject[]): Promise<void> {
-  getSettingsMock.mockResolvedValue({ projectsRoot: "/Users/dev", configured: true });
-  waitForReadyMock.mockResolvedValue();
-  listProjectsMock.mockResolvedValue(projects);
-
-  render(<ProjectPicker onChosen={vi.fn()} />);
-  await screen.findByText(projects[0]!.name);
-}
-
-describe("ProjectPicker hide", () => {
-  it("removes the row and persists the decision", async () => {
-    setProjectHiddenMock.mockResolvedValue();
-    await renderProjectList([PROJECT, OTHER_PROJECT]);
-
-    fireEvent.click(screen.getByLabelText("Hide scratch"));
-
-    await waitFor(() => expect(screen.queryByText("scratch")).toBeNull());
-    expect(setProjectHiddenMock).toHaveBeenCalledWith("/private/tmp", true);
-    // The untouched project stays put.
-    expect(screen.getByText("ui-test")).toBeTruthy();
-  });
-
-  it("restores the row in place when persisting fails", async () => {
-    setProjectHiddenMock.mockRejectedValue(new Error("disk full"));
-    await renderProjectList([PROJECT, OTHER_PROJECT]);
-
-    fireEvent.click(screen.getByLabelText("Hide ui-test"));
-
-    // Comes back rather than lying about what the next launch will show, and
-    // returns to its original position rather than the end of the list.
-    await waitFor(() => expect(screen.getByText("ui-test")).toBeTruthy());
-    const names = screen.getAllByText(/^(ui-test|scratch)$/).map((n) => n.textContent);
-    expect(names).toEqual(["ui-test", "scratch"]);
-  });
-});
-
 describe("ProjectPicker load failures", () => {
-  it("says the project list failed to load and retries, not 'No projects yet'", async () => {
-    getSettingsMock.mockResolvedValue({ projectsRoot: "/Users/dev", configured: true });
-    waitForReadyMock.mockResolvedValue();
-    listProjectsMock.mockRejectedValueOnce(new Error("daemon down")).mockResolvedValue([PROJECT]);
-
-    render(<ProjectPicker onChosen={vi.fn()} />);
-
-    expect(await screen.findByText("Couldn't load your projects.")).toBeTruthy();
-    expect(screen.queryByText("No projects yet.")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-
-    expect(await screen.findByText(PROJECT.name)).toBeTruthy();
-    expect(screen.queryByText("Couldn't load your projects.")).toBeNull();
-  });
-
   it("says a project's sessions failed to load instead of an endless skeleton", async () => {
-    getSettingsMock.mockResolvedValue({ projectsRoot: "/Users/dev", configured: true });
-    waitForReadyMock.mockResolvedValue();
-    listProjectsMock.mockResolvedValue([PROJECT]);
-    listSessionsMock.mockRejectedValueOnce(new Error("daemon down"));
+    listSessionPageMock.mockRejectedValueOnce(new Error("daemon down"));
 
-    render(<ProjectPicker onChosen={vi.fn()} initialProjectPath={PROJECT.path} />);
+    render(<ProjectPicker onChosen={vi.fn()} projectPath={PROJECT.path} />);
 
     expect(await screen.findByText("Couldn't load this project's sessions.")).toBeTruthy();
     expect(screen.queryByText("No previous sessions yet.")).toBeNull();
     expect(document.querySelector(".list-skeleton")).toBeNull();
 
-    listSessionsMock.mockResolvedValue([NATIVE_SESSION]);
+    listSessionPageMock.mockResolvedValue({ sessions: [NATIVE_SESSION], hasMore: false });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(await screen.findByText(NATIVE_SESSION.preview)).toBeTruthy();
@@ -237,24 +148,44 @@ describe("ProjectPicker session list", () => {
   });
 });
 
-describe("ProjectPicker returning from a session", () => {
-  it("opens straight on the project's sessions, never flashing the project list", async () => {
-    getSettingsMock.mockResolvedValue({ projectsRoot: "/Users/dev", configured: true });
-    // Discovery hasn't answered yet: the first paint is all there is.
-    waitForReadyMock.mockReturnValue(new Promise(() => {}));
-    render(<ProjectPicker onChosen={vi.fn()} initialProjectPath={PROJECT.path} />);
+describe("ProjectPicker header", () => {
+  it("is named after the project's folder and starts a new session there", async () => {
+    // The sessions haven't answered yet: the first paint is all there is.
+    listSessionPageMock.mockReturnValue(new Promise(() => {}));
+    selectProjectMock.mockResolvedValue();
+    const onChosen = vi.fn();
+    render(<ProjectPicker onChosen={onChosen} projectPath={PROJECT.path} />);
     expect(screen.getByText("ui-test")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "+ New session" })).toBeTruthy();
     expect(screen.queryByText("Choose a project")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Open existing" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /arrange/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "+ New session" }));
+    await waitFor(() => expect(onChosen).toHaveBeenCalledWith(PROJECT.path));
+    expect(selectProjectMock).toHaveBeenCalledWith(PROJECT.path, undefined);
   });
+});
 
-  it("falls back to the project list when the path isn't a known project", async () => {
-    getSettingsMock.mockResolvedValue({ projectsRoot: "/Users/dev", configured: true });
-    waitForReadyMock.mockResolvedValue();
-    listProjectsMock.mockResolvedValue([OTHER_PROJECT]);
-    render(<ProjectPicker onChosen={vi.fn()} initialProjectPath="/Users/dev/gone" />);
-    expect(await screen.findByText("Choose a project")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open existing" })).toBeTruthy();
+// Regression: a project's list stopped at its 5 newest sessions, with no way to find older ones.
+describe("ProjectPicker session search", () => {
+  it("lists the project's history and searches all of it", async () => {
+    await renderSessionList([NATIVE_SESSION]);
+    expect(listSessionPageMock).toHaveBeenCalledWith(PROJECT.path, { limit: 100 });
+
+    const OLD: RecentSession = {
+      ...NATIVE_SESSION,
+      id: "gg-old",
+      preview: "Old auth refactor",
+      messageCount: 0,
+    };
+    listSessionPageMock.mockResolvedValue({ sessions: [OLD], hasMore: false });
+    fireEvent.change(screen.getByRole("textbox", { name: "Search sessions" }), {
+      target: { value: "auth" },
+    });
+
+    expect(await screen.findByText("Old auth refactor")).toBeTruthy();
+    expect(listSessionPageMock).toHaveBeenLastCalledWith(PROJECT.path, {
+      limit: 100,
+      query: "auth",
+    });
+    expect(screen.queryByText("0 msgs")).toBeNull();
   });
 });

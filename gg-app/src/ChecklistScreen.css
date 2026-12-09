@@ -47,17 +47,11 @@
   min-width: 0;
 }
 .checklist-entry[data-state="passed"] {
-  --checklist-status-color: var(--success);
+  --checklist-status-color: var(--text-secondary);
 }
 .checklist-entry[data-state="due"],
 .checklist-entry[data-state="needs-work"] {
-  --checklist-status-color: var(--warning);
-}
-.checklist-entry[data-state="checking"] {
-  --checklist-status-color: var(--info);
-}
-.checklist-entry[data-state="passed"] .checklist-entry-title {
-  color: var(--success);
+  --checklist-status-color: var(--bright);
 }
 .checklist-entry[data-state="not-applicable"] .checklist-entry-title {
   color: var(--text-muted);
@@ -105,10 +99,10 @@
 .checklist-entry-status {
   display: block;
   margin-top: var(--space-2);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-base);
   line-height: 1.4;
-  color: var(--checklist-status-color);
-  font-weight: 500;
+  color: var(--text-dim);
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
 .checklist-screen .checklist-check {
@@ -175,36 +169,37 @@
   }
 }
 
-/* In the deck: the view tabs sit inline at the top, not floating over the
-   page, and the deck's tool body does the scrolling. */
-/* The tab bar sticks flush to the top of the scroll area: it starts at the
-   very top (pulled up over the body's padding) and sticks at that same point,
-   on a full-width backing of the panel's own surface, so nothing scrolling
-   underneath ever shows above or beside it. */
+/* In the deck: the view tabs are a row of their own above the list, like the
+   Git panel's, on the panel's own surface; only the list below them scrolls. */
+.tool-body:has(> .checklist-screen) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.tool-body > .checklist-screen {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 .tool-body .checklist-screen .settings-tab-dock {
-  position: sticky;
-  top: calc(-1 * var(--tool-pad-top));
-  z-index: 2;
+  position: static;
   justify-content: flex-start;
-  margin: calc(-1 * var(--tool-pad-top)) calc(-1 * var(--tool-pad-x)) var(--space-4);
-  padding: var(--space-3) var(--tool-pad-x);
-  background: var(--surface-1);
-  box-shadow: 0 1px 0 var(--border);
+  padding: var(--space-4) var(--tool-pad-x);
   pointer-events: auto;
 }
 .tool-body .checklist-screen .settings-tabs {
-  /* 34px around 26px tabs: a 4px gap, so the well's corner is 8 + 4. */
-  --seg-inset: var(--space-2);
-  height: 34px;
   max-width: 100%;
-  box-shadow: inset 0 1px 2px var(--well-shadow);
+  flex-wrap: wrap;
 }
-.tool-body .checklist-screen .settings-tab {
-  height: 26px;
+/* Sections start on the tabs' edge (this file loads after Studio's, so pin it). */
+.tool-body .checklist-screen .checklist-section {
+  padding-inline: 0;
 }
 .tool-body .checklist-scroll {
-  overflow: visible;
-  padding: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--tool-pad-top) var(--tool-pad-x);
 }
 .tool-body .checklist-page {
   padding: 0;

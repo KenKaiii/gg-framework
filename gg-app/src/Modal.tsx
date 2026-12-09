@@ -1,7 +1,6 @@
 import { useId, useRef } from "react";
+import { SolarIcon } from "./SolarIcon";
 import { createPortal } from "react-dom";
-import { XIcon } from "@phosphor-icons/react";
-import { theme } from "./theme";
 import { useDialogFocus } from "./dialog-focus";
 import { withViewTransition } from "./view-transition";
 import { ModalEmbedProvider, useModalEmbedState } from "./modal-embed";
@@ -80,14 +79,13 @@ function ModalDialog({
       <div
         ref={dialogRef}
         className={className ? `modal ${className}` : "modal"}
-        style={{ background: theme.surface2, borderColor: theme.border }}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
       >
         <div className="modal-head">
-          <h2 id={titleId} className="modal-title" style={{ color: theme.text }}>
+          <h2 id={titleId} className="modal-title">
             {title}
           </h2>
           <button
@@ -97,7 +95,7 @@ function ModalDialog({
             title="Close"
             onClick={dismiss}
           >
-            <XIcon size={14} weight="bold" aria-hidden="true" />
+            <SolarIcon name="close" />
           </button>
         </div>
         {/* A dialog's own contents are never embedded, even when a page

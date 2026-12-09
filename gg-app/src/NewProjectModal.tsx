@@ -1,31 +1,43 @@
-import { useState } from "react";
-import { theme } from "./theme";
+import { useEffect, useId, useState } from "react";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
-import { createProject, selectProject } from "./agent";
+import { createProject, getSettings } from "./agent";
+import { Field, FormActions, FormField, Pill, SetNote } from "./settings-ui";
 
 interface Props {
-  /** Where new projects are created — shown so the user knows the destination. */
-  projectsRoot: string;
   onClose: () => void;
-  /** Called after the project is created + this window re-pointed at it. */
+  /** Called with the new folder once it exists; the caller opens a session there. */
   onCreated: (cwd: string) => void;
 }
 
 /** Normalize freeform input toward a valid folder name (lowercase, dashes). */
-function slugify(input: string): string {
+export function projectSlug(input: string): string {
   return input
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }
 
-export function NewProjectModal({ projectsRoot, onClose, onCreated }: Props): React.ReactElement {
+/** The sidebar's "New" project: names a folder in the projects folder and creates it. */
+export function NewProjectModal({ onClose, onCreated }: Props): React.ReactElement {
   const [name, setName] = useState("");
+  const [root, setRoot] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const nameId = useId();
+  const hintId = useId();
 
-  const slug = slugify(name);
+  useEffect(() => {
+    let cancelled = false;
+    void getSettings().then((s) => {
+      if (!cancelled && s) setRoot(s.projectsRoot);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const slug = projectSlug(name);
   const canCreate = slug.length > 0 && !busy;
 
   async function create(): Promise<void> {
@@ -33,9 +45,7 @@ export function NewProjectModal({ projectsRoot, onClose, onCreated }: Props): Re
     setBusy(true);
     setError(null);
     try {
-      const cwd = await createProject(slug);
-      await selectProject(cwd);
-      onCreated(cwd);
+      onCreated(await createProject(slug));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -44,34 +54,40 @@ export function NewProjectModal({ projectsRoot, onClose, onCreated }: Props): Re
 
   return (
     <Modal title="New project" onClose={onClose}>
-      <input
-        className="modal-input"
-        style={{ color: theme.text, background: theme.inputBackground }}
-        value={name}
-        placeholder="my-project"
-        autoFocus
-        onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") void create();
-        }}
-      />
-      <div className="modal-hint" style={{ color: theme.textDim }}>
-        Creates{" "}
-        <span style={{ color: theme.textMuted }}>
-          {projectsRoot}/{slug || "\u2026"}
-        </span>
-      </div>
-      {error && (
-        <div className="modal-error" style={{ color: theme.error }}>
-          {error}
-        </div>
-      )}
-      <div className="modal-actions">
+      <FormField
+        label="Name"
+        htmlFor={nameId}
+        hintId={hintId}
+        hint={
+          <>
+            Creates{" "}
+            <span className="cs-form-path">
+              {root ? `${root.replace(/[\\/]+$/, "")}/` : ""}
+              {slug || "…"}
+            </span>
+          </>
+        }
+      >
+        <Field
+          id={nameId}
+          wide
+          value={name}
+          placeholder="my-project"
+          aria-describedby={hintId}
+          autoFocus
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void create();
+          }}
+        />
+      </FormField>
+      {error && <SetNote tone="bad">{error}</SetNote>}
+      <FormActions>
         <ModalDismissButton onClick={onClose}>Cancel</ModalDismissButton>
-        <button className="modal-btn primary" disabled={!canCreate} onClick={() => void create()}>
-          {busy ? "Creating\u2026" : "Create"}
-        </button>
-      </div>
+        <Pill primary disabled={!canCreate} onClick={() => void create()}>
+          {busy ? "Creating…" : "Create"}
+        </Pill>
+      </FormActions>
     </Modal>
   );
 }

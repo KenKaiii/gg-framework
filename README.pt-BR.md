@@ -36,7 +36,7 @@ GG Coder é um agente de programação para desktop que tira mais proveito da as
 - **Mais trabalho por plano.** O mais rápido e econômico entre 20 agentes que coloquei para competir no mesmo modelo. O Claude Code gastou 169% a mais para o mesmo trabalho.
 - **Código real, não chute.** O Agent Steroids pesquisa código aberto real e atual na sua máquina. Sem servidor MCP com limite de requisições, sem limites.
 - **Pronto significa verificado.** O Ken Autopilot continua o trabalho até tudo estar realmente verificado.
-- **Lance do jeito certo, mesmo sendo iniciante.** Programar é só uma parte. Verificações com um clique de segurança, conformidade, proteção de dados, acessibilidade, testes e mais, além de uma nota de Project health, para você não precisar saber o que pedir.
+- **Lance do jeito certo, mesmo sendo iniciante.** Programar é só uma parte. Verificações com um clique de segurança, conformidade, proteção de dados, acessibilidade, testes e mais, para você não precisar saber o que pedir.
 - **Suas assinaturas.** Planos Claude, ChatGPT, Kimi Code, MiniMax e MiMo, qualquer chave de API ou modelos locais.
 
 | Agente             | Tempo do conjunto completo | Uso por conjunto | Tempo vs GG Coder | Uso vs GG Coder |

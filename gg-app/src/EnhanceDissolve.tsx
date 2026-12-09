@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "./Skeleton";
+import { randomGlyph as randGlyph } from "./AsciiDecode";
 
 /**
  * Prompt-enhancer animation that plays over the chat input while enhancing.
@@ -12,7 +13,7 @@ import { Skeleton } from "./Skeleton";
  *                  Deliberately no `filter: blur()`: an animated blur on a
  *                  promoted layer crashes WKWebView's compositor on Intel Macs
  *                  (whole window goes black). See .enh-diss-fade in App.css.
- *   2. SKELETON  — a shimmer placeholder holds the (now default-height) box while
+ *   2. SKELETON  — an ASCII placeholder line holds the (now default-height) box while
  *                  the model thinks; covers the API call's variable latency.
  *   3. DECODE    — the enhanced text types in left-to-right behind a bright glyph
  *                  lead; the box expands line-by-line as the text wraps.
@@ -21,11 +22,6 @@ import { Skeleton } from "./Skeleton";
  * decode is an RAF loop that mutates spans' textContent directly (no per-frame
  * React render). React only re-renders on phase change.
  */
-
-// Same katakana/digit alphabet as WakeScreen's Matrix rain — keeps it on-brand.
-const GLYPHS =
-  "\u30A2\u30AB\u30B5\u30BF\u30CA\u30CF\u30DE\u30E4\u30E9\u30EF\u30F30123456789<>[]{}=+*";
-const randGlyph = (): string => GLYPHS[(Math.random() * GLYPHS.length) | 0];
 
 // The `.enh-diss-fade` transition: equal to `--dur-enhance-dissolve` in App.css; scripts/motion-tokens.test.mjs enforces it.
 const DISSOLVE_MS = 460;

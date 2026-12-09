@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DeckMenu, TitleBarActions, type GoalView } from "./WorkspaceHeaderActions";
+import { DeckMenu, TitleBarActions } from "./WorkspaceHeaderActions";
 import { EMPTY_TALLY, tallyGoal, type GoalTally } from "./goal-progress";
 import type { WorkspaceMode } from "./agent";
 
@@ -10,37 +10,29 @@ vi.mock("./WindowLayoutButton", () => ({ WindowLayoutButton: () => <button>Arran
 function renderTitleBar(
   opts: {
     isGoal?: boolean;
-    dirtyCount?: number;
     needsGitInit?: boolean;
-    commitCommand?: string | null;
     running?: boolean;
-    goalView?: GoalView | null;
-    onGoalViewChange?: (view: GoalView) => void;
-    goalNeedsAnswer?: boolean;
     goalTally?: GoalTally | null;
     goalState?: "running" | "paused" | "stopped";
     onPause?: (paused: boolean) => void;
-    onCommit?: () => void;
+    liveKey?: React.ComponentProps<typeof TitleBarActions>["liveKey"];
+    mapKey?: React.ComponentProps<typeof TitleBarActions>["mapKey"];
   } = {},
 ): void {
   render(
     <TitleBarActions
+      liveKey={opts.liveKey}
+      mapKey={opts.mapKey}
       workspaceMode="code"
       isGoal={opts.isGoal ?? false}
-      goalView={opts.goalView ?? null}
-      onGoalViewChange={opts.onGoalViewChange ?? vi.fn()}
-      goalNeedsAnswer={opts.goalNeedsAnswer ?? false}
       goalTally={opts.goalTally ?? null}
       goalState={opts.goalState}
       onGoalPauseChange={opts.onPause}
       xpChips={[]}
       running={opts.running ?? false}
-      dirtyCount={opts.dirtyCount ?? 0}
       needsGitInit={opts.needsGitInit ?? false}
       onInitGit={vi.fn()}
-      commitCommand={opts.commitCommand === undefined ? "commit" : opts.commitCommand}
-      hasCommit
-      onCommit={opts.onCommit ?? vi.fn()}
+      shipKey={<button type="button">Commit &amp; push to main</button>}
     />,
   );
 }
@@ -51,9 +43,9 @@ function renderMenu(
   extra: {
     onAddFolder?: () => void;
     onRemoveFolder?: () => void;
-    hasHealth?: boolean;
     onOpenLivePreview?: () => void;
     livePreviewRunning?: boolean;
+    onOpenFeatureMap?: () => void;
   } = {},
 ): void {
   render(
@@ -73,13 +65,11 @@ function renderMenu(
       onOpenChecklist={vi.fn()}
       onOpenLivePreview={extra.onOpenLivePreview}
       livePreviewRunning={extra.livePreviewRunning}
+      onOpenFeatureMap={extra.onOpenFeatureMap}
       onOpenRadio={vi.fn()}
       onOpenGoalSettings={isGoal ? vi.fn() : undefined}
       onAddFolder={extra.onAddFolder ?? vi.fn()}
       onRemoveFolder={extra.onRemoveFolder}
-      hasHealth={extra.hasHealth}
-      onOpenHealth={vi.fn()}
-      onArrange={vi.fn()}
       onBack={vi.fn()}
       backLabel="Back"
     />,
@@ -88,86 +78,98 @@ function renderMenu(
 
 afterEach(cleanup);
 
-describe("TitleBarActions", () => {
-  it("puts the uncommitted count inside the Commit key", () => {
-    const onCommit = vi.fn();
-    renderTitleBar({ dirtyCount: 17, onCommit });
-    const commit = screen.getByRole("button", { name: "Commit 17 files" });
-    expect(commit.textContent).toBe("Commit17");
-    fireEvent.click(commit);
-    expect(onCommit).toHaveBeenCalledOnce();
-  });
-
-  it("says Clean instead of offering a commit with nothing to commit", () => {
-    renderTitleBar({ dirtyCount: 0 });
-    expect(screen.queryByRole("button", { name: /Commit/ })).toBeNull();
-    expect(screen.getByText("Clean")).toBeDefined();
-  });
-
-  it("can't commit while the agent is working", () => {
-    renderTitleBar({ dirtyCount: 2, running: true });
-    expect(screen.getByRole("button", { name: "Commit 2 files" }).hasAttribute("disabled")).toBe(
-      true,
+describe("TitleBarActions Live key", () => {
+  it("sits left of the ship key and opens and closes the preview", () => {
+    const onToggle = vi.fn();
+    renderTitleBar({ liveKey: { state: "live", open: false, onToggle } });
+    const key = screen.getByRole("button", { name: /Live preview, running/ });
+    expect(key.textContent).toBe("Live");
+    expect(key.getAttribute("aria-expanded")).toBe("false");
+    expect(key.getAttribute("aria-label")).toBe("Live preview, running. Show the preview");
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.indexOf(key)).toBeLessThan(
+      buttons.indexOf(screen.getByRole("button", { name: /Commit & push/ })),
     );
+    fireEvent.click(key);
+    expect(onToggle).toHaveBeenCalled();
+  });
+
+  it("leaves the title row while the preview panel shows: the panel's head carries it", () => {
+    renderTitleBar({ liveKey: { state: "live", open: true, onToggle: vi.fn(), inPanel: true } });
+    expect(screen.queryByRole("button", { name: /Live preview/ })).toBeNull();
+  });
+
+  it("names every state, and stays out of goals", () => {
+    renderTitleBar({ liveKey: { state: "stopped", open: true, onToggle: vi.fn() } });
+    expect(
+      screen.getByRole("button", { name: "Live preview, the dev server stopped. Hide the preview" })
+        .textContent,
+    ).toBe("Stopped");
+    cleanup();
+    renderTitleBar({ liveKey: { state: "none", open: false, onToggle: vi.fn() } });
+    expect(screen.getByRole("button", { name: /nothing to show/ }).textContent).toBe("Preview");
+    cleanup();
+    renderTitleBar({ isGoal: true, liveKey: { state: "live", open: false, onToggle: vi.fn() } });
+    expect(screen.queryByRole("button", { name: /Live preview/ })).toBeNull();
+  });
+});
+
+describe("TitleBarActions", () => {
+  it("shows the ship key in a git repository", () => {
+    renderTitleBar();
+    expect(screen.getByRole("button", { name: "Commit & push to main" })).toBeDefined();
   });
 
   it("offers Initialize Git in a folder that isn't a repository", () => {
     renderTitleBar({ needsGitInit: true });
     expect(screen.getByRole("button", { name: "Initialize Git" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Commit/ })).toBeNull();
   });
 
-  it("has no view switch before the goal starts", () => {
+  it("shows no goal readout before the goal starts", () => {
     renderTitleBar({ isGoal: true });
-    expect(screen.queryByRole("group", { name: "Goal view" })).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("button", { name: /the goal/ })).toBeNull();
   });
 
-  it("switches a started goal between Chat and Workers", () => {
-    const onGoalViewChange = vi.fn();
-    renderTitleBar({ isGoal: true, goalView: "chat", onGoalViewChange });
-    const workers = screen.getByRole("button", { name: "Workers" });
-    expect(screen.getByRole("button", { name: "Chat" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(workers);
-    expect(onGoalViewChange).toHaveBeenCalledWith("workers");
+  it("has no Chat / Workers switch: a goal window is its chat", () => {
+    renderTitleBar({ isGoal: true, goalTally: EMPTY_TALLY, onPause: vi.fn() });
+    expect(screen.queryByRole("button", { name: "Workers" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
   });
 
-  it("flags Chat while a question waits there, but not when Chat is open", () => {
-    renderTitleBar({ isGoal: true, goalView: "workers", goalNeedsAnswer: true });
-    expect(
-      screen.getByRole("button", { name: "Chat, a question is waiting for you" }),
-    ).toBeDefined();
-    cleanup();
-    renderTitleBar({ isGoal: true, goalView: "chat", goalNeedsAnswer: true });
-    expect(screen.getByRole("button", { name: "Chat" }).dataset.attention).toBeUndefined();
-  });
-
-  it("shows how many workers are working, and the tasks done and failed", () => {
+  it("reads out only the counts that aren't zero, with a mark for the goal's state", () => {
     const tally = tallyGoal(EMPTY_TALLY, [
       { key: "a", phase: "working" },
       { key: "b", phase: "working" },
       { key: "c", phase: "done" },
     ]);
-    renderTitleBar({ isGoal: true, goalView: "workers", goalTally: tally });
-    expect(screen.getByRole("status", { name: "2 working · 1 done" }).textContent).toBe(
-      "2 working1 done",
-    );
+    renderTitleBar({ isGoal: true, goalTally: tally, goalState: "running" });
+    const status = screen.getByRole("status", { name: "2 working · 1 done" });
+    expect(status.textContent).toBe("2 working1 done");
+    expect(status.querySelector("canvas.ring")).not.toBeNull();
     cleanup();
-    // Failed tasks only show once there are any.
+    // Nothing working: no "0 working"; failed tasks show once there are any.
     const failed = tallyGoal(tally, [
       { key: "a", phase: "failed" },
       { key: "b", phase: "done" },
       { key: "c", phase: "done" },
     ]);
-    renderTitleBar({ isGoal: true, goalView: "chat", goalTally: failed });
-    expect(screen.getByRole("status", { name: "0 working · 2 done · 1 failed" })).toBeTruthy();
+    renderTitleBar({ isGoal: true, goalTally: failed, goalState: "stopped" });
+    expect(screen.getByRole("status", { name: "2 done · 1 failed" })).toBeTruthy();
+    cleanup();
+    const finished = tallyGoal(EMPTY_TALLY, [{ key: "a", phase: "done" }]);
+    renderTitleBar({ isGoal: true, goalTally: finished, goalState: "paused" });
+    expect(screen.getByRole("status", { name: "Paused · 1 done" })).toBeTruthy();
   });
 
-  it("pauses a running goal and resumes a paused one", () => {
+  it("pauses a running goal and resumes a paused one, from the readout", () => {
     const onPause = vi.fn();
-    renderTitleBar({ isGoal: true, goalView: "chat", goalState: "running", onPause });
+    renderTitleBar({ isGoal: true, goalTally: EMPTY_TALLY, goalState: "running", onPause });
     fireEvent.click(screen.getByRole("button", { name: "Pause the goal" }));
     expect(onPause).toHaveBeenCalledWith(true);
     cleanup();
-    renderTitleBar({ isGoal: true, goalView: "chat", goalState: "paused", onPause });
+    renderTitleBar({ isGoal: true, goalTally: EMPTY_TALLY, goalState: "paused", onPause });
     fireEvent.click(screen.getByRole("button", { name: "Resume the goal" }));
     expect(onPause).toHaveBeenLastCalledWith(false);
   });
@@ -184,7 +186,7 @@ describe("DeckMenu", () => {
       "Tasks1",
       "Radio",
       "Arrange",
-      "Projects",
+      "All sessions",
     ]) {
       expect(labels).toContain(label);
     }
@@ -197,7 +199,7 @@ describe("DeckMenu", () => {
     const onOpenLivePreview = vi.fn();
     renderMenu("code", false, { onOpenLivePreview, livePreviewRunning: true });
     const key = screen.getByRole("button", { name: "Live preview, running" });
-    expect(key.querySelector(".led")?.getAttribute("data-state")).toBe("on");
+    expect(key.querySelector(".key-state")?.textContent).toBe("On");
     fireEvent.click(key);
     expect(onOpenLivePreview).toHaveBeenCalledOnce();
     cleanup();
@@ -211,18 +213,20 @@ describe("DeckMenu", () => {
     expect(screen.getByRole("button", { name: "New chat" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "Checklist" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Autopilot" })).toBeNull();
+    // Chats are listed in the sidebar, so there is no way back to a list.
+    expect(screen.queryByRole("button", { name: "All chats" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "All sessions" })).toBeNull();
   });
 
-  it("offers Add folder fifth in a code window, and runs it from the button", () => {
+  it("offers Add folder fourth in a code window, and runs it from the button", () => {
     const onAddFolder = vi.fn();
-    renderMenu("code", false, { onAddFolder, hasHealth: true });
+    renderMenu("code", false, { onAddFolder });
     // Every key in on-screen order (Autopilot is a switch, not a button).
     const keys = [...document.querySelectorAll("button")].map((b) => b.textContent);
-    expect(keys.slice(0, 6)).toEqual([
+    expect(keys.slice(0, 5)).toEqual([
       "New session",
       "Autopilot",
       "Checklist",
-      "Project Health",
       "Add folder",
       "Notes",
     ]);
@@ -253,6 +257,30 @@ describe("DeckMenu", () => {
   it("keeps a Goal window to its settings, radio, layout and the way back", () => {
     renderMenu("code", true);
     const labels = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(labels).toEqual(["Goal settings", "Radio", "Arrange", "All goals"]);
+    expect(labels).toEqual(["Goal settings", "Radio", "Arrange"]);
+  });
+});
+
+describe("Feature map keys", () => {
+  it("toggles the map from the title bar, and never in a goal", () => {
+    const onToggle = vi.fn();
+    renderTitleBar({ mapKey: { open: false, onToggle } });
+    const key = screen.getByRole("button", { name: "Feature map. Show the feature map" });
+    expect(key.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(key);
+    expect(onToggle).toHaveBeenCalled();
+    cleanup();
+    renderTitleBar({ isGoal: true, mapKey: { open: true, onToggle } });
+    expect(screen.queryByRole("button", { name: /Feature map/ })).toBeNull();
+  });
+
+  it("opens the map from the keypad in code windows", () => {
+    const onOpenFeatureMap = vi.fn();
+    renderMenu("code", false, { onOpenFeatureMap });
+    fireEvent.click(screen.getByRole("button", { name: "Feature map" }));
+    expect(onOpenFeatureMap).toHaveBeenCalled();
+    cleanup();
+    renderMenu("chat", false, { onOpenFeatureMap });
+    expect(screen.queryByRole("button", { name: "Feature map" })).toBeNull();
   });
 });

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
 import {
   waitForReady,
   onTrayIntent,
@@ -10,9 +9,7 @@ import {
   stopServe,
   getServeStatus,
   type TrayIntent,
-  type WorkspaceMode,
 } from "./agent";
-import type { EntryView } from "./app-entry-view";
 import { toast } from "./toast";
 import { useAppUpdate } from "./update";
 
@@ -21,25 +18,23 @@ import { useAppUpdate } from "./update";
  * modal, Remote status sync, tray intents). Extracted from App.tsx.
  */
 export function useTrayIntents({
-  needsProject,
-  setWorkspaceMode,
-  setEntryView,
-  setShowPicker,
+  onNewChat,
+  onNewCode,
 }: {
-  needsProject: boolean;
-  setWorkspaceMode: Dispatch<SetStateAction<WorkspaceMode>>;
-  setEntryView: Dispatch<SetStateAction<EntryView>>;
-  setShowPicker: Dispatch<SetStateAction<boolean>>;
+  /** Opens a fresh chat in this window. */
+  onNewChat: () => void;
+  /** Shows Code's start page, to pick a project. */
+  onNewCode: () => void;
 }) {
   // App self-update (GitHub releases). Drives the footer update banner.
   const appUpdate = useAppUpdate();
 
   // ── macOS menu-bar tray ───────────────────────────────────────────────────
-  // Settings opened from the tray. Owned HERE, not by HomeScreen, because the
+  // Settings opened from the tray. Owned HERE, not by Home, because the
   // tray targets a WINDOW and that window may be showing Home, a picker, or a
   // live workspace — only App renders in all three.
   const [showTraySettings, setShowTraySettings] = useState(false);
-  // Bumped to ask HomeScreen to re-read serve/auth state after the tray changed
+  // Bumped to ask Home to re-read serve/auth state after the tray changed
   // it. A counter, not a boolean, so repeat tray clicks always re-fire.
   const [homeRefreshSignal, setHomeRefreshSignal] = useState(0);
 
@@ -85,17 +80,14 @@ export function useTrayIntents({
         case "update":
           void appUpdate.install();
           break;
-        // Route to the session picker for the requested mode. On Home that's the
-        // entry view; over an open workspace it's the picker overlay, which keeps
-        // the running session intact until a different one is chosen.
+        // A new chat opens straight away; a new code session starts on Code's
+        // start page, where a project is picked. A session already open keeps running in the background.
         case "new-chat":
-        case "new-code": {
-          const mode = intent === "new-chat" ? "chat" : "code";
-          setWorkspaceMode(mode);
-          if (needsProject) setEntryView(mode === "chat" ? "chats" : "projects");
-          else setShowPicker(true);
+          onNewChat();
           break;
-        }
+        case "new-code":
+          onNewCode();
+          break;
         // A toggle, matching the menu item's label. Re-read the live status
         // first rather than trusting the poll, so a stale cache can't start a
         // second serve loop or stop one the user just started elsewhere.
@@ -121,7 +113,7 @@ export function useTrayIntents({
           break;
       }
     },
-    [appUpdate, needsProject, syncRemote, setEntryView, setShowPicker, setWorkspaceMode],
+    [appUpdate, onNewChat, onNewCode, syncRemote],
   );
 
   // The handler is re-created on most renders (it closes over `appUpdate`, a

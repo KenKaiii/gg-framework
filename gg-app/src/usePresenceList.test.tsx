@@ -170,7 +170,7 @@ describe("AttachmentBar image chips", () => {
     const onOpenImage = vi.fn();
     render(<AttachmentBar attachments={[PNG, MP4]} onRemove={vi.fn()} onOpenImage={onOpenImage} />);
     fireEvent.click(screen.getByLabelText("Open shot.png"));
-    expect(onOpenImage).toHaveBeenCalledWith(PNG.previewUrl);
+    expect(onOpenImage).toHaveBeenCalledWith(PNG.previewUrl, expect.any(HTMLElement));
     expect(screen.queryByLabelText("Open clip.mp4")).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { log } from "../core/logger.js";
+import { log } from "@kenkaiiii/gg-core";
 
 // ── @-mention file search (chat-input file picker) ─────────────────────────
 // Lists project files for the webview's `@` picker. Empty query → newest files

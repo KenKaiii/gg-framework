@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createTerminalHistoryPrinter } from "./terminal-history.js";
 import { splitAssistantStreamingText } from "./utils/assistant-stream-split.js";
-import { stripDoneMarkers } from "../utils/plan-steps.js";
+import { stripDoneMarkers } from "@kenkaiiii/gg-engine/internal/utils/plan-steps.js";
 import type { CompletedItem } from "./app-items.js";
 import { loadTheme } from "./theme/theme.js";
 

@@ -8,8 +8,9 @@ import lightDaltonizedTheme from "./light-daltonized.json" with { type: "json" }
 
 export type Theme = typeof darkTheme;
 
-export type ThemeName =
-  "dark" | "light" | "dark-ansi" | "light-ansi" | "dark-daltonized" | "light-daltonized";
+import type { ThemeName } from "@kenkaiiii/gg-engine/internal/config.js";
+
+export type { ThemeName };
 
 export function loadTheme(name: ThemeName): Theme {
   switch (name) {

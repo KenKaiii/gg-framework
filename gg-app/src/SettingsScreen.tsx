@@ -1,39 +1,14 @@
 import { lazy, Suspense, useCallback, useLayoutEffect, useEffect, useState } from "react";
-import {
-  GearSixIcon,
-  InfoIcon,
-  KeyIcon,
-  PuzzlePieceIcon,
-  PaperPlaneTiltIcon,
-  SyringeIcon,
-} from "@phosphor-icons/react";
-import { BackButton } from "./BackButton";
-import { Badge } from "./Badge";
-import { EmbeddedModal } from "./modal-embed";
-import { SettingsModal } from "./SettingsModal";
+import { SolarIcon } from "./SolarIcon";
+import type { SolarIconName } from "./solar-icons";
+import { createPortal } from "react-dom";
+import { getVersion } from "@tauri-apps/api/app";
+import { GeneralPage } from "./GeneralPage";
 import { LoginScreen } from "./LoginScreen";
-import { TelegramSettingsModal } from "./TelegramSettingsModal";
-import { McpModal } from "./McpModal";
-import { SteroidsModal } from "./SteroidsModal";
-import { SettingsTabBar, type SettingsTab } from "./SettingsTabBar";
-import { SettingsReadyProvider, useSettingsPageReady, useSettingsPageGate } from "./settings-ready";
-import {
-  SettingsHeaderAction,
-  SettingsHeaderProvider,
-  SettingsHeaderStatus,
-} from "./settings-header";
-import {
-  waitForReady,
-  hasModelSource,
-  getServeStatus,
-  startServe,
-  stopServe,
-  setRemoteActive,
-  getSteroidsStatus,
-  onSteroidsChange,
-  type SteroidsStatus,
-} from "./agent";
-import { theme } from "./theme";
+import { McpPage } from "./McpPage";
+import { SteroidsPage } from "./SteroidsPage";
+import { SettingsReadyProvider, useSettingsPageGate } from "./settings-ready";
+import { waitForReady, getSteroidsStatus, onSteroidsChange, type SteroidsStatus } from "./agent";
 import { toast } from "./toast";
 
 // The About page carries the whole changelog, so it loads on demand: it adds
@@ -41,6 +16,12 @@ import { toast } from "./toast";
 const AboutPage = lazy(() =>
   import("./AboutPage").then((module) => ({ default: module.AboutPage })),
 );
+// Phone pairing carries a QR encoder; like About, it loads when opened.
+const RemotePage = lazy(() =>
+  import("./RemotePage").then((module) => ({ default: module.RemotePage })),
+);
+
+const LAZY_TABS: ReadonlySet<SettingsTabId> = new Set(["about", "remote"]);
 
 export type SettingsTabId = "general" | "providers" | "remote" | "mcp" | "steroids" | "about";
 
@@ -48,40 +29,235 @@ interface Props {
   onClose: () => void;
   /** The tab to open on, e.g. AI Providers when Code needs a provider. */
   initialTab?: SettingsTabId;
+  /**
+   * Where the pages' list goes: the window's left column when the sidebar is
+   * showing. Without one (a narrow window) it sits above the page.
+   */
+  navSlot?: HTMLElement | null;
+}
+
+interface SettingsTabDef {
+  readonly id: SettingsTabId;
+  readonly label: string;
+  readonly icon: SolarIconName;
+  /** What the page is for, under its title. */
+  readonly sub: string;
+  /** Extra words the search matches. */
+  readonly keywords: string;
+}
+
+/** The pages, in their groups, as in the mockup's Codex layout. */
+const GROUPS: readonly (readonly [string, readonly SettingsTabDef[]])[] = [
+  [
+    "App",
+    [
+      {
+        id: "general",
+        label: "General",
+        icon: "cog",
+        sub: "How GG Coder looks and behaves",
+        keywords: "appearance theme dark light sound keep awake project folder disk access window",
+      },
+      {
+        id: "remote",
+        label: "Phone",
+        icon: "phone",
+        sub: "Pair GG Coder on your phone with this computer",
+        keywords: "phone mobile pair qr code remote",
+      },
+    ],
+  ],
+  [
+    "Agent",
+    [
+      {
+        id: "providers",
+        label: "AI Providers",
+        icon: "key",
+        sub: "Sign in to the models your agent can use",
+        keywords: "login api key anthropic openai gemini models local",
+      },
+      {
+        id: "mcp",
+        label: "MCP",
+        icon: "puzzle",
+        sub: "Extra tools your agent can use",
+        keywords: "servers tools",
+      },
+      {
+        id: "steroids",
+        label: "Steroids",
+        icon: "bolt",
+        sub: "Lets your agent read current code from real repos first. Free and offline",
+        keywords: "code search repos",
+      },
+    ],
+  ],
+  [
+    "GG Coder",
+    [
+      {
+        id: "about",
+        label: "About",
+        icon: "info",
+        sub: "Made by Ken Kai",
+        keywords: "version changelog releases credits",
+      },
+    ],
+  ],
+];
+const TABS = GROUPS.flatMap(([, tabs]) => tabs);
+
+/** Pure: the pages a search finds, by name or what's on them. */
+function matchSettingsTabs(query: string): SettingsTabDef[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...TABS];
+  return TABS.filter((t) => `${t.label} ${t.keywords} ${t.sub}`.toLowerCase().includes(q));
+}
+
+/** The pages' list: back, the title, search, and the grouped pages. */
+function SettingsNav({
+  tab,
+  onSelect,
+  onBack,
+  alert,
+}: {
+  readonly tab: SettingsTabId;
+  readonly onSelect: (id: SettingsTabId) => void;
+  readonly onBack: () => void;
+  readonly alert: ReadonlySet<SettingsTabId>;
+}): React.ReactElement {
+  const [query, setQuery] = useState("");
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void getVersion()
+      .then((v) => alive && setVersion(v))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const found = new Set(matchSettingsTabs(query).map((t) => t.id));
+  return (
+    <nav className="side cs-side" aria-label="Settings">
+      <div className="cs-top">
+        <button type="button" className="ghost" aria-label="Back" title="Back" onClick={onBack}>
+          <SolarIcon name="back" />
+        </button>
+      </div>
+      <div className="side-scroll">
+        <h2 className="cs-title">Settings</h2>
+        <label className="cs-search">
+          <SolarIcon name="find" />
+          <input
+            type="search"
+            placeholder="Search"
+            aria-label="Search settings"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              const first = TABS.find((t) => found.has(t.id));
+              if (e.key === "Enter" && first) onSelect(first.id);
+              if (e.key === "Escape" && query) {
+                e.stopPropagation();
+                setQuery("");
+              }
+            }}
+          />
+        </label>
+        <div role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+          {GROUPS.map(([group, tabs]) => {
+            const shown = tabs.filter((t) => found.has(t.id));
+            if (shown.length === 0) return null;
+            return (
+              <div key={group} className="cs-group">
+                <div className="side-label">
+                  <span>{group}</span>
+                </div>
+                {shown.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    id={`settings-tab-${t.id}`}
+                    aria-selected={t.id === tab}
+                    aria-controls={PANEL_ID}
+                    tabIndex={t.id === tab ? 0 : -1}
+                    className="side-row"
+                    onClick={() => onSelect(t.id)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                      e.preventDefault();
+                      const list = TABS.filter((x) => found.has(x.id));
+                      const at = list.findIndex((x) => x.id === t.id);
+                      const next =
+                        list[(at + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length];
+                      if (!next) return;
+                      onSelect(next.id);
+                      document.getElementById(`settings-tab-${next.id}`)?.focus();
+                    }}
+                  >
+                    <SolarIcon name={t.icon} />
+                    <span>{t.label}</span>
+                    {alert.has(t.id) && (
+                      <span className="cs-alert" aria-label="needs attention">
+                        ?
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+          {found.size === 0 && <p className="side-note">Nothing matches.</p>}
+        </div>
+      </div>
+      {version && (
+        <div className="side-foot">
+          <span>{`GG Coder ${version}`}</span>
+        </div>
+      )}
+    </nav>
+  );
 }
 
 const PANEL_ID = "settings-panel";
 
 /**
- * Full-screen Settings, reached from the home screen's Settings button. One
- * page per section, switched with yaatuber's floating tab capsule at the
- * bottom. Each page is the same panel the app still opens as a dialog from the
- * tray and the chat view, drawn here in page form (see modal-embed.tsx).
+ * Settings, laid out like Codex's: the pages' list in the window's left
+ * column, and each page a title, a line on what it's for, and sections of
+ * hairline rows built from settings-ui.tsx.
  */
-export function SettingsScreen({ onClose, initialTab = "general" }: Props): React.ReactElement {
+export function SettingsScreen({
+  onClose,
+  initialTab = "general",
+  navSlot = null,
+}: Props): React.ReactElement {
   const [tab, setTab] = useState<SettingsTabId>(initialTab);
   const [steroids, setSteroids] = useState<SteroidsStatus | null>(null);
-  // The header elements pages portal their status and buttons into
-  // (settings-header.tsx).
-  const [statusSlot, setStatusSlot] = useState<HTMLSpanElement | null>(null);
-  const [actionsSlot, setActionsSlot] = useState<HTMLSpanElement | null>(null);
   // The first page rises in like the other screens' rows; later tab switches
   // crossfade, as in yaatuber's settings.
   const [switched, setSwitched] = useState(false);
   // Each page stays hidden until its first load lands (settings-ready.tsx).
   const gate = useSettingsPageGate(tab);
-  // True once the About chunk has mounted. It then keeps its own hold until its
-  // version is read (see AboutPage), so the screen's hold below covers only the
-  // download.
-  const [aboutMounted, setAboutMounted] = useState(false);
-  const aboutChunkMounted = useCallback(() => setAboutMounted(true), []);
+  // Lazy pages whose chunk has mounted. Each then keeps its own hold until its
+  // first read lands (see AboutPage, RemotePage), so the screen's hold below
+  // covers only the download.
+  const [mountedChunks, setMountedChunks] = useState<ReadonlySet<SettingsTabId>>(new Set());
+  const chunkMounted = useCallback(
+    (id: SettingsTabId) => setMountedChunks((prev) => new Set(prev).add(id)),
+    [],
+  );
+  const aboutChunkMounted = useCallback(() => chunkMounted("about"), [chunkMounted]);
+  const remoteChunkMounted = useCallback(() => chunkMounted("remote"), [chunkMounted]);
   const { hold } = gate;
   useLayoutEffect(() => {
-    if (tab !== "about" || aboutMounted) return;
-    // From opening About until its chunk arrives, so the tab never paints
+    if (!LAZY_TABS.has(tab) || mountedChunks.has(tab)) return;
+    // From opening a lazy page until its chunk arrives, so the tab never paints
     // empty and then fills in.
     return hold();
-  }, [tab, aboutMounted, hold]);
+  }, [tab, mountedChunks, hold]);
 
   useEffect(() => {
     void waitForReady()
@@ -91,77 +267,47 @@ export function SettingsScreen({ onClose, initialTab = "general" }: Props): Reac
     return onSteroidsChange(setSteroids);
   }, []);
 
-  const tabs: SettingsTab<SettingsTabId>[] = [
-    { id: "general", label: "General", icon: GearSixIcon },
-    { id: "providers", label: "AI Providers", icon: KeyIcon },
-    { id: "remote", label: "Remote", icon: PaperPlaneTiltIcon },
-    { id: "mcp", label: "MCP", icon: PuzzlePieceIcon },
-    {
-      id: "steroids",
-      label: "Steroids",
-      icon: SyringeIcon,
-      alert: steroids !== null && !steroids.connected,
-    },
-    { id: "about", label: "About", icon: InfoIcon },
-  ];
-
-  const current = tabs.find((t) => t.id === tab);
-
-  // Pages stay put after their own Save/Close (the Back button leaves).
-  const stay = (): void => {};
+  const current = TABS.find((t) => t.id === tab) ?? TABS[0];
+  const alert = new Set<SettingsTabId>(
+    steroids !== null && !steroids.connected ? ["steroids"] : [],
+  );
 
   function selectTab(id: SettingsTabId): void {
     setSwitched(true);
     setTab(id);
   }
 
-  return (
-    <div className={`picker settings-screen${gate.waiting ? " is-waiting" : ""}`}>
-      <div className="picker-head" data-tauri-drag-region>
-        <BackButton label="Back" onClick={onClose} />
-        {/* Names the open page; each page's own heading is hidden to match. */}
-        <h1 className="picker-title">{current?.label ?? "Settings"}</h1>
-        <span className="settings-head-status" ref={setStatusSlot} />
-        {/* The open page's buttons, right-aligned on the header's row. */}
-        <span className="picker-head-actions settings-head-actions" ref={setActionsSlot} />
-      </div>
+  const nav = <SettingsNav tab={tab} onSelect={selectTab} onBack={onClose} alert={alert} />;
 
+  return (
+    <div className={`settings-screen${gate.waiting ? " is-waiting" : ""}`}>
+      {navSlot ? createPortal(nav, navSlot) : <div className="cs-inline-nav">{nav}</div>}
       <div
-        className="settings-scroll"
+        className="settings-scroll cs-scroll"
         id={PANEL_ID}
         role="tabpanel"
         aria-labelledby={`settings-tab-${tab}`}
-        // Remount per tab so each page loads fresh and scroll starts at the top.
         key={tab}
       >
-        <SettingsReadyProvider hold={gate.hold}>
-          <SettingsHeaderProvider slots={{ status: statusSlot, actions: actionsSlot }}>
-            <div
-              className={`settings-page ${switched ? "is-switching" : "is-entering"}${
-                // The providers page fills the window: its brain sits in the middle.
-                tab === "providers" ? " is-fill" : ""
-              }`}
-            >
+        <div className="cs-col">
+          <div className="cs-head" data-tauri-drag-region>
+            <h1>{current?.label ?? "Settings"}</h1>
+          </div>
+          <p className="cs-sub">{current?.sub}</p>
+          <SettingsReadyProvider hold={gate.hold}>
+            <div className={`settings-page ${switched ? "is-switching" : "is-entering"}`}>
               {tab === "general" && (
-                <EmbeddedModal>
-                  <SettingsModal
-                    onClose={stay}
-                    onSaved={() => toast("Project folder saved.", "success")}
-                  />
-                </EmbeddedModal>
+                <GeneralPage onSaved={() => toast("Project folder saved.", "success")} />
               )}
               {tab === "providers" && <LoginScreen />}
-              {tab === "remote" && <RemotePage />}
-              {tab === "mcp" && (
-                <EmbeddedModal>
-                  <McpModal onClose={stay} />
-                </EmbeddedModal>
+              {tab === "remote" && (
+                <Suspense fallback={null}>
+                  <RemotePage />
+                  <ChunkMounted onMounted={remoteChunkMounted} />
+                </Suspense>
               )}
-              {tab === "steroids" && (
-                <EmbeddedModal>
-                  <SteroidsModal status={steroids} onStatus={setSteroids} onClose={stay} />
-                </EmbeddedModal>
-              )}
+              {tab === "mcp" && <McpPage />}
+              {tab === "steroids" && <SteroidsPage status={steroids} onStatus={setSteroids} />}
               {tab === "about" && (
                 <Suspense fallback={null}>
                   <AboutPage />
@@ -169,11 +315,9 @@ export function SettingsScreen({ onClose, initialTab = "general" }: Props): Reac
                 </Suspense>
               )}
             </div>
-          </SettingsHeaderProvider>
-        </SettingsReadyProvider>
+          </SettingsReadyProvider>
+        </div>
       </div>
-
-      <SettingsTabBar tabs={tabs} selected={tab} onSelect={selectTab} panelId={PANEL_ID} />
     </div>
   );
 }
@@ -184,87 +328,4 @@ function ChunkMounted({ onMounted }: { onMounted: () => void }): null {
   // effect only ever runs once that page is in.
   useLayoutEffect(() => onMounted(), [onMounted]);
   return null;
-}
-
-/**
- * Remote: serve this machine to your Telegram bot (formerly the home screen's
- * Remote button). Start/stop sits in the header bar; the page is the bot's
- * setup.
- */
-function RemotePage(): React.ReactElement {
-  const [serving, setServing] = useState(false);
-  const [configured, setConfigured] = useState(false);
-  const [busy, setBusy] = useState(false);
-  // Live/Off and the start button would flip once the status lands.
-  const [loaded, setLoaded] = useState(false);
-  useSettingsPageReady(loaded);
-
-  async function refresh(): Promise<void> {
-    await waitForReady();
-    const serve = await getServeStatus();
-    setServing(serve.running);
-    setConfigured(serve.configured);
-  }
-
-  useEffect(() => {
-    void refresh()
-      .catch(() => {})
-      .finally(() => setLoaded(true));
-  }, []);
-
-  async function toggle(): Promise<void> {
-    if (busy) return;
-    setBusy(true);
-    try {
-      if (!serving) {
-        // The bot hands messages to an agent, so serving needs a provider.
-        if (!(await hasModelSource())) {
-          toast("Connect an AI provider first.", "warning");
-          return;
-        }
-      }
-      if (serving) {
-        await stopServe();
-        setServing(false);
-        // Keep the macOS tray's Remote label in step.
-        void setRemoteActive(false);
-        toast("Stopped serving.", "success");
-      } else {
-        await startServe();
-        setServing(true);
-        void setRemoteActive(true);
-        toast("Serving on Telegram — message your bot.", "success");
-      }
-    } catch (e) {
-      toast(`Serve failed: ${e instanceof Error ? e.message : String(e)}`, "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    // Start/stop lives in the header bar and Live/Off beside the page name, so
-    // the page itself is just the bot's setup.
-    <>
-      <SettingsHeaderStatus>
-        <Badge color={serving ? theme.success : undefined}>{serving ? "Live" : "Off"}</Badge>
-      </SettingsHeaderStatus>
-      <SettingsHeaderAction>
-        <button
-          className={serving ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm"}
-          type="button"
-          disabled={busy || (!serving && !configured)}
-          title={
-            !serving && !configured ? "Save your bot first" : "Message your agent from your phone"
-          }
-          onClick={() => void toggle()}
-        >
-          {busy ? "Working\u2026" : serving ? "Stop serving" : "Start serving"}
-        </button>
-      </SettingsHeaderAction>
-      <EmbeddedModal>
-        <TelegramSettingsModal onClose={() => {}} onSaved={() => void refresh().catch(() => {})} />
-      </EmbeddedModal>
-    </>
-  );
 }

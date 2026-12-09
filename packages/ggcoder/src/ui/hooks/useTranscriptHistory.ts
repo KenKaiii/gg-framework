@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { SessionManager } from "../../core/session-manager.js";
+import type { SessionManager } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import { compactHistory } from "../item-helpers.js";
 import { trimFlushedItems } from "../live-item-flush.js";
 import type { CompletedItem } from "../app-items.js";

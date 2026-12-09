@@ -92,7 +92,7 @@ describe("BranchPicker", () => {
     switchMock.mockResolvedValue({ kind: "switched", branch: "feature/login" });
     render(<BranchPicker running={false} />);
     const ownTree = await screen.findByRole("radio", { name: /own worktree/ });
-    expect((ownTree as HTMLInputElement).checked).toBe(true);
+    expect(ownTree.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("pnpm install --frozen-lockfile")).toBeDefined();
     fireEvent.click(screen.getByRole("radio", { name: /switching the other windows too/ }));
     expect(screen.queryByText("pnpm install --frozen-lockfile")).toBeNull();

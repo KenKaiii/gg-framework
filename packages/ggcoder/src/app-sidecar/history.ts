@@ -1,10 +1,14 @@
-import type { AppErrorPayload } from "../app-error.js";
-import type { ToolDetail } from "../core/session-export.js";
+import type { Proof, VisualMedia } from "@kenkaiiii/gg-protocol";
+import type { AppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
+import type { ToolDetail } from "@kenkaiiii/gg-engine/internal/core/session-export.js";
+import type { PlayBubble, PrAnswer, PrCardData } from "@kenkaiiii/gg-protocol";
 
 // item kinds that are reconstructed from persisted session data.
 export interface HistoryEntryForWire {
   role: "user" | "assistant";
   text: string;
+  /** Epoch ms the message was recorded (user and assistant text rows only). */
+  at?: number;
   images?: string[];
   /** Attached files and videos, by name (images ride `images`). */
   attachments?: Array<{ kind: "file" | "video"; name: string }>;
@@ -59,12 +63,42 @@ export interface HistoryEntryForWire {
   };
   /** Where the conversation reopened for its branch (persisted `checkout` marker). */
   checkoutNotice?: string;
+  /** The user stopped the run here (persisted `run_stopped` marker). */
+  stopped?: { source: string | null };
+  /** A PR card, at the place the live card went (persisted `pr_card` marker). */
+  prCard?: PrCardData;
+  /** On a user row: the PR card this message answered (persisted `user_hint`). */
+  prAnswer?: PrAnswer;
+  /** On a user row: a Play message or reply, and who sent it (persisted `user_hint`). */
+  play?: PlayBubble;
   toolImages?: Array<{ src: string; path?: string }>;
+  /** Recordings a browser or device call saved (live `details.videos`), by path. */
+  toolVideos?: VisualMedia[];
+  /** A Proof card, read from its proof.json as it is now (live `details.proof`). */
+  proof?: Proof;
+  /** A run of tool calls between reply text (same as live `tools` items). */
+  tools?: {
+    calls: HistoryToolCall[];
+    /** The turn's last block: its time, from the user's message to the turn's last row. */
+    turnMs?: number;
+  };
   subagentGroup?: Array<{
     agentName?: string;
     status: "done" | "error";
     toolUseCount: number;
   }>;
+}
+
+/** One restored tool call: only the arguments the chat row words itself from. */
+export interface HistoryToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  isError: boolean;
+  result?: string;
+  at?: number;
+  /** No result yet while the session is running: the tool is still going. */
+  running?: true;
 }
 
 // ── Chat attachments (images / videos / files dropped into the input) ──────

@@ -167,7 +167,15 @@ const result = stream({
 | Connection failure                                     | `GGAIError`, `source: "network"`                                            |
 | `signal` aborted                                       | `AbortError` (`DOMException`)                                               |
 
-Provider error bodies are trimmed to their message, redacted and truncated, so API keys never end up in an error. `formatError(err)` turns any of these into a plain-English `headline`, `message` and `guidance` you can show a user.
+Provider error bodies are trimmed to their message, redacted and truncated, so API keys never end up in an error. `formatError(err)` turns any of these into a plain-English `headline`, `message` and `guidance` you can show a user. An unexpected bug in your own code comes back as `source: "app"`.
+
+That wording names GG Coder, and some providers receive GG Coder's User-Agent. Name your own app once at startup:
+
+```ts
+import { configureAppIdentity } from "@kenkaiiii/gg-ai";
+
+configureAppIdentity({ name: "My App", userAgent: "my-app/1.0 (+https://example.com)" });
+```
 
 gg-ai doesn't retry; that's up to the caller (`@kenkaiiii/gg-agent` does it for you). If you retry yourself, back off on 429 and 5xx, and never retry auth errors or errors where `isUsageLimitError(err)` is true.
 
@@ -262,12 +270,13 @@ palsu.unregister();
 
 ## The GG Framework
 
-| Package                                                                  | What it does                                                      |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| **@kenkaiiii/gg-ai**                                                     | One streaming API for every provider (this package)               |
-| [@kenkaiiii/gg-agent](https://www.npmjs.com/package/@kenkaiiii/gg-agent) | The agent loop: runs tools and feeds results back to the model    |
-| [@kenkaiiii/gg-core](https://www.npmjs.com/package/@kenkaiiii/gg-core)   | Model list, sign-in and stored credentials, local model discovery |
-| [@kenkaiiii/ggcoder](https://www.npmjs.com/package/@kenkaiiii/ggcoder)   | The GG Coder coding agent: CLI, tools and sessions                |
+| Package                                                                    | What it does                                                      |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| **@kenkaiiii/gg-ai**                                                       | One streaming API for every provider (this package)               |
+| [@kenkaiiii/gg-agent](https://www.npmjs.com/package/@kenkaiiii/gg-agent)   | The agent loop: runs tools and feeds results back to the model    |
+| [@kenkaiiii/gg-core](https://www.npmjs.com/package/@kenkaiiii/gg-core)     | Model list, sign-in and stored credentials, local model discovery |
+| [@kenkaiiii/gg-engine](https://www.npmjs.com/package/@kenkaiiii/gg-engine) | The coding-agent engine: sessions, tools, skills and MCP          |
+| [@kenkaiiii/ggcoder](https://www.npmjs.com/package/@kenkaiiii/ggcoder)     | The GG Coder command-line app                                     |
 
 Source, issues and the desktop app: [github.com/KenKaiii/gg-framework](https://github.com/KenKaiii/gg-framework).
 

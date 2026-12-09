@@ -3,8 +3,12 @@ import crypto from "node:crypto";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { CheckoutRecord } from "../core/checkout-record.js";
-import { realpathNative, resolveGitBinary, runBackgroundGit } from "../utils/git.js";
+import type { CheckoutRecord } from "@kenkaiiii/gg-engine/internal/core/checkout-record.js";
+import {
+  realpathNative,
+  resolveGitBinary,
+  runBackgroundGit,
+} from "@kenkaiiii/gg-engine/internal/utils/git.js";
 
 /**
  * The Git panel's branch picker: list local branches, and switch this window
@@ -53,6 +57,18 @@ async function realRoot(dir: string): Promise<string> {
   return realpathNative(stdout.trim());
 }
 
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  return promise.then(
+    (value) => ({ ok: true, value }),
+    (error: unknown) => ({ ok: false, error }),
+  );
+}
+function unwrap<T>(settled: Settled<T>): T {
+  if (!settled.ok) throw settled.error;
+  return settled.value;
+}
+
 async function currentBranch(dir: string): Promise<string | null> {
   try {
     const { stdout } = await runBackgroundGit(["symbolic-ref", "--quiet", "--short", "HEAD"], {
@@ -98,30 +114,61 @@ export async function listBranches(
   return { current, branches };
 }
 
+/** A git command the user ran (through GG) failed; `message` is git's last lines. */
+export class UserGitError extends Error {
+  override name = "UserGitError";
+}
+
+export interface UserGitOptions {
+  /** Written to stdin, which is then closed. */
+  input?: string;
+  /** Extra environment on top of `process.env`. */
+  env?: Readonly<Record<string, string>>;
+  timeoutMs?: number;
+}
+
 /**
  * Run git as the user would (hooks and LFS filters apply): this is their own
  * action. Still the resolved binary, never a `git.exe` planted in the repo root
  * (Windows searches the cwd first), and no console window.
  */
-function userGit(args: readonly string[], cwd: string): Promise<string> {
+export function runUserGit(
+  args: readonly string[],
+  cwd: string,
+  opts: UserGitOptions = {},
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       resolveGitBinary(),
       [...args],
       {
         cwd,
-        timeout: WRITE_TIMEOUT_MS,
+        timeout: opts.timeoutMs ?? WRITE_TIMEOUT_MS,
         maxBuffer: 8 * 1024 * 1024,
-        env: process.env,
+        env: opts.env ? { ...process.env, ...opts.env } : process.env,
         windowsHide: true,
       },
       (error, stdout, stderr) => {
         if (!error) return resolve(stdout);
         const detail = (stderr || stdout || error.message).trim().split("\n").slice(-6).join("\n");
-        reject(new BranchSwitchError(detail || "git failed"));
+        reject(new UserGitError(detail || "git failed"));
       },
     );
+    if (opts.input !== undefined && child.stdin) {
+      child.stdin.on("error", () => {
+        // git exited before reading all input; the exit callback reports it.
+      });
+      child.stdin.end(opts.input);
+    }
   });
+}
+
+async function userGit(args: readonly string[], cwd: string): Promise<string> {
+  try {
+    return await runUserGit(args, cwd);
+  } catch (error) {
+    throw error instanceof UserGitError ? new BranchSwitchError(error.message) : error;
+  }
 }
 
 async function validBranchName(dir: string, name: string): Promise<boolean> {
@@ -282,16 +329,29 @@ export async function resolveResumeCheckout(
   record: CheckoutRecord,
 ): Promise<ResumeCheckout> {
   const unchanged: ResumeCheckout = { cwd: requestedCwd, note: null };
-  const common = await commonGitDir(requestedCwd);
+  // Every read below is independent: run them in one round instead of five in
+  // a row (each is a git process). A failed root only throws where it's used.
+  const recordedExists = existsSync(record.cwd);
+  const sameDir = path.resolve(record.cwd) === path.resolve(requestedCwd);
+  const commonP = commonGitDir(requestedCwd);
+  const rootP = settle(realRoot(requestedCwd));
+  const [common, requestedRootR, recordedCommon, recordedBranch, recordedRootR] = await Promise.all(
+    [
+      commonP,
+      rootP,
+      recordedExists ? (sameDir ? commonP : commonGitDir(record.cwd)) : null,
+      recordedExists ? currentBranch(record.cwd) : null,
+      recordedExists ? (sameDir ? rootP : settle(realRoot(record.cwd))) : null,
+    ],
+  );
   if (!common) return unchanged;
-  const requestedRoot = await realRoot(requestedCwd);
+  const requestedRoot = unwrap(requestedRootR);
 
-  const recordedCommon = existsSync(record.cwd) ? await commonGitDir(record.cwd) : null;
   // The conversation was in another repository: nothing here to restore.
   if (recordedCommon && recordedCommon !== common) return unchanged;
   // Still where it was, on its branch: go back there.
-  if (recordedCommon && (await currentBranch(record.cwd)) === record.branch) {
-    const recordedRoot = await realRoot(record.cwd);
+  if (recordedCommon && recordedRootR && recordedBranch === record.branch) {
+    const recordedRoot = unwrap(recordedRootR);
     return recordedRoot === requestedRoot ? unchanged : { cwd: recordedRoot, note: null };
   }
 

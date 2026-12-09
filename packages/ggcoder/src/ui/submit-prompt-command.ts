@@ -1,9 +1,8 @@
 import type React from "react";
-import type { ImageAttachment } from "../utils/image.js";
-import { getModel } from "../core/model-registry.js";
-import { PROMPT_COMMANDS } from "../core/prompt-commands.js";
-import type { CustomCommand } from "../core/custom-commands.js";
-import { log } from "../core/logger.js";
+import type { ImageAttachment } from "@kenkaiiii/gg-engine/internal/utils/image.js";
+import { getModel, log } from "@kenkaiiii/gg-core";
+import { PROMPT_COMMANDS } from "@kenkaiiii/gg-engine/internal/core/prompt-commands.js";
+import type { CustomCommand } from "@kenkaiiii/gg-engine/internal/core/custom-commands.js";
 import { buildUserContentWithAttachments, routePromptCommandInput } from "./prompt-routing.js";
 import type { CompletedItem, UserItem } from "./app-items.js";
 import type { UserContent } from "./hooks/useAgentLoop.js";

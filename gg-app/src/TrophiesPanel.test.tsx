@@ -7,7 +7,8 @@ vi.mock("./agent", () => ({ getTrophies: vi.fn(), subscribe: vi.fn(() => () => {
 import type { Trophy, TrophySnapshot } from "./agent";
 import { TrophiesPanel } from "./TrophiesPanel";
 import { trophiesToCelebrate } from "./useTrophies";
-import { trophyTimeline } from "./TrophyUnlock";
+import { cupFrame, trophyTimeline } from "./TrophyUnlock";
+import { PIXEL_MARKS, pixelText } from "./PixelMark";
 
 afterEach(cleanup);
 
@@ -111,5 +112,21 @@ describe("trophyTimeline", () => {
     expect(platinum.turns).toBe(4);
     expect(platinum.chargeFor).toBeGreaterThan(bronze.chargeFor);
     expect(platinum.end).toBeGreaterThan(bronze.end);
+  });
+});
+
+describe("cupFrame", () => {
+  const cells = pixelText(PIXEL_MARKS.trophy).replace(/\n/g, "").length;
+  const seeds = Array.from({ length: cells }, (_, i) => 0.4 + (i / cells) * 0.6);
+
+  it("prints the whole pixel cup once the chime has played", () => {
+    expect(cupFrame(1, seeds, 0)).toBe(pixelText(PIXEL_MARKS.trophy));
+  });
+
+  it("starts blank and passes cells through grains on the way in", () => {
+    expect(cupFrame(0, seeds, 0).trim()).toBe("");
+    const mid = cupFrame(0.6, seeds, 3);
+    expect(mid).toMatch(/[░▒▓]/);
+    expect(mid.split("\n")).toHaveLength(pixelText(PIXEL_MARKS.trophy).split("\n").length);
   });
 });

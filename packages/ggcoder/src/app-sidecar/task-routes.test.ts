@@ -1,17 +1,22 @@
 import { Readable } from "node:stream";
 import type http from "node:http";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { RunClaim } from "../core/run-claim.js";
-import { RunLifecycle } from "../core/run-lifecycle.js";
-import type { TaskRecord } from "../core/tasks-store.js";
+import { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
+import { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecycle.js";
+import type { TaskRecord } from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
 import { createAutopilotRunner, type AutopilotRunnerContext } from "./autopilot-runner.js";
 import { handlePromptRoutes } from "./prompt-routes.js";
 import { handleTaskRoutes } from "./task-routes.js";
 import type { SessionRouteContext } from "./route-context.js";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { configureAppDataDir } from "@kenkaiiii/gg-core";
+import { isKnowledgeOff } from "@kenkaiiii/gg-engine/internal/core/knowledge-switch.js";
 
 // The real store writes under the user's home directory.
 const store = vi.hoisted(() => ({ tasks: [] as TaskRecord[] }));
-vi.mock("../core/tasks-store.js", () => ({
+vi.mock("@kenkaiiii/gg-engine/internal/core/tasks-store.js", () => ({
   loadTasksSync: () => store.tasks,
   saveTasksSync: (_cwd: string, tasks: readonly TaskRecord[]) => {
     store.tasks = [...tasks];
@@ -21,6 +26,12 @@ vi.mock("../core/tasks-store.js", () => ({
   markTaskInProgress: (_cwd: string, id: string) => {
     store.tasks = store.tasks.map((t) => (t.id === id ? { ...t, status: "in-progress" } : t));
   },
+}));
+
+// Attachments are saved under the project; these tests have no real project.
+vi.mock("./attachments.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  prepareAttachments: async () => [],
 }));
 
 interface Reply {
@@ -47,7 +58,8 @@ function post(handler: Handler, ctx: object, url: string, body: unknown): Promis
   };
   const req = Readable.from([Buffer.from(JSON.stringify(body))]);
   const handled = handler(
-    ctx as SessionRouteContext,
+    // No Fix all run holds these windows' chat unless a test says so.
+    { fixAllHolds: async () => null, ...ctx } as SessionRouteContext,
     req as unknown as http.IncomingMessage,
     res as unknown as http.ServerResponse,
     url,
@@ -68,10 +80,15 @@ function harness(tasks: TaskRecord[]) {
   const stats = { concurrent: 0, maxConcurrent: 0 };
   const session = {
     newSession: vi.fn(async () => {}),
+    // The task's reset names the new file (session_reset carries it to the app).
+    getState: () => ({ sessionPath: "/sessions/task.jsonl" }),
     persistAppMarker: vi.fn(async () => {}),
     prompt: vi.fn(async (text: string) => {
       prompts.push(text);
       await new Promise((resolve) => setTimeout(resolve, 5));
+    }),
+    promptWithAttachments: vi.fn(async (text: string) => {
+      prompts.push(text);
     }),
     queueMessage: (text: string) => queue.push({ text, attachments: [] }),
     takeNextQueuedMessage: () => queue.shift() ?? null,
@@ -81,6 +98,7 @@ function harness(tasks: TaskRecord[]) {
     getPlanMode: () => false,
     loadCustomCommands: async () => [],
     willExpandPromptTemplate: async () => false,
+    setUserAway: vi.fn(),
   };
   const ctx = {
     cwd: "/project",
@@ -93,6 +111,7 @@ function harness(tasks: TaskRecord[]) {
     taskRunAll: false,
     drainingStrandedQueue: false,
     scheduledRunActive: false,
+    awayReason: () => null,
     pendingPlanPath: null,
     injectedAutopilotPrompts: [] as string[],
     runClaim: new RunClaim(),
@@ -211,6 +230,18 @@ describe("live preview prompts", () => {
     });
   });
 
+  it("doesn't announce a message picked in the app's own panel: the window shows it itself", async () => {
+    const { ctx, prompts } = harness([]);
+    const reply = await post(handlePromptRoutes, ctx, "/prompt", {
+      text: "Make it bigger",
+      meta: { livePreview: { ...livePreview, inApp: true } },
+    });
+    expect(reply.status).toBe(202);
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    expect(prompts[0]).toContain("Picked in GG Coder's preview panel");
+    expect(ctx.broadcast).not.toHaveBeenCalledWith("live_preview_prompt", expect.anything());
+  });
+
   it("announces a queued message as queued and queues the full context", async () => {
     const { ctx, session } = harness([]);
     ctx.running = true;
@@ -227,6 +258,27 @@ describe("live preview prompts", () => {
     });
   });
 
+  it("announces pasted images as thumbnails and other files by name", async () => {
+    const { ctx } = harness([]);
+    await post(handlePromptRoutes, ctx, "/prompt", {
+      text: "Match this",
+      attachments: [
+        { kind: "image", name: "shot.png", mediaType: "image/png", data: "iVBORw0K" },
+        { kind: "file", name: "spec.pdf", mediaType: "application/pdf", data: "JVBERi0x" },
+      ],
+      meta: { livePreview },
+    });
+    await vi.waitFor(() =>
+      expect(ctx.broadcast).toHaveBeenCalledWith("live_preview_prompt", {
+        text: "Match this",
+        element: "<h2> Iced latte",
+        queued: false,
+        images: ["data:image/png;base64,iVBORw0K"],
+        attachments: [{ kind: "file", name: "spec.pdf" }],
+      }),
+    );
+  });
+
   it("leaves ordinary prompts untouched", async () => {
     const { ctx, prompts } = harness([]);
     await post(handlePromptRoutes, ctx, "/prompt", {
@@ -235,5 +287,32 @@ describe("live preview prompts", () => {
     });
     await vi.waitFor(() => expect(prompts).toEqual(["hello"]));
     expect(ctx.broadcast).not.toHaveBeenCalledWith("live_preview_prompt", expect.anything());
+  });
+});
+
+describe("POST /knowledge/switch", () => {
+  it("turns project knowledge off and on for the session's project", async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "knowledge-route-"));
+    configureAppDataDir(dataDir);
+    try {
+      const ctx = { cwd: path.join(dataDir, "project") };
+      expect(await post(handleTaskRoutes, ctx, "/knowledge/switch", { off: true })).toEqual({
+        status: 200,
+        body: { off: true },
+      });
+      expect(await isKnowledgeOff(ctx.cwd)).toBe(true);
+      await post(handleTaskRoutes, ctx, "/knowledge/switch", { off: false });
+      expect(await isKnowledgeOff(ctx.cwd)).toBe(false);
+    } finally {
+      configureAppDataDir(undefined);
+      await fs.rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a body without a boolean", async () => {
+    const reply = await post(handleTaskRoutes, { cwd: "/nowhere" }, "/knowledge/switch", {
+      off: "yes",
+    });
+    expect(reply.status).toBe(400);
   });
 });

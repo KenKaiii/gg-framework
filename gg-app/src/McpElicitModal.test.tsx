@@ -111,7 +111,7 @@ describe("McpElicitModal", () => {
     expect(region.id).toBe(screen.getByText("Region", { selector: "label" }).getAttribute("for"));
     fireEvent.click(region);
     fireEvent.click(screen.getByRole("option", { name: "Europe" }));
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("switch", { name: "Proceed?" }));
 
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(
       false,

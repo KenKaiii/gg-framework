@@ -59,6 +59,11 @@ export function useAutopilot(opts: {
     (e: SidecarEvent): boolean => {
       const d = e.data as Record<string, unknown>;
       switch (e.type) {
+        // Opening or reconnecting to a session: whether Ken is reviewing it now.
+        // Not consumed: the rest of the app reads `ready` too.
+        case "ready":
+          setAutopilotReviewing(d.reviewPending === true);
+          return false;
         case "autopilot_review_start":
           setAutopilotReviewing(true);
           return true;

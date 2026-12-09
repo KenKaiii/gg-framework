@@ -5,6 +5,7 @@ import {
   VideoUnsupportedError,
   type FormattedError,
 } from "./errors.js";
+import { getAppIdentity } from "./app-identity.js";
 import { parseFastModeRejection } from "./fast-mode.js";
 
 /** Display meaning is separate from retry policy: a hard stop is not always a plan limit. */
@@ -72,7 +73,7 @@ export function formatChatError(error: unknown): FormattedChatError {
   if (/requires a newer version of codex/.test(text)) {
     return present(
       "update",
-      "GG Coder needs an update",
+      `${getAppIdentity().name} needs an update`,
       "Update the app, or choose another model.",
     );
   }
@@ -87,14 +88,14 @@ export function formatChatError(error: unknown): FormattedChatError {
       fastRejection.guidance,
     );
   }
-  // OpenAI: the limit can be one the user set for GG Coder in ChatGPT settings,
+  // OpenAI: the limit can be one the user set for this app in ChatGPT settings,
   // not an empty plan, so send them there instead of telling them to wait.
   if (code === "subscription_sharing_usage_limit_exceeded") {
     return {
       ...present(
         "usage_limit",
         "ChatGPT usage limit reached",
-        "This can be your plan’s limit or the one ChatGPT sets for GG Coder. Check or raise it in Manage usage.",
+        `This can be your plan’s limit or the one ChatGPT sets for ${getAppIdentity().name}. Check or raise it in Manage usage.`,
       ),
       manageUsage: "chatgpt",
     };

@@ -1,0 +1,524 @@
+/* The Feature map: ASCII boxes and wires on one character grid; a box opens the actions the code
+   calls for. The popover, its rows and the empty state are the app's own (App.css .pop-panel and
+   .health-category, AppPreview.css .pv-*); only the map itself is styled here. */
+
+/* ── Map key, left of Live ── */
+.map-key[aria-expanded="true"] {
+  color: var(--bright);
+}
+
+.fm {
+  /* Cascadia's line glyphs are 14.8px tall at 12.5px; rows a hair shorter let them join unbroken. */
+  --lh: 14.5px;
+}
+.fm-stamp {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: var(--space-4);
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container pv (max-width: 560px) {
+  .fm-stamp {
+    display: none;
+  }
+}
+@container pv (max-width: 440px) {
+  .pv-tools .seg[aria-label="Zoom"] {
+    display: none;
+  }
+}
+
+.fm-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 140px;
+  /* Bottom level with the message box (.deck's bottom margin). */
+  margin: 0 var(--space-4) var(--space-5);
+  border-radius: var(--radius-card);
+  /* A quiet field that falls off toward the edges, so the eye stays on the wiring. */
+  background:
+    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, rgb(0 0 0 / 0.22)),
+    rgb(0 0 0 / 0.2);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  /* A drag must never select the boxes' and wires' text. */
+  -webkit-user-select: none;
+  user-select: none;
+  outline: none;
+}
+:root[data-theme="light"] .fm-stage {
+  background:
+    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, rgb(10 20 40 / 0.06)),
+    rgb(255 255 255 / 0.5);
+}
+.fm-stage:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--bright);
+}
+.fm-stage.grabbing {
+  cursor: grabbing;
+}
+.fm-blank {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.fm-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  font: 12.5px / var(--lh) var(--ascii);
+  font-variant-ligatures: none;
+}
+/* Squared paper in the map's own units: a dot every other cell, a stronger one every ten. It rides
+   the map's transform, so moving and zooming never repaint it. */
+.fm-world::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--lh) * -40) -100ch;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, rgb(var(--ink-rgb) / 0.2) 1.15px, transparent 1.7px),
+    radial-gradient(circle, rgb(var(--ink-rgb) / 0.075) 0.85px, transparent 1.35px);
+  background-size:
+    10ch calc(var(--lh) * 5),
+    2ch var(--lh);
+  background-position:
+    -4.5ch calc(var(--lh) * -2),
+    -0.5ch 0;
+}
+.fm-world.moving {
+  will-change: transform;
+}
+.fm-world.flying {
+  transition: transform 400ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.fm-wires {
+  margin: 0;
+  font: inherit;
+  white-space: pre;
+  color: rgb(var(--ink-rgb) / 0.26);
+  user-select: none;
+}
+.fm-wires b {
+  font-weight: inherit;
+  color: var(--bright);
+}
+
+/* Boxes: ink is the lens. Faint is fine; bright and heavy-ruled needs a look. */
+.fm-node {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+.fm-node pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre;
+}
+.fm-node[data-sev="1"] {
+  color: var(--text-secondary);
+}
+.fm-node[data-sev="2"] {
+  color: var(--bright);
+}
+.fm-node:hover {
+  color: var(--text);
+  background: rgb(var(--ink-rgb) / 0.05);
+}
+.fm-node[aria-expanded="true"] {
+  color: var(--bright);
+  background: rgb(var(--ink-rgb) / 0.1);
+}
+.fm-node:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 2px;
+}
+
+/* The status column inside a box, two cells wide (StatusGlyph): ? keeps the heat when it breaks. */
+.fm-g {
+  display: inline-flex;
+  align-items: center;
+  width: 2ch;
+  height: var(--lh);
+  vertical-align: top;
+}
+.fm-g .g {
+  width: 12px;
+  height: var(--lh);
+  font-size: inherit;
+  color: inherit;
+}
+.fm-g:not([data-tone]) .g {
+  color: var(--text-dim);
+}
+.fm-g[data-tone="risky"] .g[data-status="ask"] > .g-mark {
+  color: color-mix(in srgb, var(--heat) 55%, currentColor);
+  text-shadow: none;
+}
+.fm-g[data-tone="tidy"] .g[data-status="ask"] > .g-mark {
+  color: inherit;
+  text-shadow: none;
+}
+
+/* Actions: the shared popover, finding rows as Problem | badge | action. */
+.fm-pop {
+  width: min(420px, calc(100vw - 16px));
+}
+.fm-findings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: var(--space-6);
+}
+.fm-finding {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+.fm-finding-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.fm-finding-text > * {
+  overflow-wrap: anywhere;
+}
+/* A long name or reason is cut, never pushed past its column: the whole text is in the title. */
+.fm-finding-text > .health-stat-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fm-finding-text > .health-category-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.fm-finding .badge {
+  justify-self: start;
+}
+.fm-finding .key {
+  justify-self: end;
+}
+.fm-more {
+  margin: 0 0 var(--space-4) calc(var(--space-3) * -1);
+}
+/* Badge words take the app's one hue the way fresh ink does: coral when it breaks, warm when risky. */
+.badge[data-tone="breaks"] {
+  color: var(--heat);
+}
+.badge[data-tone="risky"] {
+  color: color-mix(in srgb, var(--heat) 55%, var(--text-secondary));
+}
+
+/* Live preview's ghost, drawn as three wired boxes; the middle one carries the map's coral. */
+.fm-ghost {
+  display: flex;
+  align-items: center;
+}
+.fm-ghost i {
+  display: grid;
+  gap: var(--space-2);
+  width: 34px;
+  padding: var(--space-3);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.fm-ghost b {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--wash-strong);
+}
+.fm-ghost b:nth-child(2) {
+  width: 60%;
+}
+.fm-ghost i[data-heat] b:first-child {
+  background: var(--heat);
+}
+.fm-ghost span {
+  width: 14px;
+  height: 1px;
+  background: var(--border-strong);
+}
+
+/* Just built: the boxes land one after another. */
+.fm[data-fresh] .fm-node {
+  animation: fm-land 360ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+@keyframes fm-land {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+/* Re-checked live: the box lands coral and cools to its ink, like fresh text. */
+.fm-node[data-changed] {
+  animation: fm-cool 1.4s ease-out;
+}
+@keyframes fm-cool {
+  from {
+    color: var(--heat);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-world.flying,
+  .fm-node {
+    transition: none;
+  }
+  .fm[data-fresh] .fm-node,
+  .fm-node[data-changed] {
+    animation: none;
+  }
+}
+
+/* ── Fix all: the Fixes panel ── */
+.modal.fixes-modal {
+  width: min(560px, 92vw);
+  /* Fits any window: the body scrolls, the title and buttons stay in view. */
+  max-height: calc(100dvh - 2 * var(--space-8));
+  display: flex;
+  flex-direction: column;
+}
+.fixes-modal .modal-head {
+  flex: 0 0 auto;
+}
+.fixes-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for focus rings at the edges, taken back from the layout. */
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 0 var(--space-3) var(--space-1);
+}
+/* Fix all's confirm: one of the map's boxes, in the map's ink. The box's top rule is the title. */
+.modal.fixes-confirm {
+  width: auto;
+  max-width: 92vw;
+}
+.fixes-confirm .modal-head {
+  display: none;
+}
+/* The box sets the width; notes and errors wrap inside it instead of widening the dialog. The box
+   is a fixed size, so nothing scrolls but a long refusal. */
+.fixes-confirm .fixes-modal-body {
+  width: min-content;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+.fixes-confirm .fixes-reason {
+  display: block;
+  max-height: 30vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fixes-box-foot code {
+  font-family: var(--mono);
+  font-size: 0.95em;
+}
+/* A failing check's last lines, folded under its sentence. */
+.fixes-output {
+  margin: var(--space-4) 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+.fixes-output summary {
+  width: fit-content;
+  cursor: pointer;
+  transition: color 120ms ease;
+}
+.fixes-output summary:hover {
+  color: var(--text-secondary);
+}
+.fixes-output pre {
+  /* No width of its own, so long lines scroll inside the box instead of widening the dialog. */
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  max-height: 24vh;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) var(--space-5);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-sm);
+  background: rgb(var(--ink-rgb) / 0.05);
+  color: var(--text-dim);
+  font: var(--fs-xs) / 1.5 var(--mono);
+  white-space: pre;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fixes-output summary {
+    transition: none;
+  }
+}
+.fixes-box {
+  /* The map's metrics, so the box's rules join unbroken. */
+  --lh: 14.5px;
+  margin: 0;
+  font: 12.5px / var(--lh) var(--ascii);
+  font-variant-ligatures: none;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  color: var(--text);
+}
+.fixes-box-line {
+  display: block;
+}
+.fixes-box [data-ink="rule"] {
+  color: rgb(var(--ink-rgb) / 0.3);
+}
+.fixes-box [data-ink="dim"] {
+  color: var(--text-dim);
+}
+.fixes-box [data-ink="bright"] {
+  color: var(--bright);
+}
+.fixes-box [data-ink="heat"] {
+  color: var(--heat);
+}
+.fixes-box-foot {
+  margin: var(--space-6) 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+.fixes-box-foot[data-tone="ask"] {
+  color: var(--text-secondary);
+}
+.fixes-box-foot[data-tone="bad"] {
+  color: var(--error);
+}
+/* What needs a look, inside the box: each row a button drawn as box lines, unfolding its reason. */
+.fixes-look-rows {
+  /* Half a line past whole rows: a cut-off line says there's more to scroll to. */
+  max-height: min(calc(var(--lh) * 15.5), 36vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* No bar: it would take cells from the box. Each row draws the box's sides, so they scroll intact. */
+  scrollbar-width: none;
+  list-style: none;
+}
+.fixes-look-rows::-webkit-scrollbar {
+  display: none;
+}
+/* Drawn text, not a padded control: it keeps the box's line height so the rules join. */
+.fixes-look-row {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: pre;
+  cursor: pointer;
+}
+.fixes-look-cells {
+  display: flex;
+}
+/* The map node's wash, inside the rules. */
+.fixes-look-in {
+  flex: 1 1 auto;
+  border-radius: 2px;
+  transition: background-color 0.15s ease;
+}
+.fixes-look-row:hover .fixes-look-in {
+  background: rgb(var(--ink-rgb) / 0.05);
+}
+/* Dim ink loses contrast on the wash, so a washed row lifts it, as a map node does. */
+.fixes-look-row:hover [data-ink="dim"],
+.fixes-look-row:focus-visible [data-ink="dim"],
+.fixes-look-row[aria-expanded="true"] [data-ink="dim"] {
+  color: var(--text-secondary);
+}
+.fixes-look-row[aria-expanded="true"] .fixes-look-in,
+.fixes-look-row:active .fixes-look-in {
+  background: rgb(var(--ink-rgb) / 0.1);
+}
+/* Transparent: the ring below stays inside the rules, and forced colors still draw this one. */
+.fixes-look-row:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+.fixes-look-row:focus-visible .fixes-look-in {
+  background: rgb(var(--ink-rgb) / 0.1);
+  box-shadow: inset 0 0 0 1px var(--bright);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fixes-look-in {
+    transition: none;
+  }
+}
+.fixes-box-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  margin-top: var(--space-8);
+}
+.fixes-lists {
+  max-height: min(52vh, 480px);
+  overflow-y: auto;
+}
+.fixes-list,
+.fixes-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fixes-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-6);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.07);
+  line-height: 1.35;
+}
+.fixes-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.fixes-row-meta {
+  flex: 0 1 45%;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.fixes-files {
+  margin-top: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.fixes-reason {
+  white-space: pre-wrap;
+}

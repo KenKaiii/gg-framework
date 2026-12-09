@@ -2,7 +2,6 @@ import "./motion-bridge";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { GearIcon, BellIcon, KeyIcon } from "@phosphor-icons/react";
 import App from "../../src/App";
 import "../../src/App.css";
 import { Markdown } from "../../src/Markdown";
@@ -29,9 +28,9 @@ function Components(): React.ReactElement {
       <section aria-label="Fixture settings tabs" style={{ position: "relative", height: 90 }}>
         <SettingsTabBar
           tabs={[
-            { id: "general", label: "General", icon: GearIcon },
-            { id: "notifications", label: "Notifications", icon: BellIcon },
-            { id: "keys", label: "Keys", icon: KeyIcon },
+            { id: "general", label: "General", icon: "cog" },
+            { id: "notifications", label: "Notifications", icon: "info" },
+            { id: "keys", label: "Keys", icon: "key" },
           ]}
           selected={tab}
           onSelect={setTab}
@@ -128,6 +127,9 @@ function Components(): React.ReactElement {
     </div>
   );
 }
+// The launch splash is mounted by main.tsx, which this fixture replaces: none here.
+document.getElementById("boot")?.remove();
+document.documentElement.removeAttribute("data-booting");
 // Logical frame inspection uses the same synchronous commit boundary as IPC.
 Object.assign(window, { motionCommit: flushSync });
 const root = document.getElementById("root");

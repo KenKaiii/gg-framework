@@ -1,6 +1,6 @@
 {
   "name": "@kenkaiiii/gg-core",
-  "version": "6.0.1",
+  "version": "7.11.0",
   "type": "module",
   "description": "Model registry, sign-in and stored credentials, and local model discovery for apps built on gg-ai. No UI, no agent loop.",
   "author": "Ken Kai",
@@ -27,16 +27,19 @@
   },
   "exports": {
     ".": {
+      "@kenkaiiii/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
     "./models": {
+      "@kenkaiiii/source": "./src/model-registry.ts",
       "types": "./dist/model-registry.d.ts",
       "import": "./dist/model-registry.js",
       "require": "./dist/model-registry.cjs"
     },
     "./paths": {
+      "@kenkaiiii/source": "./src/paths.ts",
       "types": "./dist/paths.d.ts",
       "import": "./dist/paths.js",
       "require": "./dist/paths.cjs"
@@ -57,14 +60,10 @@
   "dependencies": {
     "@kenkaiiii/gg-ai": "workspace:*"
   },
-  "optionalDependencies": {
-    "@huggingface/transformers": "4.3.2",
-    "ogg-opus-decoder": "^1.7.5"
-  },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.4"
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "access": "public"

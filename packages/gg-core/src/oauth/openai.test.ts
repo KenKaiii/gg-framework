@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { configureAppIdentity, resetAppIdentity } from "@kenkaiiii/gg-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CHATGPT_PLAN_BASE_URL,
@@ -176,6 +177,18 @@ describe("Continue with ChatGPT", () => {
         { clientId: "oaiapp_issued", subject: "user-sub-1", usedAt: expect.any(Number) },
       ],
     });
+  }, 20_000);
+
+  it("registers under the configured app name", async () => {
+    configureAppIdentity({ name: "Acme" });
+    try {
+      const { setNonce } = fakeAuthServer({});
+      const holder = pasteCallbacks(firstRegistration, setNonce);
+      await loginChatGPT(holder.callbacks, files);
+      expect(holder.authUrl().searchParams.get("agent_name_hint")).toBe("Acme");
+    } finally {
+      resetAppIdentity();
+    }
   }, 20_000);
 
   it("reuses the issued client and host ID on a later sign-in", async () => {

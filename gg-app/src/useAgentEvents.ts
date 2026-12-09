@@ -1,7 +1,11 @@
+import { proofFromDetails, upsertProof, videosFromDetails } from "./proof-items";
+import { stoppedText } from "./run-stopped";
 import { useCallback, useEffect, useRef } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { isHookKind, type HookKind } from "./HookNotice";
+import { continueSession } from "./session-continuations";
 import {
+  getState,
   listCommands,
   listModels,
   type SidecarEvent,
@@ -9,10 +13,15 @@ import {
   type AgentState,
   type BackgroundTask,
   type ModelOption,
+  type AttachmentChip,
   type ProjectTask,
   type QueuedMessage,
   type SlashCommand,
+  type PrCardData,
+  type PlayBubble,
+  type PlayState,
 } from "./agent";
+import { prCardItem, withPrCards } from "./pr-card";
 import {
   askItemFor,
   closeAsks,
@@ -24,11 +33,46 @@ import {
   parseOpenAskPrompts,
   withOpenAsks,
 } from "./ask-user";
-import { formatTokenCount } from "./ActivityBar";
-import type { LiveToolEntry } from "./LiveToolPanel";
+import { formatElapsed, formatTokenCount } from "./activity-format";
+import { parseRunProgress } from "./task-activity";
+import { filledReply } from "./live-text";
+import type { LiveToolEntry, ToolRow } from "./transcript-item";
+import { inToolBlock } from "./tool-summary";
+
+/** Pure: an approved plan's progress, from a `plan_progress` event or a state frame. */
+export function parsePlanProgress(value: unknown): { total: number; completed: Set<number> } {
+  const d = (value ?? {}) as { total?: unknown; completed?: unknown };
+  const total =
+    typeof d.total === "number" && Number.isFinite(d.total) ? Math.max(0, Math.floor(d.total)) : 0;
+  const completed = new Set(
+    Array.isArray(d.completed)
+      ? d.completed.filter(
+          (step): step is number =>
+            typeof step === "number" && Number.isInteger(step) && step >= 1 && step <= total,
+        )
+      : [],
+  );
+  return { total, completed };
+}
+
+/** Pure: the message queue from a state frame; null when the sidecar didn't send one. */
+export function parseQueued(value: unknown): { count: number; messages: QueuedMessage[] } | null {
+  if (!value || typeof value !== "object") return null;
+  const d = value as { count?: unknown; messages?: unknown };
+  const messages = Array.isArray(d.messages)
+    ? d.messages.filter(
+        (m): m is QueuedMessage =>
+          !!m &&
+          typeof (m as QueuedMessage).id === "string" &&
+          typeof (m as QueuedMessage).text === "string",
+      )
+    : [];
+  const count = typeof d.count === "number" && Number.isFinite(d.count) ? d.count : messages.length;
+  return { count, messages };
+}
 
 /** Recent tool calls kept for the live views (the floating current-tool line
- *  and the goal world's coordinator). */
+ *  and a goal's tally of GG Goals' own hands-on work). */
 const LIVE_TOOL_PANEL_ROWS = 3;
 import { type SubAgentLine } from "./SubAgentFeed";
 import { playSound } from "./sounds";
@@ -39,6 +83,7 @@ import type { PendingAttachment } from "./attachments";
 import type { Item } from "./App";
 import { readChatError } from "./chat-error";
 import type { LiveTextStore } from "./live-text";
+import type { PlanDecision } from "./PlanDecisionNotice";
 import { lastIssuedId } from "./transcript-item";
 
 /**
@@ -67,12 +112,76 @@ export interface ImagePreview {
 /** Hooks that fire in place of a final answer, so their draft must be held. */
 export type PreFinalHookKind = Extract<HookKind, "ideal" | "verification">;
 
-function formatElapsed(ms: number): string {
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return r > 0 ? `${m}m ${r}s` : `${m}m`;
+/** A tool's output kept on its chat row; the row shows less (see ToolActivity). */
+const TOOL_RESULT_CAP = 64_000;
+
+/**
+ * Pure: a started tool call joins the chat's open tool block, the last row of
+ * a run still going, or starts a new block after text or any other row.
+ */
+export function withToolStart(prev: Item[], row: ToolRow, id: number): Item[] {
+  const last = prev[prev.length - 1];
+  if (last?.kind === "tools" && last.endedAt === undefined) {
+    if (last.tools.some((t) => t.toolCallId === row.toolCallId)) return prev;
+    return [...prev.slice(0, -1), { ...last, tools: [...last.tools, row] }];
+  }
+  return [...prev, { kind: "tools", id, tools: [row], startedAt: row.at }];
+}
+
+/** Pure: a finished tool call fills in its row, wherever its block is. */
+export function withToolEnd(
+  prev: Item[],
+  toolCallId: string,
+  isError: boolean,
+  result: string | undefined,
+): Item[] {
+  for (let i = prev.length - 1; i >= 0; i--) {
+    const it = prev[i];
+    if (it.kind !== "tools") continue;
+    const index = it.tools.findIndex((t) => t.toolCallId === toolCallId);
+    if (index === -1) continue;
+    const tools = [...it.tools];
+    tools[index] = {
+      ...tools[index],
+      status: "done",
+      isError,
+      ...(result !== undefined ? { result: result.slice(0, TOOL_RESULT_CAP) } : {}),
+    };
+    const next = [...prev];
+    next[i] = { ...it, tools };
+    return next;
+  }
+  return prev;
+}
+
+/**
+ * Pure: close a run's tool blocks. Rows still running are done (the run is
+ * over), and the run's last block carries the turn's time for its header.
+ */
+export function withToolsClosed(
+  prev: Item[],
+  fromItemId: number,
+  endedAt: number,
+  turnMs: number,
+): Item[] {
+  let lastIndex = -1;
+  for (let i = prev.length - 1; i >= 0; i--) {
+    const it = prev[i];
+    if (it.kind === "tools" && it.id > fromItemId) {
+      lastIndex = i;
+      break;
+    }
+  }
+  if (lastIndex === -1) return prev;
+  return prev.map((it, i) => {
+    if (it.kind !== "tools" || it.id <= fromItemId || it.endedAt !== undefined) return it;
+    return {
+      ...it,
+      endedAt,
+      ...(i === lastIndex ? { turnMs } : {}),
+      tools: it.tools.map((t) => (t.status === "running" ? { ...t, status: "done" as const } : t)),
+    };
+  });
 }
 
 /** How one run ended, for whoever keeps score across runs (the goal finish card). */
@@ -132,6 +241,8 @@ export interface AgentEventsDeps {
   planTotalRef: MutableRefObject<number>;
   planReviewPathRef: MutableRefObject<string | null>;
   pendingPlanTotalRef: MutableRefObject<number | null>;
+  /** A plan decision whose session_reset is due: its row leads the fresh transcript. */
+  pendingPlanDecisionRef: MutableRefObject<PlanDecision | null>;
   stickToBottomRef: MutableRefObject<boolean>;
   /** Where the streaming reply's text grows until it ends (live-text.ts). */
   liveText: LiveTextStore;
@@ -139,6 +250,8 @@ export interface AgentEventsDeps {
   onGoalNeedsResume?: () => void;
   /** A run ended (any outcome). */
   onRunEnd?: (run: RunEnd) => void;
+  /** Play's team or requests changed (app-wide `play_state`). */
+  onPlayState?: (state: PlayState) => void;
 }
 
 export interface AgentEvents {
@@ -183,10 +296,12 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     planTotalRef,
     planReviewPathRef,
     pendingPlanTotalRef,
+    pendingPlanDecisionRef,
     stickToBottomRef,
     liveText,
     onGoalNeedsResume,
     onRunEnd,
+    onPlayState,
   } = deps;
 
   // ── Event-machine private refs (used nowhere outside this hook) ──
@@ -293,7 +408,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         const id = nextId();
         streamingIdRef.current = id;
         liveText.begin(id, text);
-        setItems((prev) => [...prev, { kind: "assistant", id, text }]);
+        setItems((prev) => [...prev, { kind: "assistant", id, text, at: Date.now() }]);
       } else {
         // Subsequent tokens: buffer and flush on the 100ms timer
         pendingChunksRef.current += text;
@@ -305,6 +420,67 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     [flushChunks, liveText, nextId, setItems],
   );
 
+  // Where the current reply stands: `replyEndRef` in the sidecar's count
+  // (each chunk's `offset` + length), `replyLenRef` in this window's text. They
+  // part when the window missed text: it joined mid-reply (a ```html block
+  // showed without its opening fence, as raw tags), or its stream dropped.
+  const replyEndRef = useRef(0);
+  const replyLenRef = useRef(0);
+  // The draft held under arming, and the bubble it was released into, if any.
+  const heldSegRef = useRef<{ releasedTo: number | null; dropped: boolean } | null>(null);
+
+  // Put back the text this window missed, from the sidecar's copy of the reply.
+  const fillReplyGap = useCallback(
+    (
+      target: { id: number } | { held: { releasedTo: number | null; dropped: boolean } },
+      appAt: number,
+      offset: number,
+      chunk: string,
+    ) => {
+      void getState().then(
+        (st) => {
+          const sofar = typeof st.streamingReply === "string" ? st.streamingReply : "";
+          const fill = (text: string): string | null =>
+            filledReply(text, appAt, sofar, offset, chunk);
+          let id: number | null;
+          if ("held" in target) {
+            if (target.held.dropped) return;
+            id = target.held.releasedTo;
+            if (id === null) {
+              const next = fill(heldTextRef.current);
+              if (next === null) return;
+              heldTextRef.current = next;
+              replyLenRef.current += offset - appAt;
+              return;
+            }
+          } else id = target.id;
+          const bubble = id;
+          // Buffered chunks belong after the gap: land them before rewriting.
+          if (streamingIdRef.current === bubble) flushChunks();
+          let filled = false;
+          const live = liveText.update(bubble, (text) => {
+            const next = fill(text);
+            filled = next !== null;
+            return next ?? text;
+          });
+          if (!live) {
+            setItems((prev) =>
+              prev.map((it) =>
+                it.kind === "assistant" && it.id === bubble
+                  ? { ...it, text: fill(it.text) ?? it.text }
+                  : it,
+              ),
+            );
+          } else if (filled && streamingIdRef.current === bubble) {
+            replyLenRef.current += offset - appAt;
+          }
+        },
+        () => undefined,
+      );
+    },
+    [flushChunks, liveText, setItems],
+  );
+
   // Paint text held under arming. Called the moment the turn proves it was not
   // a review draft — a tool call, a server tool, a non-ideal hook, or the run
   // ending without the review firing. It lands as one complete bubble rather
@@ -312,11 +488,14 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   const releaseHeldText = useCallback(() => {
     const held = heldTextRef.current;
     heldTextRef.current = "";
+    const seg = heldSegRef.current;
+    heldSegRef.current = null;
     if (!held) return;
     const id = nextId();
+    if (seg) seg.releasedTo = id;
     streamingIdRef.current = id;
     liveText.begin(id, held);
-    setItems((prev) => [...prev, { kind: "assistant", id, text: held }]);
+    setItems((prev) => [...prev, { kind: "assistant", id, text: held, at: Date.now() }]);
   }, [liveText, nextId, setItems]);
 
   // Flush any pending buffered text and end the current streaming section.
@@ -359,6 +538,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     }
     pendingChunksRef.current = "";
     heldTextRef.current = "";
+    if (heldSegRef.current) heldSegRef.current.dropped = true;
+    heldSegRef.current = null;
     const current = streamingIdRef.current;
     streamingIdRef.current = null;
     if (current !== null) {
@@ -568,6 +749,54 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     [planReviewPathRef, planReviewContentRef, setPlanReview],
   );
 
+  // A session switched back to: its context, plan steps, queue and the run's
+  // token total come from the sidecar (`ready`, or the state a window fetches
+  // when it opens the session), not only with its next turn. `fresh`: the
+  // window just cleared its view, so the run's total replaces what it showed.
+  const restoreSessionProgress = useCallback(
+    (d: Record<string, unknown>, fresh: boolean) => {
+      if (typeof d.contextTokens === "number") setContextTokens(d.contextTokens);
+      const progress = d.running === true ? parseRunProgress(d.runProgress) : null;
+      if (fresh) {
+        tokensRef.current = progress?.outputTokens ?? 0;
+        setTokens(tokensRef.current);
+      } else if (progress && progress.outputTokens > tokensRef.current) {
+        tokensRef.current = progress.outputTokens;
+        setTokens(progress.outputTokens);
+      }
+      if (d.planProgress !== undefined) {
+        const { total, completed } = parsePlanProgress(d.planProgress);
+        planTotalRef.current = total;
+        planDoneRef.current = completed;
+        setPlanTotal(total);
+        setPlanDone(completed);
+      }
+      const queue = parseQueued(d.queued);
+      if (queue) {
+        setQueuedCount(queue.count);
+        setQueuedMessages(queue.messages);
+        queueSnapshotRef.current = queue.messages;
+        // The window rebuilds these bubbles from the same list, so they
+        // clear as the agent takes them, like ones sent from here.
+        for (const m of queue.messages) {
+          const seen = queue.messages.filter((q) => q.text === m.text).length;
+          if (seen > (ackedQueueTextsRef.current.get(m.text) ?? 0))
+            ackedQueueTextsRef.current.set(m.text, seen);
+        }
+      }
+    },
+    [
+      setContextTokens,
+      setTokens,
+      setPlanTotal,
+      setPlanDone,
+      setQueuedCount,
+      setQueuedMessages,
+      planTotalRef,
+      planDoneRef,
+    ],
+  );
+
   const handleEvent = useCallback(
     (e: SidecarEvent) => {
       handleActivityEvent?.(e);
@@ -587,7 +816,37 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // A reconnecting window picks the review box back up for a plan the
           // sidecar is still holding for the user.
           openPlanReview(d.pendingPlan);
-          setTasks((d.tasks as BackgroundTask[] | undefined) ?? []);
+          setTasks(Array.isArray(d.tasks) ? (d.tasks as BackgroundTask[]) : []);
+          restoreSessionProgress(d, d.fromState === true);
+          // What the window missed before it joined: a pre-final hook already
+          // armed (its draft stays held, as for a window that saw it arm) and a
+          // compaction already under way.
+          if (readyState.running && Array.isArray(d.armedHooks)) {
+            armedHooksRef.current = new Set(
+              d.armedHooks.filter(
+                (kind): kind is PreFinalHookKind => kind === "ideal" || kind === "verification",
+              ),
+            );
+            if (armedHooksRef.current.size === 0) releaseHeldText();
+          }
+          if (d.compacting === true && compactionIdRef.current === null) {
+            const id = nextId();
+            compactionIdRef.current = id;
+            pushItem({ kind: "compaction", id, status: "running" });
+          } else if (
+            d.compacting === false &&
+            d.fromState !== true &&
+            compactionIdRef.current !== null
+          ) {
+            // It finished while the stream was down; a state read may be older than the stream.
+            const id = compactionIdRef.current;
+            compactionIdRef.current = null;
+            setItems((prev) =>
+              prev.map((it) =>
+                it.kind === "compaction" && it.id === id ? { ...it, status: "done" as const } : it,
+              ),
+            );
+          }
           setStatus(readyState.runState === "cancelling" ? "cancelling..." : "ready");
           // Close question cards this daemon can't answer (a restart killed
           // their run), so none is left as a dead button.
@@ -607,22 +866,38 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           }
           // A goal cut off by the restart picks itself back up (a briefing
           // asks its question again), as it does when its window opens.
-          if (readyState.goal?.needsResume) onGoalNeedsResume?.();
+          // (Opening the session resumes it itself; this is for a reconnect.)
+          if (readyState.goal?.needsResume && d.fromState !== true) onGoalNeedsResume?.();
           break;
         }
+        case "run_stopped":
+          pushItem({ kind: "info", id: nextId(), text: stoppedText(d.source as string | null) });
+          break;
         case "live_preview_prompt": {
           // Sent from the live preview chat on the running web app: show the
           // typed words and the picked element, not the context block the agent
           // receives (core/live-preview.ts in ggcoder).
           const text = typeof d.text === "string" ? d.text : "";
           const element = typeof d.element === "string" && d.element ? d.element : null;
-          if (!text.trim() && !element) break;
+          const chips: AttachmentChip[] = element ? [{ kind: "file", name: element }] : [];
+          if (Array.isArray(d.attachments))
+            for (const a of d.attachments as Array<{ kind?: unknown; name?: unknown }>)
+              if (typeof a?.name === "string")
+                chips.push({ kind: a.kind === "video" ? "video" : "file", name: a.name });
+          const images = Array.isArray(d.images)
+            ? d.images.filter(
+                (src): src is string => typeof src === "string" && src.startsWith("data:image/"),
+              )
+            : [];
+          if (!text.trim() && chips.length === 0 && images.length === 0) break;
           stickToBottomRef.current = true;
           pushItem({
             kind: "user",
             id: nextId(),
             text,
-            ...(element ? { attachments: [{ kind: "file" as const, name: element }] } : {}),
+            at: Date.now(),
+            ...(images.length > 0 ? { images } : {}),
+            ...(chips.length > 0 ? { attachments: chips } : {}),
           });
           break;
         }
@@ -650,6 +925,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // live and let hook_armed hold text back once a gate is crossed.
           armedHooksRef.current.clear();
           heldTextRef.current = "";
+          if (heldSegRef.current) heldSegRef.current.dropped = true;
+          heldSegRef.current = null;
           thinkingStartRef.current = null;
           thinkingAccumRef.current = 0;
           setLiveToolFeed([]);
@@ -676,7 +953,26 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             turnEndedRef.current = false;
             endStreamingText();
           }
+          const offset = typeof d.offset === "number" ? d.offset : null;
+          if (streamingIdRef.current === null && heldTextRef.current === "") {
+            replyEndRef.current = 0;
+            replyLenRef.current = 0;
+          }
+          const holding = armedHooksRef.current.size > 0;
+          if (holding && heldTextRef.current === "") {
+            heldSegRef.current = { releasedTo: null, dropped: false };
+          }
+          const appAt = replyLenRef.current;
+          const missed = offset !== null && chunk !== "" && offset > replyEndRef.current;
           appendAssistant(chunk);
+          replyLenRef.current += chunk.length;
+          if (offset !== null) replyEndRef.current = offset + chunk.length;
+          if (missed) {
+            const target = holding ? heldSegRef.current : null;
+            const bubble = streamingIdRef.current;
+            if (target) fillReplyGap({ held: target }, appAt, offset, chunk);
+            else if (bubble !== null) fillReplyGap({ id: bubble }, appAt, offset, chunk);
+          }
           // Track plan-step completion for the activity bar. Accumulate the
           // run's assistant text (markers can split across deltas) and union in
           // any [DONE:n] step numbers seen so far.
@@ -739,6 +1035,11 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
               -(LIVE_TOOL_PANEL_ROWS * 2),
             ),
           );
+          if (inToolBlock(name)) {
+            const blockId = nextId();
+            const row: ToolRow = { toolCallId, name, args, status: "running", at: Date.now() };
+            setItems((prev) => withToolStart(prev, row, blockId));
+          }
           // Sub-agents also get a persistent, live feed in the transcript so the
           // user can watch parallel delegations by name + what each is doing.
           if (name === "subagent") {
@@ -865,8 +1166,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
               }),
             );
           }
-          // Update the entry in place to its done state — it stays in the pinned
-          // panel (mirrors ggcoder), it does NOT move into the transcript.
+          setItems((prev) => withToolEnd(prev, id, isError, result));
+          // The goal board's feed: the entry flips to done in place.
           setLiveToolFeed((prev) =>
             prev.map((entry) =>
               entry.toolCallId === id
@@ -894,6 +1195,18 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                 path: p.path,
               })),
             });
+          }
+          // Recordings (browser/device record → stop) play inline.
+          const videos = videosFromDetails(details);
+          if (videos.length > 0) {
+            endStreamingText();
+            pushItem({ kind: "videos", id: nextId(), videos });
+          }
+          // A Proof keeps one card that moves from plan to verdict.
+          const proof = proofFromDetails(details);
+          if (proof) {
+            endStreamingText();
+            setItems((prev) => upsertProof(prev, proof));
           }
           break;
         }
@@ -1036,6 +1349,12 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           );
           // Exit the tool panel (mirrors ggcoder).
           setLiveToolFeed([]);
+          {
+            const endedAt = Date.now();
+            const turnMs = runStartRef.current ? endedAt - runStartRef.current : 0;
+            const fromItemId = runFromItemRef.current;
+            setItems((prev) => withToolsClosed(prev, fromItemId, endedAt, turnMs));
+          }
           // Safety: clear any lingering image-generation placeholders in case
           // tool_call_end didn't fire (e.g. hard cancel mid-fetch).
           setItems((prev) => prev.filter((it) => it.kind !== "generating_image"));
@@ -1134,6 +1453,23 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
               : s,
           );
           break;
+        case "play_state":
+          if (isPlayState(d)) onPlayState?.(d);
+          break;
+        case "play_prompt":
+          // A message the daemon delivered (from the Lead, or a teammate's reply):
+          // no window sent it, so its bubble arrives here.
+          if (typeof d.text === "string") {
+            const play = playBubbleOf(d);
+            pushItem({
+              kind: "user",
+              id: nextId(),
+              text: d.text,
+              at: Date.now(),
+              ...(play ? { play } : {}),
+            });
+          }
+          break;
         case "goal_state":
           // The user started the goal: the window switches to its world view.
           setState((s) => {
@@ -1204,21 +1540,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // stays accurate even if implementation expands or rewrites `## Steps`.
           // It is authoritative over the approval-time count and local streamed
           // marker detection, both of which can be stale between tool calls.
-          const total =
-            typeof d.total === "number" && Number.isFinite(d.total)
-              ? Math.max(0, Math.floor(d.total))
-              : 0;
-          const completed = new Set(
-            Array.isArray(d.completed)
-              ? d.completed.filter(
-                  (step): step is number =>
-                    typeof step === "number" &&
-                    Number.isInteger(step) &&
-                    step >= 1 &&
-                    step <= total,
-                )
-              : [],
-          );
+          const { total, completed } = parsePlanProgress(d);
           planTotalRef.current = total;
           planDoneRef.current = completed;
           setPlanTotal(total);
@@ -1278,6 +1600,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         case "task_start":
           // A task run just opened a fresh session; show its title at the top of
           // the (already-cleared) transcript so the user sees what's running.
+          pushItem({ kind: "task", id: nextId(), title: String(d.title ?? "") });
+          break;
+        case "fix_all_step":
+          // A Fix all step opened a fresh session: head it with "Fix 3 of 41 · …", as a task run does.
           pushItem({ kind: "task", id: nextId(), title: String(d.title ?? "") });
           break;
         case "tasks_run_done":
@@ -1358,6 +1684,16 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             });
           });
           schedulePromotionEnd();
+          break;
+        }
+        case "pr_card": {
+          // A PR the agent, a sub-agent or the ship key opened, after the run's
+          // reply. The same PR again replaces its older card.
+          const card = d as unknown as PrCardData;
+          if (typeof card.url !== "string" || typeof card.number !== "number") break;
+          endStreamingText();
+          const item = prCardItem(card, nextId());
+          setItems((prev) => withPrCards(prev, [item]));
           break;
         }
         case "checkout_notice": {
@@ -1455,10 +1791,18 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           queueSnapshotRef.current = [];
           armedHooksRef.current.clear();
           heldTextRef.current = "";
+          if (heldSegRef.current) heldSegRef.current.dropped = true;
+          heldSegRef.current = null;
           // Its row is going away with the transcript; nothing left to show.
           if (streamingIdRef.current !== null) liveText.release(streamingIdRef.current);
           stickToBottomRef.current = true;
-          setItems([]);
+          {
+            // An Accept's reset: its decision row leads the fresh transcript,
+            // ahead of the implementation run that starts right behind it.
+            const decision = pendingPlanDecisionRef.current;
+            pendingPlanDecisionRef.current = null;
+            setItems(decision ? [{ kind: "plan_decision", id: nextId(), decision }] : []);
+          }
           // The empty transcript must show the welcome screen, not the previous
           // run's status (for example "cancelled").
           setStatus("ready");
@@ -1485,6 +1829,22 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           setAttachments([]);
           setQueuedCount(0);
           setQueuedMessages([]);
+          // The old session's title and file belong to it: the title row and
+          // the sidebar must not carry them into the new one. An accepted
+          // plan's build continues the same conversation, so its reset sends it.
+          {
+            const keptTitle =
+              typeof d.sessionTitle === "string" && d.sessionTitle.trim()
+                ? d.sessionTitle
+                : undefined;
+            // The new file, when the reset names it (the sidebar matches the window by it).
+            const nextPath = typeof d.sessionPath === "string" ? d.sessionPath : "";
+            // An accepted plan's build continues this conversation in a new file.
+            const lastPath = stateRef.current?.sessionPath;
+            if (typeof d.planTotal === "number" && lastPath && nextPath && lastPath !== nextPath)
+              continueSession(lastPath, nextPath);
+            setState((s) => (s ? { ...s, sessionTitle: keptTitle, sessionPath: nextPath } : s));
+          }
           endStreamingText();
           subagentGroupIdRef.current = null;
           subagentGroupByAgentRef.current.clear();
@@ -1527,10 +1887,15 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                       : s.gitHubRepoUrl,
                   gitHubCI:
                     d.gitHubCI !== undefined ? (d.gitHubCI as AgentState["gitHubCI"]) : s.gitHubCI,
-                  projectHealth: d.projectHealth !== undefined ? d.projectHealth : s.projectHealth,
                   additionalRoots: (d.additionalRoots as string[] | undefined) ?? s.additionalRoots,
                   worktreeOf:
                     d.worktreeOf !== undefined ? (d.worktreeOf as string | null) : s.worktreeOf,
+                  ggWorktreeOf:
+                    d.ggWorktreeOf !== undefined
+                      ? (d.ggWorktreeOf as string | null)
+                      : s.ggWorktreeOf,
+                  play: (d.play as boolean | undefined) ?? s.play,
+                  sessionPath: (d.sessionPath as string | undefined) ?? s.sessionPath,
                 }
               : s,
           );
@@ -1542,11 +1907,13 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       }
     },
     [
+      onPlayState,
       handleKenEvent,
       handleAutopilotEvent,
       handleShellEvent,
       handleActivityEvent,
       appendAssistant,
+      fillReplyGap,
       pushItem,
       finalizeThinking,
       endStreamingText,
@@ -1582,13 +1949,45 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       planTotalRef,
       planReviewPathRef,
       pendingPlanTotalRef,
+      pendingPlanDecisionRef,
       stickToBottomRef,
       liveText,
       openPlanReview,
+      restoreSessionProgress,
       onGoalNeedsResume,
       onRunEnd,
     ],
   );
 
   return { handleEvent, pushItem, endStreamingText };
+}
+
+function isPlayState(value: unknown): value is PlayState {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Partial<PlayState>;
+  return Array.isArray(v.channels) && Array.isArray(v.requests);
+}
+
+/** The Play label a delivered prompt's frame carries, or null. */
+export function playBubbleOf(d: Record<string, unknown>): PlayBubble | null {
+  for (const [key, kind] of [
+    ["playMessage", "message"],
+    ["playReply", "reply"],
+  ] as const) {
+    const value = d[key];
+    if (typeof value === "object" && value !== null) {
+      const { from, title, project, sessionPath } = value as Record<string, unknown>;
+      if (typeof from === "string" && from) {
+        return {
+          kind,
+          from,
+          // A job's short title, and a reply's coder session (its Open work link).
+          ...(typeof title === "string" && title.trim() ? { title: title.trim() } : {}),
+          ...(typeof project === "string" && project ? { project } : {}),
+          ...(typeof sessionPath === "string" && sessionPath ? { sessionPath } : {}),
+        };
+      }
+    }
+  }
+  return null;
 }

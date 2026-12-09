@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { Text, Box } from "ink";
 import { useTheme } from "../theme/theme.js";
 import { useBlink } from "../hooks/useBlink.js";

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 /**
  * Light / dark appearance. The choice is per machine (localStorage, which every
@@ -43,7 +45,31 @@ function systemQuery(): MediaQueryList | null {
     : null;
 }
 
+/** The theme the native window takes: the app's choice, or the system's on auto. */
+export function windowTheme(pref: ColorSchemePref): ColorScheme | null {
+  return pref === "auto" ? null : pref;
+}
+
+let windowThemeSet: ColorScheme | null | undefined;
+
+/**
+ * macOS draws the window's frosted backing in the window's own appearance, so
+ * a light app on a dark Mac would sit on dark glass and read as muddy grey.
+ * The window takes the app's choice; on auto it follows the system again.
+ */
+function syncWindowTheme(pref: ColorSchemePref): void {
+  const theme = windowTheme(pref);
+  if (theme === windowThemeSet || !isTauri()) return;
+  windowThemeSet = theme;
+  getCurrentWindow()
+    .setTheme(theme)
+    .catch(() => {
+      windowThemeSet = undefined;
+    });
+}
+
 function apply(pref: ColorSchemePref): void {
+  syncWindowTheme(pref);
   const scheme = resolveColorScheme(pref, systemQuery()?.matches ?? true);
   document.documentElement.dataset.theme = scheme;
   document.documentElement.style.colorScheme = scheme;

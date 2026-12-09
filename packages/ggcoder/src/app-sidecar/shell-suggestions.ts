@@ -2,22 +2,16 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { withFileLock } from "@kenkaiiii/gg-core";
-import { atomicWrite } from "../core/session-storage.js";
+import { atomicWrite } from "@kenkaiiii/gg-engine/internal/core/session-storage.js";
 import { projectModelKey } from "./app-settings.js";
+import type { ShellSuggestion } from "@kenkaiiii/gg-protocol";
+export type { ShellSuggestion };
 
 /**
  * What the `!` picker offers: commands the user already ran in this project
  * (most used first) and commands that fit the project (its git repo, package
  * scripts, build tool) for one they haven't run yet.
  */
-
-export interface ShellSuggestion {
-  command: string;
-  /** Times the user ran it in this project; 0 for a project suggestion. */
-  count: number;
-  /** Where a never-run suggestion comes from, e.g. "package.json". */
-  source?: string;
-}
 
 interface HistoryEntry {
   command: string;

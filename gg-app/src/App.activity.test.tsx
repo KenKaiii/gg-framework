@@ -1,0 +1,206 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentState, HistoryEntry, SidecarEvent } from "./agent";
+import { WORKING_WORDS } from "./WorkingLine";
+
+// The real app: tool blocks, the working line and history, driven by sidecar events.
+mockWindows("main");
+mockIPC(() => new Promise(() => {}));
+const { default: App } = await import("./App");
+const agent = await import("./agent");
+
+const scrollToDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTo");
+const matchMediaDescriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
+beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
+  // Reduced motion: the working line goes at once instead of after its fade.
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: (query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      onchange: null,
+      dispatchEvent: () => false,
+    }),
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  clearMocks();
+  localStorage.clear();
+  if (scrollToDescriptor)
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", scrollToDescriptor);
+  else Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+  if (matchMediaDescriptor) Object.defineProperty(window, "matchMedia", matchMediaDescriptor);
+  else Reflect.deleteProperty(window, "matchMedia");
+});
+
+// What this window last told the others it's doing (report_window_session).
+const reports: Array<{ status: string }> = [];
+
+function harness(history: HistoryEntry[] = []): { emit: (event: SidecarEvent) => void } {
+  reports.length = 0;
+  const listeners = new Set<(event: SidecarEvent) => void>();
+  vi.spyOn(agent, "subscribe").mockImplementation((listener) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  });
+  vi.spyOn(agent, "hasModelSource").mockResolvedValue(true);
+  const state: AgentState = {
+    cwd: "/workspaces/activity",
+    mode: "code",
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+    running: false,
+  };
+  mockWindows("main");
+  mockIPC((command, args) => {
+    switch (command) {
+      case "report_window_session":
+        reports.push((args as { report: { status: string } }).report);
+        return null;
+      case "window_restore_target":
+        return { mode: "code", cwd: state.cwd, sessionPath: null };
+      case "sidecar_port":
+        return 12345;
+      case "agent_state":
+        return state;
+      case "agent_models":
+        return { models: [{ id: state.model, provider: state.provider }] };
+      case "agent_commands":
+        return { commands: [] };
+      case "agent_tasks":
+        return { tasks: [] };
+      case "agent_history":
+        return { history };
+      case "plugin:log|log":
+        return null;
+      default:
+        return new Promise(() => {});
+    }
+  });
+  return {
+    emit: (event) => {
+      for (const listener of listeners) listener(event);
+    },
+  };
+}
+
+// The app boots (state, history, models) before the first row shows; a loaded suite is slow.
+const APP_BOOT_MS = 5_000;
+const ev = (type: string, data: Record<string, unknown> = {}): SidecarEvent =>
+  ({ type, data }) as SidecarEvent;
+const word = () => document.querySelector(".working-word")?.textContent ?? null;
+
+describe("GG's activity in the chat", () => {
+  it("reopens a session's tool calls as a folded block that opens to its rows", async () => {
+    harness([
+      { role: "user", text: "fix the build", at: 1_000 },
+      {
+        role: "assistant",
+        text: "",
+        tools: {
+          calls: [
+            { id: "a", name: "bash", args: { command: "pnpm test" }, isError: false, result: "ok" },
+            { id: "b", name: "read", args: { file_path: "src/a.ts" }, isError: false },
+          ],
+          turnMs: 12_000,
+        },
+      },
+      { role: "assistant", text: "Fixed.", at: 13_000 },
+    ] as HistoryEntry[]);
+    render(<App />);
+    const head = await screen.findByRole(
+      "button",
+      { name: "Ran 1 command · read 1 file" },
+      { timeout: APP_BOOT_MS },
+    );
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    // The turn's time sits under its final reply, not on the block above it.
+    const worked = screen.getByText("Worked for 12s · ran 1 command · read 1 file");
+    expect(worked.closest(".assistant-text")?.textContent).toContain("Fixed.");
+    expect(screen.queryByText("pnpm test")).toBeNull();
+    fireEvent.click(head);
+    expect(screen.getByText("pnpm test")).toBeTruthy();
+    expect(screen.getByText("src/a.ts")).toBeTruthy();
+  });
+
+  it("keeps one word for the turn while it writes and runs tools, and folds the block when it ends", async () => {
+    const { emit } = harness();
+    render(<App />);
+    await screen.findByRole("combobox", undefined, { timeout: APP_BOOT_MS });
+    act(() => emit(ev("run_start")));
+    await waitFor(() => expect(word()).not.toBeNull());
+    const first = word();
+    expect(WORKING_WORDS).toContain(first);
+    act(() => emit(ev("text_delta", { text: "Running the tests." })));
+    act(() =>
+      emit(
+        ev("tool_call_start", { toolCallId: "t1", name: "bash", args: { command: "pnpm test" } }),
+      ),
+    );
+    const live = await screen.findByRole("button", { name: "Ran 1 command" });
+    expect(live.getAttribute("aria-expanded")).toBe("true");
+    expect(word()).toBe(first);
+    act(() => emit(ev("tool_call_end", { toolCallId: "t1", result: "ok" })));
+    act(() => emit(ev("run_end", {})));
+    await waitFor(() => expect(document.querySelector(".working-line")).toBeNull());
+    const folded = await screen.findByRole("button", { name: /^Worked for \d+s · ran 1 command$/ });
+    expect(folded.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("gives Ken's turn the same words in his colour", async () => {
+    const { emit } = harness();
+    render(<App />);
+    await screen.findByRole("combobox", undefined, { timeout: APP_BOOT_MS });
+    act(() => emit(ev("ken_run_start")));
+    await waitFor(() => expect(WORKING_WORDS).toContain(word()));
+    expect(document.querySelector(".working-line")?.getAttribute("data-who")).toBe("ken");
+    act(() => emit(ev("ken_run_end")));
+    await waitFor(() => expect(document.querySelector(".working-line")).toBeNull());
+  });
+
+  it("reports a usage or rate limit as Hit a limit, and any other error as failed", async () => {
+    const { emit } = harness();
+    render(<App />);
+    await screen.findByRole("combobox", undefined, { timeout: APP_BOOT_MS });
+    const lastStatus = () => reports[reports.length - 1]?.status;
+    act(() => emit(ev("run_start")));
+    act(() => emit(ev("error", { headline: "Usage limit reached", reason: "usage_limit" })));
+    act(() => emit(ev("run_end", { failed: true })));
+    await waitFor(() => expect(lastStatus()).toBe("limited"));
+    act(() => emit(ev("run_start")));
+    act(() => emit(ev("error", { headline: "Something broke" })));
+    act(() => emit(ev("run_end", { failed: true })));
+    await waitFor(() => expect(lastStatus()).toBe("bad"));
+  });
+
+  it("says in the chat when a read-only turn leaves earlier work unchecked", async () => {
+    const { emit } = harness();
+    render(<App />);
+    await screen.findByRole("combobox", undefined, { timeout: APP_BOOT_MS });
+    act(() => emit(ev("run_start")));
+    act(() =>
+      emit(
+        ev("run_end", {
+          verification: "failed",
+          turnVerification: { changed: false, verification: "not_recorded" },
+        }),
+      ),
+    );
+    expect(
+      await screen.findByText(
+        "Earlier checks in this session failed, and this turn didn't change that.",
+      ),
+    ).toBeTruthy();
+  });
+});

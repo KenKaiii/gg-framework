@@ -6,9 +6,10 @@
  * subcommand) before reaching the worker dispatch: ~210 ms of every child's
  * cold start. This entry loads only what a child runs. The desktop bundle has
  * no sibling file and keeps falling back to the sidecar bundle itself (see
- * `resolveSubAgentCliEntry`).
+ * `subagent-entry-path.ts`).
  */
 import { PerformanceObserver, performance } from "node:perf_hooks";
+import "./subagent-entry-path.js";
 
 // Same guards as cli.ts: abort races must not crash a child on Node 25+, and
 // performance entries must not accumulate across a long child run.

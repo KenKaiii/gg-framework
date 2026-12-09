@@ -23,17 +23,19 @@ pnpm build
 pnpm --filter gg-app tauri dev
 ```
 
-The desktop app in dev mode loads the engine from `packages/ggcoder/dist/`, so run `pnpm build` again (and restart the app) after changing anything under `packages/`. Changes in `gg-app/src` hot-reload.
+The desktop app in dev mode loads the engine from `packages/ggcoder/dist/` (and the packages it uses from their `dist/`), so run `pnpm build` again (and restart the app) after changing anything under `packages/`. Changes in `gg-app/src` hot-reload.
 
 ## Where things live
 
-| Path                 | What it is                                                        |
-| -------------------- | ----------------------------------------------------------------- |
-| `gg-app/`            | The desktop app: React UI and the Rust (Tauri) shell              |
-| `packages/gg-ai/`    | AI provider connections and streaming                             |
-| `packages/gg-agent/` | The agent loop and tool running                                   |
-| `packages/gg-core/`  | Models, auth, local models and other shared pieces                |
-| `packages/ggcoder/`  | Sessions, tools, prompts, the CLI and the engine the app talks to |
+| Path                    | What it is                                                 |
+| ----------------------- | ---------------------------------------------------------- |
+| `gg-app/`               | The desktop app: React UI and the Rust (Tauri) shell       |
+| `packages/gg-ai/`       | AI provider connections and streaming                      |
+| `packages/gg-agent/`    | The agent loop and tool running                            |
+| `packages/gg-core/`     | Models, auth, local models and other shared pieces         |
+| `packages/gg-engine/`   | Sessions, tools, prompts, skills and MCP: the engine       |
+| `packages/gg-protocol/` | Types for the HTTP contract between the app and the engine |
+| `packages/ggcoder/`     | The CLI and the sidecar the app talks to                   |
 
 Read [CONTEXT.md](CONTEXT.md) for the project's vocabulary before naming new things. The desktop app is the main product, so user-facing changes need to work there, not only in the CLI.
 
@@ -51,7 +53,7 @@ Read [CONTEXT.md](CONTEXT.md) for the project's vocabulary before naming new thi
    pnpm test
    ```
 
-5. If your change affects a published package (`gg-ai`, `gg-agent`, `gg-core` or `ggcoder`), add a changeset with `pnpm changeset` and describe the change for users.
+5. If your change affects a published package (`gg-ai`, `gg-agent`, `gg-core`, `gg-protocol`, `gg-engine` or `ggcoder`), add a changeset with `pnpm changeset` and describe the change for users.
 6. Open a pull request and fill in the template.
 
 ## Versioning

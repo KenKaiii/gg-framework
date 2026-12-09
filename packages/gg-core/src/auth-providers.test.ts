@@ -121,7 +121,7 @@ describe("Anthropic auth methods", () => {
     expect(methods.map((m) => m.method)).toEqual(["oauth", "apikey"]);
     expect(methods[0]!.label).toBe("Sign in with Claude");
     expect(methods[0]!.when).toMatch(/Claude Code/);
-    expect(methods[0]!.when).toMatch(/downloads/);
+    expect(methods[0]!.when).toMatch(/downloads/i);
     expect(methods[1]!.label).toBe("Anthropic API key");
   });
 });

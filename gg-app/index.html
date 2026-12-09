@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-booting>
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
@@ -10,13 +10,27 @@
     <style id="app-style-nonce">
       html,
       body {
-        background: #111217;
+        background: #27282b;
+      }
+      /* The launch splash (BootSplash.tsx) covers the app until its first page is ready. */
+      #boot {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      html[data-booting] body > :not(#boot) {
+        opacity: 0;
+        pointer-events: none;
       }
     </style>
   </head>
 
   <body>
     <div id="root"></div>
+    <div id="boot" data-tauri-drag-region></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

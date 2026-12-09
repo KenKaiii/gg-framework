@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { slowRevParseGit } from "../test-support/slow-git.js";
+import { slowRevParseGit } from "@kenkaiiii/gg-engine/internal/test-support/slow-git.js";
 import { readGitState, resolveGitCwd } from "./git-target.js";
 
 const execFileAsync = promisify(execFile);
@@ -95,6 +95,29 @@ describe("readGitState", () => {
       });
     },
   );
+
+  it("answers for a folder with no .git above it without running git", async () => {
+    // Chat and Motion folders: four git processes per open bought nothing.
+    const cwd = await mkdtemp(path.join(tmpdir(), "gg-git-target-nogit-"));
+    tempDirs.push(cwd);
+    vi.stubEnv("PATH", "");
+    expect(await readGitState(cwd)).toEqual({
+      branch: null,
+      isRepo: false,
+      dirtyFileCount: 0,
+      gitHubSlug: null,
+      settled: true,
+    });
+  });
+
+  it.skipIf(process.platform === "win32")("still reads git for a subfolder of a repo", async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), "gg-git-target-sub-"));
+    tempDirs.push(cwd);
+    await execFileAsync("git", ["init", "-q"], { cwd });
+    const sub = path.join(cwd, "pkg");
+    await mkdir(sub);
+    expect(await readGitState(sub)).toMatchObject({ isRepo: true, settled: true });
+  });
 
   it("is settled for a folder git says is not a repo", async () => {
     const cwd = await mkdtemp(path.join(tmpdir(), "gg-git-target-plain-"));

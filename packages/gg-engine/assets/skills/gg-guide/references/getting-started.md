@@ -1,0 +1,309 @@
+# Getting started with the GG Coder desktop app
+
+## Contents
+
+- First run and setup
+- The window: rail, sidebar and title row
+- Session status marks
+- Home
+- Projects
+- Windows
+- Menu-bar (tray) menu
+- Updates
+- What's new
+- About
+- Keep awake, sound and appearance
+- Zoom
+- Keyboard shortcuts
+- Common questions
+
+## First run and setup
+
+- While the app loads, a "GG" splash forms from coral dust, then dissolves as the window appears. With reduced motion, a background window or the **Home animation** switch off (**Settings** › **General** › **Effects**), it shows a still "GG" and swaps straight to the app.
+- A new window opens on Home, with "New session" in its title row.
+- Two things must be set up before you can start a session: a workspace folder and a connected AI provider. Until then, Home shows a suggestion card for the missing step:
+  - **Choose the folder where your projects live.** opens **Settings** › **General**.
+  - **Connect an AI provider to start working.** opens **Settings** › **AI Providers**.
+- Clicking a mode on the icon rail (**Code**, **Chat**, **Goal**, **Motion**) before setup is done also sends you to the missing step:
+  - With no folder set, it says "Set a workspace folder first." and opens **General**.
+  - With a folder but no provider, it says "Connect an AI provider first." and opens **AI Providers**.
+- On **General**, the **Project folder** section sets where new projects are created. Click **Choose…** or type a path. It saves straight away.
+- **AI Providers** lists every supported provider. Sign in with OAuth, an API key, or both, depending on the provider.
+- Home re-checks setup whenever its window gets focus, so you don't need to restart after signing in.
+
+## The window: rail, sidebar and title row
+
+Every window has the same layout: a narrow icon rail on the left, the session sidebar beside it, and the main panel with a title row on top. On macOS the window buttons sit on the title row's line; drag the title row (or the strip above the sidebar) to move the window, and double-click it to zoom. Settings keeps the icon rail too, with its own list in place of the session sidebar. On macOS the window is frosted glass. A new window opens at 1280×820.
+
+The icon rail, top to bottom (point at a button for its name):
+
+- **+**: starts something new in the mode the sidebar shows. Its name follows that mode: **New session** in Code (back to Home), **New chat** in Chat (a fresh chat), **New goal** in Goal (the **New goal** page), **New video** in Motion (a fresh video session) and **New channel** in Play (the **New channel** dialog).
+- A divider, then the five modes:
+  - **Play**: your channels, where you talk to each channel's captain and it sends work to a coder per project. See the Play section of the Chat, Motion, Goals and Play page.
+  - **Code**: its start page, with your projects in the sidebar.
+  - **Chat**: a fresh chat, straight away.
+  - **Goal**: the **New goal** page.
+  - **Motion**: a fresh video session, straight away.
+  - Each mode's earlier sessions are listed in the sidebar. If this window already has a session of that mode open, its own mode button goes back to it; a session you leave keeps working in the background.
+- A divider, then **Project checklist**: the open project's Checklist. It only works in a code project.
+- The rail looks the same whether the sidebar is shown or hidden. In a narrow window, the sidebar key slides the session sidebar out from the rail, over the chat; click outside it or press Esc to close it.
+- **Settings**, at the bottom. Pressing it again while in Settings goes back to the page you were on.
+
+The session sidebar, top to bottom:
+
+- The mode's name sits in the title row, just right of the sidebar toggle: **GG Coder**, **GG Chat**, **GG Goals** or **GG Motion**, in pixel letters, following the mode the sidebar shows. In a very narrow window it hides while the sidebar is hidden, to leave room for the session's title.
+- A **Search** field (**Search sessions**), always open, level with the **+** on the icon rail. It filters projects and sessions by name. Escape clears it, and a second Escape leaves the field.
+- To start something new, use the **+** at the top of the icon rail. A window too narrow for the rail has the same **+** in its title row.
+- What follows depends on the mode picked on the icon rail, or the open session's mode:
+  - **Chat**: **Chats**, your chats newest first.
+  - **Goal**: **Goals**, by name, each with its state (working, needs you, done).
+  - **Motion**: **Videos**, your video sessions.
+  - **Code** (and Home or Settings): **Now**, **Pinned**, **Projects** and **Quiet**, below.
+    Each row opens like a session row. A window that has one open shows its live state on that row.
+- Each session row has two lines: its title, then its state in words (**Working**, **Needs you**, **Failed**, **Done**, **Stopped** or **Idle**) with its mark, then where it belongs and how long ago, for example "Done · 2h ago".
+- **Now** (Code only) shows at the top when something is live in any project: sessions working, waiting on you, finished while you weren't looking (bright until you open them), and new sessions not saved yet. Needs you comes first, then working, failed and done. Each row names its project. The count beside **Now** turns coral when something needs you. It shows 8 at first; **Show more** lists the rest. When nothing is live, **Now** isn't shown.
+- A session sits in one place only: in **Now** while it's live, else in **Pinned** if pinned, else under its project. A finished session leaves **Now** once you've opened it and moved on. The session open in this window stays where it was when you opened it, so it never slides away while you use it; it moves when you switch to another.
+- **Projects**, with **New** (**Create a new project folder**: name it, and it's made in your project folder and a session starts there) and a + button (**Open a project**) that asks for a project folder and starts a session in it. Under it, each project shows its critter mark and its sessions from the last two days, up to three. Older ones wait behind "N older". A project with sessions in **Now** shows how many need you (?) and how many are working beside its name. A project's critter walks while one of its sessions is working.
+- **Quiet** (folded at first) holds projects with nothing live and nothing from the last two days. Click it to open it.
+- Click the **Projects** heading to fold the whole list away, and click it again to bring it back. The sidebar remembers this.
+- **Pinned** appears at the top of the sidebar once you pin something, in every mode: pinned sessions and projects in Code, pinned chats in Chat, pinned goals in Goal, pinned videos in Motion. Pinned things stay there in the order you pinned them. A pinned session moves out of its project into **Pinned**, with its project's name beside it. The **Pinned** heading folds the same way as **Projects**, and so do the **Chats**, **Goals** and **Videos** headings.
+- Click a project's row to fold its sessions away, and click again to show them. A chevron on the row shows which way it is. The choice is remembered on this computer. A project with no sessions yet opens its session list instead.
+- Point at a project to see two buttons. The + (tooltip **New session here**; screen readers hear "New session in" and the project name) opens that project's session list, where you start a new session or pick an earlier one. The … (tooltip **More**) opens the project's menu.
+- The project's menu (the … button, or right-click the project) has **New session**, **Fold sessions** (or **Show sessions**), **Pin** (or **Unpin**), **Reveal in Finder** (**Open folder** on Windows and Linux), **Copy path** and **Remove from list**.
+- **Remove from list** takes the project off the sidebar. Its folder and files stay on your computer. To bring it back, open its folder again with the + next to **Projects**.
+- Right-click a session for **Rename**, **Pin** (or **Unpin**), **Open** (or **Go to its window** when another window has it), **Open in new window**, **Copy title**, **Copy file path**, **Archive** (or **Unarchive**) and **Delete…**. Each item shows a letter you can press while the menu is open; Escape closes it.
+- **Rename** gives the session a title of your own, shown in the sidebar and the session lists.
+- **Pin** moves a session, chat, goal or video into **Pinned** at the top of the sidebar. Pins are remembered on this computer. Right-clicking a goal offers **Pin**, **Open**, **Copy title** and **Delete…**, which deletes the whole goal and its conversation after you confirm (your attached folders and files aren't touched, and it can't be undone). It's greyed out while the goal is open in another window or still working.
+- **Archive** hides a session from the sidebar without deleting anything. Once something is archived, the session and project menus offer **Show archived sessions** (archived rows show dimmed) and **Hide archived sessions**.
+- **Delete…** asks first, then moves the whole conversation, with its saved images, to GG Coder's trash folder (`~/.gg/trash/sessions`). To bring it back, move its files back where they were. You can delete the session open in this window: the window first moves to a fresh session in the same folder (for a goal, to the **New goal** page). It's greyed out while the session is open in another window ("Close its window first") or still working ("Stop it first").
+- Opening a session keeps its done check until it starts working again, and a session's mark fades from one state to the next.
+- While you search, every match shows, even in folded projects.
+- Each open session is listed once. Its tooltip says "Open here" or "Open in another window".
+- At the bottom, your plan usage when the provider reports it, for example "5h usage 42%". While an app update is out, a green "Update ready v<version>" key takes its place (see Updates).
+
+Clicking a session in the sidebar:
+
+- If it's open in another window, that window comes to the front.
+- Otherwise it opens here, even while this window is working. The session you leave keeps working in the background: its row keeps the turning ring, and clicking it again picks it back up where it is. It stops on its own once it finishes.
+- Modes on the rail and **New session** work the same way: you can always move on, and nothing that's working is stopped.
+
+Showing and hiding the sidebar:
+
+- The toggle at the top left reads "Hide sidebar (⌘B)" or "Show sidebar (⌘B)". The shortcut is Cmd/Ctrl+B. Your choice is remembered.
+- Under 1000px wide, the window shows just the rail. Under 640px (for example tiled windows), it shows just a title row and the chat. In both cases the toggle opens the sidebar over the chat; Escape or clicking outside it closes it again.
+- Settings has its own list in place of the sidebar (beside the icon rail), so it has no toggle.
+
+The title row:
+
+- From the left: the session's status mark (see below), the project folder name, then the session title (its first prompt).
+- Click the folder name to open the folder. Its tooltip shows the branch, uncommitted files and GitHub issues.
+- On the right: **Commit** in a code project with changes, and the goal's readout with pause/play in a started Goal.
+- The row is frosted, so the chat scrolls underneath it.
+
+## Session status marks
+
+Each session row in the sidebar starts with a status mark. The title row and the status line above the message box use the same marks.
+
+| Mark           | Meaning                                     |
+| -------------- | ------------------------------------------- |
+| A turning ring | Working                                     |
+| ?              | Needs you (the row also says **Needs you**) |
+| ×              | Failed (the row also says **Failed**)       |
+| ✓              | Done                                        |
+| Blank          | Nothing has run yet                         |
+
+Sessions open in any window show their live status, so you can see from one window what the others are doing.
+
+## Home
+
+A fresh window shows Home, and so does an empty session before your first message.
+
+- Top: an ASCII icosahedron turning over a dissolving phrase that cycles through LET'S HAVE SOME FUN, LET'S MAKE SOME MONEY, LET'S SHIP SOMETHING and LET'S BREAK NOTHING. Your projects' critters pace on ASCII ground below it.
+- The phrase's animation can be switched off in **Settings** › **General** › **Effects** with the **Home animation** switch. With it off, Home shows a still frame.
+- Below that, suggestion cards. They are hidden when there's nothing to suggest.
+
+On a fresh window:
+
+- The setup cards above if setup isn't done. Once it is, up to three "Pick up where you left off in <project>." cards, one per recent project.
+- The installed version (for example "v0.122.0"), a **What's new** link and, while an update is out, an "Update to v<version>" key.
+- A start key at the bottom, **Open a project to start a session**, which asks for a project folder.
+
+In an empty code session:
+
+- Cards built from the project, for example "Fix the failing <check> check in <project>.", "Review and commit the 3 changed files." and "Triage the 5 open GitHub issues by size.". The commit card runs a commit; the others fill the message box so you can edit before sending.
+- The message box below, as usual. Home disappears as soon as you send your first message.
+
+## Projects
+
+- **Code** on the icon rail shows its start page (or goes back to the open code session). Your projects are listed in the sidebar: point at one and click its + to start a session there.
+- To open a folder that isn't listed, click the + next to **Projects** in the sidebar (**Open a project**) or the start key on Home, **Open a project to start a session**. Pick any folder and a fresh session starts in it. There's no separate project list.
+- A project's full session list: right-click it in the sidebar and choose **All sessions**, or use **All sessions** in the **More** panel of a code window.
+  - **+ New session** starts fresh, and "Search sessions…" searches its whole history.
+  - Clicking an earlier session resumes it.
+  - A Claude Code or Codex conversation is quietly imported and opens as a GG Coder session.
+- To make a new project, create its folder in the folder picker (or in Finder or Explorer), then open it.
+- Each project also appears in the sidebar under **Projects** with its own critter mark and recent sessions. The critter is picked from the project's folder, so it stays the same in every window. Click the project's row to fold or show its sessions, or the + that appears when you point at it to open its session list.
+
+## Windows
+
+- Each window holds its own project, chat, goal or video session.
+- Cmd/Ctrl+N opens a new window on Home.
+- Clicking a session in the sidebar while this window is working opens it here; the working one carries on in the background (see above).
+- Inside a session, **Arrange** in the **More** panel (the ⋯ key on the bottom bar) lays out windows. Its options:
+  - **2 windows**, **4 windows** or **6 windows** sets the app up as a grid of that many windows.
+  - **Auto-arrange all** tidies every open window into a grid.
+- Escape closes the layout menu.
+- Closing a window whose agent is still working asks **Close this window?** first; **Cancel** keeps it open and **Close window** stops the agent.
+- On macOS, closing the last window (Cmd+W or its close button) only hides it; click the Dock icon to bring it back. Cmd+Shift+T reopens the most recently closed window at its session.
+- On Windows and Linux, closing the last window quits the app, so it asks **Quit GG Coder?** first while agents are working.
+- On macOS, Cmd+Q needs a hold: keep holding it for about 1.5 seconds while GG forms and a bar fills, and the app quits. Let go early and it stays open. While agents are working the overlay says how many will stop.
+- Choosing **Quit GG Coder** from the app menu asks **Quit GG Coder?** while agents are working, listing what would stop, and quits at once otherwise.
+- On relaunch (including the restart after an update), each window reopens with its mode, project folder and session, at its last position and size. A window whose folder no longer exists is skipped. If nothing can be restored, a single window opens on Home.
+
+## Menu-bar (tray) menu
+
+- On macOS the app puts a "G" icon in the menu bar; on Windows it's in the notification area. Linux has no tray icon.
+- While sessions are live, the menu starts with up to eight of them: "Needs you · <title>" for ones waiting on you, then "Running · <title>" for ones working. Click one to bring its window forward, or to open a session working in the background in a new window. On macOS the number of live sessions shows next to the icon.
+- The menu items, top to bottom:
+  - "Update now → v<version>" (only when an update is available; installs it and restarts)
+  - "New chat session" (opens a fresh chat)
+  - "New code session" (opens Code's start page)
+  - "Remote" (turns Remote, the Telegram connection, on; reads "Remote · Turn off" while it's running, and then turns it off)
+  - "Settings" (opens Settings)
+- With exactly one window open, the new-session items use it. With several open, they open a new window so no one's work is replaced. If no window is open, one is opened.
+
+## Updates
+
+- The app checks for updates in the background about once an hour.
+- When one is out, Home shows an "Update to v<version>" key next to **What's new**. In a workspace, the sidebar shows a green "Update ready v<version>" key in place of the usage line. Clicking either installs the update and restarts the app. There's no update bar under the message box.
+- While installing, the Home key reads "Updating" with a percentage, and the sidebar key fills an ASCII bar with a percentage, then reads "Restarting…" and the app restarts.
+- If the install fails, the sidebar shows **Update failed** with **Retry**, and a **Download** key that opens the latest release page on GitHub.
+- The tray's "Update now" item does the same install.
+
+## What's new
+
+- **What's new** on Home opens a separate window centred on your screen: the turning ASCII icosahedron over "What's new in GG Coder v<version>", the latest release's notes on a board (**New this time**), and an **Earlier updates** list below it.
+- Close it with Escape, Enter, the × (**Close**) or the **Got it** button.
+- After an update restarts the app, the What's new window opens once by itself, headed **Fresh off the press** with a **Let's go** button. It does not open on a fresh install.
+
+## About
+
+- **Settings** › **About** has:
+  - a short line from Ken, who builds GG Coder, typed out at the top; click it to go to the next line
+  - **Ken**: **Learn with Ken on Skool** (**Open Skool**) and **YouTube** (**Watch**)
+  - **Releases**: four figures (**Your version**, **Releases**, **CLI since**, **App since**), then a calendar with one square per day since the first app release, in grey steps from **Less** to **More** (brighter means more releases). Point at a day, or move to it with the arrow keys, to read what shipped. **Read every release** opens all the release notes.
+  - **Licence**: GNU AGPL-3.0 (no warranty) with a **Source code** link, and **Credits**
+
+## Keep awake, sound and appearance
+
+All are in **Settings** › **General**.
+
+- **Window**: **Appearance** has three pictures, **Light**, **Dark** and **Auto** (follows your computer). Applies to every window at once.
+- **Effects**: the **Sound** switch turns all sound effects on or off, the **Notifications** switch turns system notifications on or off, and the **Home animation** switch turns Home's dissolving title on or off (off shows a still frame). All three are remembered on this computer.
+- Notifications (on by default) only come while GG Coder isn't the app in front. They tell you when a session needs you (a question or a plan to review), stops with an error, finishes a run that took a minute or more (not chats), or stops working in the background. They wait a few seconds first, so autopilot's next round or a quick answer cancels them, and several at once share one notification. The first one asks your computer for permission. Clicking one brings GG Coder forward.
+- **Power**: the **Keep awake** switch stops the computer sleeping while the agent works. It's on by default and takes effect immediately, even mid-run. The screen can still turn off.
+
+## Zoom
+
+- Cmd/Ctrl + = (or +) zooms in, 5% per press. Cmd/Ctrl + - zooms out. Cmd/Ctrl + 0 resets to 100%.
+- Zoom ranges from 50% to 200%. The level flashes briefly in the middle of the window.
+- The level is shared by every window and kept after a restart.
+
+## Keyboard shortcuts
+
+On macOS use Cmd; on Windows and Linux use Ctrl.
+
+| Shortcut              | Action                                                                                                   |
+| --------------------- | -------------------------------------------------------------------------------------------------------- |
+| Cmd/Ctrl+N            | New window                                                                                               |
+| Cmd/Ctrl+`            | Next window                                                                                              |
+| Cmd/Ctrl+Shift+`      | Previous window                                                                                          |
+| Cmd/Ctrl+Shift+A      | Auto-arrange all windows                                                                                 |
+| Cmd+W (macOS)         | Close the window                                                                                         |
+| Cmd+Shift+T (macOS)   | Reopen the most recently closed window                                                                   |
+| Hold Cmd+Q (macOS)    | Quit after about 1.5 seconds                                                                             |
+| Cmd/Ctrl+B            | Show or hide the sidebar                                                                                 |
+| Cmd/Ctrl + = / - / 0  | Zoom in / out / reset                                                                                    |
+| Enter                 | Send a message (in the composer)                                                                         |
+| Shift+Enter           | New line in the composer                                                                                 |
+| Up / Down             | Recall earlier prompts in the composer                                                                   |
+| Tab or Enter          | Pick the highlighted item in the `/` or @ menu                                                           |
+| Escape                | Stop the running reply; close a menu, dialog, the sidebar opened over the chat, or the What's new window |
+| 1–9                   | Pick an answer on a question card (when the composer is empty)                                           |
+| Enter                 | Confirm in the Initialize Git dialog                                                                     |
+| Cmd/Ctrl+Enter        | Create, in the new goal dialog                                                                           |
+| Arrow keys, Home, End | Move through dropdowns, the window layout menu and the About calendar                                    |
+| Up / Down             | Move through the Settings list                                                                           |
+
+- The window shortcuts (`, Shift+` and Shift+A) also work on the project, chat and goal lists.
+
+## Common questions
+
+Q: Why can't I start a session yet?
+A: You still need a workspace folder and a connected AI provider. Home shows a card for the missing step, and clicking a mode on the icon rail opens Settings at that step.
+
+Q: Where did the sidebar go?
+A: Press Cmd/Ctrl+B or click the toggle at the top left. In a narrow window it opens over the chat instead; under 1000px wide the window only has room for the rail.
+
+Q: What do the marks next to my sessions mean?
+A: A turning ring is working, ? needs you, × failed, ✓ done, and blank means nothing has run yet.
+
+Q: If I switch sessions while one is working, does it stop?
+A: No. It keeps working in the background with a turning ring on its row. Click the row to go back to it. Closing its window does stop it.
+
+Q: How do I open a second project side by side?
+A: Press Cmd/Ctrl+N for a new window and pick the project there, or open a session, choose **Arrange** in the **More** panel and pick **2 windows**.
+
+Q: How do I tidy all my windows into a grid?
+A: Choose **Auto-arrange all** from **Arrange** in the **More** panel, or press Cmd/Ctrl+Shift+A.
+
+Q: Why doesn't Cmd+Q quit right away?
+A: On macOS it needs a short hold so a stray press can't stop your agents. Keep holding Cmd+Q until the bar fills (about 1.5 seconds). The **Quit GG Coder** item in the app menu still works too.
+
+Q: Will my windows come back after I quit?
+A: Yes. Each window reopens with its mode, project, session, position and size, unless its folder was deleted.
+
+Q: How do I remove a project from the list?
+A: Right-click it in the sidebar and choose **Remove from list**. This only hides it; the folder stays on disk.
+
+Q: How do I make a new project?
+A: Click the + next to **Projects** in the sidebar, create a folder in the folder picker, and open it.
+
+Q: How do I update the app?
+A: Click the "Update to v<version>" key on Home, the "Update ready" key at the foot of the sidebar, or "Update now" in the menu-bar menu. It installs and restarts.
+
+Q: The update failed. What now?
+A: Click **Retry** next to **Update failed** at the foot of the sidebar, or **Download** to get the latest release from GitHub.
+
+Q: How do I see what changed in the latest version?
+A: Click **What's new** on Home. It also opens once by itself after an update.
+
+Q: How do I turn off the sounds?
+A: **Settings** › **General** › **Effects**, then turn off the **Sound** switch.
+
+Q: The moving title on Home is distracting. Can I turn it off?
+A: Yes: **Settings** › **General** › **Effects**, then turn off the **Home animation** switch. Home then shows a still frame.
+
+Q: How do I switch to dark mode?
+A: **Settings** › **General**, then under **Appearance** pick **Dark** (or **Auto** to follow your computer).
+
+Q: Can I stop my laptop sleeping during a long task?
+A: The **Keep awake** switch under **Power** in **Settings** › **General** does this and is on by default. The screen may still turn off.
+
+Q: The text is too small. How do I zoom?
+A: Press Cmd/Ctrl + = to zoom in, Cmd/Ctrl + - to zoom out and Cmd/Ctrl + 0 to reset. Every window uses the same zoom.
+
+Q: What's in the menu-bar icon?
+A: Your live sessions first ("Needs you" or "Running", click one to open it), then "New chat session", "New code session", "Remote" (on/off), "Settings", and "Update now" when an update is out. There is no tray icon on Linux.
+
+Q: How do I stop the notifications?
+A: **Settings** › **General** › **Effects**, then turn off the **Notifications** switch.
+
+Q: Where can I find the version I'm running?
+A: Next to **What's new** on Home, at the bottom of the Settings list, and under **Your version** in **Settings** › **About**.
+
+Q: Where did Code, Chat, Goal and Motion go?
+A: They're on the icon rail on the left, under the **+** (**New session**), after **Play**. Each opens its own list.
+
+Q: How do I hide a project's sessions in the sidebar?
+A: Click the project's row. Its sessions fold away; click again to show them. The app remembers this on your computer.

@@ -55,23 +55,23 @@ describe("WhatsNewWindow", () => {
     expect(html).toContain("wn-history");
   });
 
-  // GG Royale's look: the clearing canvas, the notes as rows on a board,
-  // and the one action as the game's plate button. Opening doesn't focus it
-  // (no ring until the keyboard reaches it); Enter closes the window.
-  it("puts the notes on a lounge board with a plate button to leave", async () => {
+  // The Studio's look: the turning icosahedron, the notes as rows on a board,
+  // and one main key to leave. Opening doesn't focus it (no ring until the
+  // keyboard reaches it); Enter closes the window.
+  it("puts the notes on a board with one key to leave", async () => {
     const { container, getByRole } = render(<WhatsNewWindow mode="hype" />);
 
-    expect(container.querySelector("canvas.wn-backdrop")).not.toBeNull();
+    expect(container.querySelector("pre.icosa")?.getAttribute("aria-hidden")).toBe("true");
     expect(container.querySelectorAll(".wn-board .wn-row")).toHaveLength(latest.items.length);
     const done = getByRole("button", { name: "Let's go" });
-    expect(done.classList).toContain("plate-button");
+    expect(done.classList).toContain("btn-primary");
     expect(document.activeElement).not.toBe(done);
     await waitFor(() => expect(container.querySelector('[data-phase="open"]')).not.toBeNull());
     vi.useFakeTimers();
     fireEvent.keyDown(document, { key: "Enter" });
     expect(container.querySelector('[data-phase="closing"]')).not.toBeNull();
     await act(async () => {
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(2000);
     });
     expect(closeWindow).toHaveBeenCalledTimes(1);
   });
@@ -96,7 +96,7 @@ describe("WhatsNewWindow", () => {
     expect(card?.getAttribute("data-phase")).toBe("closing");
     expect(closeWindow).not.toHaveBeenCalled();
     await act(async () => {
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(2000);
     });
     expect(closeWindow).toHaveBeenCalledTimes(1);
   });

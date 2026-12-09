@@ -1,6 +1,6 @@
 {
   "name": "@kenkaiiii/ggcoder",
-  "version": "6.0.1",
+  "version": "7.11.0",
   "type": "module",
   "description": "The engine and CLI behind the GG Coder desktop app: a lean coding agent for Claude, ChatGPT, Grok, Kimi, 12 providers and local models.",
   "author": "Ken Kai",
@@ -32,84 +32,9 @@
   },
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
-    },
-    "./ui": {
-      "import": "./dist/ui/components/index.js",
-      "types": "./dist/ui/components/index.d.ts"
-    },
-    "./ui/theme": {
-      "import": "./dist/ui/theme/theme.js",
-      "types": "./dist/ui/theme/theme.d.ts"
-    },
-    "./ui/theme/detect": {
-      "import": "./dist/ui/theme/detect-theme.js",
-      "types": "./dist/ui/theme/detect-theme.d.ts"
-    },
-    "./ui/hooks/terminal-size": {
-      "import": "./dist/ui/hooks/useTerminalSize.js",
-      "types": "./dist/ui/hooks/useTerminalSize.d.ts"
-    },
-    "./ui/hooks/agent-loop": {
-      "import": "./dist/ui/hooks/useAgentLoop.js",
-      "types": "./dist/ui/hooks/useAgentLoop.d.ts"
-    },
-    "./ui/hooks/double-press": {
-      "import": "./dist/ui/hooks/useDoublePress.js",
-      "types": "./dist/ui/hooks/useDoublePress.d.ts"
-    },
-    "./ui/hooks/transcript-history": {
-      "import": "./dist/ui/hooks/useTranscriptHistory.js",
-      "types": "./dist/ui/hooks/useTranscriptHistory.d.ts"
-    },
-    "./ui/transcript/spacing": {
-      "import": "./dist/ui/transcript/spacing.js",
-      "types": "./dist/ui/transcript/spacing.d.ts"
-    },
-    "./ui/transcript/frame": {
-      "import": "./dist/ui/transcript/TranscriptItemFrame.js",
-      "types": "./dist/ui/transcript/TranscriptItemFrame.d.ts"
-    },
-    "./ui/terminal-history": {
-      "import": "./dist/ui/terminal-history.js",
-      "types": "./dist/ui/terminal-history.d.ts"
-    },
-    "./ui/tool-group-summary": {
-      "import": "./dist/ui/tool-group-summary.js",
-      "types": "./dist/ui/tool-group-summary.d.ts"
-    },
-    "./ui/transcript/tool-presentation": {
-      "import": "./dist/ui/transcript/tool-presentation.js",
-      "types": "./dist/ui/transcript/tool-presentation.d.ts"
-    },
-    "./ui/terminal-history-format": {
-      "import": "./dist/ui/terminal-history-format.js",
-      "types": "./dist/ui/terminal-history-format.d.ts"
-    },
-    "./ui/login": {
-      "import": "./dist/ui/login.js",
-      "types": "./dist/ui/login.d.ts"
-    },
-    "./mcp": {
-      "import": "./dist/core/mcp/index.js",
-      "types": "./dist/core/mcp/index.d.ts"
-    },
-    "./models": {
-      "import": "./dist/core/model-registry.js",
-      "types": "./dist/core/model-registry.d.ts"
-    },
-    "./auth": {
-      "import": "./dist/core/auth/index.js",
-      "types": "./dist/core/auth/index.d.ts"
-    },
-    "./web": {
-      "import": "./dist/web.js",
-      "types": "./dist/web.d.ts"
-    },
-    "./utils/open-browser": {
-      "import": "./dist/utils/open-browser.js",
-      "types": "./dist/utils/open-browser.d.ts"
+      "@kenkaiiii/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     }
   },
   "files": [
@@ -121,56 +46,44 @@
     "clean": "node --eval \"fs.rmSync('dist', { recursive: true, force: true })\"",
     "build": "pnpm clean && tsc -p tsconfig.build.json",
     "check": "tsc --noEmit",
-    "test": "vitest run",
-    "bench:edit": "tsx src/core/hashline-edit-benchmark.ts",
-    "bench:search": "tsx src/core/semantic-search-benchmark.ts",
-    "bench:context": "tsx src/core/context-policy-benchmark.ts"
+    "test": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/sandbox-runtime": "0.0.83",
-    "@anthropic-ai/claude-agent-sdk": "0.3.329",
     "@kenkaiiii/agent-home-sdk": "^0.3.8",
     "@kenkaiiii/gg-agent": "workspace:*",
     "@kenkaiiii/gg-ai": "workspace:*",
     "@kenkaiiii/gg-core": "workspace:*",
+    "@kenkaiiii/gg-engine": "workspace:*",
+    "@kenkaiiii/gg-protocol": "workspace:*",
     "@modelcontextprotocol/client": "^2.4.0",
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
     "chalk": "^6.0.1",
     "diff": "^8.0.4",
     "fast-glob": "^3.3.3",
-    "ignore": "^7.0.16",
+    "ignore": "^7.0.17",
     "ink": "npm:@kenkaiiii/ink@6.8.0-gg.2",
     "lowlight": "^3.3.0",
     "marked": "^15.0.12",
-    "opensrc": "^0.7.2",
     "react": "^19.3.1",
-    "sharp": "^0.35.5",
-    "string-width": "^8.3.0",
+    "string-width": "^9.0.0",
     "strip-ansi": "^7.2.0",
     "tslib": "2.9.1",
-    "typescript": "^6.0.3",
-    "typescript-language-server": "^6.1.0",
     "wrap-ansi": "^10.0.2",
     "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "@huggingface/transformers": "4.3.2",
-    "@mozilla/readability": "^0.6.0",
-    "hyperframes": "0.8.82",
-    "linkedom": "^0.18.15",
-    "ogg-opus-decoder": "^1.6.13",
-    "playwright": "^1.65.1",
-    "turndown": "^7.2.5",
-    "turndown-plugin-gfm": "^1.0.2",
-    "unpdf": "^2.2.1"
+    "hyperframes": "0.8.82"
   },
   "devDependencies": {
     "@types/hast": "^3.0.4",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
-    "@types/turndown": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "esbuild": "0.28.2",
-    "tsx": "^4.23.15",
-    "vitest": "^4.1.4"
+    "sharp": "^0.35.6",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
   },
   "publishConfig": {
     "access": "public"

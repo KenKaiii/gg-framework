@@ -20,6 +20,8 @@ export interface LiveTextStore {
   begin(id: number, text: string): void;
   /** Grow an entry and notify its row. Ignored for an id that isn't live. */
   append(id: number, chunk: string): void;
+  /** Rewrite an entry and notify its row; false for an id that isn't live. */
+  update(id: number, change: (text: string) => string): boolean;
   /**
    * Drop an entry WITHOUT notifying. Call it right after writing the final
    * text into `items`: the row re-renders for that change and reads the same
@@ -42,6 +44,16 @@ export function createLiveTextStore(): LiveTextStore {
       if (current === undefined || chunk === "") return;
       text.set(id, current + chunk);
       for (const listener of listeners.get(id) ?? []) listener();
+    },
+    update(id, change) {
+      const current = text.get(id);
+      if (current === undefined) return false;
+      const next = change(current);
+      if (next !== current) {
+        text.set(id, next);
+        for (const listener of listeners.get(id) ?? []) listener();
+      }
+      return true;
     },
     release(id) {
       text.delete(id);
@@ -78,4 +90,21 @@ export function useLiveText(id: number, stored: string): { text: string; streami
   );
   const live = useSyncExternalStore(subscribe, () => store?.get(id));
   return { text: live ?? stored, streaming: live !== undefined };
+}
+
+/**
+ * A streaming reply with the part this window missed put back (it joined midway, or its event
+ * stream dropped for a moment): the app's first `appAt` characters stand for the sidecar's first
+ * `offset`. Null when `sofar` is another reply (it doesn't hold `chunk` at `offset`).
+ */
+export function filledReply(
+  text: string,
+  appAt: number,
+  sofar: string,
+  offset: number,
+  chunk: string,
+): string | null {
+  if (chunk === "" || text.length < appAt) return null;
+  if (sofar.slice(offset, offset + chunk.length) !== chunk) return null;
+  return sofar.slice(0, offset) + text.slice(appAt);
 }

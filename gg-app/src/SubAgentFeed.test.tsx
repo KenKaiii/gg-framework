@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { CRITTERS, renderCritterFrame } from "./critter-sprites";
+import { CRITTERS } from "./critter-sprites";
 import {
   CRITTER_LINES,
   formatSubAgentTokens,
@@ -126,21 +126,21 @@ describe("summarizeCritters", () => {
 });
 
 describe("SubAgentFeed", () => {
-  const img = (container: HTMLElement): HTMLImageElement => {
-    const el = container.querySelector<HTMLImageElement>(".subagents-critter-img");
+  const img = (container: HTMLElement): HTMLCanvasElement => {
+    const el = container.querySelector<HTMLCanvasElement>("canvas.sil");
     if (!el) throw new Error("critter missing");
     return el;
   };
   const beeSprite = (): string => {
     const bee = CRITTERS.find((c) => c.id === "bee");
     if (!bee) throw new Error("bee missing");
-    return renderCritterFrame(bee, 0);
+    return bee.id;
   };
 
   it("leads the line with the agent's own critter instead of a dot", () => {
     const bee = { ...agent("running"), agentName: "bee" };
     const { container } = render(<SubAgentFeed agents={[bee]} />);
-    expect(img(container).getAttribute("src")).toBe(beeSprite());
+    expect(img(container).getAttribute("data-critter")).toBe(beeSprite());
     expect(img(container).classList.contains("subagents-critter-working")).toBe(true);
     expect(container.textContent).not.toContain("\u23FA");
   });

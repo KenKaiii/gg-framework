@@ -111,7 +111,7 @@ async function setup(
     }
   });
   render(<App />);
-  const input = await screen.findByRole<HTMLTextAreaElement>("textbox");
+  const input = await screen.findByRole<HTMLTextAreaElement>("combobox");
   if (stateFailures === 0) {
     await waitFor(() => expect(document.querySelector(".footer-skeleton")).toBeNull());
   }

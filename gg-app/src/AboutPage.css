@@ -1,333 +1,152 @@
-/* ── About (AboutPage.tsx) ──
-   Two cards: the maker (Ken in his storybook box, his name and the ways to
-   learn from him) and the ship log (every day since the first release, lit by
-   how many releases). Same card, gap and type tokens as the other Settings
-   pages; Ken's parchment and the name's Young Serif are his storybook art from
-   the Workers view, used here so he looks like himself. */
-.about {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
+/* ── Settings → About: the releases, across the page ──
+   The page is Settings rows (Studio.css); this sheet draws the figures and
+   the calendar. Every class here is About's own, so load order never matters. */
 
-/* ── The maker ──
-   `.settings-card.about-maker`, not `.about-maker`: the card class (App.css)
-   lays cards out as a column, and the production bundle puts App.css after
-   this sheet, so a single class lost and the release showed the box stretched
-   over everything. Two classes win in any load order. */
-.settings-card.about-maker {
+/* Four figures in a row: what you're on, and how far it has come. */
+.about-stats {
   display: grid;
-  grid-template-columns: minmax(0, 460px) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-10) var(--space-12);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-8);
+  margin: 0;
+  padding: var(--space-8) 0 var(--space-4);
 }
-@media (max-width: 759px) {
-  .settings-card.about-maker {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-/* The Workers view pins its box to a corner; here it sits in the card's
-   flow. Everything else (art, entrance, typing, ▼) is the shared box. */
-.about-ken.ken-dialogue {
-  position: relative;
-  left: auto;
-  bottom: auto;
-  z-index: auto;
-  width: 100%;
-}
-/* Which of his lines he's on: the current one is a short bar. */
-.about-ken-dots {
-  display: flex;
-  justify-content: center;
-  gap: var(--space-3);
-  margin-top: var(--space-6);
-}
-.about-ken-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: var(--border-strong);
-  transition:
-    width var(--duration-spring) var(--ease-spring),
-    background-color var(--t-fast);
-}
-.about-ken-dot[data-on] {
-  width: 18px;
-  background: var(--text-secondary);
-}
-.about-ken.ken-dialogue[data-phase="hidden"] .about-ken-dots {
-  visibility: hidden;
-}
-
-.about-maker-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-5);
+.about-stats div {
   min-width: 0;
 }
-.about-name {
-  margin: 0;
-  color: var(--text);
-  font:
-    40px/1.05 "Young Serif",
-    Georgia,
-    serif;
-  letter-spacing: -0.01em;
+.about-stats dt {
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  color: var(--text-dim);
 }
-.about-bio {
-  margin: 0;
-  max-width: 44ch;
-  color: var(--text-secondary);
-  font-size: var(--fs-lg);
-  line-height: 1.5;
-}
-.about-origin {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-base);
-  line-height: 1.45;
-}
-.about-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-5);
-  margin-top: var(--space-4);
-}
-/* Links drawn as the app's buttons; they open in the browser. Two classes,
-   so they beat .btn's own line-height in any load order. */
-.btn.about-cta {
-  text-decoration: none;
-  line-height: 1.2;
+.about-stats dd {
+  margin: var(--space-2) 0 0;
+  overflow: hidden;
+  font-size: var(--fs-3xl);
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--bright);
 }
 
-/* ── The ship log ── */
-/* Two classes, so it beats .settings-section-title (App.css) in any order. */
-.settings-section-title.about-log-title {
-  font-size: var(--fs-3xl);
-  font-variant-numeric: tabular-nums;
-}
-.about-log-body {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-10) var(--space-12);
-}
-@media (max-width: 899px) {
-  .about-log-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.about-log-map {
+/* The calendar: a column per week across the full width, a cell per day in
+   five grey steps from nothing shipped to four releases or more. */
+.about-log {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  min-width: 0;
-  overflow-x: auto;
+  padding-bottom: var(--space-4);
 }
 .about-cal {
-  --cell: 18px;
   display: grid;
-  grid-template-columns: auto repeat(var(--weeks), var(--cell));
-  grid-template-rows: auto repeat(7, var(--cell));
-  gap: var(--space-2);
-  /* Room for the selected day's ring at the edges. */
-  padding: var(--space-1);
-}
-.about-cal-month,
-.about-cal-weekday {
-  color: var(--text-secondary);
-  font-size: var(--fs-xs);
-  line-height: 1.2;
-  white-space: nowrap;
+  grid-template-columns: 30px repeat(var(--weeks), minmax(0, 1fr));
+  grid-template-rows: 16px repeat(7, 14px);
+  gap: 3px;
+  width: 100%;
 }
 .about-cal-month {
   grid-row: 1;
-  padding-bottom: var(--space-1);
+  align-self: start;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  color: var(--text-dim);
 }
 .about-cal-weekday {
   grid-column: 1;
   align-self: center;
-  padding-right: var(--space-3);
-}
-
-/* A day. Level 0 is a day off; 1 to 4 brighten towards the accent. The
-   readout beside the map says the same in words, so the colour is never the
-   only way to read a day. The ramp starts high enough that a one-release day
-   clears 3:1 against the card in each theme (3.9:1 dark, 3.6:1 light). */
-.about-log {
-  --about-l1: color-mix(in srgb, var(--primary) 64%, var(--surface-2));
-  --about-l2: color-mix(in srgb, var(--primary) 76%, var(--surface-2));
-  --about-l3: color-mix(in srgb, var(--primary) 88%, var(--surface-2));
-}
-:root[data-theme="light"] .about-log {
-  --about-l1: color-mix(in srgb, var(--primary) 75%, var(--surface-2));
-  --about-l2: color-mix(in srgb, var(--primary) 84%, var(--surface-2));
-  --about-l3: color-mix(in srgb, var(--primary) 92%, var(--surface-2));
+  font-size: var(--fs-xs);
+  line-height: 1;
+  color: var(--text-dim);
 }
 .about-day {
-  position: relative;
-  width: var(--cell, 12px);
-  height: var(--cell, 12px);
+  display: block;
+  min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  cursor: pointer;
+  border-radius: 3px;
+  background: rgb(var(--ink-rgb) / 0.06);
+  cursor: default;
   transition: box-shadow var(--t-fast);
 }
 .about-day[data-level="1"] {
-  background: var(--about-l1);
+  background: rgb(var(--ink-rgb) / 0.24);
 }
 .about-day[data-level="2"] {
-  background: var(--about-l2);
+  background: rgb(var(--ink-rgb) / 0.42);
 }
 .about-day[data-level="3"] {
-  background: var(--about-l3);
+  background: rgb(var(--ink-rgb) / 0.64);
 }
 .about-day[data-level="4"] {
-  background: var(--primary);
+  background: var(--bright);
 }
-/* The day your version shipped. */
-.about-day[data-yours]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--bg);
+/* Your version's day: a ring that stays; the day in focus: a brighter ring. */
+.about-day[data-yours] {
+  box-shadow: 0 0 0 1px var(--bright);
 }
-.about-cal .about-day:hover {
-  box-shadow: 0 0 0 1px var(--text-secondary);
+.about-day[aria-current="true"] {
+  box-shadow:
+    0 0 0 1px var(--panel-solid),
+    0 0 0 2.5px var(--bright);
 }
-.about-cal .about-day[aria-current="true"] {
-  box-shadow: 0 0 0 2px var(--text);
-}
-.about-cal .about-day:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 3px;
-}
-/* The history replays once on arrival: the weeks light up left to right. */
-.about-cal .about-day {
-  --pop-enter-y: 0px;
-  animation: pop-in var(--dur-row) var(--ease-out) backwards;
-  animation-delay: calc(140ms + var(--col, 0) * 16ms);
+.about-day:focus-visible {
+  outline: none;
 }
 
-.about-cal-key {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--text-secondary);
-  font-size: var(--fs-xs);
-  line-height: 1.2;
-}
-.about-day-swatch {
-  --cell: 12px;
-  cursor: default;
-}
-.about-day-swatch[data-yours]::after {
-  width: 4px;
-  height: 4px;
-}
-.about-cal-key-gap {
-  margin-left: var(--space-6);
-}
-
-/* What shipped on the day in focus. Its lines keep their height, so moving
-   across days never shifts the card. */
-.about-readout {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-  padding-top: var(--space-9);
-}
-.about-readout-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-  line-height: 1.35;
-}
-.about-readout-date {
-  color: var(--text);
-  font-weight: 600;
-}
-.about-readout-versions {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-}
-.about-readout-line {
-  display: -webkit-box;
-  min-height: calc(3 * 1.4em);
-  margin: 0;
-  overflow: hidden;
-  color: var(--text);
-  font:
-    var(--fs-2xl) / 1.4 "Young Serif",
-    Georgia,
-    serif;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-/* The changelog's highlights, as in What's new. */
-.about-readout-line strong {
-  color: color-mix(in srgb, var(--secondary) 72%, var(--text));
-  font: inherit;
-}
-.about-readout-more {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-  line-height: 1.35;
-}
-
+/* Under the calendar: the day in focus on the left, the key on the right. */
 .about-log-foot {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-5) var(--space-8);
-  padding-top: var(--space-7);
-  border-top: 1px solid var(--border);
+  gap: var(--space-12);
 }
-.about-log-facts {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-base);
-  line-height: 1.45;
-  font-variant-numeric: tabular-nums;
+.about-readout {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 2.9em;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .about-cal .about-day {
-    animation: none;
-  }
-  .about-ken-dot {
-    transition: background-color var(--t-fast);
-  }
-}
-@media (forced-colors: active) {
-  .about-day {
-    border: 1px solid CanvasText;
-  }
-  .about-day[data-level="0"] {
-    background: Canvas;
-  }
-  .about-day:not([data-level="0"]) {
-    background: Highlight;
-  }
-}
-/* Credit for the pixel fonts (see assets/fonts/THIRD-PARTY.md). */
-.about-credits {
+.about-readout-meta {
   margin: 0;
   font-size: var(--fs-sm);
+  line-height: 1.4;
   color: var(--text-secondary);
-  text-align: center;
+}
+.about-readout-line {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-base);
+  line-height: 1.4;
+  color: var(--text);
+}
+.about-readout-more {
+  color: var(--text-dim);
+}
+.about-cal-key {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}
+.about-cal-key .about-day {
+  width: 12px;
+  height: 12px;
+}
+.about-cal-key span:first-child {
+  margin-right: var(--space-2);
+}
+.about-cal-key span:last-child {
+  margin-left: var(--space-2);
+}
+@media (max-width: 720px) {
+  .about-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .about-log-foot {
+    flex-direction: column;
+    gap: var(--space-4);
+  }
 }

@@ -51,3 +51,15 @@ describe("toast bus", () => {
     expect(current().map((t) => t.id)).not.toContain(id);
   });
 });
+
+describe("toast actions", () => {
+  it("carries an optional action button", () => {
+    const onClick = vi.fn();
+    const id = toast("Opened PR #12", "success", undefined, { label: "Open", onClick });
+    const raised = current().find((t) => t.id === id);
+    expect(raised?.action?.label).toBe("Open");
+    raised?.action?.onClick();
+    expect(onClick).toHaveBeenCalled();
+    dismissToast(id);
+  });
+});

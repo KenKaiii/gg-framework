@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from "react";
-import { FileTextIcon, FilmStripIcon, XIcon } from "@phosphor-icons/react";
-import { theme } from "./theme";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { FileIcon } from "./FileIcon";
+import { SolarIcon } from "./SolarIcon";
 import type { PendingAttachment } from "./attachments";
 import { pinSize, usePresenceList } from "./usePresenceList";
 
@@ -24,7 +24,7 @@ export function AttachmentBar({
   attachments: PendingAttachment[];
   onRemove: (id: number) => void;
   /** Open an image chip's preview (a data URL) in the default image viewer. */
-  onOpenImage: (previewUrl: string) => void;
+  onOpenImage: (previewUrl: string, from: HTMLElement) => void;
   /** Composer sends so far. A change drops chips the send cleared without an exit (see usePresenceList). */
   sendCount?: number;
 }): React.ReactElement | null {
@@ -43,7 +43,7 @@ export function AttachmentBar({
         <div
           key={key}
           ref={leaving ? pinSize : undefined}
-          className={`attach-chip${leaving ? " leaving" : ""}`}
+          className={`attach-chip${a.previewUrl ? " tile" : ""}${leaving ? " leaving" : ""}`}
           title={a.name}
           inert={leaving}
         >
@@ -52,22 +52,90 @@ export function AttachmentBar({
               type="button"
               className="attach-thumb-open"
               aria-label={`Open ${a.name}`}
-              onClick={() => a.previewUrl && onOpenImage(a.previewUrl)}
+              onClick={(e) => a.previewUrl && onOpenImage(a.previewUrl, e.currentTarget)}
             >
               <img className="attach-thumb" src={a.previewUrl} alt="" />
             </button>
           ) : (
-            <span className="attach-icon" style={{ color: theme.textMuted }}>
-              {a.kind === "video" ? <FilmStripIcon size={16} /> : <FileTextIcon size={16} />}
-            </span>
+            <>
+              <span className="attach-icon">
+                <FileIcon name={a.name} size={16} />
+              </span>
+              <span className="attach-name">{a.name}</span>
+            </>
           )}
-          <span className="attach-name">{a.name}</span>
           <button
+            type="button"
             className="attach-remove"
             aria-label={`Remove ${a.name}`}
             onClick={() => onRemove(a.id)}
           >
-            <XIcon size={13} />
+            <SolarIcon name="close" size={14} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** An element picked in the preview panel, staged for the next message. */
+export interface PickedChip {
+  /** Shown on the chip, e.g. `<button> Pay $48`. */
+  label: string;
+  /** Where it is, for the tooltip. */
+  title: string;
+}
+
+// One slot: a new pick replaces the chip in place rather than entering beside a leaving one.
+const pickedKey = (): string => "picked";
+
+/**
+ * The picked element as a chip above the input, with the attachment chips'
+ * look and their grow-in and fold-out.
+ */
+export function PickedElementBar({
+  picked,
+  onRemove,
+  sendCount = 0,
+}: {
+  picked: PickedChip | null;
+  onRemove: () => void;
+  sendCount?: number;
+}): React.ReactElement | null {
+  // One stable list per chip: usePresenceList diffs by identity, and a fresh array
+  // every render would set its state on every render.
+  const label = picked?.label ?? null;
+  const title = picked?.title ?? "";
+  const items = useMemo(() => (label === null ? [] : [{ label, title }]), [label, title]);
+  const shown = usePresenceList(items, pickedKey, EXIT_MS, sendCount);
+  const empty = shown.length === 0;
+  const barLeaving = !empty && shown.every((p) => p.leaving);
+  const barRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => pinSize(barRef.current), [barLeaving, empty]);
+
+  if (empty) return null;
+  return (
+    <div ref={barRef} className={`attach-bar${barLeaving ? " leaving" : ""}`}>
+      {shown.map(({ item: p, key, leaving }) => (
+        <div
+          // A new element remounts the chip, so it pops in like a new attachment.
+          key={`${key}\n${p.label}\n${p.title}`}
+          ref={leaving ? pinSize : undefined}
+          className={`attach-chip${leaving ? " leaving" : ""}`}
+          title={p.title}
+          inert={leaving}
+        >
+          <span className="attach-icon">
+            <SolarIcon name="cursor" size={16} />
+          </span>
+          <span className="attach-name">{p.label}</span>
+          <button
+            type="button"
+            className="attach-remove"
+            aria-label={`Remove ${p.label}`}
+            onClick={onRemove}
+          >
+            <SolarIcon name="close" size={14} />
           </button>
         </div>
       ))}

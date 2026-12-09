@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { AppPaths, LocalEndpointProbe } from "@kenkaiiii/gg-core";
-import { AuthStorage } from "../core/auth-storage.js";
+import { AuthStorage } from "@kenkaiiii/gg-core";
 import {
   advancesPhase,
   explainPullFailure,
@@ -12,14 +12,15 @@ import {
   type GgufFile,
   type HfSearchRow,
 } from "../hf-pull.js";
-import type { HfPullState } from "./session-types.js";
+import type { HfPullState } from "@kenkaiiii/gg-protocol";
+import type { HfPullJob } from "./session-types.js";
 
 export interface HfPullManager {
   /** Current/last pull (terminal state kept until the next pull). */
-  hfPull: HfPullState | null;
-  hfPullPayload: (s: HfPullState) => Record<string, unknown>;
+  hfPull: HfPullJob | null;
+  hfPullPayload: (s: HfPullJob) => HfPullState;
   hfSearch: (query: string) => Promise<HfSearchRow[]>;
-  startHfPull: (repo: string) => Promise<Record<string, unknown>>;
+  startHfPull: (repo: string) => Promise<HfPullState>;
   cancelHfPull: () => boolean;
 }
 
@@ -38,9 +39,9 @@ export function createHfPullManager(deps: {
   // here (not in the webview) so a closed modal or app restart mid-pull keeps
   // streaming; the terminal state is kept until the next pull so reopening the
   // modal shows how the last one ended.
-  let hfPull: HfPullState | null = null;
+  let hfPull: HfPullJob | null = null;
 
-  const hfPullPayload = (s: HfPullState): Record<string, unknown> => ({
+  const hfPullPayload = (s: HfPullJob): HfPullState => ({
     repo: s.repo,
     model: s.model,
     tag: s.tag,
@@ -106,7 +107,7 @@ export function createHfPullManager(deps: {
    * the repo's real file list — the client only ever sends a repo id, so there
    * is no injection surface into argv.
    */
-  async function startHfPull(repo: string): Promise<Record<string, unknown>> {
+  async function startHfPull(repo: string): Promise<HfPullState> {
     if (hfPull?.child) {
       throw Object.assign(new Error("A download is already running."), { status: 409 });
     }
@@ -137,7 +138,7 @@ export function createHfPullManager(deps: {
     }
     const model = `hf.co/${repo}${choice.tag ? `:${choice.tag}` : ""}`;
     const token = await hfToken();
-    const state: HfPullState = {
+    const state: HfPullJob = {
       repo,
       model,
       tag: choice.tag,

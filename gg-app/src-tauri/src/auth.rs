@@ -10,7 +10,7 @@ use crate::*;
 // the project-folder bug). The login ACTIONS (OAuth flow, key storage, logout)
 // still go through the sidecar — those genuinely need the agent.
 //
-// This list mirrors packages/ggcoder/src/core/auth-providers.ts (AUTH_PROVIDERS).
+// This list mirrors packages/gg-core/src/auth-providers.ts (AUTH_PROVIDERS).
 // Keep the two in sync when adding a provider.
 
 /// Absolute path to ~/.gg/auth.json.
@@ -52,7 +52,7 @@ pub(crate) struct MethodDetail {
 }
 
 /// Static metadata for one AI provider in the login hub. Mirrors
-/// packages/ggcoder/src/core/auth-providers.ts (AUTH_PROVIDERS) — keep in sync.
+/// packages/gg-core/src/auth-providers.ts (AUTH_PROVIDERS) — keep in sync.
 pub(crate) struct ProviderMeta {
     /// Storage key in auth.json + the value the webview passes back.
     pub(crate) value: &'static str,
@@ -212,15 +212,15 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "oauth",
                 label: "Sign in with Claude",
-                billing: "Uses your Claude Pro or Max plan.",
-                when: "Runs through Anthropic's Claude Code, which GG Coder downloads once (about 140 MB) the first time you pick this.",
+                billing: "Your Claude Pro or Max plan.",
+                when: "Downloads Claude Code once (about 140 MB).",
                 requires: Some("A Claude Pro or Max subscription."),
             },
             MethodDetail {
                 method: "apikey",
                 label: "Anthropic API key",
-                billing: "Pay-per-token from an Anthropic Console key.",
-                when: "No subscription needed. Used only while you are not signed in with Claude.",
+                billing: "Pay per token.",
+                when: "Used when you're not signed in.",
                 requires: None,
             },
         ],
@@ -241,15 +241,15 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "oauth",
                 label: "Continue with ChatGPT",
-                billing: "Uses your ChatGPT plan.",
-                when: "Signs in through OpenAI. Manage what GG Coder may use at chatgpt.com/settings/usage.",
+                billing: "Your ChatGPT plan.",
+                when: "Set limits at chatgpt.com/settings/usage.",
                 requires: Some("A ChatGPT plan."),
             },
             MethodDetail {
                 method: "apikey",
                 label: "OpenAI API key",
-                billing: "Pay-per-token from an OpenAI Platform key.",
-                when: "No subscription needed. Covers you while your ChatGPT plan's usage is out.",
+                billing: "Pay per token.",
+                when: "Covers you when plan usage runs out.",
                 requires: None,
             },
         ],
@@ -260,7 +260,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
     ProviderMeta {
         value: "gemini",
         label: "Gemini",
-        description: "Gemini 4 Hydrogen, 4 Argon, 4 Carbon, 3.8 Flash, 3.6 Flash, 3.5 Flash Lite, 3.1 Flash Lite, 3.5 Flash, 3.1 Pro (Preview)",
+        description: "Gemini 4 Hydrogen, 4 Neon, 4 Carbon, 3.8 Flash, 3.6 Flash, 3.5 Flash Lite, 3.1 Flash Lite, 3.1 Pro (Preview)",
         // Stored under `gemini-api`: `gemini` held the retired Google sign-in.
         methods: &["apikey"],
         oauth_key: None,
@@ -269,7 +269,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "Gemini API key",
-                billing: "Pay-per-token from a Google AI Studio key.",
+                billing: "Pay per token, from Google AI Studio.",
                 when: "",
                 requires: None,
             },
@@ -281,7 +281,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
                 key: "gemini-api",
                 label: "Google AI Studio",
                 kind: "payg",
-                billing: "Pay-per-token from a Google AI Studio key.",
+                billing: "Pay per token, from Google AI Studio.",
                 base_url: Some("https://generativelanguage.googleapis.com/v1beta"),
             },
         ],
@@ -297,8 +297,8 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "xAI API key",
-                billing: "Pay-per-token from console.x.ai credits.",
-                when: "SuperGrok and X Premium usage is only offered in apps xAI partners with.",
+                billing: "Pay per token, from console.x.ai.",
+                when: "",
                 requires: None,
             },
         ],
@@ -317,7 +317,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "Kimi API key",
-                billing: "A Kimi Code plan key uses your plan; a Moonshot key is pay-per-token.",
+                billing: "A Kimi Code plan key, or a pay-per-token Moonshot key.",
                 when: "",
                 requires: None,
             },
@@ -329,14 +329,14 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
                 key: "kimi-code",
                 label: "Kimi Code plan",
                 kind: "plan",
-                billing: "Uses your Kimi Code plan. Create the key in the Kimi Code Console.",
+                billing: "Your Kimi Code plan. Get the key in its console.",
                 base_url: None,
             },
             ApiKeyVariant {
                 key: "moonshot",
                 label: "Moonshot API",
                 kind: "payg",
-                billing: "Pay-per-token from platform.moonshot.ai.",
+                billing: "Pay per token, from platform.moonshot.ai.",
                 base_url: None,
             },
         ],
@@ -352,7 +352,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "Z.AI API key",
-                billing: "A GLM Coding Plan key uses your plan; a Z.AI API key is pay-per-token.",
+                billing: "A GLM Coding Plan key, or a pay-per-token Z.AI key.",
                 when: "",
                 requires: None,
             },
@@ -364,14 +364,14 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
                 key: "glm-coding",
                 label: "GLM Coding Plan",
                 kind: "plan",
-                billing: "Uses your GLM Coding Plan.",
+                billing: "Your GLM Coding Plan.",
                 base_url: Some("https://api.z.ai/api/coding/paas/v4"),
             },
             ApiKeyVariant {
                 key: "glm",
                 label: "Z.AI API",
                 kind: "payg",
-                billing: "Pay-per-token from your Z.AI account balance.",
+                billing: "Pay per token, from your Z.AI balance.",
                 base_url: None,
             },
         ],
@@ -387,8 +387,8 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "MiniMax API key",
-                billing: "An M Plan key uses your plan; a pay-as-you-go key is pay-per-token.",
-                when: "The key you paste decides which one is billed.",
+                billing: "An M Plan key, or a pay-per-token key.",
+                when: "",
                 requires: None,
             },
         ],
@@ -407,7 +407,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "Xiaomi MiMo API key",
-                billing: "A Token Plan key uses your plan; an API Credits key is pay-per-token.",
+                billing: "A Token Plan key, or a pay-per-token API Credits key.",
                 when: "",
                 requires: None,
             },
@@ -419,14 +419,14 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
                 key: "xiaomi",
                 label: "Token Plan",
                 kind: "plan",
-                billing: "Uses your MiMo Token Plan.",
+                billing: "Your MiMo Token Plan.",
                 base_url: Some("https://token-plan-sgp.xiaomimimo.com/v1"),
             },
             ApiKeyVariant {
                 key: "xiaomi-credits",
                 label: "API Credits",
                 kind: "payg",
-                billing: "Pay-per-token from MiMo API Credits.",
+                billing: "Pay per token, from MiMo API Credits.",
                 base_url: Some("https://api.xiaomimimo.com/v1"),
             },
         ],
@@ -442,7 +442,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "DeepSeek API key",
-                billing: "Pay-per-token from platform.deepseek.com.",
+                billing: "Pay per token, from platform.deepseek.com.",
                 when: "",
                 requires: None,
             },
@@ -462,7 +462,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "Sakana API key",
-                billing: "Pay-per-token from your Sakana API account.",
+                billing: "Pay per token, from your Sakana account.",
                 when: "",
                 requires: None,
             },
@@ -482,8 +482,8 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "OpenCode API key",
-                billing: "Uses your OpenCode Go subscription.",
-                when: "Create a personal API key in the OpenCode Console, in a workspace subscribed to Go.",
+                billing: "Your OpenCode Go subscription.",
+                when: "Use a key from a Go workspace.",
                 requires: None,
             },
         ],
@@ -502,8 +502,8 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "OpenCode API key",
-                billing: "Pay-per-token from your OpenCode Console credits.",
-                when: "Free-tier models only run inside OpenCode, so they are not listed here.",
+                billing: "Pay per token, from OpenCode credits.",
+                when: "Free models only run inside OpenCode.",
                 requires: None,
             },
         ],
@@ -522,12 +522,32 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
             MethodDetail {
                 method: "apikey",
                 label: "OpenRouter API key",
-                billing: "Pay-per-token from OpenRouter credits.",
+                billing: "Pay per token, from OpenRouter credits.",
                 when: "",
                 requires: None,
             },
         ],
         api_key_label: Some("OpenRouter"),
+        api_key_base_url: None,
+        api_key_variants: &[],
+    },
+    ProviderMeta {
+        value: "huggingface",
+        label: "Hugging Face",
+        description: "Kimi K2.7 Code, DeepSeek V4.1 Flash, GPT-OSS 120B",
+        methods: &["apikey"],
+        oauth_key: None,
+        oauth_label: None,
+        method_details: &[
+            MethodDetail {
+                method: "apikey",
+                label: "Hugging Face token",
+                billing: "Pay per token, from Hugging Face credits.",
+                when: "",
+                requires: None,
+            },
+        ],
+        api_key_label: Some("Hugging Face"),
         api_key_base_url: None,
         api_key_variants: &[],
     },
@@ -709,15 +729,15 @@ pub(crate) fn auth_status_snapshot(creds: Option<&serde_json::Value>) -> serde_j
             let payg = p.api_key_variants.iter().find(|v| v.kind == "payg");
             if p.value == "anthropic" {
                 obj["priorityNote"] = serde_json::json!(
-                    "Uses Sign in with Claude while you are signed in; otherwise the Anthropic API key."
+                    "Sign in with Claude comes first; the API key covers you when signed out."
                 );
             } else if let (Some(oauth_label), Some(key_label)) = (p.oauth_label, p.api_key_label) {
                 obj["priorityNote"] = serde_json::json!(format!(
-                    "Uses your {oauth_label} first; the {key_label} API key takes over while its usage is out, then switches back."
+                    "Uses your {oauth_label} first, then the {key_label} API key when its usage runs out."
                 ));
             } else if let (Some(plan), Some(payg)) = (plan, payg) {
                 obj["priorityNote"] = serde_json::json!(format!(
-                    "Uses the {} key first when both are set; the {} key covers models the plan doesn't include.",
+                    "Uses the {} key first; the {} key covers other models.",
                     plan.label, payg.label
                 ));
             }
@@ -1127,7 +1147,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn auth_providers_keep_regional_groups_and_openrouter_last() {
+    fn auth_providers_keep_regional_groups_and_gateways_last() {
         let values: Vec<&str> = AUTH_PROVIDERS
             .iter()
             .map(|provider| provider.value)
@@ -1148,6 +1168,7 @@ mod tests {
                 "opencode-go",
                 "opencode",
                 "openrouter",
+                "huggingface",
             ]
         );
     }
@@ -1209,6 +1230,11 @@ mod tests {
         );
         // Unknown provider → None.
         assert!(resolve_apikey_target("nope", None).is_none());
+        // The app's Hugging Face row saves its token here (it was missing, so Connect never showed).
+        assert_eq!(
+            resolve_apikey_target("huggingface", None),
+            Some(("huggingface".to_string(), None)),
+        );
         // GLM defaults to the Coding Plan key; the pay-per-token key is the other variant.
         assert_eq!(
             resolve_apikey_target("glm", None),
@@ -1515,7 +1541,7 @@ mod tests {
         assert!(both.get("reauthRequired").is_none());
         assert_eq!(
             both["priorityNote"],
-            "Uses your ChatGPT plan first; the OpenAI API key takes over while its usage is out, then switches back."
+            "Uses your ChatGPT plan first, then the OpenAI API key when its usage runs out."
         );
         assert_eq!(both["methodGuidance"][0]["label"], "Continue with ChatGPT");
     }

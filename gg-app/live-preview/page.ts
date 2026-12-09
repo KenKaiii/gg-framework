@@ -1,8 +1,17 @@
 // Live preview's page script. Added to the previewed app by the page proxy, it
 // runs among the app's own scripts, so it holds nothing worth stealing: it
 // picks elements, draws outlines and hosts the chat, which is a cross-origin
-// iframe (frame/main.tsx). It sends the frame element data only.
-import { parseFrameMessage, type PageToFrame, type PickedElement } from "./protocol";
+// iframe (frame/main.tsx). It sends the frame element data only. Inside a frame
+// of GG Coder's own preview panel it only picks: the app has the chat.
+import {
+  APP_ORIGINS,
+  parseAppMessage,
+  parseFrameMessage,
+  type AppToPage,
+  type PageToApp,
+  type PageToFrame,
+  type PickedElement,
+} from "./protocol";
 
 export interface Picked {
   selector: string;
@@ -107,6 +116,9 @@ const MARKS_CSS = `:host { --pick: #4c5bf0; --pick-rgb: 76 91 240; --ease: cubic
 const HOST_CSS = `iframe { display: block; border: 0; width: 100%; height: 100%; background: transparent; color-scheme: dark; pointer-events: auto; clip-path: inset(100% 0 0 0); }`;
 
 const PICK_KEY = "__gg_live_pick";
+// Open or minimised, kept by the page (first-party storage): browsers may drop
+// or partition what the cross-origin frame stores.
+const OPEN_KEY = "__gg_live_open";
 const PAD = 6;
 
 type Box = { x: number; y: number; w: number; h: number; viewTop: number };
@@ -233,21 +245,28 @@ function mount(frameOrigin: string): void {
   const iframe = document.createElement("iframe");
   iframe.title = "GG Coder chat";
   iframe.allow = "clipboard-write";
-  iframe.src = `${frameOrigin}/frame`;
+  let savedOpen: string | null = null;
+  try {
+    savedOpen = sessionStorage.getItem(OPEN_KEY);
+  } catch {
+    /* storage off: the frame's own memory decides */
+  }
+  // In the hash, so the frame starts minimised instead of flashing open first.
+  iframe.src = `${frameOrigin}/frame${savedOpen === "0" || savedOpen === "1" ? `#open=${savedOpen}` : ""}`;
   shadow.append(hostStyle, iframe);
   document.documentElement.appendChild(host);
   keepOnTop(host);
 
   const post = (msg: PageToFrame) => iframe.contentWindow?.postMessage(msg, frameOrigin);
   const viewport = () => ({ width: innerWidth, height: innerHeight });
-  // The chat sits centred on the bottom edge of the iframe (frame/live.css .lp-root).
+  // The chat sits in the iframe's bottom-right corner (frame/live.css .lp-root).
   let chatSize = { width: 0, height: 0 };
   const clipToChat = () => {
     const w = host.clientWidth;
     const h = host.clientHeight;
-    const side = Math.max(0, (w - Math.ceil(chatSize.width)) / 2);
+    const left = Math.max(0, w - Math.ceil(chatSize.width));
     const top = Math.max(0, h - Math.ceil(chatSize.height));
-    iframe.style.clipPath = `inset(${top}px ${side}px 0px ${side}px)`;
+    iframe.style.clipPath = `inset(${top}px 0px 0px ${left}px)`;
   };
 
   // ── Picked element ──
@@ -464,11 +483,433 @@ function mount(frameOrigin: string): void {
         break;
       case "gg-live:open":
         chatOpen = msg.open;
+        try {
+          sessionStorage.setItem(OPEN_KEY, msg.open ? "1" : "0");
+        } catch {
+          /* the frame still remembers it where it can */
+        }
         if (!chatOpen) setPicking(false);
         sync(false);
         break;
     }
   });
+}
+
+/** Only GG Coder's window, framing this page directly, may drive the embedded picker. */
+export const isAppMessage = (
+  source: MessageEventSource | null,
+  origin: string,
+  parent: Window,
+): boolean => source === parent && APP_ORIGINS.includes(origin);
+
+export interface EmbeddedPicker {
+  receive: (msg: AppToPage) => void;
+  /** Tell the app when client-side navigation moved the page. */
+  checkUrl: () => void;
+}
+
+/**
+ * The picker for a page shown in the app's preview panel: hover outlines,
+ * a click picks instead of reaching the page, and the element goes to the app.
+ */
+export function createEmbeddedPicker(post: (msg: PageToApp) => void): EmbeddedPicker {
+  const docStyle = document.createElement("style");
+  docStyle.textContent = DOC_CSS;
+  document.head.appendChild(docStyle);
+  const marksHost = document.createElement("gg-live-marks");
+  const marks = marksHost.attachShadow({ mode: "open" });
+  const marksStyle = document.createElement("style");
+  marksStyle.textContent = MARKS_CSS;
+  marks.appendChild(marksStyle);
+  document.documentElement.appendChild(marksHost);
+  const pickedOutline = outline(marks, "picked");
+  const hoverOutline = outline(marks, "hovering");
+
+  let pickedEl: Element | null = null;
+  let hovered: Element | null = null;
+  let picking = false;
+  const pickable = (t: EventTarget | null): t is Element =>
+    t instanceof Element &&
+    t !== marksHost &&
+    t !== document.body &&
+    t !== document.documentElement;
+  const showHover = (el: Element | null, snap: boolean) => {
+    hovered = el;
+    hoverOutline.show(el && el !== pickedEl ? boxOf(el) : null, {
+      snap,
+      ...(el ? { label: labelFor(el) } : {}),
+    });
+  };
+  const syncPicked = (snap: boolean) => {
+    if (pickedEl && !pickedEl.isConnected) pickedEl = null;
+    pickedOutline.show(pickedEl ? boxOf(pickedEl) : null, { snap });
+  };
+  const onMove = (e: PointerEvent) => {
+    const el = pickable(e.target) ? e.target : null;
+    if (el !== hovered) showHover(el, false);
+  };
+  // Pick mode stays on after a pick, so picking another doesn't mean pressing the key again.
+  const choose = (el: Element) => {
+    pickedEl = el;
+    syncPicked(false);
+    pickedOutline.pulse();
+    showHover(null, true);
+    const { selector, tag, text } = pickedFrom(el);
+    post({
+      type: "gg-embed:picked",
+      element: { selector, tag, text, html: el.outerHTML.slice(0, 1500) },
+      url: location.href,
+    });
+  };
+  const block = (e: Event) => {
+    if (!(e.target instanceof Element)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.type === "click" && pickable(e.target)) choose(e.target);
+  };
+  const BLOCKED = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"];
+  function setPicking(on: boolean, fromApp = false) {
+    if (on === picking) return;
+    picking = on;
+    document.documentElement.classList.toggle("gg-live-picking", on);
+    if (on) {
+      addEventListener("pointermove", onMove, true);
+      for (const k of BLOCKED) addEventListener(k, block, true);
+    } else {
+      removeEventListener("pointermove", onMove, true);
+      for (const k of BLOCKED) removeEventListener(k, block, true);
+      showHover(null, false);
+    }
+    if (!fromApp) post({ type: "gg-embed:picking", on });
+  }
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || !picking) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPicking(false);
+    },
+    true,
+  );
+  addEventListener(
+    "scroll",
+    () => {
+      syncPicked(true);
+      if (picking && hovered) showHover(hovered, true);
+    },
+    true,
+  );
+  addEventListener("resize", () => syncPicked(true));
+
+  // Pinch and ⌘/Ctrl+scroll zoom the panel, not the page; a plain scroll still scrolls it.
+  // Only once the app has said hello, so a page framed elsewhere keeps its own gestures.
+  let connected = false;
+  addEventListener(
+    "wheel",
+    (e) => {
+      if (!connected || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      post({
+        type: "gg-embed:zoom",
+        factor: Math.exp(-e.deltaY * 0.01),
+        x: e.clientX,
+        y: e.clientY,
+      });
+    },
+    { passive: false, capture: true },
+  );
+  // WebKit reports a trackpad pinch as gesture events with a running scale.
+  let gestureScale = 1;
+  const onGesture = (e: Event) => {
+    if (!connected) return;
+    const g = e as Event & { scale?: number; clientX?: number; clientY?: number };
+    e.preventDefault();
+    if (e.type === "gesturestart") {
+      gestureScale = 1;
+      return;
+    }
+    const scale = typeof g.scale === "number" && g.scale > 0 ? g.scale : 1;
+    post({
+      type: "gg-embed:zoom",
+      factor: scale / gestureScale,
+      x: g.clientX ?? innerWidth / 2,
+      y: g.clientY ?? innerHeight / 2,
+    });
+    gestureScale = scale;
+  };
+  addEventListener("gesturestart", onGesture, { passive: false });
+  addEventListener("gesturechange", onGesture, { passive: false });
+
+  const sendUrl = () =>
+    post({ type: "gg-embed:url", url: location.href, title: document.title.slice(0, 120) });
+  let lastUrl = location.href;
+  return {
+    receive(msg) {
+      switch (msg.type) {
+        case "gg-embed:hello":
+          connected = true;
+          lastUrl = location.href;
+          sendUrl();
+          break;
+        case "gg-embed:picking":
+          setPicking(msg.on, true);
+          break;
+        case "gg-embed:clear-pick":
+          pickedEl = null;
+          syncPicked(false);
+          break;
+      }
+    },
+    checkUrl() {
+      if (location.href === lastUrl) return;
+      lastUrl = location.href;
+      pickedEl = null;
+      syncPicked(false);
+      sendUrl();
+    },
+  };
+}
+
+function mountEmbedded(): void {
+  const parent = window.parent;
+  // Learned from the app's hello: nothing is sent before an allowed origin says it's there.
+  let appOrigin: string | null = null;
+  const picker = createEmbeddedPicker((msg) => {
+    if (appOrigin) parent.postMessage(msg, appOrigin);
+  });
+  addEventListener("message", (e) => {
+    if (!isAppMessage(e.source, e.origin, parent)) return;
+    const msg = parseAppMessage(e.data);
+    if (!msg) return;
+    if (msg.type === "gg-embed:hello") appOrigin = e.origin;
+    picker.receive(msg);
+  });
+  addEventListener("popstate", picker.checkUrl);
+  setInterval(picker.checkUrl, 500);
+}
+
+// ── Staying current: GG's reload channel, scroll restore and error reports ──
+
+export const LIVE_EVENTS_PATH = "/__gg_live/events";
+export const LIVE_REPORT_PATH = "/__gg_live/report";
+const SCROLL_KEY = "__gg_live_scroll";
+const SCROLL_TTL_MS = 10_000;
+const REPORT_MAX_CHARS = 300;
+const REPORT_REPEAT_MS = 10_000;
+const REPORT_MIN_GAP_MS = 2_000;
+// One connection per origin: the panel and every thumbnail would otherwise use up
+// the browser's six connections to the page's server.
+const LEADER_LOCK = "__gg_live_events";
+const RELOAD_CHANNEL = "__gg_live_reload";
+
+export interface LiveReport {
+  kind: "error" | "overlay";
+  message: string;
+  page: string;
+}
+
+// The panel and thumbnails share session storage: the top page and frames keep separate spots.
+const scrollKey = (where: string, top: boolean): string =>
+  `${SCROLL_KEY}:${top ? "top" : "frame"}:${where}`;
+
+export function saveScroll(
+  storage: Storage,
+  where: string,
+  top: boolean,
+  x: number,
+  y: number,
+  now = Date.now(),
+): void {
+  try {
+    storage.setItem(scrollKey(where, top), JSON.stringify({ x, y, at: now }));
+  } catch {
+    /* storage full or blocked: the reload just starts at the top */
+  }
+}
+
+/** Where this page was scrolled before GG reloaded it, if that was just now. */
+export function readScroll(
+  storage: Storage,
+  where: string,
+  top: boolean,
+  now = Date.now(),
+): { x: number; y: number } | null {
+  try {
+    const raw = storage.getItem(scrollKey(where, top));
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { x?: unknown; y?: unknown; at?: unknown };
+    if (typeof v.x !== "number" || typeof v.y !== "number" || typeof v.at !== "number") return null;
+    return now - v.at <= SCROLL_TTL_MS ? { x: v.x, y: v.y } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The text of a dev server's error overlay on the page (Vite, Next), or null. */
+export function overlayMessage(doc: Document = document): string | null {
+  const vite = doc.querySelector("vite-error-overlay");
+  if (vite) {
+    const root = vite.shadowRoot;
+    const text = root?.querySelector(".message")?.textContent ?? root?.textContent ?? "";
+    return text.trim() || "Vite shows a build error.";
+  }
+  for (const portal of doc.querySelectorAll("nextjs-portal")) {
+    const dialog = portal.shadowRoot?.querySelector("[data-nextjs-dialog]");
+    if (!dialog) continue;
+    const desc =
+      dialog.querySelector("#nextjs__container_errors_desc, [data-nextjs-dialog-header] p") ??
+      dialog;
+    return (desc.textContent ?? "").trim() || "Next.js shows an error.";
+  }
+  return null;
+}
+
+/** Sends page errors, one line each, never the same one twice in a row or too often. */
+export function createReporter(send: (r: LiveReport) => void, now: () => number = Date.now) {
+  let last: { text: string; at: number } | null = null;
+  let lastSentAt = -Infinity;
+  return (kind: LiveReport["kind"], raw: string, page: string): boolean => {
+    let message = raw.replace(/\s+/g, " ").trim();
+    if (!message) return false;
+    if (message.length > REPORT_MAX_CHARS)
+      message = `${message.slice(0, REPORT_MAX_CHARS - 1)}\u2026`;
+    const t = now();
+    if (last && last.text === message && t - last.at < REPORT_REPEAT_MS) return false;
+    if (t - lastSentAt < REPORT_MIN_GAP_MS) return false;
+    last = { text: message, at: t };
+    lastSentAt = t;
+    send({ kind, message, page });
+    return true;
+  };
+}
+
+const errorText = (value: unknown): string => {
+  if (value instanceof Error) return `${value.name}: ${value.message}`;
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+};
+
+export interface LiveChannelDeps {
+  /** Reload this page (after saving where it was scrolled). */
+  reload: () => void;
+  EventSourceCtor?: typeof EventSource | undefined;
+  locks?: LockManager | undefined;
+  BroadcastChannelCtor?: typeof BroadcastChannel | undefined;
+}
+
+/**
+ * Listen for GG's "reload". With Web Locks, one page per origin holds the
+ * connection and passes reloads on to the others through a BroadcastChannel.
+ */
+export function connectLiveChannel(deps: LiveChannelDeps): () => void {
+  const ES = deps.EventSourceCtor;
+  if (!ES) return () => {};
+  const BC = deps.BroadcastChannelCtor;
+  const channel = BC ? new BC(RELOAD_CHANNEL) : null;
+  let source: EventSource | null = null;
+  let release: (() => void) | null = null;
+  let closed = false;
+  channel?.addEventListener("message", (e: MessageEvent) => {
+    if (e.data === "reload") deps.reload();
+  });
+  const open = () => {
+    source = new ES(LIVE_EVENTS_PATH);
+    source.addEventListener("reload", () => {
+      channel?.postMessage("reload");
+      deps.reload();
+    });
+  };
+  if (deps.locks && channel) {
+    void deps.locks
+      .request(
+        LEADER_LOCK,
+        () =>
+          new Promise<void>((resolve) => {
+            if (closed) {
+              resolve();
+              return;
+            }
+            release = resolve;
+            open();
+          }),
+      )
+      .catch(() => {
+        if (!closed && !source) open();
+      });
+  } else {
+    open();
+  }
+  return () => {
+    closed = true;
+    source?.close();
+    channel?.close();
+    release?.();
+  };
+}
+
+function startLive(): void {
+  const top = window.top === window;
+  const where = () => location.pathname + location.search;
+  let storage: Storage | null = null;
+  try {
+    storage = sessionStorage;
+  } catch {
+    storage = null;
+  }
+
+  // Back where it was: retried while a client-rendered page is still growing.
+  const saved = storage ? readScroll(storage, where(), top) : null;
+  if (saved && (saved.x || saved.y)) {
+    let tries = 0;
+    let stopped = false;
+    const stop = () => (stopped = true);
+    for (const k of ["wheel", "touchstart", "keydown"])
+      addEventListener(k, stop, { once: true, passive: true });
+    const tick = () => {
+      if (stopped || tries++ > 30) return;
+      scrollTo(saved.x, saved.y);
+      if (Math.abs(scrollY - saved.y) > 2 || Math.abs(scrollX - saved.x) > 2) setTimeout(tick, 100);
+    };
+    tick();
+  }
+
+  connectLiveChannel({
+    reload: () => {
+      if (storage) saveScroll(storage, where(), top, scrollX, scrollY);
+      location.reload();
+    },
+    EventSourceCtor: typeof EventSource === "function" ? EventSource : undefined,
+    locks: typeof navigator !== "undefined" ? navigator.locks : undefined,
+    BroadcastChannelCtor: typeof BroadcastChannel === "function" ? BroadcastChannel : undefined,
+  });
+
+  const report = createReporter((r) => {
+    void fetch(LIVE_REPORT_PATH, {
+      method: "POST",
+      body: JSON.stringify(r),
+      headers: { "content-type": "text/plain" },
+      keepalive: true,
+    }).catch(() => {});
+  });
+  addEventListener("error", (e) => {
+    // A failed image or script load bubbles here too, with no message: not a page error.
+    if (!(e instanceof ErrorEvent)) return;
+    report("error", e.error ? errorText(e.error) : e.message, location.pathname);
+  });
+  addEventListener("unhandledrejection", (e) => {
+    report("error", `Unhandled rejection: ${errorText(e.reason)}`, location.pathname);
+  });
+  let shown: string | null = null;
+  setInterval(() => {
+    const text = overlayMessage();
+    if (text && text !== shown) report("overlay", text, location.pathname);
+    shown = text;
+  }, 1000);
 }
 
 declare global {
@@ -479,14 +920,15 @@ declare global {
 
 // Read now: currentScript is only set while this script first runs.
 const script = typeof document !== "undefined" ? document.currentScript : null;
-if (
-  script instanceof HTMLScriptElement &&
-  script.src &&
-  window.top === window &&
-  !window.__ggLivePreview
-) {
+if (script instanceof HTMLScriptElement && script.src && !window.__ggLivePreview) {
   window.__ggLivePreview = true;
   const frameOrigin = new URL(script.src).origin;
-  if (document.body) mount(frameOrigin);
-  else document.addEventListener("DOMContentLoaded", () => mount(frameOrigin), { once: true });
+  // In a frame (the app's preview panel, or a thumbnail): the picker only, never a chat.
+  const start = () => {
+    startLive();
+    if (window.top === window) mount(frameOrigin);
+    else mountEmbedded();
+  };
+  if (document.body) start();
+  else document.addEventListener("DOMContentLoaded", start, { once: true });
 }

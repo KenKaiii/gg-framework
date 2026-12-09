@@ -5,6 +5,7 @@ import {
   enterTranscriptRow,
   dissolveInAbove,
   dissolveInVisible,
+  revealWhenSettled,
   teleport,
 } from "./transcript-motion";
 
@@ -160,6 +161,79 @@ describe("dissolveInVisible", () => {
       expect(anims).toHaveLength(1);
       expect(anims?.[0]?.keyframes[0]).toMatchObject({ opacity: 0, filter: "blur(8px)" });
       expect(anims?.[0]?.options.fill).toBeUndefined();
+    }
+  });
+});
+
+describe("revealWhenSettled", () => {
+  function restored(): { scroller: HTMLElement; held: FakeAnimation[]; rows: FakeAnimation[] } {
+    const scroller = document.createElement("div");
+    const row = document.createElement("div");
+    scroller.append(row);
+    document.body.appendChild(scroller);
+    return { scroller, held: stubAnimate(scroller), rows: stubAnimate(row) };
+  }
+
+  it("dissolves restored history in once its rows stop moving, not before", async () => {
+    vi.useFakeTimers();
+    try {
+      const { scroller, held, rows } = restored();
+      let height = 4921;
+      vi.spyOn(scroller, "scrollHeight", "get").mockImplementation(() => height);
+      let olderRowsMounting = true;
+      const settle = vi.fn();
+      revealWhenSettled(scroller, settle, { busy: () => olderRowsMounting });
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Hidden from the first frame, by opacity alone (no blurred scroller edge).
+      expect(held).toHaveLength(1);
+      expect(held[0]?.keyframes).toEqual([{ opacity: 0 }, { opacity: 0 }]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(rows).toHaveLength(0);
+
+      // The older rows land and grow the chat: still hidden while it re-pins.
+      olderRowsMounting = false;
+      height = 9217;
+      await vi.advanceTimersByTimeAsync(16);
+      expect(rows).toHaveLength(0);
+
+      // Two still frames later it shows, settled, well before the cap.
+      await vi.advanceTimersByTimeAsync(80);
+      expect(settle).toHaveBeenCalled();
+      expect(held[0]?.cancel).toHaveBeenCalled();
+      expect(rows).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(rows).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("still shows the chat at the cap when it never settles", async () => {
+    vi.useFakeTimers();
+    try {
+      const { scroller, rows } = restored();
+      revealWhenSettled(scroller, vi.fn(), { busy: () => true, capMs: 400 });
+      await vi.advanceTimersByTimeAsync(399);
+      expect(rows).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(rows).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the chat as it is, without a reveal, when cancelled mid-settle", async () => {
+    vi.useFakeTimers();
+    try {
+      const { scroller, held, rows } = restored();
+      const cancel = revealWhenSettled(scroller, vi.fn());
+      cancel();
+      expect(held[0]?.cancel).toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(rows).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

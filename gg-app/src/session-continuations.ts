@@ -1,0 +1,62 @@
+import { useSyncExternalStore } from "react";
+import type { RecentSession } from "./agent";
+import { sessionKey } from "./session-marks";
+
+// A conversation that moved to a new file (an accepted plan's build) before
+// the sidebar's lists have read it. Without this its old file stays listed
+// beside the window's new one until the re-read lands.
+
+const MAX = 20;
+let moved: ReadonlyMap<string, string> = new Map();
+const listeners = new Set<() => void>();
+
+/** This window's conversation now lives in `to`; `from` was its last file. */
+export function continueSession(from: string, to: string): void {
+  const next = new Map(moved);
+  next.delete(sessionKey(from));
+  next.set(sessionKey(from), to);
+  while (next.size > MAX) next.delete(next.keys().next().value!);
+  moved = next;
+  listeners.forEach((l) => l());
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useContinuations(): ReadonlyMap<string, string> {
+  return useSyncExternalStore(subscribe, () => moved);
+}
+
+/** Pure: a list with each moved conversation's old file swapped for its new one. */
+export function applyContinuations(
+  rows: readonly RecentSession[],
+  continued: ReadonlyMap<string, string>,
+): RecentSession[] {
+  if (continued.size === 0) return [...rows];
+  const listed = new Set(rows.map((r) => sessionKey(r.path)));
+  return rows.flatMap((row) => {
+    const to = continued.get(sessionKey(row.path));
+    if (!to) return [row];
+    // The lists already have the new file: the old one is just a stale copy.
+    if (listed.has(sessionKey(to))) return [];
+    return [{ ...row, path: to }];
+  });
+}
+
+/** Pure: where a conversation's file lives now, following each move. */
+export function latestFile(path: string, continued: ReadonlyMap<string, string>): string {
+  let at = path;
+  for (let i = 0; i < MAX && continued.has(sessionKey(at)); i++)
+    at = continued.get(sessionKey(at))!;
+  return at;
+}
+
+/** Pure: the conversation's first known file, so its row keeps one identity across moves. */
+export function firstFile(path: string, continued: ReadonlyMap<string, string>): string {
+  const back = new Map([...continued].map(([from, to]) => [sessionKey(to), from]));
+  let at = sessionKey(path);
+  for (let i = 0; i < MAX && back.has(at); i++) at = back.get(at)!;
+  return at;
+}
