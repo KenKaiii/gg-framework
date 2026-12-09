@@ -1746,7 +1746,7 @@ describe("streamOpenAIResponses cut-off replies", () => {
 });
 
 describe("Responses tool strict sampling", () => {
-  it("marks strictifiable tools strict:true and falls back to strict:false for MCP object unions", async () => {
+  it("marks strictifiable tools strict:true and falls back to strict:false for MCP object unions and oneOf", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -1767,6 +1767,11 @@ describe("Responses tool strict sampling", () => {
         },
       },
     };
+    const oneOf = {
+      type: "object",
+      properties: { mode: { oneOf: [{ type: "string" }, { type: "number" }] } },
+      required: ["mode"],
+    };
     const result = streamOpenAIResponses({
       provider: "openai",
       model: "gpt-5.5",
@@ -1784,6 +1789,12 @@ describe("Responses tool strict sampling", () => {
           parameters: z.record(z.string(), z.unknown()),
           rawInputSchema: raw,
         },
+        {
+          name: "mcp_one_of",
+          description: "mcp",
+          parameters: z.record(z.string(), z.unknown()),
+          rawInputSchema: oneOf,
+        },
       ],
     });
     for await (const _event of result) {
@@ -1799,6 +1810,8 @@ describe("Responses tool strict sampling", () => {
     });
     expect(body.tools[1]).toMatchObject({ name: "mcp_tool", strict: false });
     expect(body.tools[1].parameters).toEqual(raw);
+    expect(body.tools[2]).toMatchObject({ name: "mcp_one_of", strict: false });
+    expect(body.tools[2].parameters).toEqual(oneOf);
   });
 });
 
