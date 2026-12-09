@@ -2,7 +2,13 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { PlayChannel, PlayJobRecord } from "@kenkaiiii/gg-protocol";
 import { RECIPES } from "../play-agent/recipes.js";
-import { createPlayMail, jobTitle, type PlayHint, type PlayMailTarget } from "./play-mail.js";
+import {
+  createPlayMail,
+  jobOutcome,
+  jobTitle,
+  type PlayHint,
+  type PlayMailTarget,
+} from "./play-mail.js";
 
 interface FakeSession extends PlayMailTarget {
   prompts: Array<{ text: string; hint: PlayHint }>;
@@ -46,6 +52,7 @@ function channel(id: string, folders: string[], about: Record<string, string> = 
     jobs: [],
     watch: { ci: true, pr: true },
     projectWatch: {},
+    allowSteps: [],
     createdAt: "x",
   };
 }
@@ -65,6 +72,7 @@ function setup(channels: PlayChannel[]) {
   const recordJob = vi.fn(async (channelId: string, record: PlayJobRecord) => {
     channels.find((x) => x.id === channelId)?.jobs.unshift(record);
   });
+  const finishJob = vi.fn(async () => {});
   let n = 0;
   const mail = createPlayMail({
     channels: async () => channels,
@@ -78,12 +86,13 @@ function setup(channels: PlayChannel[]) {
       return s;
     },
     recordJob,
+    finishJob,
     lead: async (id) => leadOf(id),
     onChange: vi.fn(),
     newId: () => `m${++n}`,
     sleep: () => tick() as Promise<void>,
   });
-  return { mail, opened, openedFor, leadOf, recordJob };
+  return { mail, opened, openedFor, leadOf, recordJob, finishJob };
 }
 
 describe("play mail", () => {
@@ -167,6 +176,7 @@ describe("play mail", () => {
         throw new Error("no disk");
       },
       recordJob: async () => {},
+      finishJob: async () => {},
       lead: async (id) => leadOf(id),
       onChange: () => {},
       sleep: () => tick() as Promise<void>,
@@ -295,6 +305,56 @@ describe("play mail", () => {
     });
     expect(recordJob).toHaveBeenCalledWith("web", expect.objectContaining({ title: "Fix login" }));
     expect(mail.coder("web", "/work/app").title).toBe("Fix login");
+  });
+
+  it("records when each job ended and how it went, before the captain hears", async () => {
+    const web = channel("web", ["/work/app"]);
+    const { mail, opened, finishJob, leadOf } = setup([web]);
+    await mail.startJob("web", { project: "app", text: "Fix it" }, "Kapitan");
+    await tick();
+    expect(finishJob).not.toHaveBeenCalled();
+    opened[0]?.finish();
+    await tick();
+    await tick();
+    expect(finishJob).toHaveBeenCalledWith(
+      "web",
+      "/sessions/web-app#1.jsonl",
+      "web-app done",
+      expect.any(String),
+    );
+    expect(leadOf("web").prompts).toHaveLength(1);
+    // A job that fails after its session opened is logged as such.
+    const failing = createPlayMail({
+      channels: async () => [web],
+      openCoder: async () => ({
+        ...fakeSession("x"),
+        prompt: async () => {
+          throw new Error("model down");
+        },
+      }),
+      recordJob: async () => {},
+      finishJob,
+      lead: async (id) => leadOf(id),
+      onChange: () => {},
+      sleep: () => tick() as Promise<void>,
+    });
+    await failing.startJob("web", { project: "app", text: "y" }, "Kapitan");
+    await tick();
+    await tick();
+    expect(finishJob).toHaveBeenLastCalledWith(
+      "web",
+      "/sessions/x.jsonl",
+      "Couldn't run: model down",
+      expect.any(String),
+    );
+  });
+
+  it("takes a job's outcome from the coder's first line", () => {
+    expect(jobOutcome("\n**Fixed** the login redirect.\n\nDetails…")).toBe(
+      "Fixed the login redirect.",
+    );
+    expect(jobOutcome("  ")).toBe("(no answer)");
+    expect(jobOutcome("y".repeat(300))).toHaveLength(160);
   });
 
   it("titles a job by its first line, cut short", () => {

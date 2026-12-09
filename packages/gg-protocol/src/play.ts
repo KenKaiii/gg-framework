@@ -36,12 +36,44 @@ export interface PlayWatch {
   pr: boolean;
 }
 
+/** A kind of risky step a coder stops for: pushes, merges, branch deletes, installs, manifest and .env edits. */
+export type PlayRiskyKind = "push" | "merge" | "branch-delete" | "install" | "deps" | "env";
+
 /** A job a coder ran: one fresh coder session per job. */
 export interface PlayJobRecord {
   project: string;
   sessionPath: string;
   title: string;
   startedAt: string;
+  /** When the job ended. Absent while it runs, and from older records. */
+  endedAt?: string;
+  /** One line on how it went: the coder's first line, or "Couldn't run: …". Absent while it runs. */
+  outcome?: string;
+}
+
+/** rule, preference: stay until removed. decision, lesson, fact: age out unless confirmed. */
+export type PlayMemoryKind = "rule" | "preference" | "decision" | "lesson" | "fact";
+
+/** One line a captain keeps across sessions: in its channel, or shared by every captain. */
+export interface PlayMemory {
+  /** Short id the captain and the app refer to it by, like `m12`. */
+  id: string;
+  /** One line, at most 200 characters. */
+  text: string;
+  kind: PlayMemoryKind;
+  createdAt: string;
+  /** Last time it was saved or re-confirmed; the app marks it once 30 days old. */
+  confirmedAt: string;
+  /** YYYY-MM-DD: dropped after this day. */
+  expiresAt?: string;
+}
+
+/** A channel's memory and the shared facts about the user, with their limits. */
+export interface PlayMemorySnapshot {
+  channel: PlayMemory[];
+  shared: PlayMemory[];
+  channelMax: number;
+  sharedMax: number;
 }
 
 /** A channel, in `~/.gg/play/channels.json`: its captain, its projects and the jobs its coders ran. */
@@ -59,6 +91,8 @@ export interface PlayChannel {
   watch: PlayWatch;
   /** Each project's own watchers, by its path; a project with no entry uses `watch`. */
   projectWatch: Record<string, PlayWatch>;
+  /** Kinds of risky step this channel's coders take without asking; older files load with none. */
+  allowSteps: PlayRiskyKind[];
   /** The captain's conversation, once it has one. */
   leadSessionPath?: string;
   createdAt: string;
@@ -159,6 +193,8 @@ export interface PlayChannelUpdateInput {
   watch?: Partial<PlayWatch>;
   /** Sets one project's watchers. */
   projectWatch?: { folder: string; watch: Partial<PlayWatch> };
+  /** Allows a kind of risky step for good (true) or makes it ask again (false). */
+  allowSteps?: Partial<Record<PlayRiskyKind, boolean>>;
 }
 
 export interface PlayAnswerInput {

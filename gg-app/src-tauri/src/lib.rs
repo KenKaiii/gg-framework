@@ -272,6 +272,8 @@ pub fn run() {
             commands::agent_admin::agent_play_about_set,
             commands::agent_admin::agent_play_about_refresh,
             commands::agent_admin::agent_play_answer,
+            commands::agent_admin::agent_play_memory,
+            commands::agent_admin::agent_play_memory_delete,
             commands::agent_admin::agent_sessions,
             commands::agent_admin::agent_files,
             commands::agent_admin::agent_set_project_hidden,

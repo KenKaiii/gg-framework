@@ -8,6 +8,7 @@ import type {
   PlayCritter,
   PlayJobRecord,
   PlayLead,
+  PlayRiskyKind,
   PlayWatch,
 } from "@kenkaiiii/gg-protocol";
 import {
@@ -68,6 +69,22 @@ export const LEAD_NAMES: readonly string[] = [
   "Kapena",
 ];
 
+/** Every kind of risky step, in the order the app lists them. */
+export const PLAY_RISKY_KINDS: readonly PlayRiskyKind[] = [
+  "push",
+  "merge",
+  "branch-delete",
+  "install",
+  "deps",
+  "env",
+];
+const riskyKindSchema = z.enum(PLAY_RISKY_KINDS as [PlayRiskyKind, ...PlayRiskyKind[]]);
+// Kinds this build doesn't know are dropped, not fatal: the file stays readable.
+const allowStepsSchema = z
+  .array(z.string())
+  .transform((kinds) => PLAY_RISKY_KINDS.filter((k) => kinds.includes(k)));
+const allowPatchSchema = z.partialRecord(riskyKindSchema, z.boolean());
+
 const watchSchema = z.object({ ci: z.boolean(), pr: z.boolean() });
 const watchPatchSchema = z.object({ ci: z.boolean().optional(), pr: z.boolean().optional() });
 const aboutSchema = z.record(z.string().min(1), z.string().max(PLAY_ABOUT_MAX));
@@ -77,6 +94,8 @@ const jobSchema = z.object({
   sessionPath: z.string().min(1),
   title: z.string(),
   startedAt: z.string(),
+  endedAt: z.string().optional(),
+  outcome: z.string().optional(),
 });
 
 // Older files carry memberIds, threads and a section: zod drops them. A missing
@@ -92,6 +111,7 @@ const channelSchema = z.object({
   jobs: z.array(jobSchema).optional(),
   watch: watchSchema.optional(),
   projectWatch: z.record(z.string().min(1), watchSchema).optional(),
+  allowSteps: allowStepsSchema.optional(),
   leadSessionPath: z.string().min(1).optional(),
   createdAt: z.string(),
 });
@@ -142,6 +162,7 @@ const updateInputSchema = z.object({
   name: channelNameSchema.optional(),
   watch: watchPatchSchema.optional(),
   projectWatch: z.object({ folder: z.string().min(1), watch: watchPatchSchema }).optional(),
+  allowSteps: allowPatchSchema.optional(),
 });
 
 /** Folder holding every channel's folder. */
@@ -198,6 +219,7 @@ function complete(stored: readonly StoredChannel[]): PlayChannel[] {
       jobs: _jobs,
       watch,
       projectWatch = {},
+      allowSteps = [],
       ...c
     } = s;
     const later = stored.slice(i + 1).flatMap((s) => (s.lead ? [{ lead: s.lead }] : []));
@@ -210,6 +232,7 @@ function complete(stored: readonly StoredChannel[]): PlayChannel[] {
       jobs: jobsFor(folders, storedJobs(s)),
       watch: watch ?? { ci: true, pr: true },
       projectWatch: keptFor(folders, projectWatch),
+      allowSteps,
     });
   }
   return out;
@@ -285,7 +308,7 @@ function firstIssue(error: z.ZodError, fallback: string): string {
   return error.issues[0]?.message ?? fallback;
 }
 
-/** Start a channel: a name, its own captain, no projects yet, both watchers on. */
+/** Start a channel: a name, its own captain, no projects yet, both watchers on, every risky step asking. */
 export async function createChannel(
   root: string,
   input: PlayChannelCreateInput,
@@ -315,6 +338,7 @@ export async function createChannel(
       jobs: [],
       watch: { ci: true, pr: true },
       projectWatch: {},
+      allowSteps: [],
       createdAt: now.toISOString(),
     };
     await writeChannels(root, [...channels, channel]);
@@ -348,8 +372,9 @@ export function allWatch(channel: Pick<PlayChannel, "folders" | "watch" | "proje
 }
 
 /**
- * Rename a channel or turn watchers on or off: `watch` sets the default and that
- * watcher for every project, `projectWatch` sets one project's.
+ * Rename a channel, turn watchers on or off, or allow risky steps: `watch` sets the
+ * default and that watcher for every project, `projectWatch` sets one project's,
+ * `allowSteps` allows a kind of risky step for good (true) or asks again (false).
  */
 export async function updateChannel(
   root: string,
@@ -358,7 +383,7 @@ export async function updateChannel(
 ): Promise<PlayResult<PlayChannel>> {
   const parsed = updateInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error, "Invalid change") };
-  const { name, watch, projectWatch } = parsed.data;
+  const { name, watch, projectWatch, allowSteps } = parsed.data;
   return changeChannel(root, id, (current, channels) => {
     if (name && channels.some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase())) {
       return { ok: false, error: `There's already a channel called ${name}` };
@@ -368,6 +393,10 @@ export async function updateChannel(
       const own: Record<string, PlayWatch> = {};
       for (const [f, w] of Object.entries(current.projectWatch)) own[f] = { ...w, ...watch };
       next = { ...next, watch: { ...current.watch, ...watch }, projectWatch: own };
+    }
+    if (allowSteps) {
+      const on = (k: PlayRiskyKind) => allowSteps[k] ?? next.allowSteps.includes(k);
+      next = { ...next, allowSteps: PLAY_RISKY_KINDS.filter(on) };
     }
     if (projectWatch) {
       const want = path.resolve(projectWatch.folder);
@@ -501,6 +530,26 @@ export function recordJob(
     if (!key) return { ok: false, error: "Not one of its projects" };
     const rest = current.jobs.filter((j) => j.sessionPath !== record.sessionPath);
     const jobs = [{ ...record, project: key }, ...rest].slice(0, PLAY_JOBS_MAX);
+    return { ok: true, value: { ...current, jobs } };
+  });
+}
+
+/** Note when a job ended and how it went (one line), for the captain's work log. */
+export function finishJob(
+  root: string,
+  id: string,
+  sessionPath: string,
+  outcome: string,
+  endedAt: string,
+): Promise<PlayResult<PlayChannel>> {
+  return changeChannel(root, id, (current) => {
+    const want = path.resolve(sessionPath);
+    if (!current.jobs.some((j) => path.resolve(j.sessionPath) === want)) {
+      return { ok: false, error: "Unknown job" };
+    }
+    const jobs = current.jobs.map((j) =>
+      path.resolve(j.sessionPath) === want ? { ...j, endedAt, outcome } : j,
+    );
     return { ok: true, value: { ...current, jobs } };
   });
 }

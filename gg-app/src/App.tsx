@@ -114,7 +114,14 @@ import {
   parseOpenAskPrompts,
   withOpenAsks,
 } from "./ask-user";
-import { advanceAsk, backAsk, freshAskFlow, togglePick, type AskFlow } from "./ask-flow";
+import {
+  advanceAsk,
+  askFlowFor,
+  backAsk,
+  freshAskFlow,
+  togglePick,
+  type AskFlow,
+} from "./ask-flow";
 import { glowPlacement, glowStateFor, glowVars } from "./window-glow";
 import { autosizeComposer } from "./composer-autosize";
 import {
@@ -2642,14 +2649,12 @@ function App(): React.ReactElement {
     return it?.kind === "ask" ? it : null;
   }, [items]);
   const openAskPromptId = openAskItem?.prompt.id ?? null;
+  const openAskItemId = openAskItem?.id ?? null;
   const [askFlowState, setAskFlowState] = useState<AskFlow>(() => freshAskFlow(null));
-  const askFlow =
-    askFlowState.promptId === openAskPromptId ? askFlowState : freshAskFlow(openAskPromptId);
+  const askFlow = askFlowFor(askFlowState, openAskItemId);
   const askQuestion = openAskItem?.prompt.questions[askFlow.page] ?? null;
   const updateAskFlow = (change: (flow: AskFlow) => AskFlow): void =>
-    setAskFlowState((cur) =>
-      change(cur.promptId === openAskPromptId ? cur : freshAskFlow(openAskPromptId)),
-    );
+    setAskFlowState((cur) => change(askFlowFor(cur, openAskItemId)));
 
   function pickAskOption(value: string): void {
     const q = askQuestion;
@@ -4220,7 +4225,7 @@ function App(): React.ReactElement {
       : null;
   const pageReady =
     pageChannel !== null && pageChannel.folders.length > 0 && pageChannel.reading.length === 0;
-  // Play's Projects pane: the open channel's projects, in the slot Code gives its Feature map.
+  // Play's Space pane: the open channel's projects, memory and approvals, in the slot Code gives its Feature map.
   const [playPaneOpen, setPlayPaneOpen] = useState(false);
   const [playPaneWidth, setPlayPaneWidth] = useState<number | null>(null);
   const paneChannel = playThreadChannel ?? pageChannel;
@@ -4902,16 +4907,12 @@ function App(): React.ReactElement {
             ...(playShown
               ? { className: "play", list: playSide, title: <PlayTabTitle thread={playThread} /> }
               : { title: workspaceTitle }),
-            // Play's title row holds one key: its channel's Projects pane. While the pane shows,
+            // Play's title row holds one key: its channel's Space pane. While the pane shows,
             // the key heads it, and with no sidebar the pane's head lands here, as Map's does.
             trail: playShown ? (
               <>
                 {paneChannel && !playPaneShown && (
-                  <PlayProjectsKey
-                    open={false}
-                    count={paneChannel.folders.length}
-                    onToggle={() => setPlayPaneOpen(true)}
-                  />
+                  <PlayProjectsKey open={false} onToggle={() => setPlayPaneOpen(true)} />
                 )}
                 <div className="pv-tools-host" ref={setPlayToolsHost} />
               </>
@@ -4983,13 +4984,7 @@ function App(): React.ReactElement {
                         open={playPaneShown}
                         overlay={shell.asideOverlay}
                         toolsHost={shell.layout === "open" ? null : playToolsHost}
-                        paneKey={
-                          <PlayProjectsKey
-                            open
-                            count={paneChannel.folders.length}
-                            onToggle={closePlayPane}
-                          />
-                        }
+                        paneKey={<PlayProjectsKey open onToggle={closePlayPane} />}
                         onAdd={() => addPlayProjects(paneChannel.id)}
                         onRemove={async (path) => {
                           await removePlayFolder(paneChannel.id, path);
@@ -5007,6 +5002,10 @@ function App(): React.ReactElement {
                           await (folder === null
                             ? updatePlayChannel(paneChannel.id, { watch })
                             : setPlayProjectWatch(paneChannel.id, folder, watch));
+                          play.refresh();
+                        }}
+                        onSetApprovals={async (allowSteps) => {
+                          await updatePlayChannel(paneChannel.id, { allowSteps });
                           play.refresh();
                         }}
                         onClose={closePlayPane}

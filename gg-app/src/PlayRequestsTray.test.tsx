@@ -31,6 +31,7 @@ const STATE: PlayState = {
       ],
       watch: { ci: true, pr: true },
       projectWatch: {},
+      allowSteps: [],
       createdAt: "x",
       dir: "/home/.gg/play/channels/web",
       status: "asking",
@@ -80,17 +81,18 @@ describe("PlayRequestsTray", () => {
     );
   });
 
-  it("rejects, and every to-do has a View key to its question", () => {
+  it("rejects, and every to-do's question opens it, with no View key", () => {
     api.answerPlayRequest.mockResolvedValue(undefined);
     const onView = vi.fn();
     const { unmount } = render(<PlayRequestsTray state={STATE} place={CODER} onView={onView} />);
     fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     expect(api.answerPlayRequest).toHaveBeenCalledWith("s1", "a1", { push: "No" });
-    fireEvent.click(screen.getByRole("button", { name: "View app's question" }));
+    expect(screen.queryByRole("button", { name: "View" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^View app's question/ }));
     expect(onView).toHaveBeenCalledWith(STATE.requests[0]);
     unmount();
     render(<PlayRequestsTray state={STATE} place={CAPTAIN} onView={onView} />);
-    fireEvent.click(screen.getByRole("button", { name: "View Kapitan's question" }));
+    fireEvent.click(screen.getByRole("button", { name: /^View Kapitan's question/ }));
     expect(onView).toHaveBeenLastCalledWith(STATE.requests[1]);
   });
 
@@ -164,5 +166,18 @@ describe("PlayRequestsTray", () => {
       { label: "A", value: "A", primary: true },
     ]);
     expect(quickAnswers({ id: "q", question: "x", kind: "text" })).toBeNull();
+    // A coder's risky step: Reject, This job, Allow once (recommended, where Approve sits).
+    expect(
+      quickAnswers({
+        id: "approve",
+        question: "Allow the app coder: git push?",
+        kind: "choice",
+        options: [
+          { label: "Reject", value: "reject" },
+          { label: "This job", value: "job" },
+          { label: "Allow once", value: "once", recommended: true },
+        ],
+      })?.map((a) => a.value),
+    ).toEqual(["reject", "job", "once"]);
   });
 });

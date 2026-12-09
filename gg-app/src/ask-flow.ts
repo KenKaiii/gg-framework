@@ -48,18 +48,23 @@ export function askPlaceholder(question: AskQuestion, picked: boolean): string {
 
 /** Where the user is in an open question: its page, picks and the text typed on pages left behind. */
 export interface AskFlow {
-  promptId: string | null;
+  /** The question card's transcript item id: prompt ids (`ask-1`…) restart with every session. */
+  askItemId: number | null;
   page: number;
   picks: Record<string, string[]>;
   texts: Record<string, string>;
 }
 
-export const freshAskFlow = (promptId: string | null): AskFlow => ({
-  promptId,
+export const freshAskFlow = (askItemId: number | null): AskFlow => ({
+  askItemId,
   page: 0,
   picks: {},
   texts: {},
 });
+
+/** The flow for the card now open: a different card starts over. */
+export const askFlowFor = (flow: AskFlow, askItemId: number | null): AskFlow =>
+  flow.askItemId === askItemId ? flow : freshAskFlow(askItemId);
 
 export type AskStep =
   | { kind: "stay" }

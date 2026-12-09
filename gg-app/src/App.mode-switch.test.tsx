@@ -459,6 +459,7 @@ describe("the rail's Play key", () => {
     coders: [],
     watch: { ci: true, pr: true },
     projectWatch: {},
+    allowSteps: [],
     createdAt,
     dir: `/home/me/.gg/play/channels/${id}`,
     leadSessionPath: `/s/${id}.jsonl`,

@@ -139,6 +139,7 @@ import {
   stepsDoneThrough,
 } from "@kenkaiiii/gg-engine/internal/utils/plan-steps.js";
 import { desktopGuidance } from "./app-sidecar/desktop-guidance.js";
+import { createChannelConversation } from "./app-sidecar/channel-conversation.js";
 import { PROMPT_COMMANDS } from "@kenkaiiii/gg-engine/internal/core/prompt-commands.js";
 import { pruneDoneTasksSync } from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
 import { initLogger } from "@kenkaiiii/gg-engine/internal/core/logger.js";
@@ -202,6 +203,7 @@ import {
   channelIdOfDir,
   coderThreadOf,
   ensureChannelLeads,
+  finishJob as finishPlayJob,
   playChannelDir,
   readChannels,
   setChannelAbout,
@@ -209,16 +211,25 @@ import {
   recordJob,
   unreadProjects,
 } from "@kenkaiiii/gg-engine/internal/core/play-channels.js";
-import type { PlayChannel } from "@kenkaiiii/gg-protocol";
+import type { PlayChannel, PlayMemory, PlayRiskyKind } from "@kenkaiiii/gg-protocol";
 import {
   channelProjectsNote,
   channelPromptTail,
   createLeadAgentSession,
+  formatWorkLog,
   type LeadToolDeps,
 } from "./play-agent/lead-agent.js";
+import {
+  CaptainMemoryStore,
+  buildCaptainMemoryTools,
+  captainMemoryBlock,
+  memoryDeletedNote,
+  sharedMemoryNote,
+  type CaptainMemoryChange,
+} from "./play-agent/captain-memory.js";
 import { coderPromptTail } from "./play-agent/coder.js";
 import { CODE_FORMATTING } from "./play-agent/formatting.js";
-import { riskyToolCall } from "./play-agent/risky-steps.js";
+import { RISKY_KIND_NAMES, riskyAnswer, riskyToolCall } from "./play-agent/risky-steps.js";
 import {
   READER_MAX_TURNS,
   READER_PROMPT,
@@ -695,6 +706,7 @@ async function main(): Promise<void> {
         pendingCheckoutNotices,
         syncMcpServer,
         playLeadTools,
+        playMemoryBlock,
         onPlayChange: announcePlayState,
         phone: () => phoneBridge,
         // The preview's own session isn't a project window: it gets no map.
@@ -789,6 +801,39 @@ async function main(): Promise<void> {
 
   // Play: each channel's captain and its projects' coders (play-mail.ts, play-routes.ts).
   const playDir = playRoot(paths.agentDir);
+  // Captains' memory: each channel's, and the facts about the user every captain shares.
+  const captainMemory = new CaptainMemoryStore({ dir: path.join(playDir, "memory") });
+  /** A captain's memory block, read once when its session starts. */
+  const playMemoryBlock = async (channelId: string): Promise<string | undefined> => {
+    try {
+      return captainMemoryBlock(await captainMemory.snapshot(channelId), new Date());
+    } catch (error) {
+      log("WARN", "play", "reading a captain's memory failed", { channelId, error: String(error) });
+      return undefined;
+    }
+  };
+  /** Memory changed: windows refresh it, and live captains that didn't make the change hear at their next turn. */
+  async function playMemoryChanged(
+    change: CaptainMemoryChange,
+    by: { sessionId?: string; deleted?: PlayMemory },
+  ): Promise<void> {
+    broadcastAll("play_memory_change", change);
+    const captains = [...sessions.values()].filter(
+      (ctx) =>
+        ctx.playChannelId &&
+        !ctx.playProject &&
+        ctx.id !== by.sessionId &&
+        (change.shared || ctx.playChannelId === change.channelId),
+    );
+    if (captains.length === 0) return;
+    if (change.shared) {
+      const note = sharedMemoryNote(await captainMemory.list("shared"), new Date());
+      for (const ctx of captains) ctx.session.notify("play-memory-shared", note);
+    } else if (by.deleted) {
+      const note = memoryDeletedNote(by.deleted);
+      for (const ctx of captains) ctx.session.notify(`play-memory-${by.deleted.id}`, note);
+    }
+  }
   // Play sessions the daemon opened with no window: kept in the background while they work.
   const headlessPlay = new Set<string>();
   const playTarget = (ctx: SessionContext): PlayMailTarget => ({
@@ -869,6 +914,10 @@ async function main(): Promise<void> {
       const recorded = await recordJob(playDir, channelId, record);
       if (!recorded.ok) throw new Error(recorded.error);
     },
+    finishJob: async (channelId, sessionPath, outcome, endedAt) => {
+      const done = await finishPlayJob(playDir, channelId, sessionPath, outcome, endedAt);
+      if (!done.ok) throw new Error(done.error);
+    },
     lead: async (channelId) => playTarget(await ensureChannel(channelId)),
     onChange: announcePlayState,
     log: (message, data) => log("WARN", "play", message, data),
@@ -885,9 +934,23 @@ async function main(): Promise<void> {
     confirm: Pick<LeadToolDeps, "confirmFolders">,
     channelId: string,
     leadName: string,
+    captain: { sessionId: string; isUserTurn: () => boolean },
   ): LeadToolDeps {
     return {
       channelId,
+      workLog: async (input) => {
+        const channel = (await readChannels(playDir)).find((c) => c.id === channelId);
+        return channel ? formatWorkLog(channel.jobs, input) : "This channel is gone.";
+      },
+      memoryTools: buildCaptainMemoryTools(
+        captainMemory,
+        channelId,
+        captain.isUserTurn,
+        (change) =>
+          void playMemoryChanged(change, { sessionId: captain.sessionId }).catch((error: unknown) =>
+            log("WARN", "play", "announcing a memory change failed", { error: String(error) }),
+          ),
+      ),
       startJob: (input) => playMail.startJob(channelId, input, leadName),
       channelStatus: async () => {
         const state = await buildPlayState(playRoutes);
@@ -1014,6 +1077,11 @@ async function main(): Promise<void> {
         },
       })),
     mail: playMail,
+    memory: captainMemory,
+    memoryChanged: (change, deleted) =>
+      void playMemoryChanged(change, { deleted }).catch((error: unknown) =>
+        log("WARN", "play", "announcing a memory change failed", { error: String(error) }),
+      ),
     changed: announcePlayState,
     projectsChanged: (id) => void playProjectsChanged(id),
     readProjects: (id, folders) => projectReaders.queue(id, folders),
@@ -1607,7 +1675,10 @@ async function createSession(
       confirm: Pick<LeadToolDeps, "confirmFolders">,
       channelId: string,
       leadName: string,
+      captain: { sessionId: string; isUserTurn: () => boolean },
     ) => LeadToolDeps;
+    /** A captain's memory block, read once when its session starts. */
+    playMemoryBlock: (channelId: string) => Promise<string | undefined>;
     /** A Play session's questions changed: the requests tray updates. */
     onPlayChange: () => void;
   },
@@ -1680,6 +1751,24 @@ async function createSession(
           ? (coderThreadOf(playChannels, opts.sessionPath) ?? null)
           : null;
   const isPlaySession = playChannel !== null || playCoder !== null;
+  // True while a Play message (a coder's reply, a GG watch notice) runs: such a turn can't set
+  // a captain's rules, preferences or facts about the user.
+  let mailTurn = false;
+  // A captain's new conversation re-reads its memory, so the fresh copy goes in its prompt.
+  let refreshCaptainTail: (() => void) | null = null;
+  // A channel reopens in the conversation it last had, including one started fresh here.
+  const noteChannelConversation = createChannelConversation({
+    recorded: playChannel?.leadSessionPath,
+    record: async (sessionPath) => {
+      if (!playChannel) return;
+      await setChannelLeadSession(playFolder, playChannel.id, sessionPath).catch((error: unknown) =>
+        log("WARN", "play", "recording the channel's conversation failed", {
+          error: String(error),
+        }),
+      );
+    },
+    onChange: () => deps.onPlayChange(),
+  });
   // Git state needs only the folder: its git processes run alongside the
   // session's own setup instead of after it.
   const initialGitPending = readWindowGit(cwd, goal?.record ?? null);
@@ -1744,6 +1833,10 @@ async function createSession(
   });
   function broadcast(type: string, data: unknown): void {
     sendEvent(type, data);
+    if (type === "session_reset" && playChannel) {
+      refreshCaptainTail?.();
+      void noteChannelConversation((data as { sessionPath?: string } | null)?.sessionPath);
+    }
   }
 
   /**
@@ -1955,8 +2048,18 @@ async function createSession(
     return result;
   });
   const RISKY_TOOLS = new Set(["bash", "edit", "write"]);
+  // "This job" answers: every job opens a fresh coder session, so they last one job.
+  const allowedThisJob = new Set<PlayRiskyKind>();
+  // Read at each risky step, so a switch flipped mid-job applies to the next one.
+  const channelAllows = async (kind: PlayRiskyKind): Promise<boolean> => {
+    if (!playCoder) return false;
+    const channels = await readChannels(playFolder).catch(() => []);
+    const channel = channels.find((c) => c.id === playCoder.channel.id);
+    return channel?.allowSteps.includes(kind) ?? false;
+  };
   // A Play coder's risky steps (push, merge, branch delete, installs, manifest
-  // and .env edits) wait for the user's yes in code, whatever the job said.
+  // and .env edits) wait for the user's yes in code, whatever the job said,
+  // unless the channel allows that kind or the user said yes for this job.
   const gateRiskyStep = (tool: AgentTool): AgentTool => {
     if (!playCoder || !RISKY_TOOLS.has(tool.name)) return tool;
     const project = path.basename(playCoder.project);
@@ -1965,8 +2068,17 @@ async function createSession(
       // Room for the user's answer on top of the tool's own time.
       timeoutMs: (tool.timeoutMs ?? 300_000) + ASK_USER_TIMEOUT_MS + 30_000,
       execute: async (args, context) => {
-        const step = await riskyToolCall(tool.name, args, cwd);
-        if (!step) return tool.execute(args, context);
+        const found = await riskyToolCall(tool.name, args, cwd);
+        if (!found) return tool.execute(args, context);
+        const { kind, label: step } = found;
+        if (allowedThisJob.has(kind)) {
+          log("INFO", "play", "risky step allowed for this job", { step, project });
+          return tool.execute(args, context);
+        }
+        if (await channelAllows(kind)) {
+          log("INFO", "play", "risky step allowed by the channel", { step, project });
+          return tool.execute(args, context);
+        }
         const command =
           tool.name === "bash" && typeof (args as { command?: unknown }).command === "string"
             ? (args as { command: string }).command
@@ -1975,16 +2087,26 @@ async function createSession(
           questions: [
             {
               id: "approve",
-              kind: "confirm",
+              kind: "choice",
               question: `Allow the ${project} coder: ${step}?`,
               detail: command ?? `In ${playCoder.project}`,
+              options: [
+                { label: "Reject", value: "reject" },
+                {
+                  label: "This job",
+                  value: "job",
+                  hint: `Allow ${RISKY_KIND_NAMES[kind]} until this job ends`,
+                },
+                { label: "Allow once", value: "once", recommended: true },
+              ],
             },
           ],
         });
         deps.onPlayChange();
-        const answer = result.action === "answer" ? result.answers.approve : undefined;
-        if (typeof answer === "string" && /^y(es)?\b/i.test(answer.trim())) {
-          log("INFO", "play", "risky step approved", { step, project });
+        const answer = result.action === "answer" ? riskyAnswer(result.answers.approve) : "reject";
+        if (answer === "job") allowedThisJob.add(kind);
+        if (answer !== "reject") {
+          log("INFO", "play", "risky step approved", { step, project, for: answer });
           return tool.execute(args, context);
         }
         log("INFO", "play", "risky step blocked", { step, project, action: result.action });
@@ -2109,8 +2231,12 @@ async function createSession(
       const answer = result.action === "answer" ? result.answers[id] : undefined;
       return typeof answer === "string" && /^y(es)?\b/i.test(answer.trim());
     };
-    // Its projects, fixed at start; changes arrive as notes.
-    const channelTail = channelPromptTail(playChannel);
+    // Its projects and memory, fixed per conversation; changes arrive as notes.
+    let channelTail = channelPromptTail(playChannel, await deps.playMemoryBlock(playChannel.id));
+    refreshCaptainTail = () =>
+      void deps.playMemoryBlock(playChannel.id).then((block) => {
+        channelTail = channelPromptTail(playChannel, block);
+      });
     session = createLeadAgentSession({
       ...baseSessionOptions,
       getSystemPromptTail: () => channelTail,
@@ -2129,6 +2255,7 @@ async function createSession(
         },
         playChannel.id,
         playChannel.lead.name,
+        { sessionId: opts.id, isUserTurn: () => !mailTurn },
       ),
     });
   } else {
@@ -2179,17 +2306,7 @@ async function createSession(
     });
   }
   await session.initialize();
-  // A channel reopens in the conversation it last had.
-  const channelSessionPath = playChannel ? session.getState().sessionPath : undefined;
-  if (playChannel && channelSessionPath && channelSessionPath !== playChannel.leadSessionPath) {
-    await setChannelLeadSession(playFolder, playChannel.id, channelSessionPath).catch(
-      (error: unknown) =>
-        log("WARN", "play", "recording the channel's conversation failed", {
-          error: String(error),
-        }),
-    );
-    deps.onPlayChange();
-  }
+  if (playChannel) await noteChannelConversation(session.getState().sessionPath);
   // Old uploads of this project go to the trash, once per project per launch,
   // a while after the open: it reads the project's recent conversations, which
   // would hold up this window's transcript load.
@@ -4324,7 +4441,13 @@ async function createSession(
     try {
       await session.persistAppMarker("user_hint", hint, 1).catch(() => {});
       broadcast("play_prompt", { text, ...hint });
-      await runAgent(text, () => session.prompt(text));
+      mailTurn = true;
+      try {
+        await runAgent(text, () => session.prompt(text));
+      } finally {
+        mailTurn = false;
+      }
+      // Messages the user typed meanwhile run as their own turns.
       await runStrandedQueue();
     } finally {
       runClaim.release();

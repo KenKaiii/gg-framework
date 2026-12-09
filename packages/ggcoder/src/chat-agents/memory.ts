@@ -92,7 +92,7 @@ function tokenSet(text: string): Set<string> {
   );
 }
 
-function similarity(left: string, right: string): number {
+export function similarity(left: string, right: string): number {
   const a = tokenSet(left);
   const b = tokenSet(right);
   if (a.size === 0 && b.size === 0) return 1;

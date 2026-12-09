@@ -10,10 +10,85 @@
 import type {
   PlayChannelState,
   PlayChannelUpdateInput,
+  PlayMemory,
   PlayState,
   PlayWatch,
 } from "@kenkaiiii/gg-protocol";
 import { applyWatch } from "../play-watch";
+
+const daysAgo = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString();
+// One memory for every channel: the demo is about how the panel reads.
+const demoMemory: { channel: PlayMemory[]; shared: PlayMemory[] } = {
+  channel: [
+    {
+      id: "m1",
+      text: "Never push straight to main; open a PR",
+      kind: "rule",
+      createdAt: daysAgo(60),
+      confirmedAt: daysAgo(60),
+    },
+    {
+      id: "m2",
+      text: "Keep job replies to one line unless something failed",
+      kind: "preference",
+      createdAt: daysAgo(12),
+      confirmedAt: daysAgo(12),
+    },
+    {
+      id: "m3",
+      text: "Checkout moved to Stripe Elements in November",
+      kind: "decision",
+      createdAt: daysAgo(41),
+      confirmedAt: daysAgo(41),
+    },
+    {
+      id: "m4",
+      text: "CI on billing-api needs Node 24; older images fail the lockfile check",
+      kind: "lesson",
+      createdAt: daysAgo(3),
+      confirmedAt: daysAgo(3),
+    },
+    {
+      id: "m5",
+      text: "Code freeze for the launch",
+      kind: "rule",
+      createdAt: daysAgo(1),
+      confirmedAt: daysAgo(1),
+      expiresAt: "2026-12-19",
+    },
+    ...[
+      "Storybook runs on port 6006; the docs site uses 4321",
+      "Release notes are written in changelog.ts before tagging",
+      "Prefer one PR per project over a combined branch",
+      "The parser's benchmarks live in benches/; run them before merging",
+      "Order emails go out through Postmark, not SES",
+      "Screenshots in PRs use the light theme",
+      "Never touch the legacy /v1 checkout routes",
+    ].map((text, i): PlayMemory => ({
+      id: `m${i + 6}`,
+      text,
+      kind: i % 2 === 0 ? "fact" : "decision",
+      createdAt: daysAgo(i + 2),
+      confirmedAt: daysAgo(i + 2),
+    })),
+  ],
+  shared: [
+    {
+      id: "s1",
+      text: "Name is Ken; works from Sydney (AEDT)",
+      kind: "fact",
+      createdAt: daysAgo(20),
+      confirmedAt: daysAgo(20),
+    },
+    {
+      id: "s2",
+      text: "Prefers short answers and a recommendation over a menu",
+      kind: "preference",
+      createdAt: daysAgo(8),
+      confirmedAt: daysAgo(8),
+    },
+  ],
+};
 import {
   a,
   at,
@@ -197,6 +272,7 @@ function answer(cmd: string, args: Args): unknown {
         coders: [],
         watch: { ci: true, pr: true },
         projectWatch: {},
+        allowSteps: [],
         createdAt: new Date().toISOString(),
         dir: `${CHANNELS_DIR}/${id}`,
         status: "idle",
@@ -214,6 +290,14 @@ function answer(cmd: string, args: Args): unknown {
         if (input.watch) next = { ...next, ...applyWatch(next, null, input.watch) };
         const one = input.projectWatch;
         if (one) next = { ...next, ...applyWatch(next, one.folder, one.watch) };
+        const allow = input.allowSteps;
+        if (allow) {
+          const kept = next.allowSteps.filter((k) => allow[k] !== false);
+          const added = (Object.keys(allow) as (keyof typeof allow)[]).filter(
+            (k) => allow[k] && !kept.includes(k),
+          );
+          next = { ...next, allowSteps: [...kept, ...added] };
+        }
         return next;
       });
       broadcast();
@@ -259,12 +343,31 @@ function answer(cmd: string, args: Args): unknown {
       channels = channels.filter((ch) => ch.id !== args.id);
       broadcast();
       return null;
+    case "agent_play_memory":
+      return {
+        channel: demoMemory.channel,
+        shared: demoMemory.shared,
+        channelMax: 80,
+        sharedMax: 20,
+      };
+    case "agent_play_memory_delete": {
+      const id = str(args.memoryId);
+      demoMemory.channel = demoMemory.channel.filter((m) => m.id !== id);
+      demoMemory.shared = demoMemory.shared.filter((m) => m.id !== id);
+      return { ok: true };
+    }
     case "agent_play_answer":
       settle(str(args.sessionId));
       return null;
     case "agent_prompt":
       void lightReply(str(args.text));
       return null;
+    case "agent_new_session": {
+      // A fresh, empty conversation in the same place, as the sidecar starts one.
+      current = { ...current, sessionPath: `${current.cwd}/session-${Date.now()}.jsonl` };
+      emit("session_reset", { sessionPath: current.sessionPath });
+      return null;
+    }
   }
   return cmd in fixed ? fixed[cmd] : null;
 }

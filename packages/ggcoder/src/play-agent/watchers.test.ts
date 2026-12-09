@@ -60,6 +60,7 @@ describe("play watchers", () => {
       jobs: [],
       watch: { ci: true, pr: true },
       projectWatch: {},
+      allowSteps: [],
       createdAt: "",
     };
     deps = {

@@ -1647,6 +1647,11 @@ html.pin-grabbing * {
 .studio-main .transcript:has(> .home2) {
   padding-bottom: var(--dock-h, 0px);
 }
+/* The empty turn lane under it would make the page scroll, and WebKit's scroll
+   anchoring then bounced the hero whenever the dock changed height. */
+.transcript > .home2 ~ .turn-lane:empty {
+  height: 0;
+}
 .home2 .hero {
   /* The phrase sizes itself to this width (asciiFluidStyle), so a side panel shrinks it smoothly. */
   container-type: inline-size;

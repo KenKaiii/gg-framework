@@ -113,19 +113,18 @@ export function PlayRequestsTray({
             return (
               <div key={`${request.sessionId}:${request.askId}`} className="play-tq">
                 <DotCritter critter={face} size={24} mood="needs" />
-                <div className="play-tq-t" title={first?.detail}>
+                {/* The question itself opens it where it was asked: no View key taking room. */}
+                <button
+                  type="button"
+                  className="play-tq-t"
+                  aria-label={`View ${who}'s question: ${first?.question ?? "A question"}`}
+                  title={first?.detail ?? "View the question"}
+                  onClick={() => onView(request)}
+                >
                   <b>{first?.question ?? "A question"}</b>
                   <span>{who}</span>
-                </div>
+                </button>
                 <div className="play-tq-acts">
-                  <button
-                    type="button"
-                    className="key key-sm"
-                    aria-label={`View ${who}'s question`}
-                    onClick={() => onView(request)}
-                  >
-                    View
-                  </button>
                   {quick &&
                     first &&
                     quick.map((q) => (

@@ -30,6 +30,13 @@ export interface PlayMailDeps {
   openCoder: (channel: PlayChannel, project: string) => Promise<PlayMailTarget>;
   /** Note a job's session on the channel, so it's known as a coder session later. */
   recordJob: (channelId: string, record: PlayJobRecord) => Promise<void>;
+  /** Note when a recorded job ended and its one-line outcome, for the captain's work log. */
+  finishJob: (
+    channelId: string,
+    sessionPath: string,
+    outcome: string,
+    endedAt: string,
+  ) => Promise<void>;
   /** A channel's captain session, opened headless when no window has it. */
   lead: (channelId: string) => Promise<PlayMailTarget>;
   /** Something about the channels' work changed: broadcast `play_state`. */
@@ -66,6 +73,7 @@ export interface PlayCoderMail {
 const IDLE_POLL_MS = 500;
 const BUSY_RETRIES = 20;
 const TITLE_MAX = 80;
+const OUTCOME_MAX = 160;
 /** Jobs that can wait behind the running one in a project. */
 export const QUEUE_MAX = 1;
 
@@ -82,6 +90,16 @@ function describedAs(channel: PlayChannel, named: string): string[] {
 export function jobTitle(text: string): string {
   const line = text.trim().split("\n")[0]?.trim() ?? "";
   return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX - 1)}…` : line || "Job";
+}
+
+/** A job's outcome for the work log: the first line of the coder's answer, bold marks dropped. */
+export function jobOutcome(answer: string): string {
+  const line =
+    answer
+      .split("\n")
+      .map((l) => l.replace(/\*\*/g, "").trim())
+      .find((l) => l.length > 0) ?? "";
+  return line.length > OUTCOME_MAX ? `${line.slice(0, OUTCOME_MAX - 1)}…` : line || "(no answer)";
 }
 
 /**
@@ -185,6 +203,17 @@ export function createPlayMail(deps: PlayMailDeps) {
           ...(sessionPath ? { sessionPath } : {}),
         },
       });
+    const finish = async (outcome: string): Promise<void> => {
+      if (!sessionPath) return;
+      await deps
+        .finishJob(job.channelId, sessionPath, outcome, now().toISOString())
+        .catch((error: unknown) =>
+          log("recording a job's outcome failed", {
+            channelId: job.channelId,
+            error: String(error),
+          }),
+        );
+    };
     try {
       const channel = (await deps.channels()).find((c) => c.id === job.channelId);
       if (!channel) throw new Error("The channel is gone.");
@@ -208,14 +237,18 @@ export function createPlayMail(deps: PlayMailDeps) {
       await promptWhenIdle(session, job.text, {
         playMessage: { from: job.from, messageId: job.messageId, title },
       });
-      void reply(session.lastAnswer());
+      const answer = session.lastAnswer();
+      await finish(jobOutcome(answer));
+      void reply(answer);
     } catch (error) {
       log("play job failed", {
         channelId: job.channelId,
         project: job.project,
         error: String(error),
       });
-      void reply(`The job couldn't run: ${error instanceof Error ? error.message : String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      await finish(jobOutcome(`Couldn't run: ${message}`));
+      void reply(`The job couldn't run: ${message}`);
     } finally {
       running.delete(key);
       const queue = queues.get(key);

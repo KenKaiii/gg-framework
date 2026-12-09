@@ -15,6 +15,7 @@ import {
 import type { AskUserPrompt } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
 import type {
   PlayChannel,
+  PlayMemory,
   PlayChannelState,
   PlayChannelUpdateInput,
   PlayCoderState,
@@ -24,6 +25,7 @@ import type {
 } from "@kenkaiiii/gg-protocol";
 import { daemonJson, daemonReadBody } from "./http.js";
 import type { PlayMail } from "./play-mail.js";
+import type { CaptainMemoryChange, CaptainMemoryStore } from "../play-agent/captain-memory.js";
 
 /** What Play needs from a live session in the daemon. */
 export interface PlayLiveSession {
@@ -44,6 +46,10 @@ export interface PlayRoutesDeps {
   agentDir: string;
   sessions: () => Iterable<PlayLiveSession>;
   mail: Pick<PlayMail, "coder">;
+  /** Captains' memory: listed and deleted from the app, removed with its channel. */
+  memory?: Pick<CaptainMemoryStore, "snapshot" | "forget" | "removeChannel" | "scopeOfId">;
+  /** The user deleted a memory: windows refresh, and captains that rely on it hear. */
+  memoryChanged?: (change: CaptainMemoryChange, deleted: PlayMemory) => void;
   /** The channels or their work changed: tell every window. */
   changed: () => void;
   /** A channel's projects or their descriptions changed: its captain hears about it. */
@@ -154,6 +160,7 @@ function answersOf(value: unknown): Record<string, string | string[]> {
 const CHANNEL_PATH = /^\/play\/channels\/([^/?]+)$/;
 const FOLDERS_PATH = /^\/play\/channels\/([^/?]+)\/folders$/;
 const ABOUT_PATH = /^\/play\/channels\/([^/?]+)\/about(\/refresh)?$/;
+const MEMORY_PATH = /^\/play\/channels\/([^/?]+)\/memory(?:\/([^/?]+))?$/;
 
 function watchOf(value: unknown): PlayChannelUpdateInput["watch"] | undefined {
   if (typeof value !== "object" || value === null) return undefined;
@@ -162,6 +169,14 @@ function watchOf(value: unknown): PlayChannelUpdateInput["watch"] | undefined {
     ...(typeof ci === "boolean" ? { ci } : {}),
     ...(typeof pr === "boolean" ? { pr } : {}),
   };
+}
+
+/** Allowed-step switches from a body; null when it isn't an object of booleans. */
+function allowStepsOf(value: unknown): PlayChannelUpdateInput["allowSteps"] | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.some(([, on]) => typeof on !== "boolean")) return null;
+  return Object.fromEntries(entries) as PlayChannelUpdateInput["allowSteps"];
 }
 
 function projectWatchOf(value: unknown): PlayChannelUpdateInput["projectWatch"] | null {
@@ -217,14 +232,18 @@ export function handlePlayRoutes(
   if (channelMatch && (method === "PATCH" || method === "DELETE")) {
     const id = decodeURIComponent(channelMatch[1] ?? "");
     if (method === "DELETE") {
-      void removeChannel(root, id).then((removed) => {
-        if (!removed.ok) {
-          daemonJson(res, 404, { error: removed.error });
-          return;
-        }
-        deps.changed();
-        daemonJson(res, 200, { ok: true });
-      }, fail);
+      void removeChannel(root, id)
+        .then(async (removed) => {
+          if (!removed.ok) {
+            daemonJson(res, 404, { error: removed.error });
+            return;
+          }
+          // Channel ids are name slugs: a later channel with this name mustn't inherit its memory.
+          await deps.memory?.removeChannel(id);
+          deps.changed();
+          daemonJson(res, 200, { ok: true });
+        }, fail)
+        .catch(fail);
       return true;
     }
     withBody(async (body) => {
@@ -234,10 +253,16 @@ export function handlePlayRoutes(
         daemonJson(res, 400, { error: "projectWatch needs a folder and its watchers" });
         return;
       }
+      const allowSteps = allowStepsOf(body.allowSteps);
+      if (body.allowSteps !== undefined && !allowSteps) {
+        daemonJson(res, 400, { error: "allowSteps needs a true or false for each kind" });
+        return;
+      }
       const updated = await updateChannel(root, id, {
         ...(typeof body.name === "string" ? { name: body.name } : {}),
         ...(watch ? { watch } : {}),
         ...(projectWatch ? { projectWatch } : {}),
+        ...(allowSteps ? { allowSteps } : {}),
       });
       if (!updated.ok) {
         daemonJson(res, updated.error === "Unknown channel" ? 404 : 400, { error: updated.error });
@@ -306,6 +331,39 @@ export function handlePlayRoutes(
       daemonJson(res, 200, { about: set.value.about });
     });
     return true;
+  }
+  const memoryMatch = MEMORY_PATH.exec(url);
+  const memory = deps.memory;
+  if (memoryMatch && memory) {
+    const id = decodeURIComponent(memoryMatch[1] ?? "");
+    const memoryId = memoryMatch[2] === undefined ? null : decodeURIComponent(memoryMatch[2]);
+    if (method === "GET" && memoryId === null) {
+      void (async () => {
+        if (!(await readChannels(root)).some((c) => c.id === id)) {
+          daemonJson(res, 404, { error: "Unknown channel" });
+          return;
+        }
+        daemonJson(res, 200, await memory.snapshot(id));
+      })().catch(fail);
+      return true;
+    }
+    if (method === "DELETE" && memoryId !== null) {
+      void (async () => {
+        if (!(await readChannels(root)).some((c) => c.id === id)) {
+          daemonJson(res, 404, { error: "Unknown channel" });
+          return;
+        }
+        const scope = memory.scopeOfId(id, memoryId);
+        const forgot = await memory.forget(scope, memoryId);
+        if (!forgot.ok) {
+          daemonJson(res, 404, { error: forgot.error });
+          return;
+        }
+        deps.memoryChanged?.({ channelId: id, shared: scope === "shared" }, forgot.memory);
+        daemonJson(res, 200, { ok: true });
+      })().catch(fail);
+      return true;
+    }
   }
   if (method === "POST" && url === "/play/answer") {
     withBody(async (body) => {

@@ -157,9 +157,9 @@ export function PlaySidebar({
       const entries: MenuEntry[] = [];
       if (onOpenProjects) {
         entries.push({
-          label: "Projects",
-          icon: <SolarIcon name="folder" />,
-          keyHint: "P",
+          label: "Space",
+          icon: <SolarIcon name="panel" />,
+          keyHint: "S",
           onSelect: () => onOpenProjects(channel),
         });
       }

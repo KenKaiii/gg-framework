@@ -1,13 +1,40 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { PlayRiskyKind } from "@kenkaiiii/gg-protocol";
 import { mayInstall } from "@kenkaiiii/gg-engine/internal/core/package-cooldown.js";
 
 /**
  * Steps a Play coder can't take without the user's yes, checked in code before
  * the tool runs: pushes, merges, branch deletes, installs that name packages,
- * and edits to dependency manifests or `.env` files. Each check returns a short
- * name for the step, or null when the call is safe.
+ * and edits to dependency manifests or `.env` files. Each check returns the
+ * step's kind and a short name for it, or null when the call is safe.
  */
+
+/** A risky step: its kind (what a channel can allow) and what the ask card calls it. */
+export interface RiskyStep {
+  kind: PlayRiskyKind;
+  label: string;
+}
+
+const step = (kind: PlayRiskyKind, label: string): RiskyStep => ({ kind, label });
+
+/** Each kind as the approval card's "This job" hint names it. */
+export const RISKY_KIND_NAMES: Readonly<Record<PlayRiskyKind, string>> = {
+  push: "pushes",
+  merge: "merges",
+  "branch-delete": "branch deletes",
+  install: "installs",
+  deps: "dependency edits",
+  env: ".env edits",
+};
+
+/** The approval card's answer, by option value or label; anything else is a reject. */
+export function riskyAnswer(answer: unknown): "once" | "job" | "reject" {
+  const said = typeof answer === "string" ? answer.trim().toLowerCase() : "";
+  if (said === "once" || said === "allow once") return "once";
+  if (said === "job" || said === "this job") return "job";
+  return "reject";
+}
 
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "fish"]);
 const WRAPPERS = new Set(["sudo", "command", "exec", "nohup", "time", "env", "xargs"]);
@@ -82,19 +109,21 @@ function gitArgs(rest: string[]): string[] {
   return rest.slice(i);
 }
 
-function gitStep(rest: string[]): string | null {
+function gitStep(rest: string[]): RiskyStep | null {
   const [sub, ...args] = gitArgs(rest);
   if (sub === "push") {
     const deletes = args.some((a) => a === "--delete" || a === "-d" || /^\+?:[^/]/.test(a));
-    return deletes ? "deleting a remote branch (git push --delete)" : "git push";
+    return deletes
+      ? step("branch-delete", "deleting a remote branch (git push --delete)")
+      : step("push", "git push");
   }
   if (sub === "merge") {
     if (args.some((a) => a === "--abort" || a === "--quit")) return null;
-    return "git merge";
+    return step("merge", "git merge");
   }
   if (sub === "branch") {
     const deletes = args.some((a) => a === "--delete" || /^-[A-Za-z]*[dD]/.test(a));
-    return deletes ? "deleting a branch (git branch -d)" : null;
+    return deletes ? step("branch-delete", "deleting a branch (git branch -d)") : null;
   }
   return null;
 }
@@ -120,7 +149,7 @@ const NODE_VALUE_FLAGS = new Set(["--filter", "-F", "-C", "--dir", "--prefix", "
 const PIP_VALUE_FLAGS = new Set(["-r", "--requirement", "-c", "--constraint", "-e", "--editable"]);
 
 /** npm/pnpm/yarn/bun: an install or add that names a package (a bare install only restores). */
-function nodeInstall(manager: string, rest: string[]): string | null {
+function nodeInstall(manager: string, rest: string[]): RiskyStep | null {
   const positional = rest.filter(
     (w, i) => !w.startsWith("-") && !NODE_VALUE_FLAGS.has(rest[i - 1] ?? ""),
   );
@@ -130,24 +159,28 @@ function nodeInstall(manager: string, rest: string[]): string | null {
   const at = rest.indexOf(positional[verb]!);
   const named = packagesNamed(rest.slice(at + 1), NODE_VALUE_FLAGS);
   return named.length > 0
-    ? `installing ${named.join(", ")} (${manager} ${positional[verb]})`
+    ? step("install", `installing ${named.join(", ")} (${manager} ${positional[verb]})`)
     : null;
 }
 
-function pipInstall(label: string, args: string[]): string | null {
+function pipInstall(label: string, args: string[]): RiskyStep | null {
   if (args[0] !== "install") return null;
   const named = packagesNamed(args.slice(1), PIP_VALUE_FLAGS);
-  return named.length > 0 ? `installing ${named.join(", ")} (${label} install)` : null;
+  return named.length > 0
+    ? step("install", `installing ${named.join(", ")} (${label} install)`)
+    : null;
 }
 
 /** Other managers: `verb` followed by at least one package. */
-function namedBy(label: string, verbs: readonly string[], args: string[]): string | null {
+function namedBy(label: string, verbs: readonly string[], args: string[]): RiskyStep | null {
   if (!verbs.includes(args[0] ?? "")) return null;
   const named = packagesNamed(args.slice(1), new Set());
-  return named.length > 0 ? `installing ${named.join(", ")} (${label} ${args[0]})` : null;
+  return named.length > 0
+    ? step("install", `installing ${named.join(", ")} (${label} ${args[0]})`)
+    : null;
 }
 
-function stepOf(words: string[]): string | null {
+function stepOf(words: string[]): RiskyStep | null {
   const [head, ...rest] = programWords(words);
   if (!head) return null;
   const prog = path.basename(head);
@@ -162,7 +195,7 @@ function stepOf(words: string[]): string | null {
     case "gh": {
       const args = rest.filter((w) => !w.startsWith("-"));
       return args[0] === "pr" && args[1] === "merge"
-        ? "merging a pull request (gh pr merge)"
+        ? step("merge", "merging a pull request (gh pr merge)")
         : null;
     }
     case "npm":
@@ -199,13 +232,49 @@ function stepOf(words: string[]): string | null {
 
 const QUICK_HINT = /\b(?:git|gh|npm|pnpm|yarn|bun|pip3?|uv|poetry|cargo|go|gem|bundle|brew|eval)\b/;
 
+const HEREDOC = /(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([A-Za-z_][\w.-]*))/g;
+// A heredoc fed to one of these runs as commands, so its body stays checked.
+const RUNS_BODY = /(?:^|[\s|;&(`])(?:bash|sh|zsh|dash|fish|ksh|ssh|eval|source|\.)(?=$|[\s|;&)<])/;
+
+/**
+ * The command with heredoc bodies taken out: text written into a file or a
+ * commit message isn't a command. A body fed to a shell is kept, and so is
+ * the rest of the command when a delimiter never closes.
+ */
+export function withoutHeredocs(cmd: string): string {
+  if (!cmd.includes("<<")) return cmd;
+  const lines = cmd.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    out.push(line);
+    if (RUNS_BODY.test(line)) continue;
+    const ends = [...line.matchAll(HEREDOC)].map((m) => ({
+      word: m[2] ?? m[3] ?? m[4] ?? "",
+      tabs: m[1] === "-",
+    }));
+    let j = i + 1;
+    for (const end of ends) {
+      let closed = false;
+      while (j < lines.length && !closed) {
+        const body = end.tabs ? lines[j]!.replace(/^\t+/, "") : lines[j]!;
+        closed = body === end.word;
+        j++;
+      }
+      if (!closed) return [...out, ...lines.slice(i + 1)].join("\n");
+    }
+    i = j - 1;
+  }
+  return out.join("\n");
+}
+
 /** The risky step a shell command takes, or null. */
-export function riskyCommand(cmd: string): string | null {
+export function riskyCommand(cmd: string): RiskyStep | null {
   // Cheap gate first: most commands name none of these tools.
   if (!QUICK_HINT.test(cmd) && !mayInstall(cmd)) return null;
-  for (const words of simpleCommands(cmd)) {
-    const step = stepOf(words);
-    if (step) return step;
+  for (const words of simpleCommands(withoutHeredocs(cmd))) {
+    const found = stepOf(words);
+    if (found) return found;
   }
   return null;
 }
@@ -257,16 +326,16 @@ export function riskyEdit(
   file: string,
   before: string | null,
   after: string | null,
-): string | null {
+): RiskyStep | null {
   if (!guardedFile(file) || before === after) return null;
   const base = path.basename(file);
   if (base === "package.json") {
     const was = depsOf(before);
     const now = after === null ? null : depsOf(after);
     if (was !== null && now !== null && was === now) return null;
-    return "changing dependencies in package.json";
+    return step("deps", "changing dependencies in package.json");
   }
-  return `editing ${base}`;
+  return step(ENV_FILE.test(base) ? "env" : "deps", `editing ${base}`);
 }
 
 interface TextEdit {
@@ -326,7 +395,7 @@ export async function riskyToolCall(
   name: string,
   args: unknown,
   cwd: string,
-): Promise<string | null> {
+): Promise<RiskyStep | null> {
   const a = (args && typeof args === "object" ? args : {}) as Args;
   if (name === "bash") return typeof a.command === "string" ? riskyCommand(a.command) : null;
   if (name === "write") {
@@ -343,8 +412,8 @@ export async function riskyToolCall(
       if (!guardedFile(rel)) continue;
       const file = path.resolve(cwd, rel);
       const before = await readOrNull(file);
-      const step = riskyEdit(file, before, applied(before, edits));
-      if (step) return step;
+      const found = riskyEdit(file, before, applied(before, edits));
+      if (found) return found;
     }
   }
   return null;

@@ -5,6 +5,7 @@ import {
   backAsk,
   canAnswer,
   escAction,
+  askFlowFor,
   freshAskFlow,
   pageAnswer,
   togglePick,
@@ -74,7 +75,7 @@ describe("askPlaceholder", () => {
 
 describe("advanceAsk / backAsk", () => {
   const three: AskUserPrompt = { id: "p", questions: [choice, multi, text] };
-  const start = freshAskFlow("p");
+  const start = freshAskFlow(1);
 
   it("stays put until the page has an answer", () => {
     expect(advanceAsk(three, start, "  ")).toEqual({ kind: "stay" });
@@ -103,5 +104,15 @@ describe("advanceAsk / backAsk", () => {
     const again = back && advanceAsk(three, back.flow, "my own");
     expect(again).toMatchObject({ kind: "page", input: "half" });
     expect(backAsk(three, start, "")).toBeNull();
+  });
+});
+
+describe("askFlowFor", () => {
+  it("starts a new card over even when its prompt id was used before", () => {
+    // Prompt ids restart per session: a finished 3-page "ask-1" left on its last
+    // page must not leave the next "ask-1" card pointing past its only question.
+    const done = { ...freshAskFlow(4), page: 2, picks: { a: ["2"] } };
+    expect(askFlowFor(done, 9)).toEqual(freshAskFlow(9));
+    expect(askFlowFor(done, 4)).toBe(done);
   });
 });

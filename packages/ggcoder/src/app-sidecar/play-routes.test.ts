@@ -11,7 +11,8 @@ import {
   recordJob,
   setChannelAbout,
 } from "@kenkaiiii/gg-engine/internal/core/play-channels.js";
-import type { PlayState } from "@kenkaiiii/gg-protocol";
+import type { PlayMemorySnapshot, PlayState } from "@kenkaiiii/gg-protocol";
+import { CaptainMemoryStore } from "../play-agent/captain-memory.js";
 import type { PlayCoderMail } from "./play-mail.js";
 import {
   buildPlayState,
@@ -248,6 +249,20 @@ describe("play routes", () => {
     expect(patched.status).toBe(200);
     expect((await call("PATCH", "/play/channels/nope", { name: "x" })).status).toBe(404);
     expect((await call("PATCH", "/play/channels/crew", { name: "a b" })).status).toBe(400);
+    // Allowing a kind of risky step for good; unknown kinds and non-booleans are refused.
+    expect(
+      (await call("PATCH", "/play/channels/crew", { allowSteps: { install: true, push: true } }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await call("PATCH", "/play/channels/crew", { allowSteps: { push: false } })).status,
+    ).toBe(200);
+    expect(
+      (await call("PATCH", "/play/channels/crew", { allowSteps: { deploy: true } })).status,
+    ).toBe(400);
+    expect(
+      (await call("PATCH", "/play/channels/crew", { allowSteps: { push: "yes" } })).status,
+    ).toBe(400);
     let state = (await (await call("GET", "/play")).json()) as PlayState;
     expect(state).toEqual({
       channels: [
@@ -257,6 +272,7 @@ describe("play routes", () => {
           folders: [],
           coders: [],
           watch: { ci: false, pr: true },
+          allowSteps: ["install"],
           dir: path.join(tmp, "play", "channels", "crew"),
           status: "idle",
           reading: [],
@@ -268,7 +284,7 @@ describe("play routes", () => {
     expect((await call("DELETE", "/play/channels/crew")).status).toBe(404);
     state = await buildPlayState(deps);
     expect(state.channels).toEqual([]);
-    expect(deps.changed).toHaveBeenCalledTimes(3);
+    expect(deps.changed).toHaveBeenCalledTimes(5);
   });
 
   it("lists only live coders, with their status and the channel's questions", async () => {
@@ -345,6 +361,47 @@ describe("play routes", () => {
       { project: site, sessionPath: null, title: "New page", status: "working", queued: 0 },
     ]);
     expect(state.channels[0]?.status).toBe("working");
+  });
+
+  it("lists a channel's memory with the shared facts, deletes entries and drops it with the channel", async () => {
+    const store = new CaptainMemoryStore({ dir: path.join(tmp, "play", "memory") });
+    deps.memory = store;
+    deps.memoryChanged = vi.fn();
+    await call("POST", "/play/channels", { name: "Crew" });
+    await store.remember({ channelId: "crew" }, { text: "Never push to main", kind: "rule" });
+    await store.remember({ channelId: "crew" }, { text: "Uses pnpm", kind: "fact" });
+    await store.remember("shared", { text: "Name is Ken", kind: "fact" });
+    const got = await call("GET", "/play/channels/crew/memory");
+    expect(got.status).toBe(200);
+    const snap = (await got.json()) as PlayMemorySnapshot;
+    expect(snap).toMatchObject({ channelMax: 80, sharedMax: 20 });
+    expect(snap.channel.map((m) => m.id)).toEqual(["m1", "m2"]);
+    expect(snap.shared.map((m) => m.text)).toEqual(["Name is Ken"]);
+    expect((await call("GET", "/play/channels/nope/memory")).status).toBe(404);
+
+    expect((await call("DELETE", "/play/channels/crew/memory/m2")).status).toBe(200);
+    expect(deps.memoryChanged).toHaveBeenLastCalledWith(
+      { channelId: "crew", shared: false },
+      expect.objectContaining({ id: "m2", text: "Uses pnpm" }),
+    );
+    expect((await call("DELETE", "/play/channels/crew/memory/s1")).status).toBe(200);
+    expect(deps.memoryChanged).toHaveBeenLastCalledWith(
+      { channelId: "crew", shared: true },
+      expect.objectContaining({ id: "s1" }),
+    );
+    expect((await call("DELETE", "/play/channels/crew/memory/m9")).status).toBe(404);
+    expect((await store.snapshot("crew")).channel.map((m) => m.id)).toEqual(["m1"]);
+
+    // A new channel with the same name starts with nothing.
+    expect((await call("DELETE", "/play/channels/crew")).status).toBe(200);
+    await call("POST", "/play/channels", { name: "Crew" });
+    expect((await store.snapshot("crew")).channel).toEqual([]);
+  });
+
+  it("deletes a channel before any memory was saved", async () => {
+    deps.memory = new CaptainMemoryStore({ dir: path.join(tmp, "play", "memory") });
+    await call("POST", "/play/channels", { name: "Fresh" });
+    expect((await call("DELETE", "/play/channels/fresh")).status).toBe(200);
   });
 
   it("has no lead, teammate or worker routes", async () => {

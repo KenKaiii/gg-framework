@@ -437,9 +437,9 @@
 .play-pane-body {
   display: grid;
   align-content: start;
-  gap: var(--space-5);
+  gap: var(--space-10);
   min-height: 0;
-  padding: var(--space-3) var(--space-6) var(--space-8);
+  padding: var(--space-5) var(--space-6) var(--space-8);
   overflow-y: auto;
 }
 .pp-list {
@@ -585,21 +585,22 @@
 /* The All projects row over the list: its keys line up with each row's. */
 .pp-block {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-5);
 }
 .pp-all {
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  padding: 0 calc(var(--space-4) + 52px + var(--space-1) + var(--space-3)) 0 var(--space-7);
+  padding: 0 var(--space-4) 0 var(--space-7);
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
 .pp-all > span:first-child {
   flex: 1 1 auto;
 }
+/* Switches (watchers, Ask) end the row, on its right edge. */
 .pp-main > .pw-keys {
-  margin-right: var(--space-3);
+  margin-left: var(--space-3);
 }
 
 /* Open: the editor appears in place (a fade, no slide), lined up under the name. */
@@ -629,6 +630,89 @@
   .pp-edit {
     animation: none;
   }
+}
+/* The Approvals tab: the projects' list, one row per kind of risky step, its note under it. */
+.pa-block {
+  display: grid;
+  gap: var(--space-8);
+}
+/* The Space pane's tabs, over whichever one shows. */
+/* The tabs: the code block's Preview/Code strip (.code-seg), across the pane,
+   each tab an equal share. */
+.ps-tabs {
+  display: flex;
+}
+.ps-tabs button {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+}
+.ps-panel {
+  display: grid;
+  align-content: start;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.ps-tabs .tab-n {
+  margin-left: var(--space-3);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ps-tabs [aria-selected="true"] .tab-n {
+  color: var(--text-secondary);
+}
+/* A row with no editor (an approval, a memory): the project row's icon and
+   two lines, not a button. */
+.pp-lead {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  padding: var(--space-5) var(--space-4) var(--space-5) var(--space-7);
+  color: var(--text-muted);
+}
+.pp-lead > .solar {
+  flex: none;
+}
+/* The Memory tab: a group's name and count over its list, lined up with the rows' text. */
+.pm-block {
+  display: grid;
+  gap: var(--space-12);
+}
+.pm-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 var(--space-4) 0 var(--space-7);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.pm-count {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+/* A long memory list shows a page at a time; its range and keys sit under it,
+   on the rows' right edge. */
+.pm-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  padding-right: var(--space-4);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.pm-pager > span {
+  margin-right: var(--space-3);
+}
+/* A memory is a sentence, not a name: it wraps instead of cutting off. */
+.pm-text b {
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.pm-text span[data-check] {
+  color: var(--text-secondary);
 }
 .play-pane-note {
   margin: 0;
@@ -1109,6 +1193,23 @@
 }
 .play-tq-t {
   min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.play-tq-t:hover b {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.play-tq-t:focus-visible {
+  outline: 2px solid rgb(var(--ink-rgb) / 0.55);
+  outline-offset: 2px;
+  border-radius: var(--radius-button);
 }
 .play-tq-t b {
   display: block;

@@ -11,6 +11,11 @@ const api = vi.hoisted(() => ({
   addPlayFolder: vi.fn(),
   updatePlayChannel: vi.fn(),
   getPlayState: vi.fn(),
+  // Never settles: the pane's memory section has its own tests.
+  playMemory: vi.fn(() => new Promise(() => {})),
+  deletePlayMemory: vi.fn(),
+  isPlayMemoryChangeEvent: () => false,
+  subscribe: () => () => {},
 }));
 vi.mock("./agent", () => api);
 
@@ -26,7 +31,7 @@ import {
 } from "./PlayView";
 import { PlayChannelNew, validChannelName } from "./PlayChannelNew";
 import { PlayProjectsKey, PlayProjectsPane } from "./PlayProjectsPane";
-import type { PlayChannelState, PlayState } from "./agent";
+import type { PlayChannelState, PlayRiskyKind, PlayState } from "./agent";
 
 const critter = { body: "round", ears: "none", eyes: "big", tint: "sky" } as const;
 
@@ -40,6 +45,7 @@ function channel(id: string, extra: Partial<PlayChannelState> = {}): PlayChannel
     coders: [],
     watch: { ci: true, pr: true },
     projectWatch: {},
+    allowSteps: [],
     createdAt: "2026-12-07T00:00:00.000Z",
     dir: `/home/.gg/play/channels/${id}`,
     status: "idle",
@@ -229,13 +235,13 @@ describe("PlaySidebar", () => {
     expect(screen.getByText("No matches.")).toBeTruthy();
   });
 
-  it("opens a channel's Projects pane from its right-click menu", () => {
+  it("opens a channel's Space pane from its right-click menu", () => {
     const onOpenProjects = vi.fn();
     sidebar({ onOpenProjects });
     // No "…" keys on the rows: the captain's right-click menu holds everything.
     expect(screen.queryByRole("button", { name: /^More for/ })).toBeNull();
     fireEvent.contextMenu(screen.getByRole("button", { name: /^Kapitan/ }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Projects/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Space/ }));
     expect(onOpenProjects).toHaveBeenCalledWith(STATE.channels[0]);
   });
 
@@ -539,12 +545,13 @@ describe("PlayProjectsPane", () => {
       channel: crew,
       open: true,
       overlay: false,
-      paneKey: <PlayProjectsKey open count={crew.folders.length} onToggle={vi.fn()} />,
+      paneKey: <PlayProjectsKey open onToggle={vi.fn()} />,
       onAdd: vi.fn(async () => {}),
       onRemove: vi.fn(async () => {}),
       onSetAbout: vi.fn(async () => {}),
       onRefresh: vi.fn(async () => {}),
       onSetWatch: vi.fn(async () => {}),
+      onSetApprovals: vi.fn(async (_allow: Partial<Record<PlayRiskyKind, boolean>>) => {}),
       onClose: vi.fn(),
       ...over,
     };
@@ -554,7 +561,7 @@ describe("PlayProjectsPane", () => {
 
   it("lists projects by name; one opens in place to edit, and each re-reads or goes", async () => {
     const props = pane();
-    const region = screen.getByRole("region", { name: "#crew's projects" });
+    const region = screen.getByRole("region", { name: "#crew's space" });
     expect(within(region).getByText(/Kapitan sends each job/)).toBeTruthy();
     expect(within(region).getByText("Reading…")).toBeTruthy();
     // Names over a description's first line, never whole paths (the path is the row's tooltip).
@@ -605,6 +612,47 @@ describe("PlayProjectsPane", () => {
     await waitFor(() => expect(props.onSetWatch).toHaveBeenCalledTimes(2));
   });
 
+  it("lets each kind of risky step ask first or go ahead, at once", async () => {
+    const props = pane({ channel: { ...crew, allowSteps: ["install"] } });
+    fireEvent.click(screen.getByRole("tab", { name: "Approvals" }));
+    const group = screen.getByRole("group", { name: "Approvals in #crew" });
+    const asks = (name: string) =>
+      within(group).getByRole("switch", { name }).getAttribute("aria-checked");
+    expect(within(group).getAllByRole("switch")).toHaveLength(6);
+    expect(asks("Ask before pushes")).toBe("true");
+    expect(asks("Ask before installs")).toBe("false");
+    fireEvent.click(within(group).getByRole("switch", { name: "Ask before pushes" }));
+    expect(props.onSetApprovals).toHaveBeenLastCalledWith({ push: true });
+    expect(asks("Ask before pushes")).toBe("false");
+    fireEvent.click(within(group).getByRole("switch", { name: "Ask before installs" }));
+    expect(props.onSetApprovals).toHaveBeenLastCalledWith({ install: false });
+    expect(asks("Ask before installs")).toBe("true");
+    await waitFor(() => expect(props.onSetApprovals).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows every step asking when an older sidecar sends no approvals", () => {
+    const { allowSteps: _gone, ...older } = crew;
+    pane({ channel: older as typeof crew });
+    fireEvent.click(screen.getByRole("tab", { name: "Approvals" }));
+    const group = screen.getByRole("group", { name: "Approvals in #crew" });
+    for (const s of within(group).getAllByRole("switch")) {
+      expect(s.getAttribute("aria-checked")).toBe("true");
+    }
+  });
+
+  it("puts an approval switch back and says why when saving fails", async () => {
+    const onSetApprovals = vi.fn(async () => {
+      throw new Error("Unknown channel");
+    });
+    pane({ onSetApprovals });
+    fireEvent.click(screen.getByRole("tab", { name: "Approvals" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Ask before merges" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Unknown channel");
+    expect(
+      screen.getByRole("switch", { name: "Ask before merges" }).getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
   it("shows no All row with one project, and says why a watcher change failed", async () => {
     const onSetWatch = vi.fn(async () => {
       throw new Error("Not one of its projects");
@@ -637,8 +685,8 @@ describe("PlayProjectsPane", () => {
     const host = document.createElement("div");
     document.body.append(host);
     pane({ toolsHost: host });
-    expect(host.querySelector('[role="toolbar"][aria-label="Projects"]')).toBeTruthy();
-    expect(within(host).getByRole("button", { name: /^Projects, 2/ })).toBeTruthy();
+    expect(host.querySelector('[role="toolbar"][aria-label="Space"]')).toBeTruthy();
+    expect(within(host).getByRole("button", { name: /^Space/ })).toBeTruthy();
     expect(within(host).getByRole("button", { name: "Add" })).toBeTruthy();
     cleanup();
     // Hidden, nothing of it stays in the title row.
@@ -655,12 +703,31 @@ describe("PlayProjectsPane", () => {
     pane({
       channel: { ...crew, folders: [], about: {}, reading: [] },
       onAdd,
-      paneKey: <PlayProjectsKey open count={0} onToggle={onToggle} />,
+      paneKey: <PlayProjectsKey open onToggle={onToggle} />,
     });
     fireEvent.click(screen.getByRole("button", { name: "Add projects" }));
     expect((await screen.findByRole("alert")).textContent).toBe("not a folder");
-    fireEvent.click(screen.getByRole("button", { name: /^Projects, 0/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Space/ }));
     expect(onToggle).toHaveBeenCalled();
+  });
+
+  it("shows projects, memory and approvals in tabs, with Add only on Projects", () => {
+    pane();
+    const tab = (name: string) => screen.getByRole("tab", { name: new RegExp(`^${name}`) });
+    expect(tab("Projects").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Projects").textContent).toBe("Projects2");
+    expect(screen.getByRole("list", { name: "Projects" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Approvals in #crew" })).toBeNull();
+    fireEvent.click(tab("Memory"));
+    expect(tab("Memory").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("region", { name: "#crew's memory" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Projects" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    fireEvent.click(tab("Approvals"));
+    expect(screen.getByRole("group", { name: "Approvals in #crew" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "#crew's memory" })).toBeNull();
+    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tab("Approvals").id);
   });
 
   it("goes back to the chat on Esc when it lies over it", () => {

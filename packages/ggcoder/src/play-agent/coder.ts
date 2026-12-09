@@ -27,7 +27,7 @@ export function coderPromptTail(
     "Do the job fully in this project, then stop. The user can read along and may steer you; follow them.",
     "",
     "## Rules",
-    `- ${CODER_RISKY_STEPS.join(", ")} pause for the user's approval in GG Coder before they run, even when the job asks for them. If one comes back blocked, carry on without it and say so.`,
+    `- ${CODER_RISKY_STEPS.join(", ")} pause for the user's approval in GG Coder before they run, even when the job asks for them. The user may already allow some for this job or channel; GG Coder checks that, so just run the step. If one comes back blocked, carry on without it and say so.`,
     "- Never present a risky step as done unless it ran. Ask with ask_user before touching other secrets or credentials.",
     "- Check before you say something is done, in place or working: run it, test it or read it back. Say what you couldn't check.",
     "- Stay inside this project; other projects get coders of their own.",

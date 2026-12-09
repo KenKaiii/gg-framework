@@ -1161,6 +1161,56 @@ pub(crate) async fn agent_play_answer(
     sidecar_json(res).await
 }
 
+/// `/play/channels/<id>/memory`, or one entry's `/memory/<memory_id>`.
+pub(crate) fn play_memory_path(id: &str, memory_id: Option<&str>) -> String {
+    let base = format!("{}/memory", play_channel_path(id));
+    match memory_id {
+        Some(m) => format!("{}/{}", base, urlencoding(m).replace('/', "%2F")),
+        None => base,
+    }
+}
+
+/// Proxy: a channel captain's memory and the facts about the user every captain shares.
+#[tauri::command]
+pub(crate) async fn agent_play_memory(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .get(format!(
+            "{}{}",
+            sidecar_base(port),
+            play_memory_path(&id, None)
+        ))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: delete one memory entry (a channel's, or a shared fact) from the side panel.
+#[tauri::command]
+pub(crate) async fn agent_play_memory_delete(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+    memory_id: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let res = client
+        .delete(format!(
+            "{}{}",
+            sidecar_base(port),
+            play_memory_path(&id, Some(&memory_id))
+        ))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
 #[cfg(test)]
 mod play_tests {
     use super::*;
@@ -1199,6 +1249,19 @@ mod play_tests {
         assert_eq!(
             play_about_path("../x", false),
             "/play/channels/..%2Fx/about"
+        );
+    }
+
+    #[test]
+    fn play_memory_path_keeps_each_id_one_segment() {
+        assert_eq!(play_memory_path("crew", None), "/play/channels/crew/memory");
+        assert_eq!(
+            play_memory_path("crew", Some("m12")),
+            "/play/channels/crew/memory/m12"
+        );
+        assert_eq!(
+            play_memory_path("crew", Some("../s1")),
+            "/play/channels/crew/memory/..%2Fs1"
         );
     }
 }

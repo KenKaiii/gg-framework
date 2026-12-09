@@ -12,6 +12,8 @@ describe("Play coder", () => {
     for (const step of CODER_RISKY_STEPS) expect(tail).toContain(step);
     // A job asking for a risky step still stops for the user (regression: a coder installed chalk unasked).
     expect(tail).toContain("even when the job asks for them");
+    // Allowed steps run without asking, so the coder shouldn't ask first itself.
+    expect(tail).toContain("may already allow some for this job or channel");
     expect(tail).toContain("Never present a risky step as done unless it ran");
   });
 

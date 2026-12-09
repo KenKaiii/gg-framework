@@ -95,6 +95,7 @@ const channel = (
   coders,
   watch: { ci: true, pr: true },
   projectWatch: {},
+  allowSteps: [],
   createdAt: ago(600),
   dir: `${CHANNELS_DIR}/${id}`,
   status: coders.some((k) => k.status === "asking")
@@ -178,10 +179,15 @@ export function seedRequests(): PlayRequest[] {
       askId: "ask-parser-dep",
       questions: [
         {
-          id: "dep",
+          id: "approve",
           question: "Allow the rusty-parser coder: installing memchr (cargo add)?",
-          kind: "confirm",
+          kind: "choice",
           detail: "cargo add memchr",
+          options: [
+            { label: "Reject", value: "reject" },
+            { label: "This job", value: "job", hint: "Allow installs until this job ends" },
+            { label: "Allow once", value: "once", recommended: true },
+          ],
         },
       ],
     },

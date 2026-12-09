@@ -16,6 +16,7 @@ import {
 import { isNotificationsEnabled } from "./notifications";
 import { parseFeatureMapSnapshot } from "./feature-map";
 import { parseFixAllState } from "./fix-all";
+import { parsePlayMemorySnapshot } from "./play-memory";
 import type {
   BackgroundSession,
   BackgroundSessionEnd,
@@ -94,7 +95,11 @@ import type {
   PlayCritter,
   PlayJobRecord,
   PlayLead,
+  PlayMemory,
+  PlayMemoryKind,
+  PlayMemorySnapshot,
   PlayRequest,
+  PlayRiskyKind,
   PlayState,
   PlayTint,
   PlayWatch,
@@ -117,7 +122,11 @@ export type {
   PlayCritter,
   PlayJobRecord,
   PlayLead,
+  PlayMemory,
+  PlayMemoryKind,
+  PlayMemorySnapshot,
   PlayRequest,
+  PlayRiskyKind,
   PlayState,
   PlayTint,
   PlayWatch,
@@ -241,6 +250,20 @@ export interface SidecarEvent {
 export interface MemoryChangeEvent extends SidecarEvent {
   type: "memory_change";
   data: { count: number };
+}
+
+export interface PlayMemoryChangeEvent extends SidecarEvent {
+  type: "play_memory_change";
+  /** The channel whose captain or user changed it; shared: the facts every captain reads. */
+  data: { channelId: string; shared: boolean };
+}
+
+export function isPlayMemoryChangeEvent(event: SidecarEvent): event is PlayMemoryChangeEvent {
+  if (event.type !== "play_memory_change" || typeof event.data !== "object" || !event.data) {
+    return false;
+  }
+  const data = event.data as { channelId?: unknown; shared?: unknown };
+  return typeof data.channelId === "string" && typeof data.shared === "boolean";
 }
 
 export function isMemoryChangeEvent(event: SidecarEvent): event is MemoryChangeEvent {
@@ -2258,6 +2281,24 @@ export async function setPlayProjectAbout(
 export async function refreshPlayProjectAbout(id: string, folder: string): Promise<void> {
   await waitForReady();
   await invoke("agent_play_about_refresh", { id, folder });
+}
+
+/** A channel captain's memory and the shared facts about the user; throws when unreadable. */
+export async function playMemory(channelId: string): Promise<PlayMemorySnapshot> {
+  await waitForReady();
+  const raw = await invoke<unknown>("agent_play_memory", { id: channelId });
+  const snapshot = parsePlayMemorySnapshot(raw);
+  if (!snapshot) {
+    await logError("agent_play_memory returned an invalid snapshot");
+    throw new Error("Couldn't read this channel's memory.");
+  }
+  return snapshot;
+}
+
+/** Delete one memory entry (the channel's, or a shared fact); throws the sidecar's reason. */
+export async function deletePlayMemory(channelId: string, memoryId: string): Promise<void> {
+  await waitForReady();
+  await invoke("agent_play_memory_delete", { id: channelId, memoryId });
 }
 
 /** Delete a channel; its conversations stay where they were stored. */

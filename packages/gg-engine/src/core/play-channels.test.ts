@@ -10,6 +10,7 @@ import {
   coderThreadOf,
   createChannel,
   ensureChannelLeads,
+  finishJob,
   pickLead,
   playChannelDir,
   projectWatchOf,
@@ -55,6 +56,7 @@ describe("play channels", () => {
         jobs: [],
         watch: { ci: true, pr: true },
         projectWatch: {},
+        allowSteps: [],
         createdAt: now.toISOString(),
       },
     });
@@ -109,6 +111,32 @@ describe("play channels", () => {
     expect(await updateChannel(root, "nope", { name: "x" })).toMatchObject({ ok: false });
     expect(await removeChannel(root, "crew")).toMatchObject({ ok: true });
     expect(await readChannels(root)).toEqual([]);
+  });
+
+  it("allows a kind of risky step for good and makes it ask again", async () => {
+    await createChannel(root, { name: "Crew" }, now);
+    const on = await updateChannel(root, "crew", { allowSteps: { install: true, push: true } });
+    expect(on.ok && on.value.allowSteps).toEqual(["push", "install"]);
+    const off = await updateChannel(root, "crew", { allowSteps: { push: false, env: true } });
+    expect(off.ok && off.value.allowSteps).toEqual(["install", "env"]);
+    expect((await readChannels(root))[0]?.allowSteps).toEqual(["install", "env"]);
+    expect(
+      await updateChannel(root, "crew", {
+        allowSteps: { rm: true } as unknown as { push: boolean },
+      }),
+    ).toMatchObject({ ok: false });
+  });
+
+  it("drops risky-step kinds it doesn't know when reading", async () => {
+    await fs.mkdir(root, { recursive: true });
+    await fs.writeFile(
+      path.join(root, "channels.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        channels: [{ id: "a", name: "A", allowSteps: ["deploy", "merge"], createdAt: "x" }],
+      }),
+    );
+    expect((await readChannels(root))[0]?.allowSteps).toEqual(["merge"]);
   });
 
   it("keeps each project's watchers, and turns one on or off for all", async () => {
@@ -189,6 +217,31 @@ describe("play channels", () => {
     expect((await readChannels(root))[0]?.leadSessionPath).toBe("/s/lead.jsonl");
   });
 
+  it("notes when a job ended and how it went", async () => {
+    await createChannel(root, { name: "Crew" }, now);
+    await addChannelFolder(root, "crew", project);
+    const startedAt = now.toISOString();
+    await recordJob(root, "crew", { project, sessionPath: "/s/a.jsonl", title: "A", startedAt });
+    await recordJob(root, "crew", { project, sessionPath: "/s/b.jsonl", title: "B", startedAt });
+    const done = await finishJob(root, "crew", "/s/a.jsonl", "Fixed it", "2026-12-08T00:00:00Z");
+    expect(done.ok).toBe(true);
+    const jobs = (await readChannels(root))[0]?.jobs ?? [];
+    expect(jobs[1]).toEqual({
+      project,
+      sessionPath: "/s/a.jsonl",
+      title: "A",
+      startedAt,
+      endedAt: "2026-12-08T00:00:00Z",
+      outcome: "Fixed it",
+    });
+    // A job still running has neither field.
+    expect(jobs[0]).not.toHaveProperty("outcome");
+    expect(await finishJob(root, "crew", "/s/none.jsonl", "x", startedAt)).toEqual({
+      ok: false,
+      error: "Unknown job",
+    });
+  });
+
   it("reads older channels, fills in a captain, and saves it once", async () => {
     await fs.mkdir(root, { recursive: true });
     await fs.writeFile(
@@ -214,6 +267,7 @@ describe("play channels", () => {
       jobs: [],
       watch: { ci: true, pr: true },
       projectWatch: {},
+      allowSteps: [],
     });
     expect(LEAD_NAMES).toContain(old?.lead.name);
     expect(old).not.toHaveProperty("memberIds");
