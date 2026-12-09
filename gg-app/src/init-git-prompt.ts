@@ -3,7 +3,7 @@
  * so the generated instruction is unit-testable without rendering. The prompt
  * embeds the hardened-by-construction CI contract (least privilege, Linux-only,
  * stale-run cancellation, hard timeout) and graceful-degrade rules for
- * protection/AGENTS.md so the agent never stops mid-run to ask.
+ * protection/CLAUDE.md so the agent never stops mid-run to ask.
  */
 
 export type GitVisibility = "private" | "public";
@@ -14,7 +14,7 @@ export interface GitBootstrapOptions {
   ci: boolean;
   /** Ruleset blocking force-pushes and branch deletion on the default branch. */
   protection: boolean;
-  /** AGENTS.md with build/test commands for coding agents. */
+  /** CLAUDE.md (or the existing AGENTS.md) with build/test commands for coding agents. */
   agents: boolean;
 }
 
@@ -90,17 +90,16 @@ export function buildGitBootstrapPrompt({ slug, visibility, options }: GitBootst
   if (options.agents) {
     prompt +=
       `\n${step}. ` +
-      `Write a brief \`AGENTS.md\` at the repo root for coding agents (Codex, Cursor, ` +
-      `Copilot, and others read it as a standard): the build/test/lint commands for this ` +
-      `stack, a one-line note that CI lives in \`.github/workflows/ci.yml\` and must stay ` +
-      `green, and a rule to never commit with \`--no-verify\`. If a \`CLAUDE.md\` already ` +
-      `exists, keep AGENTS.md short and point to it for agent-behavior details. ` +
+      `Write a brief \`CLAUDE.md\` at the repo root for coding agents: the build/test/lint ` +
+      `commands for this stack, a one-line note that CI lives in \`.github/workflows/ci.yml\` ` +
+      `and must stay green, and a rule to never commit with \`--no-verify\`. If an ` +
+      `\`AGENTS.md\` already exists, add these to it instead and don't create a CLAUDE.md. ` +
       `Commit and push it.\n`;
   }
 
   prompt +=
     `\nDo not ask me any follow-up questions — use the settings above and complete it end to end.` +
     `\nAt the end, report one line per thing you set up (repo, CI, Dependabot, protection, ` +
-    `AGENTS.md) and any step you skipped with the reason.`;
+    `CLAUDE.md) and any step you skipped with the reason.`;
   return prompt;
 }

@@ -194,7 +194,7 @@ export function langOf(rel: string): FileLang {
 const MODEL_ID =
   /["'`]((?:claude-(?:opus|sonnet|haiku)|gpt-\d|gemini-\d|glm-\d|kimi-k\d)[\w.-]*)["'`]/gi;
 const PROMPTY = /\b(You are (?:a|an)\b|system prompt|systemPrompt)\b/;
-// Words that are a bug on any screen. A project's own banned words come from its AGENTS.md.
+// Words that are a bug on any screen. A project's own banned words come from its CLAUDE.md (or AGENTS.md).
 const JARGON = /\b(undefined|null|NaN)\b|\[object Object\]/;
 // A TODO that links its issue is tracked work, not forgotten work.
 const TODO = /\b(TODO|FIXME|HACK|XXX)\b/g;

@@ -43,23 +43,23 @@ Needs Node.js 24 or newer. Sign-ins are saved in `~/.gg/auth.json`, shared with 
 
 Switch any time with `/model`.
 
-| Provider         | Models                                                                             | Sign-in                                |
-| ---------------- | ---------------------------------------------------------------------------------- | -------------------------------------- |
-| **Anthropic**    | Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5                                  | Claude or API key                      |
-| **OpenAI**       | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna                                | Continue with ChatGPT or API key       |
-| **Gemini**       | Gemini 4 Hydrogen, 4 Neon, 4 Carbon, 3.8 Flash, 3.6 Flash, 3.5 Flash Lite, 3.1 Flash Lite, 3.1 Pro (Preview)                 | API key (Google AI Studio)             |
-| **xAI**          | Grok 4.7                                                                           | API key                                |
-| **Kimi**         | Kimi K3, K2.8 Preview, K2.7 Code, K2.7 Code HighSpeed                              | Kimi Code plan key or Moonshot API key |
-| **Z.AI**         | GLM-5.4 (Coding Plan), GLM-5.3 (API key), GLM-5.3-Flash                                | Coding Plan key or API key             |
-| **MiniMax**      | MiniMax M3.1 Flash, M3                                                             | M Plan key or API key                  |
-| **Xiaomi**       | MiMo-V2.6-Pro, MiMo-V2.6-Flash, MiMo-V2.6-Pro-UltraSpeed                           | Token Plan key or API Credits key      |
-| **DeepSeek**     | DeepSeek V4 Pro, V4.1 Flash                                                        | API key                                |
-| **Sakana**       | Fugu, Fugu Max, Fugu Ultra                                                         | API key                                |
-| **OpenRouter**   | Qwen3.8 Max                                                                        | API key                                |
-| **Hugging Face** | Kimi K2.7 Code, DeepSeek V4.1 Flash, GPT-OSS 120B                                  | API key                                |
-| **OpenCode Go**  | Kimi K3, GLM-5.3, GLM-5.3-Flash and more Go models                                 | OpenCode API key (Go subscription)     |
-| **OpenCode**     | Kimi K3, GLM-5.3, GLM-5.3-Flash and more paid Console models                       | OpenCode API key (pay-per-token)       |
-| **Local**        | Anything on Ollama, LM Studio, llama.cpp, vLLM or another OpenAI-compatible server | None                                   |
+| Provider         | Models                                                                                                       | Sign-in                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| **Anthropic**    | Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5                                                            | Claude or API key                      |
+| **OpenAI**       | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna                                                        | Continue with ChatGPT or API key       |
+| **Gemini**       | Gemini 4 Hydrogen, 4 Neon, 4 Carbon, 3.8 Flash, 3.6 Flash, 3.5 Flash Lite, 3.1 Flash Lite, 3.1 Pro (Preview) | API key (Google AI Studio)             |
+| **xAI**          | Grok 4.7                                                                                                     | API key                                |
+| **Kimi**         | Kimi K3, K2.8 Preview, K2.7 Code, K2.7 Code HighSpeed                                                        | Kimi Code plan key or Moonshot API key |
+| **Z.AI**         | GLM-5.4 (Coding Plan), GLM-5.3 (API key), GLM-5.3-Flash                                                      | Coding Plan key or API key             |
+| **MiniMax**      | MiniMax M3.1 Flash, M3                                                                                       | M Plan key or API key                  |
+| **Xiaomi**       | MiMo-V2.6-Pro, MiMo-V2.6-Flash, MiMo-V2.6-Pro-UltraSpeed                                                     | Token Plan key or API Credits key      |
+| **DeepSeek**     | DeepSeek V4 Pro, V4.1 Flash                                                                                  | API key                                |
+| **Sakana**       | Fugu, Fugu Max, Fugu Ultra                                                                                   | API key                                |
+| **OpenRouter**   | Qwen3.8 Max                                                                                                  | API key                                |
+| **Hugging Face** | Kimi K2.7 Code, DeepSeek V4.1 Flash, GPT-OSS 120B                                                            | API key                                |
+| **OpenCode Go**  | Kimi K3, GLM-5.3, GLM-5.3-Flash and more Go models                                                           | OpenCode API key (Go subscription)     |
+| **OpenCode**     | Kimi K3, GLM-5.3, GLM-5.3-Flash and more paid Console models                                                 | OpenCode API key (pay-per-token)       |
+| **Local**        | Anything on Ollama, LM Studio, llama.cpp, vLLM or another OpenAI-compatible server                           | None                                   |
 
 Every model above except GLM-5.3, DeepSeek V4 Pro and GPT-OSS 120B accepts images. Paste, drag or type a path to attach images or video. Models that can't watch video get it as a file to inspect with their own tools.
 
@@ -94,12 +94,12 @@ Each provider connects only the way its owner allows. "Continue with ChatGPT" is
 
 Built-in workflows:
 
-| Command         | What it does                                            |
-| --------------- | ------------------------------------------------------- |
-| `/init`         | Write or update the project's `AGENTS.md` / `CLAUDE.md` |
-| `/setup-commit` | Create a `/commit` command with your project's checks   |
-| `/steroids`     | Index real repos similar to this project                |
-| `/expand`       | Suggest new features worth building                     |
+| Command         | What it does                                                            |
+| --------------- | ----------------------------------------------------------------------- |
+| `/init`         | Write or update the project's `CLAUDE.md` (or its existing `AGENTS.md`) |
+| `/setup-commit` | Create a `/commit` command with your project's checks                   |
+| `/steroids`     | Index real repos similar to this project                                |
+| `/expand`       | Suggest new features worth building                                     |
 
 ## Tools
 

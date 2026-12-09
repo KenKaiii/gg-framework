@@ -23,7 +23,7 @@ import { isTestPath } from "./source-paths.js";
 
 // The general checks: they run on any project, from the facts the scanner cached. Each finding is
 // one action: a button label, the evidence, and the exact request the agent runs. Project-specific
-// rules live in feature-map-rules.ts and only run when the project's AGENTS.md states them.
+// rules live in feature-map-rules.ts and only run when the project's CLAUDE.md (or AGENTS.md) states them.
 
 export const DONE =
   "Done when the project's own checks (typecheck, lint, tests) pass and the Feature map no longer flags it.";

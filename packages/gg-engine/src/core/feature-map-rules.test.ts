@@ -141,6 +141,7 @@ describe("ruleChecks", () => {
         {
           id: "wording",
           line: "UI copy: plain words, never `sidecar` or `IPC`.",
+          file: "CLAUDE.md",
           names: ["sidecar", "IPC"],
         },
       ]);
@@ -165,5 +166,28 @@ describe("ruleChecks", () => {
     const read = createLogReader();
     expect((await read(log, Date.now()))[0]?.what).toBe("broke");
     expect(await read(path.join(root, "missing.log"), Date.now())).toEqual([]);
+  });
+
+  it("reads rules from a CLAUDE.md-only project and quotes that file", async () => {
+    expect(await readProjectRules(root)).toEqual([]);
+    await fs.writeFile(path.join(root, "CLAUDE.md"), AGENTS);
+    const rules = await readProjectRules(root);
+    expect(rules.map((r) => r.id)).toEqual(["bridge", "handler", "windows", "models", "log"]);
+    expect(rules.every((r) => r.file === "CLAUDE.md")).toBe(true);
+    const s = await buildFeatureMapSnapshot({
+      model: model(),
+      manifest,
+      now: new Date(),
+      ruleActions: (ctx) => ruleChecks(ctx, rules),
+      explain: () => "",
+      buildPrompt: "",
+    });
+    const found = s.features.flatMap((f) => f.actions).filter((a) => a.rule);
+    expect(found.length).toBeGreaterThan(0);
+    for (const a of found) {
+      expect(a.why).toContain("CLAUDE.md rule");
+      expect(a.ask).toContain('from CLAUDE.md: "');
+      expect(a.ask).not.toContain("AGENTS.md");
+    }
   });
 });

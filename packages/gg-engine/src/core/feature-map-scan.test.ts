@@ -143,7 +143,7 @@ describe("readFacts", () => {
     expect(ui.ui).toMatchObject({
       unnamedButtons: 1,
       intervalNoPause: true,
-      // Only a placeholder value is wrong on any screen; a project bans its own words in AGENTS.md.
+      // Only a placeholder value is wrong on any screen; a project bans its own words in CLAUDE.md.
       jargon: ["Saved undefined files"],
       // A fixed colour belongs in CSS; a calculated one is fine inline.
       inlineStyles: 1,

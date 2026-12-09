@@ -51,7 +51,7 @@ export const CHECKLIST_ITEMS = [
     description:
       "I start here so the agent knows the project. /init can create or update project instructions.",
     check:
-      "A context file (AGENTS.md or CLAUDE.md) exists, its commands and architecture notes match the code today, and the project has the skills its recurring work needs.",
+      "A context file (CLAUDE.md, or an existing AGENTS.md) exists, its commands and architecture notes match the code today, and the project has the skills its recurring work needs.",
     setupCommand: "init",
   },
   {

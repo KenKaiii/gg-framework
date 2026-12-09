@@ -2,25 +2,28 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { FeatureMapAction } from "@kenkaiiii/gg-protocol";
+import { instructionFileFor } from "./blocked-packages-file.js";
 import { action, DONE, plural, type CheckContext } from "./feature-map-checks.js";
 import { UNCHARTED } from "./feature-map-scan.js";
 import { isTestPath } from "./source-paths.js";
 
 // Project rules: checks that only make sense for one codebase. Each runs only when the project's
-// AGENTS.md states the rule, and every finding quotes that line, so the map never invents a
-// convention the project doesn't have.
+// context file (the CLAUDE.md or AGENTS.md GG loads) states the rule, and every finding quotes
+// that line, so the map never invents a convention the project doesn't have.
 
 export type ProjectRuleId = "bridge" | "handler" | "windows" | "models" | "log" | "wording";
 
 export interface ProjectRule {
   readonly id: ProjectRuleId;
-  /** The AGENTS.md line, as written (list marker removed). */
+  /** The context-file line, as written (list marker removed). */
   readonly line: string;
+  /** The context file it came from, e.g. CLAUDE.md. */
+  readonly file: string;
   /** models: the packages that own model logic. log: the log file. wording: the words to keep off screen. */
   readonly names: readonly string[];
 }
 
-const MAX_AGENTS_BYTES = 256 * 1024;
+const MAX_CONTEXT_BYTES = 256 * 1024;
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 const LOG_DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -37,9 +40,9 @@ const FIND: readonly [ProjectRuleId, RegExp][] = [
   ],
 ];
 
-/** The project rules an AGENTS.md states. */
-export function detectProjectRules(agentsMd: string): ProjectRule[] {
-  const lines = agentsMd.split("\n");
+/** The project rules a context file states. */
+export function detectProjectRules(text: string, file = "CLAUDE.md"): ProjectRule[] {
+  const lines = text.split("\n");
   const rules: ProjectRule[] = [];
   for (const [id, re] of FIND) {
     const raw = lines.find((l) => re.test(l));
@@ -54,18 +57,18 @@ export function detectProjectRules(agentsMd: string): ProjectRule[] {
           : id === "wording"
             ? ticks.filter((t) => /^[\w .-]+$/.test(t))
             : [];
-    rules.push({ id, line, names });
+    rules.push({ id, line, file, names });
   }
   return rules;
 }
 
-/** The rules in the project's root AGENTS.md; none when it has no such file. */
+/** The rules in the root context file GG loads; none when it has none. */
 export async function readProjectRules(root: string): Promise<ProjectRule[]> {
   try {
-    const file = path.join(root, "AGENTS.md");
-    const stat = await fs.lstat(file);
-    if (!stat.isFile() || stat.size > MAX_AGENTS_BYTES) return [];
-    return detectProjectRules(await fs.readFile(file, "utf8"));
+    const file = await instructionFileFor(root);
+    const stat = await fs.stat(file);
+    if (!stat.isFile() || stat.size > MAX_CONTEXT_BYTES) return [];
+    return detectProjectRules(await fs.readFile(file, "utf8"), path.basename(file));
   } catch {
     return [];
   }
@@ -159,8 +162,8 @@ export function ruleChecks(
     const quoted: FeatureMapAction = {
       ...a,
       rule: rule.line,
-      why: `${a.why} · AGENTS.md rule`,
-      ask: `${a.ask}\nThe project's rule, from AGENTS.md: "${rule.line}"`,
+      why: `${a.why} · ${rule.file} rule`,
+      ask: `${a.ask}\nThe project's rule, from ${rule.file}: "${rule.line}"`,
     };
     out.set(owner, [...(out.get(owner) ?? []), quoted]);
   };

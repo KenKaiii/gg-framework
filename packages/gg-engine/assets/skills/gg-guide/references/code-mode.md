@@ -115,7 +115,7 @@ A Code-mode window is one session on one project folder. You type in the compose
 - Each box is a feature and says in plain words what needs fixing, drawn brighter the more it needs a look. Boxes down the middle are files many features share, and the lines show which features use them. Files no feature lists are placed by their imports, or in **Uncharted**.
 - Click a box to see its findings. Each has a button that sends the exact fix to GG in this chat, and **Explain how it works** asks GG to walk you through the feature.
 - The map stays live. While GG works, the boxes it's changing show a turning ring and the head says **Updating as GG works**; each edit is re-checked, so a fixed finding disappears. Findings read from Git history (**Keeps breaking**, **Hidden link**) clear once their fix changed those files, and come back only with newer evidence.
-- General checks run on any project: files that are too big, functions that are too complex, untested or copy-pasted code, dead code, heavy packages and accessibility problems. Checks for this project's own conventions run only when its AGENTS.md states them, and each quotes that line.
+- General checks run on any project: files that are too big, functions that are too complex, untested or copy-pasted code, dead code, heavy packages and accessibility problems. Checks for this project's own conventions run only when its CLAUDE.md (or AGENTS.md) states them, and each quotes that line.
 - Drag to move the map, scroll to pan, and ⌘/Ctrl+scroll or pinch to zoom; the − and + keys zoom and the percentage key fits the map again. With the sidebar hidden, the map's keys sit in the title row like the preview's.
 - A folder that isn't a Git repository says **Can't map this project**.
 - **Fix all** (next to **Update map**) fixes every finding it can, one at a time, on a new branch named `gg/fix-all-…`, in a folder of its own (a worktree under `~/.gg/worktrees`). Your project folder and its branch stay exactly as they are, uncommitted work included, so you can keep working while it runs. The first checks there install dependencies and build from scratch, so they take longer. The dialog shows how many it will fix in each phase (dead code first, then tests, bugs, merging copies, and splitting big files last) and what it leaves for you (wording, older prompts, TODOs, light mode, heavy packages, and fixes in code none of your checks run on, such as Swift with no test command). It waits until your project's checks pass before the first fix. Checks in subfolders (say, an app's own `package.json` or `Cargo.toml`) run too, for fixes inside them; one that already fails is left out, and the dialog says what that leaves for you.
@@ -146,7 +146,7 @@ A Code-mode window is one session on one project folder. You type in the compose
 Type `/` to open the menu. You only see commands in a Code-mode window.
 
 - `/schedule` (alias `/sched`): run a prompt on a repeating schedule (see Schedules below).
-- `/init`: create or update the project's AGENTS.md / CLAUDE.md.
+- `/init`: create or update the project's CLAUDE.md, or its AGENTS.md if it already has one.
 - `/knowledge`: writes or updates `.gg/knowledge/`, short notes on how this project builds things (where a new screen or route goes, which helpers to copy, the steps a repeating change takes). Every later session sees its index and reads the matching notes before building. Re-running it updates only what changed since the last run. Text after the command sets a focus. To keep the notes but stop the agent seeing them in one project, use **Turn off** on the Checklist's Project knowledge row.
 - `/commit`: runs the project's checks and tests and fixes failures, has a helper review the diff, stages the changed files, commits with a one-line message and pushes if the branch has an upstream. If the review finds real issues, GG asks whether to fix them first or commit anyway. A project's own `.gg/commands/commit.md` takes precedence.
 - `/setup-commit`: writes a project-specific `.gg/commands/commit.md` with that project's checks.
@@ -212,7 +212,7 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 - In a folder that isn't a git repository yet, the title row shows **Initialize Git** on the right. It opens a dialog that sets up git, creates a GitHub repository and configures CI for the stack.
   - **Repository name** defaults to the folder name. If it needs cleaning up, the dialog shows the name it will use.
   - Visibility: Private or Public.
-  - **Also set up**: **CI workflow + Dependabot**, **Branch protection** and **AGENTS.md**, each a checkbox.
+  - **Also set up**: **CI workflow + Dependabot**, **Branch protection** and **CLAUDE.md**, each a checkbox. If the project already has an AGENTS.md, that file is updated instead.
   - Click **Initialize** (or press Enter in the name field), and GG does the setup as a normal run. **Cancel** closes the dialog.
 - In a repository with uncommitted changes, the title row shows **Commit** with the number of changed files. Clicking it runs `/commit`.
 - When there is nothing to commit it shows **Clean** (tooltip **Nothing to commit**).

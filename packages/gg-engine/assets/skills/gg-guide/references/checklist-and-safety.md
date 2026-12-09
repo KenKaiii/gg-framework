@@ -42,7 +42,7 @@ Several items load a bundled skill first: Secrets kept out, Dependencies and Sec
 
 ## Agent setup and `/init`
 
-- Agent setup is the first item. It checks that a context file (AGENTS.md or CLAUDE.md) exists, matches the code today, and that the project has the skills its recurring work needs.
+- Agent setup is the first item. It checks that a context file (CLAUDE.md, or an existing AGENTS.md) exists, matches the code today, and that the project has the skills its recurring work needs.
 - Its button runs `/init` (tooltip: "Run /init to create or update project instructions"). This is setup that writes project instructions, not an audit.
 - Project knowledge comes next. Its button runs `/knowledge` (tooltip: "Run /knowledge to create or update project knowledge"), which writes `.gg/knowledge/`: how this project builds things, read by the agent before it builds. The row's "Checked <date>" line shows when `/knowledge` last ran.
 - The Project knowledge row also has **Turn off** (tooltip: "Leave project knowledge out of the agent's instructions for this project. The files stay."). It removes the knowledge index from every prompt for this project without deleting `.gg/knowledge/`, and the row reads "Off for this project". **Turn on** brings it back. A running session hears the change on its next turn. The setting is yours alone (saved in `~/.gg/knowledge-off.json`, not in the project), so it never changes a teammate's setup. A worktree or other copy of the project is switched separately.
@@ -140,7 +140,7 @@ Q: Why is a check I passed showing as due again?
 A: Results come due again after 30 days, and a result also notes when the code has changed since it was checked.
 
 Q: What does the Agent setup button do?
-A: It runs `/init` to create or update the project's AGENTS.md-style instructions. It sets things up and is not an audit.
+A: It runs `/init` to create or update the project's CLAUDE.md (or its existing AGENTS.md). It sets things up and is not an audit.
 
 Q: Why did GG ask before running my `!` command?
 A: The project isn't trusted yet. Pick Always allow in this project to stop being asked there, or Ask first instead to turn the question back on.

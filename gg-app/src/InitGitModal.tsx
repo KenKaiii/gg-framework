@@ -47,7 +47,7 @@ function slugify(input: string): string {
  * to stop and ask the user mid-run. On Initialize we hand a single complete
  * instruction to the existing prompt path.
  *
- * The CI/protection/AGENTS.md steps are generated, not copied from GitHub's
+ * The CI/protection/CLAUDE.md steps are generated, not copied from GitHub's
  * starter workflows — those are stale and unhardened (no permissions,
  * no concurrency, no timeouts, naive matrices). The agent detects the stack
  * from manifests on disk and emits the cheap-by-construction variant:
@@ -76,7 +76,7 @@ export function InitGitModal({ defaultName, onClose, onInitialize }: Props): Rea
   const bootstrapToggles: Array<{ key: keyof GitBootstrapOptions; label: string }> = [
     { key: "ci", label: "CI workflow + Dependabot" },
     { key: "protection", label: "Branch protection" },
-    { key: "agents", label: "AGENTS.md" },
+    { key: "agents", label: "CLAUDE.md" },
   ];
 
   return (

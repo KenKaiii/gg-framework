@@ -51,20 +51,21 @@ describe("buildGitBootstrapPrompt", () => {
     expect(prompt).toContain("do not treat it as an error");
   });
 
-  it("emits the AGENTS.md step when agents is on", () => {
+  it("emits the CLAUDE.md step when agents is on, updating an existing AGENTS.md instead", () => {
     const prompt = buildGitBootstrapPrompt({
       slug: "my-app",
       visibility: "private",
       options: { ...OFF, agents: true },
     });
-    expect(prompt).toContain("AGENTS.md");
+    expect(prompt).toContain("Write a brief `CLAUDE.md`");
+    expect(prompt).toContain("If an `AGENTS.md` already exists, add these to it instead");
     expect(prompt).toContain("--no-verify");
   });
 
   it("omits every optional section when all toggles are off", () => {
     const prompt = buildGitBootstrapPrompt({ slug: "my-app", visibility: "private", options: OFF });
     // Step markers, not bare mentions — the closing report line always names
-    // CI/Dependabot/protection/AGENTS.md regardless of toggles.
+    // CI/Dependabot/protection/CLAUDE.md regardless of toggles.
     expect(prompt).not.toContain("Generate CI + dependency updates");
     expect(prompt).not.toContain("Protect the default branch");
     expect(prompt).not.toContain("Write a brief");
@@ -90,7 +91,7 @@ describe("buildGitBootstrapPrompt", () => {
     expect(ciProtection).not.toContain("Write a brief");
 
     const all = buildGitBootstrapPrompt({ slug: "a", visibility: "private", options: ALL });
-    expect(all).toMatch(/\n8\. \n?Write a brief `AGENTS\.md`/);
+    expect(all).toMatch(/\n8\. \n?Write a brief `CLAUDE\.md`/);
 
     const protectionOnly = buildGitBootstrapPrompt({
       slug: "a",
@@ -104,6 +105,6 @@ describe("buildGitBootstrapPrompt", () => {
       visibility: "private",
       options: { ...OFF, agents: true },
     });
-    expect(agentsOnly).toMatch(/\n6\. Write a brief `AGENTS\.md`/);
+    expect(agentsOnly).toMatch(/\n6\. Write a brief `CLAUDE\.md`/);
   });
 });

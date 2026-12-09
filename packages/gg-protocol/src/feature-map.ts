@@ -25,7 +25,7 @@ export interface FeatureMapAction {
   readonly ask: string;
   /** Repo-relative files the request targets. */
   readonly files: readonly string[];
-  /** The AGENTS.md line this finding follows, for project rules. */
+  /** The CLAUDE.md (or AGENTS.md) line this finding follows, for project rules. */
   readonly rule: string | null;
 }
 
@@ -72,7 +72,7 @@ export interface FeatureMapSnapshot {
   /** The project hit a size bound; part of it was mapped. */
   readonly truncated: boolean;
   readonly features: readonly FeatureMapFeature[];
-  /** AGENTS.md lines the map follows as project rules. */
+  /** CLAUDE.md (or AGENTS.md) lines the map follows as project rules. */
   readonly rules: readonly string[];
   /** The request behind "Build map" (and "Update the map"). */
   readonly buildPrompt: string;

@@ -688,7 +688,7 @@ describe("ACP mode over stdio", () => {
     // template beats a project file, and it is listed once.
     expect(commands.filter((command) => command.name === "init")).toHaveLength(1);
     expect(byName.get("init")!.description).toBe(
-      "Generate or update AGENTS.md / CLAUDE.md for this project",
+      "Generate or update this project's CLAUDE.md (or its existing AGENTS.md)",
     );
     // ...but a project file beats a REGISTRY command, because that is the order
     // `resolveSlashInput` uses. Advertising the registry's `/new` here would

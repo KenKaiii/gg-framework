@@ -16,8 +16,8 @@ export interface PromptCommand {
 const IS_GG_APP = isGgApp();
 
 // The context file is whichever name won CONTEXT_FILES priority for this repo
-// (AGENTS.override.md > AGENTS.md > CLAUDE.md > …), so the notice stays
-// filename-agnostic — /init picks the winner at run time.
+// (AGENTS.override.md > AGENTS.md > CLAUDE.md > …; CLAUDE.md when none exists),
+// so the notice stays filename-agnostic — /init picks the file at run time.
 const CLAUDE_MD_RESTART_NOTICE = IS_GG_APP
   ? "> ⚠️ The project context file was created/updated. GG App loads it fresh per session, so start a new session (**New session** in the **More** panel) before continuing. Without a new session, I won't see the new context."
   : "> ⚠️ The project context file was created/updated. ggcoder loads it at startup, so **exit and restart ggcoder** (`/quit` then run `ggcoder` again) before continuing. Without a restart, I won't see the new context.";
@@ -115,7 +115,7 @@ If they answer with anything else, follow what they asked — specific features 
   {
     name: "init",
     aliases: [],
-    description: "Generate or update AGENTS.md / CLAUDE.md for this project",
+    description: "Generate or update this project's CLAUDE.md (or its existing AGENTS.md)",
     prompt: `Generate or update the project context file with project-specific context only: the few things an agent would get wrong in this project without being told.
 
 This file is injected verbatim into the **cached prefix of every request in every future session**, alongside the system prompt. Every line costs tokens forever and takes attention from every task, relevant or not. Context files that describe a repo do not make agents more successful and do make them more expensive; the lines that help state what is *not* discoverable from the repo. So the bar is not "is this true?" — it is **"would a competent agent get this wrong without being told?"**
