@@ -109,3 +109,14 @@ describe("DotCritter fill", () => {
     expect(parseFloat(canvas.style.left)).toBeCloseTo((32 - 45 * 1.4) / 2);
   });
 });
+
+describe("DotCritter re-renders", () => {
+  it("keeps its animation running when its parent re-renders with an equal look", () => {
+    const { rerender } = render(<DotCritter critter={{ ...fern }} size={20} />);
+    expect(motion.subscribe).toHaveBeenCalledTimes(1);
+    // Typing re-renders the sidebar, which builds a fresh but identical look each time.
+    rerender(<DotCritter critter={{ ...fern }} size={20} />);
+    rerender(<DotCritter critter={{ ...fern }} size={20} />);
+    expect(motion.subscribe).toHaveBeenCalledTimes(1);
+  });
+});
