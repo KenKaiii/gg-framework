@@ -314,7 +314,7 @@ function remapCallId(id: string, idMap: Map<string, string>): string {
 function toResponsesTools(tools: Tool[], strictTools: boolean): unknown[] {
   return tools.map((tool) => {
     let parameters = resolveToolSchema(tool);
-    let strict: true | null = null;
+    let strict = false;
     if (strictTools) {
       try {
         parameters = makeStrictToolSchema(parameters);

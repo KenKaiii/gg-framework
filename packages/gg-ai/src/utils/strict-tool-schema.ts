@@ -98,6 +98,10 @@ function makeNodeStrict(schema: unknown): void {
     makeNodeStrict(schema.items);
   }
 
+  if (Array.isArray(schema.type) && schema.type.includes("object")) {
+    throw new UnsupportedStrictSchemaError("object type unions are unsupported");
+  }
+
   const isObjectSchema = schema.type === "object";
   if (schema.properties !== undefined && !isObjectSchema) {
     throw new UnsupportedStrictSchemaError("properties require type object");
