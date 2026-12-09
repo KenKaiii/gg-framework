@@ -181,6 +181,9 @@ describe("McpOAuthProvider", () => {
   });
 
   it("signs in a pre-registered client end to end: configured scope, secret in the POST body", async () => {
+    // Long and distinctive: the random state and code verifier on disk and in
+    // the URL can contain any short string by chance.
+    const SECRET = "client-secret-never-on-disk";
     const SCOPE =
       "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose";
     const serverUrl = new URL("https://mcp.example/mcp/v1");
@@ -223,7 +226,7 @@ describe("McpOAuthProvider", () => {
       serverName: "gmail",
       store,
       clientId: "cid.apps.googleusercontent.com",
-      clientSecret: "shh",
+      clientSecret: SECRET,
       scope: SCOPE,
       onRedirect: (url) => (authorizeUrl = url),
     });
@@ -231,7 +234,7 @@ describe("McpOAuthProvider", () => {
     expect(await auth(p, { serverUrl, fetchFn })).toBe("REDIRECT");
     expect(authorizeUrl?.searchParams.get("client_id")).toBe("cid.apps.googleusercontent.com");
     expect(authorizeUrl?.searchParams.get("scope")).toBe(SCOPE);
-    expect(authorizeUrl?.toString()).not.toContain("shh");
+    expect(authorizeUrl?.toString()).not.toContain(SECRET);
 
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -245,11 +248,11 @@ describe("McpOAuthProvider", () => {
     const [req] = tokenRequests;
     expect(req!.authorization).toBeNull(); // not client_secret_basic
     expect(req!.body.get("client_id")).toBe("cid.apps.googleusercontent.com");
-    expect(req!.body.get("client_secret")).toBe("shh");
+    expect(req!.body.get("client_secret")).toBe(SECRET);
     expect(req!.body.get("code")).toBe("the-code");
     expect((await p.tokens())?.access_token).toBe("at");
 
     const onDisk = await fs.readFile(path.join(dir, "mcp-auth.json"), "utf-8");
-    expect(onDisk).not.toContain("shh");
+    expect(onDisk).not.toContain(SECRET);
   });
 });
