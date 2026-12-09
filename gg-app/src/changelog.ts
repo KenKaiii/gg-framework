@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.145.1",
+    date: "2026-12-10",
+    items: [
+      "Typing is calm again. The critters in your sidebars used to twitch and snap back to their first pose with every key you pressed. Now they keep their own easy rhythm while you write, so the sidebar stays still and lets you focus.",
+    ],
+  },
+  {
     version: "0.145.0",
     date: "2026-12-10",
     items: [
