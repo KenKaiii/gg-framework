@@ -43,6 +43,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
   private readonly onRedirect?: (url: URL) => void;
   private readonly scope?: string;
   private readonly clientId?: string;
+  private readonly clientSecret?: string;
   private readonly callbackPort?: number;
 
   constructor(opts: {
@@ -53,10 +54,18 @@ export class McpOAuthProvider implements OAuthClientProvider {
     scope?: string;
     /** A pre-registered client (`--client-id`): skips dynamic registration. */
     clientId?: string;
+    /**
+     * The pre-registered client's secret. Sent in the token request body
+     * (`client_secret_post`) and never written to the OAuth store: the host
+     * keeps it (e.g. in the OS keyring) and passes it in on every connect.
+     * Ignored without `clientId`.
+     */
+    clientSecret?: string;
     /** Redirect port the pre-registered client expects (`--callback-port`). */
     callbackPort?: number;
   }) {
     this.clientId = opts.clientId;
+    this.clientSecret = opts.clientId ? opts.clientSecret || undefined : undefined;
     this.callbackPort = opts.callbackPort;
     this.serverName = opts.serverName;
     this.store = opts.store ?? new McpOAuthStore();
@@ -75,7 +84,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
       redirect_uris: [this.redirectUrl],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
-      token_endpoint_auth_method: "none",
+      token_endpoint_auth_method: this.clientSecret ? "client_secret_post" : "none",
       ...(this.scope ? { scope: this.scope } : {}),
     };
   }
@@ -90,16 +99,31 @@ export class McpOAuthProvider implements OAuthClientProvider {
 
   async clientInformation(): Promise<OAuthClientInformationFull | undefined> {
     const entry = await this.store.get(this.serverName);
-    if (!this.clientId || entry.clientInformation?.client_id === this.clientId) {
-      return entry.clientInformation;
+    if (!this.clientId) return entry.clientInformation;
+    const saved =
+      entry.clientInformation?.client_id === this.clientId ? entry.clientInformation : undefined;
+    if (!this.clientSecret) {
+      return saved ?? ({ client_id: this.clientId } as OAuthClientInformationFull);
     }
-    return { client_id: this.clientId } as OAuthClientInformationFull;
+    // The secret is supplied by the host on every connect, so it wins over
+    // anything saved, and pins the token request to client_secret_post.
+    return {
+      ...(saved ?? {}),
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      token_endpoint_auth_method: "client_secret_post",
+    } as OAuthClientInformationFull;
   }
 
   async saveClientInformation(info: OAuthClientInformation): Promise<void> {
-    await this.store.patch(this.serverName, {
-      clientInformation: info as OAuthClientInformationFull,
-    });
+    let toSave = info as OAuthClientInformationFull;
+    if (this.clientSecret && toSave.client_secret === this.clientSecret) {
+      // The SDK saves back what clientInformation() returned (stamped with the
+      // issuer). A host-supplied secret stays with the host, not in the file.
+      const { client_secret: _secret, token_endpoint_auth_method: _method, ...rest } = toSave;
+      toSave = rest as OAuthClientInformationFull;
+    }
+    await this.store.patch(this.serverName, { clientInformation: toSave });
   }
 
   async tokens(): Promise<OAuthTokens | undefined> {
@@ -112,6 +136,10 @@ export class McpOAuthProvider implements OAuthClientProvider {
   }
 
   redirectToAuthorization(authorizationUrl: URL): void {
+    // A configured scope is what the pre-registered client was set up for, so it
+    // replaces whatever the SDK picked (it prefers the server's own
+    // `scopes_supported`, which can ask for far more than the client needs).
+    if (this.scope) authorizationUrl.searchParams.set("scope", this.scope);
     // Only interactive logins open a browser; otherwise this is intentionally a
     // no-op so the SDK throws UnauthorizedError and the caller marks the server
     // as "requires login" instead of popping a tab during a background connect.

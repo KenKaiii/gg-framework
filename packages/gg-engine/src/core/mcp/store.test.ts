@@ -142,6 +142,25 @@ describe("mcp store", () => {
     expect(toStoredEntry(config)).toMatchObject({ oauth: { clientId: "cid", callbackPort: 8080 } });
   });
 
+  it("keeps an oauth scope on disk but never the client secret", () => {
+    const scope =
+      "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose";
+    const config = fromStoredEntry("gmail", {
+      type: "http",
+      url: "https://gmailmcp.googleapis.com/mcp/v1",
+      oauth: { clientId: "cid.apps.googleusercontent.com", scope },
+    });
+    expect(config.oauth).toEqual({ clientId: "cid.apps.googleusercontent.com", scope });
+    // A host fills the secret in at runtime; saving the config must not keep it.
+    const stored = toStoredEntry({ ...config, oauth: { ...config.oauth, clientSecret: "shh" } });
+    expect(stored.oauth).toEqual({ clientId: "cid.apps.googleusercontent.com", scope });
+    expect(JSON.stringify(stored)).not.toContain("shh");
+    // An oauth block holding only the secret leaves nothing behind.
+    expect(
+      toStoredEntry({ name: "x", url: "https://x/mcp", oauth: { clientSecret: "shh" } }).oauth,
+    ).toBeUndefined();
+  });
+
   it("parses Claude's .mcp.json type field for http and sse", () => {
     expect(fromStoredEntry("n", { type: "http", url: "https://x/mcp" })).toEqual({
       name: "n",
