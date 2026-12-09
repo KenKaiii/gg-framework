@@ -5074,3 +5074,34 @@ textarea.modal-input {
   border-radius: var(--radius-card);
   background: var(--wash);
 }
+
+/* Settings › Remote › Phone: the pairing code and its side note. The plate
+   stays light in both themes: phone cameras read dark modules on light. */
+.phone-qr {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: var(--radius-button);
+}
+.phone-pair-modal .cs-form-actions {
+  align-items: center;
+  margin-top: var(--space-8);
+}
+.phone-pair-left {
+  margin-right: auto;
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.phone-qr-plate {
+  fill: #f6f4f1;
+}
+.phone-qr-ink {
+  fill: #141312;
+}
+.phone-list {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

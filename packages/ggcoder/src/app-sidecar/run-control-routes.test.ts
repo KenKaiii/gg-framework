@@ -197,6 +197,7 @@ describe("stopping a run", () => {
 
   it("only takes the sources it knows", () => {
     expect(stopSource('{"source":"goal_pause"}')).toBe("goal_pause");
+    expect(stopSource('{"source":"phone"}')).toBe("phone");
     expect(stopSource('{"source":"<script>"}')).toBeNull();
     expect(stopSource("")).toBeNull();
     expect(stopSource("{nope")).toBeNull();

@@ -6,20 +6,20 @@
 - The tray Settings dialog
 - General
 - AI Providers
-- Remote
+- Phone
 - MCP
 - Steroids
 - About
 - What is not in Settings
 - Common questions
 
-Settings is where you set up GG Coder: how it looks, sounds and behaves, your project folder, your AI providers, your Telegram bot, extra tools (MCP servers) and Steroids. It also has an About page.
+Settings is where you set up GG Coder: how it looks, sounds and behaves, your project folder, your AI providers, your phone, extra tools (MCP servers) and Steroids. It also has an About page.
 
 ## Opening Settings
 
 - Click **Settings** at the bottom of the icon rail on the left of any window. On macOS and Windows the tray menu also has a **Settings** item.
 - Settings fills the window. The icon rail stays on the left, and beside it the Settings list takes the place of the session sidebar: **Settings** at the top, a **Search** field (**Search settings**) that filters the list, then the pages in groups:
-  - **App**: **General**, **Remote**
+  - **App**: **General**, **Phone**
   - **Agent**: **AI Providers**, **MCP**, **Steroids**
   - **GG Coder**: **About**
 - The installed version sits at the bottom of the list, for example "GG Coder 0.122.0".
@@ -74,25 +74,27 @@ General opens first. It has no Save button: every change saves as soon as you ma
 - **Connect** opens the provider's sign-in: sign in through your browser, or paste a key into the **Paste your API key** box and click **Connect**.
 - In **Manage**, **Replace** swaps in a new key or sign-in and **Disconnect** removes it. With both methods connected, the bottom button reads **Disconnect both**.
 - **On your machine** has two more rows: **Local models** (**Set up**) and **Hugging Face** (**Connect** or **Manage**, plus **Browse**). They set up models that run on your own computer.
-- You need at least one connected provider (or a local model) before you can start a session or Remote.
+- You need at least one connected provider (or a local model) before you can start a session.
 - Choosing a model and thinking level is not done here; it's in the Model panel inside a session. See the models and sign-in page for every provider and the Model panel.
 
-## Remote
+## Phone
 
-Remote lets you message your agent on this computer from your phone, using your own Telegram bot.
+Phone pairs GG Coder on your phone with this computer, so you can drive its sessions from the phone. Messages go through a relay that only passes them on encrypted.
 
-### Bot
+### Phone
 
-- **Bot token**: create a bot with @BotFather in Telegram (send /newbot), then paste the token it gives you. If a token is already saved, the row shows a shortened version. Leave the box blank to keep the saved token.
-- **Your Telegram user ID**: your numeric Telegram ID. Message @userinfobot in Telegram to find it. The box accepts only digits.
-- **Save bot** checks the token and saves your bot. On success "Telegram connected." appears; if the check fails, the error appears under the boxes.
+- **Link** shows **Online** with a ✓ while your phones can reach this computer, and **Off** otherwise. It's on while a phone is paired.
+- **Pair a phone**: click **Show code**. A **Pair a phone** dialog shows a QR code; scan it with GG Coder on your phone. The code is single-use and the dialog counts down until it expires ("Expires in 4:59"). **Copy link** copies the pairing link instead; **Cancel** closes the code. When the phone pairs, "<name> paired." appears and the dialog closes.
 
-### Serving
+### Paired phones
 
-- **Status** shows **Live** with a ✓ while the bot is running, and **Off** when it isn't.
-- **Start serving** starts the bot. It stays greyed out until a bot is saved ("Save your bot first"), and needs a connected AI provider. Once it's running, "Serving on Telegram. Message your bot." appears.
-- **Stop serving** turns the bot off.
-- On macOS and Windows, the tray menu's Remote item reads "Remote · Turn off" while the bot is running.
+- Each paired phone is a row with its name, iPhone or Android, and its status: **Connected** with a ✓, or **Not connected**. A connected phone shows the day it was paired ("Paired 3 Dec"); one that isn't shows when it was last seen ("Last seen 5 min ago", "Never connected").
+- Connected phones come first, then the most recently seen. Phones at the bottom that say **Not connected** are the ones you can safely unpair. The list scrolls after four phones.
+- **Unpair** removes that phone; it can no longer reach this computer.
+
+### Telegram
+
+- The Telegram bot is no longer set up in Settings. Run `ggcoder telegram` in a terminal to set it up. On macOS and Windows the tray menu's **Remote** item still turns it on and off, and reads "Remote · Turn off" while it's running.
 
 ## MCP
 
@@ -172,7 +174,7 @@ Q: Where do I change the model in Settings?
 A: There is no model setting in Settings. Click the model name in the bar under the message box in a session.
 
 Q: How do I use GG Coder from my phone?
-A: In **Remote**, paste your bot token and Telegram user ID, click **Save bot**, then **Start serving**.
+A: Open **Phone**, click **Show code**, and scan the QR code with GG Coder on your phone.
 
 Q: How do I add an MCP server?
 A: In **MCP**, paste a `claude mcp add` command into **Command**, choose **Global** or **Project** under **Where**, and click **Add server**.
@@ -189,5 +191,5 @@ A: Type in the **Search** field at the top of the Settings list. It filters the 
 Q: How do I see what changed in each release?
 A: Open **About**, point at a day in the release calendar, or click **Read every release**.
 
-Q: Is the bot running?
-A: Open **Remote** and look at **Status** under **Serving**: **Live** means it's running, **Off** means it isn't. Use **Start serving** or **Stop serving** next to it.
+Q: Is the Telegram bot running?
+A: On macOS and Windows, the tray menu's item reads "Remote · Turn off" while it's running and "Remote" while it's off; click it to switch.

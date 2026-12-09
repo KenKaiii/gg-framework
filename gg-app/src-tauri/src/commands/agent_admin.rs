@@ -1,4 +1,4 @@
-//! Daemon-global proxy commands: telegram, local models, serve, MCP, projects.
+//! Daemon-global proxy commands: telegram, phone, local models, serve, MCP, projects.
 
 use super::agent::sidecar_json;
 use crate::*;
@@ -255,6 +255,84 @@ pub(crate) async fn agent_telegram_save(
         return Err(msg.to_string());
     }
     Ok(body)
+}
+
+/// One `/phone…` call to the daemon (GG Coder Mobile pairing).
+async fn phone_call(
+    webview: &WebviewWindow,
+    client: &reqwest::Client,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(webview).ok_or("session not ready")?;
+    let url = format!("{}{}", sidecar_base(port), path);
+    let req = match body {
+        Some(body) => client.post(url).json(&body),
+        None => client.get(url),
+    };
+    let res = req
+        .header("x-gg-session", &gg_sid)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: phone link status (relay, paired phones, pending pairing code).
+#[tauri::command]
+pub(crate) async fn agent_phone_status(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+) -> Result<serde_json::Value, String> {
+    phone_call(&webview, &client, "/phone", None).await
+}
+
+/// Proxy: set the relay address phones connect through.
+#[tauri::command]
+pub(crate) async fn agent_phone_relay(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    url: String,
+) -> Result<serde_json::Value, String> {
+    phone_call(
+        &webview,
+        &client,
+        "/phone/relay",
+        Some(serde_json::json!({ "url": url })),
+    )
+    .await
+}
+
+/// Proxy: show a fresh single-use pairing code (`cancel`: withdraw it).
+#[tauri::command]
+pub(crate) async fn agent_phone_pair(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    cancel: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let path = if cancel.unwrap_or(false) {
+        "/phone/pair/cancel"
+    } else {
+        "/phone/pair"
+    };
+    phone_call(&webview, &client, path, Some(serde_json::json!({}))).await
+}
+
+/// Proxy: unpair a phone; its relay token is revoked at once.
+#[tauri::command]
+pub(crate) async fn agent_phone_unpair(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    phone_call(
+        &webview,
+        &client,
+        "/phone/unpair",
+        Some(serde_json::json!({ "id": id })),
+    )
+    .await
 }
 
 /// Proxy: Telegram serve status (`{ running, configured }`).

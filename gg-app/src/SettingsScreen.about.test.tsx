@@ -22,6 +22,7 @@ vi.mock("./agent", () => ({
   setRemoteActive: vi.fn(),
   getSteroidsStatus: () => Promise.resolve({ installed: true, connected: true }),
   onSteroidsChange: () => () => {},
+  getPhoneStatus: () => Promise.resolve({ relay: null, online: false, phones: [], pairing: null }),
 }));
 
 let SettingsScreen: typeof SettingsScreenType;
@@ -99,9 +100,9 @@ describe("SettingsScreen's About tab", () => {
     await chunkArrives();
     expect(waiting()).toBe(false);
 
-    // A page that is held itself (Remote waits for its status) in between
+    // A page that is held itself (Phone waits for its status) in between
     // must not bring About's hold back with it.
-    fireEvent.click(screen.getByRole("tab", { name: "Remote" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Phone" }));
     fireEvent.click(screen.getByRole("tab", { name: "About" }));
 
     expect(waiting()).toBe(false);

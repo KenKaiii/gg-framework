@@ -26,7 +26,7 @@ import {
 } from "./app-settings.js";
 import type { SessionRouteContext } from "./route-context.js";
 
-const STOP_SOURCES = new Set(["esc", "button", "goal_pause", "live_preview"]);
+const STOP_SOURCES = new Set(["esc", "button", "goal_pause", "live_preview", "phone"]);
 
 /** What the user stopped the run with, from the /cancel body; null when unsaid. */
 export function stopSource(raw: string | null): string | null {

@@ -238,6 +238,7 @@ const COVERAGE: Record<string, string> = {
   SettingsTabBar: "settings.md",
   GeneralPage: "settings.md",
   RemotePage: "settings.md",
+  PhoneSection: "settings.md",
   McpPage: "settings.md",
   SteroidsPage: "settings.md",
   KeepAwakeButton: "settings.md",

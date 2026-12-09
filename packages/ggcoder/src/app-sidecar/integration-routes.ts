@@ -14,6 +14,7 @@ import {
   verifyBotToken,
 } from "@kenkaiiii/gg-engine/internal/core/telegram-config.js";
 import { readBody, json } from "./http.js";
+import { handlePhoneRoutes } from "./phone-bridge/routes.js";
 import type { SessionRouteContext } from "./route-context.js";
 
 export function handleIntegrationRoutes(
@@ -23,6 +24,9 @@ export function handleIntegrationRoutes(
   url: string,
   method: string,
 ): boolean {
+  // ── Phone pairing (GG Coder Mobile, through the relay) ─────────
+  if (handlePhoneRoutes(ctx.phone(), req, res, url, method)) return true;
+
   // ── Telegram config (mirrors `ggcoder telegram`) ─────────
   // ── Local models ──────────────────────────────────────
   // GET returns the last scan (cheap, no probing) so opening the modal is

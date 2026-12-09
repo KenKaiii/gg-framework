@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 // Each page is exercised by its own tests; here they are stand-ins, so this
 // file covers only the screen: the header, the tabs, and Back.
@@ -13,20 +13,24 @@ vi.mock("./LoginScreen", () => ({ LoginScreen: () => <p>providers page</p> }));
 vi.mock("./agent", () => ({
   waitForReady: () => Promise.resolve(),
   hasModelSource: () => Promise.resolve(false),
-  getServeStatus: vi.fn(() => Promise.resolve({ running: false, configured: false })),
-  startServe: vi.fn(),
-  stopServe: vi.fn(),
-  setRemoteActive: vi.fn(),
   getSteroidsStatus: () => Promise.resolve({ installed: true, connected: true }),
   onSteroidsChange: () => () => {},
-  getTelegramStatus: () => Promise.resolve({ configured: false }),
-  saveTelegramConfig: vi.fn(),
+  getPhoneStatus: vi.fn(() =>
+    Promise.resolve({ relay: null, online: false, phones: [], pairing: null }),
+  ),
+  setPhoneRelay: vi.fn(),
+  startPhonePairing: vi.fn(),
+  cancelPhonePairing: vi.fn(),
+  unpairPhone: vi.fn(),
   openUrl: vi.fn(),
 }));
 
-import { getServeStatus } from "./agent";
+import type { PhoneStatus } from "@kenkaiiii/gg-protocol";
+import { getPhoneStatus } from "./agent";
 import { SETTINGS_PAGE_WAIT_MS } from "./settings-ready";
 import { SettingsScreen } from "./SettingsScreen";
+// Loaded up front so its lazy chunk resolves at once, as it does in the app.
+import "./RemotePage";
 
 afterEach(() => {
   cleanup();
@@ -75,29 +79,31 @@ describe("SettingsScreen", () => {
   });
 
   it("holds a page back until its first load lands, so it never paints half-loaded", async () => {
-    let land: (serve: { running: boolean; configured: boolean }) => void = () => {};
-    vi.mocked(getServeStatus).mockImplementationOnce(
+    let land: (status: PhoneStatus) => void = () => {};
+    vi.mocked(getPhoneStatus).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           land = resolve;
         }),
     );
     await renderScreen({ initialTab: "remote" });
+    // The page is a lazy chunk: wait until it has asked for its status.
+    await waitFor(() => expect(getPhoneStatus).toHaveBeenCalled());
     // Still loading: the page (and the Off it would flip from) stays hidden.
     expect(waiting()).toBe(true);
 
     await act(async () => {
-      land({ running: true, configured: true });
+      land({ relay: "wss://relay.example.com", online: true, phones: [], pairing: null });
       await Promise.resolve();
     });
 
     expect(waiting()).toBe(false);
-    expect(screen.getByText("Live")).toBeTruthy();
+    expect(screen.getByText("Online")).toBeTruthy();
   });
 
   it("stops waiting on a slow page and lets its own loading state show", async () => {
     vi.useFakeTimers();
-    vi.mocked(getServeStatus).mockImplementationOnce(() => new Promise(() => {}));
+    vi.mocked(getPhoneStatus).mockImplementationOnce(() => new Promise(() => {}));
     await renderScreen({ initialTab: "remote" });
     expect(waiting()).toBe(true);
 
@@ -114,17 +120,15 @@ describe("SettingsScreen", () => {
     expect(waiting()).toBe(false);
   });
 
-  it("lays Remote out as rows: the bot's setup, then serving with its state", async () => {
+  it("lays Phone out as rows: just pairing, with no Telegram bot", async () => {
     await renderScreen({ initialTab: "remote" });
 
-    expect(heading()).toBe("Remote");
+    expect(heading()).toBe("Phone");
     expect(document.querySelector(".cs-head button")).toBeNull();
-    const start = screen.getByRole("button", { name: "Start serving" });
-    expect(start.closest(".cs-row")?.textContent).toContain("Off");
-    // No bot configured yet: serving cannot start, and the hover says why.
-    expect(start.hasAttribute("disabled")).toBe(true);
-    expect(start.getAttribute("title")).toBe("Save your bot first");
-    expect(screen.getByRole("textbox", { name: "Bot token" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Relay address" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show code" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Bot token" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start serving" })).toBeNull();
   });
 
   it("ends with the About tab", async () => {

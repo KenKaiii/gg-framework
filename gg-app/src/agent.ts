@@ -103,6 +103,7 @@ import type {
   AgentStreamInput,
   AgentStreamOwner,
   VisualMedia,
+  PhoneStatus,
 } from "@kenkaiiii/gg-protocol";
 export type {
   PlayAskQuestionView,
@@ -2856,6 +2857,40 @@ export async function hfPullCancel(): Promise<void> {
   } catch (e) {
     await logError(`agent_hf_pull_cancel failed: ${String(e)}`);
   }
+}
+
+// ── Phone (GG Coder Mobile, through the relay) ───────────
+
+export type { PhoneStatus, PairedPhone } from "@kenkaiiii/gg-protocol";
+
+/** The phone link: relay, paired phones, and any pairing code on show. */
+export async function getPhoneStatus(): Promise<PhoneStatus> {
+  await waitForReady();
+  return invoke<PhoneStatus>("agent_phone_status");
+}
+
+/** Set the relay phones connect through; throws with a user-facing message. */
+export async function setPhoneRelay(url: string): Promise<PhoneStatus> {
+  await waitForReady();
+  return invoke<PhoneStatus>("agent_phone_relay", { url });
+}
+
+/** Show a fresh single-use pairing code (five minutes). */
+export async function startPhonePairing(): Promise<PhoneStatus> {
+  await waitForReady();
+  return invoke<PhoneStatus>("agent_phone_pair", { cancel: false });
+}
+
+/** Withdraw the pairing code on show. */
+export async function cancelPhonePairing(): Promise<PhoneStatus> {
+  await waitForReady();
+  return invoke<PhoneStatus>("agent_phone_pair", { cancel: true });
+}
+
+/** Unpair a phone; its access ends at once. */
+export async function unpairPhone(id: string): Promise<PhoneStatus> {
+  await waitForReady();
+  return invoke<PhoneStatus>("agent_phone_unpair", { id });
 }
 
 // ── Telegram serve (remote control via Telegram) ───────────

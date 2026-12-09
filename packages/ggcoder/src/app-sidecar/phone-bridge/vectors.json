@@ -1,0 +1,57 @@
+{
+  "note": "Shared by ggcoder phone-bridge/crypto.ts and the mobile app's src/wire/crypto.ts. Hex unless named b64.",
+  "phoneStatic": {
+    "secret": "d74fd95944f33db050ada8359aaf165934752213ae1ee547abc04c2041461365",
+    "pub": "7fd373471589e89d4c6aefbe33a0464cad0a9d35d916219aeb84e9fe4ec9b257"
+  },
+  "phoneEph": {
+    "secret": "2d9f98fc2e7a1d39a609a4a52196b81274819932874b67aaf70e6c0e3b44c8f1",
+    "pub": "e7e018f0d1d3179f7882d72ef9e7fd3bbec658bd7697285af699e1708a3a8008"
+  },
+  "hostStatic": {
+    "secret": "1663ddd7f808e6a678d78cdd3bb88d7e036a4b39772ca9e79fd59067783d53b0",
+    "pub": "3aecb6f3c17d1184d2f4cfb34a948da64f13647513fec20facbef7afbaf15f59"
+  },
+  "hostEph": {
+    "secret": "5d2e67d46838be3a45d6b4871f03f114cca9ee155f8a5192f7f9548081ae7b26",
+    "pub": "1b9b1c3af496b145592c41025e70f52625366b843839b5a0bdc56065ff4f7150"
+  },
+  "openKey": "ea1218c858eff6b8331327dc8e02f082366b7870b3d9f43e802e03d393850ab7",
+  "sessionKeys": {
+    "c2h": "ea1483a37fa9c9260e72c1debce0fd7887fbd4ca556ca1599ed8bfeb8f683b08",
+    "h2c": "0c5d87d1a9ea8e8a2c181fbaf71ed41b299d96f0563bc74182c5ac5da8b578a9"
+  },
+  "box": {
+    "key": "sessionKeys.c2h",
+    "label": "c2h",
+    "nonce": "78377b525757b494427f89014f97d79928f3938d14eb51e2",
+    "message": {
+      "q": 1,
+      "t": "req",
+      "id": 7,
+      "method": "GET",
+      "path": "/state",
+      "session": "s1"
+    },
+    "sealed": {
+      "n": "eDd7UldXtJRCf4kBT5fXmSjzk40U61Hi",
+      "c": "6++CI9BWn83pRLKiRBQpMSpD2PjzJMiFjvyVvCs1IalliS3JDdgQrt4XPt7GDC+3gHetVy0SkrIjvVKxBIB8RAG/lVgdrH1kLwQkpS5eAqOT0AtkhZ8="
+    }
+  },
+  "pairing": {
+    "secret": "a308fd87300c1cae7c5463628d48ab67ba4f3e1824328e371633784188a4e712",
+    "relayToken": "8aBFYHtWhfVALXltuoD03W_Dg6Rb4h1cCZA-1QGwX9c",
+    "proof": "ibzvUIbOC9Gjzn540TBaUFd_LoHvAs7TkHTiyVKf970"
+  },
+  "tokenHash": {
+    "token": "phone-token",
+    "hash": "23e75836958c39646ed9d9142e57270f5bc6004636b403d47f9e48a7d178a18c"
+  },
+  "identity": {
+    "secret": "2a383201be15a7c4f1518a787be55013819e02c6fd7d9a6b5f2e4b973f28c7fe",
+    "pub": "eb8bf030c266068e0c7632d31f11ccacc317779e9c0d682b56e7814203f31ede",
+    "room": "1be4dc61152434d5e61517b93731e693",
+    "nonce": "challenge-nonce",
+    "sig": "glfQIj9SHUwurho1Bvtfmh4tQGc_s89xdDTqkknr0NJwUFC8ON1j9_4GiC7Gn-373scM3XKXMse6MV-Tf_n8BA"
+  }
+}

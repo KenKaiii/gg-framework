@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { GeneralPage } from "./GeneralPage";
 import { LoginScreen } from "./LoginScreen";
-import { RemotePage } from "./RemotePage";
 import { McpPage } from "./McpPage";
 import { SteroidsPage } from "./SteroidsPage";
 import { SettingsReadyProvider, useSettingsPageGate } from "./settings-ready";
@@ -17,6 +16,12 @@ import { toast } from "./toast";
 const AboutPage = lazy(() =>
   import("./AboutPage").then((module) => ({ default: module.AboutPage })),
 );
+// Phone pairing carries a QR encoder; like About, it loads when opened.
+const RemotePage = lazy(() =>
+  import("./RemotePage").then((module) => ({ default: module.RemotePage })),
+);
+
+const LAZY_TABS: ReadonlySet<SettingsTabId> = new Set(["about", "remote"]);
 
 export type SettingsTabId = "general" | "providers" | "remote" | "mcp" | "steroids" | "about";
 
@@ -55,10 +60,10 @@ const GROUPS: readonly (readonly [string, readonly SettingsTabDef[]])[] = [
       },
       {
         id: "remote",
-        label: "Remote",
-        icon: "plane",
-        sub: "Talk to your sessions from Telegram while you're away",
-        keywords: "telegram bot serve phone",
+        label: "Phone",
+        icon: "phone",
+        sub: "Pair GG Coder on your phone with this computer",
+        keywords: "phone mobile pair qr code remote",
       },
     ],
   ],
@@ -236,18 +241,23 @@ export function SettingsScreen({
   const [switched, setSwitched] = useState(false);
   // Each page stays hidden until its first load lands (settings-ready.tsx).
   const gate = useSettingsPageGate(tab);
-  // True once the About chunk has mounted. It then keeps its own hold until its
-  // version is read (see AboutPage), so the screen's hold below covers only the
-  // download.
-  const [aboutMounted, setAboutMounted] = useState(false);
-  const aboutChunkMounted = useCallback(() => setAboutMounted(true), []);
+  // Lazy pages whose chunk has mounted. Each then keeps its own hold until its
+  // first read lands (see AboutPage, RemotePage), so the screen's hold below
+  // covers only the download.
+  const [mountedChunks, setMountedChunks] = useState<ReadonlySet<SettingsTabId>>(new Set());
+  const chunkMounted = useCallback(
+    (id: SettingsTabId) => setMountedChunks((prev) => new Set(prev).add(id)),
+    [],
+  );
+  const aboutChunkMounted = useCallback(() => chunkMounted("about"), [chunkMounted]);
+  const remoteChunkMounted = useCallback(() => chunkMounted("remote"), [chunkMounted]);
   const { hold } = gate;
   useLayoutEffect(() => {
-    if (tab !== "about" || aboutMounted) return;
-    // From opening About until its chunk arrives, so the tab never paints
+    if (!LAZY_TABS.has(tab) || mountedChunks.has(tab)) return;
+    // From opening a lazy page until its chunk arrives, so the tab never paints
     // empty and then fills in.
     return hold();
-  }, [tab, aboutMounted, hold]);
+  }, [tab, mountedChunks, hold]);
 
   useEffect(() => {
     void waitForReady()
@@ -290,7 +300,12 @@ export function SettingsScreen({
                 <GeneralPage onSaved={() => toast("Project folder saved.", "success")} />
               )}
               {tab === "providers" && <LoginScreen />}
-              {tab === "remote" && <RemotePage />}
+              {tab === "remote" && (
+                <Suspense fallback={null}>
+                  <RemotePage />
+                  <ChunkMounted onMounted={remoteChunkMounted} />
+                </Suspense>
+              )}
               {tab === "mcp" && <McpPage />}
               {tab === "steroids" && <SteroidsPage status={steroids} onStatus={setSteroids} />}
               {tab === "about" && (

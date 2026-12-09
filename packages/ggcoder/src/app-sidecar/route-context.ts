@@ -35,6 +35,7 @@ import type { TrophyManager } from "./trophy-manager.js";
 import type { ShellRunner } from "./shell-runs.js";
 import type { PrCardQueue } from "./pr-card.js";
 import type { HfPullState } from "@kenkaiiii/gg-protocol";
+import type { PhoneControl } from "./phone-bridge/routes.js";
 import type { HfPullJob, SseClient, WorkspaceMode } from "./session-types.js";
 import type { Provider } from "@kenkaiiii/gg-ai";
 
@@ -204,4 +205,6 @@ export interface SessionRouteContext {
   readonly startHfPull: (repo: string) => Promise<HfPullState>;
   readonly cancelHfPull: () => boolean;
   serveController: ServeController | null;
+  /** The phone bridge, once started (Settings › Remote › Phone). */
+  readonly phone: () => PhoneControl | null;
 }

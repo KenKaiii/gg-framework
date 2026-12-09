@@ -327,6 +327,14 @@ import {
   saveFixAllJournal,
 } from "./app-sidecar/fix-all-journal.js";
 import { handleFixAllRoutes } from "./app-sidecar/fix-all-routes.js";
+import { createSessionHolds } from "./app-sidecar/phone-bridge/holds.js";
+import { createLiveSessionLookup } from "./app-sidecar/live-session-lookup.js";
+import {
+  startPhoneBridge,
+  type PhoneBridge,
+  type PhoneSessionHost,
+} from "./app-sidecar/phone-bridge/bridge.js";
+import { CLI_VERSION } from "./cli/shared.js";
 import {
   createFixAllRunner,
   FIX_ALL_SETTLE_MS,
@@ -495,6 +503,9 @@ async function main(): Promise<void> {
 
   const auth = new AuthStorage(paths.authFile);
   await auth.load();
+
+  // Set once the server listens (it needs the port); see startPhoneBridge below.
+  let phoneBridge: PhoneBridge | null = null;
 
   // Every window's session lives here as an in-process object, keyed by the id
   // the daemon hands back from POST /session. The Rust shell routes each proxy
@@ -685,6 +696,7 @@ async function main(): Promise<void> {
         syncMcpServer,
         playLeadTools,
         onPlayChange: announcePlayState,
+        phone: () => phoneBridge,
         // The preview's own session isn't a project window: it gets no map.
         featureMaps: preview ? null : featureMaps,
         // The preview's own session has no window to preview from.
@@ -713,6 +725,7 @@ async function main(): Promise<void> {
     const ctx = sessions.get(id);
     if (!ctx) return;
     sessions.delete(id);
+    holds.forget(id);
     log("INFO", "app-sidecar", "session disposed", { id });
     await ctx.dispose().catch(() => {});
   };
@@ -828,7 +841,10 @@ async function main(): Promise<void> {
     playStateTimer = setTimeout(() => {
       playStateTimer = undefined;
       void buildPlayState(playRoutes)
-        .then((state) => broadcastAll("play_state", state))
+        .then((state) => {
+          broadcastAll("play_state", state);
+          phoneBridge?.pushPlay(state);
+        })
         .catch((error: unknown) =>
           log("WARN", "play", "play state failed", { error: String(error) }),
         );
@@ -1004,6 +1020,93 @@ async function main(): Promise<void> {
     readingFor: (id) => projectReaders.readingFor(id),
   };
 
+  // Who holds each live session: a desktop window, paired phones, or both.
+  // The last one to let go detaches or closes it, as a window switching away.
+  const holds = createSessionHolds({
+    get: (id) => {
+      const ctx = sessions.get(id);
+      return ctx && { ...ctx, sessionPath: () => ctx.session.getState().sessionPath };
+    },
+    letGo: (id) => {
+      if (detachSession(id)) return;
+      void livePreview.onSessionClosed(id);
+      void closeSession(id);
+    },
+  });
+  /** The live session a client opening this conversation should share, if one is. */
+  const liveSessionFor = createLiveSessionLookup({
+    sessions: () =>
+      [...sessions.values()].map((ctx) => ({
+        id: ctx.id,
+        mode: ctx.mode,
+        playChannelId: ctx.playChannelId,
+        playProject: ctx.playProject,
+        sessionPath: () => ctx.session.getState().sessionPath,
+      })),
+    headless: headlessPlay,
+    channelIdOfDir: (cwd) => channelIdOfDir(paths.agentDir, cwd),
+    reattach: (sessionPath, mode, chatAgent, cwd) =>
+      reattachConversation(detached, sessionPath, mode, chatAgent, (stale) =>
+        new SessionManager(paths.sessionsDir).resolveCanonicalSession(stale, cwd),
+      ),
+    findHeld: (sessionPath, mode, chatAgent, opts) =>
+      holds.findHeld(sessionPath, mode, chatAgent, opts),
+  });
+  /** Open a conversation for a window or phone: hand back a live one, else create it. */
+  const openClientSession = async (
+    body: { mode?: unknown; chatAgent?: unknown; cwd?: unknown; sessionPath?: unknown },
+    client: "window" | "phone",
+  ): Promise<{ id: string; sessionPath: string | null; cwd: string }> => {
+    const mode = parseWorkspaceMode(body.mode);
+    const chatAgent = parseChatAgentId(body.chatAgent);
+    const requestedCwd =
+      typeof body.cwd === "string" && body.cwd
+        ? body.cwd
+        : (process.env.GG_APP_CWD ?? process.cwd());
+    const sessionPath =
+      typeof body.sessionPath === "string" && body.sessionPath ? body.sessionPath : undefined;
+    const liveId = await liveSessionFor(mode, chatAgent, requestedCwd, sessionPath, client);
+    const live = liveId ? sessions.get(liveId) : undefined;
+    if (live) {
+      // A client has it now: it lets go like any other, never as a headless Play session.
+      headlessPlay.delete(live.id);
+      log("INFO", "app-sidecar", "live session joined", { id: live.id, client });
+      return {
+        id: live.id,
+        sessionPath: live.session.getState().sessionPath ?? null,
+        cwd: live.cwd,
+      };
+    }
+    // A resumed conversation comes back where its branch is checked out,
+    // even if the project's folder has moved to another branch since. It
+    // never creates a worktree (hooks, setup) on its own; see resolveResumeCheckout.
+    let sessionCwd = requestedCwd;
+    if (mode === "code" && sessionPath && !isGoalDir(goalsRoot(paths.agentDir), requestedCwd)) {
+      const record = await readCheckoutRecord(sessionPath);
+      if (record) {
+        const resumed = await resolveResumeCheckout(requestedCwd, record).catch(
+          (error: unknown) => {
+            log("WARN", "app-sidecar", "resume checkout failed", { error: String(error) });
+            return { cwd: requestedCwd, note: null, notice: null };
+          },
+        );
+        sessionCwd = resumed.cwd;
+        if (resumed.note) pendingMoveNotes.set(sessionPath, resumed.note);
+        if (resumed.notice) pendingCheckoutNotices.set(sessionPath, resumed.notice);
+        if (sessionCwd !== requestedCwd) {
+          log("INFO", "app-sidecar", "resuming on its recorded branch", {
+            branch: record.branch,
+            cwd: sessionCwd,
+          });
+        }
+      }
+    }
+    const ctx = await openSession({ mode, chatAgent, cwd: sessionCwd, sessionPath });
+    // The conversation file too, so the client can reopen this exact session
+    // if the daemon restarts (a new session has no path yet on its side).
+    return { id: ctx.id, sessionPath: ctx.session.getState().sessionPath ?? null, cwd: sessionCwd };
+  };
+
   // Live preview: one per window, each with its own session in the window's project.
   const livePreview = createLivePreviewManager({
     assetsDir: findLivePreviewAssets(),
@@ -1115,68 +1218,13 @@ async function main(): Promise<void> {
         } catch {
           /* empty/invalid body → defaults below */
         }
-        const mode = parseWorkspaceMode(body.mode);
-        const chatAgent = parseChatAgentId(body.chatAgent);
-        const requestedCwd =
-          typeof body.cwd === "string" && body.cwd
-            ? body.cwd
-            : (process.env.GG_APP_CWD ?? process.cwd());
-        const sessionPath =
-          typeof body.sessionPath === "string" && body.sessionPath ? body.sessionPath : undefined;
-        // Still working in the background since a window left it: take it back.
-        const liveId = sessionPath
-          ? await reattachConversation(detached, sessionPath, mode, chatAgent, (stale) =>
-              new SessionManager(paths.sessionsDir).resolveCanonicalSession(stale, requestedCwd),
-            )
-          : null;
-        const live = liveId ? sessions.get(liveId) : undefined;
-        if (live) {
-          headlessPlay.delete(live.id);
-          log("INFO", "app-sidecar", "detached session reattached", { id: live.id });
-          daemonJson(res, 200, {
-            sessionId: live.id,
-            sessionPath: live.session.getState().sessionPath ?? null,
-            cwd: live.cwd,
-          });
-          return;
-        }
         try {
-          // A resumed conversation comes back where its branch is checked out,
-          // even if the project's folder has moved to another branch since. It
-          // never creates a worktree (hooks, setup) on its own; see resolveResumeCheckout.
-          let sessionCwd = requestedCwd;
-          if (
-            mode === "code" &&
-            sessionPath &&
-            !isGoalDir(goalsRoot(paths.agentDir), requestedCwd)
-          ) {
-            const record = await readCheckoutRecord(sessionPath);
-            if (record) {
-              const resumed = await resolveResumeCheckout(requestedCwd, record).catch(
-                (error: unknown) => {
-                  log("WARN", "app-sidecar", "resume checkout failed", { error: String(error) });
-                  return { cwd: requestedCwd, note: null, notice: null };
-                },
-              );
-              sessionCwd = resumed.cwd;
-              if (resumed.note) pendingMoveNotes.set(sessionPath, resumed.note);
-              if (resumed.notice) pendingCheckoutNotices.set(sessionPath, resumed.notice);
-              if (sessionCwd !== requestedCwd) {
-                log("INFO", "app-sidecar", "resuming on its recorded branch", {
-                  branch: record.branch,
-                  cwd: sessionCwd,
-                });
-              }
-            }
-          }
-          const ctx = await openSession({ mode, chatAgent, cwd: sessionCwd, sessionPath });
-          // The conversation file too, so the app can reopen this exact
-          // session if the daemon restarts (a new session has no path yet
-          // on the app's side).
+          const opened = await openClientSession(body, "window");
+          holds.windowOpened(opened.id);
           daemonJson(res, 200, {
-            sessionId: ctx.id,
-            sessionPath: ctx.session.getState().sessionPath ?? null,
-            cwd: sessionCwd,
+            sessionId: opened.id,
+            sessionPath: opened.sessionPath,
+            cwd: opened.cwd,
           });
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
@@ -1192,6 +1240,12 @@ async function main(): Promise<void> {
     if (method === "DELETE" && url.startsWith("/session/")) {
       const [rawId, query = ""] = url.slice("/session/".length).split("?");
       const id = decodeURIComponent(rawId ?? "");
+      // A phone still has it open: the window lets go, the session stays.
+      if (holds.windowClosed(id)) {
+        log("INFO", "app-sidecar", "session kept for a phone", { id });
+        daemonJson(res, 200, { ok: true });
+        return;
+      }
       // A window closing on a Fix all run's session leaves the run working.
       if (keepOnRelease(query, sessions.get(id)?.fixAll?.()) && detachSession(id)) {
         log("INFO", "app-sidecar", "session kept in the background", {
@@ -1344,8 +1398,58 @@ async function main(): Promise<void> {
     if (handleLivePreviewRoutes(livePreview, ctx, req, res, url, method)) return;
     ctx.handle(req, res, url, method);
   }
+  // Paired phones reach the daemon through the bridge (phone-bridge/), which
+  // holds the sessions it opens the way a window does.
+  const phoneHost: PhoneSessionHost = {
+    open: async (request, holder) => {
+      const opened = await openClientSession(request, "phone");
+      holds.phoneHold(opened.id, holder);
+      return { sessionId: opened.id, sessionPath: opened.sessionPath, cwd: opened.cwd };
+    },
+    release: (id, holder) => holds.phoneRelease(id, holder),
+    holds: (id, holder) => holds.heldBy(holder).includes(id),
+    playState: () => buildPlayState(playRoutes),
+    live: () => {
+      const background = new Set(detached.list().map((b) => b.sessionId));
+      return [...sessions.values()].flatMap((ctx) => {
+        const held = holds.holders(ctx.id);
+        // Play sessions are never listed as background ones, but the phone's drawer shows them.
+        const play = ctx.playChannelId
+          ? { channelId: ctx.playChannelId, project: ctx.playProject ?? null }
+          : null;
+        if (!held.window && !held.phone && !background.has(ctx.id) && !play) return [];
+        return [
+          {
+            sessionId: ctx.id,
+            sessionPath: ctx.session.getState().sessionPath ?? null,
+            cwd: ctx.cwd,
+            mode: ctx.mode,
+            chatAgent: ctx.chatAgent,
+            title: ctx.session.getSessionPreview().trim() || null,
+            status: ctx.awaitsUser() ? "ask" : ctx.isBusy() ? "run" : "idle",
+            window: held.window,
+            phone: held.phone,
+            ...(play ? { play } : {}),
+          } as const,
+        ];
+      });
+    },
+  };
   server.listen(port, host, () => {
     const addr = server.address() as AddressInfo;
+    void startPhoneBridge({
+      file: path.join(paths.agentDir, "phone.json"),
+      daemon: { port: addr.port, token: authToken },
+      host: phoneHost,
+      version: CLI_VERSION,
+      log: (level, message, data) => log(level, "phone", message, data),
+    })
+      .then((bridge) => {
+        phoneBridge = bridge;
+      })
+      .catch((err: unknown) => {
+        log("WARN", "phone", "phone bridge failed to start", { error: String(err) });
+      });
     // The Rust shell reads this line to learn the daemon port (it already
     // knows the token — it set GG_APP_TOKEN; the field serves other spawners).
     process.stdout.write(`GG_APP_LISTENING ${addr.port} ${authToken}\n`);
@@ -1374,6 +1478,7 @@ async function main(): Promise<void> {
       // Radio playback is app-wide (one stream across all windows), so it stops
       // at the daemon level, not per session.
       stopRadio();
+      phoneBridge?.stop();
       // Drop the idle-sleep assertion first: session teardown may hang.
       keepAwake.dispose();
       // Close the ~/.gg progress fs.watch handle (baseline #8 leak fix).
@@ -1495,6 +1600,8 @@ async function createSession(
     worktreeSetups: WorktreeSetups;
     /** Chat rows for conversations that reopened somewhere new for their branch. */
     pendingCheckoutNotices: Map<string, string>;
+    /** The phone bridge, once started. */
+    phone: () => PhoneBridge | null;
     /** A Play captain's tools, given how this session asks the user to confirm, its channel and name. */
     playLeadTools: (
       confirm: Pick<LeadToolDeps, "confirmFolders">,
@@ -3821,6 +3928,7 @@ async function createSession(
     appWatch: null,
   };
   const routeCtx: SessionRouteContext = {
+    phone: deps.phone,
     shell,
     prCards,
     get session() {
