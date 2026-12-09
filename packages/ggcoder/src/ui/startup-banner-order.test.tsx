@@ -8,7 +8,7 @@
 // below them. render.ts buffers pre-mount bytes and flushes them through the
 // patched insertBeforeFrame right after the instance is assigned; this test
 // models that exact closure and asserts the final ordering.
-import React, { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { render, Text, useStdout } from "ink";
 import { describe, expect, it } from "vitest";
 import stripAnsi from "strip-ansi";

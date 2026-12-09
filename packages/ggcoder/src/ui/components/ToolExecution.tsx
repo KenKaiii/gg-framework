@@ -1,4 +1,5 @@
-import React, { memo } from "react";
+import type React from "react";
+import { memo } from "react";
 import { Text, Box } from "ink";
 import { useTheme, type Theme } from "../theme/theme.js";
 import { steroidsQuery } from "../tool-group-summary.js";

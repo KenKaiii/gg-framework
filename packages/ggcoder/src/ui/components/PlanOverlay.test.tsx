@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { renderToString } from "ink";
 import { describe, expect, it } from "vitest";
 import { PlanActionBar } from "./PlanOverlay.js";

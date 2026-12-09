@@ -1,4 +1,4 @@
-import React from "react";
+import type React from "react";
 import { Text, renderToString } from "ink";
 import { describe, expect, it, vi } from "vitest";
 import stripAnsi from "strip-ansi";

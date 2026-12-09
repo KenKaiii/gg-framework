@@ -1,7 +1,7 @@
 // Must stay the first import: sets FORCE_COLOR before ink loads chalk, whose
 // color level is fixed at module-evaluation time. See force-color.ts.
 import "./force-color.js";
-import React from "react";
+import type React from "react";
 import { render } from "ink";
 import { Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";

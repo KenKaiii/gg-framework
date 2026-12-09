@@ -10,7 +10,8 @@
 // frame. No frame ever shows the paragraph in both scrollback and the live
 // region, so the footer offset from the bottom stays constant. This test
 // models that flow and asserts exactly that.
-import React, { useEffect, useRef, useState } from "react";
+import type React from "react";
+import { useEffect, useRef, useState } from "react";
 import { render, Text, useStdout } from "ink";
 import { describe, expect, it } from "vitest";
 import stripAnsi from "strip-ansi";

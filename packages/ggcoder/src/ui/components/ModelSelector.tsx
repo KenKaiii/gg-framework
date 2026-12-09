@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Box, Text } from "ink";
 import type { Provider } from "@kenkaiiii/gg-ai";
 import { getModel, MODELS } from "@kenkaiiii/gg-core";

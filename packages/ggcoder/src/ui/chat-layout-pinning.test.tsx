@@ -1,4 +1,3 @@
-import React from "react";
 import { Box, Text, render, renderToString } from "ink";
 import { describe, expect, it } from "vitest";
 import { partitionCompleted, pinStreamingTextBeforeToolBoundary } from "./item-helpers.js";

@@ -1,4 +1,3 @@
-import React from "react";
 import { Box, Static, Text, render } from "ink";
 import { describe, expect, it } from "vitest";
 import { UserMessage } from "./components/UserMessage.js";

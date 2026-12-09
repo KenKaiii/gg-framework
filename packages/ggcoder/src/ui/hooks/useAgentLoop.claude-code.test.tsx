@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { render, Text } from "ink";
 import { describe, expect, it, vi } from "vitest";
 import type { Message } from "@kenkaiiii/gg-ai";

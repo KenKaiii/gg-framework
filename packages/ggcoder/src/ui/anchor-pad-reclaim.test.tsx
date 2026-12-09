@@ -12,7 +12,7 @@
 // This test drives the real patched ink through that sequence and asserts the
 // anchor deactivation reclaims the leftover pads (no blank gap above the
 // frame, footer still bottom-pinned).
-import React from "react";
+import type React from "react";
 import { Box, render, Text } from "ink";
 import { describe, expect, it } from "vitest";
 import stripAnsi from "strip-ansi";

@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import { Text, Box } from "ink";
 import { ToolUseLoader } from "./ToolUseLoader.js";
 import { Spinner } from "./Spinner.js";
