@@ -1,5 +1,11 @@
 # @kenkaiiii/gg-ai
 
+## 7.12.0
+
+### Patch Changes
+
+- b6d2b90: Keep OpenAI conversations working when MCP tools such as REA accept mixed-type arguments that cannot use strict validation.
+
 ## 7.11.0
 
 ## 7.10.0

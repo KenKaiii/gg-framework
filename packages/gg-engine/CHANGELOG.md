@@ -1,5 +1,19 @@
 # @kenkaiiii/gg-engine
 
+## 7.12.0
+
+### Minor Changes
+
+- 4aea059: MCP: a pre-registered OAuth client can now carry a client secret (sent with `client_secret_post`, never written to disk) and a `scope` that replaces the server's advertised scopes at sign-in. This is what Gmail's MCP server (`gmailmcp.googleapis.com`) needs.
+
+### Patch Changes
+
+- Updated dependencies [b6d2b90]
+  - @kenkaiiii/gg-ai@7.12.0
+  - @kenkaiiii/gg-agent@7.12.0
+  - @kenkaiiii/gg-core@7.12.0
+  - @kenkaiiii/gg-protocol@7.12.0
+
 ## 7.11.0
 
 ### Patch Changes

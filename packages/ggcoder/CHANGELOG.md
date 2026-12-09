@@ -1,5 +1,18 @@
 # @kenkaiiii/ggcoder
 
+## 7.12.0
+
+### Patch Changes
+
+- Play: a captain or coder row now updates to Thinking or Idle the moment its turn starts or ends, so the app's sidebar status stays live.
+- Updated dependencies [4aea059]
+- Updated dependencies [b6d2b90]
+  - @kenkaiiii/gg-engine@7.12.0
+  - @kenkaiiii/gg-ai@7.12.0
+  - @kenkaiiii/gg-agent@7.12.0
+  - @kenkaiiii/gg-core@7.12.0
+  - @kenkaiiii/gg-protocol@7.12.0
+
 ## 7.11.0
 
 ### Minor Changes
