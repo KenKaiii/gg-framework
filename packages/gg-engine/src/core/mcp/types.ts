@@ -47,8 +47,17 @@ export interface MCPServerConfig {
   transport?: "http" | "sse";
   /**
    * Pre-registered OAuth client for an HTTP server (Claude Code's `oauth`
-   * field). Without it, sign-in registers a client dynamically. The secret,
-   * if any, lives in the OAuth store, never here.
+   * field). Without it, sign-in registers a client dynamically.
+   *
+   * `scope` is the space-separated scopes to request at sign-in (e.g. Gmail's
+   * `https://www.googleapis.com/auth/gmail.readonly …`); it replaces the
+   * scopes the server advertises.
+   *
+   * `clientSecret` is RUNTIME ONLY: a host that keeps the secret elsewhere (an
+   * OS keyring) fills it in before connecting, and it is sent with
+   * `client_secret_post`. `toStoredEntry` drops it, so it never reaches the
+   * config file. (The CLI's `--client-secret` path keeps it in the OAuth store
+   * instead.)
    */
-  oauth?: { clientId?: string; callbackPort?: number };
+  oauth?: { clientId?: string; callbackPort?: number; scope?: string; clientSecret?: string };
 }

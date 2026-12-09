@@ -669,6 +669,8 @@ export class MCPClientManager {
       store,
       onRedirect: (authUrl) => onAuthorizationUrl(authUrl.toString()),
       clientId: config.oauth?.clientId,
+      clientSecret: config.oauth?.clientSecret,
+      scope: config.oauth?.scope,
       callbackPort,
     });
     const expectedState = await provider.state();
@@ -1172,6 +1174,8 @@ export class MCPClientManager {
       : new McpOAuthProvider({
           serverName: config.name,
           clientId: config.oauth?.clientId,
+          clientSecret: config.oauth?.clientSecret,
+          scope: config.oauth?.scope,
           callbackPort: config.oauth?.callbackPort,
         });
     const sseTransport = (): SSEClientTransport =>

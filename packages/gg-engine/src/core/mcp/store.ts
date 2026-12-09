@@ -35,6 +35,7 @@ const StoredServerEntrySchema = z
       .object({
         clientId: z.string().optional(),
         callbackPort: z.number().int().min(1).max(65535).optional(),
+        scope: z.string().optional(),
       })
       .passthrough()
       .optional(),
@@ -192,11 +193,12 @@ export function fromStoredEntry(name: string, entry: StoredServerEntry): MCPServ
     // Streamable HTTP or go straight to legacy SSE.
     if (entry.type === "sse") config.transport = "sse";
     else if (entry.type === "http" || entry.type === "streamable-http") config.transport = "http";
-    const { clientId, callbackPort } = entry.oauth ?? {};
-    if (clientId || callbackPort) {
+    const { clientId, callbackPort, scope } = entry.oauth ?? {};
+    if (clientId || callbackPort || scope) {
       config.oauth = {
         ...(clientId ? { clientId } : {}),
         ...(callbackPort ? { callbackPort } : {}),
+        ...(scope ? { scope } : {}),
       };
     }
   } else if (entry.command) {
@@ -218,7 +220,11 @@ export function toStoredEntry(config: MCPServerConfig): StoredServerEntry {
     entry.type = config.transport ?? "http";
     entry.url = config.url;
     if (config.headers) entry.headers = config.headers;
-    if (config.oauth) entry.oauth = config.oauth;
+    if (config.oauth) {
+      // The client secret is runtime-only (see MCPServerConfig.oauth): never on disk.
+      const { clientSecret: _secret, ...oauth } = config.oauth;
+      if (Object.keys(oauth).length) entry.oauth = oauth;
+    }
   } else if (config.command) {
     entry.type = "stdio";
     entry.command = config.command;
