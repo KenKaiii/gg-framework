@@ -14,6 +14,13 @@ const choice: AskQuestion = {
 };
 const closed: AskQuestion = { ...choice, id: "closed", allowOther: false };
 
+// The working beam reads the colour scheme, and jsdom has no matchMedia.
+vi.stubGlobal("matchMedia", (media: string) => ({
+  matches: false,
+  media,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+}));
 mockWindows("main");
 mockIPC(() => new Promise(() => {}));
 const { Composer } = await import("./Composer");
