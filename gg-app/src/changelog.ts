@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.144.0",
+    date: "2026-12-09",
+    items: [
+      "Play just came alive. Your captain and coders now act out their work right under the chat: the critter reads, types, spins while a command runs, buds off a little helper when it hands out a job and celebrates `Done` when it lands. The line spells out exactly what it's up to, like `Running pnpm test`, and all the tool chatter stays out of your channel, so you only see the replies and questions that matter.",
+      "The Play sidebar tells you who's busy at a glance. The captain reads `Leading 2 coders`, `Thinking` or `Idle` the instant it changes, running rows get a turning ring and a moving shine, and a coder never wears a colour close to its captain's, so you always know who's who.",
+      "Gmail's MCP server now just works. I taught GG to carry a client secret and a custom scope for MCP sign-in, and the secret never touches your disk.",
+      "OpenAI models stopped tripping over MCP tools with mixed-type arguments. Tools like REA now run smoothly with `GPT` models instead of erroring out.",
+    ],
+  },
+  {
     version: "0.143.0",
     date: "2026-12-09",
     items: [
