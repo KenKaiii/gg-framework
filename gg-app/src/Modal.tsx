@@ -90,6 +90,7 @@ function ModalDialog({
           </h2>
           <button
             className="modal-close"
+            data-dust=""
             type="button"
             aria-label="Close"
             title="Close"

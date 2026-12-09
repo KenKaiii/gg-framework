@@ -134,8 +134,8 @@ function paintCritter(
   still: boolean,
 ): void {
   g.save();
-  // Its foot (y≈29 of 32) on the floor, mirrored when it walks left.
-  g.translate(w.dir < 0 ? x + box : x, bottom - box + (box * 2.8) / 32);
+  // Its feet (y 30 of 32) on the floor, mirrored when it walks left.
+  g.translate(w.dir < 0 ? x + box : x, bottom - box + (box * 2) / 32);
   g.scale(((w.dir < 0 ? -1 : 1) * box) / 32, box / 32);
   drawDots(g, w.look, box, mood, t, rgb, still, { ...w.motion, react: -1 });
   g.restore();

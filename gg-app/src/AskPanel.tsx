@@ -72,6 +72,7 @@ export function AskPanel({
         <button
           type="button"
           className="ask-panel-close"
+          data-dust=""
           aria-label="Close without answering"
           title={closesOnEsc ? "Close without answering · Esc" : "Close without answering"}
           onMouseDown={(e) => e.preventDefault()}

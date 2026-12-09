@@ -50,6 +50,20 @@ describe("CritterMark", () => {
     expect(looks.size).toBeGreaterThan(4);
   });
 
+  it("never wears the colour, or a near one, it is told to avoid, and keeps the rest of its look", () => {
+    for (const id of ["fox", "owl", "crab", "cat", "bee", "frog", "snail", "moth"]) {
+      const own = dotLookFor(id);
+      const other = dotLookFor(id, own.tint);
+      expect(other.tint).not.toBe(own.tint);
+      expect({ ...other, tint: own.tint }).toEqual(own);
+      // An unrelated colour to avoid changes nothing.
+      expect(dotLookFor(id, own.tint === "rose" ? "sky" : "rose").tint).toBe(own.tint);
+    }
+    // Blues pass for each other side by side, so a sky captain's coder wears none of them.
+    for (const id of ["fox", "owl", "crab", "cat", "bee", "frog", "snail", "moth"])
+      expect(["sky", "steel", "peri"]).not.toContain(dotLookFor(id, "sky").tint);
+  });
+
   it("draws its dot creature, standing still but glinting while its project is idle", () => {
     const { container } = render(<CritterMark critter="fox" size={18} walking={false} />);
     const cv = container.querySelector("canvas");

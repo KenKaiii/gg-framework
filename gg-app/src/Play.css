@@ -113,6 +113,48 @@
   color: var(--on-heat);
   font: 700 var(--fs-sm) / 16px var(--sans);
   text-align: center;
+  /* A ring goes out from the count, so a waiting question catches the eye. */
+  animation: play-ping 2s var(--ease-out) infinite;
+  animation-play-state: var(--loop-play-state, running);
+}
+@keyframes play-ping {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--heat) 60%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+/* The captain's running coders, a dot each in its colour. */
+.play-crew {
+  display: flex;
+  gap: 3px;
+  margin-left: auto;
+  align-self: center;
+}
+.play-crew i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  animation: play-crew 1s ease-in-out infinite alternate;
+  animation-play-state: var(--loop-play-state, running);
+}
+@keyframes play-crew {
+  from {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-badge,
+  .play-crew i {
+    animation: none;
+  }
 }
 .play-cp {
   flex: 1 1 auto;
@@ -142,14 +184,24 @@
   white-space: nowrap;
 }
 .play-pv {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
   margin-top: var(--space-1);
   color: var(--text-muted);
   font-size: var(--fs-base);
   line-height: 18px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A running row's line sweeps, as Code's working labels do, at the line's own weight. */
+.play-pv .shimmer-text {
+  --shimmer-base: var(--text-muted);
+  --shimmer-bright: var(--text);
+  font-weight: inherit;
+}
+.play-pv[data-mark="ask"] {
+  color: var(--text);
 }
 .play-item {
   position: relative;
@@ -893,30 +945,18 @@
 .play-own:has(:focus-visible) .msg-time {
   opacity: 1;
 }
-/* Another agent: openbot's .message-entry-with-author (messages.css). A 32px face in a
-   36px column at the bubble's foot, 8px over to the bubble, its name in its colour above. */
+/* Another agent: openbot's .message-entry-with-author (messages.css), without the face
+   (the working line under the chat carries it): its name in its colour above the bubble. */
 .play-msg {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  column-gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
   row-gap: var(--space-2);
   margin-top: var(--space-8);
 }
 .play-msg[data-continues] {
   margin-top: var(--space-2);
 }
-.play-msg-face,
-.play-msg-gutter {
-  grid-column: 1;
-  grid-row: 2;
-  align-self: end;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-}
 .play-msg-name {
-  grid-column: 2;
   grid-row: 1;
   display: flex;
   align-items: baseline;
@@ -928,24 +968,23 @@
   line-height: 1.4;
 }
 .play-msg-body {
-  grid-column: 2;
   grid-row: 2;
   min-width: 0;
 }
 .play-msg > .play-msg-foot {
-  grid-column: 2;
   grid-row: 3;
 }
 .play-msg:hover .msg-time,
 .play-msg:has(:focus-visible) .msg-time {
   opacity: 1;
 }
-/* A job, notice or reply: openbot's ChatActionMarker (messages.css .chat-action-marker).
-   One 680px box in the middle of the thread: "Message from [face] Lead 10:30 [v]" centred
-   on its top line, and, open, the sender's own row across the box's full width. */
+/* A job, notice or reply: openbot's ChatActionMarker (messages.css .chat-action-marker),
+   its line only: "Message from [face] Lead 10:30", centred in the thread. It has no
+   time lane under it like a bubble, so it keeps a 32px gap on both sides (its bottom
+   margin collapses with the next row's top one). */
 .play-from {
   width: min(680px, calc(100% - 24px));
-  margin: var(--space-8) auto 0;
+  margin: calc(2 * var(--space-8)) auto;
 }
 .play-from-mark {
   display: flex;
@@ -977,54 +1016,12 @@
   font-size: var(--fs-base);
   font-weight: 400;
 }
-/* openbot's ghost icon-xs toggle: 24px, lit while open. */
-.play-from-toggle {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-button);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.play-from-toggle:hover,
-.play-from-toggle[aria-expanded="true"] {
-  background: var(--wash);
-  color: var(--text);
-}
-.play-from-toggle:focus-visible {
-  outline: 2px solid var(--bright);
-  outline-offset: 1px;
-}
-.play-from-toggle .solar {
-  transition: transform var(--t-fast);
-}
-.play-from-toggle[aria-expanded="true"] .solar {
-  transform: rotate(180deg);
-}
-/* Open: the row stretches across the box, from its left edge (.chat-action-message-text). */
-/* Open: the sender's row sits centred under the marker and grows to the box's width,
-   its text a step below the thread's 15px bubbles, above the 13px marker line. */
-.play-from > .play-msg {
-  width: fit-content;
-  max-width: 100%;
-  margin: var(--space-4) auto;
-}
-.play .play-from .play-msg .assistant-text {
-  font-size: var(--fs-md);
-  line-height: 1.6;
-}
 /* A reply's Open work link: to the coder session that did it. */
 .play-work-link {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   height: 24px;
-  margin-left: calc(-1 * var(--space-2));
   padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-button);

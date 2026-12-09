@@ -47,10 +47,15 @@ function note(
   gain: number,
   wave: OscillatorType = "square",
   cutoff = 1800,
+  slideFrom?: number,
 ): void {
   const osc = ac.createOscillator();
   osc.type = wave;
   osc.frequency.value = freq;
+  if (slideFrom) {
+    osc.frequency.setValueAtTime(slideFrom, at);
+    osc.frequency.exponentialRampToValueAtTime(freq, at + 0.04);
+  }
   const low = ac.createBiquadFilter();
   low.type = "lowpass";
   low.frequency.value = cutoff;
@@ -92,12 +97,11 @@ export function playSynth(sound: SynthSound, volume: number): void {
       note(ac, out, t, 1760, 0.025, 0.08, "sine", 4000);
       break;
     case "done":
-      // ░ ▒ ▓: three ticks print, then the line settles on a soft fifth.
-      tick(ac, out, t, 2600, 0.5);
-      tick(ac, out, t + 0.045, 3200, 0.5);
-      tick(ac, out, t + 0.09, 3900, 0.5);
-      note(ac, out, t + 0.14, G5, 0.16, 0.22, "square", 1500);
-      note(ac, out, t + 0.2, D6, 0.34, 0.2, "triangle", 2400);
+      // A soft "bip-boop" up a fourth, the second note slurring up into place
+      // with a faint octave sparkle: a critter's happy chirp, not a printer.
+      note(ac, out, t, A5, 0.07, 0.16, "triangle", 3000);
+      note(ac, out, t + 0.09, D6, 0.22, 0.18, "triangle", 3000, C6);
+      note(ac, out, t + 0.1, D6 * 2, 0.14, 0.025, "sine", 6000);
       break;
     case "warning":
       note(ac, out, t, E5, 0.09, 0.22, "triangle", 2200);

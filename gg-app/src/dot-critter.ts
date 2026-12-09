@@ -61,81 +61,154 @@ export const TINT_FALLBACK: Record<PlayTint, string> = {
 };
 export const FAILED_RGB = "109,115,123";
 
+/** Every critter is hand-drawn on one 16 × 16 dot grid, so each dot is placed, not sampled. */
+export const GRID = 16;
+const CELL = 32 / GRID;
+
 interface Body {
-  d: string;
-  top: number;
+  /** Rows of the body, top to bottom: `#` lit, `.` dark. Columns 1 to 14 only, rows 1 to 14. */
+  rows: readonly string[];
+  /** The top row of the eyes. */
   eye: number;
-  l: number;
-  r: number;
+  /** Where the ears stand: the row of their tips and the left ear's outer column. */
+  earRow: number;
+  earCol: number;
 }
 
 const BODIES: Record<PlayCritter["body"], Body> = {
-  wide: {
-    d: "M16 9.5C23.6 9.5 28.5 13.6 28.5 19.6 28.5 25.4 23.4 28.8 16 28.8S3.5 25.4 3.5 19.6C3.5 13.6 8.4 9.5 16 9.5Z",
-    top: 9.5,
-    eye: 19,
-    l: 3.5,
-    r: 28.5,
-  },
+  // A round blob on two stubby feet.
   round: {
-    d: "M16 7.5C22.9 7.5 27 12.4 27 18.8 27 25 22.6 29 16 29S5 25 5 18.8C5 12.4 9.1 7.5 16 7.5Z",
-    top: 7.5,
-    eye: 18.5,
-    l: 5,
-    r: 27,
+    rows: [
+      "................",
+      "................",
+      "................",
+      "................",
+      ".....######.....",
+      "...##########...",
+      "..############..",
+      "..############..",
+      ".##############.",
+      ".##############.",
+      ".##############.",
+      ".##############.",
+      "..############..",
+      "...##########...",
+      "...###....###...",
+      "................",
+    ],
+    eye: 8,
+    earRow: 2,
+    earCol: 3,
   },
+  // A squat toad, splay-footed.
+  wide: {
+    rows: [
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "......####......",
+      "....########....",
+      "..############..",
+      ".##############.",
+      ".##############.",
+      ".##############.",
+      ".##############.",
+      ".##############.",
+      "..############..",
+      ".####......####.",
+      "................",
+    ],
+    eye: 9,
+    earRow: 3,
+    earCol: 2,
+  },
+  // A tall bean with little arms.
   tall: {
-    d: "M16 6C21.6 6 25 10.4 25 16.6v5.2c0 4.4-3.8 7.4-9 7.4s-9-3-9-7.4v-5.2C7 10.4 10.4 6 16 6Z",
-    top: 6,
-    eye: 16.8,
-    l: 7,
-    r: 25,
+    rows: [
+      "................",
+      "................",
+      "................",
+      "................",
+      ".....######.....",
+      "....########....",
+      "...##########...",
+      "...##########...",
+      "...##########...",
+      "..############..",
+      "..############..",
+      "...##########...",
+      "...##########...",
+      "....########....",
+      "....##....##....",
+      "................",
+    ],
+    eye: 7,
+    earRow: 2,
+    earCol: 4,
   },
+  // A ghost with a scalloped hem.
   diamond: {
-    d: "M16 3.6c1.3 0 2.4.6 3.3 1.5l7.6 7.8c1.7 1.8 1.7 4.6 0 6.4l-7.6 7.8c-1.8 1.9-4.8 1.9-6.6 0l-7.6-7.8c-1.7-1.8-1.7-4.6 0-6.4l7.6-7.8c.9-.9 2-1.5 3.3-1.5Z",
-    top: 3.6,
-    eye: 16,
-    l: 4,
-    r: 28,
+    rows: [
+      "................",
+      "................",
+      "................",
+      "................",
+      "......####......",
+      "....########....",
+      "...##########...",
+      "..############..",
+      "..############..",
+      "..############..",
+      "..############..",
+      "..############..",
+      "..############..",
+      "..############..",
+      "..##.##..##.##..",
+      "................",
+    ],
+    eye: 8,
+    earRow: 2,
+    earCol: 3,
   },
+  // A little squid: a domed head on four legs.
   gem: {
-    d: "M13.6 5.1c1.4-1 3.4-1 4.8 0l8.4 6c1.4 1 2 2.8 1.5 4.4l-3.1 9.8c-.6 1.7-2.1 2.8-3.9 2.8H10.7c-1.8 0-3.3-1.1-3.9-2.8l-3.1-9.8c-.5-1.6.1-3.4 1.5-4.4Z",
-    top: 4.4,
-    eye: 17.4,
-    l: 3.6,
-    r: 28.4,
+    rows: [
+      "................",
+      "................",
+      "................",
+      "................",
+      "......####......",
+      "....########....",
+      "...##########...",
+      "..############..",
+      "..############..",
+      "..############..",
+      "..############..",
+      "...##########...",
+      "...#.##..##.#...",
+      "..##.#....#.##..",
+      "..#..##..##..#..",
+      "................",
+    ],
+    eye: 8,
+    earRow: 2,
+    earCol: 3,
   },
 };
 
-function earParts(kind: PlayCritter["ears"], b: Body): Array<{ d: string; w: number }> {
-  const { top: t, l, r } = b;
-  const circ = (cx: number, cy: number, rr: number): string =>
-    `M${cx - rr} ${cy}a${rr} ${rr} 0 1 0 ${2 * rr} 0a${rr} ${rr} 0 1 0 ${-2 * rr} 0Z`;
-  switch (kind) {
-    case "cat":
-      return [
-        {
-          d: `M${l + 2.2} ${t + 6.2} ${l - 0.4} ${t - 1.2} ${l + 7.4} ${t + 1.4}Z M${r - 2.2} ${t + 6.2} ${r + 0.4} ${t - 1.2} ${r - 7.4} ${t + 1.4}Z`,
-          w: 2.4,
-        },
-      ];
-    case "round":
-      return [{ d: circ(l + 4.2, t + 1.6, 3.6) + circ(r - 4.2, t + 1.6, 3.6), w: 0 }];
-    case "horn":
-      return [{ d: `M13.4 ${t + 1.5} 16 ${t - 4.2} 18.6 ${t + 1.5}Z`, w: 2 }];
-    case "antenna":
-      return [{ d: `M15.1 ${t - 3.4}h1.8v4.5h-1.8Z` + circ(16, t - 3.4, 2.2), w: 0 }];
-    default:
-      return [];
-  }
-}
-
-const MASK_N = 128;
-interface Mask {
-  m: Float32Array;
-  h: Float32Array;
-}
-const masks = new Map<string, Mask>();
+/** The left ear, its tip on the top row; the right ear mirrors it. `dx` shifts it in from the ear column. */
+const EARS: Record<
+  Exclude<PlayCritter["ears"], "none">,
+  { rows: readonly string[]; dx: number }
+> = {
+  cat: { rows: ["#..", "##.", "###"], dx: 0 },
+  round: { rows: [".##.", "####", "####"], dx: -1 },
+  horn: { rows: ["#.", "##", ".#"], dx: 2 },
+  // Only the left one draws: a leaning stalk with a bead on top.
+  antenna: { rows: [".....##", ".....##", "....#..", "....#.."], dx: 0 },
+};
 
 function blur(src: Float32Array, n: number, r: number): Float32Array {
   let a = new Float32Array(src);
@@ -164,41 +237,110 @@ function blur(src: Float32Array, n: number, r: number): Float32Array {
   return a;
 }
 
-/** The shape's coverage at 4× the 32-unit viewBox, plus a blurred copy for shading. */
-function maskFor(c: PlayCritter): Mask {
+const sprites = new Map<string, Uint8Array>();
+const shades = new Map<string, Float32Array>();
+
+/** The critter's lit dots, row by row (GRID × GRID). */
+export function spriteFor(c: Pick<PlayCritter, "body" | "ears">): Uint8Array {
   const key = `${c.body}/${c.ears}`;
-  const cached = masks.get(key);
+  const cached = sprites.get(key);
   if (cached) return cached;
-  const m = new Float32Array(MASK_N * MASK_N);
-  const cv = document.createElement("canvas");
-  cv.width = cv.height = MASK_N;
-  const g = cv.getContext("2d");
-  if (g && typeof Path2D !== "undefined") {
-    const b = BODIES[c.body];
-    g.scale(4, 4);
-    g.fillStyle = g.strokeStyle = "#fff";
-    g.lineJoin = "round";
-    for (const e of earParts(c.ears, b)) {
-      const p = new Path2D(e.d);
-      g.fill(p);
-      if (e.w) {
-        g.lineWidth = e.w;
-        g.stroke(p);
+  const b = BODIES[c.body];
+  const m = new Uint8Array(GRID * GRID);
+  const lit = (x: number, y: number): void => {
+    if (x >= 0 && y >= 0 && x < GRID && y < GRID) m[y * GRID + x] = 1;
+  };
+  b.rows.forEach((row, y) => {
+    for (let x = 0; x < GRID; x++) if (row[x] === "#") lit(x, y);
+  });
+  if (c.ears !== "none") {
+    const ear = EARS[c.ears];
+    const one = c.ears === "antenna";
+    ear.rows.forEach((row, dy) => {
+      for (let dx = 0; dx < row.length; dx++) {
+        if (row[dx] !== "#") continue;
+        const x = b.earCol + ear.dx + dx;
+        lit(x, b.earRow + dy);
+        if (!one) lit(GRID - 1 - x, b.earRow + dy);
       }
-    }
-    g.fill(new Path2D(b.d));
-    const data = g.getImageData(0, 0, MASK_N, MASK_N)?.data;
-    if (data) for (let i = 0; i < MASK_N * MASK_N; i++) m[i] = (data[i * 4 + 3] ?? 0) / 255;
+    });
   }
-  const mask = { m, h: blur(m, MASK_N, 6) };
-  masks.set(key, mask);
-  return mask;
+  sprites.set(key, m);
+  return m;
 }
 
-function samp(arr: Float32Array, u: number, v: number): number {
-  const x = Math.floor(u * 4);
-  const y = Math.floor(v * 4);
-  return x < 0 || y < 0 || x >= MASK_N || y >= MASK_N ? 0 : (arr[y * MASK_N + x] ?? 0);
+const parts = new Map<string, Uint8Array>();
+/** Which rig part each dot belongs to (PART), so feet, body and ears can move on their own. */
+export const PART = { body: 0, ears: 1, footL: 2, footR: 3 } as const;
+
+export function partsFor(c: Pick<PlayCritter, "body" | "ears">): Uint8Array {
+  const key = `${c.body}/${c.ears}`;
+  const cached = parts.get(key);
+  if (cached) return cached;
+  const full = spriteFor(c);
+  const bare = spriteFor({ body: c.body, ears: "none" });
+  let foot = GRID - 1;
+  while (foot > 0 && !rowSpan(bare, foot)) foot--;
+  const out = new Uint8Array(GRID * GRID);
+  for (let y = 0; y < GRID; y++)
+    for (let x = 0; x < GRID; x++) {
+      const i = y * GRID + x;
+      if (!full[i]) continue;
+      out[i] = !bare[i]
+        ? PART.ears
+        : y === foot
+          ? x < GRID / 2
+            ? PART.footL
+            : PART.footR
+          : PART.body;
+    }
+  parts.set(key, out);
+  return out;
+}
+
+/** A soft copy of the sprite: dots near its edge draw a little dimmer, so it looks rounded. */
+function shadeFor(c: PlayCritter): Float32Array {
+  const key = `${c.body}/${c.ears}`;
+  const cached = shades.get(key);
+  if (cached) return cached;
+  const h = blur(Float32Array.from(spriteFor(c)), GRID, 1);
+  shades.set(key, h);
+  return h;
+}
+
+/** The lit span of a sprite row, or null when the row is dark. */
+function rowSpan(m: Uint8Array, y: number): [number, number] | null {
+  let a = -1;
+  let b = -1;
+  for (let x = 0; x < GRID; x++)
+    if (m[y * GRID + x]) {
+      if (a < 0) a = x;
+      b = x;
+    }
+  return a < 0 ? null : [a, b];
+}
+
+/** Where the eyes sit: the left eye's first column, its width and height, and the gap to the right eye. */
+export function eyesFor(c: PlayCritter): {
+  left: number;
+  w: number;
+  h: number;
+  gap: number;
+  row: number;
+} {
+  const b = BODIES[c.body];
+  const m = spriteFor(c);
+  const w = 2;
+  const h = c.eyes === "big" ? 3 : 2;
+  let gap = c.eyes === "close" ? 2 : c.eyes === "wide" ? 6 : 4;
+  // Keep a dot of body outside each eye, so it never opens onto the edge.
+  let inner = GRID;
+  for (let y = b.eye; y < b.eye + h; y++) {
+    const s = rowSpan(m, y);
+    if (s) inner = Math.min(inner, GRID / 2 - s[0] - 1);
+  }
+  while (gap > 2 && gap / 2 + w > inner) gap -= 2;
+  return { left: GRID / 2 - gap / 2 - w, w, h, gap, row: b.eye };
 }
 
 const ease = (p: number): number => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
@@ -486,6 +628,170 @@ export function bodyLift(
   return 0;
 }
 
+/**
+ * Where a critter's parts are this frame, in viewBox units: the body's lift
+ * and sideways lean, its squash and stretch from the feet (sx, sy), how far
+ * the ears trail it, and each foot's own height. Moods move like animals, not
+ * stamps: it crouches before it jumps, stretches on the way up, squashes as it
+ * lands, and the ears catch up a beat late.
+ */
+export interface Pose {
+  readonly lift: number;
+  readonly shift: number;
+  readonly sx: number;
+  readonly sy: number;
+  readonly ears: number;
+  readonly footL: number;
+  readonly footR: number;
+}
+export const REST_POSE: Pose = { lift: 0, shift: 0, sx: 1, sy: 1, ears: 0, footL: 0, footR: 0 };
+/** 0 at rest, 1 at the top of one swing (p 0 to 1). */
+const swing = (p: number): number => 0.5 - 0.5 * Math.cos(p * 2 * Math.PI);
+
+/** Which loop of a `period`-second cycle it is on, and how far through it. */
+function cycle(t: number, period: number): { n: number; p: number } {
+  const n = Math.floor(t / period);
+  return { n, p: t / period - n };
+}
+
+/**
+ * A dice roll of its own for loop `n` (0 to 1): each critter, and each loop,
+ * times its hops and pauses differently, so a room of them never moves in step.
+ */
+function roll(m: CritterMotion, n: number, salt: number): number {
+  return hsh(Math.floor(m.phase * 7919) + salt * 104729, n);
+}
+
+/**
+ * One jump inside a loop: crouch from `s`, up to `h` units high, land with a
+ * squash, a small bounce, settled by `s + 0.34 * d`. Rest outside it.
+ */
+function jump(p: number, s: number, h: number, d = 1): Pose {
+  const k = (x: number): number => s + x * d;
+  if (p < s || p > k(0.36)) return REST_POSE;
+  const lift = seg(p, [
+    [s, 0],
+    [k(0.08), 0],
+    [k(0.16), -h],
+    [k(0.24), 0],
+    [k(0.28), -h * 0.27],
+    [k(0.32), 0],
+    [k(0.36), 0],
+  ]);
+  const sy = seg(p, [
+    [s, 1],
+    [k(0.08), 0.9],
+    [k(0.12), 1.08],
+    [k(0.18), 1],
+    [k(0.24), 0.88],
+    [k(0.3), 1],
+    [k(0.36), 1],
+  ]);
+  const ears = seg(p, [
+    [s, 0],
+    [k(0.08), 0],
+    [k(0.14), 1.4],
+    [k(0.2), -1.2],
+    [k(0.26), 0.8],
+    [k(0.34), 0],
+    [k(0.36), 0],
+  ]);
+  return { lift, shift: 0, sx: 2 - sy, sy, ears, footL: lift, footR: lift };
+}
+
+/** The first pose of the two that isn't at rest. */
+const either = (a: Pose, b: Pose): Pose => (a === REST_POSE ? b : a);
+
+export function pose(
+  st: CritterMood,
+  t0: number,
+  still: boolean,
+  m: CritterMotion = PLAIN_MOTION,
+): Pose {
+  if (still || st === "failed") return REST_POSE;
+  if (reacting(st, m)) {
+    const lift = bodyLift(st, t0, still, m);
+    return { ...REST_POSE, lift, footL: lift, footR: lift };
+  }
+  const t = t0 * m.speed + m.phase;
+  switch (st) {
+    case "working": {
+      const { n, p } = cycle(t, 0.9);
+      // Now and then it stops for a beat, looking about, then carries on.
+      if (roll(m, n, 1) < 0.2) return REST_POSE;
+      const r = swing(p * 2);
+      // Its own gait: a bounce on both feet, a waddle side to side, or a march.
+      if (m.variant % 3 === 1) {
+        const lift = -1.5 * r;
+        const sy = 1 + 0.05 * r - 0.07 * swing(p * 2 + 0.5) * (1 - r);
+        return {
+          lift,
+          shift: 0,
+          sx: 2 - sy,
+          sy,
+          ears: 0.8 * swing(p * 2 - 0.15),
+          footL: lift,
+          footR: lift,
+        };
+      }
+      const sy = 1 + 0.03 * r;
+      return {
+        lift: -1.2 * r,
+        shift: m.variant % 3 === 2 ? 0.9 * Math.sin(p * 2 * Math.PI) : 0,
+        sx: 2 - sy,
+        sy,
+        ears: 0.7 * swing(p * 2 - 0.18),
+        footL: p < 0.5 ? -2 * Math.sin(p * 2 * Math.PI) : 0,
+        footR: p >= 0.5 ? -2 * Math.sin((p - 0.5) * 2 * Math.PI) : 0,
+      };
+    }
+    case "needs": {
+      // Waits, then hops up at you: when, how high and how many times changes every loop.
+      const { n, p } = cycle(t, 2.4);
+      const a = roll(m, n, 2);
+      if (a < 0.2) {
+        // This time it only perks its ears.
+        const s = 0.4 + 0.3 * roll(m, n, 3);
+        return {
+          ...REST_POSE,
+          ears: seg(p, [
+            [0, 0],
+            [s, 0],
+            [s + 0.05, -1.4],
+            [s + 0.12, 0.6],
+            [s + 0.2, 0],
+            [1, 0],
+          ]),
+        };
+      }
+      const h = 6 * (0.7 + 0.45 * roll(m, n, 4));
+      if (a > 0.72) {
+        const s = 0.18 + 0.12 * roll(m, n, 3);
+        return either(jump(p, s, h * 0.8), jump(p, s + 0.36, h));
+      }
+      return jump(p, 0.3 + 0.32 * roll(m, n, 3), h);
+    }
+    case "done": {
+      // A big slow leap, sometimes a little one after: heights and timing its own each loop.
+      const { n, p } = cycle(t, 2.6);
+      const h = 8 * (0.8 + 0.35 * roll(m, n, 5));
+      const s = 0.04 + 0.12 * roll(m, n, 6);
+      const big = jump(p, s, h, 1.25);
+      return roll(m, n, 7) < 0.6 ? either(big, jump(p, s + 0.48, h * 0.4, 0.8)) : big;
+    }
+    case "asleep": {
+      const b = swing(t / 4.6);
+      return { ...REST_POSE, sx: 1 + 0.03 * b, sy: 1 - 0.05 * b };
+    }
+    default: {
+      // Idle: a slow breath into its feet, plus its own habit's hop.
+      const b = swing(t / 3.4);
+      const lift = bodyLift(st, t0, still, m);
+      return { ...REST_POSE, lift, sx: 1 + 0.025 * b, sy: 1 - 0.035 * b, footL: lift, footR: lift };
+    }
+  }
+}
+
 type Seg = Array<[number, number]>;
 function eyeSegs(L: number, R: number, y: number, st: CritterMood): Seg[] {
   const out: Seg[] = [];
@@ -535,9 +841,9 @@ function hsh(a: number, b: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
-/** Grid columns for a box edge: coarser when small, so the shape stays legible. */
-export function dotsN(size: number): number {
-  return size >= 140 ? 22 : size >= 60 ? 17 : size >= 30 ? 14 : 12;
+/** Grid columns for a box edge: one grid at every size, so the art is the same drawing. */
+export function dotsN(_size: number): number {
+  return GRID;
 }
 
 /**
@@ -559,7 +865,7 @@ export function shine(
   if (still) return gloss;
   switch (st) {
     case "working":
-      return 0.72 + 0.28 * Math.sin((gx + gy) * 0.7 - tm * 9);
+      return 0.86 + 0.26 * Math.sin((gx + gy) * 0.7 - tm * 9);
     case "idle": {
       // One narrow band of light crossing every few seconds.
       const off = d - (((tm / 4.2) % 1) * 2.4 - 0.7);
@@ -588,65 +894,116 @@ export function drawDots(
   rgb: string,
   still: boolean,
   m: CritterMotion = PLAIN_MOTION,
+  /** False: the body holds still (the shine still moves). */
+  moving = true,
 ): void {
-  const b = BODIES[c.body];
   // Mid-hop on hover it smiles (^ ^), whatever it was doing.
   const kind = m.reactKind ?? 0;
   const happy =
     !still &&
     reacting(st, m) &&
     (kind === 0 ? m.react > 0.1 && m.react < REACT_S * 0.75 : kind === 1);
-  const gap = c.eyes === "close" ? 2.6 : c.eyes === "wide" ? 4 : 3.2;
-  const L = 15.6 - gap;
-  const R = 15.6 + gap;
-  const rx = c.eyes === "big" ? 2.1 : 1.75;
-  const ry = c.eyes === "big" ? 3.2 : 2.7;
-  const M = maskFor(c);
-  const N = dotsN(size);
-  const cell = 32 / N;
+  const S = spriteFor(c);
+  const H = shadeFor(c);
+  const Pm = partsFor(c);
+  const P = moving ? pose(st, t, still, m) : REST_POSE;
+  const eyes = eyesFor(c);
+  const L = (eyes.left + eyes.w / 2) * CELL;
+  const R = (eyes.left + eyes.w + eyes.gap + eyes.w / 2) * CELL;
+  const eyeY = (eyes.row + eyes.h / 2) * CELL;
   // Small marks (Code's sidebar, chat lines) use touching dots, so the shape reads solid.
-  const small = size < 24;
-  const rad = cell * (small ? 0.5 : 0.38);
+  const small = size < 32;
+  // Big ones get a bead's highlight per dot, so they read as lit glass rather than flat discs.
+  const bead = size >= 40;
+  const rad = CELL * (small ? 0.5 : 0.42);
   const e = eyeAnim(st, t, still, m);
   const open = !happy && st !== "done" && st !== "failed" && st !== "asleep";
-  const segs = eyeSegs(L, R, b.eye, happy ? "done" : st);
-  const sdx = Math.round(e.dx / cell);
-  const sdy = Math.round(e.dy / cell);
-  const ecols = rx * 2 > cell * 1.5 ? 2 : 1;
-  const erows = Math.max(2, Math.round((ry * 2) / cell));
-  const eyeCell = (gx: number, gy: number): boolean => {
-    for (const cx of [L, R]) {
-      const c0 = Math.round(cx / cell - ecols / 2) + sdx;
-      const r0 = Math.round(b.eye / cell - erows / 2) + sdy;
-      if (gx >= c0 && gx < c0 + ecols && gy >= r0 && gy < r0 + erows)
-        return e.open < 0.5 ? gy === r0 + Math.floor(erows / 2) : true;
+  const segs = eyeSegs(L, R, eyeY, happy ? "done" : st);
+  const sdx = Math.round(e.dx / CELL);
+  const sdy = Math.round(e.dy / CELL);
+  const lit = (x: number, y: number): boolean =>
+    x >= 0 && y >= 0 && x < GRID && y < GRID && S[y * GRID + x] === 1;
+  /** 0: not an eye; 1: the eye's dark; 2: its catchlight, top left. */
+  const eyeCell = (gx: number, gy: number): 0 | 1 | 2 => {
+    const r0 = eyes.row + sdy;
+    if (gy < r0 || gy >= r0 + eyes.h) return 0;
+    for (const base of [eyes.left, eyes.left + eyes.w + eyes.gap]) {
+      // Glancing aside never cuts the eye into the outline.
+      let c0 = base + sdx;
+      while (c0 > base && !lit(c0 + eyes.w, gy)) c0--;
+      while (c0 < base && !lit(c0 - 1, gy)) c0++;
+      if (gx >= c0 && gx < c0 + eyes.w) {
+        if (e.open < 0.5) return gy === r0 + Math.floor(eyes.h / 2) ? 1 : 0;
+        return gx === c0 && gy === r0 ? 2 : 1;
+      }
     }
-    return false;
+    return 0;
   };
-  const fill = `rgb(${st === "failed" ? FAILED_RGB : rgb})`;
-  for (let gy = -1; gy < N + 1; gy++)
-    for (let gx = 0; gx < N; gx++) {
-      const u = (gx + 0.5) * cell;
-      const v = (gy + 0.5) * cell;
-      let lit = samp(M.m, u, v) > 0.5;
-      if (lit && open && eyeCell(gx, gy)) lit = false;
-      if (lit && !open && nearSegs(u, v, segs, cell * 0.62)) lit = false;
-      if (lit && st === "failed" && hsh(gx, gy) > 0.8) lit = false;
-      if (!lit) continue;
-      let I = (small ? 0.88 : 0.72) + (small ? 0.12 : 0.28) * Math.min(1, samp(M.h, u, v) * 1.6);
-      I = Math.min(1, I * shine(st, gx, gy, N, t * m.speed + m.phase, still));
-      if (st === "asleep") I *= 0.5;
-      g.fillStyle = fill;
-      if (size >= 40) {
-        g.globalAlpha = 0.18 * I;
+  const [r0, g0, b0] = (st === "failed" ? FAILED_RGB : rgb).split(",").map(Number) as [
+    number,
+    number,
+    number,
+  ];
+  // Brightness as colour, not transparency: below 1 it deepens, above it lifts toward white.
+  const tone = (I: number): string => {
+    const k = I <= 1 ? I : 1;
+    const w = I > 1 ? Math.min(0.55, (I - 1) * 1.4) : 0;
+    const ch = (v: number): number => Math.round(v * k + (255 - v * k) * w);
+    return `rgb(${ch(r0)},${ch(g0)},${ch(b0)})`;
+  };
+  // Squash and stretch scale from the feet (y 30); the dots stay round, only their places move.
+  const place = (u: number, v: number, part: number): [number, number] => {
+    const x = 16 + (u - 16) * P.sx;
+    if (part === PART.footL) return [x, v + P.footL];
+    if (part === PART.footR) return [x, v + P.footR];
+    return [x + P.shift, 30 + (v - 30) * P.sy + P.lift + (part === PART.ears ? P.ears : 0)];
+  };
+  if (bead) {
+    // A row of faint dots under its feet: the shadow shrinks and fades as it leaves the ground.
+    const f = Math.max(0.35, 1 + Math.min(0, Math.min(P.footL, P.footR)) / 12);
+    const half = 9 * f;
+    for (let gx = 0; gx < GRID; gx++) {
+      const d = Math.abs((gx + 0.5) * CELL - 16) / half;
+      if (d > 1) continue;
+      g.globalAlpha = 0.2 * f * (1 - 0.6 * d * d);
+      g.fillStyle = tone(0.8);
+      g.beginPath();
+      g.arc(16 + ((gx + 0.5) * CELL - 16) * P.sx, 31.4, rad * 0.75, 0, 7);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  for (let gy = 0; gy < GRID; gy++)
+    for (let gx = 0; gx < GRID; gx++) {
+      if (!lit(gx, gy)) continue;
+      const u0 = (gx + 0.5) * CELL;
+      const v0 = (gy + 0.5) * CELL;
+      const [u, v] = place(u0, v0, Pm[gy * GRID + gx] ?? PART.body);
+      const eye = open ? eyeCell(gx, gy) : 0;
+      if (eye === 2 && bead) {
+        // A catchlight makes the eye look back at you, not a hole cut through.
+        g.fillStyle = tone(1.7);
         g.beginPath();
-        g.arc(u, v, rad * 1.9, 0, 7);
+        g.arc(u, v, rad * 0.62, 0, 7);
         g.fill();
       }
-      g.globalAlpha = I;
+      if (eye) continue;
+      if (!open && nearSegs(u0, v0, segs, CELL * 0.62)) continue;
+      if (st === "failed" && hsh(gx, gy) > 0.8) continue;
+      // Rounded: the rim falls off into shade, the top left catches the light.
+      const rim = Math.min(1, (H[gy * GRID + gx] ?? 0) * 1.25);
+      let I = (small ? 0.9 : 0.66) + (small ? 0.1 : 0.34) * rim;
+      I *= shine(st, gx, gy, GRID, t * m.speed + m.phase, still);
+      if (st === "asleep") I *= 0.55;
+      g.fillStyle = tone(I);
       g.beginPath();
       g.arc(u, v, rad, 0, 7);
       g.fill();
+      if (bead) {
+        g.fillStyle = tone(Math.max(I, 0.9) * 1.32);
+        g.beginPath();
+        g.arc(u - rad * 0.32, v - rad * 0.32, rad * 0.38, 0, 7);
+        g.fill();
+      }
     }
-  g.globalAlpha = 1;
 }

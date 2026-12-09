@@ -261,7 +261,7 @@ function ScrollTable({
   );
   if (top === undefined || comparison || !node) return frame;
   const button = (format: "markdown" | "csv", label: string): React.ReactElement => (
-    <button type="button" className="code-btn" onClick={() => copy(format)}>
+    <button type="button" className="code-btn" data-dust="" onClick={() => copy(format)}>
       <SolarIcon name={copied === format ? "check" : "copy"} />
       {copied === format ? "Copied" : label}
     </button>

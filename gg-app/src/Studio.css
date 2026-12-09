@@ -3,8 +3,8 @@
    sidebar and rail, the ASCII pieces and the restyled screens. */
 
 /* ── Dust fill (dust.ts): a ░▒▓ canvas behind each control's label ── */
-/* Modals too: they portal to <body>, outside .studio. */
-:is(.studio, .modal)
+/* Modals too (they portal to <body>, outside .studio), and the What's new window. */
+:is(.studio, .modal, .whatsnew-window)
   :is(
     .key,
     .btn,
@@ -22,7 +22,7 @@
   position: relative;
   isolation: isolate;
 }
-:is(.studio, .modal)
+:is(.studio, .modal, .whatsnew-window)
   :is(
     .key,
     .btn,
@@ -52,7 +52,7 @@
    option) every word on a control is bright ink. A dim readout (a key's well,
    a rail label, a row's note) washes out in the ░▒▓. Filled keys and amber
    cost notes keep their own ink. */
-:is(.studio, .modal)
+:is(.studio, .modal, .whatsnew-window)
   :is(
     .key,
     .btn,
@@ -76,7 +76,7 @@
   ) {
   color: var(--bright);
 }
-:is(.studio, .modal)
+:is(.studio, .modal, .whatsnew-window)
   :is(
     .key,
     .btn,
@@ -4733,6 +4733,10 @@ textarea.modal-input {
   box-shadow:
     inset 0 0 0 1px rgb(var(--ink-rgb) / 0.1),
     var(--shadow-md);
+}
+/* These take the dust fill; keep them floating over the dust rule's `position: relative`. */
+.studio :is(.transcript-new-pill, .transcript-to-bottom, .img-save) {
+  position: absolute;
 }
 
 /* The command menus sit a hair above the message box, never over it. */

@@ -13,6 +13,7 @@ const FILES = [
   "AboutPage.css",
   "WhatsNew.css",
   "Studio.css",
+  "PlayWorkingLine.css",
 ];
 const sheets = FILES.map((name) => ({
   name,
@@ -80,7 +81,10 @@ const decls = declarations();
 function definitionBlocks(css) {
   const ranges = [];
   const root = String.raw`:root(?:\[[^\]]*\])?`;
-  const opener = new RegExp(String.raw`${root}(?:\s*,\s*${root})*\s*\{|@property\s+--[\w-]+\s*\{`, "g");
+  const opener = new RegExp(
+    String.raw`${root}(?:\s*,\s*${root})*\s*\{|@property\s+--[\w-]+\s*\{`,
+    "g",
+  );
   for (const m of css.matchAll(opener)) {
     ranges.push([m.index, css.indexOf("}", m.index) + 1]);
   }

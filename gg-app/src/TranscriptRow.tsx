@@ -36,7 +36,6 @@ import type { TimeLabel } from "./time-marker";
 import { MessageTime, TimeMarker } from "./TimeMarker";
 import { usePlaySkin, type PlayFace, type PlaySkin } from "./play-skin";
 import { DotCritter } from "./DotCritter";
-import { contentKey, useRememberedToggle } from "./remembered-toggle";
 
 // Autopilot Ken's "all clear" line, rotated so the auto-review loop doesn't
 // repeat the exact same sentence every time GG Coder's work checks out.
@@ -154,22 +153,19 @@ const GREY_CRITTER: PlayFace["critter"] = {
 
 /**
  * Another agent's message in a Play thread (a coder's reply to the captain), laid out
- * like an openbot channel member: its face beside the bubble's foot, its name in its
- * colour above the first bubble of a run with the time beside it on hover (a continuing
- * bubble has no name, so its time sits under it).
+ * like an openbot channel member: its name in its colour above the first bubble of a run
+ * with the time beside it on hover (a continuing bubble has no name, so its time sits
+ * under it). No face beside the bubble: the working line under the chat carries it.
  */
 function PlayAgentRow({
   face,
   continues,
   at,
-  foot,
   children,
 }: {
   face: PlayFace;
   continues: boolean;
   at?: number;
-  /** Under the bubble, so the face stays beside the bubble's foot. */
-  foot?: React.ReactNode;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
@@ -178,57 +174,39 @@ function PlayAgentRow({
       data-continues={continues || undefined}
       style={{ "--play-author": `var(--play-${face.critter.tint})` } as React.CSSProperties}
     >
-      {continues ? (
-        <span className="play-msg-gutter" aria-hidden="true" />
-      ) : (
-        <>
-          <span className="play-msg-face" aria-hidden="true">
-            <DotCritter critter={face.critter} size={32} fill />
-          </span>
-          <div className="play-msg-name">
-            <span className="trunc">{face.name}</span>
-            {at !== undefined && <MessageTime at={at} />}
-          </div>
-        </>
+      {!continues && (
+        <div className="play-msg-name">
+          <span className="trunc">{face.name}</span>
+          {at !== undefined && <MessageTime at={at} />}
+        </div>
       )}
       <div className="play-msg-body">{children}</div>
-      {(foot || (continues && at !== undefined)) && (
+      {continues && at !== undefined && (
         <div className="play-msg-foot">
-          {continues && at !== undefined && <MessageTime at={at} />}
-          {foot}
+          <MessageTime at={at} />
         </div>
       )}
     </div>
   );
 }
 
-/** The "Reply from app:" line the captain's prompt carries: its mark says it instead. */
-const REPLY_PREFIX = /^Reply from [^\n]*:[ \t]*\n+/;
-
 /**
  * A message someone else sent into this thread (a job, a notice, a coder's reply),
- * as openbot's ChatActionMarker: "Message from [face] Kapitan 10:30 ⌄", closed by
- * default; its toggle opens the sender's own row (face, name in its colour, bubble).
+ * as openbot's ChatActionMarker but only its line: "Message from [face] Kapitan 10:30".
+ * What was sent stays out of the thread; a reply links to the coder's work instead.
  */
 function PlayFromMark({
   kind,
   face,
   at,
-  text,
-  title,
   onOpenWork,
 }: {
   kind: "message" | "reply";
   face: PlayFace;
   at?: number;
-  text: string;
-  /** A job's short title: shown in place of the whole job, which the coder has. */
-  title?: string;
-  /** A reply's coder session: an Open work link under its bubble. */
+  /** A reply's coder session: an Open work link on the mark. */
   onOpenWork?: () => void;
 }): React.ReactElement {
-  const [open, setOpen] = useRememberedToggle(contentKey(`play-${kind}:${face.name}`, text), false);
-  const body = kind === "reply" ? text.replace(REPLY_PREFIX, "") : (title ?? text);
   return (
     <div className="play-from">
       <div className="play-from-mark">
@@ -238,37 +216,13 @@ function PlayFromMark({
           <b>{face.name}</b>
         </span>
         {at !== undefined && <MessageTime at={at} />}
-        <button
-          type="button"
-          className="play-from-toggle"
-          data-dust=""
-          aria-expanded={open}
-          aria-label={`${open ? "Hide" : "Show"} the ${kind} from ${face.name}`}
-          onClick={() => setOpen((o) => !o)}
-        >
-          <SolarIcon name="chev" size={16} />
-        </button>
+        {onOpenWork && (
+          <button type="button" className="play-work-link" data-dust="" onClick={onOpenWork}>
+            <SolarIcon name="window" size={14} />
+            Open work
+          </button>
+        )}
       </div>
-      {open && (
-        <PlayAgentRow
-          face={face}
-          continues={false}
-          foot={
-            onOpenWork && (
-              <button type="button" className="play-work-link" data-dust="" onClick={onOpenWork}>
-                <SolarIcon name="window" size={14} />
-                Open work
-              </button>
-            )
-          }
-        >
-          <div className="assistant-msg">
-            <div className="assistant-text">
-              <Markdown>{body}</Markdown>
-            </div>
-          </div>
-        </PlayAgentRow>
-      )}
     </div>
   );
 }
@@ -571,7 +525,7 @@ function TranscriptRowBody({
     case "user": {
       // A job or notice someone sent, or a coder's reply to the captain: its sender, then the text.
       if (item.play) {
-        const { from, kind, title, project, sessionPath } = item.play;
+        const { from, kind, project, sessionPath } = item.play;
         const face = { name: from, critter: skin?.faces[from] ?? GREY_CRITTER };
         const openCoder = skin?.onOpenCoder;
         return (
@@ -579,8 +533,6 @@ function TranscriptRowBody({
             kind={kind}
             face={face}
             at={item.at}
-            text={item.text}
-            {...(title ? { title } : {})}
             {...(kind === "reply" && project && sessionPath && openCoder
               ? { onOpenWork: () => openCoder(project, sessionPath) }
               : {})}

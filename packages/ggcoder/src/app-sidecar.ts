@@ -2804,7 +2804,10 @@ async function createSession(
   const runLifecycle = new RunLifecycle(
     (runState) => {
       if (!running && runState !== "idle") lastRunOutcome = null;
+      const wasRunning = running;
       running = runState !== "idle";
+      // A Play row reads Thinking or Idle from play_state, so a turn starting or ending must announce it.
+      if (isPlaySession && running !== wasRunning) deps.onPlayChange();
       if (running) {
         releaseRunAwake ??= keepAwake.acquire("run");
       } else {

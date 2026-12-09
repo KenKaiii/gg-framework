@@ -6,6 +6,7 @@ import { error as logError } from "@tauri-apps/plugin-log";
 import { recentChangelog } from "./changelog";
 import type { WhatsNewMode } from "./whatsnew-content";
 import { WhatsNewLounge } from "./WhatsNewLounge";
+import { useDust } from "./useDust";
 import "./WhatsNew.css";
 
 /**
@@ -46,6 +47,8 @@ export function WhatsNewWindow({
 }): React.ReactElement | null {
   const [phase, setPhase] = useState<Phase>("hidden");
   const closing = useRef(false);
+  // Its own window, so the dust the app shell installs isn't here.
+  useDust();
 
   // Effects run once React has committed the first frame, so the window is
   // shown with that frame already in it; then the card fades in. No timer:
@@ -93,8 +96,14 @@ export function WhatsNewWindow({
   return (
     <div className="whatsnew-window" data-mode={mode} data-phase={phase}>
       <WhatsNewLounge latest={latest} earlier={earlier} mode={mode} onClose={close} />
-      <button className="wn-close" type="button" aria-label="Close" title="Close" onClick={close}>
-        {/* A 5×5 pixel x, drawn rather than typed so it sits dead centre. */}
+      <button
+        className="wn-close"
+        type="button"
+        data-dust=""
+        aria-label="Close"
+        title="Close"
+        onClick={close}
+      >
         <SolarIcon name="close" />
       </button>
     </div>

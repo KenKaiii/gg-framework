@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
 vi.mock("./agent", () => api);
 
 import { PlaySidebar, coderUnread, leadUnread } from "./PlaySidebar";
+import { dotLookFor } from "./CritterMark";
 import {
   PlayChannelEmpty,
   PlayTabTitle,
@@ -140,6 +141,46 @@ describe("PlaySidebar", () => {
     expect(props.onChannel).toHaveBeenCalledWith(STATE.channels[0]);
     fireEvent.click(screen.getByRole("button", { name: /^yaatuber/ }));
     expect(props.onCoder).toHaveBeenCalledWith(STATE.channels[0], STATE.channels[0]!.coders[0]);
+  });
+
+  it("never paints a coder in its captain's colour, and spins its working rows (regression)", () => {
+    // A project whose own colour is the captain's sky.
+    const sky = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
+      .map((n) => `/work/${n}`)
+      .find((p) => dotLookFor(p).tint === "sky")!;
+    expect(sky).toBeTruthy();
+    const crew: PlayChannelState = {
+      ...STATE.channels[0]!,
+      folders: [sky],
+      reading: [],
+      coders: [
+        { project: sky, sessionPath: "/s/k.jsonl", title: "Ship it", status: "working", queued: 0 },
+      ],
+    };
+    const { container } = render(
+      <PlaySidebar
+        state={{ channels: [crew], requests: [] }}
+        current={null}
+        onChannel={vi.fn()}
+        onCoder={vi.fn()}
+      />,
+    );
+    const tints = [...container.querySelectorAll(".play-row .dot-critter")].map((el) =>
+      el.getAttribute("data-tint"),
+    );
+    expect(tints[0]).toBe("sky");
+    expect(tints[1]).not.toBe("sky");
+    // Both rows run: a turning ring and a sweeping line, never a bare "Working…".
+    for (const text of ["Leading 1 coder", "Ship it"]) {
+      const line = screen.getByText(text);
+      expect(line.classList.contains("shimmer-text")).toBe(true);
+      expect(line.closest(".play-pv")?.querySelector("canvas.ring")).toBeTruthy();
+    }
+    expect(screen.queryByText("Working…")).toBeNull();
+    // The captain shows a dot in its running coder's colour.
+    const dots = container.querySelectorAll(".play-crew i");
+    expect(dots).toHaveLength(1);
+    expect((dots[0] as HTMLElement).style.background).toBe(`var(--play-${tints[1]})`);
   });
 
   it("marks the open captain or coder", () => {

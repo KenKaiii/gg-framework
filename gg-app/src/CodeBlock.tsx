@@ -239,6 +239,7 @@ export function CodeBlock({
             <button
               type="button"
               className="code-btn"
+              data-dust=""
               aria-label="Wrap lines"
               title="Wrap lines"
               aria-pressed={wrapped}
@@ -250,6 +251,7 @@ export function CodeBlock({
           <button
             type="button"
             className="code-btn"
+            data-dust=""
             aria-label={copied ? "Copied" : "Copy code"}
             onClick={copy}
           >

@@ -172,7 +172,7 @@ Play is where you run your projects through **channels**. Each channel has its o
 Opening Play:
 
 - Click **Play** at the top of the icon rail. It opens the channel you were last in, or your newest one. With no channels yet, it offers **New channel**.
-- The sidebar shows each channel as its own group (click the group's name to fold it): the captain's row first, then a row for each coder that's working right now, marked **Coder**, with its job's title (or **Needs you**, or "Waiting:" and the title for a job waiting its turn). Click the captain to open the channel's conversation; click a coder to open its conversation, watch it work and type to steer it. When its job ends, the coder's row goes away.
+- The sidebar shows each channel as its own group (click the group's name to fold it): the captain's row first, then a row for each coder that's working right now, marked **Coder**, with its job's title (or **Needs you**, or "Waiting:" and the title for a job waiting its turn). The captain's line says what it's doing: "Leading 2 coders" while coders run (with a dot in each running coder's colour), "Thinking" while it works alone, or **Idle**. A running row has a turning ring and a moving shine on its line; a `?` marks **Needs you**. A coder never wears its captain's colour, or one close to it. Click the captain to open the channel's conversation; click a coder to open its conversation, watch it work and type to steer it. When its job ends, the coder's row goes away.
 - A coral number counts the open questions on that row. **Search** filters by channel, captain or project name.
 
 Starting a channel:
@@ -185,7 +185,7 @@ Jobs:
 
 - Tell the captain what you need ("fix the video editor"). It picks the project by its description and sends the job to that project's coder.
 - Only one job works in a project at a time, and one more can wait behind it.
-- A coder's thread opens with "Message from" the captain: the job's short title, shown as the captain's own message (click the mark to fold it). The coder gets the whole job; the title is what you and the sidebar see. When the coder finishes, its answer always goes back to the captain's conversation under "Reply from" the project, and the captain decides what's next: it tells you, sends a follow-up, or starts work in another project.
+- A coder's thread opens with a "Message from" the captain line. The job itself isn't shown there; the coder gets the whole job, and the sidebar shows its short title. When the coder finishes, its answer always goes back to the captain's conversation, shown there as a "Reply from" the project line with an Open work link to the coder's thread, and the captain decides what's next: it tells you, sends a follow-up, or starts work in another project.
 - Each reply has an **Open work** link to the conversation of the coder that did it, so a finished job's work stays one click away.
 - The captain checks before it tells you something is done or in place.
 - For routine work the captain can use one of GG's recipes (CI fixes, pull request reviews, releases, dependency updates and issue triage), which give the coder standing instructions for that kind of job.
@@ -207,6 +207,13 @@ Requests:
 
 - Risky steps always stop for your yes, even when the job asked for them: `git push`, `git merge`, `gh pr merge`, deleting a branch, installing packages, and editing dependency files (like `package.json`'s dependencies, `requirements.txt` or `go.mod`) or `.env` files. GG Coder checks each command and edit itself before it runs. **Reject**, or no answer in time, means the step doesn't run, and the coder carries on without it and says so. Restoring what's already listed (a plain `npm install`) doesn't ask.
 - Open questions collect in **Requests**, tucked behind the message box. In a captain's conversation it lists every open question in the channel, the captain's and all its coders'; in a coder's conversation, only that coder's. **Approve** or **Reject** a yes/no question in one click; **View** scrolls to the question, opening the coder's conversation first if it's a coder's.
+
+While it works:
+
+- In Play, the line under the chat shows who is working: its critter, its name, what it's doing now ("Reading App.tsx", "Running pnpm test", "Starting a job in gg-app", "Thinking") and how long it has run. Hover the line to see the full action.
+- The critter acts it out: it reads, looks around while searching, types while editing, spins while running a command, buds off a little one when it starts a job, and hops toward you when it **Needs you**. When the turn ends it celebrates **Done** (or slumps if it **Stopped on an error**) for a moment, then the line fades. With reduced motion it holds one still pose.
+- What it says along the way and its tool calls stay out of Play's chat, in captain and coder conversations alike: you see its replies, its questions and the messages it gets.
+- Only Play does this; Code, Chat and Motion keep showing tool blocks and the usual working line.
 
 HTML in replies:
 

@@ -7,6 +7,7 @@ import {
   type PlayCoderState,
   type PlayCritter,
   type PlayState,
+  type PlayTint,
 } from "./agent";
 import { CritterMark, dotLookFor } from "./CritterMark";
 import { DotCritter } from "./DotCritter";
@@ -35,9 +36,9 @@ function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-/** A coder's face in a thread: its project's critter, in its colour (as on its row). */
-export function coderCritter(project: string): PlayCritter {
-  return dotLookFor(project);
+/** A coder's face: its project's critter, never in its captain's colour (as on its row). */
+export function coderCritter(project: string, captain?: PlayTint): PlayCritter {
+  return dotLookFor(project, captain);
 }
 
 export function playThreadOf(
@@ -139,6 +140,7 @@ export function PlayTabTitle({ thread }: { readonly thread: PlayThread }): React
         critter={thread.project}
         size={20}
         walking={thread.coder?.status === "working"}
+        inkToken={`--play-${coderCritter(thread.project, thread.channel.lead.critter.tint).tint}`}
       />
       <span className="trunc">{folderName(thread.project)}</span>
       <span className="play-tab-role trunc">Coder in #{thread.channel.name}</span>

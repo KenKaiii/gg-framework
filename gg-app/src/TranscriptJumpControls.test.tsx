@@ -86,4 +86,10 @@ describe("TranscriptJumpControls", () => {
     expect(askPill.getAttribute("aria-hidden")).toBe("true");
     expect(askPill.tabIndex).toBe(-1);
   });
+
+  // Regression: the floating keys were the ones without the ░▒▓ hover fill.
+  it("gives every floating key the dust hover fill", () => {
+    const { toBottom, pill, askPill } = setup(true, true, "above");
+    for (const el of [toBottom, pill, askPill]) expect(el.hasAttribute("data-dust")).toBe(true);
+  });
 });

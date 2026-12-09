@@ -3,7 +3,6 @@ import type { PlayCoderStatus, PlayCritter } from "./agent";
 import {
   REACT_S,
   TINT_FALLBACK,
-  bodyLift,
   bodyShift,
   nextReaction,
   dotsN,
@@ -82,10 +81,8 @@ export function DotCritter({
       g.clearRect(0, 0, span, span);
       g.translate(size * 0.2, size * 0.2);
       g.scale(k, k);
-      g.translate(
-        Math.round(bodyShift(mood, still, m) / cell) * cell,
-        Math.round(bodyLift(mood, t, still, m) / cell) * cell,
-      );
+      // drawDots moves the body itself (hops, squash, steps); only the hover wiggle shifts it here.
+      g.translate(Math.round(bodyShift(mood, still, m) / cell) * cell, 0);
       drawDots(g, critter, size, mood, t, rgb, still, m);
     };
     paint(0);

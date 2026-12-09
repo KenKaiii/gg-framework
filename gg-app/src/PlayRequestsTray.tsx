@@ -106,7 +106,7 @@ export function PlayRequestsTray({
               ? folderName(request.project)
               : (channel?.lead.name ?? "The captain");
             const face = request.project
-              ? coderCritter(request.project)
+              ? coderCritter(request.project, channel?.lead.critter.tint)
               : (channel?.lead.critter ?? LEAD_CRITTER);
             const first = request.questions[0];
             const quick = first && request.questions.length === 1 ? quickAnswers(first) : null;

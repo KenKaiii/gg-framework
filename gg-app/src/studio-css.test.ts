@@ -55,6 +55,13 @@ describe("Studio window", () => {
     expect(body).toMatch(/background:\s*var\(--float-fill\)/);
   });
 
+  // Regression: the dust rule's `position: relative` would pull floating controls out of place.
+  it("keeps floating controls floating once they take the dust fill", () => {
+    expect(
+      ruleBody(studioCss, ".studio :is(.transcript-new-pill, .transcript-to-bottom, .img-save)"),
+    ).toMatch(/position:\s*absolute/);
+  });
+
   // Regression: at narrow widths a picker's buttons spilled back over its search.
   it("keeps a head row's buttons from being squeezed, and lets its search give way", () => {
     expect(ruleBody(studioCss, ":is(.head-trail, .wtrail) > .picker-head-actions")).toMatch(

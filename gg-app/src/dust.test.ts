@@ -50,6 +50,18 @@ describe("dust fill", () => {
     expect(dustLevel(pill)).toBe(1);
   });
 
+  it("fills the What's new window's keys, which sit outside .studio (regression)", () => {
+    stubReducedMotion(true);
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div class="whatsnew-window"><button class="wn-close" data-dust="" type="button">x</button></div>`,
+    );
+    uninstall = installDust(document);
+    const close = document.querySelector<HTMLButtonElement>(".wn-close")!;
+    close.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(dustLevel(close)).toBe(1);
+  });
+
   it("clears a previous install's canvases, so a key held then doesn't stay dusted (regression)", () => {
     stubReducedMotion(true);
     const [plain] = keys();

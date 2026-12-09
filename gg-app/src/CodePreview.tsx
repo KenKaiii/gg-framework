@@ -193,6 +193,7 @@ export function CodePreview({
           <button
             type="button"
             className="code-btn"
+            data-dust=""
             aria-label="Expand preview"
             title="Expand"
             onClick={() => setExpanded(true)}

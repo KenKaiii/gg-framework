@@ -43,6 +43,7 @@ export function TranscriptJumpControls({
         type="button"
         className={`transcript-new-pill transcript-ask-pill${showAsk ? " visible" : ""}`}
         onClick={onJumpToAsk}
+        data-dust=""
         aria-hidden={!showAsk}
         tabIndex={showAsk ? 0 : -1}
         aria-label="You have a new question"
@@ -55,6 +56,7 @@ export function TranscriptJumpControls({
         type="button"
         className={`transcript-new-pill${showNew ? " visible" : ""}`}
         onClick={onJumpToNew}
+        data-dust=""
         aria-hidden={!showNew}
         tabIndex={showNew ? 0 : -1}
         aria-label="You have new chats"
@@ -66,6 +68,7 @@ export function TranscriptJumpControls({
       <button
         type="button"
         className={`transcript-to-bottom${away ? " visible" : ""}`}
+        data-dust=""
         onClick={onScrollToBottom}
         aria-hidden={!away}
         tabIndex={away ? 0 : -1}

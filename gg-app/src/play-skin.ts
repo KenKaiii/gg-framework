@@ -36,9 +36,9 @@ export function usePlaySkin(): PlaySkin | null {
   return useContext(PlaySkinContext);
 }
 
-/** Who wrote a row, for grouping: the thread's agent, or nobody (you, tools, delivered messages with their own mark). */
+/** Who wrote a row, for grouping: the thread's agent (its replies and its steps), or nobody (you, delivered messages with their own mark). */
 function playAuthor(item: Item): string | null {
-  return item.kind === "assistant" ? "agent" : null;
+  return item.kind === "assistant" || item.kind === "tools" ? "agent" : null;
 }
 
 /** Rows that continue the run of the row above (same author, nothing between): no face or name again. */

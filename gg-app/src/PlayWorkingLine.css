@@ -1,0 +1,33 @@
+/* Play's working line: the agent's critter acting out what it does, its name in its
+   colour, the action and the time. Laid out on the WorkingLine (WorkingLine.css),
+   its critter in a 36px column. Play rows show no face, so this is the agent's only one. */
+.play-working-parts {
+  gap: var(--space-4);
+}
+.play-working-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+}
+.play-working-name {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--play-author, var(--text-muted));
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.play-working-line[data-activity="needs"] .play-working-text {
+  color: var(--text);
+}
+.play-working-line[data-activity="failed"] .play-working-text {
+  color: var(--text-muted);
+}
+/* A reply still streaming has no foot yet (its time, Play.css .play-msg-foot: 20px):
+   the lane keeps that much air above the line itself, so the line never sits on the
+   bubble. One fixed height, so the chat never moves as the line comes and goes. */
+.play-turn-lane {
+  height: calc(var(--turn-lane) + var(--space-10));
+}

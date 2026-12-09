@@ -55,6 +55,7 @@ function SaveImageButton({
     <button
       type="button"
       className="img-save"
+      data-dust=""
       aria-label={`Save ${name}`}
       title="Save image"
       disabled={saving}

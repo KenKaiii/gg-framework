@@ -206,6 +206,8 @@ import {
   usePlayState,
 } from "./PlayView";
 import { LEAD_CRITTER, PlaySkinContext, playRunIds, type PlaySkin } from "./play-skin";
+import { playHiddenSteps } from "./play-steps";
+import { PlayWorkingLine } from "./PlayWorkingLine";
 import type { SessionSidebarProps } from "./SessionSidebar";
 import { StatusGlyph } from "./StatusGlyph";
 import {
@@ -321,6 +323,7 @@ import "./Play.css";
 
 // No Play thread on screen: no rows grouped.
 const NO_PLAY_RUNS: ReadonlySet<number> = new Set();
+const NO_PLAY_HIDDEN: ReadonlySet<number> = new Set();
 
 const PLAY_LAST_KEY = "gg.play.last";
 
@@ -4181,20 +4184,28 @@ function App(): React.ReactElement {
       // Your bubbles take the captain's tint in a channel, grey with a coder (its face is ink).
       tint: playCoderProject ? "grey" : (lead?.critter.tint ?? "grey"),
       agent: playCoderProject
-        ? { name: projectFolderName(playCoderProject), critter: coderCritter(playCoderProject) }
+        ? {
+            name: projectFolderName(playCoderProject),
+            critter: coderCritter(playCoderProject, lead?.critter.tint),
+          }
         : { name: lead?.name ?? "Play", critter: lead?.critter ?? LEAD_CRITTER },
       faces: Object.fromEntries([
         ...(lead ? [[lead.name, lead.critter] as const] : []),
-        ...coders.map((f) => [projectFolderName(f), coderCritter(f)] as const),
+        ...coders.map((f) => [projectFolderName(f), coderCritter(f, lead?.critter.tint)] as const),
       ]),
       channel: playCoderProject === null && playThreadChannel !== null,
       onOpenCoder: (project, sessionPath) => openPlayWorkRef.current(project, sessionPath),
     };
   }, [playShown, playThreadChannel, playCoderProject]);
+  // In Play, a turn's narration and tool calls stay out of the chat: the working line shows them.
+  const playHidden = useMemo(
+    () => (playShown ? playHiddenSteps(items) : NO_PLAY_HIDDEN),
+    [playShown, items],
+  );
   // In Play, a row by the same author as the row above skips the face and name (openbot's runs).
   const playRuns = useMemo(
-    () => (playShown ? playRunIds(items) : NO_PLAY_RUNS),
-    [playShown, items],
+    () => (playShown ? playRunIds(items.filter((it) => !playHidden.has(it.id))) : NO_PLAY_RUNS),
+    [playShown, items, playHidden],
   );
   // A window that reopens on a channel's captain is in Play.
   const leadCwd = Boolean(
@@ -5134,7 +5145,7 @@ function App(): React.ReactElement {
                         <LiveTextContext.Provider value={liveText}>
                           <LatestToolsContext.Provider value={newestToolsId}>
                             {mountedItems.flatMap((it) => {
-                              const row = (
+                              const row = playHidden.has(it.id) ? null : (
                                 <TranscriptRow
                                   key={it.id}
                                   item={it}
@@ -5196,6 +5207,7 @@ function App(): React.ReactElement {
                               );
                               // Zero-height landing spot for "You have new chats". A flat
                               // keyed list, so rows never remount when it comes and goes.
+                              const rows = row ? [row] : [];
                               return it.id === firstNewId
                                 ? [
                                     <div
@@ -5204,34 +5216,47 @@ function App(): React.ReactElement {
                                       className="transcript-new-marker"
                                       aria-hidden="true"
                                     />,
-                                    row,
+                                    ...rows,
                                   ]
-                                : [row];
+                                : rows;
                             })}
                           </LatestToolsContext.Provider>
                         </LiveTextContext.Provider>
                       </PromptSendProvider>
                     </PlaySkinContext.Provider>
                     {/* Under the reply being written: GG's, or a manual @Ken reply's
-                        (an automatic review stays GG's). */}
-                    <WorkingLineSlot
-                      active={running || sending || kenWorking}
-                      // Play's bubbles keep their time in their own foot: there the lane stays as air.
-                      folded={tailHasTimeLane && !playSkin}
-                      who={!running && !sending && kenWorking ? "ken" : "gg"}
-                      startedAt={
-                        !running && !sending && kenWorking
-                          ? kenRunStartTs
-                          : (barActivity.startedAt ?? runStartedAt)
-                      }
-                      state={workingState}
-                      sending={running ? barActivity.startedAt === null : sending}
-                      plan={
-                        workspaceMode === "code" && planTotal > 0
-                          ? { done: Math.min(planDone.size, planTotal), total: planTotal }
-                          : null
-                      }
-                    />
+                        (an automatic review stays GG's). Play's agent acts it out. */}
+                    {playSkin && !(!running && !sending && kenWorking) ? (
+                      <PlayWorkingLine
+                        // Another thread never inherits this one's done beat.
+                        key={openSessionPath ?? "play"}
+                        active={running || sending}
+                        face={playSkin.agent}
+                        items={items}
+                        startedAt={barActivity.startedAt ?? runStartedAt}
+                        state={workingState}
+                        sending={running ? barActivity.startedAt === null : sending}
+                      />
+                    ) : (
+                      <WorkingLineSlot
+                        active={running || sending || kenWorking}
+                        // Play's bubbles keep their time in their own foot: there the lane stays as air.
+                        folded={tailHasTimeLane && !playSkin}
+                        who={!running && !sending && kenWorking ? "ken" : "gg"}
+                        startedAt={
+                          !running && !sending && kenWorking
+                            ? kenRunStartTs
+                            : (barActivity.startedAt ?? runStartedAt)
+                        }
+                        state={workingState}
+                        sending={running ? barActivity.startedAt === null : sending}
+                        plan={
+                          workspaceMode === "code" && planTotal > 0
+                            ? { done: Math.min(planDone.size, planTotal), total: planTotal }
+                            : null
+                        }
+                      />
+                    )}
                   </>
                 )}
               </div>

@@ -184,7 +184,10 @@ describe("FixesPanel", () => {
     const { onControl } = open(RUNNING);
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     await waitFor(() => expect(onControl).toHaveBeenCalledWith("pause", undefined));
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    // The keys stay disabled until the pause settles; a click before then is lost.
+    const stop = screen.getByRole("button", { name: "Stop" }) as HTMLButtonElement;
+    await waitFor(() => expect(stop.disabled).toBe(false));
+    fireEvent.click(stop);
     await waitFor(() => expect(onControl).toHaveBeenCalledWith("stop", undefined));
   });
 

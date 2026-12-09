@@ -74,67 +74,7 @@ describe("Play skin", () => {
     expect(own?.querySelector(".play-msg-foot .msg-time")).toBeTruthy();
   });
 
-  it('shows the captain\'s job under a "Message from" mark, closed until its toggle opens it', () => {
-    const { container } = render(
-      <PlaySkinContext.Provider value={SKIN}>
-        <TranscriptRow
-          {...row({
-            id: 1,
-            kind: "user",
-            text: "Fix the login",
-            at: 1,
-            play: { kind: "message", from: "Kapitan" },
-          })}
-        />
-      </PlaySkinContext.Provider>,
-    );
-    expect(container.querySelector(".play-from-mark")?.textContent).toContain("Message from");
-    expect(container.querySelector(".play-from-mark b")?.textContent).toBe("Kapitan");
-    // Closed by default: only the mark shows until its toggle is clicked.
-    const toggle = container.querySelector(".play-from-mark button") as HTMLElement;
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(container.querySelector(".play-from .play-msg")).toBeNull();
-    fireEvent.click(toggle);
-    // Open: the sender's own row, its face and name, then the bubble.
-    expect(container.querySelector(".play-from-quote")).toBeNull();
-    expect(container.querySelector(".play-from .play-msg-name .trunc")?.textContent).toBe(
-      "Kapitan",
-    );
-    expect(container.querySelector(".play-from .play-msg-body")?.textContent).toContain(
-      "Fix the login",
-    );
-    fireEvent.click(container.querySelector(".play-from-mark button") as HTMLElement);
-    expect(container.querySelector(".play-from .play-msg")).toBeNull();
-    fireEvent.click(container.querySelector(".play-from-mark button") as HTMLElement);
-    expect(container.querySelector(".play-from .play-msg-body")).toBeTruthy();
-  });
-
-  it("keeps a message open or closed when its row remounts", () => {
-    const view = (): React.ReactElement => (
-      <PlaySkinContext.Provider value={SKIN}>
-        <TranscriptRow
-          {...row({
-            id: 1,
-            kind: "user",
-            text: "Rename the settings page",
-            at: 1,
-            play: { kind: "message", from: "Kapitan" },
-          })}
-        />
-      </PlaySkinContext.Provider>
-    );
-    const first = render(view());
-    fireEvent.click(first.container.querySelector(".play-from-mark button") as HTMLElement);
-    first.unmount();
-    const second = render(view());
-    expect(second.container.querySelector(".play-from .play-msg-body")).toBeTruthy();
-    fireEvent.click(second.container.querySelector(".play-from-mark button") as HTMLElement);
-    second.unmount();
-    const third = render(view());
-    expect(third.container.querySelector(".play-from .play-msg")).toBeNull();
-  });
-
-  it("shows a job's short title, not the whole job", () => {
+  it('shows the captain\'s job as a "Message from" mark only, never the job', () => {
     const { container } = render(
       <PlaySkinContext.Provider value={SKIN}>
         <TranscriptRow
@@ -148,13 +88,16 @@ describe("Play skin", () => {
         />
       </PlaySkinContext.Provider>,
     );
-    fireEvent.click(container.querySelector(".play-from-mark button") as HTMLElement);
-    const body = container.querySelector(".play-from .play-msg-body")?.textContent ?? "";
-    expect(body).toContain("Fix the login loop");
-    expect(body).not.toContain("redirect loops");
+    expect(container.querySelector(".play-from-mark")?.textContent).toContain("Message from");
+    expect(container.querySelector(".play-from-mark b")?.textContent).toBe("Kapitan");
+    // No toggle and nothing to open: what was sent stays out of the thread.
+    expect(container.querySelector("button")).toBeNull();
+    expect(container.querySelector(".play-from .play-msg")).toBeNull();
+    expect(container.textContent).not.toContain("Fix the login loop");
+    expect(container.textContent).not.toContain("redirect loops");
   });
 
-  it("shows a coder's reply under a Reply from mark, with an Open work link", () => {
+  it("shows a coder's reply as a Reply from mark with an Open work link", () => {
     const onOpenCoder = vi.fn();
     const delivered = {
       id: 2,
@@ -169,14 +112,10 @@ describe("Play skin", () => {
       </PlaySkinContext.Provider>,
     );
     expect(container.querySelector(".play-from-mark")?.textContent).toContain("Reply from");
+    expect(container.querySelector(".play-from-mark b")?.textContent).toBe("app");
     expect(container.querySelector(".play-from .play-msg")).toBeNull();
-    fireEvent.click(container.querySelector(".play-from-mark button") as HTMLElement);
-    expect(container.querySelector(".play-msg-name .trunc")?.textContent).toBe("app");
     expect(container.querySelector(".user-msg")).toBeNull();
-    // The prompt's "Reply from app:" line is the mark's job now.
-    const body = container.querySelector(".play-msg-body .assistant-text")?.textContent ?? "";
-    expect(body).toContain("Fixed the login.");
-    expect(body).not.toContain("Reply from app:");
+    expect(container.textContent).not.toContain("Fixed the login.");
     fireEvent.click(getByRole("button", { name: "Open work" }));
     expect(onOpenCoder).toHaveBeenCalledWith("/w/app", "/s/a.jsonl");
     // An older reply with no session has no link.
@@ -188,7 +127,7 @@ describe("Play skin", () => {
     expect(container.querySelector(".play-work-link")).toBeNull();
   });
 
-  it("gives the captain its face and name in a channel, where many speak", () => {
+  it("gives the captain its name, and no face, in a channel, where many speak", () => {
     const { container } = render(
       <PlaySkinContext.Provider value={CHANNEL_SKIN}>
         <TranscriptRow {...row({ id: 1, kind: "assistant", text: "Sending it round", at: 1 })} />
@@ -197,6 +136,8 @@ describe("Play skin", () => {
     expect(container.querySelector(".play-own")).toBeNull();
     expect(container.querySelector(".play-msg-name .trunc")?.textContent).toBe("Kapitan");
     expect(container.querySelector(".play-msg-body")?.textContent).toContain("Sending it round");
+    // The working line under the chat carries the face.
+    expect(container.querySelector(".play-msg canvas")).toBeNull();
   });
 
   it("groups rows by the same author with nothing between them", () => {
@@ -210,5 +151,27 @@ describe("Play skin", () => {
     ] as never);
     // Delivered messages carry their own mark, so they never continue a run.
     expect([...runs]).toEqual([3]);
+  });
+});
+
+describe("Play steps", () => {
+  it("a Play reply renders no tool rows above it", () => {
+    const { container } = render(
+      <PlaySkinContext.Provider value={CHANNEL_SKIN}>
+        <TranscriptRow {...row({ id: 4, kind: "assistant", text: "All green." })} />
+      </PlaySkinContext.Provider>,
+    );
+    const body = container.querySelector(".play-msg-body");
+    expect(body?.textContent).toBe("All green.");
+    expect(body?.querySelector(".tool-activity, .tools, .play-steps")).toBeNull();
+  });
+
+  it("counts a turn's steps as the agent's, so the reply continues their run", () => {
+    const runs = playRunIds([
+      { id: 1, kind: "user", text: "go" },
+      { id: 3, kind: "tools", tools: [] },
+      { id: 4, kind: "assistant", text: "done" },
+    ] as never);
+    expect([...runs]).toEqual([4]);
   });
 });

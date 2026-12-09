@@ -8,9 +8,9 @@
 import { heatRgb, inkRgb, mixRgb } from "./studio-ink";
 import { prefersReducedMotion } from "./transcript-motion";
 
-/** Everything that takes dust, inside the Studio shell. */
+/** Everything that takes dust: the Studio shell, its portalled modals and the What's new window. */
 export const DUST_SELECTOR =
-  ":is(.studio, .modal) :is(.key, .btn, .ghost, .settings-tab, .cs-pill, .send, .side-row, .srow, .rbtn, .deck-option, .card, [data-dust])";
+  ":is(.studio, .modal, .whatsnew-window) :is(.key, .btn, .ghost, .settings-tab, .cs-pill, .send, .side-row, .srow, .rbtn, .deck-option, .card, [data-dust])";
 const GRAIN = ".card";
 const SOFT = ".side-row, .srow, .rbtn, .deck-option";
 const OFF = '[aria-disabled="true"], :disabled, [data-dust="off"]';

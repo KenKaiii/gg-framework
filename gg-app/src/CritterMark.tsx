@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { PlayCritter, PlayTint } from "./agent";
 import type { SilhouetteAlign } from "./critter-silhouette";
 import { FILL_SCALE } from "./DotCritter";
-import { TINT_FALLBACK, bodyLift, dotsN, drawDots, motionFor } from "./dot-critter";
+import { TINT_FALLBACK, drawDots, motionFor } from "./dot-critter";
 import { heatRgb, mixRgb, tokenRgb, useThemeName } from "./studio-ink";
 import { studioMotionAllowed, subscribeTick } from "./studio-ticker";
 
@@ -31,20 +31,41 @@ const BODIES: readonly PlayCritter["body"][] = ["wide", "round", "tall", "diamon
 const EARS: readonly PlayCritter["ears"][] = ["cat", "round", "horn", "antenna", "none"];
 const EYES: readonly PlayCritter["eyes"][] = ["normal", "close", "big", "wide"];
 /** Play's colours, without the grey a teammate can wear. */
-const TINTS = (Object.keys(TINT_FALLBACK) as PlayTint[]).filter((t) => t !== "grey");
+const TINTS: readonly PlayTint[] = (Object.keys(TINT_FALLBACK) as PlayTint[]).filter(
+  (t) => t !== "grey",
+);
+/** Colours close enough to pass for each other side by side. */
+const KIN: readonly (readonly PlayTint[])[] = [
+  ["sky", "steel", "peri"],
+  ["sage", "mint"],
+  ["butter", "sand"],
+];
+const kinOf = (t: PlayTint): readonly PlayTint[] => KIN.find((k) => k.includes(t)) ?? [t];
 
-/** A critter's dot-matrix look and colour, fixed by its key (a critter id, or a project's folder). */
-export function dotLookFor(id: string): PlayCritter {
+/**
+ * A critter's dot-matrix look and colour, fixed by its key (a critter id, or a
+ * project's folder). `avoid`: a colour whose family it must not wear, so it never passes for that teammate.
+ */
+export function dotLookFor(id: string, avoid?: PlayTint): PlayCritter {
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
   const pick = <T,>(list: readonly T[], salt: number): T =>
     list[(Math.imul(h ^ salt, 2654435761) >>> 0) % list.length] as T;
+  const own = pick(TINTS, 29);
   return {
     body: pick(BODIES, 1),
     ears: pick(EARS, 7),
     eyes: pick(EYES, 13),
-    tint: pick(TINTS, 29),
+    tint: avoid ? unlike(own, avoid) : own,
   };
+}
+
+/** `own`, unless it is kin to `avoid`: then the next colour that isn't, so every other critter keeps its own. */
+function unlike(own: PlayTint, avoid: PlayTint): PlayTint {
+  const kin = kinOf(avoid);
+  let i = TINTS.indexOf(own);
+  while (kin.includes(TINTS[i] as PlayTint)) i = (i + 1) % TINTS.length;
+  return TINTS[i] as PlayTint;
 }
 
 /** A critter as a Dot matrix creature in its own colour, drawn on canvas. */
@@ -79,15 +100,14 @@ export function CritterMark({
     const habit = { ...motionFor(critter), react: -1 };
     const still = !studioMotionAllowed();
     const k = size / 32;
-    const cell = 32 / dotsN(size);
     const paint = (t: number): void => {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
       g.scale(k, k);
-      // Standing on a line: the body's foot (y≈29) moves to the box's bottom edge.
-      if (align === "bottom") g.translate(0, 2.8);
-      g.translate(0, Math.round(bodyLift("working", t, still || !walking, habit) / cell) * cell);
-      drawDots(g, look, size, walking ? "working" : "idle", t, rgb, still, habit);
+      // Standing on a line: the feet (y 30) move to the box's bottom edge.
+      if (align === "bottom") g.translate(0, 2);
+      // At rest it stands still but keeps its glint; only walking moves the body.
+      drawDots(g, look, size, walking ? "working" : "idle", t, rgb, still, habit, walking);
     };
     paint(0);
     // At rest it stands still but keeps its glint; only walking moves the body.
