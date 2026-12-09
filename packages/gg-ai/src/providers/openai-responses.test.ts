@@ -752,7 +752,7 @@ describe("streamOpenAIResponses", () => {
     expect((strict.parameters as { required: string[] }).required).toEqual(["file_path", "limit"]);
     // Non-strict keeps optional fields optional, so calls omit them instead of
     // spelling each one out as null.
-    expect(loose.strict).toBeNull();
+    expect(loose.strict).toBe(false);
     expect((loose.parameters as { required: string[] }).required).toEqual(["file_path"]);
   });
 
@@ -1746,7 +1746,7 @@ describe("streamOpenAIResponses cut-off replies", () => {
 });
 
 describe("Responses tool strict sampling", () => {
-  it("marks strictifiable tools strict:true and falls back to strict:null otherwise", async () => {
+  it("marks strictifiable tools strict:true and falls back to strict:false for MCP object unions", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -1760,8 +1760,12 @@ describe("Responses tool strict sampling", () => {
     );
     const raw = {
       type: "object",
-      properties: { mode: { oneOf: [{ type: "string" }, { type: "number" }] } },
-      required: ["mode"],
+      properties: {
+        object_ids: {
+          type: "array",
+          items: { type: ["string", "integer", "object"] },
+        },
+      },
     };
     const result = streamOpenAIResponses({
       provider: "openai",
@@ -1793,7 +1797,7 @@ describe("Responses tool strict sampling", () => {
       required: ["path", "offset"],
       additionalProperties: false,
     });
-    expect(body.tools[1]).toMatchObject({ name: "mcp_tool", strict: null });
+    expect(body.tools[1]).toMatchObject({ name: "mcp_tool", strict: false });
     expect(body.tools[1].parameters).toEqual(raw);
   });
 });
