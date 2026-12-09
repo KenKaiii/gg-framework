@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
@@ -307,7 +307,8 @@ const settle = () => new Promise((r) => setTimeout(r, 20));
 async function pairPhone() {
   await bridge.setRelay("wss://relay.example.com");
   const { url } = bridge.startPairing();
-  await settle();
+  // Grants go out only after the phone file is re-read, which can outlast a fixed wait on CI.
+  await vi.waitFor(() => expect(relay.grants.length).toBeGreaterThan(0));
   expect(relay.hostAuthed).toBe(true);
   const payload = JSON.parse(
     Buffer.from(new URL(url).searchParams.get("d")!, "base64url").toString(),
@@ -376,6 +377,9 @@ describe("phone bridge", () => {
     const client = relay.connectClient(second.token)!;
 
     relay.toHost({ t: "ready", clients: [...relay.clients.keys()] });
+    await vi.waitFor(() =>
+      expect(bridge.status().phones.map((p) => p.name)).toEqual(["iPhone", "iPad"]),
+    );
     await settle();
     expect(relay.grants.some((g) => g.hash === tokenHash(second.token))).toBe(true);
     expect(client.closedWith).toBeNull();
