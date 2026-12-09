@@ -75,6 +75,15 @@ function openCodeSession(
 
 const rail = (name: string): HTMLElement =>
   within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name });
+// The session has finished opening (its state and Usage key are in), so the rail remembers it.
+const sessionLoaded = (): Promise<void> =>
+  waitFor(
+    () => {
+      expect(screen.getByRole("button", { name: /^Context \d+% used/ })).toBeTruthy();
+      expect(document.querySelector(".transcript-skeleton")).toBeNull();
+    },
+    { timeout: 5_000 },
+  );
 const pickerShown = (): boolean =>
   screen.queryByRole("region", { name: "Choose a session" }) !== null ||
   screen.queryByRole("region", { name: "New goal" }) !== null;
@@ -213,6 +222,7 @@ describe("going back to a mode", () => {
     });
     render(<App />);
     await screen.findByRole("button", { name: "More" });
+    await sessionLoaded();
 
     // Over to Code: a session in a project.
     fireEvent.click(rail("Code"));
@@ -222,6 +232,7 @@ describe("going back to a mode", () => {
     );
     await vi.waitFor(() => expect(pickerShown()).toBe(false));
     await screen.findByRole("button", { name: "More" });
+    await sessionLoaded();
 
     fireEvent.click(rail("Chat"));
     await vi.waitFor(() =>
