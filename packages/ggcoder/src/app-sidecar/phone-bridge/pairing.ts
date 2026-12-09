@@ -162,6 +162,46 @@ export class PhoneRegistry {
     return writePrivate(this.file, `${JSON.stringify(this.data, null, 2)}\n`);
   }
 
+  private tail: Promise<unknown> = Promise.resolve();
+
+  /** One at a time, so a read of the file is never mixed into another change. */
+  private inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(run, run);
+    this.tail = next.catch(() => {});
+    return next;
+  }
+
+  private async reread(): Promise<boolean> {
+    const raw = await fs.readFile(this.file, "utf8").catch(() => null);
+    const parsed = raw === null ? null : parseFile(raw);
+    // No file yet, or another room's: keep what we have.
+    if (!parsed || parsed.identity.ed25519 !== this.data.identity.ed25519) return false;
+    const changed =
+      parsed.relay !== this.data.relay ||
+      JSON.stringify(parsed.phones) !== JSON.stringify(this.data.phones);
+    this.data = parsed;
+    return changed;
+  }
+
+  /**
+   * Takes the phones and relay saved since this was loaded: a second GG Coder on this computer
+   * shares the file. Without it, the copy that didn't pair a phone would tell the relay to turn
+   * that phone away. Pairing codes stay as they are. True when something changed.
+   */
+  refresh(): Promise<boolean> {
+    return this.inTurn(() => this.reread());
+  }
+
+  /** Changes the file from what's on it now, never from a stale copy. */
+  private change<T>(run: () => T): Promise<T> {
+    return this.inTurn(async () => {
+      await this.reread();
+      const out = run();
+      await this.save();
+      return out;
+    });
+  }
+
   /** The relay set in Settings, else the default (never written to the file). */
   get relay(): string | null {
     return this.data.relay ?? this.defaultRelay;
@@ -171,9 +211,10 @@ export class PhoneRegistry {
     const clean = validRelayUrl(url);
     if (!clean) throw new Error("The relay must be a wss:// address (ws:// only on this network).");
     if (clean !== this.relay || this.data.relay === null) {
-      this.data.relay = clean;
-      this.pending = null;
-      await this.save();
+      await this.change(() => {
+        this.data.relay = clean;
+        this.pending = null;
+      });
     }
     return clean;
   }
@@ -247,8 +288,6 @@ export class PhoneRegistry {
   async addPhone(input: { pub: string; name: unknown; platform: unknown }, now: number) {
     if (!fromB64url(input.pub, 32)) throw new Error("bad phone key");
     const token = toB64url(randomBytes(32));
-    // Pairing again from the same phone replaces its old record.
-    this.data.phones = this.data.phones.filter((p) => p.pub !== input.pub);
     const record: PhoneRecord = {
       id: randomUUID(),
       name: cleanLabel(input.name, "Phone"),
@@ -258,8 +297,11 @@ export class PhoneRegistry {
       pairedAt: now,
       lastSeenAt: now,
     };
-    this.data.phones.push(record);
-    await this.save();
+    await this.change(() => {
+      // Pairing again from the same phone replaces its old record.
+      this.data.phones = this.data.phones.filter((p) => p.pub !== input.pub);
+      this.data.phones.push(record);
+    });
     return { record, token };
   }
 
@@ -273,14 +315,23 @@ export class PhoneRegistry {
     if (!p) return;
     const stale = p.lastSeenAt === null || now - p.lastSeenAt > 60_000;
     p.lastSeenAt = now;
-    if (stale) await this.save();
+    if (!stale) return;
+    await this.inTurn(async () => {
+      await this.reread();
+      // Unpaired from the other GG Coder meanwhile: nothing to keep.
+      const kept = this.data.phones.find((x) => x.id === id);
+      if (!kept) return;
+      kept.lastSeenAt = now;
+      await this.save();
+    });
   }
 
   async unpair(id: string): Promise<PhoneRecord | null> {
-    const p = this.data.phones.find((x) => x.id === id);
-    if (!p) return null;
-    this.data.phones = this.data.phones.filter((x) => x.id !== id);
-    await this.save();
-    return p;
+    return this.change(() => {
+      const p = this.data.phones.find((x) => x.id === id);
+      if (!p) return null;
+      this.data.phones = this.data.phones.filter((x) => x.id !== id);
+      return p;
+    });
   }
 }

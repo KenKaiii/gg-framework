@@ -27,6 +27,7 @@ import {
   type SessionKeys,
 } from "./crypto.js";
 import { startPhoneBridge, type PhoneBridge, type PhoneSessionHost } from "./bridge.js";
+import { PhoneRegistry } from "./pairing.js";
 import { Reassembler, splitFrame } from "./frames.js";
 
 // ── A relay in memory, speaking the real relay's frames ─────────────────────
@@ -360,6 +361,25 @@ describe("phone bridge", () => {
     expect(await second.open({ t: "resume" })).toMatchObject({ t: "welcome" });
     // A link that already finished its handshake ignores another open.
     await expect(second.open({ t: "resume" })).rejects.toThrow(/unexpected box|no frame/);
+  });
+
+  // Regression: two GG Coders on one computer share the file and the room. The one that hadn't
+  // paired the phone pushed its stale list on taking the room, and the relay turned the phone away.
+  it("keeps a phone another GG Coder on this computer paired, when this one takes the room", async () => {
+    await pairPhone();
+    const other = await PhoneRegistry.load(path.join(dir, "phone.json"));
+    const second = await other.addPhone(
+      { pub: toB64url(newX25519().pub), name: "iPad", platform: "ios" },
+      Date.now(),
+    );
+    relay.grants.push({ hash: tokenHash(second.token) });
+    const client = relay.connectClient(second.token)!;
+
+    relay.toHost({ t: "ready", clients: [...relay.clients.keys()] });
+    await settle();
+    expect(relay.grants.some((g) => g.hash === tokenHash(second.token))).toBe(true);
+    expect(client.closedWith).toBeNull();
+    expect(bridge.status().phones.map((p) => p.name)).toEqual(["iPhone", "iPad"]);
   });
 
   it("refuses an unknown phone and a wrong pairing proof", async () => {

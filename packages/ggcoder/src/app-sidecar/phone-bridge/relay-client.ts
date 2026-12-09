@@ -18,6 +18,8 @@ export interface RelayHostOptions {
   room: string;
   identity: KeyPair;
   grants: () => RelayTokenGrant[];
+  /** Runs before the grants go out each time the room becomes ours: reads what may have changed meanwhile. */
+  refresh?: () => Promise<unknown>;
   events: RelayHostEvents;
   /** Injected in tests. */
   WebSocketImpl?: typeof WebSocket;
@@ -38,6 +40,8 @@ export class RelayHostClient {
   private retry: NodeJS.Timeout | null = null;
   private ping: NodeJS.Timeout | null = null;
   private lastHeard = 0;
+  /** Phone frames that arrive while `ready` is still being settled. */
+  private held: RelayToHost[] | null = null;
   online = false;
 
   constructor(private readonly opts: RelayHostOptions) {}
@@ -57,6 +61,7 @@ export class RelayHostClient {
   private teardown(): void {
     if (this.ping) clearInterval(this.ping);
     this.ping = null;
+    this.held = null;
     const ws = this.ws;
     this.ws = null;
     if (ws) {
@@ -126,7 +131,31 @@ export class RelayHostClient {
     this.retry.unref?.();
   }
 
+  /**
+   * The room is ours. Another GG Coder on this computer may have held it meanwhile and paired a
+   * phone: read that first, or our stale grants would have the relay turn the phone away.
+   */
+  private async settle(clients: string[]): Promise<void> {
+    const ws = this.ws;
+    this.held = [];
+    try {
+      await this.opts.refresh?.();
+    } catch (err) {
+      this.opts.events.log("WARN", "phone list refresh failed", { error: String(err) });
+    }
+    if (this.ws !== ws || !this.online) return;
+    const held = this.held ?? [];
+    this.held = null;
+    this.pushGrants();
+    this.opts.events.onReady(clients);
+    for (const frame of held) this.handle(frame);
+  }
+
   private handle(frame: RelayToHost | { t: "pong" }): void {
+    if (this.held && (frame.t === "join" || frame.t === "leave" || frame.t === "from")) {
+      this.held.push(frame);
+      return;
+    }
     switch (frame.t) {
       case "challenge":
         this.raw({
@@ -138,8 +167,7 @@ export class RelayHostClient {
       case "ready":
         this.attempt = 0;
         this.online = true;
-        this.pushGrants();
-        this.opts.events.onReady(frame.clients);
+        void this.settle(frame.clients);
         return;
       case "join":
         return this.opts.events.onJoin(frame.c);

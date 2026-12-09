@@ -99,6 +99,7 @@ export async function startPhoneBridge(opts: PhoneBridgeOptions) {
       room: registry.room,
       identity: registry.identity,
       grants: () => registry.grants(now()),
+      refresh: () => registry.refresh(),
       WebSocketImpl: opts.WebSocketImpl,
       events: {
         onReady: (clients) => {

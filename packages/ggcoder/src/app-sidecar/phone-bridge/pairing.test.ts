@@ -106,4 +106,41 @@ describe("PhoneRegistry", () => {
     );
     expect((await PhoneRegistry.load(path.join(dir, "none.json"))).relay).toBeNull();
   });
+
+  // Regression: a second GG Coder on the same computer kept its own copy, so it never saw a phone
+  // the first one paired, and its next save wiped that phone from the file.
+  it("two copies on one file see each other's phones and never save over them", async () => {
+    const a = await PhoneRegistry.load(file);
+    await a.setRelay("wss://relay.example.com");
+    const first = await a.addPhone(
+      { pub: toB64url(newX25519().pub), name: "One", platform: "ios" },
+      0,
+    );
+    const b = await PhoneRegistry.load(file);
+    const second = await a.addPhone(
+      { pub: toB64url(newX25519().pub), name: "Two", platform: "ios" },
+      1,
+    );
+    const hashes = (r: PhoneRegistry) => r.grants(2).map((g) => g.hash);
+    expect(hashes(b)).not.toContain(tokenHash(second.token));
+
+    // Its own pairing code survives the read.
+    b.startPairing("Mac", 2);
+    expect(await b.refresh()).toBe(true);
+    expect(hashes(b)).toContain(tokenHash(second.token));
+    expect(b.pendingPairing(3)).not.toBeNull();
+    expect(await b.refresh()).toBe(false);
+
+    // A save from the stale copy keeps what the other wrote since.
+    const c = await PhoneRegistry.load(file);
+    const third = await a.addPhone(
+      { pub: toB64url(newX25519().pub), name: "Three", platform: "ios" },
+      3,
+    );
+    await c.touch(first.record.id, 10 * 60_000);
+    await c.unpair(second.record.id);
+    const names = (await PhoneRegistry.load(file)).phones().map((p) => p.name);
+    expect(names).toEqual(["One", "Three"]);
+    expect(third.record.name).toBe("Three");
+  });
 });
