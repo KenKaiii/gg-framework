@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.11.0
+
+### Minor Changes
+
+- Add the app sidecar's phone bridge: pair GG Coder Mobile by QR code over an end-to-end encrypted relay, list paired phones with live connection status, and drive sessions from the phone. GG now defaults to CLAUDE.md for project instructions (feature map rules, Initialize Git and /init), falling back to an existing AGENTS.md.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.11.0
+- @kenkaiiii/gg-agent@7.11.0
+- @kenkaiiii/gg-core@7.11.0
+- @kenkaiiii/gg-engine@7.11.0
+- @kenkaiiii/gg-protocol@7.11.0
+
 ## 7.10.0
 
 ### Minor Changes
