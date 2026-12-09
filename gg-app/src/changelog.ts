@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.145.0",
+    date: "2026-12-10",
+    items: [
+      "Your Play captains now remember. Tell one your rules, your preferences or that you're in Sydney and it keeps them, sharing facts about you with every captain so you only say them once. It also logs every job its coders ran, so it checks what was done before redoing anything. Open the new `Space` pane and peek at the `Memory` tab to see exactly what it knows, and bin anything it got wrong.",
+      "You decide how often coders stop to ask. Every risky step now offers `This job`, which says yes to every push (or merge, or install) until the job is done, and the `Approvals` tab in `Space` has a switch for each kind, so a channel can just push without bugging you at all.",
+      "Running two GG Coders on one computer no longer kicks your phone off. Both now share the same paired phones, so your `Phone` remote stays connected whichever one is in charge.",
+    ],
+  },
+  {
     version: "0.144.0",
     date: "2026-12-09",
     items: [
