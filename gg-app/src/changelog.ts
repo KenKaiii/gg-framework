@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.143.0",
+    date: "2026-12-09",
+    items: [
+      "Your phone is now a GG remote. Open Settings and hit `Phone`, click `Show code` and scan the QR code with GG Coder on your phone, and you're driving your sessions from the couch. Everything travels end to end encrypted, and your paired phones line up newest first with a clear `Connected` or `Not connected` tag, so you know exactly which old ones to unpair.",
+      "Project instructions now live in `CLAUDE.md` by default. `/init` and Initialize Git write there, and if your project already has an `AGENTS.md`, GG happily keeps using it.",
+    ],
+  },
+  {
     version: "0.142.0",
     date: "2026-12-09",
     items: [
