@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.147.0",
+    date: "2026-12-11",
+    items: [
+      "GG Coder has a brand new face. The `dot critter` icon is everywhere now: your Dock, the installer, the terminal banner, and a launch splash that gathers out of coral dust, then waits until your sidebar and sessions are fully loaded before it lifts. No more half-drawn screens.",
+      "Your sidebar's `Now` section finally keeps up with you. Send a message and that session jumps to the top straight away, no clicking away first. Anything you've worked in stays right there for `2 hours`, newest first, even after you've read it, then quietly heads back to its project.",
+    ],
+  },
+  {
     version: "0.146.0",
     date: "2026-12-10",
     items: [
