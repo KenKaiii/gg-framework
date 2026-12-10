@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.13.1
+
+### Patch Changes
+
+- Show messages sent from a paired phone live in the desktop window: the phone bridge marks them as the phone's, and the sidecar announces them with a `phone_prompt` event.
+  - @kenkaiiii/gg-ai@7.13.1
+  - @kenkaiiii/gg-agent@7.13.1
+  - @kenkaiiii/gg-core@7.13.1
+  - @kenkaiiii/gg-engine@7.13.1
+  - @kenkaiiii/gg-protocol@7.13.1
+
 ## 7.13.0
 
 ### Minor Changes
