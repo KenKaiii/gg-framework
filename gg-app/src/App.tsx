@@ -171,7 +171,6 @@ import { LivePreviewPanel } from "./LivePreviewPanel";
 import { livePreviewAvailable } from "./livePreviewAvailable";
 import { previewStart } from "./preview-start";
 import { useLivePreview } from "./useLivePreview";
-import { MemoryModal } from "./MemoryModal";
 import { GoalSettingsModal } from "./GoalSettingsModal";
 import { isHiddenScroller } from "./transcript-pin";
 import { emptyTranscriptStatus } from "./transcript-status";
@@ -180,7 +179,6 @@ import { ConfirmModal } from "./ConfirmModal";
 import { InitGitModal } from "./InitGitModal";
 import type { PlanDecision } from "./PlanDecisionNotice";
 import { AsciiNotice, KenPowerBanner } from "./KenPowerBanner";
-import { PlanReviewModal } from "./PlanReviewModal";
 import { McpElicitModal } from "./McpElicitModal";
 import { ProjectPicker } from "./ProjectPicker";
 import { type DraftEnhancement, followDraftEdit, rebaseSegments } from "./PromptEnhancement";
@@ -189,6 +187,13 @@ import { chatWorkspacePath, motionWorkspacePath } from "./motion-workspace";
 // The New goal page loads on demand: it is only needed once someone opens Goals.
 const GoalSetup = lazy(() =>
   import("./GoalSetup").then((module) => ({ default: module.GoalSetup })),
+);
+// Brain and plan review only open on demand, so they stay out of the first load.
+const MemoryModal = lazy(() =>
+  import("./MemoryModal").then((module) => ({ default: module.MemoryModal })),
+);
+const PlanReviewModal = lazy(() =>
+  import("./PlanReviewModal").then((module) => ({ default: module.PlanReviewModal })),
 );
 import { CHAT_PHRASES, MOTION_PHRASES } from "./AsciiHero";
 import { HomeView, type HomeCard } from "./HomeView";
@@ -5472,7 +5477,11 @@ function App(): React.ReactElement {
                       workspaceMode === "chat"
                         ? {
                             title: "Brain",
-                            body: <MemoryModal onClose={() => closeDeckPanel("brain")} />,
+                            body: (
+                              <Suspense fallback={null}>
+                                <MemoryModal onClose={() => closeDeckPanel("brain")} />
+                              </Suspense>
+                            ),
                           }
                         : undefined,
                   }}
@@ -5654,17 +5663,19 @@ function App(): React.ReactElement {
             )}
             {/* Covers the chat panel only: the sidebar and preview stay in reach. */}
             {workspaceMode === "code" && (planReview ?? closingPlan) !== null && (
-              <PlanReviewModal
-                key={planReviewAttempt}
-                content={planReview ?? closingPlan ?? ""}
-                // Autopilot Ken reviews submitted plans himself; the indicator tells
-                // the user, but manual Accept/Reject stays live and always wins.
-                kenReviewing={autopilotReviewing}
-                onAccept={() => decidePlan(() => void acceptPlan())}
-                onFeedback={(feedback) => decidePlan(() => sendPlanFeedback(feedback))}
-                onReject={() => decidePlan(rejectPlan)}
-                onDone={() => setClosingPlan(null)}
-              />
+              <Suspense fallback={null}>
+                <PlanReviewModal
+                  key={planReviewAttempt}
+                  content={planReview ?? closingPlan ?? ""}
+                  // Autopilot Ken reviews submitted plans himself; the indicator tells
+                  // the user, but manual Accept/Reject stays live and always wins.
+                  kenReviewing={autopilotReviewing}
+                  onAccept={() => decidePlan(() => void acceptPlan())}
+                  onFeedback={(feedback) => decidePlan(() => sendPlanFeedback(feedback))}
+                  onReject={() => decidePlan(rejectPlan)}
+                  onDone={() => setClosingPlan(null)}
+                />
+              </Suspense>
             )}
           </>,
         )}
