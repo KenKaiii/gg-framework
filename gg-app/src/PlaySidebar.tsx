@@ -9,12 +9,14 @@ import {
 import { allWatch } from "./play-watch";
 import { Pill } from "./settings-ui";
 import { useContextMenu, type MenuEntry } from "./ContextMenu";
-import { dotLookFor } from "./CritterMark";
 import { DotCritter, moodFor } from "./DotCritter";
 import { SolarIcon } from "./SolarIcon";
 import { StatusGlyph } from "./StatusGlyph";
 import { CHANNEL_NAME_MAX } from "./PlayChannelNew";
 import { PlayConfirmModal, PlayNameModal, folderName } from "./PlayDialogs";
+import { inPlayOrder, movePlayChannel, usePlayOrder } from "./play-order";
+import { coderCritter } from "./play-faces";
+import { usePinDrag, type PinHandleProps } from "./usePinDrag";
 
 export { folderName };
 
@@ -128,8 +130,19 @@ export function PlaySidebar({
   const [folded, setFolded] = useState(readFolded);
   const ctx = useContextMenu();
   const requests = state?.requests ?? [];
-  const channels = state?.channels ?? [];
+  const all = state?.channels;
+  const channels = inPlayOrder(all ?? [], usePlayOrder());
   const q = query.trim().toLowerCase();
+  // Channels reorder by drag (or Alt+Up/Down), as Code's pinned projects do; not while searching.
+  const sortable = q === "" && channels.length > 1;
+  const drag = usePinDrag((_group, id, target, after) =>
+    movePlayChannel(
+      channels.map((c) => c.id),
+      id,
+      target,
+      after,
+    ),
+  );
   const groups = channels.flatMap((c) => {
     const hit = !q || `${c.name} ${c.lead.name} team lead`.toLowerCase().includes(q);
     const leadCount = leadUnread(c, requests);
@@ -234,7 +247,12 @@ export function PlaySidebar({
           groups.map(({ c, leadCount, showLead, coders }) => {
             const open = !folded.has(c.id) || q !== "";
             return (
-              <section key={c.id} className="play-folder" aria-label={`#${c.name}`}>
+              <section
+                key={c.id}
+                className="play-folder"
+                aria-label={`#${c.name}`}
+                {...(sortable ? drag.item("channels", c.id) : {})}
+              >
                 {/* Code's own fold heading (SessionSidebar's SideLabel), chevron and all. */}
                 <div className="side-label">
                   <button
@@ -243,8 +261,9 @@ export function PlaySidebar({
                     aria-expanded={open}
                     title={open ? `Hide #${c.name}` : `Show #${c.name}`}
                     onClick={() => toggleFold(c.id)}
+                    {...(sortable ? drag.handle("channels", c.id) : {})}
                   >
-                    <span className="trunc">{c.name}</span>
+                    <span className="trunc">#{c.name}</span>
                     <span className="side-fold-chev" aria-hidden="true">
                       <SolarIcon name="chev" size={12} />
                     </span>
@@ -258,7 +277,7 @@ export function PlaySidebar({
                           // A dot in each running coder's colour: who the captain is leading.
                           crew={c.coders
                             .filter((k) => k.status === "working")
-                            .map((k) => dotLookFor(k.project, c.lead.critter.tint).tint)}
+                            .map((k) => coderCritter(all, c, k.project).tint)}
                           face={
                             <DotCritter
                               critter={c.lead.critter}
@@ -277,14 +296,15 @@ export function PlaySidebar({
                           count={leadCount}
                           current={current?.kind === "channel" && current.id === c.id}
                           onClick={() => onChannel(c)}
+                          {...(sortable ? { handle: drag.handle("channels", c.id) } : {})}
                         />
                       </div>
                     )}
                     {coders.map((k) => {
                       const name = folderName(k.project);
                       const unread = coderUnread(c, k, requests);
-                      // Never its captain's colour, so the two never pass for each other.
-                      const look = dotLookFor(k.project, c.lead.critter.tint);
+                      // Never its captain's colour, nor any other critter's look in Play.
+                      const look = coderCritter(all, c, k.project);
                       return (
                         <div key={k.project} className="play-item">
                           <PlayRow
@@ -368,6 +388,7 @@ function PlayRow({
   count,
   current,
   onClick,
+  handle,
 }: {
   readonly crew?: readonly PlayTint[];
   readonly face: React.ReactNode;
@@ -377,10 +398,13 @@ function PlayRow({
   readonly count: number;
   readonly current: boolean;
   readonly onClick: () => void;
+  /** Its channel's drag handle, on the captain's row. */
+  readonly handle?: PinHandleProps;
 }): React.ReactElement {
   return (
     <button
       type="button"
+      {...handle}
       className="play-row"
       // The open row holds its dust fill, as Code's sidebar rows do.
       data-dust=""

@@ -215,9 +215,22 @@ describe("PlaySidebar", () => {
     ).toBeNull();
   });
 
+  it("moves a channel with Alt+Down on its heading, and remembers the order", () => {
+    sidebar();
+    expect(screen.getByRole("button", { name: "#crew", expanded: true })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("button", { name: "#crew", expanded: true }), {
+      key: "ArrowDown",
+      altKey: true,
+    });
+    expect(rowNames()).toEqual(["Taichō", "Kapitan", "yaatuber", "site"]);
+    cleanup();
+    sidebar();
+    expect(rowNames()).toEqual(["Taichō", "Kapitan", "yaatuber", "site"]);
+  });
+
   it("folds a channel's group shut, and remembers it", () => {
     sidebar();
-    fireEvent.click(screen.getByRole("button", { name: "crew", expanded: true }));
+    fireEvent.click(screen.getByRole("button", { name: "#crew", expanded: true }));
     expect(rowNames()).toEqual(["Taichō"]);
     cleanup();
     sidebar();

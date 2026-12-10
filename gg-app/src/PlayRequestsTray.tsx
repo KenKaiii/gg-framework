@@ -8,7 +8,7 @@ import {
 } from "./agent";
 import { DotCritter } from "./DotCritter";
 import { folderName } from "./PlaySidebar";
-import { coderCritter } from "./PlayView";
+import { coderCritter } from "./play-faces";
 import { SolarIcon } from "./SolarIcon";
 import { LEAD_CRITTER } from "./play-skin";
 
@@ -106,7 +106,7 @@ export function PlayRequestsTray({
               ? folderName(request.project)
               : (channel?.lead.name ?? "The captain");
             const face = request.project
-              ? coderCritter(request.project, channel?.lead.critter.tint)
+              ? coderCritter(state?.channels, channel, request.project)
               : (channel?.lead.critter ?? LEAD_CRITTER);
             const first = request.questions[0];
             const quick = first && request.questions.length === 1 ? quickAnswers(first) : null;

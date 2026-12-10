@@ -732,18 +732,19 @@
 /* Pinned items reorder by drag. A grab hand says they can be picked up; the
    picked-up item lifts onto a raised card and follows the pointer while the
    others slide aside to open the slot it will land in. */
-.slist [data-pin-key] {
+:is(.slist, .play-list) [data-pin-key] {
   position: relative;
   border-radius: var(--radius-button);
 }
-.slist [data-pin-key] :is(.srow, .proj-row),
-.slist .srow[data-pin-key] {
+:is(.slist, .play-list) [data-pin-key] :is(.srow, .proj-row),
+.slist .srow[data-pin-key],
+.play-list [data-pin-key] :is(.side-fold, .play-row) {
   cursor: grab;
 }
-.slist [data-pin-sorting] > [data-pin-key] {
+:is(.slist, .play-list) [data-pin-sorting] > [data-pin-key] {
   transition: transform 200ms var(--ease-out);
 }
-.slist [data-pin-sorting] > [data-pin-key][data-dragging] {
+:is(.slist, .play-list) [data-pin-sorting] > [data-pin-key][data-dragging] {
   z-index: 2;
   background: var(--surface-2);
   color: var(--text);
@@ -755,11 +756,11 @@
     background-color 160ms var(--ease-out);
   animation: pin-lift 160ms var(--ease-out);
 }
-.slist [data-pin-sorting] > [data-pin-key][data-dragging] :is(.srow, .proj-row) {
+:is(.slist, .play-list) [data-pin-sorting] > [data-pin-key][data-dragging] :is(.srow, .proj-row) {
   color: var(--text);
 }
 /* Released: glide into the slot and set down. */
-.slist [data-pin-sorting] > [data-pin-key][data-settling] {
+:is(.slist, .play-list) [data-pin-sorting] > [data-pin-key][data-settling] {
   scale: 1;
   box-shadow: none;
   transition:
@@ -768,11 +769,11 @@
     box-shadow 180ms var(--ease-out),
     background-color 180ms var(--ease-out);
 }
-.slist [data-pin-instant] > [data-pin-key] {
+:is(.slist, .play-list) [data-pin-instant] > [data-pin-key] {
   transition: none !important;
 }
 /* Moved from the keyboard: a brief wash where it now sits. */
-.slist [data-pin-key][data-moved] {
+:is(.slist, .play-list) [data-pin-key][data-moved] {
   animation: pin-moved 600ms var(--ease-out);
 }
 html.pin-grabbing,
@@ -791,8 +792,8 @@ html.pin-grabbing * {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .slist [data-pin-key],
-  .slist [data-pin-sorting] > [data-pin-key] {
+  :is(.slist, .play-list) [data-pin-key],
+  :is(.slist, .play-list) [data-pin-sorting] > [data-pin-key] {
     transition: none !important;
     animation: none !important;
   }

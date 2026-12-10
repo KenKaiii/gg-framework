@@ -1,16 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pill } from "./settings-ui";
 import { SolarIcon } from "./SolarIcon";
-import {
-  getPlayState,
-  type PlayChannelState,
-  type PlayCoderState,
-  type PlayCritter,
-  type PlayState,
-  type PlayTint,
-} from "./agent";
-import { CritterMark, dotLookFor } from "./CritterMark";
-import { DotCritter } from "./DotCritter";
+import { getPlayState, type PlayChannelState, type PlayCoderState, type PlayState } from "./agent";
+import { DotCritter, moodFor } from "./DotCritter";
+import { coderCritter } from "./play-faces";
 import { folderName, type PlayPlace } from "./PlaySidebar";
 import { LEAD_CRITTER } from "./play-skin";
 import { PlayReadProgress } from "./PlayReadProgress";
@@ -34,11 +27,6 @@ export type PlayAt = { channelId: string; project: string | null } | null | unde
 function samePath(a: string, b: string): boolean {
   const norm = (p: string): string => p.replace(/[\\/]+$/, "").replace(/\\/g, "/");
   return norm(a) === norm(b);
-}
-
-/** A coder's face: its project's critter, never in its captain's colour (as on its row). */
-export function coderCritter(project: string, captain?: PlayTint): PlayCritter {
-  return dotLookFor(project, captain);
 }
 
 export function playThreadOf(
@@ -124,7 +112,14 @@ export function usePlayState(enabled: boolean): {
 }
 
 /** The tab title: a channel's name with its captain's face; a coder's project. */
-export function PlayTabTitle({ thread }: { readonly thread: PlayThread }): React.ReactElement {
+export function PlayTabTitle({
+  thread,
+  channels,
+}: {
+  readonly thread: PlayThread;
+  /** Every channel, so a coder wears the face it has in the sidebar. */
+  readonly channels?: readonly PlayChannelState[];
+}): React.ReactElement {
   if (!thread) return <span className="trunc">Play</span>;
   if (thread.kind === "channel") {
     return (
@@ -136,11 +131,11 @@ export function PlayTabTitle({ thread }: { readonly thread: PlayThread }): React
   }
   return (
     <span className="play-tab">
-      <CritterMark
-        critter={thread.project}
+      <DotCritter
+        critter={coderCritter(channels, thread.channel, thread.project)}
+        seed={thread.project}
         size={20}
-        walking={thread.coder?.status === "working"}
-        inkToken={`--play-${coderCritter(thread.project, thread.channel.lead.critter.tint).tint}`}
+        mood={moodFor(thread.coder?.status ?? "idle")}
       />
       <span className="trunc">{folderName(thread.project)}</span>
       <span className="play-tab-role trunc">Coder in #{thread.channel.name}</span>

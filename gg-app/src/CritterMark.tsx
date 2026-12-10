@@ -60,6 +60,39 @@ export function dotLookFor(id: string, avoid?: PlayTint): PlayCritter {
   };
 }
 
+/** A look's identity: the same shape in the same colour family passes for the same critter. */
+export function lookKey(c: PlayCritter): string {
+  return `${c.body}/${c.ears}/${c.eyes}/${kinOf(c.tint)[0]}`;
+}
+
+/**
+ * `dotLookFor`'s critter, unless one in `taken` (by `lookKey`) already looks like it: then
+ * another drawn from its key, then the first free look of all. Only once all are taken, a twin.
+ */
+export function freeLookFor(
+  id: string,
+  avoid: PlayTint | undefined,
+  taken: ReadonlySet<string>,
+): PlayCritter {
+  const first = dotLookFor(id, avoid);
+  if (!taken.has(lookKey(first))) return first;
+  for (let salt = 1; salt < 32; salt++) {
+    const look = dotLookFor(`${id}#${salt}`, avoid);
+    if (!taken.has(lookKey(look))) return look;
+  }
+  const banned = avoid ? kinOf(avoid) : [];
+  for (const tint of TINTS) {
+    if (banned.includes(tint)) continue;
+    for (const body of BODIES)
+      for (const ears of EARS)
+        for (const eyes of EYES) {
+          const look: PlayCritter = { body, ears, eyes, tint };
+          if (!taken.has(lookKey(look))) return look;
+        }
+  }
+  return first;
+}
+
 /** `own`, unless it is kin to `avoid`: then the next colour that isn't, so every other critter keeps its own. */
 function unlike(own: PlayTint, avoid: PlayTint): PlayTint {
   const kin = kinOf(avoid);

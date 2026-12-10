@@ -205,7 +205,6 @@ import { PlayProjectsKey, PlayProjectsPane } from "./PlayProjectsPane";
 import { PlayChannelNew } from "./PlayChannelNew";
 import {
   PlayChannelEmpty,
-  coderCritter,
   currentPlayThread,
   playPlaceOf,
   PlayTabTitle,
@@ -213,6 +212,7 @@ import {
   usePlayState,
 } from "./PlayView";
 import { LEAD_CRITTER, PlaySkinContext, playRunIds, type PlaySkin } from "./play-skin";
+import { coderCritter } from "./play-faces";
 import { playHiddenSteps } from "./play-steps";
 import { PlayWorkingLine } from "./PlayWorkingLine";
 import type { SessionSidebarProps } from "./SessionSidebar";
@@ -4174,6 +4174,7 @@ function App(): React.ReactElement {
     playShown && windowFocused && playChannel ? playChannel.id : null,
   );
   const playThreadChannel = playThread?.channel ?? null;
+  const playChannels = play.state?.channels;
   const playCoderProject = playThread?.kind === "coder" ? playThread.project : null;
   // A reply's Open work link: openPlayAt is rebuilt every render, the skin isn't.
   const openPlayWorkRef = useRef<(project: string, sessionPath: string) => void>(() => {});
@@ -4191,18 +4192,20 @@ function App(): React.ReactElement {
       agent: playCoderProject
         ? {
             name: projectFolderName(playCoderProject),
-            critter: coderCritter(playCoderProject, lead?.critter.tint),
+            critter: coderCritter(playChannels, playThreadChannel, playCoderProject),
           }
         : { name: lead?.name ?? "Play", critter: lead?.critter ?? LEAD_CRITTER },
       faces: Object.fromEntries([
         ...(lead ? [[lead.name, lead.critter] as const] : []),
-        ...coders.map((f) => [projectFolderName(f), coderCritter(f, lead?.critter.tint)] as const),
+        ...coders.map(
+          (f) => [projectFolderName(f), coderCritter(playChannels, playThreadChannel, f)] as const,
+        ),
       ]),
       channel: playCoderProject === null && playThreadChannel !== null,
       onOpenCoder: (project, sessionPath) => openPlayWorkRef.current(project, sessionPath),
     };
-  }, [playShown, playThreadChannel, playCoderProject]);
-  // In Play, a turn's narration and tool calls stay out of the chat: the working line shows them.
+  }, [playShown, playThreadChannel, playCoderProject, playChannels]);
+  // In Play, a turn's tool calls stay out of the chat (the working line shows them); its words stay.
   const playHidden = useMemo(
     () => (playShown ? playHiddenSteps(items) : NO_PLAY_HIDDEN),
     [playShown, items],
@@ -4905,7 +4908,11 @@ function App(): React.ReactElement {
         {shellView(
           {
             ...(playShown
-              ? { className: "play", list: playSide, title: <PlayTabTitle thread={playThread} /> }
+              ? {
+                  className: "play",
+                  list: playSide,
+                  title: <PlayTabTitle thread={playThread} channels={playChannels} />,
+                }
               : { title: workspaceTitle }),
             // Play's title row holds one key: its channel's Space pane. While the pane shows,
             // the key heads it, and with no sidebar the pane's head lands here, as Map's does.

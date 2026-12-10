@@ -15,26 +15,21 @@ const you = (id: number): Item => ({ kind: "user", id, text: "go" });
 const hidden = (items: Item[]): number[] => [...playHiddenSteps(items)].sort((a, b) => a - b);
 
 describe("playHiddenSteps", () => {
-  it("hides the narration and tool blocks before the reply", () => {
+  it("hides a turn's tool blocks and keeps everything the agent says", () => {
     expect(
       hidden([you(1), say(2), tools(3), say(4), tools(5), say(6, "Done: all green.")]),
-    ).toEqual([2, 3, 4, 5]);
+    ).toEqual([3, 5]);
+  });
+
+  it("keeps a message once shown, when a tool call follows it (regression)", () => {
+    const update = say(2, "Quick update: found it, checking the rest.");
+    expect(hidden([you(1), update])).toEqual([]);
+    // The next tool call used to hide the message above it, so it vanished from the chat.
+    expect(hidden([you(1), update, tools(3)])).toEqual([3]);
   });
 
   it("keeps a reply with no tool calls", () => {
     expect(hidden([you(1), say(2, "Hi."), you(3), say(4), say(5)])).toEqual([]);
-  });
-
-  it("hides a turn still working, keeping the text after its newest tool", () => {
-    expect(hidden([you(1), say(2), tools(3)])).toEqual([2, 3]);
-    expect(hidden([you(1), say(2), tools(3), say(4, "So far")])).toEqual([2, 3]);
-  });
-
-  it("ends a run at anything that isn't the agent's", () => {
-    const question = { kind: "question", id: 4 } as unknown as Item;
-    expect(hidden([you(1), tools(2), say(3), question, say(5), tools(6), say(7)])).toEqual([
-      2, 5, 6,
-    ]);
   });
 
   it("hides nothing in an empty thread", () => {
