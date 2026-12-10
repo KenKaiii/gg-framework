@@ -9,6 +9,7 @@ import { backoffMs } from "./relay-client.js";
 describe("route allowlist", () => {
   it("lets the phone drive Play's threads", () => {
     expect(matchRoute("POST", "/prompt")?.scope).toBe("session");
+    expect(matchRoute("POST", "/new-session")?.scope).toBe("session");
     expect(matchRoute("POST", "/ask/abc-123")).not.toBeNull();
     expect(matchRoute("GET", "/files?q=src")).not.toBeNull();
     expect(matchRoute("GET", "/image?path=shot.png")?.scope).toBe("session");
@@ -30,6 +31,8 @@ describe("route allowlist", () => {
       ["PUT", "/play/channels/web/about"],
       ["POST", "/play/channels/web/about/refresh"],
       ["POST", "/play/answer"],
+      ["GET", "/play/channels/web/memory"],
+      ["DELETE", "/play/channels/web/memory/m1"],
     ] as const) {
       expect(matchRoute(m, p)?.scope, `${m} ${p}`).toBe("daemon");
     }

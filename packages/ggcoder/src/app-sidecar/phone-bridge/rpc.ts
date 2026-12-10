@@ -33,6 +33,8 @@ export const PHONE_ROUTES: readonly Rule[] = [
   r("GET", "/image?"),
   r("POST", "/prompt"),
   r("POST", "/cancel"),
+  // More › New session: a fresh conversation in the same project; the old one stays saved.
+  r("POST", "/new-session"),
   r("POST", "/model"),
   r("POST", "/thinking"),
   r("POST", "/queued/cancel"),
@@ -53,6 +55,9 @@ export const PHONE_ROUTES: readonly Rule[] = [
   r("PUT", "/play/channels/*/about", "daemon"),
   r("POST", "/play/channels/*/about/refresh", "daemon"),
   r("POST", "/play/answer", "daemon"),
+  // A captain's memory: the Space's Memory tab lists it and deletes entries.
+  r("GET", "/play/channels/*/memory", "daemon"),
+  r("DELETE", "/play/channels/*/memory/*", "daemon"),
 ];
 
 const SEGMENT = /^[^/?*]+$/;
