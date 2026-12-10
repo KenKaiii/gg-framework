@@ -1,6 +1,5 @@
-// Builds GG Coder's whole icon set from one source: the capital "G" of the
-// "Delta Corps Priest 1" FIGlet font, in white with a soft diagonal shine, on
-// a black rounded tile.
+// Builds GG Coder's whole icon set from one piece of art: icon-art.png, a
+// full-bleed 1024px square (blue dot critter on charcoal).
 //
 //   node gg-app/scripts/build-icons.mjs
 //
@@ -9,7 +8,8 @@
 //   src-tauri/icons/tray-mac.png                 macOS menu-bar template (black on clear)
 //   src-tauri/icons/ios/*, android/*             mobile sets
 //   installer/logo.png                           NSIS installer art (copy of 256px)
-//   icon-source.svg, icon-source.png             the 1024px master
+//   public/favicon.png                           browser-tab icon for index.html
+//   icon-source.png                              the 1024px macOS-style master
 //
 // The .icns step uses macOS `iconutil`; elsewhere it is skipped with a note.
 // Rasterising uses sharp, resolved from packages/gg-engine like installer/build-art.mjs.
@@ -25,30 +25,22 @@ const app = join(here, "..");
 const require = createRequire(join(app, "..", "packages", "gg-engine", "package.json"));
 const sharp = require("sharp");
 
-/**
- * "G" from Delta Corps Priest 1 (by CoSMiC cHiLD, via patorjk/figlet.js),
- * with each half-block character split into two cells. 12 × 16.
- */
-export const GLYPH = [
-  "....######..",
-  "...########.",
-  "..###....###",
-  "..###....###",
-  "..###....##.",
-  "..###....#..",
-  "..###.......",
-  ".####.......",
-  "#####.####..",
-  "..###.#####.",
-  "..###....###",
-  "..###....###",
-  "..###....###",
-  "..###....###",
-  "..#########.",
-  "..########..",
+const ART = readFileSync(join(app, "icon-art.png"));
+const BG = "#18191c"; // the art's background, for opaque and adaptive fills
+
+/** The art's 10 × 10 dot grid: "o" dot, "." empty, "p" pupil. Drives the tray template. */
+export const FACE = [
+  "oooooooooo",
+  "oooooooooo",
+  "oooooooooo",
+  "oop.oop.oo",
+  "oo..oo..oo",
+  "oooooooooo",
+  "oooooooooo",
+  "oooooooooo",
+  "oooooooooo",
+  "oooooooooo",
 ];
-const COLS = GLYPH[0].length;
-const ROWS = GLYPH.length;
 
 /** Continuous-corner rounded square ("squircle") at x,y with side s. */
 function squircle(x, y, s) {
@@ -62,115 +54,70 @@ function squircle(x, y, s) {
   );
 }
 
-/** One path covering the glyph's cells, run by run, so the letter has no seams. */
-function glyphPath(gx, gy, cell) {
-  let d = "";
-  GLYPH.forEach((row, y) => {
-    let x = 0;
-    while (x < COLS) {
-      if (row[x] !== "#") {
-        x++;
-        continue;
-      }
-      let end = x;
-      while (end < COLS && row[end] === "#") end++;
-      d += `M${gx + x * cell},${gy + y * cell}h${(end - x) * cell}v${cell}h${-(end - x) * cell}z`;
-      x = end;
-    }
-  });
-  return d;
+/** Black dots on clear, for the macOS menu-bar template. */
+export function traySvg(size) {
+  const cell = size / FACE[0].length;
+  let dots = "";
+  FACE.forEach((row, y) =>
+    [...row].forEach((c, x) => {
+      if (c === ".") return;
+      const r = cell * (c === "p" ? 0.26 : 0.42);
+      dots += `<circle cx="${(x + 0.5) * cell}" cy="${(y + 0.5) * cell}" r="${r}"/>`;
+    }),
+  );
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}"><g fill="#000">${dots}</g></svg>`;
 }
 
 /**
- * The icon as SVG.
- * - shape: "squircle" | "square" | "circle" (tile outline) or "none" (glyph only)
+ * The art clipped to a tile on a clear canvas.
+ * - shape: "squircle" | "square" | "circle"
  * - inset: tile size as a fraction of the canvas (macOS grid: 824/1024)
- * - glyph: glyph height as a fraction of the tile
- * - mono: plain black glyph on clear (macOS menu-bar template)
  */
-export function iconSvg(
-  size,
-  { shape = "squircle", inset = 824 / 1024, glyph = 0.6, mono = false } = {},
-) {
-  const tile = size * inset;
-  const t0 = (size - tile) / 2;
-  let cell = (tile * glyph) / ROWS;
-  // Small sizes: whole-pixel cells keep the blocks crisp, if they still fit.
-  const snap = size <= 64 && Math.round(cell) >= 1 && Math.round(cell) * ROWS <= tile * 0.8;
-  if (snap) cell = Math.round(cell);
-  const w = cell * COLS;
-  const h = cell * ROWS;
-  // The G's left spur is light, so nudge the letter a touch left to look centred.
-  let gx = t0 + (tile - w) / 2 - cell * 0.15;
-  let gy = t0 + (tile - h) / 2;
-  if (snap) {
-    gx = Math.round(gx);
-    gy = Math.round(gy);
-  }
-  const d = glyphPath(gx, gy, cell);
-
-  if (mono) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}"><path d="${d}" fill="#000"/></svg>`;
-  }
-
-  const tilePath =
+async function tile(size, { shape = "squircle", inset = 824 / 1024 }) {
+  const t = Math.round(size * inset);
+  const o = Math.round((size - t) / 2);
+  const mask =
     shape === "circle"
-      ? `<circle cx="${size / 2}" cy="${size / 2}" r="${tile / 2}"/>`
+      ? `<circle cx="${t / 2}" cy="${t / 2}" r="${t / 2}"/>`
       : shape === "square"
-        ? `<rect x="${t0}" y="${t0}" width="${tile}" height="${tile}"/>`
-        : `<path d="${squircle(t0, t0, tile)}"/>`;
-  const glow = size >= 64; // a soft halo helps big; at small sizes it only blurs
-  const tileLayers =
-    shape === "none"
-      ? ""
-      : `<g clip-path="url(#tile)"><rect width="${size}" height="${size}" fill="url(#bg)"/></g>`;
-  const rim =
-    shape === "squircle" && size >= 64
-      ? `<path d="${squircle(t0 + size * 0.0015, t0 + size * 0.0015, tile - size * 0.003)}" fill="none" stroke="url(#rim)" stroke-width="${size * 0.003}"/>`
-      : "";
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}">
-<defs>
-  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#26262b"/><stop offset="0.5" stop-color="#121214"/><stop offset="1" stop-color="#050506"/>
-  </linearGradient>
-  <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset="0.35" stop-color="#fff" stop-opacity="0.04"/><stop offset="1" stop-color="#fff" stop-opacity="0.02"/>
-  </linearGradient>
-  <linearGradient id="ink" x1="0" y1="${gy}" x2="0" y2="${gy + h}" gradientUnits="userSpaceOnUse">
-    <stop offset="0" stop-color="#fff"/><stop offset="0.55" stop-color="#f1f2f6"/><stop offset="1" stop-color="#c9ccd6"/>
-  </linearGradient>
-  <linearGradient id="sheen" x1="${gx}" y1="${gy}" x2="${gx + w}" y2="${gy + h}" gradientUnits="userSpaceOnUse">
-    <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.36" stop-color="#fff" stop-opacity="0"/>
-    <stop offset="0.44" stop-color="#fff" stop-opacity="0.9"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/>
-    <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-  </linearGradient>
-  <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-    <feGaussianBlur stdDeviation="${cell * 0.5}" result="b"/>
-    <feColorMatrix in="b" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.22 0"/>
-    <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
-  </filter>
-  <clipPath id="tile">${tilePath}</clipPath>
-</defs>
-${tileLayers}
-<g${glow ? ' filter="url(#glow)"' : ""}><path d="${d}" fill="url(#ink)"/><path d="${d}" fill="url(#sheen)"/></g>
-${rim}
-</svg>`;
+        ? `<rect width="${t}" height="${t}"/>`
+        : `<path d="${squircle(0, 0, t)}"/>`;
+  const art = await sharp(ART)
+    .resize(t, t, { kernel: "lanczos3" })
+    .ensureAlpha()
+    .composite([
+      {
+        input: Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${t}" height="${t}">${mask}</svg>`,
+        ),
+        blend: "dest-in",
+      },
+    ])
+    .png()
+    .toBuffer();
+  return sharp({
+    create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite([{ input: art, left: o, top: o }])
+    .png();
 }
 
 // Variants per destination.
-const MAC = { shape: "squircle", inset: 824 / 1024, glyph: 0.6 }; // macOS grid, padded
-const SMALL = { shape: "squircle", inset: 0.94, glyph: 0.66 }; // ≤ 48px: fill the space
-const WIN = { shape: "squircle", inset: 0.92, glyph: 0.62 }; // Windows tiles / .ico
-const IOS = { shape: "square", inset: 1, glyph: 0.5 }; // opaque, iOS rounds it itself
-const ANDROID = { shape: "squircle", inset: 0.9, glyph: 0.6 };
-const ANDROID_ROUND = { shape: "circle", inset: 0.9, glyph: 0.52 };
-const ANDROID_FG = { shape: "none", inset: 1, glyph: 0.36 }; // inside the 66dp safe zone
-const TRAY = { mono: true, inset: 1, glyph: 0.84 };
+const MAC = { shape: "squircle", inset: 824 / 1024 }; // macOS grid, padded
+const SMALL = { shape: "squircle", inset: 0.94 }; // ≤ 48px: fill the space
+const WIN = { shape: "squircle", inset: 0.92 }; // Windows tiles / .ico
+const IOS = { shape: "square", inset: 1 }; // opaque, iOS rounds it itself
+const ANDROID = { shape: "squircle", inset: 0.9 };
+const ANDROID_ROUND = { shape: "circle", inset: 0.9 };
+const ANDROID_FG = { shape: "squircle", inset: 0.6 }; // inside the 66dp safe zone
+const TRAY = { tray: true };
 
 async function png(size, variant, { opaque = false } = {}) {
-  let img = sharp(Buffer.from(iconSvg(size, variant))).png();
-  if (opaque) img = img.flatten({ background: "#050506" });
+  let img = variant.tray ? sharp(Buffer.from(traySvg(size))).png() : await tile(size, variant);
+  if (opaque)
+    img = sharp(await img.toBuffer())
+      .flatten({ background: BG })
+      .png();
   return img.toBuffer();
 }
 
@@ -291,12 +238,14 @@ async function main() {
   }
   writeFileSync(
     join(app, icons, "android/values/ic_launcher_background.xml"),
-    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n  <color name="ic_launcher_background">#121214</color>\n</resources>`,
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n  <color name="ic_launcher_background">${BG}</color>\n</resources>`,
   );
+
+  // Browser-tab icon for the webview page (index.html).
+  await write("public/favicon.png", 64, small(64));
 
   // Installer art uses the 256px icon; the master lives next to the app.
   writeFileSync(join(app, "installer/logo.png"), readFileSync(join(app, icons, "128x128@2x.png")));
-  writeFileSync(join(app, "icon-source.svg"), iconSvg(1024, MAC));
   await write("icon-source.png", 1024, MAC);
 
   console.log("icons written");

@@ -42,6 +42,9 @@ function oneShot(): {
   };
 }
 
+/** How long the splash waits on the sidebar's data once the page itself is ready, in ms. */
+export const BOOT_DATA_WAIT_MS = 2500;
+
 const ready = oneShot();
 const shown = oneShot();
 

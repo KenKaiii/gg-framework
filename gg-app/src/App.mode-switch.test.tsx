@@ -18,6 +18,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   clearMocks();
   localStorage.clear();
   if (scrollToDescriptor)
@@ -420,13 +421,33 @@ describe("a switch replaced by a newer one", () => {
 });
 
 describe("the launch splash", () => {
-  it("lifts once the restored session has hydrated", async () => {
+  it("lifts once the restored session has hydrated and the sidebar has its projects", async () => {
     boot.resetAppReadyForTests();
     openCodeSession();
+    vi.spyOn(agent, "listProjects").mockResolvedValue([]);
     render(<App />);
     expect(boot.isAppReady()).toBe(false);
     await screen.findByRole("button", { name: "More" });
     await waitFor(() => expect(boot.isAppReady()).toBe(true));
+  });
+
+  // Regression: it lifted on hydration alone, and the sidebar's lists popped in after.
+  it("waits for the sidebar's projects, but only so long", async () => {
+    boot.resetAppReadyForTests();
+    // jsdom has no matchMedia; the shell's later pieces read it.
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: false,
+      media,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    openCodeSession();
+    render(<App />);
+    await screen.findByRole("button", { name: "More" });
+    expect(boot.isAppReady()).toBe(false);
+    await waitFor(() => expect(boot.isAppReady()).toBe(true), {
+      timeout: boot.BOOT_DATA_WAIT_MS + 1500,
+    });
   });
 
   it("stays up while the restored session is still loading", async () => {

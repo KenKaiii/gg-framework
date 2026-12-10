@@ -324,7 +324,7 @@ import { usePromptHistory } from "./usePromptHistory";
 import { usePromptEnhance } from "./usePromptEnhance";
 import { shellCommandFromInput, shellItemFromHistory, useShellRuns } from "./useShellRuns";
 import { filterShellSuggestions, shellEnterPicks } from "./shell-menu";
-import { markAppReady } from "./boot";
+import { BOOT_DATA_WAIT_MS, markAppReady } from "./boot";
 import "./App.css";
 import { queueIdsForBubbles } from "./queued-bubble";
 import "./Deck.css";
@@ -1919,12 +1919,6 @@ function App(): React.ReactElement {
     if (!needsProject) void hydrate();
   }, [needsProject, hydrate, hydrateNonce]);
 
-  // The launch splash lifts once the first real page is showing: Home, or the
-  // restored session (or its connect error) once hydrated.
-  useEffect(() => {
-    if (restoreChecked && (needsProject || hydrated || bootShown)) markAppReady();
-  }, [restoreChecked, needsProject, hydrated, bootShown]);
-
   // Open Tasks in the deck, refreshing the list from the sidecar first so it
   // reflects any tasks the agent just added.
   const openTasks = useCallback(() => {
@@ -3366,6 +3360,18 @@ function App(): React.ReactElement {
     mode: workspaceMode === "chat" || workspaceMode === "motion" ? workspaceMode : "code",
   });
   const modeList = useModeList(sidebarView, sidebarData.windows, homeRefreshSignal);
+
+  // The launch splash lifts once the first real page is showing (Home, or the
+  // restored session or its connect error) and the sidebar and start cards
+  // have their data, so nothing pops in after it. Slow data waits only so long.
+  const bootPageReady = restoreChecked && (needsProject || hydrated || bootShown);
+  const bootDataReady = !sidebarData.loading && !modeList.loading && setup.checked;
+  useEffect(() => {
+    if (!bootPageReady) return;
+    if (bootDataReady) return markAppReady();
+    const timer = window.setTimeout(markAppReady, BOOT_DATA_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [bootPageReady, bootDataReady]);
   // A sidebar session clicked open here and still loading.
   const [pendingOpen, setPendingOpen] = useState<PendingOpen | null>(null);
   // Settings puts its pages' list in the window's left column, in place of

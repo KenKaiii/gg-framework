@@ -1,24 +1,18 @@
 # Installer art
 
-Branded installer chrome for the macOS DMG and Windows NSIS setup. Installers
-only show still images, so the art is a still ASCII scene rather than a frozen
-frame of an animation: critters perched on floating islands of ASCII ground or
-hovering around the edges, an ASCII dither gathering in the corners, and the
-centre left clear for the icons. Every value comes from the app's own sources,
-collected in `studio-art.mjs`, so the installer can't drift from the app:
+Branded installer chrome for the macOS DMG and Windows NSIS setup, drawn in the
+look of the app icon ("Power on"): a dim dot-matrix board, a signal of glass
+beads running from GG Coder into Applications and landing in heat, the board
+lighting up around Applications, and one dot critter waiting in the corner. No
+text: Finder and NSIS supply the words. Every value comes from the app's own
+sources, collected in `studio-art.mjs`, so the installer can't drift from the
+app:
 
-- colours parsed from `src/App.css` (`--glass`, `--bright`, `--critter`,
-  `--text-secondary`, `--text-dim`, light `--glass`/`--bright`, and `--sans`);
-  a missing token fails the build;
-- the islands, `groundText()` from `src/ascii-ground.ts`, and the dither,
-  hashed with its `asciiHash()` so re-renders don't churn;
-- the critters, `silhouetteFor()` / `paintSilhouette()` from
-  `src/critter-silhouette.ts`, the marks the sidebar and parade draw;
-- Cascadia Code from `src/assets/fonts/cascadia-code/`;
-- the wordmark, "GG Coder" in the FIGlet font Delta Corps Priest 1 (by
-  CoSMiC cHiLD, from figlet.js's font collection), vendored in `fonts/` and
-  laid out by `figletText()` with the font's own horizontal fitting;
-- the NSIS tagline, "Because speed does matter".
+- colours parsed from `src/App.css` (dark `--glass`, `--bright`, `--heat` and
+  light `--glass`); a missing token fails the build;
+- the critter, `spriteFor()` / `eyesFor()` from `src/dot-critter.ts` (the app
+  icon's round, cat-eared critter) in Play's sky tint (`TINT_FALLBACK`), with
+  the same bead shading the app paints.
 
 `src/installer-art.test.ts` imports `studio-art.mjs`, so deleting or renaming
 one of these sources fails CI instead of silently breaking the art.

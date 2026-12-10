@@ -3,6 +3,8 @@
 // piece's own ink. Frames are painted as text nodes and spans, never HTML.
 
 const RAMP = " .·░▒▓█";
+// Bead art (the boot face) grows · → • → ●, so those count as denser too.
+const BEADS: Record<string, number> = { "•": 4, "●": 6 };
 /** Seconds a hot cell takes to cool back to plain ink. */
 export const HEAT_COOL_S = 0.7;
 
@@ -30,7 +32,7 @@ export function stepHeat(text: string, state: HeatState, dt: number): Uint8Array
   const cool = Math.max(0, dt) / HEAT_COOL_S;
   for (let i = 0; i < n; i++) {
     const ch = text[i] ?? " ";
-    const level = ch === "\n" ? -1 : RAMP.indexOf(ch);
+    const level = ch === "\n" ? -1 : (BEADS[ch] ?? RAMP.indexOf(ch));
     const was = state.prev[i] ?? -1;
     state.heat[i] = !fresh && level > was ? 1 : Math.max(0, (state.heat[i] ?? 0) - cool);
     state.prev[i] = level;

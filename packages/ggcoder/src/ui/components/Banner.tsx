@@ -13,12 +13,12 @@ interface BannerProps {
 }
 
 const LOGO_LINES = [
-  " \u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2588\u2557 ",
-  "\u2588\u2588\u2554\u2550\u2550\u2550\u2550\u255d \u2588\u2588\u2554\u2550\u2550\u2550\u2550\u255d ",
-  "\u2588\u2588\u2551  \u2588\u2588\u2588\u2557\u2588\u2588\u2551  \u2588\u2588\u2588\u2557",
-  "\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551",
-  "\u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d",
-  " \u255a\u2550\u2550\u2550\u2550\u2550\u255d  \u255a\u2550\u2550\u2550\u2550\u2550\u255d",
+  "● ● ● ● ● ● ● ● ● ●",
+  "● ●     ● ●     ● ●",
+  "● ●     ● ●     ● ●",
+  "● ● ● ● ● ● ● ● ● ●",
+  "● ● ● ● ● ● ● ● ● ●",
+  "● ● ● ● ● ● ● ● ● ●",
 ];
 
 // Gradient steps across the logo: primary -> secondary -> primary, giving a
@@ -50,10 +50,10 @@ function buildGradient(from: string, to: string): string[] {
 // One-space left pad to match the terminal-history banner (RESPONSE_LEFT_PADDING).
 const LEFT_PAD = " ";
 const GAP = "   ";
-// Logo is 17 visible chars wide; below this width the info column would
+// Logo is 19 visible chars wide; below this width the info column would
 // collide with the art, so we stack it underneath instead. The threshold
 // mirrors terminal-history.ts SIDE_BY_SIDE_MIN (LOGO_WIDTH + GAP + 62).
-const LOGO_WIDTH = 17;
+const LOGO_WIDTH = 19;
 const SIDE_BY_SIDE_MIN = LOGO_WIDTH + GAP.length + 62;
 
 export function Banner({ version, model, cwd }: BannerProps) {

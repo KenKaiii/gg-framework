@@ -15,6 +15,14 @@ describe("ascii heat", () => {
     expect(isWarm(state)).toBe(false);
   });
 
+  it("lights beads as they grow · → • → ●", () => {
+    const state = createHeat();
+    stepHeat("·", state, 0);
+    expect([...stepHeat("•", state, 0.05)]).toEqual([2]);
+    stepHeat("•", state, HEAT_COOL_S);
+    expect([...stepHeat("●", state, 0.05)]).toEqual([2]);
+  });
+
   it("paints hot runs as spans and plain runs as text, keeping the frame's text", () => {
     const state = createHeat();
     const el = document.createElement("pre");

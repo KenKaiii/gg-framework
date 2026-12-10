@@ -65,12 +65,12 @@ import {
 } from "@kenkaiiii/gg-engine/internal/tools/edit-targets.js";
 
 const LOGO_LINES = [
-  " ██████╗  ██████╗ ",
-  "██╔════╝ ██╔════╝ ",
-  "██║  ███╗██║  ███╗",
-  "██║   ██║██║   ██║",
-  "╚██████╔╝╚██████╔╝",
-  " ╚═════╝  ╚═════╝",
+  "● ● ● ● ● ● ● ● ● ●",
+  "● ●     ● ●     ● ●",
+  "● ●     ● ●     ● ●",
+  "● ● ● ● ● ● ● ● ● ●",
+  "● ● ● ● ● ● ● ● ● ●",
+  "● ● ● ● ● ● ● ● ● ●",
 ];
 const PLAN_MODE_LOGO = [
   "▗▄▄▖ ▗▖    ▗▄▖ ▗▖  ▗▖    ▗▖  ▗▖ ▗▄▖ ▗▄▄▄ ▗▄▄▄▖",
@@ -102,7 +102,7 @@ const GRADIENT = [
   "#6da1f9",
 ];
 const GAP = "   ";
-const LOGO_WIDTH = 17;
+const LOGO_WIDTH = 19;
 const SIDE_BY_SIDE_MIN = LOGO_WIDTH + GAP.length + 62;
 // Row index in the (taller) logo block where each info line is placed so the
 // text column reads vertically centered beside the art.

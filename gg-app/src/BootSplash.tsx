@@ -1,29 +1,29 @@
-// The launch splash: GG condenses from coral dust while the app loads hidden
-// behind it (html[data-booting], index.html), shimmers while it waits, then
-// dissolves as the app fades in. Reduced motion, Effects off or a background
-// window show GG settled and swap instantly.
+// The launch splash: the icon's bead face condenses from coral dust while the
+// app loads hidden behind it (html[data-booting], index.html), shimmers while it
+// waits, then dissolves, the app fading in under its last grains. Reduced
+// motion, Effects off or a background window show the face settled and swap
+// instantly.
 import { useEffect, useRef, useState } from "react";
 import { asciiStyle } from "./ascii-metrics";
 import { createHeat, isWarm, paintHeat } from "./ascii-heat";
 import { onAppReady, onWindowShown } from "./boot";
 import { isHomeBackgroundEnabled } from "./home-background";
 import { studioMotionAllowed } from "./studio-ticker";
-import { bannerTimeline, dissolve, dissolveIntro } from "./vendor/ascii-rest/dissolve";
+import { faceIn, faceOut } from "./boot-face";
 import type { Frame } from "./vendor/ascii-rest/types";
 import { readMotionLevel, subscribeMotion } from "./window-motion";
 
-const WORD = "GG";
-const COLS = 30;
-const ROWS = 9;
 /** Character width in px. */
-const CW = 6;
-/** Seconds GG takes to condense. */
-export const BOOT_IN_S = 0.8;
-/** Seconds the rest of GG's forming takes once the app is ready: it never holds the app back. */
-export const BOOT_IN_HURRY_S = 0.25;
-/** Seconds GG takes to dissolve away. */
-export const BOOT_OUT_S = 0.6;
-/** The app fading in under the dust, in ms. */
+const CW = 8;
+/** Seconds the face takes to condense: it always forms in full. */
+export const BOOT_IN_S = 1.2;
+/** Seconds a just-formed face holds before it dissolves. */
+export const BOOT_HOLD_S = 0.3;
+/** Seconds the face takes to dissolve away. */
+export const BOOT_OUT_S = 0.9;
+/** How far through the dissolve the app starts fading in, so both end together. */
+export const BOOT_REVEAL_AT = 0.6;
+/** The app fading in under the last of the dust, in ms. */
 export const BOOT_FADE_MS = 360;
 /** Reveal the app anyway if it never says it's ready. */
 export const BOOT_FALLBACK_MS = 10_000;
@@ -34,14 +34,13 @@ interface Clip {
   readonly end: number;
 }
 
-/** Pure: GG condensing in, settled, and dissolving out. */
+/** Pure: the face condensing in, settled, and dissolving out. */
 export function bootFrames(): { in: Clip; settled: string; out: Clip } {
-  const intro = dissolveIntro({ words: [WORD], cols: COLS, rows: ROWS });
-  const out = {
-    frame: dissolve({ words: [WORD, " "], cols: COLS, rows: ROWS }),
-    ...bannerTimeline(WORD, " "),
+  return {
+    in: { frame: faceIn, start: 0, end: 1 },
+    settled: faceIn(1),
+    out: { frame: faceOut, start: 0, end: 1 },
   };
-  return { in: intro, settled: intro.frame(intro.end), out };
 }
 
 /** Show the app: drop the boot hide and, with motion, fade it in under the splash. */
@@ -79,15 +78,13 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
     const frames = bootFrames();
     const allowed = studioMotionAllowed() && isHomeBackgroundEnabled();
     const visible = (): boolean => readMotionLevel() !== "off";
-    // Windows are built hidden and shown on the app's first frame: GG waits
-    // blank until then, so it doesn't form (or decide to stand still) unseen.
+    // Windows are built hidden and shown on the app's first frame: it waits
+    // blank until then, so the face doesn't form (or decide to stand still) unseen.
     let phase: "wait" | "in" | "idle" | "out" | "done" = allowed ? "wait" : "idle";
     let wantOut = false;
     let raf = 0;
     // Seconds of painted frames in this phase; a stalled frame counts as at most 50ms.
     let clock = 0;
-    // How long forming takes: shortened, from where it is, once the app is ready.
-    let inSeconds = BOOT_IN_S;
     let last = 0;
     const warmth = createHeat();
 
@@ -113,9 +110,10 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
       el.textContent = frames.settled;
       el.classList.add("boot-shimmer");
     };
+    // The app stays hidden while the face dissolves over the panel; it fades in
+    // under the last grains (step), so the two finish together.
     const startOut = (): void => {
       el.classList.remove("boot-shimmer");
-      unboot(host, true);
       run("out");
     };
     const play = (clip: Clip, seconds: number, now: number): boolean => {
@@ -130,11 +128,13 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
     function step(now: number): void {
       raf = 0;
       if (phase === "in") {
-        const formed = play(frames.in, inSeconds, now);
-        if (formed && wantOut) startOut();
-        else if (formed && !isWarm(warmth)) return settle();
+        const formed = play(frames.in, BOOT_IN_S, now);
+        if (formed && wantOut && clock >= BOOT_IN_S + BOOT_HOLD_S) startOut();
+        else if (formed && !wantOut && !isWarm(warmth)) return settle();
       } else if (phase === "out") {
-        if (play(frames.out, BOOT_OUT_S, now)) return finish();
+        const gone = play(frames.out, BOOT_OUT_S, now);
+        if (gone || clock >= BOOT_OUT_S * BOOT_REVEAL_AT) unboot(host, true);
+        if (gone) return finish();
       } else return;
       raf = requestAnimationFrame(step);
     }
@@ -144,12 +144,8 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
       wantOut = true;
       // Never shown, or nothing to play: just swap.
       if (!allowed || phase === "wait" || !visible()) return instant();
+      // Still forming, it finishes and holds a moment first (step).
       if (phase === "idle") startOut();
-      // Still forming: finish it quickly, carrying on from the frame it's at.
-      if (phase === "in" && inSeconds > BOOT_IN_HURRY_S) {
-        clock *= BOOT_IN_HURRY_S / inSeconds;
-        inSeconds = BOOT_IN_HURRY_S;
-      }
     };
     const settleStill = (): void => {
       phase = "idle";
@@ -163,7 +159,7 @@ export function BootSplash({ onDone }: { onDone: () => void }): React.ReactEleme
     const unsubscribeShown = allowed ? onWindowShown(begin) : () => {};
     const unsubscribeReady = onAppReady(reveal);
     const fallback = window.setTimeout(reveal, BOOT_FALLBACK_MS);
-    // Hidden mid-play, frames stop: swap at once, or stand GG still.
+    // Hidden mid-play, frames stop: swap at once, or stand the face still.
     const unsubscribeMotion = subscribeMotion((level) => {
       if (phase === "done") return;
       if (level !== "off") return begin();

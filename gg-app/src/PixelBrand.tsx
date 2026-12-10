@@ -1,22 +1,5 @@
 import { useMemo } from "react";
 
-/** Pure: a grid's lit pixels as horizontal runs, one rect each. */
-export function pixelRuns(rows: readonly string[]): { x: number; y: number; w: number }[] {
-  const runs: { x: number; y: number; w: number }[] = [];
-  rows.forEach((row, y) => {
-    let start = -1;
-    for (let x = 0; x <= row.length; x++) {
-      const on = row[x] === "#";
-      if (on && start < 0) start = x;
-      if (!on && start >= 0) {
-        runs.push({ x: start, y, w: x - start });
-        start = -1;
-      }
-    }
-  });
-  return runs;
-}
-
 /** Capitals five pixels tall, in square pixels (# on, . off). */
 const FONT: Readonly<Record<string, readonly string[]>> = {
   A: [".##.", "#..#", "####", "#..#", "#..#"],
@@ -67,10 +50,15 @@ export function PixelBrand({
   const { mask, width, height } = useMemo(() => {
     const rows = pixelWord(name);
     const w = rows[0]?.length ?? 0;
-    const rects = pixelRuns(rows)
-      .map(({ x, y, w: run }) => `<rect x="${x}" y="${y}" width="${run}" height="1"/>`)
+    // Round dots, like the app icon's beads.
+    const dots = rows
+      .flatMap((row, y) =>
+        [...row].map((c, x) =>
+          c === "#" ? `<circle cx="${x + 0.5}" cy="${y + 0.5}" r=".46"/>` : "",
+        ),
+      )
       .join("");
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 5" shape-rendering="crispEdges">${rects}</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 5">${dots}</svg>`;
     return {
       mask: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`,
       width: w * PX,

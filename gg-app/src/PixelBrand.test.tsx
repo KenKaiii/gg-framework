@@ -1,19 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { PixelBrand, PX, pixelRuns, pixelWord } from "./PixelBrand";
+import { PixelBrand, PX, pixelWord } from "./PixelBrand";
 
 afterEach(cleanup);
-
-describe("pixelRuns", () => {
-  it("merges each row's lit pixels into runs", () => {
-    expect(pixelRuns(["#.##", "...#"])).toEqual([
-      { x: 0, y: 0, w: 1 },
-      { x: 2, y: 0, w: 2 },
-      { x: 3, y: 1, w: 1 },
-    ]);
-  });
-});
 
 describe("pixelWord", () => {
   it("lays letters a pixel apart in five even rows", () => {
@@ -36,6 +26,17 @@ describe("PixelBrand", () => {
     expect(art?.getAttribute("aria-hidden")).toBe("true");
     expect(art?.style.width).toBe(`${pixelWord("GG Chat")[0]!.length * PX}px`);
     expect(art?.style.height).toBe(`${5 * PX}px`);
+  });
+
+  it("draws one round dot per lit pixel, like the app icon", () => {
+    render(<PixelBrand name="GG" />);
+    const mask = document
+      .querySelector<HTMLElement>(".pixel-brand-art")
+      ?.style.getPropertyValue("--brand-mask");
+    const svg = decodeURIComponent(mask ?? "");
+    const lit = pixelWord("GG").join("").split("#").length - 1;
+    expect(svg.match(/<circle /g)).toHaveLength(lit);
+    expect(svg).not.toContain("<rect");
   });
 
   it("holds the widest of the names it may show, so what follows it never moves", () => {

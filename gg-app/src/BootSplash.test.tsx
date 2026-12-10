@@ -50,10 +50,11 @@ afterEach(() => {
 });
 
 describe("bootFrames", () => {
-  it("condenses into the settled GG and dissolves out from it to blank", () => {
+  it("condenses into the settled bead face and dissolves out from it to blank", () => {
     const f = bootFrames();
-    expect(f.settled).toMatch(/█/);
-    expect(f.in.frame(f.in.start)).not.toMatch(/[▓█]/);
+    expect(f.settled.match(/●/g)).toHaveLength(52);
+    expect(f.settled).not.toMatch(/[.·•]/);
+    expect(f.in.frame(f.in.start)).not.toMatch(/[•●]/);
     expect(f.in.frame(f.in.end)).toBe(f.settled);
     expect(f.out.frame(f.out.start)).toBe(f.settled);
     expect(f.out.frame(f.out.end).trim()).toBe("");
@@ -61,7 +62,7 @@ describe("bootFrames", () => {
 });
 
 describe("BootSplash", () => {
-  it("shows GG as art, with the status in words", () => {
+  it("shows the face as art, with the status in words", () => {
     motion(true);
     const { container } = render(<BootSplash onDone={() => {}} />);
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Starting GG Coder…");
@@ -88,24 +89,30 @@ describe("BootSplash", () => {
     const onDone = vi.fn();
     const { container } = render(<BootSplash onDone={onDone} />);
     await act(async () => markWindowShown());
-    runFrames(16, 1700);
+    runFrames(16, 2400);
     expect(art(container)?.textContent).toBe(bootFrames().settled);
     expect(art(container)?.classList.contains("boot-shimmer")).toBe(true);
     expect(document.documentElement.hasAttribute("data-booting")).toBe(true);
 
-    vi.mocked(performance.now).mockReturnValue(2000);
+    vi.mocked(performance.now).mockReturnValue(3000);
     await act(async () => markAppReady());
-    expect(document.documentElement.hasAttribute("data-booting")).toBe(false);
-    expect(container.classList.contains("boot-out")).toBe(true);
     expect(art(container)?.classList.contains("boot-shimmer")).toBe(false);
     expect(onDone).not.toHaveBeenCalled();
-    runFrames(2016, 2300);
+    // The face dissolves over the panel while the app stays hidden...
+    runFrames(3016, 3400);
     expect(art(container)?.querySelector(".ah-hot, .ah-warm")).toBeTruthy();
-    runFrames(2316, 2800);
+    expect(document.documentElement.hasAttribute("data-booting")).toBe(true);
+    expect(container.classList.contains("boot-out")).toBe(false);
+    // ...and the app fades in under its last grains.
+    runFrames(3416, 3600);
+    expect(document.documentElement.hasAttribute("data-booting")).toBe(false);
+    expect(container.classList.contains("boot-out")).toBe(true);
+    expect(onDone).not.toHaveBeenCalled();
+    runFrames(3616, 4000);
     expect(onDone).toHaveBeenCalledOnce();
   });
 
-  it("finishes forming GG before dissolving when the app is ready early", async () => {
+  it("finishes forming the face before dissolving when the app is ready early", async () => {
     motion(false);
     manualFrames();
     const onDone = vi.fn();
@@ -114,13 +121,17 @@ describe("BootSplash", () => {
     runFrames(16, 200);
     await act(async () => markAppReady());
     expect(document.documentElement.hasAttribute("data-booting")).toBe(true);
-    runFrames(216, 900);
+    // Forms in full and holds a moment, still covering the app.
+    runFrames(216, 1450);
+    expect(art(container)?.textContent).toBe(bootFrames().settled);
+    expect(document.documentElement.hasAttribute("data-booting")).toBe(true);
+    runFrames(1466, 2200);
     expect(container.classList.contains("boot-out")).toBe(true);
-    runFrames(916, 1600);
+    runFrames(2216, 2700);
     expect(onDone).toHaveBeenCalledOnce();
   });
 
-  // Regression: windows start hidden, so a splash that decided at mount stood GG
+  // Regression: windows start hidden, so a splash that decided at mount stood the face
   // still and swapped instantly; it now waits blank for the window to show.
   it("waits blank until the window is shown, then condenses", async () => {
     motion(false);
