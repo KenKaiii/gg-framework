@@ -20,7 +20,7 @@ GG Coder for iPhone ("the app") is made by Indiana Rustan Di. It's a companion t
 
 **Local network.** The app may look for GG Coder on your local network so it can connect directly.
 
-**On your phone.** Settings and recent content are stored on your device so the app opens quickly. Unpairing or deleting the app removes them.
+**On your phone.** Settings and recent content are stored on your device so the app opens quickly. Deleting the app removes them. The pairing keys stay in your phone's Keychain until you unpair in Settings, so unpair before deleting the app if you want them gone.
 
 ## Service providers
 
@@ -32,7 +32,7 @@ The app is a developer tool and isn't directed at children under 13.
 
 ## Your choices
 
-Unpair your phone in Settings, or delete the app, to remove everything it stores. Since we don't collect personal data, there's nothing on our side to access or delete. Questions: open an issue at https://github.com/KenKaiii/gg-framework/issues.
+Unpair your phone in Settings to remove the pairing keys, then delete the app to remove everything else it stores. Since we don't collect personal data, there's nothing on our side to access or delete. Questions: open an issue at https://github.com/KenKaiii/gg-framework/issues.
 
 ## Changes
 
