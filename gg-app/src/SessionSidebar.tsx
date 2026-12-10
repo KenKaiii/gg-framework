@@ -165,7 +165,7 @@ function SessionRow({
   );
 }
 
-/** How long a session that just finished waits in Now for its unread mark. */
+/** How long a session that just finished waits in Now for its unread mark (or its file's new time). */
 const LINGER_MS = 1500;
 /** How many Now rows show before "Show more". */
 const NOW_CAP = 8;
@@ -575,10 +575,12 @@ export const SessionSidebar = memo(function SessionSidebar({
   const [finishing, setFinishing] = useState<Finishing>(() => ({
     status: new Map(),
     linger: new Set(),
+    touched: new Map(),
   }));
   const finishingNow = nextFinishing(finishing, allSessions, unreadSet);
   if (finishingNow !== finishing) setFinishing(finishingNow);
   const linger = finishingNow.linger;
+  const touched = finishingNow.touched;
   useEffect(() => {
     if (linger.size === 0) return;
     const t = window.setTimeout(
@@ -589,12 +591,25 @@ export const SessionSidebar = memo(function SessionSidebar({
   }, [linger]);
   // The session open here keeps the place it had when it was opened.
   const [held, setHeld] = useState<Held>(() => new Map());
-  const heldNow = nextHeld(held, allSessions, (s) => placementOf(s, unreadSet, linger));
+  const heldNow = nextHeld(held, allSessions, (s) => placementOf(s, unreadSet, linger, touched));
   if (heldNow !== held) setHeld(heldNow);
+  // Ticks when a session's two hours in Now run out, so it goes back to its project.
+  const [clock, setClock] = useState(0);
   const arranged = useMemo(
-    () => arrangeSidebar({ projects, unread: unreadSet, held: heldNow, linger }),
-    [projects, unreadSet, heldNow, linger],
+    () => arrangeSidebar({ projects, unread: unreadSet, held: heldNow, linger, touched }),
+    // `clock` re-arranges once a kept row's time is up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projects, unreadSet, heldNow, linger, touched, clock],
   );
+  const expiresMs = arranged.expiresMs;
+  useEffect(() => {
+    if (expiresMs === null) return;
+    const t = window.setTimeout(
+      () => setClock((c) => c + 1),
+      Math.max(0, expiresMs - Date.now()) + 50,
+    );
+    return () => window.clearTimeout(t);
+  }, [expiresMs]);
   const sliceOf = useMemo(() => {
     const map = new Map<string, ProjectSlice>();
     for (const s of arranged.active) map.set(s.project.path, s);

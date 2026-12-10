@@ -16,8 +16,8 @@ const row = (key: string, over: Partial<SidebarSession> = {}): SidebarSession =>
   windowLabel: null,
   here: false,
   mode: "code",
-  when: "1h ago",
-  activeMs: Date.now() - 60 * 60 * 1000,
+  when: "3h ago",
+  activeMs: Date.now() - 3 * 60 * 60 * 1000,
   ...over,
 });
 

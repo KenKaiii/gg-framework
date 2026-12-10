@@ -2,7 +2,7 @@ import { sessionKey } from "./session-marks";
 import { isWorking, needsYou } from "./session-status";
 import type { ModeRow, SidebarProject, SidebarSession } from "./useWindowSessions";
 
-// The Code sidebar's sections: Now (live work across every project), each
+// The Code sidebar's sections: Now (live or recently worked-in sessions across every project), each
 // project's recent few with its older ones folded behind "N older", and Quiet
 // for projects with nothing live or recent. A session sits in exactly one
 // place; the one open in this window stays where it was when it was opened.
@@ -11,6 +11,8 @@ import type { ModeRow, SidebarProject, SidebarSession } from "./useWindowSession
 export const RECENT_MS = 2 * 24 * 60 * 60 * 1000;
 /** The most recent sessions a project lists before "N older". */
 export const RECENT_MAX = 3;
+/** How long a session stays in Now after it was last worked in. */
+export const NOW_KEEP_MS = 2 * 60 * 60 * 1000;
 
 /** Where a session is listed. */
 export type Placement = "now" | "pinned" | "project";
@@ -31,6 +33,8 @@ export interface ProjectSlice {
 export interface ArrangedSidebar {
   now: ModeRow[];
   pinned: ModeRow[];
+  /** When the next row kept in Now only for being worked in recently leaves it, or null. */
+  expiresMs: number | null;
   /** Projects with something live or recent. */
   active: ProjectSlice[];
   /** Projects with neither: all their sessions are in `older`. */
@@ -49,20 +53,45 @@ export function isLive(s: SidebarSession, unread: ReadonlySet<string>): boolean 
   return s.path === null && s.windowLabel !== null;
 }
 
+/** Pure: when a session was last worked in: its file's last write, or when this window saw it stop. */
+export function touchedAt(
+  s: SidebarSession,
+  touched: ReadonlyMap<string, number>,
+): number | undefined {
+  const seen = touched.get(s.key);
+  if (s.activeMs === undefined) return seen;
+  return seen === undefined ? s.activeMs : Math.max(seen, s.activeMs);
+}
+
+/** Pure: worked in within the last two hours, so it stays in Now. Pinned ones keep their place in Pinned. */
+export function isKept(
+  s: SidebarSession,
+  touched: ReadonlyMap<string, number>,
+  nowMs: number,
+): boolean {
+  if (s.pinned || s.archived) return false;
+  const at = touchedAt(s, touched);
+  return at !== undefined && at > nowMs - NOW_KEEP_MS;
+}
+
 /** Pure: where a session goes, ignoring any hold. `linger`: just finished, kept in Now. */
 export function placementOf(
   s: SidebarSession,
   unread: ReadonlySet<string>,
   linger: ReadonlySet<string> = new Set(),
+  touched: ReadonlyMap<string, number> = new Map(),
+  nowMs = Date.now(),
 ): Placement {
-  if (isLive(s, unread) || linger.has(s.key)) return "now";
+  if (isLive(s, unread) || linger.has(s.key) || isKept(s, touched, nowMs)) return "now";
   return s.pinned ? "pinned" : "project";
 }
 
-/** What the sidebar saw last: each row's status, and the rows kept in Now as they finish. */
+/** What the sidebar saw last: each row's status, the rows kept in Now as they finish, and when each stopped working. */
 export interface Finishing {
   status: ReadonlyMap<string, SidebarSession["status"]>;
   linger: ReadonlySet<string>;
+  /** Row key → when this window saw it stop working (its file's time may not be read yet). */
+  touched: ReadonlyMap<string, number>;
 }
 
 const working = isWorking;
@@ -76,24 +105,38 @@ export function nextFinishing(
   prev: Finishing,
   sessions: readonly SidebarSession[],
   unread: ReadonlySet<string>,
+  nowMs = Date.now(),
 ): Finishing {
   const status = new Map<string, SidebarSession["status"]>();
   const linger = new Set<string>();
+  const touched = new Map<string, number>();
+  for (const [k, at] of prev.touched) if (at > nowMs - NOW_KEEP_MS) touched.set(k, at);
   for (const s of sessions) {
     status.set(s.key, s.status);
+    const stopped = working(prev.status.get(s.key)) && !working(s.status);
+    if (stopped) touched.set(s.key, nowMs);
     if (s.here || isLive(s, unread)) continue;
-    if (prev.linger.has(s.key) || (working(prev.status.get(s.key)) && !working(s.status)))
-      linger.add(s.key);
+    if (prev.linger.has(s.key) || stopped) linger.add(s.key);
   }
   const sameStatus =
     status.size === prev.status.size && [...status].every(([k, v]) => prev.status.get(k) === v);
   const sameLinger =
     linger.size === prev.linger.size && [...linger].every((k) => prev.linger.has(k));
-  if (sameStatus && sameLinger) return prev;
-  return { status: sameStatus ? prev.status : status, linger: sameLinger ? prev.linger : linger };
+  const sameTouched =
+    touched.size === prev.touched.size && [...touched].every(([k, v]) => prev.touched.get(k) === v);
+  if (sameStatus && sameLinger && sameTouched) return prev;
+  return {
+    status: sameStatus ? prev.status : status,
+    linger: sameLinger ? prev.linger : linger,
+    touched: sameTouched ? prev.touched : touched,
+  };
 }
 
-/** Pure: the open session's hold: kept from when it became this window's, dropped once it isn't. */
+/**
+ * Pure: the open session's hold: kept from when it became this window's, so
+ * opening it doesn't move it; dropped once it isn't. Once it starts working
+ * (you sent it something) it moves to Now and is held there.
+ */
 export function nextHeld(
   prev: Held,
   sessions: readonly SidebarSession[],
@@ -102,7 +145,7 @@ export function nextHeld(
   const next = new Map<string, Placement>();
   for (const s of sessions) {
     if (!s.here) continue;
-    next.set(s.key, prev.get(s.key) ?? place(s));
+    next.set(s.key, working(s.status) ? "now" : (prev.get(s.key) ?? place(s)));
   }
   const same = next.size === prev.size && [...next].every(([k, v]) => prev.get(k) === v);
   return same ? prev : next;
@@ -124,9 +167,7 @@ export function inProjectOrder(
 function nowRank(s: SidebarSession): number {
   if (needsYou(s.status)) return 0;
   if (s.status === "run") return 1;
-  if (s.status === "bad" || s.status === "limited") return 2;
-  if (s.status === "ok") return 3;
-  return 4;
+  return 2;
 }
 
 /** Pure: the Code sidebar's sections. `nowMs` is for tests. */
@@ -135,12 +176,14 @@ export function arrangeSidebar({
   unread,
   held = new Map(),
   linger = new Set(),
+  touched = new Map(),
   nowMs = Date.now(),
 }: {
   projects: readonly SidebarProject[];
   unread: ReadonlySet<string>;
   held?: Held;
   linger?: ReadonlySet<string>;
+  touched?: ReadonlyMap<string, number>;
   nowMs?: number;
 }): ArrangedSidebar {
   const now: ModeRow[] = [];
@@ -148,11 +191,21 @@ export function arrangeSidebar({
   const active: ProjectSlice[] = [];
   const quiet: ProjectSlice[] = [];
   const cutoff = nowMs - RECENT_MS;
+  let expiresMs: number | null = null;
   for (const project of projects) {
     const home: SidebarSession[] = [];
     const nowCounts = { ask: 0, run: 0 };
     for (const session of project.sessions) {
-      const place = held.get(session.key) ?? placementOf(session, unread, linger);
+      const place = held.get(session.key) ?? placementOf(session, unread, linger, touched, nowMs);
+      const keptOnly =
+        !held.has(session.key) &&
+        !isLive(session, unread) &&
+        !linger.has(session.key) &&
+        isKept(session, touched, nowMs);
+      if (keptOnly) {
+        const leaves = touchedAt(session, touched)! + NOW_KEEP_MS;
+        expiresMs = expiresMs === null ? leaves : Math.min(expiresMs, leaves);
+      }
       if (place === "now") {
         now.push({ session, project });
         if (needsYou(session.status)) nowCounts.ask++;
@@ -182,7 +235,12 @@ export function arrangeSidebar({
     if (recent.length > 0 || live || fresh) active.push(slice);
     else quiet.push(slice);
   }
+  // Needs you, then working, then the most recently worked in.
   const rank = new Map(now.map((r, i) => [r, i]));
-  now.sort((a, b) => nowRank(a.session) - nowRank(b.session) || rank.get(a)! - rank.get(b)!);
-  return { now, pinned, active, quiet };
+  const at = (r: ModeRow): number => touchedAt(r.session, touched) ?? -Infinity;
+  now.sort(
+    (a, b) =>
+      nowRank(a.session) - nowRank(b.session) || at(b) - at(a) || rank.get(a)! - rank.get(b)!,
+  );
+  return { now, pinned, expiresMs, active, quiet };
 }

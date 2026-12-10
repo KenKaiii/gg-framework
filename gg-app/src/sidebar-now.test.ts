@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  NOW_KEEP_MS,
   RECENT_MS,
   arrangeSidebar,
   inProjectOrder,
@@ -23,8 +24,8 @@ function row(key: string, over: Partial<SidebarSession> = {}): SidebarSession {
     windowLabel: null,
     here: false,
     mode: "code",
-    when: "1h ago",
-    activeMs: NOW - HOUR,
+    when: "3h ago",
+    activeMs: NOW - 3 * HOUR,
     ...over,
   };
 }
@@ -47,7 +48,7 @@ describe("arrangeSidebar", () => {
     expect(out.active.find((s) => s.project === b)?.nowCounts).toEqual({ ask: 1, run: 0 });
   });
 
-  it("keeps finished sessions in Now only while unread", () => {
+  it("keeps finished sessions worked in long ago in Now only while unread", () => {
     const done = row("done");
     const failed = row("failed", { status: "bad" });
     const p = project("a", [done, failed]);
@@ -56,7 +57,8 @@ describe("arrangeSidebar", () => {
       unread: new Set(["/s/done.jsonl", "/s/failed.jsonl"]),
       nowMs: NOW,
     });
-    expect(keys(unread.now)).toEqual(["failed", "done"]);
+    // Worked in at the same time: they keep the project's order.
+    expect(keys(unread.now)).toEqual(["done", "failed"]);
     const read = arrangeSidebar({ projects: [p], unread: new Set(), nowMs: NOW });
     expect(read.now).toEqual([]);
     expect(read.active[0]?.recent.map((s) => s.key)).toEqual(["done", "failed"]);
@@ -68,11 +70,11 @@ describe("arrangeSidebar", () => {
     expect(keys(out.now)).toEqual(["window:w2"]);
   });
 
-  it("orders Now: needs you, working, failed, done, then new", () => {
+  it("orders Now: needs you, working, then most recently worked in", () => {
     const p = project("a", [
-      row("new", { path: null, status: "idle", windowLabel: "w" }),
-      row("ok"),
-      row("bad", { status: "bad" }),
+      row("new", { path: null, status: "idle", windowLabel: "w", activeMs: undefined }),
+      row("ok", { activeMs: NOW - 4 * HOUR }),
+      row("bad", { status: "bad", activeMs: NOW - 3 * HOUR }),
       row("run", { status: "run" }),
       row("ask", { status: "ask" }),
     ]);
@@ -165,15 +167,20 @@ describe("nextHeld", () => {
     const opened = row("a", { here: true });
     const held = nextHeld(new Map(), [opened], place);
     expect([...held]).toEqual([["a", "project"]]);
-    // It starts working: it stays where it was.
+    // Just reading it: it stays where it was.
+    expect(nextHeld(held, [opened], place)).toBe(held);
+    // You send it something: it moves to Now and stays there while open.
     const working = nextHeld(held, [{ ...opened, status: "run" }], place);
-    expect(working).toBe(held);
+    expect([...working]).toEqual([["a", "now"]]);
+    expect([...nextHeld(working, [opened], place)]).toEqual([["a", "now"]]);
     expect(nextHeld(working, [{ ...opened, here: false, status: "run" }], place).size).toBe(0);
   });
 
   it("keeps a session left unsent listed in its project, past the recent cap", () => {
     const old = Date.now() - RECENT_MS * 2;
-    const sessions = [1, 2, 3, 4].map((n) => row(`s${n}`, { activeMs: Date.now() - n }));
+    const sessions = [1, 2, 3, 4].map((n) =>
+      row(`s${n}`, { activeMs: Date.now() - NOW_KEEP_MS - n }),
+    );
     const parked = row("new", { status: "idle", parked: true, activeMs: old });
     const { now, active } = arrangeSidebar({
       projects: [project("p", [parked, ...sessions])],
@@ -191,7 +198,11 @@ describe("nextHeld", () => {
 });
 
 describe("nextFinishing", () => {
-  const empty = { status: new Map(), linger: new Set<string>() };
+  const empty = {
+    status: new Map(),
+    linger: new Set<string>(),
+    touched: new Map<string, number>(),
+  };
 
   it("keeps a session that just finished in Now until its unread mark lands", () => {
     const working = nextFinishing(empty, [row("a", { status: "run" })], new Set());
@@ -236,5 +247,67 @@ describe("tileStatus", () => {
     expect(tileStatus(["plan", "limited", "ok"])).toBe("limited");
     expect(tileStatus(["run", "plan"])).toBe("plan");
     expect(tileStatus(["run", "ok", "bad", "stop", "idle"])).toBeNull();
+  });
+});
+
+describe("Now's two hours", () => {
+  it("keeps a read session in Now for two hours after it was last worked in", () => {
+    const p = project("a", [
+      row("fresh", { activeMs: NOW - HOUR }),
+      row("stale", { activeMs: NOW - NOW_KEEP_MS - 1 }),
+    ]);
+    const out = arrangeSidebar({ projects: [p], unread: new Set(), nowMs: NOW });
+    expect(keys(out.now)).toEqual(["fresh"]);
+    expect(out.active[0]?.recent.map((s) => s.key)).toEqual(["stale"]);
+    expect(out.expiresMs).toBe(NOW - HOUR + NOW_KEEP_MS);
+    const later = arrangeSidebar({ projects: [p], unread: new Set(), nowMs: NOW + HOUR });
+    expect(later.now).toEqual([]);
+    expect(later.expiresMs).toBeNull();
+  });
+
+  it("counts a session this window saw finish before its file's time is read", () => {
+    const working = nextFinishing(
+      { status: new Map(), linger: new Set(), touched: new Map() },
+      [row("a", { status: "run" })],
+      new Set(),
+      NOW,
+    );
+    const done = nextFinishing(working, [row("a")], new Set(), NOW);
+    expect([...done.touched]).toEqual([["a", NOW]]);
+    const out = arrangeSidebar({
+      projects: [project("p", [row("a")])],
+      unread: new Set(),
+      touched: done.touched,
+      nowMs: NOW + HOUR,
+    });
+    expect(keys(out.now)).toEqual(["a"]);
+    // Two hours on, it's dropped.
+    expect(nextFinishing(done, [row("a")], new Set(), NOW + NOW_KEEP_MS).touched.size).toBe(0);
+  });
+
+  it("lists the most recently worked in first, and leaves pinned ones in Pinned", () => {
+    const p = project("a", [
+      row("older", { activeMs: NOW - 90 * 60 * 1000 }),
+      row("newer", { activeMs: NOW - 10 * 60 * 1000 }),
+      row("pin", { pinned: true, activeMs: NOW - 5 * 60 * 1000 }),
+    ]);
+    const out = arrangeSidebar({ projects: [p], unread: new Set(), nowMs: NOW });
+    expect(keys(out.now)).toEqual(["newer", "older"]);
+    expect(keys(out.pinned)).toEqual(["pin"]);
+  });
+
+  it("moves the open session to Now as soon as it starts working", () => {
+    const unread = new Set<string>();
+    const place = (s: SidebarSession) => placementOf(s, unread, new Set(), new Map(), NOW);
+    const opened = row("here", { here: true, windowLabel: "main" });
+    const held = nextHeld(new Map(), [opened], place);
+    const sent = { ...opened, status: "run" as const };
+    const out = arrangeSidebar({
+      projects: [project("a", [sent])],
+      unread,
+      held: nextHeld(held, [sent], place),
+      nowMs: NOW,
+    });
+    expect(keys(out.now)).toEqual(["here"]);
   });
 });
