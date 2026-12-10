@@ -1,5 +1,11 @@
 # @kenkaiiii/gg-core
 
+## 7.13.2
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.13.2
+
 ## 7.13.1
 
 ### Patch Changes

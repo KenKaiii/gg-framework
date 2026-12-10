@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.13.2
+
+### Patch Changes
+
+- Let a paired phone start a New session and list or delete a Play captain's memory entries.
+  - @kenkaiiii/gg-ai@7.13.2
+  - @kenkaiiii/gg-agent@7.13.2
+  - @kenkaiiii/gg-core@7.13.2
+  - @kenkaiiii/gg-engine@7.13.2
+  - @kenkaiiii/gg-protocol@7.13.2
+
 ## 7.13.1
 
 ### Patch Changes
