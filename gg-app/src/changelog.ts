@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.146.0",
+    date: "2026-12-10",
+    items: [
+      "Your captain's updates in `Play` now stay put. A message it wrote to you mid-task used to vanish the second it reached for its next tool. Now every word it says stays right where you read it.",
+      "Your `Play` channels are yours to arrange. Drag any channel, or press `Alt+Up` and `Alt+Down`, to put it exactly where you want, and it stays that way in every window. Each one wears its proper `#` name in the sidebar too.",
+      "Every critter in Play now has a face of its own. A coder never shows up as a twin of another channel's captain, so you can tell your whole crew apart at a glance.",
+      "GG Coder opens lighter and quicker. I trimmed the first load by fetching the `Brain` panel and plan review only when you actually open them.",
+    ],
+  },
+  {
     version: "0.145.2",
     date: "2026-12-10",
     items: [
