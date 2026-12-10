@@ -69,6 +69,7 @@ GG Coder 是一款桌面编程 agent，让你已经付费的 AI 订阅发挥更�
 - **GG Goals：** 交出一个完整目标，由一组 worker 帮你完成。
 - **Chat：** 能记住上下文的对话。
 - **GG Motion：** 把你的想法变成视频。
+- **iPhone 版 GG Coder：** 把智能体装进口袋。随时随地回答、批准或叫停。[在 TestFlight 加入测试](https://testflight.apple.com/join/gHGMuU1K)。
 
 ## 快速开始
 

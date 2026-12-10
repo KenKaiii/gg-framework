@@ -69,6 +69,7 @@ GG Coder est un agent de code pour ordinateur qui tire davantage de l'abonnement
 - **GG Goals :** confiez un objectif entier, une équipe de workers le mène à bien.
 - **Chat :** des conversations qui se souviennent du contexte.
 - **GG Motion :** transforme vos idées en vidéos.
+- **GG Coder pour iPhone :** vos agents dans votre poche. Répondez, approuvez et arrêtez-les où que vous soyez. [Rejoindre la bêta sur TestFlight](https://testflight.apple.com/join/gHGMuU1K).
 
 ## Démarrer
 

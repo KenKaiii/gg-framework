@@ -69,6 +69,7 @@ GG Coder は、すでに払っている AI サブスクリプションからよ�
 - **GG Goals：** 目標をまるごと任せれば、ワーカーのチームが最後までやり遂げます。
 - **Chat：** 文脈を覚えている会話。
 - **GG Motion：** アイデアを動画にします。
+- **iPhone 版 GG Coder：** エージェントをポケットに。どこからでも回答、承認、停止できます。[TestFlight でベータに参加](https://testflight.apple.com/join/gHGMuU1K)。
 
 ## はじめに
 

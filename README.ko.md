@@ -69,6 +69,7 @@ GG Coder는 이미 결제하고 있는 AI 구독을 더 알차게 쓰게 해 주
 - **GG Goals:** 목표 전체를 맡기면 워커 팀이 끝까지 해냅니다.
 - **Chat:** 맥락을 기억하는 대화.
 - **GG Motion:** 아이디어를 영상으로 만들어 줍니다.
+- **iPhone용 GG Coder:** 에이전트를 주머니 속에. 어디서든 답하고, 승인하고, 멈출 수 있습니다. [TestFlight 베타 참여](https://testflight.apple.com/join/gHGMuU1K).
 
 ## 시작하기
 

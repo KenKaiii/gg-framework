@@ -69,6 +69,7 @@ GG Coder es un agente de programación de escritorio que saca más partido a la 
 - **GG Goals:** entrega un objetivo completo y un equipo de workers lo lleva hasta el final.
 - **Chat:** conversaciones que recuerdan el contexto.
 - **GG Motion:** convierte tus ideas en vídeos.
+- **GG Coder para iPhone:** tus agentes en el bolsillo. Responde, aprueba y detenlos desde cualquier lugar. [Únete a la beta en TestFlight](https://testflight.apple.com/join/gHGMuU1K).
 
 ## Primeros pasos
 
