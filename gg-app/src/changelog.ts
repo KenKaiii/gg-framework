@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.145.2",
+    date: "2026-12-10",
+    items: [
+      "Your desktop and your `Phone` finally talk in perfect sync. Replies no longer stutter into doubled, jumbled words when you hop away from a chat your phone has open and come back, and anything you send from your phone now pops up on the desktop the instant you hit send. No more switching away and back just to see your own message.",
+    ],
+  },
+  {
     version: "0.145.1",
     date: "2026-12-10",
     items: [
