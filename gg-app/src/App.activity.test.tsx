@@ -97,11 +97,13 @@ function harness(history: HistoryEntry[] = []): { emit: (event: SidecarEvent) =>
 
 // The app boots (state, history, models) before the first row shows; a loaded suite (or CI runner) is slow.
 const APP_BOOT_MS = 5_000;
+// A test chains up to three of those waits, so its own limit must outlast them or they never get used.
+const TEST_MS = 4 * APP_BOOT_MS;
 const ev = (type: string, data: Record<string, unknown> = {}): SidecarEvent =>
   ({ type, data }) as SidecarEvent;
 const word = () => document.querySelector(".working-word")?.textContent ?? null;
 
-describe("GG's activity in the chat", () => {
+describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
   it("reopens a session's tool calls as a folded block that opens to its rows", async () => {
     harness([
       { role: "user", text: "fix the build", at: 1_000 },
