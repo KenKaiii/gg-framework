@@ -873,10 +873,12 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         case "run_stopped":
           pushItem({ kind: "info", id: nextId(), text: stoppedText(d.source as string | null) });
           break;
-        case "live_preview_prompt": {
-          // Sent from the live preview chat on the running web app: show the
-          // typed words and the picked element, not the context block the agent
-          // receives (core/live-preview.ts in ggcoder).
+        case "live_preview_prompt":
+        case "phone_prompt": {
+          // Sent from the live preview chat on the running web app, or from a
+          // paired phone: no window sent it, so its bubble arrives here. A preview
+          // message shows the typed words and the picked element, not the context
+          // block the agent receives (core/live-preview.ts in ggcoder).
           const text = typeof d.text === "string" ? d.text : "";
           const element = typeof d.element === "string" && d.element ? d.element : null;
           const chips: AttachmentChip[] = element ? [{ kind: "file", name: element }] : [];

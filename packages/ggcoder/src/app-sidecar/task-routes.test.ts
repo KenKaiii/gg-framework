@@ -290,6 +290,42 @@ describe("live preview prompts", () => {
   });
 });
 
+describe("phone prompts", () => {
+  it("announces a phone's message so the desktop window shows its bubble", async () => {
+    const { ctx, prompts } = harness([]);
+    await post(handlePromptRoutes, ctx, "/prompt", {
+      text: "how's it going?",
+      attachments: [
+        { kind: "file", name: "spec.pdf", mediaType: "application/pdf", data: "JVBERi0x" },
+      ],
+      meta: { origin: "phone" },
+    });
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    expect(ctx.broadcast).toHaveBeenCalledWith("phone_prompt", {
+      text: "how's it going?",
+      queued: false,
+      attachments: [{ kind: "file", name: "spec.pdf" }],
+    });
+  });
+
+  it("announces a queued phone message too", async () => {
+    const { ctx } = harness([]);
+    ctx.running = true;
+    await post(handlePromptRoutes, ctx, "/prompt", {
+      text: "also this",
+      meta: { origin: "phone" },
+    });
+    expect(ctx.broadcast).toHaveBeenCalledWith("phone_prompt", { text: "also this", queued: true });
+  });
+
+  it("doesn't announce the window's own messages: it shows them itself", async () => {
+    const { ctx, prompts } = harness([]);
+    await post(handlePromptRoutes, ctx, "/prompt", { text: "hello" });
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    expect(ctx.broadcast).not.toHaveBeenCalledWith("phone_prompt", expect.anything());
+  });
+});
+
 describe("POST /knowledge/switch", () => {
   it("turns project knowledge off and on for the session's project", async () => {
     const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "knowledge-route-"));

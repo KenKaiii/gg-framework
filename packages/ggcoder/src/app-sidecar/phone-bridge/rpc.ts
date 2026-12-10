@@ -94,6 +94,15 @@ export function matchRoute(method: string, path: string): Rule | null {
   return null;
 }
 
+/** A message the phone sends the agent is marked as the phone's, whatever the phone app sent. */
+export function phoneBody(method: string, path: string, body: unknown): unknown {
+  if (method !== "POST" || path !== "/prompt") return body;
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return body;
+  const { meta } = body as { meta?: unknown };
+  const base = typeof meta === "object" && meta !== null && !Array.isArray(meta) ? meta : {};
+  return { ...body, meta: { ...base, origin: "phone" } };
+}
+
 export interface DaemonAddress {
   port: number;
   token: string;

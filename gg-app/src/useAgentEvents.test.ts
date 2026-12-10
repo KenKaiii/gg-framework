@@ -182,6 +182,26 @@ describe("useAgentEvents", () => {
     ]);
   });
 
+  it("shows a message sent from the phone as a user bubble", () => {
+    const { hook, getItems } = setup();
+    act(() =>
+      hook.result.current.handleEvent(
+        ev("phone_prompt", {
+          text: "how's it going?",
+          queued: false,
+          attachments: [{ kind: "file", name: "spec.pdf" }],
+        }),
+      ),
+    );
+    expect(getItems()).toEqual([
+      expect.objectContaining({
+        kind: "user",
+        text: "how's it going?",
+        attachments: [{ kind: "file", name: "spec.pdf" }],
+      }),
+    ]);
+  });
+
   it("updates task activity before an autopilot delegate consumes its event", () => {
     const { hook, deps } = setup(
       () => false,

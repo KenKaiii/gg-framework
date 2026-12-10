@@ -48,7 +48,21 @@ pub(crate) fn drain_sse_frames(buf: &mut Vec<u8>) -> Vec<String> {
     frames
 }
 
-/// Run `emit` only while `label` still shows `session_id`; says whether it ran.
+/// Whether `label` still shows the session this bridge was started for. The
+/// generation matters too: a window that leaves a session a phone keeps alive
+/// and comes back gets a new bridge, and the old one must not deliver as well.
+pub(crate) fn bridge_is_current(
+    map: &Mutex<HashMap<String, WindowSession>>,
+    label: &str,
+    session_id: &str,
+    generation: u64,
+) -> bool {
+    map.lock_or_recover()
+        .get(label)
+        .is_some_and(|w| w.generation == generation && w.session_id.as_deref() == Some(session_id))
+}
+
+/// Run `emit` only while `label` still shows this bridge's session; says whether it ran.
 /// The registry is unlocked BEFORE `emit`: handing a frame to the webview is
 /// not instant, and holding the registry across it made every proxy command's
 /// `session_for` wait on stream traffic.
@@ -56,14 +70,10 @@ pub(crate) fn emit_to_current_session(
     map: &Mutex<HashMap<String, WindowSession>>,
     label: &str,
     session_id: &str,
+    generation: u64,
     emit: impl FnOnce(),
 ) -> bool {
-    let current = map
-        .lock_or_recover()
-        .get(label)
-        .and_then(|w| w.session_id.as_deref())
-        == Some(session_id);
-    if !current {
+    if !bridge_is_current(map, label, session_id, generation) {
         return false;
     }
     emit();
@@ -80,6 +90,7 @@ pub(crate) fn start_event_bridge(
     label: String,
     port: u16,
     session_id: String,
+    generation: u64,
 ) {
     // Its own client, not the shared proxy one: that bounds every request
     // (`SIDECAR_REQUEST_TIMEOUT`), and this stream is long-lived by design.
@@ -93,8 +104,7 @@ pub(crate) fn start_event_bridge(
             // is by id now (the daemon port is shared across all windows).
             {
                 let state: State<Windows> = app.state();
-                let map = state.map.lock_or_recover();
-                if map.get(&label).and_then(|w| w.session_id.clone()) != Some(session_id.clone()) {
+                if !bridge_is_current(&state.map, &label, &session_id, generation) {
                     log::debug!("event bridge for {label} session {session_id} retired");
                     return;
                 }
@@ -130,6 +140,7 @@ pub(crate) fn start_event_bridge(
                                             &state.map,
                                             &label,
                                             &session_id,
+                                            generation,
                                             || {
                                                 let _ = app.emit_to(
                                                     EventTarget::webview_window(label.clone()),
@@ -156,7 +167,7 @@ pub(crate) fn start_event_bridge(
             // and never deliver an old session's disconnect to its replacement.
             {
                 let state: State<Windows> = app.state();
-                if !emit_to_current_session(&state.map, &label, &session_id, || {
+                if !emit_to_current_session(&state.map, &label, &session_id, generation, || {
                     let _ = app.emit_to(
                         EventTarget::webview_window(label.clone()),
                         "agent-event",
@@ -205,6 +216,7 @@ mod tests {
             "main".to_string(),
             WindowSession {
                 session_id: session_id.map(str::to_string),
+                generation: 1,
                 ..Default::default()
             },
         )]))
@@ -214,7 +226,7 @@ mod tests {
     fn a_frame_is_emitted_with_the_registry_unlocked() {
         let map = registry(Some("sid-1"));
         let mut emitted = false;
-        assert!(emit_to_current_session(&map, "main", "sid-1", || {
+        assert!(emit_to_current_session(&map, "main", "sid-1", 1, || {
             assert!(
                 map.try_lock().is_ok(),
                 "the window registry is locked while a frame is handed to the webview"
@@ -229,7 +241,7 @@ mod tests {
         let map = registry(Some("sid-2"));
         // The window moved to another session mid-run: the old stream's frames
         // must not land in the new one.
-        assert!(!emit_to_current_session(&map, "main", "sid-1", || {
+        assert!(!emit_to_current_session(&map, "main", "sid-1", 1, || {
             panic!("a frame for a retired session was emitted")
         }));
         // A window with no session yet, or one that is gone, is no target either.
@@ -237,11 +249,24 @@ mod tests {
             &registry(None),
             "main",
             "sid-1",
+            1,
             || { panic!("a frame was emitted for a window without a session") }
         ));
-        assert!(!emit_to_current_session(&map, "closed", "sid-2", || {
+        assert!(!emit_to_current_session(&map, "closed", "sid-2", 1, || {
             panic!("a frame was emitted for a window that is gone")
         }));
+    }
+
+    #[test]
+    fn a_bridge_from_an_earlier_visit_to_the_same_session_is_dropped() {
+        // The window left a session a phone kept alive, then came back to it:
+        // generation 1's bridge is still connected, generation 2 has its own.
+        let map = registry(Some("sid-1"));
+        map.lock_or_recover().get_mut("main").unwrap().generation = 2;
+        assert!(!emit_to_current_session(&map, "main", "sid-1", 1, || {
+            panic!("the earlier bridge delivered a frame a second time")
+        }));
+        assert!(emit_to_current_session(&map, "main", "sid-1", 2, || {}));
     }
 
     // ── SSE frame decoding (drain_sse_frames) ────────────────────────────────

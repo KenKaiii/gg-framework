@@ -134,7 +134,7 @@ class FakeSocket {
 const TOKEN = "daemon-token";
 let daemon: http.Server;
 let port: number;
-const seen: { method: string; url: string; session: string | undefined }[] = [];
+const seen: { method: string; url: string; session: string | undefined; body: string }[] = [];
 
 function startDaemon(): Promise<void> {
   daemon = http.createServer((req, res) => {
@@ -143,7 +143,9 @@ function startDaemon(): Promise<void> {
       return;
     }
     const session = req.headers["x-gg-session"] as string | undefined;
-    seen.push({ method: req.method!, url: req.url!, session });
+    const entry = { method: req.method!, url: req.url!, session, body: "" };
+    seen.push(entry);
+    req.on("data", (chunk: Buffer) => (entry.body += chunk.toString("utf8")));
     if (req.url?.startsWith("/events?session=s1")) {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(`retry: 1000\n\n`);
@@ -155,14 +157,16 @@ function startDaemon(): Promise<void> {
       res.writeHead(404).end();
       return;
     }
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(
-      JSON.stringify({
-        url: req.url,
-        session,
-        big: req.url === "/history" ? "x".repeat(900_000) : undefined,
-      }),
-    );
+    req.on("end", () => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          url: req.url,
+          session,
+          big: req.url === "/history" ? "x".repeat(900_000) : undefined,
+        }),
+      );
+    });
   });
   return new Promise((resolve) =>
     daemon.listen(0, "127.0.0.1", () => {
@@ -449,6 +453,12 @@ describe("phone bridge", () => {
     expect(renamed.body).toMatchObject({ url: "/play/channels/web" });
     expect(seen.find((s) => s.url === "/play/channels/web")?.method).toBe("PATCH");
     expect(await phone.req(9, "GET", "/progress")).toMatchObject({ status: 403 });
+    // A message to the agent is marked as the phone's, so the desktop window shows its bubble.
+    await phone.req(10, "POST", "/prompt", { session: "s1", body: { text: "hey", meta: {} } });
+    expect(JSON.parse(seen.find((s) => s.url === "/prompt")!.body)).toEqual({
+      text: "hey",
+      meta: { origin: "phone" },
+    });
 
     phone.send({ t: "sub", session: "s1" });
     const ready = await phone.until((m) => m.t === "evt");

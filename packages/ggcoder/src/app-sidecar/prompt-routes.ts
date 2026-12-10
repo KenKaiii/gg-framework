@@ -208,16 +208,24 @@ export function handlePromptRoutes(
                 },
               ],
         );
-        const announceLivePreview = (queued: boolean): void => {
+        // Like the app's own bubble: images as thumbnails, other files as name chips.
+        const bubbleMedia = {
+          ...(images.length > 0 ? { images } : {}),
+          ...(chips.length > 0 ? { attachments: chips } : {}),
+        };
+        const announcePrompt = (queued: boolean): void => {
+          // A phone's message: the desktop window didn't send it, so its bubble arrives here.
+          if (meta?.origin === "phone" && !livePreview) {
+            ctx.broadcast("phone_prompt", { text: typed, queued, ...bubbleMedia });
+            return;
+          }
           // The app's own preview panel shows its message itself; this is for the browser chat.
           if (!livePreview || livePreview.inApp) return;
           ctx.broadcast("live_preview_prompt", {
             text: typed,
             element: livePreview.element ? livePreviewChip(livePreview.element) : null,
             queued,
-            // Like the app's own bubble: images as thumbnails, other files as name chips.
-            ...(images.length > 0 ? { images } : {}),
-            ...(chips.length > 0 ? { attachments: chips } : {}),
+            ...bubbleMedia,
           });
         };
         // Before the run checks below, so the run claim stays synchronous with them.
@@ -273,7 +281,7 @@ export function handlePromptRoutes(
             preparedForAsk ??
             (attachments.length > 0 ? await prepareAttachments(ctx.cwd, attachments) : []);
           const count = ctx.session.queueMessage(text, prepared, { answeredAsk: answersAsk });
-          announceLivePreview(true);
+          announcePrompt(true);
           ctx.broadcast("queued", { count, messages: ctx.session.listQueuedMessages() });
           json(res, 202, { queued: true, count });
           void recordPromptTrophies(ctx, {
@@ -360,7 +368,7 @@ export function handlePromptRoutes(
         ctx.clearPendingPlan();
         const assistantsBefore = countAssistantMessages(ctx.session.getMessages());
         const messagesBefore = ctx.session.getMessages().length;
-        announceLivePreview(false);
+        announcePrompt(false);
         await ctx.runAgent(
           text,
           async () => {

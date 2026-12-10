@@ -16,7 +16,13 @@ import { PhoneLink } from "./link.js";
 import { createLiveFeed } from "./live.js";
 import { DEFAULT_RELAY, PhoneRegistry } from "./pairing.js";
 import { RelayHostClient } from "./relay-client.js";
-import { daemonRequest, matchRoute, type DaemonAddress, type DaemonReply } from "./rpc.js";
+import {
+  daemonRequest,
+  matchRoute,
+  type DaemonAddress,
+  type DaemonReply,
+  phoneBody,
+} from "./rpc.js";
 import { subscribe, type Subscription } from "./subscriptions.js";
 
 /** What the daemon lends the bridge (implemented in app-sidecar.ts). */
@@ -272,7 +278,10 @@ export async function startPhoneBridge(opts: PhoneBridgeOptions) {
     else if (typeof session !== "string" || !opts.host.holds(session, holder)) {
       return { status: 409, body: { error: "Open this session first." } };
     }
-    return daemonRequest(opts.daemon, msg.method, msg.path, { session, body: msg.body });
+    return daemonRequest(opts.daemon, msg.method, msg.path, {
+      session,
+      body: phoneBody(msg.method, msg.path, msg.body),
+    });
   };
 
   const phoneRoute = async (holder: string, msg: PhoneRequest): Promise<DaemonReply> => {

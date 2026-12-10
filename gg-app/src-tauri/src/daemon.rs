@@ -585,7 +585,7 @@ pub(crate) async fn finish_window_session(
         cwd.display(),
         started_at.elapsed().as_millis()
     );
-    start_event_bridge(app.clone(), label.clone(), port, id);
+    start_event_bridge(app.clone(), label.clone(), port, id, generation);
     let _ = app.emit_to(EventTarget::webview_window(label), "sidecar-ready", port);
     Ok(())
 }
