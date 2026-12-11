@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.14.2
+
+### Patch Changes
+
+- Remove Telegram voice-note transcription and its heavy onnxruntime/transformers dependencies, shrinking installs and the desktop sidecar.
+  - @kenkaiiii/gg-ai@7.14.2
+  - @kenkaiiii/gg-agent@7.14.2
+  - @kenkaiiii/gg-core@7.14.2
+  - @kenkaiiii/gg-engine@7.14.2
+  - @kenkaiiii/gg-protocol@7.14.2
+
 ## 7.14.1
 
 ### Patch Changes
