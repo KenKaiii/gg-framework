@@ -90,6 +90,20 @@ const pickerShown = (): boolean =>
   screen.queryByRole("region", { name: "New goal" }) !== null;
 
 describe("switching modes over an open session", () => {
+  // Regression: only Play stayed lit; an open Code or Chat session lit nothing.
+  it("keeps the open session's mode lit on the rail", async () => {
+    openCodeSession();
+    render(<App />);
+    await screen.findByRole("button", { name: "More" });
+    await waitFor(() => expect(rail("Code").getAttribute("aria-current")).toBe("true"));
+    cleanup();
+    openCodeSession("chat");
+    render(<App />);
+    await screen.findByRole("button", { name: "More" });
+    await waitFor(() => expect(rail("Chat").getAttribute("aria-current")).toBe("true"));
+    expect(rail("Code").getAttribute("aria-current")).toBeNull();
+  });
+
   it("goes back to the open session when its own mode is picked again", async () => {
     openCodeSession();
     render(<App />);

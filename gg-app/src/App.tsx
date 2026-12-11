@@ -4344,13 +4344,14 @@ function App(): React.ReactElement {
   const railProps = useStableProps<IconRailProps>({
     unread: unreadViews,
     usage: railUsage,
+    // The mode whose list the sidebar shows stays lit, an open session's too.
     current: settingsShown
       ? "settings"
       : playOn || playOpening
         ? "play"
         : needsProject && entryView === "home"
           ? "new"
-          : pickedMode,
+          : sidebarView,
     newLabel: playOn ? NEW_LABEL.play : NEW_LABEL[sidebarView],
     onNewSession: () => {
       shell.closePeek();

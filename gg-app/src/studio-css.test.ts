@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import studioCss from "./Studio.css?raw";
 import previewCss from "./AppPreview.css?raw";
 import appCss from "./App.css?raw";
+import playCss from "./Play.css?raw";
 
 function ruleBody(css: string, selector: string): string | undefined {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -9,6 +10,21 @@ function ruleBody(css: string, selector: string): string | undefined {
 }
 
 describe("Studio window", () => {
+  // Regression: Play's coders were the captain's size, not Code's session rows.
+  it("sizes and insets a Play coder exactly as Code's session row and critter", () => {
+    const coder = ruleBody(playCss, ".play-coder") ?? "";
+    // .srow's geometry is split over several `.srow {` rules; read them all.
+    const srow = [...studioCss.matchAll(/^\.srow \{([^}]*)\}/gm)].map((m) => m[1]).join("");
+    for (const prop of ["margin", "padding"]) {
+      const want = new RegExp(`${prop}:\\s*([^;]+);`).exec(srow)?.[1];
+      expect(want).toBeTruthy();
+      expect(coder).toContain(`${prop}: ${want};`);
+    }
+    expect(coder).toMatch(/height:\s*30px/);
+    expect(ruleBody(studioCss, ".proj-critter")).toMatch(/width:\s*20px/);
+    expect(ruleBody(playCss, ".play-coder .play-av")).toMatch(/width:\s*20px;\s*height:\s*20px/);
+  });
+
   // Regression: the chip bar's enter grew to its measured height plus 12px,
   // but its padding is 15px here, so it snapped the last 3px as it ended.
   it("grows a composer chip bar to exactly its own height", () => {

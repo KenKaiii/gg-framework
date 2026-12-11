@@ -1953,6 +1953,7 @@ async function createSession(
     onTimeout: (prompt) => {
       log("WARN", "app-sidecar", "ask_user deadline passed; agent proceeding", { id: prompt.id });
       broadcast("ask_user_deferred", { id: prompt.id });
+      if (isPlaySession) deps.onPlayChange();
     },
     onClosed: (ids) => {
       broadcast("ask_user_closed", { ids });

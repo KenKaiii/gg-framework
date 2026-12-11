@@ -94,7 +94,7 @@ export async function buildPlayState(deps: PlayRoutesDeps): Promise<PlayState> {
   // Only live coders: a job running in the project, or one waiting there.
   const coderOf = (c: PlayChannel, project: string): PlayCoderState | null => {
     const mail = deps.mail.coder(c.id, project);
-    if (!mail.running && mail.queued === 0) return null;
+    if (!mail.running && mail.queued === 0) return carryingOn(c, project);
     const s = mail.sessionId ? live.find((l) => l.id === mail.sessionId) : undefined;
     const status: PlayCoderStatus = s?.awaitsUser()
       ? "asking"
@@ -103,6 +103,22 @@ export async function buildPlayState(deps: PlayRoutesDeps): Promise<PlayState> {
         : "queued";
     const sessionPath = mail.running ? (mail.sessionPath ?? s?.sessionPath() ?? null) : null;
     return { project, sessionPath, title: mail.title ?? "Job", status, queued: mail.queued };
+  };
+  // A coder whose job ended yet runs on (a late approval, or the user typing in it) or still asks.
+  const carryingOn = (c: PlayChannel, project: string): PlayCoderState | null => {
+    const s = live.find(
+      (l) =>
+        l.playChannelId === c.id &&
+        l.playProject !== null &&
+        samePath(l.playProject, project) &&
+        (l.isBusy() || l.awaitsUser() || l.openAsks().length > 0),
+    );
+    if (!s) return null;
+    const sessionPath = s.sessionPath() ?? null;
+    const job = [...c.jobs].reverse().find((j) => j.sessionPath === sessionPath);
+    const status: PlayCoderStatus =
+      s.awaitsUser() || (!s.isBusy() && s.openAsks().length > 0) ? "asking" : "working";
+    return { project, sessionPath, title: job?.title ?? "Job", status, queued: 0 };
   };
   const channelStates: PlayChannelState[] = channels.map((c) => {
     const { jobs: _jobs, ...rest } = c;

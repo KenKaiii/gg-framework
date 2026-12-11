@@ -215,6 +215,18 @@ describe("PlaySidebar", () => {
     ).toBeNull();
   });
 
+  // Regression: coders were drawn at the captain's size, flush with it.
+  it("draws a coder as Code's session row: one line, a project-sized critter, its unread a dot", () => {
+    sidebar();
+    const coder = screen.getByRole("button", { name: "site, Coder, 1 unread" });
+    expect(coder.classList.contains("play-coder")).toBe(true);
+    expect(coder.querySelector(".play-chip, .play-badge, .play-hd")).toBeNull();
+    expect(coder.querySelector(".proj-tile-mark")?.getAttribute("data-status")).toBe("ask");
+    const captain = screen.getByRole("button", { name: /^Kapitan/ });
+    expect(captain.classList.contains("play-coder")).toBe(false);
+    expect(captain.querySelector(".play-badge")?.textContent).toBe("1");
+  });
+
   it("moves a channel with Alt+Down on its heading, and remembers the order", () => {
     sidebar();
     expect(screen.getByRole("button", { name: "#crew", expanded: true })).toBeTruthy();
