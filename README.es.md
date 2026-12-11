@@ -40,7 +40,11 @@ GG Coder usa los mismos modelos potentes sin esa carga. El trabajo termina antes
 > [!NOTE]
 > **Más rápido no significa más tokens por segundo.** Todos los agentes de abajo usaron el mismo modelo, así que el modelo fue igual de rápido para todos. Lo que cambia es el agente: cuánto hace leer y escribir al modelo y cuántos pasos necesita para terminar. Menos de ambas cosas significa terminar antes y consumir menos.
 
+<img src="docs/art/readme-usage.webp" alt="Adónde va tu consumo: un agente inflado reenvía enormes instrucciones en cada petición, GG Coder solo una fracción y termina en menos peticiones" width="100%">
+
 En una carrera de 20 agentes con el mismo modelo, GG Coder terminó primero y consumió menos que nadie. Claude Code tardó un 39% más y consumió un 169% más para el mismo trabajo.
+
+<img src="docs/art/readme-race.webp" alt="Misma tarea, mismo modelo: GG Coder termina en 102 s por $0.014, Claude Code tarda 142 s y $0.037" width="100%">
 
 | Agente             | Tiempo hasta terminar | Consumo         |
 | ------------------ | --------------------- | --------------- |
@@ -73,6 +77,7 @@ En una carrera de 20 agentes con el mismo modelo, GG Coder terminó primero y co
 - **Publica bien, aunque estés empezando.** Programar es solo una parte. Revisiones con un clic de seguridad, cumplimiento normativo, protección de datos, accesibilidad, tests y más, para que no necesites saber qué pedir.
 - **Tus suscripciones.** Planes de Claude, ChatGPT, Kimi Code, MiniMax y MiMo, cualquier clave de API o modelos locales.
 - **Play:** un canal para todos tus proyectos. Su capitán pasa cada tarea a un coder en el proyecto correcto, vigila tu CI y tus pull requests, y espera tu aprobación antes de cualquier paso arriesgado.
+  <br><img src="docs/art/readme-play.webp" alt="Un canal de Play: el capitán pasa el arreglo a un coder, pregunta antes del push y luego informa" width="100%">
 - **GG Goals:** entrega un objetivo completo y un equipo de workers lo lleva hasta el final.
 - **Chat:** conversaciones que recuerdan el contexto.
 - **GG Motion:** convierte tus ideas en vídeos.

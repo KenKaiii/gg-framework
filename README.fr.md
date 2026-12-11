@@ -40,7 +40,11 @@ GG Coder utilise les mêmes modèles puissants, sans la surcharge. Le travail es
 > [!NOTE]
 > **Plus rapide ne veut pas dire plus de tokens par seconde.** Tous les agents ci-dessous utilisaient le même modèle, donc le modèle était aussi rapide pour chacun. Ce qui change, c'est l'agent : combien il fait lire et écrire au modèle, et combien d'étapes il lui faut pour finir. Moins des deux, c'est un travail fini plus tôt et moins de consommation.
 
+<img src="docs/art/readme-usage.webp" alt="Où part votre consommation : un agent surchargé renvoie d'énormes instructions à chaque requête, GG Coder une fraction et finit en moins de requêtes" width="100%">
+
 Dans une course de 20 agents sur le même modèle, GG Coder a fini premier en consommant le moins. Claude Code a mis 39 % de temps en plus et consommé 169 % de plus pour le même travail.
+
+<img src="docs/art/readme-race.webp" alt="Même tâche, même modèle : GG Coder finit en 102 s pour $0.014, Claude Code met 142 s pour $0.037" width="100%">
 
 | Agent              | Temps pour finir | Consommation     |
 | ------------------ | ---------------- | ---------------- |
@@ -73,6 +77,7 @@ Dans une course de 20 agents sur le même modèle, GG Coder a fini premier en co
 - **Livrez proprement, même en débutant.** Coder n'est qu'une partie du travail. Des vérifications en un clic pour la sécurité, la conformité, la protection des données, l'accessibilité, les tests et plus, pour que vous n'ayez pas besoin de savoir quoi demander.
 - **Vos abonnements.** Forfaits Claude, ChatGPT, Kimi Code, MiniMax et MiMo, toute clé API ou modèles locaux.
 - **Play :** un channel pour tous vos projets. Son capitaine confie chaque tâche à un coder dans le bon projet, surveille votre CI et vos pull requests, et attend votre accord avant toute action risquée.
+  <br><img src="docs/art/readme-play.webp" alt="Un channel Play : le capitaine confie le correctif à un coder, demande avant le push, puis fait son rapport" width="100%">
 - **GG Goals :** confiez un objectif entier, une équipe de workers le mène à bien.
 - **Chat :** des conversations qui se souviennent du contexte.
 - **GG Motion :** transforme vos idées en vidéos.

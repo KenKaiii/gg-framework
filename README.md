@@ -45,7 +45,11 @@ GG Coder runs the same powerful models without the bloat. The job gets done soon
 > [!NOTE]
 > **Faster doesn't mean more tokens per second.** Every agent below ran the same model, so the model itself was equally fast for all of them. What differs is the agent: how much it makes the model read and write, and how many steps it takes to finish. Less of both gets the job done sooner and uses less.
 
+<img src="docs/art/readme-usage.webp" alt="Where your usage goes: a bloated agent re-sends huge built-in instructions with every request, GG Coder sends a sliver and finishes in fewer requests" width="100%">
+
 In a race of 20 agents on the same model, GG Coder finished first and used the least. Claude Code took 39% longer and used 169% more for the same work.
+
+<img src="docs/art/readme-race.webp" alt="Same task, same model: GG Coder finishes in 102 s for $0.014, Claude Code takes 142 s and $0.037" width="100%">
 
 | Agent              | Time to finish | Usage           |
 | ------------------ | -------------- | --------------- |
@@ -78,6 +82,7 @@ In a race of 20 agents on the same model, GG Coder finished first and used the l
 - **Ship it properly, even as a beginner.** Coding is only part of it. One-click checks for security, compliance, data safety, accessibility, tests and more, so you don't need to know what to ask for.
 - **Your subscriptions.** Claude, ChatGPT, Kimi Code, MiniMax and MiMo plans, any API key, or local models.
 - **Play:** one channel for all your projects. Its captain hands each job to a coder in the right project, watches your CI and pull requests, and stops for your approval before anything risky.
+  <br><img src="docs/art/readme-play.webp" alt="A Play channel: the captain hands the fix to a coder, asks before pushing, then reports back" width="100%">
 - **GG Goals:** hand over a whole goal; a team of workers sees it through.
 - **Chat:** conversations that remember context.
 - **GG Motion:** turns your ideas into videos.

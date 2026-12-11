@@ -40,7 +40,11 @@ O GG Coder usa os mesmos modelos poderosos, sem o peso. O trabalho termina antes
 > [!NOTE]
 > **Mais rápido não significa mais tokens por segundo.** Todos os agentes abaixo usaram o mesmo modelo, então o modelo foi igualmente rápido para todos. O que muda é o agente: quanto ele faz o modelo ler e escrever, e quantos passos leva para terminar. Menos das duas coisas significa terminar antes e gastar menos.
 
+<img src="docs/art/readme-usage.webp" alt="Para onde vai seu uso: um agente inchado reenvia instruções enormes a cada requisição, o GG Coder só uma fração e termina com menos requisições" width="100%">
+
 Numa corrida de 20 agentes no mesmo modelo, o GG Coder terminou primeiro e gastou menos. O Claude Code levou 39% mais tempo e gastou 169% a mais para o mesmo trabalho.
+
+<img src="docs/art/readme-race.webp" alt="Mesma tarefa, mesmo modelo: o GG Coder termina em 102 s por $0.014, o Claude Code leva 142 s e $0.037" width="100%">
 
 | Agente             | Tempo até terminar | Uso             |
 | ------------------ | ------------------ | --------------- |
@@ -73,6 +77,7 @@ Numa corrida de 20 agentes no mesmo modelo, o GG Coder terminou primeiro e gasto
 - **Lance do jeito certo, mesmo sendo iniciante.** Programar é só uma parte. Verificações com um clique de segurança, conformidade, proteção de dados, acessibilidade, testes e mais, para você não precisar saber o que pedir.
 - **Suas assinaturas.** Planos Claude, ChatGPT, Kimi Code, MiniMax e MiMo, qualquer chave de API ou modelos locais.
 - **Play:** um canal para todos os seus projetos. O capitão passa cada tarefa para um coder no projeto certo, acompanha seu CI e seus pull requests e espera sua aprovação antes de qualquer passo arriscado.
+  <br><img src="docs/art/readme-play.webp" alt="Um canal do Play: o capitão passa a correção para um coder, pergunta antes do push e depois relata" width="100%">
 - **GG Goals:** entregue um objetivo inteiro e uma equipe de workers leva até o fim.
 - **Chat:** conversas que lembram o contexto.
 - **GG Motion:** transforma suas ideias em vídeos.

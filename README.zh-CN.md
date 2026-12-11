@@ -40,7 +40,11 @@ GG Coder 用的是同样强大的模型，但没有这些冗余。活干得更�
 > [!NOTE]
 > **更快不等于每秒更多 token。** 下面所有 agent 用的都是同一个模型，模型本身对谁都一样快。差别在 agent：它让模型读写多少内容，以及完成任务要走多少步。两者都更少，活就干得更快，用量也更少。
 
+<img src="docs/art/readme-usage.webp" alt="用量都去哪了：臃肿的 agent 每次请求都重发庞大的指令，GG Coder 只发一小部分，用更少的请求完成" width="100%">
+
 在同一模型上比拼 20 个 agent，GG Coder 最先完成、用量最少。完成同样的工作，Claude Code 多花了 39% 的时间，多用了 169% 的用量。
+
+<img src="docs/art/readme-race.webp" alt="同样的任务、同样的模型：GG Coder 用 102 秒、$0.014 完成，Claude Code 用了 142 秒、$0.037" width="100%">
 
 | Agent              | 完成用时      | 用量            |
 | ------------------ | ------------- | --------------- |
@@ -73,6 +77,7 @@ GG Coder 用的是同样强大的模型，但没有这些冗余。活干得更�
 - **新手也能规范上线。** 写代码只是其中一部分。一键检查安全、合规、数据安全、无障碍、测试等，你不需要知道该问什么。
 - **用你自己的订阅。** Claude、ChatGPT、Kimi Code、MiniMax、MiMo 套餐，任意 API 密钥或本地模型。
 - **Play：** 一个频道管好你所有的项目。它的 captain 把每项任务交给对应项目里的 coder，盯着你的 CI 和 pull request，任何有风险的操作都会先等你批准。
+  <br><img src="docs/art/readme-play.webp" alt="一个 Play 频道：captain 把修复交给 coder，push 前先问你，然后汇报结果" width="100%">
 - **GG Goals：** 交出一个完整目标，由一组 worker 帮你完成。
 - **Chat：** 能记住上下文的对话。
 - **GG Motion：** 把你的想法变成视频。

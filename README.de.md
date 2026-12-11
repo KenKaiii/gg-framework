@@ -40,7 +40,11 @@ GG Coder nutzt dieselben starken Modelle ohne den Ballast. Die Arbeit ist schnel
 > [!NOTE]
 > **Schneller heißt nicht mehr Tokens pro Sekunde.** Alle Agents unten liefen auf demselben Modell, das Modell selbst war also für alle gleich schnell. Den Unterschied macht der Agent: wie viel er das Modell lesen und schreiben lässt und wie viele Schritte er bis zum Ziel braucht. Weniger von beidem heißt: schneller fertig und weniger Verbrauch.
 
+<img src="docs/art/readme-usage.webp" alt="Wohin dein Verbrauch geht: ein aufgeblähter Agent schickt bei jeder Anfrage riesige Anweisungen mit, GG Coder nur einen Bruchteil und braucht weniger Anfragen" width="100%">
+
 Im Rennen von 20 Agents auf demselben Modell war GG Coder als Erster fertig und hat am wenigsten verbraucht. Claude Code brauchte für dieselbe Arbeit 39 % länger und verbrauchte 169 % mehr.
+
+<img src="docs/art/readme-race.webp" alt="Gleiche Aufgabe, gleiches Modell: GG Coder ist in 102 s für $0.014 fertig, Claude Code braucht 142 s und $0.037" width="100%">
 
 | Agent              | Zeit bis fertig | Verbrauch        |
 | ------------------ | --------------- | ---------------- |
@@ -73,6 +77,7 @@ Im Rennen von 20 Agents auf demselben Modell war GG Coder als Erster fertig und 
 - **Sauber veröffentlichen, auch als Einsteiger.** Programmieren ist nur ein Teil. Prüfungen per Klick für Sicherheit, Compliance, Datensicherheit, Barrierefreiheit, Tests und mehr, damit du nicht wissen musst, wonach du fragen sollst.
 - **Deine Abos.** Claude-, ChatGPT-, Kimi-Code-, MiniMax- und MiMo-Pläne, jeder API-Schlüssel oder lokale Modelle.
 - **Play:** ein Channel für all deine Projekte. Sein Captain gibt jeden Job an einen Coder im richtigen Projekt, behält CI und Pull Requests im Blick und wartet vor allem Riskanten auf deine Freigabe.
+  <br><img src="docs/art/readme-play.webp" alt="Ein Play-Channel: der Captain gibt den Fix an einen Coder, fragt vor dem Push und meldet sich zurück" width="100%">
 - **GG Goals:** Übergib ein ganzes Ziel, ein Team von Workern zieht es durch.
 - **Chat:** Unterhaltungen, die sich an den Kontext erinnern.
 - **GG Motion:** macht aus deinen Ideen Videos.
