@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.148.1",
+    date: "2026-12-11",
+    items: [
+      "Your `Play` crew is easier to read at a glance. Coders now sit neatly tucked under their captain as slim one-line rows with a small critter, just like sessions under a project in `Code`. And a coder never vanishes from the sidebar again while it still has work going or a question for you, even when you approve something late.",
+      "Your rail always shows where you are. Open a `Code`, `Chat` or `Motion` session and its key stays lit, just like `Play` does.",
+      "Your phone now pings you the moment any run finishes, quick ones included, not just the long ones.",
+    ],
+  },
+  {
     version: "0.148.0",
     date: "2026-12-11",
     items: [
