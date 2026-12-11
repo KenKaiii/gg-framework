@@ -3,8 +3,7 @@
 // packages it loads at runtime copied into a sibling node_modules/.
 //
 // Why external + copy (not a single SEA binary): ggcoder's runtime pulls in
-// native `sharp` and lazily imports optional natives (playwright, transformers,
-// unpdf, ...). Those cannot be inlined by a bundler, so we mark them `external`
+// native `sharp` and lazily imports optional natives (playwright, unpdf, ...). Those cannot be inlined by a bundler, so we mark them `external`
 // and copy the real packages (with their dependency trees) next to the bundle.
 // Pure-JS linkedom is bundled to avoid flattening incompatible htmlparser2/entities
 // versions into that external node_modules tree. Each OS/arch bundle is built on
@@ -23,7 +22,6 @@ import {
 } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { pruneOnnxRuntimePayloads } from "./prune-native-payloads.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
@@ -48,9 +46,7 @@ const livePreviewOut = join(outDir, "live-preview");
 const EXTERNAL = [
   "sharp",
   "playwright",
-  "@huggingface/transformers",
   "unpdf",
-  "ogg-opus-decoder",
   "turndown",
   "turndown-plugin-gfm",
   "@mozilla/readability",
@@ -267,47 +263,6 @@ function stripSourceMaps() {
   console.log(`stripped ${count} source maps (${mb(freed)})`);
 }
 
-/**
- * `onnxruntime-web` is statically imported by @huggingface/transformers but in
- * Node the exports map resolves only `dist/ort.node.min.{js,mjs}` — thin
- * wrappers around onnxruntime-node. The browser wasm binaries and webgl/webgpu
- * bundle variants (~85 MB) can never execute in a Node sidecar. Fail open: if
- * the node entries are missing (future version renamed them), keep everything
- * rather than shipping a package that cannot load.
- */
-function pruneBrowserOnnxPayloads() {
-  const KEEP = [
-    "package.json",
-    "types.d.ts",
-    join("dist", "ort.node.min.js"),
-    join("dist", "ort.node.min.mjs"),
-  ];
-  const roots = [];
-  walk(nodeModulesOut, (p, entry) => {
-    if (
-      entry.isDirectory() &&
-      entry.name === "onnxruntime-web" &&
-      existsSync(join(p, "package.json"))
-    ) {
-      roots.push(p);
-    }
-  });
-  for (const root of roots) {
-    if (!KEEP.every((rel) => existsSync(join(root, rel)))) {
-      console.warn(`skip onnxruntime-web prune (node entry missing): ${root}`);
-      continue;
-    }
-    let freed = 0;
-    walk(root, (p, entry) => {
-      if (!entry.isFile()) return;
-      if (KEEP.includes(relative(root, p))) return;
-      freed += statSync(p).size;
-      rmSync(p);
-    });
-    console.log(`pruned onnxruntime-web browser payloads (${mb(freed)})`);
-  }
-}
-
 async function main() {
   if (!existsSync(sidecarEntry)) {
     throw new Error(`sidecar entry missing: ${sidecarEntry} (build @kenkaiiii/ggcoder first)`);
@@ -370,10 +325,6 @@ async function main() {
     if (ENGINE_DEPS.has(name)) copyPackage(name, engineRequire, engineRoot, copied);
     else copyPackage(name, ggcoderRequire, ggcoderRoot, copied);
   }
-  for (const abi of pruneOnnxRuntimePayloads(nodeModulesOut)) {
-    console.log(`pruned onnxruntime-node ${abi} payloads to ${process.platform}/${process.arch}`);
-  }
-  pruneBrowserOnnxPayloads();
   stripSourceMaps();
   console.log(
     `bundled sidecar → ${outFile}\ncopied ${copied.size} external packages → ${nodeModulesOut}`,

@@ -66,10 +66,8 @@
     "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "@huggingface/transformers": "4.3.2",
     "@mozilla/readability": "^0.6.0",
     "linkedom": "^0.18.15",
-    "ogg-opus-decoder": "^1.6.13",
     "playwright": "^1.65.2",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2",

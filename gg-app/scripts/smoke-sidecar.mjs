@@ -253,40 +253,22 @@ function smokeClaudeAgentSdk() {
 }
 
 /**
- * Payload gate: bundle-sidecar strips dev-only weight after copying the
- * dependency tree (source maps; onnxruntime-web's browser wasm/webgl/webgpu
- * payloads, which the Node exports map never resolves). If either returns,
- * ~120 MB of dead files ships in every desktop build unnoticed.
+ * Payload gate: bundle-sidecar strips source maps after copying the
+ * dependency tree. If they return, ~50 MB of dead files ships in every
+ * desktop build unnoticed.
  */
 function smokeLeanPayload() {
   const nodeModules = join(srcTauri, "sidecar", "node_modules");
   const files = existsSync(nodeModules)
     ? readdirSync(nodeModules, { recursive: true }).filter((f) => {
         const base = basename(String(f));
-        return (
-          base.endsWith(".map") || (String(f).includes("onnxruntime-web") && base.endsWith(".wasm"))
-        );
+        return base.endsWith(".map");
       })
     : [];
   if (files.length > 0) {
     fail(`bundled payload carries pruned file types (first 3: ${files.slice(0, 3).join(", ")})`);
   }
-  console.log("smoke: bundled payload is lean (no source maps, no browser onnx wasm)");
-}
-
-/**
- * The shipped onnxruntime-node must still load on the bundled runtime after
- * prune-native-payloads drops the other platforms and the GPU providers.
- */
-function smokeOnnxRuntime(node) {
-  const pkg = join(srcTauri, "sidecar", "node_modules", "onnxruntime-node");
-  if (!existsSync(pkg)) fail(`bundled onnxruntime-node missing: ${pkg}`);
-  const script = `const ort = require(${JSON.stringify(pkg)});
-const names = ort.listSupportedBackends().map((b) => b.name);
-if (!names.includes("cpu")) throw new Error("no cpu backend: " + names.join(","));
-console.log(names.join(","));`;
-  const backends = execFileSync(node, ["-e", script], { encoding: "utf8" }).trim();
-  console.log(`smoke: onnxruntime-node loads (backends: ${backends})`);
+  console.log("smoke: bundled payload is lean (no source maps)");
 }
 
 async function main() {
@@ -302,7 +284,6 @@ async function main() {
   smokeMotionBundle(node);
   smokeClaudeAgentSdk();
   smokeLeanPayload();
-  smokeOnnxRuntime(node);
 
   const child = spawn(node, [sidecar], {
     env: { ...process.env, GG_APP_PORT: "0", GG_APP_CWD: process.cwd() },

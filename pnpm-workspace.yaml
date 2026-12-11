@@ -7,16 +7,13 @@ packages:
 # overrides and fail our frozen CI installs.
 onlyBuiltDependencies:
   - esbuild
-  - onnxruntime-node
 
 # Install scripts we deliberately never run (supply-chain policy). Listing them
 # records the decision and silences pnpm's "Ignored build scripts" notice:
 #   opensrc    - postinstall downloads a native binary from GitHub.
-#   protobufjs - postinstall only prints a version-scheme advisory.
 #   sharp      - ships prebuilt @img/* binaries; no build needed.
 ignoredBuiltDependencies:
   - opensrc
-  - protobufjs
   - sharp
 
 # The Claude Agent SDK's per-platform Claude Code binaries (~200 MB each) are

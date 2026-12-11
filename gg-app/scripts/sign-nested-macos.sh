@@ -4,7 +4,7 @@
 #
 # Why: Tauri signs the app shell and the `externalBin` it knows about, but it
 # does NOT sign arbitrary Mach-O files shipped under `bundle.resources`
-# (our sidecar's native addons: sharp, libvips, onnxruntime, fsevents, and the
+# (our sidecar's native addons: sharp, libvips, fsevents, and the
 # staged Node runtime). Apple's notary service rejects any embedded Mach-O that
 # lacks a Developer ID signature + secure timestamp + hardened runtime. Signing
 # the source files here means Tauri copies the already-signed binaries into the

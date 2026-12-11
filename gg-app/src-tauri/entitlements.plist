@@ -8,7 +8,7 @@
       sidecar runs V8, which JIT-compiles and maps writable+executable memory;
       without these it crashes at launch on a notarized build. Library
       validation is disabled so Node can load our copied native modules
-      (sharp / libvips / onnxruntime) which are signed by us, not Apple.
+      (sharp / libvips) which are signed by us, not Apple.
     -->
     <key>com.apple.security.cs.allow-jit</key>
     <true/>

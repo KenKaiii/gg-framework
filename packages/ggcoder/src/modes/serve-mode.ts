@@ -8,16 +8,7 @@ import {
   paidModelRefusal,
 } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import { isAbortError } from "@kenkaiiii/gg-agent";
-import {
-  TelegramBot,
-  type TelegramMessage,
-  type TelegramVoiceMessage,
-} from "@kenkaiiii/gg-engine/internal/core/telegram.js";
-import {
-  transcribeVoice,
-  isModelLoaded,
-  setProgressCallback,
-} from "@kenkaiiii/gg-engine/internal/core/voice-transcriber.js";
+import { TelegramBot, type TelegramMessage } from "@kenkaiiii/gg-engine/internal/core/telegram.js";
 import chalk from "chalk";
 import { formatUserError } from "../utils/error-handler.js";
 import { log, closeLogger, MODELS, getContextWindow, getListedModels } from "@kenkaiiii/gg-core";
@@ -715,61 +706,6 @@ export async function startServeMode(options: ServeModeOptions): Promise<ServeCo
         state.isProcessing = false;
       }
       return;
-    }
-  });
-
-  // ── Voice note handler ────────────────────────────────
-
-  bot.onVoice(async (msg: TelegramVoiceMessage) => {
-    const { chatId } = msg;
-
-    const state = chatStates.get(chatId);
-    if (state?.isProcessing) {
-      await bot.send(
-        chatId,
-        "ggcoder is still processing. Wait for the current task to finish, or send /cancel to interrupt.",
-      );
-      return;
-    }
-
-    try {
-      if (!isModelLoaded()) {
-        await bot.send(
-          chatId,
-          "Setting up voice transcription — downloading Whisper model. This only happens once.",
-        );
-        setProgressCallback((info) => {
-          if (info.status === "progress" && info.progress !== undefined) {
-            const pct = Math.round(info.progress);
-            if (pct % 25 === 0 && pct > 0) {
-              bot.sendTyping(chatId).catch(() => {});
-            }
-          }
-        });
-      }
-      await bot.sendTyping(chatId);
-
-      const fileUrl = await bot.getFileUrl(msg.fileId);
-      const text = await transcribeVoice(fileUrl);
-
-      if (!text) {
-        await bot.send(chatId, "_Could not transcribe voice note._");
-        return;
-      }
-
-      // Show what was heard, then process as a prompt
-      await bot.send(chatId, `_Voice: "${text}"_`);
-      await handlePrompt(chatId, text);
-    } catch (err) {
-      log(
-        "ERROR",
-        "telegram",
-        `Voice transcription failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      await bot.send(
-        chatId,
-        `_Voice transcription failed: ${err instanceof Error ? err.message : String(err)}_`,
-      );
     }
   });
 

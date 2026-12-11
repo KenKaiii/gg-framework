@@ -43,7 +43,6 @@ export interface TelegramUpdate {
     from: { id: number; first_name: string };
     chat: { id: number; type: string; title?: string };
     text?: string;
-    voice?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
   };
   callback_query?: {
     id: string;
@@ -71,15 +70,6 @@ export interface TelegramMessage {
   chatTitle?: string;
 }
 
-/** Incoming voice note with chat context. */
-export interface TelegramVoiceMessage {
-  fileId: string;
-  duration: number;
-  chatId: number;
-  chatType: "private" | "group" | "supergroup" | "channel";
-  chatTitle?: string;
-}
-
 export class TelegramBot {
   private token: string;
   private allowedUserId: number;
@@ -89,7 +79,6 @@ export class TelegramBot {
   private pollAbort: AbortController | null = null;
 
   private onMessage: ((msg: TelegramMessage) => void) | null = null;
-  private onVoiceMessage: ((msg: TelegramVoiceMessage) => void) | null = null;
   private onCallback: ((data: string, chatId: number) => void) | null = null;
   private onBotAdded: ((chatId: number, chatTitle?: string) => void) | null = null;
   private onBotRemoved: ((chatId: number) => void) | null = null;
@@ -102,11 +91,6 @@ export class TelegramBot {
   /** Register handler for incoming text messages. */
   onText(handler: (msg: TelegramMessage) => void): void {
     this.onMessage = handler;
-  }
-
-  /** Register handler for incoming voice notes. */
-  onVoice(handler: (msg: TelegramVoiceMessage) => void): void {
-    this.onVoiceMessage = handler;
   }
 
   /** Register handler for inline keyboard button presses. */
@@ -299,14 +283,6 @@ export class TelegramBot {
       if (msg.text && this.onMessage) {
         this.onMessage({
           text: msg.text,
-          chatId: msg.chat.id,
-          chatType: msg.chat.type as TelegramMessage["chatType"],
-          chatTitle: msg.chat.title,
-        });
-      } else if (msg.voice && this.onVoiceMessage) {
-        this.onVoiceMessage({
-          fileId: msg.voice.file_id,
-          duration: msg.voice.duration,
           chatId: msg.chat.id,
           chatType: msg.chat.type as TelegramMessage["chatType"],
           chatTitle: msg.chat.title,

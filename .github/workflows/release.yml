@@ -168,8 +168,6 @@ jobs:
             args: "--bundles deb,rpm"
     runs-on: ${{ matrix.platform }}
     # Signing + notarization + per-OS installer builds; ~10-16 min per leg.
-    # The Linux RPM step took ~45 min until the 272 MB CUDA provider was
-    # pruned from the sidecar (prune-native-payloads.mjs).
     timeout-minutes: 45
     environment:
       name: desktop-production

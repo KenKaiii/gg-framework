@@ -42,9 +42,8 @@ Marked `external` and copied next to the bundle:
 - `@mozilla/readability`, `linkedom`, `turndown`, `turndown-plugin-gfm` — used by
   web-fetch HTML→markdown.
 - `unpdf` — PDF text extraction.
-- `playwright`, `@huggingface/transformers`, `ogg-opus-decoder` — heavy optional
-  deps that are **lazy-loaded** and degrade gracefully if a platform variant is
-  absent.
+- `playwright` — heavy optional dep that is **lazy-loaded** and degrades
+  gracefully if a platform variant is absent.
 
 Because each OS/arch bundle is built on its own CI runner, the copied `sharp`
 binary always matches the target. Other-platform `@img/sharp-*` variants are
@@ -69,7 +68,7 @@ overwrite those signatures with unsigned files.
 ### macOS code signing of nested binaries
 
 Apple notarization requires every embedded Mach-O (the staged Node runtime and
-the sidecar's native addons: sharp, libvips, onnxruntime, fsevents) to carry a
+the sidecar's native addons: sharp, libvips, fsevents) to carry a
 Developer ID signature + secure timestamp + hardened runtime. Tauri signs the
 app shell and the `externalBin` it knows about, but not arbitrary
 `bundle.resources`, so the release workflow runs `scripts/sign-nested-macos.sh`
