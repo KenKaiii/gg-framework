@@ -30,6 +30,7 @@ GG Coder is a desktop coding agent that gets more out of the AI subscription you
 
 > [!TIP]
 > **Want the step-by-step guide?**
+>
 > - **Raid+:** land your first paying client in 90 days or your money back, plus private tools you won't find anywhere else: [skool.com/kenkai](https://www.skool.com/kenkai)
 > - **Want it built for you?** [work.kenkais.com](https://work.kenkais.com/)
 
@@ -37,39 +38,46 @@ GG Coder is a desktop coding agent that gets more out of the AI subscription you
 
 ## Why GG Coder
 
-- **More work per plan.** Fastest and leanest of 20 agents I raced on the same model. Claude Code used 169% more for the same work.
-- **Real code, not guesses.** Agent Steroids searches real, current open-source code on your machine. No rate-limited MCP server, no limits.
-- **Done means checked.** Ken Autopilot keeps the work going until it's actually verified.
-- **Ship it properly, even as a beginner.** Coding is only part of it. One-click checks for security, compliance, data safety, accessibility, tests and more, so you don't need to know what to ask for.
-- **Your subscriptions.** Claude, ChatGPT, Kimi Code, MiniMax and MiMo plans, any API key, or local models.
+The coding agents from the big AI providers are bloated: huge built-in instructions sent with every request, and little you can change beyond add-ons like skills. You pay for that bloat in usage, and you wait for it on every step.
 
-| Agent              | Time for the full suite | Usage per suite | Time vs GG Coder | Usage vs GG Coder |
-| ------------------ | ----------------------- | --------------- | ---------------- | ----------------- |
-| **GG Coder**       | **102 s**               | **$0.014**      |                  |                   |
-| Codewhale          | 112 s                   | $0.022          | 10% slower       | 58% more          |
-| Goose              | 132 s                   | $0.020          | 29% slower       | 46% more          |
-| GitHub Copilot CLI | 136 s                   | $0.025          | 33% slower       | 83% more          |
-| Kimi Code          | 138 s                   | $0.024          | 36% slower       | 74% more          |
-| Claude Code        | 142 s                   | $0.037          | 39% slower       | 169% more         |
-| ForgeCode          | 155 s                   | $0.042          | 52% slower       | 204% more         |
-| Dirac              | 160 s                   | $0.029          | 57% slower       | 114% more         |
-| Crush              | 165 s                   | $0.037          | 62% slower       | 173% more         |
-| Factory Droid      | 167 s                   | $0.025          | 64% slower       | 83% more          |
-| Mistral Vibe       | 169 s                   | $0.036          | 66% slower       | 164% more         |
-| DeepSeek-Reasonix  | 170 s                   | $0.027          | 67% slower       | 99% more          |
-| Oh My Pi           | 170 s                   | $0.031          | 67% slower       | 123% more         |
-| Xum                | 172 s                   | $0.041          | 69% slower       | 203% more         |
-| Docker Agent       | 173 s                   | $0.021          | 70% slower       | 51% more          |
-| Qwen Code          | 177 s                   | $0.049          | 74% slower       | 257% more         |
-| Prime Agent        | 190 s                   | $0.029          | 86% slower       | 111% more         |
-| Hermes Agent       | 190 s                   | $0.027          | 87% slower       | 100% more         |
-| Deep Agents        | 201 s                   | $0.041          | 97% slower       | 198% more         |
-| jcode              | 380 s                   | $0.178          | 274% slower      | 1196% more        |
+GG Coder runs the same powerful models without the bloat. The job gets done sooner and uses less: more out of your subscription, or a smaller API bill.
+
+> [!NOTE]
+> **Faster doesn't mean more tokens per second.** Every agent below ran the same model, so the model itself was equally fast for all of them. What differs is the agent: how much it makes the model read and write, and how many steps it takes to finish. Less of both gets the job done sooner and uses less.
+
+In a race of 20 agents on the same model, GG Coder finished first and used the least. Claude Code took 39% longer and used 169% more for the same work.
+
+| Agent              | Time to finish | Usage           |
+| ------------------ | -------------- | --------------- |
+| **GG Coder**       | **102 s**      | **$0.014**      |
+| Codewhale          | 112 s (+10%)   | $0.022 (+58%)   |
+| Goose              | 132 s (+29%)   | $0.020 (+46%)   |
+| GitHub Copilot CLI | 136 s (+33%)   | $0.025 (+83%)   |
+| Kimi Code          | 138 s (+36%)   | $0.024 (+74%)   |
+| Claude Code        | 142 s (+39%)   | $0.037 (+169%)  |
+| ForgeCode          | 155 s (+52%)   | $0.042 (+204%)  |
+| Dirac              | 160 s (+57%)   | $0.029 (+114%)  |
+| Crush              | 165 s (+62%)   | $0.037 (+173%)  |
+| Factory Droid      | 167 s (+64%)   | $0.025 (+83%)   |
+| Mistral Vibe       | 169 s (+66%)   | $0.036 (+164%)  |
+| DeepSeek-Reasonix  | 170 s (+67%)   | $0.027 (+99%)   |
+| Oh My Pi           | 170 s (+67%)   | $0.031 (+123%)  |
+| Xum                | 172 s (+69%)   | $0.041 (+203%)  |
+| Docker Agent       | 173 s (+70%)   | $0.021 (+51%)   |
+| Qwen Code          | 177 s (+74%)   | $0.049 (+257%)  |
+| Prime Agent        | 190 s (+86%)   | $0.029 (+111%)  |
+| Hermes Agent       | 190 s (+87%)   | $0.027 (+100%)  |
+| Deep Agents        | 201 s (+97%)   | $0.041 (+198%)  |
+| jcode              | 380 s (+274%)  | $0.178 (+1196%) |
 
 <sub>Table: one full race on 4 November 2026. 20 agents, each on a current stable release (GG Coder v0.102.0), 7 tasks, 5 runs each (700 runs), all on Claude Haiku 5.5 with the same thinking setting. Every agent got the same prompts and a fresh copy of the project each run, and ran bare, GG Coder included: its own built-in prompt and tools, with no skills, plugins, MCP servers or custom instructions. The tasks use small test projects plus one question about Vite's codebase (v8.3.5), so no agent works on its own code. A run counts only if hidden tests pass or the answer is correct.</sub>
 
 ## Also included
 
+- **Done means checked.** Ken Autopilot keeps the work going until it's actually verified.
+- **Ship it properly, even as a beginner.** Coding is only part of it. One-click checks for security, compliance, data safety, accessibility, tests and more, so you don't need to know what to ask for.
+- **Your subscriptions.** Claude, ChatGPT, Kimi Code, MiniMax and MiMo plans, any API key, or local models.
+- **Play:** one channel for all your projects. Its captain hands each job to a coder in the right project, watches your CI and pull requests, and stops for your approval before anything risky.
 - **GG Goals:** hand over a whole goal; a team of workers sees it through.
 - **Chat:** conversations that remember context.
 - **GG Motion:** turns your ideas into videos.
@@ -95,7 +103,7 @@ GG Coder is a desktop coding agent that gets more out of the AI subscription you
    pnpm --filter gg-app tauri dev
    ```
 
-2. Open the app, connect your AI provider, and pick Code, Chat, or Motion.
+2. Open the app, connect your AI provider, and pick Play, Code, Chat, Goals or Motion.
 
 ## Build with the framework
 

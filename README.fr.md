@@ -33,39 +33,46 @@ GG Coder est un agent de code pour ordinateur qui tire davantage de l'abonnement
 
 ## Pourquoi GG Coder
 
-- **Plus de travail par forfait.** Le plus rapide et le plus économe des 20 agents que j'ai mis en compétition sur le même modèle. Claude Code a consommé 169 % de plus pour le même travail.
-- **Du vrai code, pas des suppositions.** Agent Steroids cherche du vrai code open source, à jour, sur votre machine. Pas de serveur MCP limité en débit, pas de limites.
-- **Terminé veut dire vérifié.** Ken Autopilot poursuit le travail jusqu'à ce qu'il soit réellement vérifié.
-- **Livrez proprement, même en débutant.** Coder n'est qu'une partie du travail. Des vérifications en un clic pour la sécurité, la conformité, la protection des données, l'accessibilité, les tests et plus, pour que vous n'ayez pas besoin de savoir quoi demander.
-- **Vos abonnements.** Forfaits Claude, ChatGPT, Kimi Code, MiniMax et MiMo, toute clé API ou modèles locaux.
+Les agents de code des grands fournisseurs d'IA sont surchargés : d'énormes instructions intégrées à chaque requête, et presque rien à personnaliser, à part des ajouts comme les skills. Cette surcharge, vous la payez en consommation et vous l'attendez à chaque étape.
 
-| Agent              | Temps pour la suite complète | Consommation par suite | Temps vs GG Coder | Consommation vs GG Coder |
-| ------------------ | ---------------------------- | ---------------------- | ----------------- | ------------------------ |
-| **GG Coder**       | **102 s**                    | **$0.014**             |                   |                          |
-| Codewhale          | 112 s                        | $0.022                 | 10 % plus lent    | 58 % de plus             |
-| Goose              | 132 s                        | $0.020                 | 29 % plus lent    | 46 % de plus             |
-| GitHub Copilot CLI | 136 s                        | $0.025                 | 33 % plus lent    | 83 % de plus             |
-| Kimi Code          | 138 s                        | $0.024                 | 36 % plus lent    | 74 % de plus             |
-| Claude Code        | 142 s                        | $0.037                 | 39 % plus lent    | 169 % de plus            |
-| ForgeCode          | 155 s                        | $0.042                 | 52 % plus lent    | 204 % de plus            |
-| Dirac              | 160 s                        | $0.029                 | 57 % plus lent    | 114 % de plus            |
-| Crush              | 165 s                        | $0.037                 | 62 % plus lent    | 173 % de plus            |
-| Factory Droid      | 167 s                        | $0.025                 | 64 % plus lent    | 83 % de plus             |
-| Mistral Vibe       | 169 s                        | $0.036                 | 66 % plus lent    | 164 % de plus            |
-| DeepSeek-Reasonix  | 170 s                        | $0.027                 | 67 % plus lent    | 99 % de plus             |
-| Oh My Pi           | 170 s                        | $0.031                 | 67 % plus lent    | 123 % de plus            |
-| Xum                | 172 s                        | $0.041                 | 69 % plus lent    | 203 % de plus            |
-| Docker Agent       | 173 s                        | $0.021                 | 70 % plus lent    | 51 % de plus             |
-| Qwen Code          | 177 s                        | $0.049                 | 74 % plus lent    | 257 % de plus            |
-| Prime Agent        | 190 s                        | $0.029                 | 86 % plus lent    | 111 % de plus            |
-| Hermes Agent       | 190 s                        | $0.027                 | 87 % plus lent    | 100 % de plus            |
-| Deep Agents        | 201 s                        | $0.041                 | 97 % plus lent    | 198 % de plus            |
-| jcode              | 380 s                        | $0.178                 | 274 % plus lent   | 1196 % de plus           |
+GG Coder utilise les mêmes modèles puissants, sans la surcharge. Le travail est fini plus vite et consomme moins : plus de valeur pour votre abonnement, ou une facture API plus légère.
+
+> [!NOTE]
+> **Plus rapide ne veut pas dire plus de tokens par seconde.** Tous les agents ci-dessous utilisaient le même modèle, donc le modèle était aussi rapide pour chacun. Ce qui change, c'est l'agent : combien il fait lire et écrire au modèle, et combien d'étapes il lui faut pour finir. Moins des deux, c'est un travail fini plus tôt et moins de consommation.
+
+Dans une course de 20 agents sur le même modèle, GG Coder a fini premier en consommant le moins. Claude Code a mis 39 % de temps en plus et consommé 169 % de plus pour le même travail.
+
+| Agent              | Temps pour finir | Consommation     |
+| ------------------ | ---------------- | ---------------- |
+| **GG Coder**       | **102 s**        | **$0.014**       |
+| Codewhale          | 112 s (+10 %)    | $0.022 (+58 %)   |
+| Goose              | 132 s (+29 %)    | $0.020 (+46 %)   |
+| GitHub Copilot CLI | 136 s (+33 %)    | $0.025 (+83 %)   |
+| Kimi Code          | 138 s (+36 %)    | $0.024 (+74 %)   |
+| Claude Code        | 142 s (+39 %)    | $0.037 (+169 %)  |
+| ForgeCode          | 155 s (+52 %)    | $0.042 (+204 %)  |
+| Dirac              | 160 s (+57 %)    | $0.029 (+114 %)  |
+| Crush              | 165 s (+62 %)    | $0.037 (+173 %)  |
+| Factory Droid      | 167 s (+64 %)    | $0.025 (+83 %)   |
+| Mistral Vibe       | 169 s (+66 %)    | $0.036 (+164 %)  |
+| DeepSeek-Reasonix  | 170 s (+67 %)    | $0.027 (+99 %)   |
+| Oh My Pi           | 170 s (+67 %)    | $0.031 (+123 %)  |
+| Xum                | 172 s (+69 %)    | $0.041 (+203 %)  |
+| Docker Agent       | 173 s (+70 %)    | $0.021 (+51 %)   |
+| Qwen Code          | 177 s (+74 %)    | $0.049 (+257 %)  |
+| Prime Agent        | 190 s (+86 %)    | $0.029 (+111 %)  |
+| Hermes Agent       | 190 s (+87 %)    | $0.027 (+100 %)  |
+| Deep Agents        | 201 s (+97 %)    | $0.041 (+198 %)  |
+| jcode              | 380 s (+274 %)   | $0.178 (+1196 %) |
 
 <sub>Tableau : une course complète le 4 novembre 2026. 20 agents, chacun dans sa version stable actuelle (GG Coder v0.102.0), 7 tâches, 5 exécutions chacune (700 exécutions), tous sur Claude Haiku 5.5 avec le même réglage de réflexion. Chaque agent a reçu les mêmes prompts et une copie neuve du projet à chaque exécution, et a tourné sans ajout, GG Coder compris : uniquement son prompt et ses outils intégrés, sans skills, plugins, serveurs MCP ni instructions personnalisées. Les tâches utilisent de petits projets de test et une question sur le code de Vite (v8.3.5), donc aucun agent ne travaille sur son propre code. Une exécution ne compte que si les tests cachés passent ou si la réponse est correcte.</sub>
 
 ## Également inclus
 
+- **Terminé veut dire vérifié.** Ken Autopilot poursuit le travail jusqu'à ce qu'il soit réellement vérifié.
+- **Livrez proprement, même en débutant.** Coder n'est qu'une partie du travail. Des vérifications en un clic pour la sécurité, la conformité, la protection des données, l'accessibilité, les tests et plus, pour que vous n'ayez pas besoin de savoir quoi demander.
+- **Vos abonnements.** Forfaits Claude, ChatGPT, Kimi Code, MiniMax et MiMo, toute clé API ou modèles locaux.
+- **Play :** un channel pour tous vos projets. Son capitaine confie chaque tâche à un coder dans le bon projet, surveille votre CI et vos pull requests, et attend votre accord avant toute action risquée.
 - **GG Goals :** confiez un objectif entier, une équipe de workers le mène à bien.
 - **Chat :** des conversations qui se souviennent du contexte.
 - **GG Motion :** transforme vos idées en vidéos.
@@ -91,7 +98,7 @@ GG Coder est un agent de code pour ordinateur qui tire davantage de l'abonnement
    pnpm --filter gg-app tauri dev
    ```
 
-2. Ouvrez l'app, connectez votre fournisseur d'IA et choisissez Code, Chat ou Motion.
+2. Ouvrez l'app, connectez votre fournisseur d'IA et choisissez Play, Code, Chat, Goals ou Motion.
 
 ## Construire avec le framework
 
