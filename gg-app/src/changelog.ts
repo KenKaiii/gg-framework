@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.148.3",
+    date: "2026-12-11",
+    items: [
+      "Installing and updating on `Windows` is now lightning quick. I packed thousands of tiny files into just `3`, so antivirus stops freezing your PC mid-install, and old update downloads get swept away automatically so they stop eating your disk.",
+      "Updates fight through antivirus now. If a scanner blocks the download, I grab a fresh copy and try again by myself, and if it still won't budge I tell you exactly what to allow instead of a cryptic error.",
+      "No more flicker of wrong info. `PR cards` wait for GitHub before showing buttons, so a merged PR never offers `Ship it` again, and the model list and Hugging Face pulls open straight into their real state.",
+      "Your phone only buzzes for `Play` runs now, and proof recordings play right on your phone.",
+    ],
+  },
+  {
     version: "0.148.2",
     date: "2026-12-11",
     items: [
