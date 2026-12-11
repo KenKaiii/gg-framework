@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.150.0",
+    date: "2026-12-12",
+    items: [
+      "You now steer every queued message. Point at one and hit `Send now` to cut in right away, `Send next` to hold it for its own turn, or `Edit` to pull it back into the box. Total control while GG works.",
+      "Meet the `waiting strip`. One tidy line above the message box tells you exactly what's going on: plan progress, running processes, helpers at work and anything that broke. Unfold it to stop processes or jump to the details.",
+      "Picking a model feels brand new. The Model panel floats right above the button, your provider logos lead the way, and a smooth `Reasoning` slider sets how hard GG thinks. Switch models mid-chat and a quiet marker shows who wrote what.",
+      "Reply to exactly the part you mean. Select any text in the chat and hit `Quote` to drop it into your message, or `Attach` to hand it to GG as a file.",
+      "`GPT-6.3 Astra` is here, OpenAI's new flagship, plus a `Check for updates` button in Settings, a sleek blue update bar, and a quick link to grab GG Coder for iPhone.",
+    ],
+  },
+  {
     version: "0.149.0",
     date: "2026-12-12",
     items: [
