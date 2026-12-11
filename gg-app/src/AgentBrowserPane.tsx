@@ -86,38 +86,6 @@ export function framePoint(
 
 const BUTTON: Record<number, "left" | "middle" | "right"> = { 0: "left", 1: "middle", 2: "right" };
 
-/** Switches the preview slot between the user's app and the agent's browser. */
-export function PaneSwitch({
-  agent,
-  onChange,
-}: {
-  agent: boolean;
-  onChange: (agent: boolean) => void;
-}): React.ReactElement {
-  return (
-    <span className="seg pane-switch" role="group" aria-label="Show">
-      <button
-        type="button"
-        className="key key-sm"
-        aria-pressed={!agent}
-        title="Your app"
-        onClick={() => onChange(false)}
-      >
-        App
-      </button>
-      <button
-        type="button"
-        className="key key-sm"
-        aria-pressed={agent}
-        title="What GG's browser or device shows"
-        onClick={() => onChange(true)}
-      >
-        GG's view
-      </button>
-    </span>
-  );
-}
-
 /**
  * The agent's browser or device, live, in the preview slot. Watching starts
  * the stream; Take over hands the page to the user (GG waits), Give back
@@ -125,12 +93,13 @@ export function PaneSwitch({
  */
 export function AgentBrowserPane({
   toolsHost = null,
-  lead,
+  tabs = null,
   open,
 }: {
-  /** The window's title row when it runs across the window: the head goes there. */
+  /** The window's title row when it runs across the window: the tools go there. */
   toolsHost?: HTMLElement | null;
-  lead: React.ReactNode;
+  /** The side panel's tab row, over everything else. */
+  tabs?: React.ReactNode;
   open: boolean;
 }): React.ReactElement {
   const { frame, idle, owner, send } = useAgentStream(open);
@@ -171,12 +140,20 @@ export function AgentBrowserPane({
     : null;
   return (
     <section className="pv agent-pane" id="app-preview" aria-label="GG's view">
-      <PaneHead target={headTarget} lead={lead} label="GG's view">
+      {tabs}
+      <PaneHead
+        target={headTarget}
+        label="GG's view"
+        meta={
+          frame?.source === "browser" && frame.url ? frame.url.replace(/^https?:\/\//, "") : where
+        }
+      >
         {frame && (
           <button
             type="button"
             className={`key key-sm${human ? " agent-pane-give" : ""}`}
             aria-pressed={human}
+            title={human ? "Hand the page back to GG" : "Take the page over; GG waits"}
             onClick={() => void send({ type: human ? "give" : "take" })}
           >
             <SolarIcon name="cursor" />

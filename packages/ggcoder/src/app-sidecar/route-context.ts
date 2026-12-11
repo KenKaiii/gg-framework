@@ -49,6 +49,10 @@ export interface SessionRouteContext {
   running: boolean;
   readonly runLifecycle: RunLifecycle;
   autopilot: boolean;
+  /** TLDR mode as this session uses it (always false outside Code). */
+  readonly tldr: boolean;
+  /** Save TLDR mode app-wide and apply it to every window. */
+  readonly setTldr: (on: boolean) => Promise<void>;
   readonly kenStatePayload: () => EffectiveKenModel;
   readonly footerExtras: () => {
     contextWindow: number;

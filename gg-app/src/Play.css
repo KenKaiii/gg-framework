@@ -54,8 +54,9 @@
   min-height: 0;
   border-left: 1px solid var(--hairline);
 }
+/* No extra top padding: the first channel's heading lines up with Code's "Now". */
 .play-list {
-  padding-top: var(--space-4);
+  padding-top: 0;
 }
 .play-fold {
   margin: var(--space-6) 0 var(--space-2);
@@ -678,30 +679,11 @@
   display: grid;
   gap: var(--space-8);
 }
-/* The Space pane's tabs, over whichever one shows. */
-/* The tabs: the code block's Preview/Code strip (.code-seg), across the pane,
-   each tab an equal share. */
-.ps-tabs {
-  display: flex;
-}
-.ps-tabs button {
-  flex: 1 1 0;
-  justify-content: center;
-  min-width: 0;
-}
 .ps-panel {
   display: grid;
   align-content: start;
   gap: var(--space-8);
   min-width: 0;
-}
-.ps-tabs .tab-n {
-  margin-left: var(--space-3);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.ps-tabs [aria-selected="true"] .tab-n {
-  color: var(--text-secondary);
 }
 /* A row with no editor (an approval, a memory): the project row's icon and
    two lines, not a button. */

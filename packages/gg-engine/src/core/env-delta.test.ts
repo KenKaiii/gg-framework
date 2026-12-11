@@ -107,6 +107,26 @@ describe("user away note", () => {
   });
 });
 
+describe("TLDR note", () => {
+  it("sends the TLDR rules when it turns on", () => {
+    const msg = buildEnvDeltaMessage({}, { tldr: true });
+    expect(msg?.provenance).toMatchObject({ visibility: "hidden" });
+    expect(String(msg?.content)).toContain("TLDR mode is on");
+    expect(String(msg?.content)).toContain("outcome in one line");
+  });
+
+  it("says normal length is back when it turns off", () => {
+    const content = String(buildEnvDeltaMessage({ tldr: true }, { tldr: false })?.content);
+    expect(content).toContain("TLDR mode is off: reply at your normal length");
+    expect(content).not.toContain("TLDR mode is on");
+  });
+
+  it("sends nothing while it stays the same, and treats unset as off", () => {
+    expect(buildEnvDeltaMessage({ tldr: true }, { tldr: true })).toBeNull();
+    expect(buildEnvDeltaMessage({}, { tldr: false })).toBeNull();
+  });
+});
+
 describe("buildKnowledgeUpdateMessage", () => {
   it("carries the new index as a hidden runtime note", () => {
     const note = buildKnowledgeUpdateMessage("- [API](api.md) · when: adding an endpoint");

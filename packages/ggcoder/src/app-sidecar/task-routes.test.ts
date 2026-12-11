@@ -106,6 +106,7 @@ function harness(tasks: TaskRecord[]) {
     session,
     running: false,
     autopilot: false,
+    tldr: false,
     autopilotActive: false,
     autopilotCancelled: false,
     taskRunAll: false,

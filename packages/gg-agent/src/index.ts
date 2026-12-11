@@ -62,4 +62,5 @@ export type {
   TransformContextOptions,
   AgentOptions,
   AgentResult,
+  SteeringPollContext,
 } from "./types.js";

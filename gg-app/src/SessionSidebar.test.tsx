@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -105,6 +105,66 @@ describe("SessionSidebar row end", () => {
     expect(seen.querySelector(".srow-word")?.textContent).toBe("Done");
     expect(seen.textContent).toContain(", 5m ago");
     expect(rowOf("Stopped").querySelector(".srow-when")?.textContent).toBe("now");
+  });
+
+  it("says in a word when it's working or waiting on you, and not when it's done", () => {
+    sidebar([
+      row("Asking", { status: "ask" }),
+      row("Plan", { status: "plan" }),
+      row("Capped", { status: "limited" }),
+      row("Working", { status: "run" }),
+      row("Finished", { status: "ok" }),
+    ]);
+    const word = (title: string) => rowOf(title).querySelector(".srow-status")?.textContent;
+    expect(word("Asking")).toBe("Needs you");
+    expect(word("Plan")).toBe("Plan ready");
+    expect(word("Capped")).toBe("Hit a limit");
+    expect(word("Working")).toBe("Working");
+    expect(rowOf("Finished").querySelector(".srow-status")).toBeNull();
+    // The sr-only word already reads it out.
+    expect(rowOf("Asking").querySelector(".srow-status")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("names a worktree session's branch, and nothing for the project's own", () => {
+    sidebar([row("In a worktree", { branch: "fix/checkout" }), row("Here")]);
+    const branch = rowOf("In a worktree").querySelector(".srow-branch");
+    expect(branch?.textContent).toBe("fix/checkout");
+    expect(branch?.getAttribute("title")).toBe("Works in its own worktree on fix/checkout");
+    expect(rowOf("In a worktree").textContent).toContain(". On fix/checkout");
+    expect(rowOf("Here").querySelector(".srow-branch")).toBeNull();
+  });
+
+  it("renames with F2 and deletes with Delete, but not a session still working", () => {
+    const onRenameSession = vi.fn();
+    const onDeleteSession = vi.fn();
+    render(
+      <SessionSidebar
+        projects={[
+          {
+            name: "alpha",
+            path: "/p/alpha",
+            busy: false,
+            sessions: [row("Idle one"), row("Busy one", { status: "run", windowLabel: "w2" })],
+          },
+        ]}
+        loading={false}
+        onSession={vi.fn()}
+        onProject={vi.fn()}
+        onAddProject={vi.fn()}
+        onRenameSession={onRenameSession}
+        onDeleteSession={onDeleteSession}
+        query=""
+        onQuery={vi.fn()}
+      />,
+    );
+    const idle = rowOf("Idle one");
+    expect(idle.getAttribute("aria-keyshortcuts")).toBe("F2 Delete");
+    fireEvent.keyDown(idle, { key: "F2" });
+    expect(onRenameSession).toHaveBeenCalledWith(expect.objectContaining({ title: "Idle one" }));
+    fireEvent.keyDown(idle, { key: "Delete" });
+    expect(onDeleteSession).toHaveBeenCalledOnce();
+    fireEvent.keyDown(rowOf("Busy one"), { key: "Delete" });
+    expect(onDeleteSession).toHaveBeenCalledOnce();
   });
 
   it("marks the project tile with its most urgent held-up session", () => {

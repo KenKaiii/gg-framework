@@ -1,5 +1,6 @@
 import type http from "node:http";
-import { describe, expect, it } from "vitest";
+import { Readable } from "node:stream";
+import { describe, expect, it, vi } from "vitest";
 import { awayReasonFor, handlePromptRoutes } from "./prompt-routes.js";
 import type { SessionRouteContext } from "./route-context.js";
 
@@ -41,5 +42,50 @@ describe("awayReasonFor", () => {
     expect(awayReasonFor({ origin: "phone" }, null)).toBe("phone");
     expect(awayReasonFor(undefined, "play")).toBe("play");
     expect(awayReasonFor({}, null)).toBeNull();
+  });
+});
+
+function post(
+  ctx: object,
+  url: string,
+  body: string,
+): Promise<{ handled: boolean; status: number; body: unknown }> {
+  return new Promise((resolve) => {
+    let status = 0;
+    let handled = false;
+    const res = {
+      headersSent: false,
+      writeHead(code: number) {
+        status = code;
+        this.headersSent = true;
+        return this;
+      },
+      end(payload: string) {
+        resolve({ handled, status, body: JSON.parse(payload) as unknown });
+      },
+    };
+    handled = handlePromptRoutes(
+      ctx as SessionRouteContext,
+      Readable.from([Buffer.from(body)]) as unknown as http.IncomingMessage,
+      res as unknown as http.ServerResponse,
+      url,
+      "POST",
+    );
+  });
+}
+
+describe("POST /tldr", () => {
+  it("saves TLDR mode app-wide and replies with the new value", async () => {
+    const setTldr = vi.fn(async () => {});
+    const reply = await post({ mode: "code", setTldr }, "/tldr", '{"enabled":true}');
+    expect(reply).toEqual({ handled: true, status: 200, body: { tldr: true } });
+    expect(setTldr).toHaveBeenCalledWith(true);
+  });
+
+  it("rejects a bad body and modes other than Code", async () => {
+    const setTldr = vi.fn(async () => {});
+    expect((await post({ mode: "code", setTldr }, "/tldr", "{nope")).status).toBe(400);
+    expect((await post({ mode: "chat", setTldr }, "/tldr", "{}")).status).toBe(404);
+    expect(setTldr).not.toHaveBeenCalled();
   });
 });

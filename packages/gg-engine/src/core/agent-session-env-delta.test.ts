@@ -58,7 +58,9 @@ afterEach(async () => {
 
 /** Reach the hook the agent loop drives through its options. */
 interface SessionInternals {
-  getHookSteeringMessages: () => Array<{ role: string; content: unknown }> | null;
+  getHookSteeringMessages: (context?: {
+    atStop: boolean;
+  }) => Array<{ role: string; content: unknown }> | null;
   settingsManager: {
     set: (key: string, value: unknown) => Promise<void>;
   };
@@ -132,6 +134,37 @@ describe("AgentSession environment drift", () => {
       expect(before).not.toContain("The user is away");
       session.setUserAway(null);
       expect(internals.getHookSteeringMessages()![0]!.content).toContain("The user is back");
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("tells the model once when TLDR mode turns on, without touching the prompt", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      const before = String(session.getMessages()[0]?.content ?? "");
+      session.setTldr(true);
+      const messages = internals.getHookSteeringMessages();
+      expect(messages).toHaveLength(1);
+      expect(messages![0]!.content).toContain("TLDR mode is on");
+      expect(internals.getHookSteeringMessages()).toBeNull();
+      expect(String(session.getMessages()[0]?.content ?? "")).toBe(before);
+      expect(before).not.toContain("TLDR");
+      session.setTldr(false);
+      expect(internals.getHookSteeringMessages()![0]!.content).toContain("TLDR mode is off");
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("holds a TLDR switch made mid-reply for the next turn instead of restarting the reply", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      session.setTldr(true);
+      expect(internals.getHookSteeringMessages({ atStop: true })).toBeNull();
+      const next = internals.getHookSteeringMessages();
+      expect(next).toHaveLength(1);
+      expect(next![0]!.content).toContain("TLDR mode is on");
     } finally {
       await session.dispose();
     }

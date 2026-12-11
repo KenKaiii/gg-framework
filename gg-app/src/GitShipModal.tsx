@@ -215,7 +215,8 @@ interface MenuProps {
   onRun: (message: string, newBranch: boolean) => void;
   /** Hand the commit to the agent (checks, review, commit, push). */
   onReview?: () => void;
-  onShowChanges: () => void;
+  /** Shows the changed files; absent where they're already on show (the Git tab). */
+  onShowChanges?: () => void;
 }
 
 /**
@@ -295,7 +296,7 @@ export function ShipMenu({
         <h2 id={titleId} className="pop-title">
           {shipHeading(status)}
         </h2>
-        {commits && state.changes > 0 && (
+        {commits && state.changes > 0 && onShowChanges && (
           <button type="button" className="ilink pop-count" onClick={onShowChanges}>
             View changes
           </button>
@@ -433,7 +434,15 @@ interface ButtonProps {
   /** Hand the commit to the agent (`/commit`); absent when the project has no such command. */
   onReview?: () => boolean;
   onAskAgent?: AskAgent;
-  onShowChanges: () => void;
+  onShowChanges?: () => void;
+  /**
+   * The title row's key: a click opens the side panel's Git tab instead of the
+   * menu (the tab's own ship key runs it). `open` says whether that tab shows.
+   */
+  onOpen?: () => void;
+  open?: boolean;
+  /** The Git tab's main action: full width, in a strip of its own. */
+  wide?: boolean;
 }
 
 /**
@@ -450,6 +459,9 @@ export function ShipButton({
   onReview,
   onAskAgent,
   onShowChanges,
+  onOpen,
+  open = false,
+  wide = false,
 }: ButtonProps): React.ReactElement | null {
   // Never another project's status: a project's own last one, or nothing yet.
   const known = useSyncExternalStore(subscribeStatus, () =>
@@ -570,6 +582,7 @@ export function ShipButton({
   }
 
   if (action.kind === "none") {
+    if (wide) return null;
     return (
       <span className="clean-mark" title={action.reason ?? undefined}>
         <SolarIcon name="check" />
@@ -582,34 +595,46 @@ export function ShipButton({
   const files = COMMITS.has(action.kind) ? status.state.changes : 0;
   const busy = pulling ? "Pulling…" : step;
   const label = busy ?? shipKeyWord(action.kind);
+  const opener = onOpen !== undefined;
+  const key = (
+    <button
+      ref={anchorRef}
+      type="button"
+      className={`key${wide ? "" : " key-sm"} git-ship${blocked ? "" : " primary"}`}
+      // Blocked stays focusable: clicking it explains why and offers a fix.
+      aria-disabled={blocked || undefined}
+      aria-label={files > 0 && !busy ? `${label} ${pluralize(files, "file", "files")}` : undefined}
+      aria-busy={busy !== null}
+      aria-haspopup={opener || blocked || action.kind === "pull" ? undefined : "dialog"}
+      aria-expanded={opener ? open : menu !== null || undefined}
+      aria-controls={opener ? (open ? "git-pane" : undefined) : menu ? menuId : undefined}
+      // Opening the Git tab never waits on the agent; running it does.
+      disabled={!opener && (locked !== null || busy !== null)}
+      title={
+        opener
+          ? open
+            ? "Hide Git"
+            : "Show Git: commit, branches, pull requests"
+          : busy || menu
+            ? undefined
+            : (locked ?? action.reason ?? action.label)
+      }
+      onClick={(event) => {
+        // A click from the keyboard carries no click count.
+        const keyboard = event.detail === 0;
+        if (opener) onOpen();
+        else if (action.kind === "pull") void pull();
+        else if (blocked) setProblem({ failure: null });
+        else setMenu((current) => (current ? null : { unwritten: false, keyboard }));
+      }}
+    >
+      <span className="lb">{label}</span>
+      {files > 0 && !busy && <span className="well">{files}</span>}
+    </button>
+  );
   return (
     <>
-      <button
-        ref={anchorRef}
-        type="button"
-        className={`key key-sm git-ship${blocked ? "" : " primary"}`}
-        // Blocked stays focusable: clicking it explains why and offers a fix.
-        aria-disabled={blocked || undefined}
-        aria-label={
-          files > 0 && !busy ? `${label} ${pluralize(files, "file", "files")}` : undefined
-        }
-        aria-busy={busy !== null}
-        aria-haspopup={blocked || action.kind === "pull" ? undefined : "dialog"}
-        aria-expanded={menu !== null || undefined}
-        aria-controls={menu ? menuId : undefined}
-        disabled={locked !== null || busy !== null}
-        title={busy || menu ? undefined : (locked ?? action.reason ?? action.label)}
-        onClick={(event) => {
-          // A click from the keyboard carries no click count.
-          const keyboard = event.detail === 0;
-          if (action.kind === "pull") void pull();
-          else if (blocked) setProblem({ failure: null });
-          else setMenu((current) => (current ? null : { unwritten: false, keyboard }));
-        }}
-      >
-        <span className="lb">{label}</span>
-        {files > 0 && !busy && <span className="well">{files}</span>}
-      </button>
+      {wide ? <div className="sp-action">{key}</div> : key}
       <span className="sr-only" role="status">
         {step === "Writing…" ? "Writing a commit message from your changes." : (busy ?? "")}
       </span>
@@ -630,10 +655,13 @@ export function ShipButton({
                   if (onReview()) setMenu(null);
                 })
               }
-              onShowChanges={() => {
-                setMenu(null);
-                onShowChanges();
-              }}
+              onShowChanges={
+                onShowChanges &&
+                (() => {
+                  setMenu(null);
+                  onShowChanges();
+                })
+              }
             />
           )}
         </FloatingSurface>,

@@ -117,7 +117,6 @@ export function TitleBarActions({
   shipKey: React.ReactNode;
   /** Code windows: the preview panel's key, left of the ship key, and where its page tools go. */
   liveKey?: React.ComponentProps<typeof LiveKey> & {
-    onToolsHost?: (el: HTMLElement | null) => void;
     /** The panel shows, and its head carries the key: none here. */
     inPanel?: boolean;
   };
@@ -128,7 +127,7 @@ export function TitleBarActions({
   };
 }): React.ReactElement {
   const showGit = workspaceMode === "code" || isGoal;
-  const { onToolsHost, inPanel = false, ...liveKeyProps } = liveKey ?? {};
+  const { inPanel = false, ...liveKeyProps } = liveKey ?? {};
   const { inPanel: mapInPanel = false, ...mapKeyProps } = mapKey ?? {};
   return (
     <>
@@ -145,12 +144,8 @@ export function TitleBarActions({
       {mapKey && !isGoal && !mapInPanel && (
         <MapKey {...(mapKeyProps as React.ComponentProps<typeof MapKey>)} />
       )}
-      {liveKey && !isGoal && (
-        <>
-          {!inPanel && <LiveKey {...(liveKeyProps as React.ComponentProps<typeof LiveKey>)} />}
-          {/* The open panel's key and tools land here while the title row runs across the window. */}
-          <div className="pv-tools-host" ref={onToolsHost} />
-        </>
+      {liveKey && !isGoal && !inPanel && (
+        <LiveKey {...(liveKeyProps as React.ComponentProps<typeof LiveKey>)} />
       )}
       {showGit &&
         (needsGitInit && !isGoal ? (
@@ -239,6 +234,8 @@ export function DeckMenu({
   autopilot,
   autopilotReviewing,
   onAutopilotChange,
+  tldr,
+  onTldrChange,
   onNewSession,
   onOpenNotes,
   onOpenMemories,
@@ -248,7 +245,6 @@ export function DeckMenu({
   onOpenChecklist,
   onOpenLivePreview,
   livePreviewRunning = false,
-  onOpenFeatureMap,
   onOpenRadio,
   onOpenGoalSettings,
   onAddFolder,
@@ -256,8 +252,6 @@ export function DeckMenu({
   canExport = false,
   exporting = false,
   onExport,
-  onBack,
-  backLabel,
 }: {
   workspaceMode: WorkspaceMode;
   isGoal?: boolean;
@@ -265,6 +259,9 @@ export function DeckMenu({
   autopilot: boolean;
   autopilotReviewing: boolean;
   onAutopilotChange: (next: boolean) => void;
+  /** TLDR mode: app-wide, so every Code window's switch follows it. */
+  tldr: boolean;
+  onTldrChange: (next: boolean) => void;
   onNewSession: () => void;
   onOpenNotes: () => void;
   onOpenMemories: () => void;
@@ -275,8 +272,6 @@ export function DeckMenu({
   /** Code windows: open the project's running app in the browser, with the chat on it. */
   onOpenLivePreview?: () => void;
   livePreviewRunning?: boolean;
-  /** Code windows: open the Feature map panel. */
-  onOpenFeatureMap?: () => void;
   onOpenRadio: () => void;
   onOpenGoalSettings?: () => void;
   /** Code and Chat windows: add another folder GG can work in. */
@@ -287,8 +282,6 @@ export function DeckMenu({
   canExport?: boolean;
   exporting?: boolean;
   onExport?: () => void;
-  onBack: () => void;
-  backLabel: string;
 }): React.ReactElement {
   const pending = projectTasks.filter((t) => t.status !== "done").length;
   const code = workspaceMode === "code" && !isGoal;
@@ -329,6 +322,20 @@ export function DeckMenu({
         <button
           type="button"
           className="key"
+          role="switch"
+          aria-checked={tldr}
+          disabled={running}
+          title="TLDR: GG's replies say only what you need to know, in every Code session"
+          onClick={() => onTldrChange(!tldr)}
+        >
+          TLDR
+          <span className="key-switch" aria-hidden="true" />
+        </button>
+      )}
+      {code && (
+        <button
+          type="button"
+          className="key"
           aria-pressed={showChecklist}
           title="Check this project's health: tests, CI, security, design and more"
           onClick={onOpenChecklist}
@@ -350,16 +357,6 @@ export function DeckMenu({
               On
             </span>
           )}
-        </button>
-      )}
-      {code && onOpenFeatureMap && (
-        <button
-          type="button"
-          className="key"
-          title="See each feature of this project and what needs fixing in it"
-          onClick={onOpenFeatureMap}
-        >
-          Feature map
         </button>
       )}
       {onAddFolder && !isGoal && (workspaceMode === "code" || workspaceMode === "chat") && (
@@ -428,12 +425,6 @@ export function DeckMenu({
         </button>
       )}
       <WindowLayoutButton label="Arrange" />
-      {/* Chats, videos and goals are listed in the sidebar, so only code goes back. */}
-      {code && (
-        <button type="button" className="key" title={backLabel} onClick={onBack}>
-          All sessions
-        </button>
-      )}
     </>
   );
 }

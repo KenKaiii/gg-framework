@@ -7,7 +7,7 @@ import {
   defaultExportFilename,
 } from "@kenkaiiii/gg-engine/internal/core/session-export.js";
 import { discoverProjects } from "@kenkaiiii/gg-engine/internal/core/project-discovery.js";
-import { managedWorktreePaths } from "./worktrees.js";
+import { managedWorktrees, withWorktreeBranches } from "./worktrees.js";
 import { goalsRoot } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import { playRoot } from "@kenkaiiii/gg-engine/internal/core/play-store.js";
 import { readChannels } from "@kenkaiiii/gg-engine/internal/core/play-channels.js";
@@ -241,9 +241,13 @@ export function handleWorkspaceRoutes(
     // reserved value "motion" lists Motion sessions.
     // A project's GG-made worktrees are not projects of their own: their
     // conversations (moved there from the branch picker) are listed here.
-    const worktrees = requestedAgent
+    const worktreeRows = requestedAgent
       ? Promise.resolve([])
-      : managedWorktreePaths(target, path.join(ctx.paths.agentDir, "worktrees")).catch(() => []);
+      : managedWorktrees(target, path.join(ctx.paths.agentDir, "worktrees")).catch(() => []);
+    const worktrees = worktreeRows.then((rows) => rows.map((w) => w.path));
+    // Each row saved from a worktree names its branch.
+    const tagged = <T extends { path: string; branch?: string }>(sessions: T[]): Promise<T[]> =>
+      worktreeRows.then((rows) => withWorktreeBranches(sessions, rows, ctx.paths.sessionsDir));
     const params = new URL(url, `http://${ctx.host}`).searchParams;
     const limit = params.get("limit");
     const query = params.get("q");
@@ -263,7 +267,7 @@ export function handleWorkspaceRoutes(
             cwds,
           ),
         )
-        .then((page) => json(res, 200, page))
+        .then(async (page) => json(res, 200, { ...page, sessions: await tagged(page.sessions) }))
         .catch(() => json(res, 200, { sessions: [], hasMore: false }));
       return true;
     }
@@ -271,7 +275,7 @@ export function handleWorkspaceRoutes(
       .then(([cwds, skip]) =>
         listSidecarSessions(target, requestedAgent, ctx.paths.sessionsDir, undefined, cwds, skip),
       )
-      .then((sessions) => json(res, 200, { sessions }))
+      .then(async (sessions) => json(res, 200, { sessions: await tagged(sessions) }))
       .catch(() => json(res, 200, { sessions: [] }));
     return true;
   }

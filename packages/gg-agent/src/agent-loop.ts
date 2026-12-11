@@ -2010,7 +2010,7 @@ export async function* agentLoop(
         // Check for queued steering messages — if present, inject and continue
         // the loop instead of returning (follow-up pattern).
         if (options.getSteeringMessages) {
-          const steering = await options.getSteeringMessages();
+          const steering = await options.getSteeringMessages({ atStop: true });
           if (steering && steering.length > 0) {
             for (const msg of steering) {
               yield { type: "steering_message" as const, content: msg.content };

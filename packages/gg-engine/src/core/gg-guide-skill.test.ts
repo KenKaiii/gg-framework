@@ -189,6 +189,8 @@ const COVERAGE: Record<string, string> = {
   ProofCard: "code-mode.md",
   VideoCard: "code-mode.md",
   FeatureMapPanel: "code-mode.md",
+  GitPane: "code-mode.md",
+  SidePanelTabs: "code-mode.md",
   FixAllDialog: "code-mode.md",
   FixesPanel: "code-mode.md",
   MermaidBlock: "code-mode.md",

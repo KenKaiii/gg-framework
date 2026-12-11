@@ -103,6 +103,7 @@
     .rail-label,
     .model-effort,
     .srow-hint,
+    .srow-branch,
     .srow-when,
     .opt-sub,
     .opt-end,
@@ -531,9 +532,11 @@
   color: var(--text-dim);
 }
 .side-row:hover,
-.proj-row:hover,
-.srow:hover {
+.proj-row:hover {
   color: var(--text);
+}
+.srow:hover {
+  color: var(--bright);
 }
 .side-row[aria-current="true"],
 .srow[aria-current="true"] {
@@ -549,7 +552,9 @@
   justify-content: space-between;
   height: 24px;
   margin: var(--space-8) var(--space-5) var(--space-2);
-  font-size: var(--fs-base);
+  /* A quiet heading over bright rows: smaller and dimmer than the titles under it. */
+  font-size: var(--fs-sm);
+  font-weight: 500;
   color: var(--text-dim);
 }
 .side-label .tools {
@@ -626,7 +631,8 @@
 .proj-row {
   gap: var(--space-5);
   padding: 0 var(--space-5);
-  color: var(--text-dim);
+  /* Between the section labels and the session titles. */
+  color: var(--text-secondary);
 }
 .proj-row[data-busy] {
   color: var(--text);
@@ -712,7 +718,14 @@
   gap: var(--space-5);
   margin: 0 0 var(--space-2);
   padding: 0 var(--space-5) 0 var(--space-12);
-  color: var(--text-dim);
+  /* Session titles are the list's main layer: full ink, over dim labels and meta. */
+  color: var(--text);
+}
+/* Rows straight under a section label (Now, pinned sessions, a Chat, Goals or
+   Motion list) start where the label and the project tiles do, not indented
+   like a project's own rows. */
+:is(#side-now, #side-pinned, #side-mode-rows) > .srow {
+  padding-left: var(--space-5);
 }
 .srow .t {
   flex: 1 1 auto;
@@ -721,6 +734,7 @@
 /* "Show N more": quieter than a session, its text on the titles' edge. */
 .srow-more {
   font-size: var(--fs-base);
+  color: var(--text-dim);
 }
 /* Working, waiting on you, or finished since you last looked: bright until opened. */
 .srow:is([data-state="run"], [data-state="ask"], [data-state="plan"], [data-unread]) {
@@ -818,6 +832,10 @@ html.pin-grabbing * {
   font-weight: 400;
   color: var(--text-muted);
 }
+/* A status word takes room of its own: the project name keeps enough to read. */
+.srow-end:has(.srow-status) {
+  max-width: 60%;
+}
 /* The mark fills the 11px line, in a fixed column. */
 .srow-end .g {
   flex: none;
@@ -840,6 +858,29 @@ html.pin-grabbing * {
 .srow-mark {
   flex: none;
   display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* Working or waiting on you: the status says so in a word beside its mark. */
+.srow-status {
+  white-space: nowrap;
+}
+/* A session that needs you keeps the one hue (DESIGN.md: --heat). */
+.srow-status[data-status="ask"],
+.srow-status[data-status="plan"] {
+  color: var(--heat);
+  font-weight: 600;
+}
+/* A worktree session's branch, so it reads apart from the project's own. */
+.srow-branch {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.srow-branch .solar {
+  flex: none;
 }
 /* Done is the one quiet colour at rest besides the project tiles. */
 .srow-end .g[data-status="ok"] {
@@ -1366,7 +1407,7 @@ html.pin-grabbing * {
 }
 
 /* ── Title row over the conversation: text scrolls up beneath it and stays
-   faintly readable through a frost that fades out downward, no hard line. ── */
+   faintly readable through a blur that fades out downward, no hard line. ── */
 .studio-win[data-overlay-head] .studio-head,
 .studio-win[data-overlay-head] > .wtop {
   position: absolute;
@@ -1398,14 +1439,9 @@ html.pin-grabbing * {
   z-index: -1;
   pointer-events: none;
 }
+/* Blur only, no tint, as the message box's dock: the panel shows through clear. */
 .studio-win[data-overlay-head] .studio-head::before,
 .studio-win[data-overlay-head] > .wtop::before {
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--panel-solid) 86%, transparent),
-    color-mix(in srgb, var(--panel-solid) 50%, transparent) 55%,
-    transparent
-  );
   -webkit-backdrop-filter: blur(2px) saturate(140%);
   backdrop-filter: blur(2px) saturate(140%);
   -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0) 45%, transparent);
@@ -1496,16 +1532,6 @@ html.pin-grabbing * {
   .studio-win[data-overlay-head] > .wtop::after {
     display: none;
   }
-}
-
-/* The dock's frost tints toward the panel it floats on, not the old page. */
-.studio-main > .dock::before {
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--panel-solid) 86%, transparent),
-    color-mix(in srgb, var(--panel-solid) 60%, transparent) 70%,
-    transparent
-  );
 }
 
 /* ── The conversation and the message box share one column ── */
@@ -4893,8 +4919,47 @@ textarea.modal-input {
   background: var(--panel);
 }
 /* Sidebar hidden: one surface, split by the divider's hairline, under the floating title row. */
-.studio-win[data-overlay-head]:is([data-layout="rail"], [data-layout="solo"]) .studio-aside-panel {
+/* Sliding over the chat, the panel starts under the title row; beside it, the
+   panel runs to the top and its tabs sit level with the title row. */
+.studio-win[data-overlay-head]:is([data-layout="rail"], [data-layout="solo"])
+  .studio-aside[data-overlay]
+  > .studio-aside-panel {
   padding-top: var(--title-row);
+}
+.studio-win[data-overlay-head]:is([data-layout="rail"], [data-layout="solo"])
+  .studio-aside:not([data-overlay])
+  .sp-tabs:not(.sp-subtabs) {
+  height: var(--title-row);
+}
+/* Sidebar hidden, chat and panel share one surface: a hairline on the panel's
+   own edge (the divider's line sits outside it and the slot clips it). */
+.studio-win:is([data-layout="rail"], [data-layout="solo"])
+  .studio-aside:not([data-overlay])
+  > .studio-aside-panel {
+  position: relative;
+}
+.studio-win:is([data-layout="rail"], [data-layout="solo"])
+  .studio-aside:not([data-overlay])
+  > .studio-aside-panel::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--hairline);
+  pointer-events: none;
+}
+/* Pull the drag handle inside so its hover and focus colour lands on that line. */
+.studio-win:is([data-layout="rail"], [data-layout="solo"])
+  .studio-aside:not([data-overlay])
+  .pv-split {
+  left: 0;
+}
+.studio-win:is([data-layout="rail"], [data-layout="solo"])
+  .studio-aside:not([data-overlay])
+  .pv-split::after {
+  inset: 0 8px 0 0;
 }
 /* While dragging, frames would swallow the pointer and every width would animate behind it. */
 .studio-win[data-dragging] {

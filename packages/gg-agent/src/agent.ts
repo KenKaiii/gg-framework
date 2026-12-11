@@ -138,8 +138,8 @@ export class Agent {
 
     const optionsWithQueues: AgentOptions = {
       ...this.options,
-      getSteeringMessages: async () => {
-        const callerResult = (await this.options.getSteeringMessages?.()) ?? [];
+      getSteeringMessages: async (context) => {
+        const callerResult = (await this.options.getSteeringMessages?.(context)) ?? [];
         const queued = this.steeringQueue.splice(0);
         const all = [...(callerResult ?? []), ...queued];
         return all.length > 0 ? all : null;

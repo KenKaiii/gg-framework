@@ -6,6 +6,7 @@ import {
   type AgentEvent,
   type AgentTool,
   type AgentTurnEndEvent,
+  type SteeringPollContext,
   type ToolExecuteResult,
 } from "@kenkaiiii/gg-agent";
 import {
@@ -784,6 +785,7 @@ export class AgentSession {
    */
   private renderedEnvironment: SystemPromptEnvironment = {};
   private userAway: UserAwayReason | undefined;
+  private tldr = false;
   /** Project files as of the first prompt build (undefined until then). */
   private projectFiles: ProjectFileList | null | undefined;
   /** `git ls-files` started at the top of initialize(), overlapping the rest of setup. */
@@ -1901,7 +1903,7 @@ export class AgentSession {
       ...(options.disableTools
         ? {}
         : { resolveTool: (name: string) => this.promoteDeferredBuiltin(name) }),
-      getSteeringMessages: () => this.getHookSteeringMessages(),
+      getSteeringMessages: (context) => this.getHookSteeringMessages(context),
       steeringAlreadyRead: (message) => this.askAnswerSteering.has(message),
       onSteeringAvailable: (listener) => {
         this.steeringListeners.add(listener);
@@ -2512,7 +2514,7 @@ export class AgentSession {
    * post-compaction re-grounding. At most one loop-break/re-grounding per run.
    * Mirrors the TUI's getSteeringMessages ordering.
    */
-  private getHookSteeringMessages(): Message[] | null {
+  private getHookSteeringMessages(context?: SteeringPollContext): Message[] | null {
     // Environment drift: settings can move the network allowlist mid-session,
     // and `/add-dir` can widen the workspace, with no prompt rebuild — leaving
     // the cached Environment section describing facts that are no longer real.
@@ -2535,11 +2537,12 @@ export class AgentSession {
       log("INFO", "session", "Injecting plan state update instead of rebuilding the prompt");
     }
     const mcpNotice = this.takeMcpNotice();
-    if (environmentDelta) {
+    const markEnvironmentTold = (): void => {
+      if (!environmentDelta) return;
       // The model has now been told; only a further change re-triggers this.
       this.renderedEnvironment = this.promptEnvironment();
       log("INFO", "session", "Injecting an environment update the prompt is too stale to show");
-    }
+    };
 
     // Push notifications: a child that finished or a background build that
     // exited is new *fact*, not a correction, and it is cheap (bounded to 1 KiB
@@ -2607,6 +2610,7 @@ export class AgentSession {
         this.deliveringQueue.push({ id, text, content: message.content });
       });
       const userShell = this.takeUserShellContext();
+      markEnvironmentTold();
       return [
         ...(environmentDelta ? [environmentDelta] : []),
         ...(planNotice ? [planNotice] : []),
@@ -2616,7 +2620,11 @@ export class AgentSession {
         ...(notificationMessage ? [notificationMessage] : []),
       ];
     }
-    if (environmentDelta || planNotice || mcpNotice || notificationMessage) {
+    // A finished reply must not be restarted just to hear a setting change (a
+    // second, unasked reply); the note waits for the next turn's first poll.
+    const deferEnvironment = context?.atStop === true;
+    if ((environmentDelta && !deferEnvironment) || planNotice || mcpNotice || notificationMessage) {
+      markEnvironmentTold();
       return [
         ...(environmentDelta ? [environmentDelta] : []),
         ...(planNotice ? [planNotice] : []),
@@ -3219,7 +3227,7 @@ export class AgentSession {
           : { resolveTool: (name: string) => this.promoteDeferredBuiltin(name) }),
         // Self-correction hooks (same as the TUI): loop-break + re-grounding are
         // polled mid-loop; the ideal review is polled when the agent would stop.
-        getSteeringMessages: () => this.getHookSteeringMessages(),
+        getSteeringMessages: (context) => this.getHookSteeringMessages(context),
         onSteeringAvailable: (listener) => {
           this.steeringListeners.add(listener);
           return () => this.steeringListeners.delete(listener);
@@ -4976,7 +4984,8 @@ export class AgentSession {
   private recordRenderedEnvironment(): SystemPromptEnvironment {
     const environment = this.promptEnvironment();
     // The prompt never states whether the user is away, so a rebuild hasn't told the model.
-    this.renderedEnvironment = { ...environment, userAway: undefined };
+    // Same for TLDR mode: only the env-delta note carries it.
+    this.renderedEnvironment = { ...environment, userAway: undefined, tldr: undefined };
     return environment;
   }
 
@@ -4987,6 +4996,11 @@ export class AgentSession {
    */
   setUserAway(reason: UserAwayReason | null): void {
     this.userAway = reason ?? undefined;
+  }
+
+  /** TLDR mode (app ⋯ panel); heard as an env-delta note at the next turn, like `setUserAway`. */
+  setTldr(on: boolean): void {
+    this.tldr = on;
   }
 
   /** Environment facts that vary per session rather than per host. */
@@ -5001,6 +5015,7 @@ export class AgentSession {
       projectFiles: this.projectFiles,
       knowledgeIndex: this.knowledgeIndex ?? null,
       ...(this.userAway ? { userAway: this.userAway } : {}),
+      ...(this.tldr ? { tldr: true } : {}),
     };
   }
 

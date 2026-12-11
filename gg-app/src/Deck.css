@@ -162,13 +162,8 @@
 .studio-main > .dock {
   --dock-rise: var(--space-12);
 }
+/* Blur only, no tint: a tint darker than the see-through panel read as a dark band. */
 .studio-main > .dock::before {
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--bg) 82%, transparent),
-    color-mix(in srgb, var(--bg) 60%, transparent) 70%,
-    transparent
-  );
   -webkit-backdrop-filter: blur(2px) saturate(140%);
   backdrop-filter: blur(2px) saturate(140%);
   -webkit-mask-image: linear-gradient(to top, rgb(0 0 0) 75%, transparent);
@@ -799,11 +794,6 @@
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
-.deck-hint {
-  flex: none;
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-}
 .deck-list {
   max-height: min(34vh, 260px);
   overflow-y: auto;
@@ -1239,19 +1229,31 @@
 }
 
 /* ── Tools (Notes, Tasks, Brain): in the message box's place, taller ── */
-/* Title and close key on the panel's 12px gutter, the same as its body. */
-.tool-head {
+/* A 36px header over a hairline: the name on the body's 12px gutter, a dim
+   status after it, a quiet close key at the end (SidePanel.css .sp-icon). */
+.deck-prow.tool-head {
   flex-wrap: nowrap;
-  padding: var(--space-3) var(--space-6);
-  border-bottom: 1px dashed var(--border);
+  gap: var(--space-4);
+  height: 36px;
+  padding: 0 var(--space-4) 0 var(--space-6);
+  border-bottom: 1px solid var(--hairline);
 }
-.tool-title {
+.tool-head .tool-title {
+  flex: none;
   margin: 0;
-  color: var(--text);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+.tool-head .deck-pm {
+  overflow: hidden;
+  color: var(--text-dim);
   font-size: var(--fs-xs);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tool-body:focus {
   outline: none;
@@ -1478,9 +1480,6 @@
 @container deck (max-width: 420px) {
   .branch-key .rail-label {
     max-width: 6ch;
-  }
-  .deck-hint {
-    display: none;
   }
 }
 /* When the row gets tight the counts go first; the mark still says what the

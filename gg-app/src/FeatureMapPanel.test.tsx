@@ -214,6 +214,8 @@ describe("FeatureMapPanel", () => {
     ).toBeDefined();
     expect(screen.getByRole("button", { name: /^Cart: GG is working on it/ })).toBeDefined();
     expect(screen.getByRole("status").textContent).toBe("Updating as GG works");
+    // The stamp is the tools row's meta, on its left.
+    expect(screen.getByRole("status").closest(".sp-tools .sp-meta")).toBeTruthy();
   });
 });
 

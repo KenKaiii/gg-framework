@@ -6,6 +6,7 @@ import { parseEmbedMessage, type AppToPage, type PickedElement } from "../live-p
 import { openUrl, type LivePreviewActivity, type LivePreviewPage } from "./agent";
 import {
   clampZoom,
+  devUrlFor,
   fitScale,
   groupPages,
   pageForUrl,
@@ -19,6 +20,7 @@ import {
 } from "./preview-pages";
 import type { AppPreview as Preview } from "./useAppPreview";
 import "./AppPreview.css";
+import "./SidePanel.css";
 import { previewStart } from "./preview-start";
 
 export interface PickedOnPage {
@@ -135,7 +137,7 @@ export function AppPreview({
   project,
   overlay,
   toolsHost = null,
-  liveKey = null,
+  tabs = null,
   onClose,
   onPick,
 }: {
@@ -149,8 +151,8 @@ export function AppPreview({
    * page's tools go there, beside Live and Commit. Without it they get a row here.
    */
   toolsHost?: HTMLElement | null;
-  /** The Live key while the panel shows: it heads the panel's tools, at its left edge. */
-  liveKey?: React.ReactNode;
+  /** The side panel's tab row, over everything else. */
+  tabs?: React.ReactNode;
   onClose: () => void;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
@@ -189,20 +191,17 @@ export function AppPreview({
       data-tools-in-title={toolsHost ? "" : undefined}
     >
       {!overlay && <PreviewDivider />}
+      {tabs}
       {live ? (
         <LiveView
           key={preview.status?.url ?? ""}
           preview={preview}
           short={short}
           toolsTarget={headTarget}
-          lead={liveKey}
           onPick={onPick}
         />
       ) : (
-        <>
-          {liveKey && <PaneHead target={headTarget} lead={liveKey} />}
-          <EmptyState preview={preview} project={project} onClose={onClose} />
-        </>
+        <EmptyState preview={preview} project={project} onClose={onClose} />
       )}
     </section>
   );
@@ -211,38 +210,46 @@ export function AppPreview({
 /** Where the panel's head goes: a row of its own, the title row, or nowhere (panel closed). */
 export type HeadTarget = "inline" | HTMLElement | null;
 
-/** The panel's head: its key (Live, Map) at its left, the panel's tools at its right. */
+/**
+ * The panel's tools row, under its tabs: a meta text on the left (the page's
+ * address, the map's stamp), quiet tool keys on the right. With the title row
+ * running across the window the tools move there instead.
+ */
 export function PaneHead({
   target,
-  lead,
   label = "Preview",
+  meta,
   children,
 }: {
   target: HeadTarget;
   label?: string;
-  lead: React.ReactNode;
+  /** Short status on the row's left. */
+  meta?: React.ReactNode;
   children?: React.ReactNode;
 }): React.ReactElement | null {
-  const head = (
-    <div
-      className="pv-tools"
-      role="toolbar"
-      aria-label={label}
-      data-lead={lead ? "" : undefined}
-      data-tauri-drag-region
-    >
-      {lead}
-      {lead && <span className="pv-tools-gap" data-tauri-drag-region />}
-      {children}
-    </div>
-  );
+  const metaNode = meta ? (
+    <span className="sp-meta" data-tauri-drag-region>
+      {meta}
+    </span>
+  ) : null;
   if (target === "inline")
     return (
-      <div className="pv-bar" data-tauri-drag-region>
-        {head}
+      <div className="pv-bar sp-tools" data-tauri-drag-region>
+        {metaNode}
+        <div className="pv-tools" role="toolbar" aria-label={label} data-tauri-drag-region>
+          {children}
+        </div>
       </div>
     );
-  return target ? createPortal(head, target) : null;
+  return target
+    ? createPortal(
+        <div className="pv-tools" role="toolbar" aria-label={label} data-tauri-drag-region>
+          {metaNode}
+          {children}
+        </div>,
+        target,
+      )
+    : null;
 }
 
 /** Every "nothing to show" case names its cause and offers one next step. */
@@ -340,15 +347,12 @@ function LiveView({
   preview,
   short,
   toolsTarget,
-  lead,
   onPick,
 }: {
   preview: Preview;
   short: boolean;
   /** Where the tools go: a row of their own, the title row, or nowhere (panel closed). */
   toolsTarget: HeadTarget;
-  /** The Live key, ahead of the tools. */
-  lead: React.ReactNode;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
   const { pages, status, marks, updates } = preview;
@@ -644,13 +648,16 @@ function LiveView({
         title="Disconnect and hide the preview. Your dev server keeps running."
         onClick={preview.disconnect}
       >
-        <SolarIcon name="close" />
+        <SolarIcon name="unlink" />
       </button>
     </>
   );
   return (
     <>
-      <PaneHead target={toolsTarget} lead={lead}>
+      <PaneHead
+        target={toolsTarget}
+        meta={devUrlFor(shownUrl, status?.target).replace(/^https?:\/\//, "")}
+      >
         {tools}
       </PaneHead>
       <div className="pv-view">
@@ -995,6 +1002,7 @@ export function PreviewDivider({
     const move = (ev: PointerEvent): void => {
       value = Math.min(start.max, Math.max(start.min, start.value - (ev.clientX - x0)));
       slot.style.setProperty("--aside-w", `${value}px`);
+      slot.closest<HTMLElement>(".studio-win")?.style.setProperty("--aside-w", `${value}px`);
     };
     const up = (): void => {
       delete el.dataset.drag;

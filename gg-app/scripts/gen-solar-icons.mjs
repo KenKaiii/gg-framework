@@ -94,6 +94,8 @@ const ICONS = {
   "chat-dots": "chat-round-dots-linear",
   // The message box's `$` skills picker and skill chips.
   skill: "magic-stick-3-linear",
+  // The preview's Disconnect key (an × would read as closing the panel).
+  unlink: "link-broken-minimalistic-linear",
 };
 
 function loadIcons(path) {

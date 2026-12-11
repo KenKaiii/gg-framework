@@ -13,6 +13,7 @@ const FILES = [
   "ChatErrorNotice.css",
   "Trophies.css",
   "PlayWorkingLine.css",
+  "SidePanel.css",
 ];
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const sheets = FILES.map((name) => ({

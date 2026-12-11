@@ -1,22 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  getGitOverview,
   killTask,
-  openUrl,
-  type ChangedFile,
-  type GitHubItem,
-  type GitOverview,
   type AgentState,
   type BackgroundTask,
-  type GitHubCI,
   type ModelOption,
   type ProgressSnapshot,
   type TrophySnapshot,
 } from "./agent";
 import type { ActiveSchedule } from "./RunningSchedulesButton";
 import { RunningSchedulesButton } from "./RunningSchedulesButton";
-import { BranchPicker } from "./BranchPicker";
-import { CIIndicator } from "./CIIndicator";
 import { PanelHead } from "./DeckPanelHead";
 import { useDeckEscape } from "./deck-escape";
 import { EmbeddedModal } from "./modal-embed";
@@ -36,16 +28,12 @@ import { StatusGlyph } from "./StatusGlyph";
 import type { FixAllBadge } from "./fix-all";
 import { basename } from "./tool-format";
 
-/** Matches the sidecar's fetch limit (utils/git-overview.ts). */
-const GITHUB_ITEM_LIMIT = 20;
-
 /**
  * What can take the message box's place. One at a time. "bg" is background
  * processes; "todo" is the project's task list; "brain" is chat memory.
  */
 export type DeckPanelId =
   | "model"
-  | "git"
   | "usage"
   | "bg"
   | "radio"
@@ -104,11 +92,10 @@ export interface DeckProps {
   trophies: TrophySnapshot | null;
   /** Notes, Tasks and Brain: undefined where the workspace has no such tool. */
   tools: Partial<Record<DeckToolId, DeckTool>>;
-  /**
-   * Re-open this window in `path` (its own worktree, from the branch picker),
-   * resuming its conversation. Undefined where a window can't move (Goals).
-   */
-  onMoveToWorktree?: (path: string, sessionPath: string | null) => Promise<void>;
+  /** The branch key: opens (or closes) the side panel's Git tab. */
+  onOpenGit?: () => void;
+  /** The Git tab shows. */
+  gitOpen?: boolean;
   /** A Fix all run's badge: a footer key, working or not, until dismissed. */
   fixes?: FixAllBadge | null;
   /** The Fixes panel is open. */
@@ -211,7 +198,6 @@ export function Deck(props: DeckProps): React.ReactElement {
 
 const PANEL_NAMES: Readonly<Record<DeckPanelId, string>> = {
   model: "Model and thinking",
-  git: "Git",
   usage: "Usage",
   bg: "Background tasks",
   radio: "Radio",
@@ -245,6 +231,8 @@ function Rail({
   fixes,
   fixesOpen = false,
   onOpenFixes,
+  onOpenGit,
+  gitOpen = false,
 }: DeckProps & {
   radio: Radio;
   toggle: (id: DeckPanelId, event: React.MouseEvent<HTMLElement>) => void;
@@ -268,14 +256,16 @@ function Rail({
 
   return (
     <div className="deck-rail" aria-label="Readouts" inert={frozen || undefined}>
-      {showGit && branch && (
+      {showGit && branch && onOpenGit && (
         <button
           type="button"
           className="key rail-key branch-key"
           title={`${project ? `${project} › ` : ""}${branch}\n${dirty ? pluralize(dirty, "uncommitted file", "uncommitted files") : "No uncommitted changes"}`}
           data-tip="split"
           aria-label={`${project ? `Project ${project}, ` : ""}branch ${branch}${dirty ? `, ${dirty} uncommitted` : ", clean"}. Git`}
-          {...key("git")}
+          aria-expanded={gitOpen}
+          aria-controls={gitOpen ? "git-pane" : undefined}
+          onClick={onOpenGit}
         >
           {project && (
             <>
@@ -462,15 +452,6 @@ function PanelBody(
           onClose={close}
         />
       );
-    case "git":
-      return (
-        <GitPanel
-          state={props.state}
-          running={props.running}
-          onMoveToWorktree={props.onMoveToWorktree}
-          onClose={close}
-        />
-      );
     case "usage":
       return (
         <UsagePanel
@@ -549,209 +530,6 @@ function ToolPanel({ tool, onClose }: { tool: DeckTool; onClose: () => void }): 
         <EmbeddedModal>{tool.body}</EmbeddedModal>
       </div>
     </div>
-  );
-}
-
-type GitTab = "changes" | "branches" | "pulls" | "issues";
-
-/**
- * The Git panel (the branch key): the working tree's changed files with line
- * counts, and the repo's open pull requests and issues, each a tab, plus a
- * key to open the repo on GitHub. It loads when opened; GitHub lists are
- * missing (not empty) when `gh` can't be asked.
- */
-function GitPanel({
-  state,
-  running,
-  onMoveToWorktree,
-  onClose,
-}: {
-  state: AgentState | null;
-  running: boolean;
-  onMoveToWorktree?: (path: string, sessionPath: string | null) => Promise<void>;
-  onClose: () => void;
-}): React.ReactElement {
-  const branch = state?.gitBranch ?? null;
-  const dirty = state?.gitDirtyFileCount ?? 0;
-  const repo = state?.gitHubRepoUrl ?? null;
-  const ci: GitHubCI | null = state?.gitHubCI ?? null;
-  const [tab, setTab] = useState<GitTab>("changes");
-  const [data, setData] = useState<GitOverview | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    getGitOverview()
-      .then((overview) => {
-        if (!cancelled) setData(overview);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // Re-read when the repo moves (a commit from the title bar's ship key).
-  }, [branch, dirty]);
-
-  const counts: Record<GitTab, number | null> = {
-    changes: data ? data.changes.length : dirty,
-    branches: null,
-    pulls: data?.pulls?.length ?? state?.gitHubPRs ?? null,
-    issues: data?.issues?.length ?? state?.gitHubIssues ?? null,
-  };
-  const tabs: ReadonlyArray<{ id: GitTab; label: string }> = repo
-    ? [
-        { id: "changes", label: "Changes" },
-        { id: "branches", label: "Branches" },
-        { id: "pulls", label: "Pull requests" },
-        { id: "issues", label: "Issues" },
-      ]
-    : [
-        { id: "changes", label: "Changes" },
-        { id: "branches", label: "Branches" },
-      ];
-
-  return (
-    <div className="deck-panel tool-panel git-panel">
-      <PanelHead
-        title={branch ?? "Git"}
-        meta={dirty > 0 ? pluralize(dirty, "uncommitted file", "uncommitted files") : "Clean"}
-        onClose={onClose}
-      />
-      <div className="deck-prow git-tabs">
-        <div className="key-group goal-view-switch" role="tablist" aria-label="Git">
-          {tabs.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              className="key key-sm"
-              aria-selected={tab === id}
-              aria-pressed={tab === id}
-              onClick={() => setTab(id)}
-            >
-              {label}
-              {counts[id] !== null && <span className="tab-n">{counts[id]}</span>}
-            </button>
-          ))}
-        </div>
-        <span className="deck-spacer" />
-        <CIIndicator ci={ci} />
-        {repo && (
-          <button type="button" className="key key-sm" onClick={() => void openUrl(repo)}>
-            Open on GitHub
-          </button>
-        )}
-      </div>
-      <div className="tool-body git-body" role="tabpanel" tabIndex={-1}>
-        {tab === "branches" ? (
-          <BranchPicker running={running} onMoveToWorktree={onMoveToWorktree} />
-        ) : failed ? (
-          <p className="deck-note">Couldn&apos;t read this project&apos;s git status.</p>
-        ) : !data ? (
-          <RowsSkeleton label="Reading git status…" />
-        ) : tab === "changes" ? (
-          <ChangesList files={data.changes} />
-        ) : (
-          <GitHubList
-            items={tab === "pulls" ? data.pulls : data.issues}
-            kind={tab === "pulls" ? "pull requests" : "issues"}
-            more={repo ? `${repo}/${tab === "pulls" ? "pulls" : "issues"}` : null}
-          />
-        )}
-      </div>
-    </div>
-  );
-}
-
-const STATUS_WORD: Readonly<Record<ChangedFile["status"], string>> = {
-  M: "Modified",
-  A: "Added",
-  D: "Deleted",
-  R: "Renamed",
-};
-
-function ChangesList({ files }: { files: ChangedFile[] }): React.ReactElement {
-  if (files.length === 0) return <p className="deck-note">Nothing to commit.</p>;
-  return (
-    <ul className="git-list">
-      {files.map((file) => {
-        const slash = file.path.lastIndexOf("/");
-        return (
-          <li key={file.path} className="git-row" title={file.path}>
-            <span className="git-st" data-st={file.status} title={STATUS_WORD[file.status]}>
-              {file.status}
-            </span>
-            <span className="git-path trunc">
-              {slash >= 0 && <span className="git-dir">{file.path.slice(0, slash + 1)}</span>}
-              {file.path.slice(slash + 1)}
-            </span>
-            <span className="git-delta">
-              {file.added === null && file.removed === null ? (
-                <span className="git-bin">{file.status === "A" ? "new" : "binary"}</span>
-              ) : (
-                <>
-                  {!!file.added && <span className="git-add">+{file.added}</span>}
-                  {!!file.removed && <span className="git-del">&minus;{file.removed}</span>}
-                </>
-              )}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function GitHubList({
-  items,
-  kind,
-  more,
-}: {
-  items: GitHubItem[] | null;
-  kind: string;
-  more: string | null;
-}): React.ReactElement {
-  if (items === null) {
-    return (
-      <p className="deck-note">
-        Couldn&apos;t ask GitHub. Sign in with <code>gh auth login</code> to see {kind} here.
-      </p>
-    );
-  }
-  if (items.length === 0) return <p className="deck-note">No open {kind}.</p>;
-  return (
-    <ul className="git-list">
-      {items.map((item) => (
-        <li key={item.number}>
-          <button
-            type="button"
-            className="git-row git-link"
-            title={`Open #${item.number} on GitHub`}
-            onClick={() => void openUrl(item.url)}
-          >
-            <span className="git-num">#{item.number}</span>
-            <span className="git-title trunc">{item.title}</span>
-            <span className="git-meta">
-              {item.draft ? "Draft · " : ""}
-              {item.author}
-            </span>
-          </button>
-        </li>
-      ))}
-      {more && items.length >= GITHUB_ITEM_LIMIT && (
-        <li>
-          <button
-            type="button"
-            className="git-row git-link git-more"
-            onClick={() => void openUrl(more)}
-          >
-            See all {kind} on GitHub
-          </button>
-        </li>
-      )}
-    </ul>
   );
 }
 

@@ -1028,6 +1028,9 @@ describe("agentLoop", () => {
     expect(events.some((e) => e.type === "follow_up_message")).toBe(false);
     // Follow-up was only checked on the second stop (after steering was consumed)
     expect(getFollowUpMessages).toHaveBeenCalled();
+    // Only the poll after a finished reply is marked, so hosts can hold context-only notes.
+    expect(getSteeringMessages.mock.calls[0]).toEqual([]);
+    expect(getSteeringMessages.mock.calls[1]).toEqual([{ atStop: true }]);
   });
 
   it("throws on non-overflow errors even with transformContext", async () => {

@@ -4,6 +4,8 @@ import { allWatch, applyWatch, projectWatchOf } from "./play-watch";
 import { PlayWatchToggles } from "./PlayWatchToggles";
 import { PlayApprovalToggles } from "./PlayApprovalToggles";
 import { PaneHead, PreviewDivider, type HeadTarget } from "./AppPreview";
+import { SidePanelTabs } from "./SidePanelTabs";
+import { pluralize } from "./workspace-title";
 import { SolarIcon } from "./SolarIcon";
 import { CHANNEL_PROJECTS_MAX, folderName } from "./PlayDialogs";
 import { TextArea } from "./settings-ui";
@@ -12,7 +14,7 @@ import { PlayMemorySection } from "./PlayMemorySection";
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const ABOUT_MAX = 600;
 const NO_STEPS: readonly PlayRiskyKind[] = [];
-/** The title row's Space key: opens the channel's Space pane, and heads it while it shows. */
+/** The title row's Space key: opens the channel's Space pane; it steps aside while the pane shows. */
 export function PlayProjectsKey({
   open,
   onToggle,
@@ -39,10 +41,10 @@ export function PlayProjectsKey({
 
 /** The Space pane's tabs. */
 export type PlaySpaceTab = "projects" | "memory" | "approvals";
-const SPACE_TABS: ReadonlyArray<{ id: PlaySpaceTab; label: string }> = [
-  { id: "projects", label: "Projects" },
-  { id: "memory", label: "Memory" },
-  { id: "approvals", label: "Approvals" },
+const SPACE_TABS: ReadonlyArray<{ id: PlaySpaceTab; label: string; title: string }> = [
+  { id: "projects", label: "Projects", title: "The projects the captain sends work to" },
+  { id: "memory", label: "Memory", title: "What the captain remembers" },
+  { id: "approvals", label: "Approvals", title: "Which risky steps ask you first" },
 ];
 
 /** One project: its name over the first line of its description; it opens in place to edit that. */
@@ -192,7 +194,6 @@ export function PlayProjectsPane({
   open,
   overlay,
   toolsHost = null,
-  paneKey,
   onAdd,
   onRemove,
   onSetAbout,
@@ -216,10 +217,8 @@ export function PlayProjectsPane({
   readonly open: boolean;
   /** Narrow window: the pane lies over the chat (Esc goes back to it). */
   readonly overlay: boolean;
-  /** The window's title row when it runs across the window: the pane's head goes there, as Map's does. */
+  /** The window's title row when it runs across the window: the pane's tools go there, as Map's do. */
   readonly toolsHost?: HTMLElement | null;
-  /** The Projects key while the pane shows: it heads the pane. */
-  readonly paneKey: React.ReactNode;
   /** Picks folders and adds them; resolves once they're added or the pick was cancelled. */
   readonly onAdd: () => Promise<void>;
   readonly onRemove: (path: string) => Promise<void>;
@@ -312,7 +311,25 @@ export function PlayProjectsPane({
       data-tools-in-title={toolsHost ? "" : undefined}
     >
       {!overlay && <PreviewDivider label="Resize the projects" />}
-      <PaneHead target={target} lead={paneKey} label="Space">
+      <SidePanelTabs
+        label="Space"
+        tabs={SPACE_TABS.map((t) =>
+          t.id === "projects"
+            ? {
+                ...t,
+                count: folders.length,
+                countLabel: pluralize(folders.length, "project", "projects"),
+              }
+            : t,
+        )}
+        selected={tab}
+        idPrefix={tabsId}
+        panelId={`${tabsId}-panel`}
+        closeLabel="Close the space"
+        onSelect={setTab}
+        onClose={onClose}
+      />
+      <PaneHead target={target} label="Space" meta={`#${channel.name}`}>
         {tab === "projects" && (
           <button
             type="button"
@@ -327,22 +344,6 @@ export function PlayProjectsPane({
         )}
       </PaneHead>
       <div className="play-pane-body">
-        <div className="code-seg ps-tabs" role="tablist" aria-label="Space">
-          {SPACE_TABS.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`${tabsId}-${id}`}
-              aria-controls={`${tabsId}-panel`}
-              aria-selected={tab === id}
-              onClick={() => setTab(id)}
-            >
-              {label}
-              {id === "projects" && <span className="tab-n">{folders.length}</span>}
-            </button>
-          ))}
-        </div>
         <div
           className="ps-panel"
           id={`${tabsId}-panel`}

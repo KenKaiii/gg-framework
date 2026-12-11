@@ -48,7 +48,7 @@ describe("framePoint", () => {
 
 describe("AgentBrowserPane", () => {
   it("watches while open, shows frames, and takes over and gives back", async () => {
-    const { unmount } = render(<AgentBrowserPane open lead={null} />);
+    const { unmount } = render(<AgentBrowserPane open />);
     expect(watchAgentStream).toHaveBeenCalledWith(true);
     expect(subscribe).toHaveBeenCalled();
     act(() => listener?.({ type: "agent_stream", data: { type: "idle" } }));
@@ -56,6 +56,7 @@ describe("AgentBrowserPane", () => {
     act(() => listener?.(frame()));
     expect(screen.getByRole("img", { name: "Todos" })).toBeTruthy();
     expect(screen.getByText("GG is using Todos.")).toBeTruthy();
+    expect(screen.getByRole("toolbar", { name: "GG's view" }).closest(".sp-tools")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Take over" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Give back" })).toBeTruthy());
     expect(sendAgentStreamInput).toHaveBeenCalledWith({ type: "take" });
@@ -73,7 +74,7 @@ describe("AgentBrowserPane", () => {
   });
 
   it("sends no input while GG drives", () => {
-    render(<AgentBrowserPane open lead={null} />);
+    render(<AgentBrowserPane open />);
     act(() => listener?.(frame()));
     fireEvent.mouseDown(screen.getByRole("img", { name: "Todos" }), { clientX: 1, clientY: 1 });
     expect(sendAgentStreamInput).not.toHaveBeenCalled();

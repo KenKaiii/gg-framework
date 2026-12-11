@@ -17,7 +17,7 @@ GG Coder keeps its data in one folder in the user's home directory, `~/.gg/`. Th
 Settings and sign-ins:
 
 - `~/.gg/settings.json`: agent settings such as the chosen model, thinking level, keep-awake and the trust choices for project MCP servers. Shared with the CLI.
-- `~/.gg/gg-app.json`: desktop-app settings, such as the projects folder and per-project app options like autopilot.
+- `~/.gg/gg-app.json`: desktop-app settings, such as the projects folder and per-project app options like autopilot, and TLDR mode (one setting for all Code sessions).
 - `~/.gg/gg-app-workspace.json`: a record of which windows were open, with their project, chat and position. The app uses it to reopen windows after a restart.
 - `~/.gg/auth.json`: sign-ins and API keys for AI providers. Every app window and the CLI share it. This is a credential file. Never share it.
 - `~/.gg/openai-host-id` and `~/.gg/openai-chatgpt-client.json`: identity data for the ChatGPT sign-in. Treat them as credentials.

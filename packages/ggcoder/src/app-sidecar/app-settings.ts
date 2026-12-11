@@ -67,6 +67,8 @@ export interface AppSettings {
   hiddenProjects?: string[];
   /** Projects (normalized cwds) where the user's own `!` commands run without asking. */
   shellTrusted?: string[];
+  /** TLDR mode: short replies in every Code session, app-wide (default off). */
+  tldr?: boolean;
 }
 
 function stringArray(value: unknown): string[] | undefined {
@@ -113,6 +115,7 @@ export async function loadAppSettings(): Promise<AppSettings> {
       projectRoots: stringArray(raw.projectRoots),
       hiddenProjects: stringArray(raw.hiddenProjects),
       shellTrusted: stringArray(raw.shellTrusted),
+      tldr: raw.tldr === true ? true : undefined,
     };
   } catch {
     return { projectsRoot: defaultProjectsRoot() };
@@ -191,6 +194,17 @@ export async function saveAutopilot(cwd: string, enabled: boolean): Promise<void
   const key = projectModelKey(cwd);
   await updateAppSettings((s) => {
     s.autopilot = { ...(s.autopilot ?? {}), [key]: enabled };
+  });
+}
+
+/** Whether TLDR mode is on (app-wide, default off). */
+export async function loadTldr(): Promise<boolean> {
+  return (await loadAppSettings()).tldr === true;
+}
+
+export async function saveTldr(on: boolean): Promise<void> {
+  await updateAppSettings((s) => {
+    s.tldr = on ? true : undefined;
   });
 }
 

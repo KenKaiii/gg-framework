@@ -78,23 +78,31 @@ function SideToggle({
 
 /** The product name beside the sidebar toggle, named for the mode the sidebar shows. */
 // Every name the brand spot shows (one per mode): it holds the widest, so the Dev pill never moves.
+/** Play's name: Play has no workspace of its own, only its team list. */
+const PLAY_NAME = "GG Play";
+
 const BRAND_NAMES = [
   workspaceProductName("code"),
   workspaceProductName("chat"),
   workspaceProductName("motion"),
   workspaceProductName("code", true),
+  PLAY_NAME,
 ];
 
 function Brand({
   view = "code",
 }: {
-  readonly view?: SessionSidebarProps["view"];
+  readonly view?: SessionSidebarProps["view"] | "play";
 }): React.ReactElement {
   // One box, so the spacing around it never sits between the name and the Dev pill.
   return (
     <span className="brand" data-tauri-drag-region>
       <PixelBrand
-        name={workspaceProductName(view === "goal" ? "code" : view, view === "goal")}
+        name={
+          view === "play"
+            ? PLAY_NAME
+            : workspaceProductName(view === "goal" ? "code" : view, view === "goal")
+        }
         reserve={BRAND_NAMES}
       />
       {/* Tells a dev build apart from the installed app running beside it. */}
@@ -194,7 +202,7 @@ export function AppShell({
         {!side && (
           <>
             <SideToggle shown onClick={onToggleSidebar} />
-            <Brand view={list ? "code" : sidebar.view} />
+            <Brand view={list ? "play" : sidebar.view} />
           </>
         )}
         <span className="grow" data-tauri-drag-region />
@@ -242,7 +250,7 @@ export function AppShell({
           {!side && (
             <>
               <SideToggle shown={peek} onClick={onToggleSidebar} />
-              <Brand view={list ? "code" : sidebar.view} />
+              <Brand view={list ? "play" : sidebar.view} />
             </>
           )}
           {/* The rail has its own + beside the panel; only a solo window needs one up here. */}

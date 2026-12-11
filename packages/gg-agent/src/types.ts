@@ -322,6 +322,12 @@ export interface TransformContextOptions {
   pendingMessages: Message[];
 }
 
+/** Where in the run `getSteeringMessages` is being polled. */
+export interface SteeringPollContext {
+  /** The model ended its turn without tool calls; a non-empty result restarts it. */
+  atStop: boolean;
+}
+
 export interface AgentOptions {
   provider: StreamOptions["provider"];
   model: string;
@@ -436,9 +442,12 @@ export interface AgentOptions {
    * Polled after tool execution completes each turn. Returns user messages
    * to inject into the conversation before the next LLM call (steering).
    * Return null/empty to inject nothing. Messages are consumed (cleared)
-   * on read.
+   * on read. `context.atStop` is set when the model just ended its turn: anything
+   * returned then starts another model call, so context-only notes should wait.
    */
-  getSteeringMessages?: () => Promise<Message[] | null> | Message[] | null;
+  getSteeringMessages?: (
+    context?: SteeringPollContext,
+  ) => Promise<Message[] | null> | Message[] | null;
   /**
    * Instant interrupt (codex `instant_interrupt`): subscribe to "a steering
    * message just arrived". While tools are running, the listener preempts

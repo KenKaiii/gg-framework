@@ -368,6 +368,13 @@ export function renderKnowledgeSection(index: string): string {
   );
 }
 
+/** TLDR mode's reply rules, told to the model only as an env-delta note. */
+export const TLDR_RULES =
+  "- TLDR mode is on: the user wants only what they need to know. Start with the outcome in one line, " +
+  "then at most 3 short bullets for anything they must do, decide or watch out for. " +
+  "No file lists, check logs or explanations unless they ask. A direct question gets a direct answer in a few lines. " +
+  "This overrides the reply-length guidance in your instructions until TLDR mode is turned off.";
+
 /** Extra Environment-section facts that vary per session rather than per host. */
 /** Why nobody is watching a run; only ever told to the model as an env-delta note. */
 export type UserAwayReason = "scheduled" | "telegram" | "phone" | "play" | "goal" | "fix_all";
@@ -378,6 +385,11 @@ export interface SystemPromptEnvironment {
    * run), so the env-delta note is the only place the model hears it.
    */
   userAway?: UserAwayReason;
+  /**
+   * TLDR mode (app ⋯ panel, Code sessions). Never rendered into the prompt, so
+   * toggling it keeps the cache; the env-delta note carries `TLDR_RULES`.
+   */
+  tldr?: boolean;
   /** Extra workspace roots added with `/add-dir`. */
   additionalRoots?: readonly string[];
   /** Hosts the network allowlist permits, when `networkMode` is `allowlist`. */

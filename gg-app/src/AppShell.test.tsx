@@ -274,6 +274,9 @@ describe("AppShell", () => {
       );
       expect(screen.getByText(name)).toBeTruthy();
     }
+    // Play brings its own team list in place of the sessions.
+    rerender(<AppShell {...p} list={<nav aria-label="Play" />} />);
+    expect(screen.getByText("GG Play")).toBeTruthy();
   });
 
   it("puts the product name right of the sidebar toggle in every layout", () => {

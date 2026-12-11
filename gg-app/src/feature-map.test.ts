@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FeatureMapFeature, FeatureMapSnapshot } from "./agent";
 import {
+  needsALook,
   featureStatus,
   kindVerb,
   parseFeatureMapSnapshot,
@@ -91,5 +92,9 @@ describe("words", () => {
     expect(sizeLine(f)).toBe("1,200 lines in 3 files");
     expect(severity(0.7)).toBe(2);
     expect(severity(0.1)).toBe(0);
+  });
+
+  it("counts the boxes that need a look", () => {
+    expect(needsALook([feature(), feature({ id: "b", actions: [] })])).toBe(1);
   });
 });

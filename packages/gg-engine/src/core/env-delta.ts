@@ -3,6 +3,7 @@ import {
   KNOWLEDGE_INDEX_PATH,
   renderKnowledgeSection,
   renderLanguageGuidance,
+  TLDR_RULES,
   type SystemPromptEnvironment,
   type UserAwayReason,
 } from "../system-prompt.js";
@@ -32,6 +33,7 @@ export function fingerprintEnvironment(env: SystemPromptEnvironment): string {
     roots: [...(env.additionalRoots ?? [])],
     allow: [...(env.networkAllow ?? [])],
     away: env.userAway ?? null,
+    tldr: env.tldr === true,
   });
 }
 
@@ -83,6 +85,10 @@ export function buildEnvDeltaMessage(
         ? `- The user is away (${AWAY_LABEL[current.userAway]}) and won't watch this run. If you change something a user can see, end with a Proof (load the proof skill) so the result reaches them.`
         : "- The user is back and watching: show screenshots of visible changes; a Proof only before a PR or when asked.",
     );
+  }
+
+  if ((rendered.tldr === true) !== (current.tldr === true)) {
+    lines.push(current.tldr ? TLDR_RULES : "- TLDR mode is off: reply at your normal length.");
   }
 
   if (lines.length === 0) return null;

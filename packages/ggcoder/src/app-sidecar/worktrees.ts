@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { encodeCwd } from "@kenkaiiii/gg-engine/internal/core/encode-cwd.js";
 import {
   getGitDirtyFileCount,
   realpathNative,
@@ -169,11 +170,14 @@ export async function listWorktrees(
 }
 
 /**
- * The GG-made worktrees of the repo at `dir`, by real path: what a project's
- * session list needs, from one git call. {@link listWorktrees} also counts each
- * one's changes and commits, a few git calls per worktree.
+ * The GG-made worktrees of the repo at `dir`, by real path, with their branch:
+ * what a project's session list needs, from one git call. {@link listWorktrees}
+ * also counts each one's changes and commits, a few git calls per worktree.
  */
-export async function managedWorktreePaths(dir: string, managedRoot: string): Promise<string[]> {
+export async function managedWorktrees(
+  dir: string,
+  managedRoot: string,
+): Promise<Array<{ path: string; branch: string | null }>> {
   let listed: Porcelain[];
   try {
     listed = parseWorktreePorcelain(await git(["worktree", "list", "--porcelain"], dir));
@@ -183,13 +187,40 @@ export async function managedWorktreePaths(dir: string, managedRoot: string): Pr
   const [main, ...linked] = listed;
   if (!main || main.bare) return [];
   const managedReal = await realOr(managedRoot);
-  const paths = await Promise.all(
+  const rows = await Promise.all(
     linked.map(async (entry) => {
       const real = await realOr(entry.path);
-      return isInside(real, managedReal) || isInside(entry.path, managedRoot) ? real : null;
+      return isInside(real, managedReal) || isInside(entry.path, managedRoot)
+        ? { path: real, branch: entry.branch }
+        : null;
     }),
   );
-  return paths.filter((p): p is string => p !== null);
+  return rows.filter((r): r is { path: string; branch: string | null } => r !== null);
+}
+
+/** {@link managedWorktrees}, paths only. */
+export async function managedWorktreePaths(dir: string, managedRoot: string): Promise<string[]> {
+  return (await managedWorktrees(dir, managedRoot)).map((w) => w.path);
+}
+
+/**
+ * Pure: listed sessions with the branch of the GG-made worktree each was saved
+ * from (its file sits in that worktree's sessions folder), so the sidebar can
+ * tell them from the project's own.
+ */
+export function withWorktreeBranches<T extends { path: string; branch?: string }>(
+  sessions: readonly T[],
+  worktrees: ReadonlyArray<{ path: string; branch: string | null }>,
+  sessionsDir: string,
+): T[] {
+  const byDir = new Map<string, string>();
+  for (const w of worktrees)
+    if (w.branch) byDir.set(path.join(sessionsDir, encodeCwd(w.path)), w.branch);
+  if (byDir.size === 0) return [...sessions];
+  return sessions.map((s) => {
+    const branch = byDir.get(path.dirname(s.path));
+    return branch ? { ...s, branch } : s;
+  });
 }
 
 /** A removal git or the safety checks refused; `message` is safe to show. */

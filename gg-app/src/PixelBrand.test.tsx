@@ -10,12 +10,16 @@ describe("pixelWord", () => {
     expect(pixelWord("gi")).toEqual([".###.###", "#.....#.", "#.##..#.", "#..#..#.", ".###.###"]);
   });
 
-  it.each(["GG Coder", "GG Chat", "GG Goals", "GG Motion"])("has every letter of %s", (name) => {
-    const rows = pixelWord(name);
-    expect(rows).toHaveLength(5);
-    for (const row of rows) expect(row).toHaveLength(rows[0]!.length);
-    expect(rows.join("")).toMatch(/#/);
-  });
+  it.each(["GG Coder", "GG Chat", "GG Goals", "GG Motion", "GG Play"])(
+    "has every letter of %s",
+    (name) => {
+      const rows = pixelWord(name);
+      expect(rows).toHaveLength(5);
+      for (const row of rows) expect(row).toHaveLength(rows[0]!.length);
+      // A letter the font lacks falls back to a blank space, so check each one draws.
+      for (const ch of name.replace(/ /g, "")) expect(pixelWord(ch).join("")).toMatch(/#/);
+    },
+  );
 });
 
 describe("PixelBrand", () => {

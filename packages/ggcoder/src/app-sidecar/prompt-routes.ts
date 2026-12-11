@@ -543,6 +543,35 @@ export function handlePromptRoutes(
     return true;
   }
 
+  if (method === "POST" && url === "/tldr") {
+    if (ctx.mode !== "code") {
+      json(res, 404, {
+        error: `TLDR mode is not available in GG ${ctx.mode === "chat" ? "Chat" : "Motion"}.`,
+      });
+      return true;
+    }
+    void readBody(req, res).then(async (raw) => {
+      if (raw === null) return;
+      let enabled: boolean;
+      try {
+        enabled = Boolean((JSON.parse(raw) as { enabled?: boolean }).enabled);
+      } catch {
+        json(res, 400, { error: "invalid JSON body" });
+        return;
+      }
+      try {
+        await ctx.setTldr(enabled);
+      } catch (err) {
+        log("WARN", "app-sidecar", "couldn't save TLDR mode", { error: String(err) });
+        json(res, 500, { error: "Couldn't save TLDR mode." });
+        return;
+      }
+      log("INFO", "app-sidecar", "tldr toggled", { enabled: String(enabled) });
+      json(res, 200, { tldr: enabled });
+    });
+    return true;
+  }
+
   if (method === "POST" && url === "/enhance") {
     void readBody(req, res).then(async (raw) => {
       if (raw === null) return;

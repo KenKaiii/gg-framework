@@ -52,7 +52,7 @@ export function FeatureMapPanel({
   open = true,
   overlay,
   toolsHost = null,
-  mapKey = null,
+  tabs = null,
   running,
   fixAll = null,
   onClose,
@@ -68,8 +68,8 @@ export function FeatureMapPanel({
   overlay: boolean;
   /** The window's title row when it runs across the window: the map's tools go there, as the preview's do. */
   toolsHost?: HTMLElement | null;
-  /** The Map key while the panel shows: it heads the map's tools, at the panel's left edge. */
-  mapKey?: React.ReactNode;
+  /** The side panel's tab row, over everything else. */
+  tabs?: React.ReactNode;
   /** The window's agent is working (Build map waits for it). */
   running: boolean;
   onClose: () => void;
@@ -97,20 +97,11 @@ export function FeatureMapPanel({
       data-tauri-drag-region
     >
       {!overlay && <PreviewDivider label="Resize the map" />}
+      {tabs}
       {ready ? (
-        <MapView
-          map={map}
-          stamp={stamp}
-          target={target}
-          lead={mapKey}
-          fixAll={fixAll}
-          running={running}
-        />
+        <MapView map={map} stamp={stamp} target={target} fixAll={fixAll} running={running} />
       ) : (
-        <>
-          {mapKey && <PaneHead target={target} lead={mapKey} label="Feature map" />}
-          <Blank map={map} project={project} running={running} onClose={onClose} error={error} />
-        </>
+        <Blank map={map} project={project} running={running} onClose={onClose} error={error} />
       )}
     </section>
   );
@@ -224,14 +215,12 @@ function MapView({
   map,
   stamp,
   target,
-  lead,
   fixAll = null,
   running = false,
 }: {
   map: FeatureMap;
   stamp: string;
   target: HeadTarget;
-  lead: React.ReactNode;
   fixAll?: FixAll | null;
   running?: boolean;
 }): React.ReactElement {
@@ -437,10 +426,15 @@ function MapView({
 
   return (
     <>
-      <PaneHead target={target} lead={lead} label="Feature map">
-        <span className="fm-stamp" role="status" data-tauri-drag-region>
-          {stamp}
-        </span>
+      <PaneHead
+        target={target}
+        label="Feature map"
+        meta={
+          <span className="fm-stamp" role="status">
+            {stamp}
+          </span>
+        }
+      >
         <div className="seg" role="group" aria-label="Zoom">
           <button
             type="button"

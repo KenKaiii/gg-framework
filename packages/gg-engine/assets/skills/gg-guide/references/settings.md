@@ -139,6 +139,7 @@ Steroids lets your agent read current code from real repositories on your comput
 - Model and thinking level: the Model panel in each session, saved per project.
 - Ken's model: the Ken target in the Model panel.
 - Autopilot is switched on per project inside a code window.
+- **TLDR** is switched on in the **More** panel of a code window; it applies to every Code session.
 - Other agent behaviour (for example compaction) has no switch in the app.
 
 ## Common questions

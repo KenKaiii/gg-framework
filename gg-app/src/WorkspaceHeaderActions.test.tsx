@@ -41,11 +41,12 @@ function renderMenu(
   workspaceMode: WorkspaceMode,
   isGoal = false,
   extra: {
+    tldr?: boolean;
+    onTldrChange?: (next: boolean) => void;
     onAddFolder?: () => void;
     onRemoveFolder?: () => void;
     onOpenLivePreview?: () => void;
     livePreviewRunning?: boolean;
-    onOpenFeatureMap?: () => void;
   } = {},
 ): void {
   render(
@@ -56,6 +57,8 @@ function renderMenu(
       autopilot={false}
       autopilotReviewing={false}
       onAutopilotChange={vi.fn()}
+      tldr={extra.tldr ?? false}
+      onTldrChange={extra.onTldrChange ?? vi.fn()}
       onNewSession={vi.fn()}
       onOpenNotes={vi.fn()}
       onOpenMemories={vi.fn()}
@@ -65,13 +68,10 @@ function renderMenu(
       onOpenChecklist={vi.fn()}
       onOpenLivePreview={extra.onOpenLivePreview}
       livePreviewRunning={extra.livePreviewRunning}
-      onOpenFeatureMap={extra.onOpenFeatureMap}
       onOpenRadio={vi.fn()}
       onOpenGoalSettings={isGoal ? vi.fn() : undefined}
       onAddFolder={extra.onAddFolder ?? vi.fn()}
       onRemoveFolder={extra.onRemoveFolder}
-      onBack={vi.fn()}
-      backLabel="Back"
     />,
   );
 }
@@ -179,20 +179,30 @@ describe("DeckMenu", () => {
   it("holds the full project toolset in a code window", () => {
     renderMenu("code");
     const labels = screen.getAllByRole("button").map((b) => b.textContent);
-    for (const label of [
-      "New session",
-      "Checklist",
-      "Notes",
-      "Tasks1",
-      "Radio",
-      "Arrange",
-      "All sessions",
-    ]) {
+    for (const label of ["New session", "Checklist", "Notes", "Tasks1", "Radio", "Arrange"]) {
       expect(labels).toContain(label);
     }
+    // The side panel's Map tab and the sidebar's project list cover these.
+    expect(labels).not.toContain("Feature map");
+    expect(labels).not.toContain("All sessions");
     expect(screen.getByRole("switch", { name: "Autopilot" }).getAttribute("aria-checked")).toBe(
       "false",
     );
+  });
+
+  it("offers the TLDR switch in a code window only, and toggles it", () => {
+    const onTldrChange = vi.fn();
+    renderMenu("code", false, { tldr: true, onTldrChange });
+    const key = screen.getByRole("switch", { name: "TLDR" });
+    expect(key.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(key);
+    expect(onTldrChange).toHaveBeenCalledWith(false);
+    cleanup();
+    renderMenu("chat");
+    expect(screen.queryByRole("switch", { name: "TLDR" })).toBeNull();
+    cleanup();
+    renderMenu("code", true);
+    expect(screen.queryByRole("switch", { name: "TLDR" })).toBeNull();
   });
 
   it("offers Live preview in a code window, lit while it runs", () => {
@@ -218,14 +228,15 @@ describe("DeckMenu", () => {
     expect(screen.queryByRole("button", { name: "All sessions" })).toBeNull();
   });
 
-  it("offers Add folder fourth in a code window, and runs it from the button", () => {
+  it("offers Add folder fifth in a code window, and runs it from the button", () => {
     const onAddFolder = vi.fn();
     renderMenu("code", false, { onAddFolder });
-    // Every key in on-screen order (Autopilot is a switch, not a button).
+    // Every key in on-screen order (Autopilot and TLDR are switches, not buttons).
     const keys = [...document.querySelectorAll("button")].map((b) => b.textContent);
-    expect(keys.slice(0, 5)).toEqual([
+    expect(keys.slice(0, 6)).toEqual([
       "New session",
       "Autopilot",
+      "TLDR",
       "Checklist",
       "Add folder",
       "Notes",
@@ -272,15 +283,5 @@ describe("Feature map keys", () => {
     cleanup();
     renderTitleBar({ isGoal: true, mapKey: { open: true, onToggle } });
     expect(screen.queryByRole("button", { name: /Feature map/ })).toBeNull();
-  });
-
-  it("opens the map from the keypad in code windows", () => {
-    const onOpenFeatureMap = vi.fn();
-    renderMenu("code", false, { onOpenFeatureMap });
-    fireEvent.click(screen.getByRole("button", { name: "Feature map" }));
-    expect(onOpenFeatureMap).toHaveBeenCalled();
-    cleanup();
-    renderMenu("chat", false, { onOpenFeatureMap });
-    expect(screen.queryByRole("button", { name: "Feature map" })).toBeNull();
   });
 });

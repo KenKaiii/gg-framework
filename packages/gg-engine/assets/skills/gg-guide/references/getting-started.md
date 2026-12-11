@@ -51,7 +51,7 @@ The icon rail, top to bottom (point at a button for its name):
 
 The session sidebar, top to bottom:
 
-- The mode's name sits in the title row, just right of the sidebar toggle: **GG Coder**, **GG Chat**, **GG Goals** or **GG Motion**, in pixel letters, following the mode the sidebar shows. In a very narrow window it hides while the sidebar is hidden, to leave room for the session's title.
+- The mode's name sits in the title row, just right of the sidebar toggle: **GG Coder**, **GG Chat**, **GG Goals**, **GG Motion** or **GG Play**, in pixel letters, following the mode the sidebar shows. In a very narrow window it hides while the sidebar is hidden, to leave room for the session's title.
 - A **Search** field (**Search sessions**), always open, level with the **+** on the icon rail. It filters projects and sessions by name. Escape clears it, and a second Escape leaves the field.
 - To start something new, use the **+** at the top of the icon rail. A window too narrow for the rail has the same **+** in its title row.
 - What follows depends on the mode picked on the icon rail, or the open session's mode:
@@ -137,7 +137,7 @@ In an empty code session:
 
 - **Code** on the icon rail shows its start page (or goes back to the open code session). Your projects are listed in the sidebar: point at one and click its + to start a session there.
 - To open a folder that isn't listed, click the + next to **Projects** in the sidebar (**Open a project**) or the start key on Home, **Open a project to start a session**. Pick any folder and a fresh session starts in it. There's no separate project list.
-- A project's full session list: right-click it in the sidebar and choose **All sessions**, or use **All sessions** in the **More** panel of a code window.
+- A project's full session list: right-click it in the sidebar and choose **All sessions**.
   - **+ New session** starts fresh, and "Search sessions…" searches its whole history.
   - Clicking an earlier session resumes it.
   - A Claude Code or Codex conversation is quietly imported and opens as a GG Coder session.

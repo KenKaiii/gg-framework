@@ -383,6 +383,9 @@ export interface AgentState {
   /** Autopilot (auto-review) toggle for this window's project. Per-window,
    *  persisted server-side; absent on frames from older sidecars. */
   autopilot?: boolean;
+  /** TLDR mode: short replies in every Code session. App-wide, persisted
+   *  server-side; false outside Code, absent on older sidecars. */
+  tldr?: boolean;
   /** Provider of the model Ken (mentor + autopilot) uses next turn. */
   kenProvider?: string;
   /** The model Ken uses next turn — his pin when set, else GG Coder's model.
@@ -1248,6 +1251,19 @@ export async function setAutopilot(enabled: boolean): Promise<boolean> {
     return res.autopilot ?? enabled;
   } catch (e) {
     await logError(`agent_autopilot_set failed: ${String(e)}`);
+    return enabled;
+  }
+}
+
+/** Turn TLDR mode on or off. App-wide: every Code window follows (`tldr`
+ *  event). Returns the new value. */
+export async function setTldr(enabled: boolean): Promise<boolean> {
+  try {
+    await waitForReady();
+    const res = await invoke<{ tldr?: boolean }>("agent_tldr_set", { enabled });
+    return res.tldr ?? enabled;
+  } catch (e) {
+    await logError(`agent_tldr_set failed: ${String(e)}`);
     return enabled;
   }
 }

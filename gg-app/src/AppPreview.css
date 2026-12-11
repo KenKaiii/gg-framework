@@ -45,11 +45,10 @@
   flex: none;
   padding-left: clamp(var(--space-6), 4vw, 56px);
 }
-/* A panel beside the chat: the window-wide title row keeps its keys over the
-   panel, so the title stops at the chat's edge. */
-.studio-win[data-aside] > .wtop > .wtrail {
-  justify-content: flex-end;
-  min-width: calc(var(--aside-w, 560px) + clamp(var(--space-6), 4vw, 56px));
+/* A panel beside the chat: the title row stops at the chat's edge, so Commit
+   sits there and the panel's tabs take the strip above the panel. */
+.studio-win[data-overlay-head][data-aside] > .wtop {
+  right: var(--aside-w, 560px);
 }
 /* A narrow chat head keeps the Live key as its dot (its name stays in aria-label). */
 @container studio-head (max-width: 520px) {
@@ -77,40 +76,21 @@
   height: 100%;
   container: pv / inline-size;
 }
-/* The page's tools. A row of their own with the sidebar shown (level with the
-   chat's header); in the title row, beside Live and Commit, when it runs across. */
+/* The page's tools: the tools row under the panel's tabs (SidePanel.css .sp-tools). */
 .pv-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
   justify-content: flex-end;
-  height: 34px;
-  padding: 0 var(--space-4);
-}
-.pv-tools-host {
-  display: contents;
-}
-/* With the Live key at its head, the row spans the panel: Live left, tools right. */
-.pv-bar .pv-tools[data-lead] {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.wtrail .pv-tools[data-lead] {
-  min-width: max-content;
-}
-.pv-tools-gap {
-  flex: 1 1 auto;
-  align-self: stretch;
 }
 .pv-tools {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
 }
-.wtrail .pv-tools,
-.head-trail .pv-tools {
-  margin-right: var(--space-4);
+@container studio-head (max-width: 900px) {
+  .pv-tools .sp-meta {
+    display: none;
+  }
 }
 .pv-tools .seg {
   display: inline-flex;
@@ -133,6 +113,16 @@
   background: var(--well);
   color: var(--bright);
   box-shadow: inset 0 1px 2px var(--well-shadow);
+}
+/* In the panel's own row the keys are quiet: no wells, a wash when pressed. */
+.pv-bar .pv-tools .seg {
+  padding: 0;
+  background: transparent;
+}
+.pv-bar .pv-tools .seg .key[aria-pressed="true"] {
+  background: var(--wash-strong);
+  color: var(--text);
+  box-shadow: none;
 }
 /* Less room, fewer tools. The page widths and picking always stay; the browser
    key goes first, then zoom (pinch and ⌘+/− still work), then reload and the
@@ -586,9 +576,6 @@
 }
 
 /* ── GG's view: the agent's browser or device, live, in the preview slot ── */
-.pane-switch .key {
-  padding-inline: var(--space-3);
-}
 .agent-pane-stage {
   place-items: center;
 }

@@ -1,0 +1,312 @@
+/* The side panel kit, in monocode's structure with the Studio's tokens: a tab
+   row, a tools row under it, folding sections, 28px rows and a main-action
+   strip. Hover is the app's dust fill plus a 5% ink wash; selection is
+   --wash-strong; every rule is --hairline. */
+
+/* ── Tabs: 36px row, equal-width 24px tabs, a quiet close key at the end ── */
+.sp-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 36px;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--hairline);
+}
+.sp-tabs .key.sp-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  gap: var(--space-3);
+  height: 24px;
+  padding: 0 var(--space-4);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+.sp-tabs .key.sp-tab:hover:not(:disabled, [aria-selected="true"]) {
+  background: rgb(var(--ink-rgb) / 0.05);
+  color: var(--text);
+}
+.sp-tabs .key.sp-tab[aria-selected="true"] {
+  background: var(--wash-strong);
+  color: var(--text);
+}
+.sp-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-tab-n {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.sp-tab[aria-selected="true"] .sp-tab-n {
+  color: var(--text-secondary);
+}
+.sp-tabs .lk-dot[data-pv="live"] {
+  background: var(--success);
+}
+.sp-tabs .lk-dot[data-pv="starting"] {
+  background: var(--warning);
+}
+.sp-tabs .lk-dot[data-pv="stopped"] {
+  background: var(--error);
+}
+.sp-tabs .lk-dot[data-pv="off"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text-dim);
+}
+
+/* ── Quiet icon keys (close, a row's actions): no fill until hovered ── */
+.key.sp-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+}
+.key.sp-icon:hover:not(:disabled) {
+  background: rgb(var(--ink-rgb) / 0.1);
+  color: var(--text);
+}
+.sp-tabs .sp-icon {
+  margin-left: var(--space-2);
+}
+
+/* ── Tools row under the tabs: meta on the left, quiet keys on the right ── */
+.sp-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--hairline);
+}
+.sp-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+  padding-left: var(--space-2);
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-meta .solar {
+  vertical-align: -2px;
+  margin-right: var(--space-2);
+}
+.sp-tools .key:not(.primary) {
+  height: 24px;
+  border-radius: 6px;
+  background: transparent;
+  font-weight: 400;
+}
+.sp-tools .key:not(.primary):hover:not(:disabled),
+.sp-tools .key:not(.primary):is([aria-expanded="true"], [aria-pressed="true"]) {
+  background: rgb(var(--ink-rgb) / 0.1);
+  color: var(--text);
+}
+.sp-tools .key-icon {
+  width: 24px;
+}
+.sp-tools .seg {
+  padding: 0;
+  gap: var(--space-1);
+  background: transparent;
+}
+
+/* ── Sub-tabs: tabs inside a tab (Git's Changes · Branches · …), under the
+   main action, with the same track ── */
+.sp-tabs.sp-subtabs {
+  height: auto;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+
+/* ── Rows: 28px, icon, 13px name, 11px dim detail ── */
+.sp-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--sans);
+  text-align: left;
+}
+button.sp-row {
+  cursor: pointer;
+}
+.sp-row:hover,
+.sp-row:focus-within {
+  background: rgb(var(--ink-rgb) / 0.05);
+}
+.sp-row[aria-selected="true"] {
+  background: var(--wash-strong);
+}
+.sp-row-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-muted);
+}
+.sp-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-row-name {
+  font-size: var(--fs-base);
+  font-weight: 500;
+}
+.sp-row-detail {
+  margin-left: var(--space-3);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+.sp-row-end {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+/* Out of sight, not out of the tab order: focus brings them in, as hover does. */
+.sp-row-acts {
+  flex: none;
+  display: flex;
+  gap: var(--space-1);
+  opacity: 0;
+}
+.sp-row:hover .sp-row-acts,
+.sp-row:focus-within .sp-row-acts {
+  opacity: 1;
+}
+@media (hover: none) {
+  .sp-row-acts {
+    opacity: 1;
+  }
+}
+.sp-empty {
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+
+/* ── The main action, full width on top ── */
+.sp-action {
+  flex: none;
+  display: flex;
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--hairline);
+}
+.sp-action > .key {
+  flex: 1 1 auto;
+  justify-content: center;
+  height: 28px;
+  border-radius: 6px;
+}
+.sp-action > .clean-mark {
+  margin: 0 auto;
+}
+
+.sp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-2) 0 var(--space-6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sp-tabs .key:focus-visible,
+.sp-tools .key:focus-visible,
+.sp-row:focus-visible,
+.sp-row .key:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+
+/* One dark track behind every tab, so the row reads as tabs; only hover and
+   the selected tab show inside it. */
+.sp-tablist {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius-button);
+  background: var(--well);
+}
+
+/* ── Git tab ── */
+.git-pane .sp-row-icon.git-num {
+  width: 14px;
+  min-width: 0;
+  justify-content: center;
+  font-family: var(--ascii);
+}
+.git-pane .sp-row-end .git-st {
+  min-width: 0;
+  width: 14px;
+  text-align: right;
+  font-weight: 600;
+}
+.git-pane .git-st[data-st="M"] {
+  color: var(--warning);
+}
+.git-pane .git-st[data-st="A"] {
+  color: var(--success);
+}
+.git-pane .git-st[data-st="D"] {
+  color: var(--error);
+}
+.git-pane .git-more {
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.git-pane-branches {
+  padding: var(--space-3) var(--space-6) var(--space-4);
+}
+.git-pane .chat-head-ci {
+  align-items: center;
+  font-family: var(--sans);
+  font-size: var(--fs-xs);
+}
+.git-pane .chat-head-ci > .chat-head-sep {
+  display: none;
+}
+.git-pane .sp-body .rows-skeleton-wrap {
+  padding: var(--space-3) var(--space-6);
+}
+
+/* ── Added folders: rows edge to edge in the tool's body ── */
+.folders-list {
+  margin: calc(var(--space-2) - var(--tool-pad-top, 0px)) calc(-1 * var(--tool-pad-x, 0px)) 0;
+}
+.folders-list .sp-row {
+  padding: 0 var(--space-4) 0 var(--space-6);
+}

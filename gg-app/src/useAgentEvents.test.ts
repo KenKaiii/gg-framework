@@ -1459,6 +1459,14 @@ describe("useAgentEvents", () => {
     expect(getState()).toMatchObject({ kenModel: "claude-opus-5-5", kenModelOverride: false });
   });
 
+  it("tldr updates the switch when another window turns TLDR mode on or off", () => {
+    const { hook, getState } = setup();
+    act(() => hook.result.current.handleEvent(ev("tldr", { tldr: true })));
+    expect(getState()).toMatchObject({ tldr: true });
+    act(() => hook.result.current.handleEvent(ev("tldr", { tldr: false })));
+    expect(getState()).toMatchObject({ tldr: false });
+  });
+
   it.each([false, true])(
     "plan_exit stashes the plan but waits for the sidecar to open the box (autopilot %s)",
     (autopilot) => {

@@ -38,4 +38,6 @@ export interface RecentSession {
    * Absent when it has never run.
    */
   lastRun?: "completed" | "failed" | "aborted" | "unverified" | "unfinished";
+  /** The branch of the GG-made worktree it works in; absent for the project's own folder. */
+  branch?: string;
 }

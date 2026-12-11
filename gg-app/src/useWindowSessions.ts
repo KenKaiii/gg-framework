@@ -100,6 +100,8 @@ export interface SidebarSession {
   opening?: boolean;
   /** A new session this window left before sending anything: opening it starts one there again. */
   parked?: boolean;
+  /** The branch of the GG-made worktree it works in; absent in the project's own folder. */
+  branch?: string;
 }
 
 /** A sidebar click whose session is still opening in this window. */
@@ -399,6 +401,7 @@ export function mergeSidebar(
         windowLabel: null,
         here: false,
         mode: "code",
+        ...(s.branch ? { branch: s.branch } : {}),
         when: s.lastActiveDisplay,
         ...(s.lastActiveMs !== undefined ? { activeMs: s.lastActiveMs } : {}),
         source: s.source,

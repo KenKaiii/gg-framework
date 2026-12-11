@@ -11,22 +11,9 @@
   /* Cascadia's line glyphs are 14.8px tall at 12.5px; rows a hair shorter let them join unbroken. */
   --lh: 14.5px;
 }
+/* The stamp is the tools row's meta (SidePanel.css .sp-meta). */
 .fm-stamp {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-right: var(--space-4);
-  overflow: hidden;
-  font-size: var(--fs-xs);
   line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-dim);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@container pv (max-width: 560px) {
-  .fm-stamp {
-    display: none;
-  }
 }
 @container pv (max-width: 440px) {
   .pv-tools .seg[aria-label="Zoom"] {

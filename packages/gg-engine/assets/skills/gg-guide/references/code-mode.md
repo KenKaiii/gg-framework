@@ -84,7 +84,7 @@ A Code-mode window is one session on one project folder. You type in the compose
 - It works in Code and Chat windows. In a code project, the folder name's tooltip in the title row lists them.
 - You can add a folder while GG is working. A folder already inside the workspace can't be added twice, and the message says why.
 - Commands in the added folder's `.gg/commands` show up in the `/` menu.
-- To drop one again, click **Remove folder** (it appears right after **Add folder** once a folder is added). The **Added folders** panel lists each folder with its own **Remove** key.
+- To drop one again, click **Remove folder** (it appears right after **Add folder** once a folder is added). The **Added folders** panel lists each folder as a row, with the folder it sits in; point at a row (or tab to it) and click its bin key (**Remove**) to drop it.
 
 ## Live preview
 
@@ -98,25 +98,26 @@ A Code-mode window is one session on one project folder. You type in the compose
 
 ### Preview inside the window
 
-- Click **Live** (or **Preview**) left of **Commit** in the title row to open the preview panel on the right. Its dot pulses green while the app runs. While the panel is open, the key moves to the panel's top-left corner, at the head of its tools; click it there to close the panel.
+- Click **Live** (or **Preview**) left of **Commit** in the title row to open the side panel on the right, on its **App** tab. Its dot pulses green while the app runs, and the **App** tab carries the same dot. The panel has four tabs across its top, **App**, **GG's view**, **Map** and **Git**: click one (or use the arrow keys) to switch, and click the × at the end of the tabs to close the panel. While it's open, the title row's **Live** and **Map** keys step aside.
+- Under the tabs, a row shows the page's address on the left and the page's tools on the right.
 - The open page shows on top, scaled to fit. Every page of the project shows underneath as a live thumbnail, read from your framework's page files (Next, SvelteKit, Astro, Nuxt, Remix, or plain `.html`). Pages with a variable in their address, like `/posts/[id]`, aren't listed. Click a thumbnail, or use the arrow keys, to open that page. The page-strip key hides the thumbnails. A project with a single page shows no thumbnails. For a site served from one of its folders, the pages are listed as that server serves them.
 - The panel updates as GG saves. A thumbnail says **Editing** while GG changes its page, then **Updated**.
 - Click the pointer key, then click an element on the page. It shows as a chip above the message box, like an attachment; type what to change and send, and GG gets the element with your message. Picking stays on, so you can pick again (a new pick replaces the chip) until you click the pointer key again or press Esc. There's no separate chat in the panel.
-- The width keys show the page at desktop, tablet or phone width. Zoom with the − and + keys, a pinch, or ⌘/Ctrl+scroll over the page (⌘+, ⌘− and ⌘0 work too); the percentage key fits the page to the panel again. A plain scroll still scrolls your app. The globe key opens the page in your browser. The × key disconnects the preview and hides the panel; your dev server keeps running, and clicking **Live** again reconnects. Drag the panel's left edge, or focus it and use the arrow keys, to resize it; the width is remembered per project.
-- With the sidebar hidden, the page's tools sit in the title row next to **Live** and **Commit**. In a narrow window the less-used ones step aside first; the width keys and the pointer key stay.
+- The width keys show the page at desktop, tablet or phone width. Zoom with the − and + keys, a pinch, or ⌘/Ctrl+scroll over the page (⌘+, ⌘− and ⌘0 work too); the percentage key fits the page to the panel again. A plain scroll still scrolls your app. The globe key opens the page in your browser. The × key in the tools row disconnects the preview and hides the panel; your dev server keeps running, and clicking **Live** again reconnects. Drag the panel's left edge, or focus it and use the arrow keys, to resize it; every tab shares that width, and it's remembered per project.
+- The page's tools sit in the row under the panel's tabs, whether or not the sidebar is hidden. In a narrow window the less-used ones step aside first; the width keys and the pointer key stay.
 - You can move the window by dragging the panel's empty space around the page.
 - If nothing is running, the panel shows the dev command it found and **Start dev server**, which asks GG in this chat to start it. The key follows the project: **Serve its pages** for plain HTML files, and **Preview its UI** for a desktop app built with Electron, Electrobun, Tauri, Wails or Neutralino. That shows the app's windows as web pages; anything that needs the desktop app itself won't work there. If the dev server stops, click **Restart**. A project with no web app says so.
 - In a window narrower than 1280px the sidebar steps aside while the panel is open. Under 960px the panel slides over the chat; the back key or Esc returns to the chat.
 
 ## Feature map
 
-- Click **Map** in the title row, or **Feature map** in the **More** panel (the ⋯ key), to open the map on the right. It shares that space with the preview panel: opening one closes the other.
+- Click **Map** in the title row to open the side panel on its **Map** tab. The tab counts the boxes that need a look.
 - The first time, click **Build map**. GG reads the project in this chat and writes the feature list to `.gg-feature-map.json` at the project's root; commit it so everyone shares the same map. Boxes appear as GG writes. Later, **Update map** asks GG to add new features and fix files that moved.
 - Each box is a feature and says in plain words what needs fixing, drawn brighter the more it needs a look. Boxes down the middle are files many features share, and the lines show which features use them. Files no feature lists are placed by their imports, or in **Uncharted**.
 - Click a box to see its findings. Each has a button that sends the exact fix to GG in this chat, and **Explain how it works** asks GG to walk you through the feature.
-- The map stays live. While GG works, the boxes it's changing show a turning ring and the head says **Updating as GG works**; each edit is re-checked, so a fixed finding disappears. Findings read from Git history (**Keeps breaking**, **Hidden link**) clear once their fix changed those files, and come back only with newer evidence.
+- The map stays live. While GG works, the boxes it's changing show a turning ring and the row under the tabs says **Updating as GG works**; each edit is re-checked, so a fixed finding disappears. Findings read from Git history (**Keeps breaking**, **Hidden link**) clear once their fix changed those files, and come back only with newer evidence.
 - General checks run on any project: files that are too big, functions that are too complex, untested or copy-pasted code, dead code, heavy packages and accessibility problems. Checks for this project's own conventions run only when its CLAUDE.md (or AGENTS.md) states them, and each quotes that line.
-- Drag to move the map, scroll to pan, and ⌘/Ctrl+scroll or pinch to zoom; the − and + keys zoom and the percentage key fits the map again. With the sidebar hidden, the map's keys sit in the title row like the preview's.
+- Drag to move the map, scroll to pan, and ⌘/Ctrl+scroll or pinch to zoom; the − and + keys zoom and the percentage key fits the map again. The map's keys sit in the row under the panel's tabs, like the preview's.
 - A folder that isn't a Git repository says **Can't map this project**.
 - **Fix all** (next to **Update map**) fixes every finding it can, one at a time, on a new branch named `gg/fix-all-…`, in a folder of its own (a worktree under `~/.gg/worktrees`). Your project folder and its branch stay exactly as they are, uncommitted work included, so you can keep working while it runs. The first checks there install dependencies and build from scratch, so they take longer. The dialog shows how many it will fix in each phase (dead code first, then tests, bugs, merging copies, and splitting big files last) and what it leaves for you (wording, older prompts, TODOs, light mode, heavy packages, and fixes in code none of your checks run on, such as Swift with no test command). It waits until your project's checks pass before the first fix. Checks in subfolders (say, an app's own `package.json` or `Cargo.toml`) run too, for fixes inside them; one that already fails is left out, and the dialog says what that leaves for you.
 - Each fix runs in a fresh session. GG Coder then runs your project's checks and commits the fix when they pass. A fix that still fails after one retry is undone and set aside with the reason. A fix that passes but the map still flags is kept, noted, and not tried again unless it made progress. Ignored files such as `.env` are never touched. Before splitting or simplifying code, the run pauses and asks you to continue. In a workspace project, each fix is checked in the packages it touched and the ones that use them, and the full checks run every 10 fixes and at the end. The fixes run in a background session listed in the sidebar; click **Open** in the Fixes panel to watch it. Every session in the project, on any branch, shows the same run and can pause, resume or stop it. Nothing is pushed or merged: you end up with a branch of small commits to review. The run's folder stays afterwards so you can review the branch; remove it from Home's worktree list when you're done. A run that ends without a single fix (its first checks failed, you cancelled it, or every fix failed) removes its folder and branch itself.
@@ -138,8 +139,8 @@ A Code-mode window is one session on one project folder. You type in the compose
 
 ## GG's view
 
-- In the preview panel, switch the key at its top from **App** to **GG's view** to watch GG's own browser (or the simulator it's driving) live while it works.
-- **Take over** gives you the page: click, scroll and type in it while GG waits. **Give back** hands it back. Closing the panel gives it back too.
+- In the side panel, click the **GG's view** tab to watch GG's own browser (or the simulator it's driving) live while it works. The row under the tabs shows the page's address.
+- **Take over** (in that row) gives you the page: click, scroll and type in it while GG waits. **Give back** hands it back. Closing the panel gives it back too.
 
 ## Slash commands
 
@@ -192,6 +193,14 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 - Turn **Autopilot** on or off in the **More** panel (the ⋯ key on the bottom bar). After each run, Ken reviews the work and GG continues if it needs changes. Busywork such as commits or status checks is skipped.
 - You can't change the switch during a run or a review.
 
+## TLDR
+
+- Turn **TLDR** on or off in the **More** panel (the ⋯ key on the bottom bar), right after **Autopilot**. Its tooltip says: **TLDR: GG's replies say only what you need to know, in every Code session**. You'll see "TLDR IS ON" or "TLDR IS OFF" over the chat for a moment.
+- With it on, GG's reply is just the outcome in one line, then a few bullets for anything you must do or decide. Ask for more detail any time.
+- It's one setting for the whole app: turning it on in one window turns it on in every Code window, and it's remembered after a restart. It's off until you turn it on.
+- It doesn't change Goals, Play, Chat or Motion, or Ken's reviews.
+- You can't change the switch during a run.
+
 ## Tasks
 
 - **Tasks** in the deck lists the project's tasks. Each shows **Pending**, **Running** or **Done**.
@@ -214,14 +223,14 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
   - Visibility: Private or Public.
   - **Also set up**: **CI workflow + Dependabot**, **Branch protection** and **CLAUDE.md**, each a checkbox. If the project already has an AGENTS.md, that file is updated instead.
   - Click **Initialize** (or press Enter in the name field), and GG does the setup as a normal run. **Cancel** closes the dialog.
-- In a repository with uncommitted changes, the title row shows **Commit** with the number of changed files. Clicking it runs `/commit`.
+- In a repository with uncommitted changes, the title row shows **Commit** with the number of changed files. Clicking it opens the side panel's **Git** tab, and so does the branch key under the message box; click either again to close it.
 - When there is nothing to commit it shows **Clean** (tooltip **Nothing to commit**).
-- These buttons are disabled while GG is running.
-- The deck's **Git** panel shows the branch, uncommitted files, and pull requests and issues for GitHub projects.
-- The ship key at the top right of the title bar (where Commit used to be) offers the next step for the repo, with the changed-file count inside it, or **Clean** when there's nothing to do: the confirm's title names the branch: "Commit & push to main" on the default branch, "Commit & push to feat/x, open PR" on another branch (without the PR part when one is already open, or `gh` isn't signed in), "Push to …" (optionally with "open PR") for unpushed commits, "Pull from …" when only the remote moved (runs at once, fast-forward only), or "Commit to …" without a remote. It confirms first with the target, the changed-file count (with a link to the Git panel's Changes) and an AI-written commit message you can edit (the first line becomes the PR title). On the default branch, **Open a PR instead** commits on a new `gg/…` branch and opens a PR (needs `gh` signed in, and no other window on the folder). When the project has a recent Proof, **Add the Proof to the pull request** (off by default, remembered per project) puts its verdict, steps and screenshots in the PR description; the screenshots and clip go to a `gg-proof` branch on GitHub (up to about 10 MB per PR), never into your branch. It waits while the agent works, runs the repo's hooks, and never force-pushes. When it can't go through (diverged branch, detached HEAD) or git fails, it shows why with **Ask GG to fix**.
+- **Initialize Git** is disabled while GG is running.
+- The **Git** tab shows the branch and how many files are uncommitted, CI progress while it runs, and a globe key to **Open on GitHub**. Under that is the ship key, full width, then folding sections: **Changes** (each changed file with its folder, the lines added and removed, and its status letter), **Branches**, and for GitHub projects **Pull requests** and **Issues** (click one to open it on GitHub). Each section remembers whether you folded it.
+- The Git tab's ship key offers the next step for the repo, with the changed-file count inside it, or **Clean** when there's nothing to do: the confirm's title names the branch: "Commit & push to main" on the default branch, "Commit & push to feat/x, open PR" on another branch (without the PR part when one is already open, or `gh` isn't signed in), "Push to …" (optionally with "open PR") for unpushed commits, "Pull from …" when only the remote moved (runs at once, fast-forward only), or "Commit to …" without a remote. It confirms first with the target, the changed-file count and an AI-written commit message you can edit (the first line becomes the PR title). On the default branch, **Open a PR instead** commits on a new `gg/…` branch and opens a PR (needs `gh` signed in, and no other window on the folder). When the project has a recent Proof, **Add the Proof to the pull request** (off by default, remembered per project) puts its verdict, steps and screenshots in the PR description; the screenshots and clip go to a `gg-proof` branch on GitHub (up to about 10 MB per PR), never into your branch. It waits while the agent works, runs the repo's hooks, and never force-pushes. When it can't go through (diverged branch, detached HEAD) or git fails, it shows why with **Ask GG to fix**.
 - A GitHub pull request gets a card after the reply of the run that opened it, with the PR's title, `owner/repo#N` and **Open on GitHub**. Cards come for PRs opened by the agent (`gh pr create`, including one that says the PR already exists, `gh api` to `/pulls`, or a GitHub MCP tool), by its sub-agents and background workers, and by the ship key's "open PR". A worker that finishes after its run adds its card at once. PRs opened with `gh pr create --web` or on GitLab and other hosts get no card. **Ship it** tells the agent to merge it; **Request changes** puts "Changes for owner/repo#N: " in the message box for you to finish (you can rewrite those words; the reply still counts). Once answered, merged (**Shipped**) or closed, the card folds to one line. An answered card moves below the reply of the run your answer started; if the merge didn't happen, it says **Not merged yet** and keeps its buttons. The card re-checks GitHub when you come back to the window and every couple of minutes while GG is idle. Reopened sessions show each card where it was.
-- Each window can be on its own branch. The Git panel's Branches tab filters, creates and picks branches. If no other window uses the folder, picking a branch switches it there. If other windows share the folder, this window moves to its own git worktree for that branch (under `~/.gg/worktrees`, with ignored `.env` files copied over) and keeps its conversation; the project's setup (for example its install) runs there once as a background task.
-- A reopened conversation comes back where its branch is checked out. If the branch isn't checked out anywhere, the chat says so; pick the branch in the Branches tab to continue on it.
+- Each window can be on its own branch. The Git tab's **Branches** section filters, creates and picks branches. If no other window uses the folder, picking a branch switches it there. If other windows share the folder, this window moves to its own git worktree for that branch (under `~/.gg/worktrees`, with ignored `.env` files copied over) and keeps its conversation; the project's setup (for example its install) runs there once as a background task.
+- A reopened conversation comes back where its branch is checked out. If the branch isn't checked out anywhere, the chat says so; pick the branch in the **Branches** section to continue on it.
 - A project's session list (the + next to the project in the sidebar, or **Code** on the icon rail) lists its worktrees with their branch and status. You can open one, or remove one GG made (the branch stays). GG asks first when removing would lose uncommitted changes or commits no branch has, and waits for a setup that is still running.
 
 ## CI indicator
@@ -263,7 +272,7 @@ A: There is no undo button. Edit or retype the text; any change removes the enha
 Q: What are the highlighted words after enhancing?
 A: They are technical terms swapped in for your wording. Hover one to see what you originally said.
 Q: How do I commit my changes?
-A: Click **Commit** in the title row, or type `/commit`. GG runs the checks, reviews the diff, commits and pushes.
+A: Click **Commit** in the title row to open the **Git** tab, then click **Commit** at the top of it and choose **Review & commit**. Or type `/commit`. GG runs the checks, reviews the diff, commits and pushes.
 Q: Why does the title row say Clean?
 A: There are no uncommitted changes in the project, so there is nothing to commit.
 Q: How do I merge a pull request the agent opened?

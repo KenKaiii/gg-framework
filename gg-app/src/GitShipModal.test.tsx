@@ -229,6 +229,11 @@ describe("ShipMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: "View changes" }));
     expect(props.onShowChanges).toHaveBeenCalled();
   });
+
+  it("has no View changes where the changes already show (the Git tab)", () => {
+    renderMenu({ onShowChanges: undefined });
+    expect(screen.queryByRole("button", { name: "View changes" })).toBeNull();
+  });
 });
 
 describe("GitShipModal", () => {
@@ -461,6 +466,38 @@ describe("ShipButton", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Commit" }));
     expect(screen.getByText("Both moved on.")).toBeDefined();
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("in the title row, opens the Git tab instead of the menu, even while the agent works", async () => {
+    stateMock.mockResolvedValue(status());
+    const onOpen = vi.fn();
+    const { rerender } = render(<ShipButton {...props()} running onOpen={onOpen} />);
+    const key = await screen.findByRole("button", { name: "Commit 3 files" });
+    expect(key.getAttribute("aria-haspopup")).toBeNull();
+    expect(key.getAttribute("aria-expanded")).toBe("false");
+    expect((key as HTMLButtonElement).disabled).toBe(false);
+    expect(key.getAttribute("title")).toBe("Show Git: commit, branches, pull requests");
+    fireEvent.click(key);
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    rerender(<ShipButton {...props()} running onOpen={onOpen} open />);
+    expect(key.getAttribute("aria-expanded")).toBe("true");
+    expect(key.getAttribute("aria-controls")).toBe("git-pane");
+  });
+
+  it("wide, fills an action strip of its own and keeps the menu; nothing when clean", async () => {
+    stateMock.mockResolvedValue(status());
+    const { unmount } = render(<ShipButton {...props()} wide />);
+    const key = await screen.findByRole("button", { name: "Commit 3 files" });
+    expect(key.parentElement?.className).toBe("sp-action");
+    expect(key.classList.contains("key-sm")).toBe(false);
+    fireEvent.click(key);
+    expect(screen.getByRole("dialog", { name: "3 changed files" })).toBeDefined();
+    unmount();
+    stateMock.mockResolvedValue(status({ kind: "none", label: "Up to date", reason: "" }));
+    const clean = render(<ShipButton {...props()} wide />);
+    await waitFor(() => expect(stateMock).toHaveBeenCalled());
+    expect(clean.container.textContent).toBe("");
   });
 });
 

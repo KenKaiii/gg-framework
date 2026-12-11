@@ -93,6 +93,7 @@ export function handleSessionRoutes(
       supportedThinkingLevels: getSupportedThinkingLevels(st.provider, st.model),
       supportsVideo: getModel(st.model)?.supportsVideo ?? false,
       autopilot: ctx.autopilot,
+      tldr: ctx.tldr,
       ...ctx.kenStatePayload(),
       ...ctx.footerExtras(),
     });
@@ -202,6 +203,7 @@ export function handleSessionRoutes(
           supportedThinkingLevels: getSupportedThinkingLevels(st.provider, st.model),
           supportsVideo: getModel(st.model)?.supportsVideo ?? false,
           autopilot: ctx.autopilot,
+          tldr: ctx.tldr,
           ...ctx.kenStatePayload(),
           ...ctx.footerExtras(),
         },

@@ -82,6 +82,14 @@ export function shortWhen(when: string): string {
   return w.replace(/ ago$/, "");
 }
 
+/** Statuses whose word shows on the row, not only the mark: it's working or waiting on you. */
+const SHOWN_WORD: ReadonlySet<SidebarSession["status"]> = new Set([
+  "run",
+  "ask",
+  "plan",
+  "limited",
+]);
+
 function SessionRow({
   session,
   hint,
@@ -89,6 +97,7 @@ function SessionRow({
   onClick,
   onIntent,
   onContextMenu,
+  onKeys,
 }: {
   readonly session: SidebarSession;
   /** Where it belongs, for a row listed away from its project (Pinned, Now). */
@@ -98,6 +107,8 @@ function SessionRow({
   readonly onClick: () => void;
   readonly onIntent?: () => void;
   readonly onContextMenu?: (event: React.MouseEvent) => void;
+  /** F2 renames, Delete deletes: the right-click menu's actions from the keyboard. */
+  readonly onKeys?: (event: React.KeyboardEvent<HTMLElement>) => void;
 }): React.ReactElement {
   const where = session.opening
     ? "Opening"
@@ -140,14 +151,33 @@ function SessionRow({
       onPointerEnter={onIntent}
       onFocus={onIntent}
       onContextMenu={onContextMenu}
+      aria-keyshortcuts={
+        [pin?.handle["aria-keyshortcuts"], onKeys && "F2 Delete"].filter(Boolean).join(" ") ||
+        undefined
+      }
+      onKeyDown={(event) => {
+        onKeys?.(event);
+        if (!event.defaultPrevented) pin?.handle.onKeyDown(event);
+      }}
     >
       <span className="t trunc">{session.title}</span>
       {/* One line: the title, then where it belongs and its status in a column on the right. */}
       <span className="srow-end">
         {hint && <span className="srow-hint trunc">{hint}</span>}
+        {session.branch && (
+          <span className="srow-branch" title={`Works in its own worktree on ${session.branch}`}>
+            <SolarIcon name="branch" size={10} />
+            <span className="trunc">{session.branch}</span>
+          </span>
+        )}
         {marked || !time ? (
           <span className="srow-mark" title={marked ? STATUS_LONG[session.status] : undefined}>
             <StatusGlyph status={session.status} size={10} />
+            {SHOWN_WORD.has(session.status) && (
+              <span className="srow-status" data-status={session.status} aria-hidden="true">
+                {STATUS_WORD[session.status]}
+              </span>
+            )}
           </span>
         ) : (
           <span className="srow-when" aria-hidden="true">
@@ -160,6 +190,7 @@ function SessionRow({
         <span className="srow-word">{STATUS_WORD[session.status]}</span>
       </span>
       {time && <span className="sr-only">{`, ${session.when}`}</span>}
+      {session.branch && <span className="sr-only">{`. On ${session.branch}`}</span>}
       {spoken.length > 0 && <span className="sr-only">{`. ${spoken.join(". ")}.`}</span>}
     </button>
   );
@@ -373,6 +404,25 @@ export const SessionSidebar = memo(function SessionSidebar({
           },
         ]
       : [];
+  // The menu's Rename and Delete… from the keyboard; Delete still asks first.
+  const rowKeys =
+    (session: SidebarSession) =>
+    (event: React.KeyboardEvent<HTMLElement>): void => {
+      if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const file = session.goal ? null : session.path;
+      if (event.key === "F2" && file && onRenameSession) {
+        event.preventDefault();
+        onRenameSession(session);
+      } else if (
+        (event.key === "Delete" || event.key === "Backspace") &&
+        onDeleteSession &&
+        (file || session.goal) &&
+        deleteBlocked(session) === null
+      ) {
+        event.preventDefault();
+        onDeleteSession(session);
+      }
+    };
   const sessionMenu =
     (session: SidebarSession, project: SidebarProject, pinList?: readonly string[]) =>
     (event: React.MouseEvent): void => {
@@ -736,6 +786,7 @@ export const SessionSidebar = memo(function SessionSidebar({
                 onClick={() => onSession(s, p)}
                 onIntent={onSessionIntent && (() => onSessionIntent(s, p))}
                 onContextMenu={sessionMenu(s, p)}
+                onKeys={rowKeys(s)}
               />
             ))}
             {!olderOpen && (
@@ -808,6 +859,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         onClick={() => onSession(session, project)}
         onIntent={onSessionIntent && (() => onSessionIntent(session, project))}
         onContextMenu={sessionMenu(session, project, pinList)}
+        onKeys={rowKeys(session)}
       />
     );
   };

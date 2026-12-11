@@ -52,15 +52,29 @@ describe("Deck", () => {
     expect(footer?.previousElementSibling).toBe(field);
   });
 
-  it("reads project › branch on the key that opens Git", () => {
+  it("reads project › branch on the key that opens the side panel's Git tab", () => {
     const onPanelChange = vi.fn();
-    render(<Deck {...props} onPanelChange={onPanelChange} />);
+    const onOpenGit = vi.fn();
+    const { rerender } = render(
+      <Deck {...props} onPanelChange={onPanelChange} onOpenGit={onOpenGit} />,
+    );
     const key = screen.getByRole("button", {
       name: /^Project gg-coder, branch main, 2 uncommitted/,
     });
     expect(key.textContent).toBe("gg-coder›main");
+    expect(key.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(key);
-    expect(onPanelChange).toHaveBeenCalledWith("git");
+    expect(onOpenGit).toHaveBeenCalledOnce();
+    // Git is no longer a panel in the message box's place.
+    expect(onPanelChange).not.toHaveBeenCalled();
+    rerender(<Deck {...props} onPanelChange={onPanelChange} onOpenGit={onOpenGit} gitOpen />);
+    expect(key.getAttribute("aria-expanded")).toBe("true");
+    expect(key.getAttribute("aria-controls")).toBe("git-pane");
+  });
+
+  it("has no branch key where Git can't open", () => {
+    render(<Deck {...props} />);
+    expect(screen.queryByRole("button", { name: /branch main/ })).toBeNull();
   });
 
   it("shows a Fix all run as a footer key that opens its panel", () => {

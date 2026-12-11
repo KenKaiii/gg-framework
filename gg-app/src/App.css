@@ -485,8 +485,9 @@
   --panel-solid: #f3f5f6;
   --glass-solid: #e9ecef;
   --field: rgb(255 255 255 / 0.55);
-  /* A step darker than the panel, as in dark, so the message box shows. */
-  --field-solid: #eceef1;
+  /* A clear step darker than the panel, as in dark, so the message box shows
+     (light needs a slightly bigger step than dark to read as one). */
+  --field-solid: #e2e5e9;
   --wash: rgb(10 20 40 / 0.05);
   --wash-strong: rgb(10 20 40 / 0.09);
   --hairline: rgb(10 20 40 / 0.1);

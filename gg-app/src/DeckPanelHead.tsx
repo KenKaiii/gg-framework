@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { SolarIcon } from "./SolarIcon";
+import "./SidePanel.css";
 
-/** A panel's header: its name, then "esc" and a close key on the right. */
+/** A panel's header: its name and status, then a quiet close key (Escape closes it too). */
 export function PanelHead({
   title,
   meta,
@@ -16,14 +17,11 @@ export function PanelHead({
       <h2 className="tool-title">{title}</h2>
       {meta && <span className="deck-pm">{meta}</span>}
       <span className="deck-spacer" />
-      <span className="deck-hint" aria-hidden="true">
-        esc
-      </span>
       <button
         type="button"
-        className="key key-icon key-sm"
+        className="key sp-icon"
         aria-label={`Close ${title}`}
-        title="Close"
+        title="Close (Esc)"
         onClick={onClose}
       >
         <SolarIcon name="close" size={14} />

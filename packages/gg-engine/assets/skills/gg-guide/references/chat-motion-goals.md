@@ -208,8 +208,8 @@ Watching CI and pull requests:
 The channel's menu:
 
 - Right-click the captain's row.
-- **Space** opens the channel's Space in a pane beside the conversation (the **Space** key in the title row opens it too). It has three tabs: **Projects**, **Memory** and **Approvals**.
-- On **Projects**, click a project to edit its description and click **Save**, click the reload key to read it again, or remove it. **Add** adds more; each new one is read before the captain hears about it. With the sidebar hidden, the pane's **Space** and **Add** keys sit in the title row.
+- **Space** opens the channel's Space in a pane beside the conversation (the **Space** key in the title row opens it too). It has three tabs across its top, **Projects** (with how many there are), **Memory** and **Approvals**; the arrow keys move between them, and the × at their end closes the pane. A row under the tabs names the channel.
+- On **Projects**, click a project to edit its description and click **Save**, click the reload key to read it again, or remove it. **Add** adds more; each new one is read before the captain hears about it. **Add** stays in the row under the tabs, whether or not the sidebar is hidden.
 - **Rename…** changes the channel's name (same rule: one word, up to 10 characters). **Remove** takes the channel and its captain off the sidebar; their conversations stay saved.
 
 Requests:

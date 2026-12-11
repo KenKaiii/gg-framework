@@ -34,14 +34,17 @@ A session is one conversation with GG in one window. This page covers starting, 
 ## Resuming an earlier session
 
 - The sidebar lists each project's recent sessions under **Projects**. Click one to reopen it. Each row starts with its status mark (see `getting-started.md`).
-- For the full list, right-click the project in the sidebar and choose **All sessions**, or use **All sessions** in the **More** panel of a code window. Its earlier sessions are listed, with a search box and **+ New session**.
+- For the full list, right-click the project in the sidebar and choose **All sessions**. Its earlier sessions are listed, with a search box and **+ New session**.
 - Clicking a project's row in the sidebar folds its sessions away, or shows them again. A chevron shows which way it is, and the choice is remembered on this computer. A search shows every match, even in folded projects.
 - A session that is open in a window is listed once, under its project, with "Open here" or "Open in another window" in its tooltip.
+- A session that's working or waiting on you says so in words on its row, beside its mark: "Working", "Needs you", "Plan ready" or "Hit a limit". Other rows show how long ago they were active.
+- A session that works in its own GG-made worktree (from the branch picker or Fix all) shows its branch on the row, so it reads apart from the project's own sessions.
+- With a session row focused, F2 renames it and Delete deletes it (asking first), the same as **Rename** and **Delete…** in its right-click menu. A session that's still working can't be deleted.
 - Each row shows a preview of the conversation, when it was last active, and how many messages it has (for example "42 msgs").
 - Click a row to reopen it. If the session is already open in another window, that window comes to the front instead. Otherwise it opens here, even while this window is working: the session you leave keeps working in the background, with a turning ring on its row, and clicking it again picks it back up. The transcript comes back as the real back-and-forth, including files you referenced.
 - If the project has none yet, the list says **No previous sessions yet.** If the list fails to load, click **Try again**.
 - To search, type part of a session title or project name in the **Search** field at the top of the sidebar.
-- To go back to the project's sessions from an open code window, use **All sessions** in the **More** panel. Chats, videos and goals are listed in the sidebar.
+- To go back to the project's sessions from an open code window, right-click the project in the sidebar and choose **All sessions**. Chats, videos and goals are listed in the sidebar.
 
 ## Claude Code and Codex conversations
 
@@ -79,7 +82,7 @@ The row at the top of every window's main panel. It is frosted, so the chat scro
 - Right, in Code windows: **Commit** with the number of uncommitted files, **Clean** when there is nothing to commit, or **Initialize Git** when the folder isn't a git repository yet.
 - Right, in a started Goal: one readout with a status mark, the working/done/failed counts that aren't zero, and the pause/play button.
 - XP gains float up briefly from the right of the row.
-- There's no back button in the title row. Use the sidebar, the rail, or **All sessions** in the **More** panel (code windows).
+- There's no back button in the title row. Use the sidebar or the rail.
 
 ## The More panel
 
@@ -87,6 +90,7 @@ The deck runs along the bottom of the window. Its **More** key (shown as ⋯) op
 
 - **New session** / **New chat**: start fresh in this window.
 - **Autopilot** (Code): after each run, Ken reviews the work and GG continues if it needs changes. See `code-mode.md`.
+- **TLDR** (Code): GG's replies say only what you need to know, in every Code session. See `code-mode.md`.
 - **Checklist** (Code): the project health checklist.
 - **Notes**: your notes.
 - **Tasks** (Code): the project's tasks, with a count of pending ones.
@@ -97,7 +101,6 @@ The deck runs along the bottom of the window. Its **More** key (shown as ⋯) op
 - **Radio**: internet radio.
 - **Export chat**: save the conversation as Markdown.
 - **Arrange**: tidy the open windows on screen.
-- **All sessions** (Code): this project's full session list.
 
 ## Context usage and compaction
 

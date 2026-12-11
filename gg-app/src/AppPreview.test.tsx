@@ -361,7 +361,10 @@ describe("AppPreview live", () => {
   it("disconnects and hides from its tools", () => {
     const p = live();
     show(p);
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect the preview" }));
+    const key = screen.getByRole("button", { name: "Disconnect the preview" });
+    // Not an ×: the tab row's × already closes the panel.
+    expect(key.querySelector("svg")?.getAttribute("data-icon")).toBe("unlink");
+    fireEvent.click(key);
     expect(p.disconnect).toHaveBeenCalledOnce();
   });
 
@@ -371,37 +374,46 @@ describe("AppPreview live", () => {
     expect(screen.queryByRole("button", { name: /page strip/ })).toBeNull();
   });
 
-  it("heads the panel's tools with the Live key, in its own row or the title row", () => {
-    const key = <button type="button">Live key</button>;
+  it("puts the tabs on top, then a tools row with the app's address; the title row takes the tools", () => {
+    const tabs = <div role="tablist" aria-label="Side panel" />;
     render(
       <AppPreview
         preview={live()}
         project="shop"
         overlay={false}
-        liveKey={key}
+        tabs={tabs}
         onClose={vi.fn()}
         onPick={vi.fn()}
       />,
     );
+    const panel = screen.getByRole("region", { name: "App preview" });
     const bar = screen.getByRole("toolbar", { name: "Preview" });
-    expect(bar.closest(".pv-bar")).toBeTruthy();
-    expect(bar.firstElementChild?.textContent).toBe("Live key");
+    expect(panel.querySelector(".sp-tools")).toBe(bar.closest(".pv-bar"));
+    expect(
+      screen.getByRole("tablist", { name: "Side panel" }).compareDocumentPosition(bar) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The address the user's dev server answers on, not the proxy's.
+    expect(panel.querySelector(".sp-meta")?.textContent).toBe("localhost:5173/");
     cleanup();
     const host = document.createElement("div");
     document.body.appendChild(host);
     render(
       <AppPreview
-        preview={preview({ open: true })}
+        preview={live({ open: true })}
         project="shop"
         overlay={false}
         toolsHost={host}
-        liveKey={key}
+        tabs={tabs}
         onClose={vi.fn()}
         onPick={vi.fn()}
       />,
     );
-    // Not running yet: the head still carries the key, with no page tools.
-    expect(host.querySelector("[role=toolbar]")?.textContent).toBe("Live key");
+    expect(host.querySelector("[role=toolbar] [aria-label='Reload page']")).toBeTruthy();
+    // The tabs stay at the top of the panel.
+    expect(
+      screen.getByRole("region", { name: "App preview" }).querySelector("[role=tablist]"),
+    ).toBeTruthy();
     host.remove();
   });
 });

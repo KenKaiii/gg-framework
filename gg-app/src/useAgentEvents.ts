@@ -1444,6 +1444,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         case "ken_model_change":
           setState((s) => (s ? { ...s, ...(d as Partial<AgentState>) } : s));
           break;
+        // TLDR mode is app-wide: another window turned it on or off.
+        case "tldr":
+          setState((s) => (s ? { ...s, tldr: d.tldr === true } : s));
+          break;
         case "thinking_change":
           setState((s) =>
             s
