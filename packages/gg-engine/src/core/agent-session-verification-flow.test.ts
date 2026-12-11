@@ -654,7 +654,13 @@ describe("verification gate flow", { timeout: 60_000 }, () => {
         `ID: ${started.id}\n`,
       );
       expect(internal.getVerificationProblem()).toContain("Unverified");
-      expect(await internal.processManager.waitForExitOrWake(started.id, 5000)).toBe("exited");
+      // The earlier failed run's exit alert is posted async and can land during
+      // this wait on a slow runner; that ends the wait as "other", so wait again.
+      let outcome = await internal.processManager.waitForExitOrWake(started.id, 5000);
+      if (outcome === "other") {
+        outcome = await internal.processManager.waitForExitOrWake(started.id, 5000);
+      }
+      expect(outcome).toBe("exited");
       await simulateToolCall(internal, "task_output", { id: started.id });
       return started.id;
     };
