@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.14.3
+
+### Patch Changes
+
+- Find opensrc in the packed Windows sidecar runtime, push phone notifications only for Play sessions, and stream proof recordings to the phone in parts.
+  - @kenkaiiii/gg-ai@7.14.3
+  - @kenkaiiii/gg-agent@7.14.3
+  - @kenkaiiii/gg-core@7.14.3
+  - @kenkaiiii/gg-engine@7.14.3
+  - @kenkaiiii/gg-protocol@7.14.3
+
 ## 7.14.2
 
 ### Patch Changes
