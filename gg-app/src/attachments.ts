@@ -75,3 +75,18 @@ export function attachmentToPending(a: Attachment): PendingAttachment {
     previewUrl: a.kind === "image" ? `data:${a.mediaType};base64,${a.data}` : undefined,
   };
 }
+
+/** A text file attachment built from a string (UTF-8). */
+export function textAttachment(
+  name: string,
+  text: string,
+  mediaType = "text/markdown",
+): PendingAttachment {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  // Chunked: spreading a large array into fromCharCode overflows the stack.
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return attachmentToPending({ kind: "file", name, mediaType, data: btoa(binary) });
+}

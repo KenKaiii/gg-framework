@@ -95,12 +95,15 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 
 ## The Model panel
 
-- In a session, the model button sits at the right end of the bar under the message box. It shows the model name, small rising bars for the thinking level, and "paid" when a paid fast model is on. Click it to open the **Model** panel in place of the message box.
-- Type in the search box (it reads "Search N models") to filter by model or provider name, for example "opus" or "kimi code". Use the arrow keys and Enter, or click. Escape clears the search, then closes the panel.
+- In a session, the model button sits at the right end of the bar under the message box. It shows the provider's logo, the model name, a small three-block gauge and the word for the thinking level (in a colour that rises from grey through blue to coral at Max), and "paid" when a paid fast model is on. In a narrow window the word goes first, then the model name; the logo and gauge stay.
+- Click it to open the Model panel. It floats just above the button (or below it, when there's no room above) and the message box stays usable under it. A click outside it or Escape closes it.
+- It opens small: your current model, then **Reasoning**. Click the current model, press the Up or Down arrow, or just start typing to open the full list: the provider logos (★ starred first), the search box and the models.
+- Type in the search box (it reads "Search N models") to filter by model or provider name, for example "opus" or "kimi code". Use the arrow keys and Enter, or click. Escape clears the search, then folds the list back to the small view, then closes the panel.
 - Models are grouped by provider, with the context size on the right. Only models from connected providers and local servers are listed.
 - Greyed-out rows can't be picked. They say why: "no tool calling", what your plan or keys are missing, or "main chat only".
 - You can't switch while the agent is working: "Can't switch models while the agent is working. Stop it or wait."
 - If models fail to load, the panel says "Couldn't load models from the agent. Reopen the project to try again."
+- A switch partway through a conversation leaves a quiet line in the chat, for example "Switched from Opus 5.5 to Sol 6.2", so you can see which model wrote what. It stays when you reopen the conversation.
 
 ## Does my model choice stick?
 
@@ -116,7 +119,7 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 
 ## Thinking levels
 
-- Thinking keys sit at the top of the Model panel: **Off** plus each level the current model supports, from **Minimal**, **Low**, **Medium**, **High**, **X-High** and **Max** (some OpenAI models also offer Ultra).
+- The **Reasoning** slider sits at the foot of the Model panel. Its notches are **Off** plus each level the current model supports, from **Minimal**, **Low**, **Medium**, **High**, **X-High** and **Max** (some OpenAI models also offer Ultra). Drag the knob, click a spot on the track, or focus it and use the arrow keys, Home and End. The fill behind the knob gets denser and brighter as the level rises.
 - The levels change with the model. When you switch to a model that doesn't support your level, thinking stays on at a level it does support; if thinking was off it stays off.
 - Thinking can't be changed while the agent is working. The choice is saved for the project like the model.
 
@@ -173,7 +176,7 @@ Q: Why can't I switch models?
 A: Models and thinking can't change while the agent is working. Stop it or wait for it to finish.
 
 Q: How do I change how hard the model thinks?
-A: Use the thinking keys at the top of the Model panel. The levels offered depend on the model.
+A: Click the model button under the message box and move the **Reasoning** slider at the foot of the panel. The levels offered depend on the model.
 
 Q: Can Ken use a different model from GG?
 A: Yes. In the Model panel choose the Ken target and pin a model, or "Follow GG" to match GG.

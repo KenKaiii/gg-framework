@@ -1364,6 +1364,8 @@ export interface HistoryEntry {
   checkoutNotice?: string;
   /** The user stopped the run here, and with what. */
   stopped?: { source: string | null };
+  /** The model changed here: from one model id to another. */
+  modelSwitch?: { from: string; to: string };
   /** A PR card, at the place the live card went. */
   prCard?: PrCardData;
   /** On a user row: the PR card this message answered. */
@@ -1734,6 +1736,32 @@ export interface QueuedMessage {
   text: string;
   /** Already handed to the agent, which reads it at its next turn: no longer cancellable. */
   delivering?: boolean;
+  /** Held for the next turn instead of steering the running one. */
+  next?: boolean;
+}
+
+/** Switch a queued message between steering this turn and waiting for the next. */
+export async function setQueuedMode(id: string, mode: "steer" | "next"): Promise<boolean> {
+  try {
+    await waitForReady();
+    const res = await invoke<{ changed?: boolean }>("agent_queued_mode", { id, mode });
+    return res.changed === true;
+  } catch (e) {
+    await logError(`agent_queued_mode failed: ${String(e)}`);
+    return false;
+  }
+}
+
+/** Stop the run and send this queued message as a fresh turn. */
+export async function sendQueuedNow(id: string): Promise<boolean> {
+  try {
+    await waitForReady();
+    const res = await invoke<{ sent?: boolean }>("agent_queued_send_now", { id });
+    return res.sent === true;
+  } catch (e) {
+    await logError(`agent_queued_send_now failed: ${String(e)}`);
+    return false;
+  }
 }
 
 /**

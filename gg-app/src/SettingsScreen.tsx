@@ -3,7 +3,7 @@ import { SolarIcon } from "./SolarIcon";
 import type { SolarIconName } from "./solar-icons";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
-import { GeneralPage } from "./GeneralPage";
+import { GeneralPage, type GeneralUpdates } from "./GeneralPage";
 import { LoginScreen } from "./LoginScreen";
 import { McpPage } from "./McpPage";
 import { SteroidsPage } from "./SteroidsPage";
@@ -34,6 +34,8 @@ interface Props {
    * showing. Without one (a narrow window) it sits above the page.
    */
   navSlot?: HTMLElement | null;
+  /** The window's app updater, for General's Check for updates. */
+  updates?: GeneralUpdates;
 }
 
 interface SettingsTabDef {
@@ -62,8 +64,8 @@ const GROUPS: readonly (readonly [string, readonly SettingsTabDef[]])[] = [
         id: "remote",
         label: "Phone",
         icon: "phone",
-        sub: "Pair GG Coder on your phone with this computer",
-        keywords: "phone mobile pair qr code remote",
+        sub: "Get GG Coder for iPhone and pair it with this computer",
+        keywords: "phone mobile iphone ios app testflight download pair qr code remote",
       },
     ],
   ],
@@ -233,6 +235,7 @@ export function SettingsScreen({
   onClose,
   initialTab = "general",
   navSlot = null,
+  updates,
 }: Props): React.ReactElement {
   const [tab, setTab] = useState<SettingsTabId>(initialTab);
   const [steroids, setSteroids] = useState<SteroidsStatus | null>(null);
@@ -297,7 +300,10 @@ export function SettingsScreen({
           <SettingsReadyProvider hold={gate.hold}>
             <div className={`settings-page ${switched ? "is-switching" : "is-entering"}`}>
               {tab === "general" && (
-                <GeneralPage onSaved={() => toast("Project folder saved.", "success")} />
+                <GeneralPage
+                  onSaved={() => toast("Project folder saved.", "success")}
+                  updates={updates}
+                />
               )}
               {tab === "providers" && <LoginScreen />}
               {tab === "remote" && (

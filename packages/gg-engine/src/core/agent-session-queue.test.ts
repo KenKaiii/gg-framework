@@ -249,3 +249,63 @@ describe("AgentSession queue — delivery", () => {
     }
   }, 15_000);
 });
+
+describe("AgentSession queue — next-turn mode", () => {
+  it("steers only steer entries mid-run and keeps held ones queued", async () => {
+    const session = await makeSession();
+    const seen: { steered: unknown[]; list: unknown; wakes: number }[] = [];
+    agentLoopMock.mockImplementation(async function* (
+      messages: unknown[],
+      opts: {
+        getSteeringMessages: () => Array<{ content: unknown }> | null;
+        onSteeringAvailable: (listener: () => void) => () => void;
+      },
+    ) {
+      let wakes = 0;
+      const off = opts.onSteeringAvailable(() => (wakes += 1));
+      session.queueMessage("later please", [], { next: true });
+      session.queueMessage("now please");
+      const steered = opts.getSteeringMessages() ?? [];
+      seen.push({ steered, list: session.listQueuedMessages(), wakes });
+      off();
+      messages.push({ role: "assistant", content: "done" });
+      yield { type: "agent_done", totalTurns: 1, totalUsage: { inputTokens: 0, outputTokens: 0 } };
+    });
+    try {
+      await session.prompt("start");
+      expect(seen[0]!.steered).toHaveLength(1);
+      expect(JSON.stringify(seen[0]!.steered)).toContain("now please");
+      expect(seen[0]!.wakes).toBe(1);
+      expect(seen[0]!.list).toEqual([
+        { id: expect.any(String), text: "now please", delivering: true },
+        { id: expect.any(String), text: "later please", next: true },
+      ]);
+      expect(session.takeNextQueuedMessage()?.text).toBe("later please");
+    } finally {
+      await session.dispose();
+    }
+  }, 15_000);
+
+  it("switches modes, moves to the front, and refuses gone entries", async () => {
+    const session = await makeSession();
+    try {
+      session.queueMessage("one");
+      session.queueMessage("two");
+      const [a, b] = session.listQueuedMessages();
+      expect(session.setQueuedMessageMode(b!.id, "next", { front: true })).toBe(true);
+      expect(session.listQueuedMessages()).toEqual([
+        { id: b!.id, text: "two", next: true },
+        { id: a!.id, text: "one" },
+      ]);
+      expect(session.setQueuedMessageMode(b!.id, "steer")).toBe(true);
+      expect(session.listQueuedMessages()[0]).toEqual({ id: b!.id, text: "two" });
+      session.cancelQueuedMessage(a!.id);
+      expect(session.setQueuedMessageMode(a!.id, "next")).toBe(false);
+      // A normal Stop still drains held messages back to the draft.
+      session.setQueuedMessageMode(b!.id, "next");
+      expect(session.drainQueue()).toBe("two");
+    } finally {
+      await session.dispose();
+    }
+  }, 15_000);
+});

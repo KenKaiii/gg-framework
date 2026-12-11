@@ -22,7 +22,7 @@ export function HomeLead({ appUpdate }: { readonly appUpdate: UpdateInfo }): Rea
       {appUpdate.version && (appUpdate.phase === "available" || updating) && (
         <button
           type="button"
-          className="key key-sm"
+          className="key key-sm update-key"
           disabled={updating}
           onClick={() => void appUpdate.install()}
         >

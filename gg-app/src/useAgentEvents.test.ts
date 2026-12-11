@@ -18,7 +18,12 @@ vi.mock("./agent", () => ({
 
 import { getState, listModels } from "./agent";
 import { playSound } from "./sounds";
-import { playBubbleOf, useAgentEvents, type AgentEventsDeps } from "./useAgentEvents";
+import {
+  parsePlanProgress,
+  playBubbleOf,
+  useAgentEvents,
+  type AgentEventsDeps,
+} from "./useAgentEvents";
 import { createLiveTextStore } from "./live-text";
 import * as planSteps from "./plan-steps";
 import type { Item } from "./App";
@@ -104,6 +109,7 @@ function setup(
     setThinkingAccumMs: noop as unknown as AgentEventsDeps["setThinkingAccumMs"],
     setPlanTotal: noop as unknown as AgentEventsDeps["setPlanTotal"],
     setPlanDone: noop as unknown as AgentEventsDeps["setPlanDone"],
+    setPlanSteps: noop as unknown as AgentEventsDeps["setPlanSteps"],
     setPlanReview: ((u: string | null | ((p: string | null) => string | null)) => {
       planReview = typeof u === "function" ? u(planReview) : u;
     }) as AgentEventsDeps["setPlanReview"],
@@ -2178,5 +2184,35 @@ describe("playBubbleOf", () => {
     expect(playBubbleOf({ playPost: { from: "Fern" } })).toBeNull();
     expect(playBubbleOf({ playMessage: { from: "" } })).toBeNull();
     expect(playBubbleOf({})).toBeNull();
+  });
+});
+
+describe("parsePlanProgress step titles", () => {
+  it("keeps the plan's step titles, one per step", () => {
+    const p = parsePlanProgress({ total: 2, completed: [1], steps: ["Engine", "App", "Extra"] });
+    expect(p.steps).toEqual(["Engine", "App"]);
+    expect([...p.completed]).toEqual([1]);
+  });
+
+  it("has no titles from an older sidecar", () => {
+    expect(parsePlanProgress({ total: 3, completed: [] }).steps).toEqual([]);
+  });
+});
+
+describe("model switch line", () => {
+  it("adds a line when the model changes mid-chat, and merges back-to-back switches", () => {
+    const { hook, deps, getItems, getState, pushUserItem } = setup();
+    deps.stateRef.current = getState();
+    pushUserItem("hi", false);
+    act(() => {
+      hook.result.current.handleEvent(ev("model_change", { provider: "openai", model: "gpt-5" }));
+    });
+    act(() => {
+      hook.result.current.handleEvent(ev("model_change", { provider: "openai", model: "gpt-5.5" }));
+    });
+    expect(getItems().slice(1)).toEqual([
+      { kind: "model_switch", id: expect.any(Number), from: "claude-opus-5-5", to: "gpt-5.5" },
+    ]);
+    expect(getState()?.model).toBe("gpt-5.5");
   });
 });

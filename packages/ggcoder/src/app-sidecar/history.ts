@@ -65,6 +65,8 @@ export interface HistoryEntryForWire {
   checkoutNotice?: string;
   /** The user stopped the run here (persisted `run_stopped` marker). */
   stopped?: { source: string | null };
+  /** The model changed here (persisted `model_switch` marker). */
+  modelSwitch?: { from: string; to: string };
   /** A PR card, at the place the live card went (persisted `pr_card` marker). */
   prCard?: PrCardData;
   /** On a user row: the PR card this message answered (persisted `user_hint`). */

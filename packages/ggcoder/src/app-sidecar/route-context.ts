@@ -150,7 +150,7 @@ export interface SessionRouteContext {
   readonly fixAllHolds: () => Promise<string | null>;
   readonly deactivateApprovedPlan: () => void;
   readonly activateApprovedPlan: (planPath: string | undefined) => Promise<number>;
-  readonly planProgressPayload: () => { total: number; completed: number[] };
+  readonly planProgressPayload: () => { total: number; completed: number[]; steps: string[] };
   /** The run in progress (start, tokens, step), or null between runs. */
   readonly runProgress: () => RunProgress | null;
   /** What a window joining mid-run can't rebuild from history: unsaved replies, armed hooks, compaction. */

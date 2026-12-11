@@ -1,4 +1,4 @@
-// The launch splash: the icon's bead face condenses from coral dust while the
+// The launch splash: the icon's bead face condenses from blue dust while the
 // app loads hidden behind it (html[data-booting], index.html), shimmers while it
 // waits, then dissolves, the app fading in under its last grains. Reduced
 // motion, Effects off or a background window show the face settled and swap

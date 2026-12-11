@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getKeepAwake, getSettings, saveSettings, setKeepAwake } from "./agent";
-import { GeneralPage } from "./GeneralPage";
+import { GeneralPage, type GeneralUpdates } from "./GeneralPage";
 
 vi.mock("./agent", () => ({
   getSettings: vi.fn(),
@@ -13,6 +13,7 @@ vi.mock("./agent", () => ({
   setKeepAwake: vi.fn((on: boolean) => Promise.resolve(on)),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: vi.fn(() => Promise.resolve("1.2.3")) }));
 
 afterEach(() => {
   cleanup();
@@ -69,5 +70,42 @@ describe("Notifications switch", () => {
     expect(localStorage.getItem("gg-notifications-enabled")).toBe("0");
     expect(sw.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(sw);
+  });
+});
+
+describe("GeneralPage › Updates", () => {
+  const updates = (over: Partial<GeneralUpdates> = {}): GeneralUpdates => ({
+    phase: "idle",
+    version: null,
+    progress: null,
+    error: null,
+    install: vi.fn(() => Promise.resolve()),
+    checkNow: vi.fn(() => Promise.resolve("latest" as const)),
+    ...over,
+  });
+
+  it("checks for updates by hand and says when it's the latest", async () => {
+    vi.mocked(getSettings).mockResolvedValue({ projectsRoot: "/p", configured: true });
+    const u = updates();
+    render(<GeneralPage updates={u} />);
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    await waitFor(() => expect(u.checkNow).toHaveBeenCalled());
+    expect(await screen.findByText("You're on v1.2.3, the latest version")).toBeDefined();
+  });
+
+  it("offers the install once one is found, then shows the dots while it downloads", () => {
+    vi.mocked(getSettings).mockResolvedValue({ projectsRoot: "/p", configured: true });
+    const u = updates({ phase: "available", version: "2.0.0" });
+    const { rerender } = render(<GeneralPage updates={u} />);
+    fireEvent.click(screen.getByRole("button", { name: "Update and restart" }));
+    expect(u.install).toHaveBeenCalled();
+    rerender(<GeneralPage updates={{ ...u, phase: "installing", progress: 55 }} />);
+    expect(screen.getByRole("status", { name: "Updating 55%" })).toBeDefined();
+    expect(document.querySelectorAll(".update-dots i[data-on]")).toHaveLength(5);
+  });
+
+  it("has no Updates section without an updater", async () => {
+    await renderPage();
+    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
   });
 });

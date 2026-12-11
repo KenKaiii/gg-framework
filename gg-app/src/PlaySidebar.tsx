@@ -111,6 +111,8 @@ export interface PlaySidebarProps {
   /** Why the channels couldn't load, with a retry; null while they load or once they have. */
   readonly loadError?: string | null;
   readonly onRetry?: () => void;
+  /** The list's foot, e.g. the app update key, as in Code's sidebar. */
+  readonly footer?: React.ReactNode;
 }
 
 /** Play's sidebar: each channel as a foldable group, its captain first, then a coder per project. */
@@ -124,6 +126,7 @@ export function PlaySidebar({
   onOpenProjects,
   loadError = null,
   onRetry,
+  footer,
 }: PlaySidebarProps): React.ReactElement {
   const [query, setQuery] = useState("");
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -338,7 +341,7 @@ export function PlaySidebar({
           })
         )}
       </div>
-      {import.meta.env.DEV && <DemoRoomKey />}
+      {footer && <div className="side-foot">{footer}</div>}
       {ctx.menu}
       {dialog?.kind === "rename" && onUpdateChannel && (
         <PlayNameModal
@@ -361,20 +364,6 @@ export function PlaySidebar({
         />
       )}
     </nav>
-  );
-}
-
-/** Dev builds only: into the demo room (seeded channels on a fake backend), and back out. */
-function DemoRoomKey(): React.ReactElement {
-  const inDemo = (window as { __ggDemo?: boolean }).__ggDemo === true;
-  return (
-    <button
-      type="button"
-      className="play-demo-key"
-      onClick={() => location.assign(inDemo ? "/" : "/play-demo.html")}
-    >
-      {inDemo ? "Leave the demo room" : "Open the demo room"}
-    </button>
   );
 }
 

@@ -544,6 +544,12 @@ export async function buildHistory(
           text: "",
           stopped: { source: typeof d.source === "string" ? d.source : null },
         });
+      } else if (
+        marker.kind === "model_switch" &&
+        typeof d.from === "string" &&
+        typeof d.to === "string"
+      ) {
+        history.push({ role: "assistant", text: "", modelSwitch: { from: d.from, to: d.to } });
       } else if (marker.kind === "checkout" && typeof d.text === "string") {
         history.push({ role: "assistant", text: "", checkoutNotice: d.text });
       } else if (marker.kind === "error" && typeof d.headline === "string") {

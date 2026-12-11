@@ -13,3 +13,22 @@ describe("Deck tool panels", () => {
     }
   });
 });
+
+describe("Deck model key", () => {
+  it("folds by width: the level's word goes first, then the model's name", () => {
+    const narrow =
+      /@container deck \(max-width: 560px\) \{[\s\S]*?\.model-key \.model-effort \{\s*display: none;/;
+    const tiny =
+      /@container deck \(max-width: 420px\) \{[\s\S]*?\.model-key \.well \{\s*display: none;/;
+    expect(deckCss).toMatch(narrow);
+    expect(deckCss).toMatch(tiny);
+  });
+});
+
+describe("Reasoning slider", () => {
+  it("can't be selected or dragged out, so it never reads as a file drop", () => {
+    const body = ruleBody(deckCss, ".rslider") ?? "";
+    expect(body).toMatch(/(?:^|[^-])user-select:\s*none/);
+    expect(body).toMatch(/-webkit-user-drag:\s*none/);
+  });
+});

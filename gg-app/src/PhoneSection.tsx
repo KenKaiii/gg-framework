@@ -10,7 +10,8 @@ import {
 } from "./agent";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
-import { FormActions, Pill, SetNote, SetRow, SetSection, Val } from "./settings-ui";
+import { TESTFLIGHT_URL } from "./phone-app";
+import { FormActions, LinkPill, Pill, SetNote, SetRow, SetSection, Val } from "./settings-ui";
 import { toast } from "./toast";
 import { withViewTransition } from "./view-transition";
 
@@ -21,7 +22,13 @@ const POLL_IDLE_MS = 5000;
 const VISIBLE_PHONES = 4;
 
 /** The pairing link as a QR code: dark modules on a light plate, as scanners need. */
-export function PairingQr({ value }: { readonly value: string }): React.ReactElement {
+export function PairingQr({
+  value,
+  label = "Pairing code. Scan it with GG Coder on your phone",
+}: {
+  readonly value: string;
+  readonly label?: string;
+}): React.ReactElement {
   const { data, size } = encode(value, { ecc: "M", border: 0 });
   const cells: string[] = [];
   data.forEach((row, y) =>
@@ -34,7 +41,7 @@ export function PairingQr({ value }: { readonly value: string }): React.ReactEle
       className="phone-qr"
       viewBox={`-4 -4 ${size + 8} ${size + 8}`}
       role="img"
-      aria-label="Pairing code. Scan it with GG Coder on your phone"
+      aria-label={label}
       shapeRendering="crispEdges"
     >
       <rect x={-4} y={-4} width={size + 8} height={size + 8} className="phone-qr-plate" />
@@ -86,6 +93,7 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
   const [status, setStatus] = useState<PhoneStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [getAppCode, setGetAppCode] = useState(false);
   const [, tick] = useState(0);
   const phonesBefore = useRef<Set<string> | null>(null);
   const codeShown = useRef(false);
@@ -181,6 +189,31 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
 
   return (
     <>
+      <SetSection title="Get the app">
+        <SetRow
+          name="GG Coder for iPhone"
+          desc="In beta on TestFlight. iPhone only for now; scan the code with your iPhone's camera"
+        >
+          <Pill onClick={() => setGetAppCode(true)}>QR code</Pill>
+          <LinkPill href={TESTFLIGHT_URL}>TestFlight</LinkPill>
+        </SetRow>
+        {getAppCode && (
+          <Modal
+            title="Get GG Coder for iPhone"
+            className="phone-pair-modal"
+            onClose={() => setGetAppCode(false)}
+          >
+            <PairingQr
+              value={TESTFLIGHT_URL}
+              label="TestFlight link. Scan it with your iPhone's camera"
+            />
+            <FormActions>
+              <span className="phone-pair-left">Install TestFlight first, then scan</span>
+              <ModalDismissButton onClick={() => setGetAppCode(false)}>Done</ModalDismissButton>
+            </FormActions>
+          </Modal>
+        )}
+      </SetSection>
       <SetSection title="Phone">
         <SetRow
           name="Link"

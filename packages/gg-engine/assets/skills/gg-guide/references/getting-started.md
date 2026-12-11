@@ -19,7 +19,7 @@
 
 ## First run and setup
 
-- While the app loads, a "GG" splash forms from coral dust, then dissolves as the window appears. With reduced motion, a background window or the **Home animation** switch off (**Settings** › **General** › **Effects**), it shows a still "GG" and swaps straight to the app.
+- While the app loads, a "GG" splash forms from blue dust, in the logo's blue, then dissolves as the window appears. With reduced motion, a background window or the **Home animation** switch off (**Settings** › **General** › **Effects**), it shows a still "GG" and swaps straight to the app.
 - A new window opens on Home, with "New session" in its title row.
 - Two things must be set up before you can start a session: a workspace folder and a connected AI provider. Until then, Home shows a suggestion card for the missing step:
   - **Choose the folder where your projects live.** opens **Settings** › **General**.
@@ -47,6 +47,7 @@ The icon rail, top to bottom (point at a button for its name):
   - Each mode's earlier sessions are listed in the sidebar. If this window already has a session of that mode open, its own mode button goes back to it; a session you leave keeps working in the background.
 - A divider, then **Project checklist**: the open project's Checklist. It only works in a code project.
 - The rail looks the same whether the sidebar is shown or hidden. In a narrow window, the sidebar key slides the session sidebar out from the rail, over the chat; click outside it or press Esc to close it.
+- **GG Coder for iPhone**, the phone key just above Settings. It has a coral dot until you first open it, and opens **Settings** › **Phone**, where you can get the iPhone app.
 - **Settings**, at the bottom. Pressing it again while in Settings goes back to the page you were on.
 
 The session sidebar, top to bottom:
@@ -79,7 +80,7 @@ The session sidebar, top to bottom:
 - Opening a session keeps its done check until it starts working again, and a session's mark fades from one state to the next.
 - While you search, every match shows, even in folded projects.
 - Each open session is listed once. Its tooltip says "Open here" or "Open in another window".
-- At the bottom, your plan usage when the provider reports it, for example "5h usage 42%". While an app update is out, a green "Update ready v<version>" key takes its place (see Updates).
+- At the bottom, your plan usage when the provider reports it, for example "5h usage 42%". While an app update is out, a blue "Update ready v<version>" key takes its place (see Updates).
 
 Clicking a session in the sidebar:
 
@@ -174,9 +175,9 @@ In an empty code session:
 
 ## Updates
 
-- The app checks for updates in the background about once an hour.
-- When one is out, Home shows an "Update to v<version>" key next to **What's new**. In a workspace, the sidebar shows a green "Update ready v<version>" key in place of the usage line. Clicking either installs the update and restarts the app. There's no update bar under the message box.
-- While installing, the Home key reads "Updating" with a percentage, and the sidebar key fills an ASCII bar with a percentage, then reads "Restarting…" and the app restarts.
+- The app checks for updates in the background about once an hour. To check right away, click **Check for updates** in **Settings** › **General** › **Updates**.
+- When one is out, Home shows an "Update to v<version>" key next to **What's new**. In a workspace, the sidebar shows a blue "Update ready v<version>" key in place of the usage line. Clicking either installs the update and restarts the app. There's no update bar under the message box.
+- While installing, the Home key reads "Updating" with a percentage, and the sidebar key turns dark with a row of ten blue dots filling in (like the logo) and a percentage, then reads "Restarting…" and the app restarts.
 - If the install fails, the sidebar shows **Update failed** with **Retry**, and a **Download** key that opens the latest release page on GitHub.
 - The tray's "Update now" item does the same install.
 
@@ -270,7 +271,7 @@ Q: How do I make a new project?
 A: Click the + next to **Projects** in the sidebar, create a folder in the folder picker, and open it.
 
 Q: How do I update the app?
-A: Click the "Update to v<version>" key on Home, the "Update ready" key at the foot of the sidebar, or "Update now" in the menu-bar menu. It installs and restarts.
+A: Click the "Update to v<version>" key on Home, the "Update ready" key at the foot of the sidebar, **Update and restart** in **Settings** › **General** › **Updates**, or "Update now" in the menu-bar menu. It installs and restarts. To look for one now, click **Check for updates** there.
 
 Q: The update failed. What now?
 A: Click **Retry** next to **Update failed** at the foot of the sidebar, or **Download** to get the latest release from GitHub.

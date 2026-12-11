@@ -36,7 +36,7 @@ vi.mock("./agent", () => ({
 const toasts = vi.hoisted(() => [] as string[]);
 vi.mock("./toast", () => ({ toast: (m: string) => toasts.push(m) }));
 
-import { cancelPhonePairing, startPhonePairing, unpairPhone } from "./agent";
+import { cancelPhonePairing, openUrl, startPhonePairing, unpairPhone } from "./agent";
 import { RemotePage } from "./RemotePage";
 
 const settle = () =>
@@ -182,5 +182,20 @@ describe("RemotePage › Phone", () => {
       "Not connected",
     ]);
     expect(rows[3]!.textContent).toContain("Never connected");
+  });
+
+  it("points to the iPhone app on TestFlight, by link or by QR code", async () => {
+    render(<RemotePage />);
+    await settle();
+    expect(screen.getByText("GG Coder for iPhone")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /TestFlight/ }));
+    expect(openUrl).toHaveBeenCalledWith("https://testflight.apple.com/join/gHGMuU1K");
+    fireEvent.click(screen.getByRole("button", { name: "QR code" }));
+    const dialog = screen.getByRole("dialog", { name: "Get GG Coder for iPhone" });
+    expect(within(dialog).getByRole("img", { name: /TestFlight link/ })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(startPhonePairing).not.toHaveBeenCalled();
   });
 });

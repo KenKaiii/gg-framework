@@ -61,3 +61,23 @@ describe("IconRail unread marks", () => {
     expect(code.querySelector(".rbtn-dot")).toBeNull();
   });
 });
+
+describe("IconRail phone app key", () => {
+  it("sits above Settings, wears a dot while new, and opens", () => {
+    let opened = 0;
+    const { rerender } = render(
+      <IconRail {...base} phoneAppNew onPhoneApp={() => (opened += 1)} />,
+    );
+    const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(names.slice(-2)).toEqual(["GG Coder for iPhone", "Settings"]);
+    const key = screen.getByRole("button", { name: "GG Coder for iPhone" });
+    expect(key.querySelector(".rbtn-dot")).toBeTruthy();
+    expect(key.getAttribute("title")).toBe("GG Coder for iPhone · new");
+    key.click();
+    expect(opened).toBe(1);
+    rerender(<IconRail {...base} phoneAppNew={false} onPhoneApp={() => {}} />);
+    expect(
+      screen.getByRole("button", { name: "GG Coder for iPhone" }).querySelector(".rbtn-dot"),
+    ).toBeNull();
+  });
+});

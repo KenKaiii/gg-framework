@@ -1,4 +1,5 @@
-// A quiet time marker between turns: the words centred on a thin ASCII rule.
+// A quiet time marker between turns: the words, in the app's own type,
+// centred on a thin ASCII rule.
 // A fresh row plays the Decode once; history, hidden windows and reduced
 // motion draw it settled. The words ride the separator's accessible name.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -7,8 +8,9 @@ import { studioMotionAllowed } from "./studio-ticker";
 import type { Item } from "./transcript-item";
 import {
   LEVEL_CLASS,
+  MARKER_GAP,
   decodeDuration,
-  decodeFrame,
+  decodeParts,
   finalReplies,
   markerLayout,
   timeMarkers,
@@ -21,14 +23,32 @@ import { readMotionLevel } from "./window-motion";
 const FRAME_MS = 50;
 const FALLBACK_CELL_PX = 7.2;
 
-function cellWidth(pre: HTMLElement): number {
+// Width of `text` set in `host`'s font, in the same units for rule and words.
+function textWidth(host: HTMLElement, text: string): number {
   const probe = document.createElement("span");
   probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
-  probe.textContent = "M".repeat(40);
-  pre.append(probe);
-  const width = probe.getBoundingClientRect().width / 40;
+  probe.textContent = text;
+  host.append(probe);
+  const width = probe.getBoundingClientRect().width;
   probe.remove();
+  return width;
+}
+
+function cellWidth(pre: HTMLElement): number {
+  const width = textWidth(pre, "M".repeat(40)) / 40;
   return width > 0 ? width : FALLBACK_CELL_PX;
+}
+
+function withGap(
+  frame: { text: string; levels: Uint8Array },
+  side: "left" | "right",
+): { text: string; levels: Uint8Array } {
+  const levels = new Uint8Array(frame.levels.length + MARKER_GAP.length);
+  levels.set(frame.levels, side === "left" ? 0 : MARKER_GAP.length);
+  return {
+    text: side === "left" ? frame.text + MARKER_GAP : MARKER_GAP + frame.text,
+    levels,
+  };
 }
 
 export function TimeMarker({
@@ -44,7 +64,11 @@ export function TimeMarker({
   animateIn?: boolean;
 }): React.ReactElement {
   const ref = useRef<HTMLDivElement>(null);
-  const art = useRef<HTMLPreElement>(null);
+  const leftRule = useRef<HTMLPreElement>(null);
+  const rightRule = useRef<HTMLPreElement>(null);
+  const wordsBox = useRef<HTMLSpanElement>(null);
+  const wordsGhost = useRef<HTMLSpanElement>(null);
+  const wordsLive = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
   // When the one play started; null once settled or when it never plays.
   const playFrom = useRef<number | null | undefined>(undefined);
@@ -64,12 +88,27 @@ export function TimeMarker({
   // never shows a frame of empty art.
   useLayoutEffect(() => {
     const el = ref.current;
-    const pre = art.current;
-    if (!el || !pre) return;
-    const layout = markerLayout(el.clientWidth / cellWidth(pre), { long, short });
+    const left = leftRule.current;
+    const right = rightRule.current;
+    const box = wordsBox.current;
+    const ghost = wordsGhost.current;
+    const live = wordsLive.current;
+    if (!el || !left || !right || !box || !ghost || !live) return;
+    const cell = cellWidth(left);
+    const cellsOf = (words: string): number => {
+      const width = textWidth(box, words);
+      return width > 0 ? width / cell : words.length;
+    };
+    const layout = markerLayout(el.clientWidth / cell, { long, short }, cellsOf);
+    // The settled words hold the width, so re-rolling letters never shift the rules.
+    ghost.textContent = layout.text;
     const paint = (t: number): void => {
-      const frame = decodeFrame(layout, t);
-      paintLevels(pre, frame.text, frame.levels, LEVEL_CLASS);
+      const parts = decodeParts(layout, t);
+      const l = withGap(parts.left, "left");
+      const r = withGap(parts.right, "right");
+      paintLevels(left, l.text, l.levels, LEVEL_CLASS);
+      paintLevels(live, parts.words.text, parts.words.levels, LEVEL_CLASS);
+      paintLevels(right, r.text, r.levels, LEVEL_CLASS);
     };
     if (playFrom.current === undefined) {
       playFrom.current =
@@ -107,7 +146,14 @@ export function TimeMarker({
 
   return (
     <div ref={ref} className="time-mark" role="separator" aria-label={long}>
-      <pre ref={art} className="ascii time-marker" aria-hidden="true" />
+      <div className="time-marker" aria-hidden="true">
+        <pre ref={leftRule} className="ascii time-rule" />
+        <span ref={wordsBox} className="time-words">
+          <span ref={wordsGhost} className="time-words-ghost" />
+          <span ref={wordsLive} />
+        </span>
+        <pre ref={rightRule} className="ascii time-rule" />
+      </div>
     </div>
   );
 }

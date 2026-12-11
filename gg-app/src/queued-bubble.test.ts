@@ -19,8 +19,8 @@ describe("queueIdsForBubbles", () => {
       { id: "q2", text: "stop" },
     ];
     expect([...queueIdsForBubbles(items, queue)]).toEqual([
-      [2, "q1"],
-      [3, "q2"],
+      [2, { id: "q1", next: false }],
+      [3, { id: "q2", next: false }],
     ]);
   });
 
@@ -30,12 +30,25 @@ describe("queueIdsForBubbles", () => {
       { id: "q1", text: "again" },
       { id: "q2", text: "again" },
     ];
-    expect(queueIdsForBubbles(items, queue).get(2)).toBe("q2");
+    expect(queueIdsForBubbles(items, queue).get(2)?.id).toBe("q2");
   });
 
   it("offers no cancel once the agent is already taking the message", () => {
     const items = [bubble(1, "go")];
     expect(queueIdsForBubbles(items, [{ id: "q1", text: "go", delivering: true }]).size).toBe(0);
     expect(queueIdsForBubbles(items, []).size).toBe(0);
+  });
+});
+
+describe("queueIdsForBubbles modes", () => {
+  it("says which queued messages wait for the next turn", () => {
+    const items = [bubble(1, "steer me"), bubble(2, "after")];
+    const queue = [
+      { id: "q1", text: "steer me" },
+      { id: "q2", text: "after", next: true },
+    ];
+    const ids = queueIdsForBubbles(items, queue);
+    expect(ids.get(1)).toEqual({ id: "q1", next: false });
+    expect(ids.get(2)).toEqual({ id: "q2", next: true });
   });
 });

@@ -49,7 +49,7 @@ export interface ModelInfo {
   /**
    * The top reasoning tier this model genuinely uses. Used when thinking is
    * enabled to pick the strongest setting per model:
-   *   - OpenAI GPT-6.2 Astra / GPT-6.2 Sol: `ultra` (Codex orchestration preset above `max`)
+   *   - OpenAI GPT-6.3 Astra / GPT-6.2 Sol: `ultra` (Codex orchestration preset above `max`)
    *   - OpenAI GPT-6 Luna: `max`
    *   - OpenAI Pro/Codex/old: clamped to what the model accepts
    *   - Claude Fable 5.2 / Fable 5.1 / Mythos 5, Opus 5.5, Sonnet 5.5 and
@@ -298,16 +298,18 @@ export const MODELS: ModelInfo[] = [
   },
   // ── OpenAI (Codex) ─────────────────────────────────────
   {
-    // GPT-6.2 Astra (2026-11) — "Our most capable model for your hardest
-    // projects." Replaced GPT-6 Astra. $8/$40 MTok, cached input $0.40.
+    // GPT-6.3 Astra (2026-12) — "Our flagship model for your hardest
+    // projects." Replaced GPT-6.2 Astra (which replaced GPT-6 Astra). $8/$40
+    // MTok, cached input $0.40; >272K input doubles input, output x1.5.
     // 1.05M on the public Responses API (922K max input); 272K on the ChatGPT
-    // plan route, carried over from GPT-6 Astra. Reasoning ladder low → medium
+    // plan route, carried over from GPT-6.2 Astra. API also takes audio input
+    // (no registry field for it). Reasoning ladder low → medium
     // → high → xhigh → max → ultra; `ultra` is the Codex orchestration preset
     // (multi_agent v2) and is Codex-only — the public API tops out at `max`.
     // OpenAI requires the Responses API for tool calling on Astra, so both
     // the ChatGPT plan and API keys ride gg-ai's Responses transport.
-    id: "gpt-6.2-astra",
-    name: "GPT-6.2 Astra",
+    id: "gpt-6.3-astra",
+    name: "GPT-6.3 Astra",
     provider: "openai",
     contextWindow: 1_050_000,
     codexContextWindow: 272_000,
@@ -321,11 +323,11 @@ export const MODELS: ModelInfo[] = [
   },
   {
     // Codex Fast mode for Astra (catalog `service_tiers: priority`, "2x speed,
-    // increased usage"). gg-ai's `stream()` sends it as `gpt-6.2-astra` +
+    // increased usage"). gg-ai's `stream()` sends it as `gpt-6.3-astra` +
     // `service_tier: "priority"`, exactly what the Codex CLI sends. On a
     // ChatGPT plan it draws included limits at 2.5x the standard rate.
-    id: "gpt-6.2-astra-fast",
-    name: "GPT-6.2 Astra Fast",
+    id: "gpt-6.3-astra-fast",
+    name: "GPT-6.3 Astra Fast",
     provider: "openai",
     contextWindow: 1_050_000,
     codexContextWindow: 272_000,
@@ -368,7 +370,7 @@ export const MODELS: ModelInfo[] = [
   },
   {
     // Codex Fast mode for 6.2 Sol ("2x speed, increased usage") — see
-    // `gpt-6.2-astra-fast` for the wire mapping and billing.
+    // `gpt-6.3-astra-fast` for the wire mapping and billing.
     id: "gpt-6.2-sol-fast",
     name: "GPT-6.2 Sol Fast",
     provider: "openai",
@@ -401,7 +403,7 @@ export const MODELS: ModelInfo[] = [
     maxThinkingLevel: "ultra",
   },
   {
-    // Codex Fast mode for 6.1 Terra ("1.5x speed") — see `gpt-6.2-astra-fast`
+    // Codex Fast mode for 6.1 Terra ("1.5x speed") — see `gpt-6.3-astra-fast`
     // for the wire mapping and billing.
     id: "gpt-6.1-terra-fast",
     name: "GPT-6.1 Terra Fast",
@@ -435,7 +437,7 @@ export const MODELS: ModelInfo[] = [
     maxThinkingLevel: "max",
   },
   {
-    // Codex Fast mode for Luna ("1.5x speed") — see `gpt-6.2-astra-fast` for the
+    // Codex Fast mode for Luna ("1.5x speed") — see `gpt-6.3-astra-fast` for the
     // wire mapping and billing. Listed after Luna so compaction summaries
     // (first `low` OpenAI model) stay on standard-speed Luna.
     id: "gpt-6-luna-fast",

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   getSettings,
@@ -15,6 +16,89 @@ import { isSoundEnabled, playSound, setSoundEnabled } from "./sounds";
 import { useSettingsPageReady } from "./settings-ready";
 import { Field, Pill, SetRow, SetSection, SetWide, Switch, Val } from "./settings-ui";
 import { toast } from "./toast";
+import type { UpdateInfo } from "./update";
+import { UpdateDots } from "./UpdateDots";
+
+export type GeneralUpdates = Pick<
+  UpdateInfo,
+  "phase" | "version" | "progress" | "error" | "install" | "checkNow"
+>;
+
+/** The app's version, a check by hand, and the install once one is found. */
+export function UpdatesSection({
+  updates,
+}: {
+  readonly updates: GeneralUpdates;
+}): React.ReactElement {
+  const [running, setRunning] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [latest, setLatest] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void getVersion()
+      .then((v) => alive && setRunning(v))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  async function check(): Promise<void> {
+    setChecking(true);
+    try {
+      const found = await updates.checkNow();
+      setLatest(found === "latest");
+      if (found === "latest") toast("GG Coder is up to date.", "success");
+      else if (found === "failed")
+        toast("Couldn't check for updates. Check your connection and try again.", "error");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const { phase, version, progress } = updates;
+  const on = running ? `You're on v${running}` : "Your version";
+  let desc: string;
+  let control: React.ReactElement;
+  if (phase === "installing") {
+    desc = `Installing v${version ?? ""}. GG Coder restarts when it's done`;
+    const pct = Math.round(progress ?? 0);
+    control = (
+      <span className="update-meter" role="status" aria-label={`Updating ${pct}%`}>
+        <UpdateDots percent={pct} />
+        <span className="update-meter-v" aria-hidden="true">{`${pct}%`}</span>
+      </span>
+    );
+  } else if (phase === "error" && version) {
+    desc = updates.error ?? `The update to v${version} didn't install`;
+    control = (
+      <Pill primary onClick={() => void updates.install()}>
+        Retry update
+      </Pill>
+    );
+  } else if (phase === "available" && version) {
+    desc = `v${version} is ready. ${on}`;
+    control = (
+      <Pill primary className="update-pill" onClick={() => void updates.install()}>
+        Update and restart
+      </Pill>
+    );
+  } else {
+    desc = latest ? `${on}, the latest version` : `${on}. GG Coder also checks every hour`;
+    control = (
+      <Pill disabled={checking || phase === "checking"} onClick={() => void check()}>
+        {checking || phase === "checking" ? "Checking…" : "Check for updates"}
+      </Pill>
+    );
+  }
+  return (
+    <SetSection title="Updates">
+      <SetRow name="App updates" desc={desc} on={phase === "available"}>
+        {control}
+      </SetRow>
+    </SetSection>
+  );
+}
 
 const LOOKS: readonly (readonly [ColorSchemePref, string])[] = [
   ["light", "Light"],
@@ -129,9 +213,12 @@ export function FullDiskAccessRow({ granted }: { readonly granted: boolean }): R
  */
 export function GeneralPage({
   onSaved,
+  updates,
 }: {
   /** Called with the saved projects folder. */
   readonly onSaved?: (projectsRoot: string) => void;
+  /** The window's app updater; absent hides the Updates section. */
+  readonly updates?: GeneralUpdates;
 }): React.ReactElement {
   const [projectsRoot, setProjectsRoot] = useState("");
   // What's on disk, so only a real change saves and the field can go back
@@ -231,6 +318,7 @@ export function GeneralPage({
         </SetWide>
         {permissions?.applicable && <FullDiskAccessRow granted={permissions.granted} />}
       </SetSection>
+      {updates && <UpdatesSection updates={updates} />}
     </>
   );
 }

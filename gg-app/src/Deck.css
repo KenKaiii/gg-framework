@@ -697,10 +697,17 @@
 .model-key .pmark {
   flex: none;
 }
-/* The thinking level after the model's name, quieter: "Opus 5.5 High". */
+/* The reasoning level after the model's name, in the level's colour: a
+   three-glyph gauge, then the word ("Opus 5.5 ▓▒· High"). */
+.model-key .model-gauge {
+  flex: none;
+  color: var(--think);
+  font: var(--fs-xs) / 1 var(--mono);
+  letter-spacing: -0.5px;
+}
 .model-key .model-effort {
   flex: none;
-  color: var(--text-dim);
+  color: var(--think);
   font-weight: 400;
 }
 /* Real-money models (Claude fast mode) wear the same amber as a nearly full
@@ -950,13 +957,181 @@
   border-top: 0;
   border-bottom: 1px solid var(--hairline);
 }
-/* Thinking, at the foot like Zeron's reasoning control. */
-.model-reasoning {
+/* The model picker floats from its key (a portaled .pop-panel, see Deck.tsx):
+   folded it's the current model and Reasoning; unfolded its list scrolls
+   inside the room the window leaves it. */
+.model-pop {
+  width: min(320px, calc(100vw - 16px));
+  min-width: 0;
+  max-height: min(560px, var(--pop-room, 100vh));
+}
+.model-pop .model-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.model-pop .model-panel > * {
+  flex-shrink: 0;
+}
+.model-pop .model-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 320px;
+}
+.model-pop .model-head {
+  border-bottom-style: solid;
+  border-bottom-color: var(--hairline);
+}
+.model-pop .model-search {
   border-top: 1px solid var(--hairline);
 }
-.model-reasoning-label {
-  color: var(--text-muted);
+/* Sticky provider headings wear the popover's fill, not the message box's. */
+.model-pop .deck-group {
+  background: var(--panel-solid);
+}
+/* The folded picker's one row: the current model; it unfolds the list. */
+.model-current {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto 14px;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 36px;
+  margin: var(--space-3);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text);
+  font: 600 var(--fs-base) var(--sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--t-fast);
+}
+.model-current:hover {
+  background: var(--wash);
+}
+.model-current:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.model-current svg {
+  color: var(--text-dim);
+}
+/* Reasoning level colours: the slider and the model key read --think. */
+[data-think="off"] {
+  --think: var(--think-off);
+}
+[data-think="minimal"] {
+  --think: var(--think-minimal);
+}
+[data-think="low"] {
+  --think: var(--think-low);
+}
+[data-think="medium"] {
+  --think: var(--think-medium);
+}
+[data-think="high"] {
+  --think: var(--think-high);
+}
+[data-think="xhigh"] {
+  --think: var(--think-xhigh);
+}
+[data-think="max"] {
+  --think: var(--think-max);
+}
+/* The Reasoning slider: a 24px track, an 18px knob 3px in, one notch per level.
+   Notches and the knob share one line: 12px in from each end. */
+.rslider {
+  display: grid;
+  /* Nothing to select or drag out: a native drag reads as a file drop. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6) var(--space-6);
+  border-top: 1px solid var(--hairline);
+}
+.rslider-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
   font-size: var(--fs-sm);
+}
+.rslider-name {
+  color: var(--text-muted);
+}
+.rslider-value {
+  color: var(--think);
+  font-family: var(--mono);
+  font-weight: 600;
+}
+.rslider-track {
+  position: relative;
+  height: var(--space-12);
+  border-radius: var(--radius-pill);
+  background: var(--wash);
+  cursor: pointer;
+  touch-action: none;
+}
+.rslider-track:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 2px;
+}
+.rslider[data-locked] .rslider-track {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.rslider-fill {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc(24px + (100% - 24px) * var(--pos));
+  overflow: hidden;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--think) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--think) 45%, transparent);
+  transition: width var(--dur-row) var(--ease-out);
+}
+.rslider-field {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: var(--space-4);
+  right: var(--space-12);
+  overflow: hidden;
+  color: var(--think);
+  font: 9px/9px var(--mono);
+  white-space: pre;
+  opacity: 0.85;
+}
+.rslider-notch {
+  position: absolute;
+  top: 50%;
+  left: calc(12px + (100% - 24px) * var(--at));
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transform: translate(-50%, -50%);
+}
+.rslider-knob {
+  position: absolute;
+  top: 3px;
+  left: calc(3px + (100% - 24px) * var(--pos));
+  width: var(--space-9);
+  height: var(--space-9);
+  border-radius: 50%;
+  background: var(--think);
+  box-shadow: var(--shadow-sm);
+  transition:
+    left var(--dur-row) var(--ease-out),
+    background-color var(--t-fast);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rslider-fill,
+  .rslider-knob {
+    transition: none;
+  }
 }
 .deck-field {
   display: flex;
@@ -997,9 +1172,6 @@
 }
 .target-key .well {
   max-width: 14ch;
-}
-.thinking-keys .key {
-  gap: var(--space-3);
 }
 
 /* ⋯ keypad. */
@@ -1211,7 +1383,7 @@
   height: 12px;
   border-radius: 50%;
   background: var(--bright);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  box-shadow: var(--shadow-sm);
   transition: transform var(--t-fast);
 }
 .vol input:hover::-webkit-slider-thumb {
@@ -1468,9 +1640,12 @@
   .rail-label {
     max-width: 9ch;
   }
+  /* The model key folds: the gauge says the level without its word… */
+  .model-key .model-effort {
+    display: none;
+  }
   .ctx-key .cbar,
-  .onair-key .rail-label,
-  .thinking-keys .lb {
+  .onair-key .rail-label {
     display: none;
   }
   .deck .plan-steps-bar {
@@ -1480,6 +1655,10 @@
 @container deck (max-width: 420px) {
   .branch-key .rail-label {
     max-width: 6ch;
+  }
+  /* …then just the logo and the gauge; the key's label keeps the full text. */
+  .model-key .well {
+    display: none;
   }
 }
 /* When the row gets tight the counts go first; the mark still says what the

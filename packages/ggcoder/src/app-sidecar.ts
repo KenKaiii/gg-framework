@@ -2734,15 +2734,17 @@ async function createSession(
   // snapshot to the app.
   let approvedPlanPath: string | null = null;
   let approvedPlanTotal = 0;
+  let approvedPlanSteps: string[] = [];
   let approvedPlanMarkers = new Set<number>();
   let approvedPlanGeneration = 0;
   let planMarkerTail = "";
   let planProgressSync: Promise<boolean> = Promise.resolve(false);
 
-  function planProgressPayload(): { total: number; completed: number[] } {
+  function planProgressPayload(): { total: number; completed: number[]; steps: string[] } {
     return {
       total: approvedPlanTotal,
       completed: stepsDoneThrough(approvedPlanMarkers, approvedPlanTotal),
+      steps: approvedPlanSteps.slice(0, approvedPlanTotal),
     };
   }
 
@@ -2752,10 +2754,13 @@ async function createSession(
     const content = await fs.readFile(planPath, "utf-8").catch(() => null);
     if (approvedPlanPath !== planPath || generation !== approvedPlanGeneration) return false;
     if (content !== null) {
-      const freshTotal = extractPlanSteps(content).length;
+      const fresh = extractPlanSteps(content);
       // During an in-place rewrite the step section can briefly disappear.
       // Keep the last real total instead of flashing 0 or declaring completion.
-      if (freshTotal > 0 || approvedPlanTotal === 0) approvedPlanTotal = freshTotal;
+      if (fresh.length > 0 || approvedPlanTotal === 0) {
+        approvedPlanTotal = fresh.length;
+        approvedPlanSteps = fresh.map((step) => step.text);
+      }
     }
     const progress = planProgressPayload();
     broadcast("plan_progress", progress);
@@ -2789,6 +2794,7 @@ async function createSession(
     approvedPlanGeneration++;
     approvedPlanPath = null;
     approvedPlanTotal = 0;
+    approvedPlanSteps = [];
     approvedPlanMarkers = new Set();
     planMarkerTail = "";
     planProgressSync = Promise.resolve(false);

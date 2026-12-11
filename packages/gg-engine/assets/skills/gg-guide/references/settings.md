@@ -66,6 +66,12 @@ General opens first. It has no Save button: every change saves as soon as you ma
 - Changing the folder doesn't affect your saved models, Autopilot choices, hidden projects or local endpoints.
 - **Full Disk Access** (macOS only): shows **Granted** with a ✓ once GG Coder has it. Otherwise it shows a **Grant access…** button, which opens your computer's System Settings so you can turn it on. GG Coder checks again each time you switch back to its window, so the row updates on its own. The row is hidden on systems where there is nothing to grant.
 
+### Updates
+
+- **App updates** shows the version you're on. Click **Check for updates** to look for a new version now; GG Coder also checks every hour. If you're current, "GG Coder is up to date." appears; if the check can't reach the server, it says so.
+- When a new version is out, the button becomes **Update and restart**. While it installs, a row of blue dots fills in with a percentage, then GG Coder restarts.
+- If an install fails, **Retry update** tries again.
+
 ## AI Providers
 
 - Lists every AI provider you can connect, in sections: United States, Japan, Gateways and China (and Other if there are any). Each section heading shows how many are connected, for example "1 of 3".
@@ -80,6 +86,12 @@ General opens first. It has no Save button: every change saves as soon as you ma
 ## Phone
 
 Phone pairs GG Coder on your phone with this computer, so you can drive its sessions from the phone. Messages go through a relay that only passes them on encrypted.
+
+### Get the app
+
+- **GG Coder for iPhone** is in beta on TestFlight. It's iPhone only for now (no Android yet).
+- **TestFlight** opens the invite link (https://testflight.apple.com/join/gHGMuU1K) in your browser. **QR code** shows the same link as a QR code; scan it with your iPhone's camera. Install Apple's TestFlight app first, then open the link on the iPhone to install GG Coder.
+- The phone key above **Settings** on the icon rail opens this page too.
 
 ### Phone
 
@@ -174,8 +186,11 @@ A: In **AI Providers**. Click **Connect** on the provider's row, paste the key a
 Q: Where do I change the model in Settings?
 A: There is no model setting in Settings. Click the model name in the bar under the message box in a session.
 
+Q: Is there a GG Coder phone app? Where do I get it?
+A: Yes, for iPhone only, in beta on TestFlight: https://testflight.apple.com/join/gHGMuU1K. Click the phone key above **Settings** on the icon rail (or open **Phone**) and click **TestFlight**, or click **QR code** and scan it with your iPhone's camera.
+
 Q: How do I use GG Coder from my phone?
-A: Open **Phone**, click **Show code**, and scan the QR code with GG Coder on your phone.
+A: Install GG Coder for iPhone from TestFlight, then open **Phone**, click **Show code**, and scan the QR code with GG Coder on your phone.
 
 Q: How do I add an MCP server?
 A: In **MCP**, paste a `claude mcp add` command into **Command**, choose **Global** or **Project** under **Where**, and click **Add server**.

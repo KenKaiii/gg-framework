@@ -97,6 +97,8 @@ export type Item =
   // streamed from the ken_* SSE events. Never mistaken for GG Coder.
   | { kind: "ken"; id: number; text: string }
   | { kind: "info"; id: number; text: string }
+  // The model changed mid-chat: a quiet divider naming both.
+  | { kind: "model_switch"; id: number; from: string; to: string }
   // Tool calls GG made, grouped by run between reply text (see ToolActivity).
   | ToolsItem
   // A safety guard blocked something (or found an infected installed package).

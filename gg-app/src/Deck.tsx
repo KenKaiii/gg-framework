@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import {
   killTask,
   type AgentState,
@@ -16,13 +17,17 @@ import { SolarIcon } from "./SolarIcon";
 import { ProviderMark } from "./ProviderMark";
 import { modelDisplayName, modelShortName } from "./model-name";
 import { ModelPanel, type SecondAgent } from "./ModelPanel";
+import { FloatingSurface } from "./FloatingSurface";
+import { useAnchoredPopover } from "./popover";
 import { thinkingLabel } from "./thinking-display";
+import { levelPosition, miniField, thinkingKey } from "./reasoning-field";
 import { useSubscriptionUsage } from "./TitleUsageMeter";
 import { compactResetLabel, fullResetLabel } from "./usage-display";
 import { toast } from "./toast";
 import { TrophiesPanel } from "./TrophiesPanel";
 import { useRadio, type Radio } from "./useRadio";
 import { pluralize } from "./workspace-title";
+import { formatRunFor, useNow } from "./run-clock";
 import { RowsSkeleton } from "./Skeleton";
 import { StatusGlyph } from "./StatusGlyph";
 import type { FixAllBadge } from "./fix-all";
@@ -31,6 +36,8 @@ import { basename } from "./tool-format";
 /**
  * What can take the message box's place. One at a time. "bg" is background
  * processes; "todo" is the project's task list; "brain" is chat memory.
+ * "model" is the exception: it floats over the chat from its key, and the
+ * message box stays live under it.
  */
 export type DeckPanelId =
   | "model"
@@ -109,7 +116,8 @@ export interface DeckProps {
  * footer of readouts below it. A readout (or a tool from ⋯) opens IN PLACE of
  * the message box rather than floating above the chat, so a tiny window never
  * loses its conversation to a pop-over. The draft survives: the composer stays
- * mounted, just hidden.
+ * mounted, just hidden. The model picker is the one exception: a small panel
+ * that floats from its key (it opens folded), with the message box live below.
  *
  * Switching is instant in layout: the deck takes its new height in the same
  * frame, so every row is already where it ends up and only opacity changes.
@@ -160,6 +168,20 @@ export function Deck(props: DeckProps): React.ReactElement {
   }
 
   const planMode = state?.planMode === true;
+  const modelOpen = panel === "model";
+  // Only the panels that take the field; the model picker floats instead.
+  const fieldPanel = modelOpen ? null : panel;
+  const {
+    anchorRef: modelKeyRef,
+    popoverRef: modelPopRef,
+    style: modelPopStyle,
+    side: modelPopSide,
+  } = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>(
+    modelOpen,
+    () => onPanelChange(null),
+    "auto",
+    { align: "end" },
+  );
 
   return (
     <div
@@ -170,15 +192,15 @@ export function Deck(props: DeckProps): React.ReactElement {
     >
       {/* The field: the message box, or the panel that took its place. */}
       <div className="deck-box">
-        {panel && (
+        {fieldPanel && (
           <div
-            key={panel}
+            key={fieldPanel}
             className="deck-panel-host"
-            data-tool={isTool(panel) || undefined}
+            data-tool={isTool(fieldPanel) || undefined}
             role="region"
-            aria-label={PANEL_NAMES[panel]}
+            aria-label={PANEL_NAMES[fieldPanel]}
           >
-            <PanelBody {...props} panel={panel} radio={radio} />
+            <PanelBody {...props} panel={fieldPanel} radio={radio} />
           </div>
         )}
         {/* While a panel has the field, the message box steps aside, but stays
@@ -186,12 +208,42 @@ export function Deck(props: DeckProps): React.ReactElement {
             re-measures, remounts or replays an entrance on the way back (the
             composer strips, the draft's height), so returning is a fade, never
             a jump. */}
-        <div className="deck-main" data-away={panel !== null || undefined} inert={panel !== null}>
+        <div
+          className="deck-main"
+          data-away={fieldPanel !== null || undefined}
+          inert={fieldPanel !== null}
+        >
           {props.top}
           <div className="deck-compose">{props.composer}</div>
         </div>
       </div>
-      <Rail {...props} radio={radio} toggle={toggle} />
+      <Rail {...props} radio={radio} toggle={toggle} modelKeyRef={modelKeyRef} />
+      {createPortal(
+        <FloatingSurface>
+          {modelOpen && (
+            <div
+              ref={modelPopRef}
+              className="studio pop-panel model-pop"
+              data-side={modelPopSide}
+              role="dialog"
+              aria-label={PANEL_NAMES.model}
+              style={modelPopStyle}
+            >
+              <ModelPanel
+                state={props.state}
+                models={props.models}
+                modelsFailed={props.modelsFailed}
+                running={props.running}
+                onSelectModel={props.onSelectModel}
+                second={props.second}
+                onClose={() => onPanelChange(null)}
+                compact
+              />
+            </div>
+          )}
+        </FloatingSurface>,
+        document.body,
+      )}
     </div>
   );
 }
@@ -222,11 +274,11 @@ function Rail({
   contextPct,
   models,
   second,
-  tasks,
   schedules,
   onStopSchedule,
   radio,
   toggle,
+  modelKeyRef,
   menu,
   fixes,
   fixesOpen = false,
@@ -236,6 +288,7 @@ function Rail({
 }: DeckProps & {
   radio: Radio;
   toggle: (id: DeckPanelId, event: React.MouseEvent<HTMLElement>) => void;
+  modelKeyRef: RefObject<HTMLButtonElement | null>;
 }): React.ReactElement {
   const key = (id: DeckPanelId) => ({
     "aria-expanded": panel === id,
@@ -244,7 +297,6 @@ function Rail({
   const branch = state?.gitBranch ?? null;
   const project = state?.cwd ? basename(state.cwd) : null;
   const dirty = state?.gitDirtyFileCount ?? 0;
-  const runningTasks = tasks.filter((t) => t.exitCode === null).length;
   const levels = state?.supportedThinkingLevels ?? [];
   const modelName = modelDisplayName(models, state?.model);
   // A model that spends real money (Claude fast mode) says so on the rail, not
@@ -282,22 +334,6 @@ function Rail({
         <span className="deck-flag" title="Plan mode: GG reads and plans, and edits nothing">
           Plan mode
         </span>
-      )}
-      {runningTasks > 0 && (
-        <button
-          type="button"
-          className="key rail-key"
-          title={pluralize(runningTasks, "background task running", "background tasks running")}
-          aria-label={pluralize(
-            runningTasks,
-            "background task running",
-            "background tasks running",
-          )}
-          {...key("bg")}
-        >
-          <SolarIcon name="tasks" size={16} />
-          <span className="well">{runningTasks}</span>
-        </button>
       )}
       {schedules.length > 0 && (
         <RunningSchedulesButton schedules={schedules} onStop={onStopSchedule} />
@@ -351,8 +387,10 @@ function Rail({
       )}
       <span className="deck-spacer" />
       <button
+        ref={modelKeyRef}
         type="button"
         className="key rail-key model-key"
+        aria-haspopup="dialog"
         title={[
           state?.model ? modelName : "Model",
           levels.length ? `Thinking ${thinkingLabel(state?.thinkingLevel).toLowerCase()}` : "",
@@ -366,6 +404,7 @@ function Rail({
         data-tip="split"
         aria-label={`Model ${modelName}${levels.length ? `, thinking ${thinkingLabel(state?.thinkingLevel)}` : ""}${paid ? `, ${modelBilling?.label}` : ""}. Change`}
         data-paid={paid || undefined}
+        data-think={levels.length > 0 ? thinkingKey(state?.thinkingLevel) : undefined}
         {...key("model")}
       >
         <ProviderMark
@@ -374,9 +413,14 @@ function Rail({
         />
         <span className="well trunc">{modelShortName(models, state?.model)}</span>
         {levels.length > 0 && (
-          <span className="rail-label model-effort" aria-hidden="true">
-            {thinkingLabel(state?.thinkingLevel)}
-          </span>
+          <>
+            <span className="model-gauge" aria-hidden="true">
+              {miniField(levelPosition(levels, state?.thinkingLevel))}
+            </span>
+            <span className="rail-label model-effort" aria-hidden="true">
+              {thinkingLabel(state?.thinkingLevel)}
+            </span>
+          </>
         )}
         {paid && (
           <span className="rail-label model-cost" aria-hidden="true">
@@ -441,17 +485,8 @@ function PanelBody(
   const close = (): void => props.onPanelChange(null);
   switch (props.panel) {
     case "model":
-      return (
-        <ModelPanel
-          state={props.state}
-          models={props.models}
-          modelsFailed={props.modelsFailed}
-          running={props.running}
-          onSelectModel={props.onSelectModel}
-          second={props.second}
-          onClose={close}
-        />
-      );
+      // Floats from its key instead (see Deck).
+      return null;
     case "usage":
       return (
         <UsagePanel
@@ -673,27 +708,6 @@ function UsagePanel({
       {!progress && extras && <div className="deck-prow">{extras}</div>}
     </div>
   );
-}
-
-function formatRunFor(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = s % 60;
-  return h > 0
-    ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`
-    : `${m}:${String(r).padStart(2, "0")}`;
-}
-
-/** The clock, ticking each second while `live`. */
-function useNow(live: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!live) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [live]);
-  return now;
 }
 
 function TasksPanel({

@@ -188,3 +188,91 @@ describe("ModelPanel — models the user's plan or keys can't run", () => {
     expect(onSelectModel).not.toHaveBeenCalled();
   });
 });
+
+describe("ModelPanel — compact (the floating picker)", () => {
+  const LEVELLED = {
+    ...STATE,
+    supportedThinkingLevels: ["low", "medium", "high"],
+    thinkingLevel: "medium",
+  } as AgentState;
+
+  function renderCompact(state: AgentState = LEVELLED) {
+    const onSelectModel = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <ModelPanel
+        state={state}
+        models={MODELS}
+        modelsFailed={false}
+        running={false}
+        onSelectModel={onSelectModel}
+        second={null}
+        onClose={onClose}
+        compact
+      />,
+    );
+    return { onSelectModel, onClose };
+  }
+
+  function current(): HTMLElement {
+    return screen.getByRole("button", { name: /Show all models/ });
+  }
+
+  it("opens folded to the current model and Reasoning, focused on the model", () => {
+    renderCompact();
+    expect(current().textContent).toContain("Opus 5.5");
+    expect(document.activeElement).toBe(current());
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("slider", { name: "Reasoning" })).toBeTruthy();
+    // No panel head: the popover closes on Escape or an outside press.
+    expect(screen.queryByRole("button", { name: /^Close/ })).toBeNull();
+  });
+
+  it("unfolds to the tabs, search and list when the model is clicked", () => {
+    renderCompact();
+    fireEvent.click(current());
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    expect(screen.getByRole("tablist", { name: "Providers" })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+  });
+
+  it("unfolds on an arrow key, and typing seeds the search", () => {
+    renderCompact();
+    fireEvent.keyDown(current(), { key: "ArrowDown" });
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    cleanup();
+    renderCompact();
+    fireEvent.keyDown(current(), { key: "f" });
+    expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("f");
+  });
+
+  it("folds back on Escape before it closes", () => {
+    const { onClose } = renderCompact();
+    fireEvent.click(current());
+    const search = screen.getByRole("combobox");
+    fireEvent.change(search, { target: { value: "fast" } });
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect((search as HTMLInputElement).value).toBe("");
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.activeElement).toBe(current());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps the slider's arrow keys for the slider", async () => {
+    const { setThinkingLevel } = await import("./agent");
+    renderCompact();
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Reasoning" }), { key: "ArrowRight" });
+    expect(setThinkingLevel).toHaveBeenCalledWith("high");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("still asks before a paid model", () => {
+    const { onSelectModel } = renderCompact();
+    fireEvent.click(current());
+    fireEvent.click(option(/Claude Opus 5\.5 Fast/));
+    expect(onSelectModel).not.toHaveBeenCalled();
+    expect(screen.getByText("Claude Opus 5.5 Fast spends real money.")).toBeTruthy();
+  });
+});

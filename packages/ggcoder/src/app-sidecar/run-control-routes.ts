@@ -39,6 +39,72 @@ export function stopSource(raw: string | null): string | null {
   }
 }
 
+/**
+ * Stop the run in flight. Unless `keepQueue`, the queue drains into the
+ * draft once per run; a stopped run leaves a "stopped" row saying how.
+ */
+async function stopActiveRun(
+  ctx: SessionRouteContext,
+  source: string | null,
+  opts: { keepQueue?: boolean } = {},
+): Promise<{
+  result: Awaited<ReturnType<SessionRouteContext["runLifecycle"]["cancel"]>>;
+  drained: string;
+}> {
+  log("INFO", "run-control", "stop requested", {
+    source: source ?? "unknown",
+    running: String(ctx.runLifecycle.running),
+  });
+  // Even between task runs, cancellation stops the sweep. Active provider
+  // ownership invokes the full abort hook exactly once through lifecycle.
+  ctx.taskRunAll = false;
+  ctx.autopilotCancelled = true;
+  ctx.stopFixAll();
+  if (!ctx.runLifecycle.running) {
+    ctx.kenAutoAbort.abort();
+    ctx.kenAutoAbort = new AbortController();
+    ctx.kenAutoSession?.setSignal(ctx.kenAutoAbort.signal);
+  }
+  if (!opts.keepQueue) {
+    const generation = ctx.runLifecycle.generation;
+    if (!ctx.pendingCancelDrain || ctx.pendingCancelDrain.generation !== generation) {
+      ctx.pendingCancelDrain = { generation, text: ctx.session.drainQueue() };
+      ctx.broadcast("queued", { count: 0, messages: [] });
+    }
+  }
+  const result = await ctx.runLifecycle.cancel(ctx.CANCEL_TIMEOUT_MS);
+  const drained = opts.keepQueue ? "" : (ctx.pendingCancelDrain?.text ?? "");
+  if (result.status === "cancelled") {
+    // The transcript says the run was stopped, and how, now and on reopen.
+    void ctx.session.persistAppMarker("run_stopped", { source }).catch(() => {});
+    ctx.broadcast("run_stopped", { source });
+  }
+  return { result, drained };
+}
+
+function readQueuedId(raw: string, res: http.ServerResponse): Record<string, unknown> | null {
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    json(res, 400, { error: "invalid JSON body" });
+    return null;
+  }
+  if (typeof body.id !== "string" || !body.id.trim()) {
+    json(res, 400, { error: "missing queued message id" });
+    return null;
+  }
+  return body;
+}
+
+function broadcastQueued(
+  ctx: SessionRouteContext,
+): ReturnType<typeof ctx.session.listQueuedMessages> {
+  const queued = ctx.session.listQueuedMessages();
+  ctx.broadcast("queued", { count: queued.length, messages: queued });
+  return queued;
+}
+
 /** How long the ChatGPT plan's model list is trusted before it is read again. */
 const PLAN_MODELS_TTL_MS = 10 * 60_000;
 const planModelCache = new Map<string, { at: number; models: Promise<string[] | undefined> }>();
@@ -377,6 +443,52 @@ export function handleRunControlRoutes(
     return true;
   }
 
+  // Switch a queued message between steering this turn and waiting for the next.
+  if (method === "POST" && url === "/queued/mode") {
+    void readBody(req, res).then((raw) => {
+      if (raw === null) return;
+      const body = readQueuedId(raw, res);
+      if (!body) return;
+      if (body.mode !== "steer" && body.mode !== "next") {
+        json(res, 400, { error: "mode must be steer or next" });
+        return;
+      }
+      const changed = ctx.session.setQueuedMessageMode(body.id as string, body.mode);
+      json(res, 200, { changed, queued: broadcastQueued(ctx) });
+    });
+    return true;
+  }
+
+  // Stop the run and start a fresh turn with this queued message first. The
+  // run's own end (prompt route or autopilot) drains the queue as new turns.
+  if (method === "POST" && url === "/queued/send-now") {
+    void (async () => {
+      const raw = await readBody(req, res);
+      if (raw === null) return;
+      const body = readQueuedId(raw, res);
+      if (!body) return;
+      const id = body.id as string;
+      if (!ctx.session.setQueuedMessageMode(id, "next", { front: true })) {
+        json(res, 200, { sent: false, queued: broadcastQueued(ctx) });
+        return;
+      }
+      broadcastQueued(ctx);
+      if (ctx.running || ctx.autopilotActive) {
+        const { result } = await stopActiveRun(ctx, "send_now", { keepQueue: true });
+        if (result.status === "failed") {
+          json(res, 504, { error: "cancel_failed", reason: result.reason });
+          return;
+        }
+      }
+      // The run may have ended on its own just before the stop landed.
+      if (!ctx.running && !ctx.autopilotActive) void ctx.runStrandedQueue();
+      json(res, 200, { sent: true });
+    })().catch((error) => {
+      json(res, 500, { error: error instanceof Error ? error.message : String(error) });
+    });
+    return true;
+  }
+
   if (method === "POST" && url === "/kill") {
     void readBody(req, res).then(async (raw) => {
       if (raw === null) return;
@@ -488,28 +600,7 @@ export function handleRunControlRoutes(
       const raw = await readBody(req, res);
       if (raw === null) return;
       const source = stopSource(raw);
-      log("INFO", "run-control", "stop requested", {
-        source: source ?? "unknown",
-        running: String(ctx.runLifecycle.running),
-      });
-      // Even between task runs, cancellation stops the sweep. Active provider
-      // ownership invokes the full abort hook exactly once through lifecycle.
-      ctx.taskRunAll = false;
-      ctx.autopilotCancelled = true;
-      ctx.stopFixAll();
-      if (!ctx.runLifecycle.running) {
-        ctx.kenAutoAbort.abort();
-        ctx.kenAutoAbort = new AbortController();
-        ctx.kenAutoSession?.setSignal(ctx.kenAutoAbort.signal);
-      }
-
-      const generation = ctx.runLifecycle.generation;
-      if (!ctx.pendingCancelDrain || ctx.pendingCancelDrain.generation !== generation) {
-        ctx.pendingCancelDrain = { generation, text: ctx.session.drainQueue() };
-        ctx.broadcast("queued", { count: 0, messages: [] });
-      }
-      const result = await ctx.runLifecycle.cancel(ctx.CANCEL_TIMEOUT_MS);
-      const drained = ctx.pendingCancelDrain.text;
+      const { result, drained } = await stopActiveRun(ctx, source);
       if (result.status === "failed") {
         ctx.broadcast("cancel_failed", {
           error: "cancel_failed",
@@ -529,12 +620,7 @@ export function handleRunControlRoutes(
         runState: ctx.runLifecycle.state,
         drained,
       });
-      if (result.status === "cancelled") {
-        void ctx.trophies.count("cancels", ctx.sessionId);
-        // The transcript says the run was stopped, and how, now and on reopen.
-        void ctx.session.persistAppMarker("run_stopped", { source }).catch(() => {});
-        ctx.broadcast("run_stopped", { source });
-      }
+      if (result.status === "cancelled") void ctx.trophies.count("cancels", ctx.sessionId);
       // A goal the user stopped stays stopped: reopening it mustn't rerun
       // the turn they cancelled as if the app had crashed mid-work.
       const goal = ctx.goal;

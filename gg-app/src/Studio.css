@@ -970,7 +970,7 @@ html.pin-grabbing * {
 .side-foot > :last-child {
   margin-left: auto;
 }
-/* An app update in the sidebar's foot: the sidebar's one green fill, shaped
+/* An app update in the sidebar's foot: the logo's blue, shaped
    and set like its rows. Its label decodes in (AsciiDecode), hover sweeps dark
    dust over it like the other filled keys, and the download fills a ▓ bar. */
 .side-update {
@@ -1036,18 +1036,88 @@ html.pin-grabbing * {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-/* The deck's ▓ over ░ meter, inked for the green. */
-.side-update-bar {
+/* Downloading: the key becomes the logo, its dark plate with the dots
+   filling in blue. */
+.side-update[data-installing] {
+  background: var(--update-plate);
+  color: var(--on-update-plate);
+}
+.side-update .update-dots {
   flex: 1 1 auto;
+}
+/* The logo's glossy dots: lit ones carry its shine, the next one breathes. */
+.update-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   min-width: 0;
+}
+.update-dots i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--update-dot-off);
+}
+.update-dots i[data-on] {
+  background:
+    radial-gradient(circle at 34% 32%, var(--update-dot-shine) 0 24%, transparent 30%),
+    var(--update-dot);
+}
+.update-dots i[data-next] {
+  animation: update-dot-next 1.2s var(--ease-in-out) infinite alternate;
+  animation-play-state: var(--loop-play-state, running);
+}
+@keyframes update-dot-next {
+  to {
+    background: var(--update-dot-next);
+  }
+}
+/* Home's and Settings' update keys, in the same blue. */
+.key.update-key,
+.cs-pill.update-pill[data-primary="true"] {
+  background: var(--update-fill);
   color: var(--on-update-fill);
 }
-.side-update-bar::after {
-  opacity: 0.3;
-}
-.side-update-bar::before {
+.key.update-key:hover:not(:disabled),
+.cs-pill.update-pill[data-primary="true"]:hover:not(:disabled) {
+  background: var(--update-fill-hi);
   color: var(--on-update-fill);
-  opacity: 0.7;
+}
+.key.update-key:disabled {
+  opacity: 1;
+  background: var(--update-plate);
+  color: var(--on-update-plate);
+}
+/* Settings › General while installing: the dots on the logo's plate. It and
+   Update and restart share one width, so the swap and the count never move it. */
+.cs-pill.update-pill,
+.update-meter {
+  box-sizing: border-box;
+  width: 168px;
+  justify-content: center;
+}
+.update-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 28px;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-button);
+  background: var(--update-plate);
+  color: var(--on-update-plate);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.update-meter-v,
+.side-update[data-installing] .side-update-v {
+  min-width: 4ch;
+  text-align: right;
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-dots i[data-next] {
+    animation: none;
+  }
 }
 @media (forced-colors: active) {
   .side-update {
@@ -2193,10 +2263,12 @@ html.pin-grabbing * {
   }
 }
 /* ASCII pieces painted with heat (ascii-heat.ts): fresh cells, cooling. */
-.ascii .ah-hot {
+.ascii .ah-hot,
+.time-words .ah-hot {
   color: var(--heat);
 }
-.ascii .ah-warm {
+.ascii .ah-warm,
+.time-words .ah-warm {
   color: color-mix(in srgb, var(--heat) 55%, currentColor);
 }
 @keyframes ink-wipe {
@@ -3207,10 +3279,32 @@ textarea.modal-input {
   margin-bottom: var(--space-8);
 }
 .time-marker {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
   overflow: hidden;
   color: var(--text-dim);
   font-size: var(--fs-sm);
   line-height: 1.45;
+  white-space: nowrap;
+  user-select: none;
+}
+.time-rule {
+  flex: none;
+}
+/* The words in the app's own type (like the model-switch line), not the
+   rule's monospace. The settled text sits hidden under the live one. */
+.time-words {
+  display: inline-grid;
+  flex: none;
+  font-family: var(--sans);
+  white-space: pre;
+}
+.time-words > * {
+  grid-area: 1 / 1;
+}
+.time-words-ghost {
+  visibility: hidden;
 }
 .time-marker .lbl {
   color: var(--text-muted);
@@ -5179,4 +5273,45 @@ textarea.modal-input {
   position: relative;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* ── Selected chat text: Quote / Attach, by the selection's end, on the
+   message box's own panel material. ── */
+.selection-bar {
+  position: fixed;
+  z-index: var(--z-menu);
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-button);
+  background: var(--surface-1);
+  color: var(--text);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 12px 32px rgb(0 0 0 / 0.28);
+  animation: fade-in var(--dur-pop-in) var(--ease-expo) backwards;
+}
+.selection-bar-btn {
+  height: 28px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.selection-bar-btn:hover {
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--bright);
+}
+.selection-bar-btn:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .selection-bar {
+    animation: none;
+  }
 }

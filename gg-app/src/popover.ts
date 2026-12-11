@@ -45,62 +45,119 @@ export function useScrollEdges(ref: RefObject<HTMLElement | null>, active: boole
   return onScroll;
 }
 
+export interface PopoverRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export interface PopoverPlace {
+  side: PopoverSide;
+  left: number;
+  /** Distance from the viewport edge the panel opens toward (top or bottom). */
+  edge: number;
+  originX: number;
+  /** Height left on the chosen side, for the panel's max-height. */
+  room: number;
+}
+
+export interface PopoverOptions {
+  /** Line the panel up with the trigger's left ("start") or right ("end") edge. */
+  align?: "start" | "end";
+}
+
+/**
+ * Where a floating panel goes against its trigger. "auto" prefers above and
+ * flips below only when the panel doesn't fit above and there is more room
+ * below. The panel is clamped into the viewport, with an 8px margin.
+ */
+export function placePopover(
+  anchor: PopoverRect,
+  panel: { width: number; height: number },
+  viewport: { width: number; height: number },
+  { side, align = "start" }: { side: PopoverSide | "auto"; align?: "start" | "end" },
+): PopoverPlace {
+  const roomAbove = anchor.top - ANCHOR_GAP - VIEWPORT_MARGIN;
+  const roomBelow = viewport.height - anchor.bottom - ANCHOR_GAP - VIEWPORT_MARGIN;
+  const chosen: PopoverSide =
+    side !== "auto"
+      ? side
+      : panel.height <= roomAbove || roomAbove >= roomBelow
+        ? "above"
+        : "below";
+  const wanted = align === "end" ? anchor.right - panel.width : anchor.left;
+  const maxLeft = viewport.width - panel.width - VIEWPORT_MARGIN;
+  const left = Math.max(VIEWPORT_MARGIN, Math.min(wanted, maxLeft));
+  return {
+    side: chosen,
+    left,
+    edge:
+      chosen === "below" ? anchor.bottom + ANCHOR_GAP : viewport.height - anchor.top + ANCHOR_GAP,
+    // The panel grows out of the trigger's centre.
+    originX: Math.round((anchor.left + anchor.right) / 2 - left),
+    // The panel never runs off-screen: its list scrolls instead.
+    room: Math.max(120, Math.floor(chosen === "below" ? roomBelow : roomAbove)),
+  };
+}
+
+function samePlace(a: PopoverPlace | null, b: PopoverPlace): boolean {
+  return (
+    a !== null &&
+    a.side === b.side &&
+    a.left === b.left &&
+    a.edge === b.edge &&
+    a.originX === b.originX &&
+    a.room === b.room
+  );
+}
+
 interface AnchoredPopover<A extends HTMLElement, P extends HTMLElement> {
   anchorRef: RefObject<A | null>;
   popoverRef: RefObject<P | null>;
   /** Inline position for the portaled, `position: fixed` panel. */
   style: React.CSSProperties;
+  /** The side it opened on; set it as the panel's `data-side`. */
+  side: PopoverSide;
 }
 
 /**
  * Places a portaled panel against its trigger (clamped into the viewport),
  * closes it on an outside press or Escape, and moves focus in on open: to the
  * `[data-pop-focus]` element when there is one. Escape, or closing while focus
- * is inside, returns focus to the trigger.
+ * is inside, returns focus to the trigger. It re-places itself when the window
+ * or the panel resizes, so a panel that grows never runs off-screen.
  */
 export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>(
   open: boolean,
   close: () => void,
-  side: PopoverSide,
+  side: PopoverSide | "auto",
+  options: PopoverOptions = {},
 ): AnchoredPopover<A, P> {
   const anchorRef = useRef<A>(null);
   const popoverRef = useRef<P>(null);
-  const [place, setPlace] = useState<{
-    left: number;
-    edge: number;
-    originX: number;
-    room: number;
-  } | null>(null);
+  const [place, setPlace] = useState<PopoverPlace | null>(null);
   const closeRef = useRef(close);
   useLayoutEffect(() => {
     closeRef.current = close;
   });
+  const align = options.align ?? "start";
 
   useLayoutEffect(() => {
     if (!open) return;
     const measure = (): void => {
       const rect = anchorRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const width = popoverRef.current?.offsetWidth ?? 0;
-      const maxLeft = window.innerWidth - width - VIEWPORT_MARGIN;
-      const left = Math.max(VIEWPORT_MARGIN, Math.min(rect.left, maxLeft));
-      setPlace({
-        left,
-        edge:
-          side === "below" ? rect.bottom + ANCHOR_GAP : window.innerHeight - rect.top + ANCHOR_GAP,
-        // The panel grows out of the trigger's centre.
-        originX: Math.round(rect.left + rect.width / 2 - left),
-        // Height left between the trigger and the window edge it opens toward,
-        // so the panel never runs off-screen (its list scrolls instead).
-        room: Math.max(
-          120,
-          Math.floor(
-            side === "below"
-              ? window.innerHeight - rect.bottom - ANCHOR_GAP - VIEWPORT_MARGIN
-              : rect.top - ANCHOR_GAP - VIEWPORT_MARGIN,
-          ),
-        ),
-      });
+      const next = placePopover(
+        rect,
+        {
+          width: popoverRef.current?.offsetWidth ?? 0,
+          height: popoverRef.current?.offsetHeight ?? 0,
+        },
+        { width: window.innerWidth, height: window.innerHeight },
+        { side, align },
+      );
+      setPlace((prev) => (samePlace(prev, next) ? prev : next));
     };
     measure();
     // Once more after the panel has real dimensions.
@@ -111,12 +168,16 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
     window.addEventListener("resize", measure);
     const popover = popoverRef.current;
     const anchor = anchorRef.current;
+    const observer =
+      popover && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (popover) observer?.observe(popover);
     return () => {
       cancelAnimationFrame(raf);
+      observer?.disconnect();
       window.removeEventListener("resize", measure);
       if (popover?.contains(document.activeElement)) anchor?.focus();
     };
-  }, [open, side]);
+  }, [open, side, align]);
 
   useEffect(() => {
     if (!open) return;
@@ -141,13 +202,14 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
   }, [open]);
 
   const edge = place?.edge ?? 0;
+  const shown: PopoverSide = place?.side ?? (side === "below" ? "below" : "above");
   const style: React.CSSProperties & Record<"--pop-origin-x" | "--pop-room", string> = {
     left: place?.left ?? 0,
-    top: side === "below" ? edge : undefined,
-    bottom: side === "above" ? edge : undefined,
+    top: shown === "below" ? edge : undefined,
+    bottom: shown === "above" ? edge : undefined,
     visibility: place ? "visible" : "hidden",
     "--pop-origin-x": `${place?.originX ?? 24}px`,
     "--pop-room": place ? `${place.room}px` : "100vh",
   };
-  return { anchorRef, popoverRef, style };
+  return { anchorRef, popoverRef, style, side: shown };
 }

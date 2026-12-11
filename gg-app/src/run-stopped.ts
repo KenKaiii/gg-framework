@@ -1,5 +1,5 @@
 /** What the user stopped a run with (sent with the cancel, kept in the transcript). */
-export type StopSource = "esc" | "button" | "goal_pause" | "live_preview" | "phone";
+export type StopSource = "esc" | "button" | "goal_pause" | "live_preview" | "phone" | "send_now";
 
 /** The transcript's line for a run the user stopped, live and on reopen. */
 export function stoppedText(source: string | null | undefined): string {
@@ -14,6 +14,8 @@ export function stoppedText(source: string | null | undefined): string {
       return "You stopped this run from the live preview.";
     case "phone":
       return "You stopped this run from your phone.";
+    case "send_now":
+      return "You stopped this run to send a queued message now.";
     default:
       return "You stopped this run.";
   }

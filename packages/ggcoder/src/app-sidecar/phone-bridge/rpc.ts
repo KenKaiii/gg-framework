@@ -40,6 +40,8 @@ export const PHONE_ROUTES: readonly Rule[] = [
   r("POST", "/model"),
   r("POST", "/thinking"),
   r("POST", "/queued/cancel"),
+  r("POST", "/queued/mode"),
+  r("POST", "/queued/send-now"),
   r("POST", "/plan/accept"),
   r("POST", "/ask/"),
   r("POST", "/mcp/elicit/"),

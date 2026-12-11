@@ -39,6 +39,10 @@ export interface IconRailProps {
   readonly unread?: ReadonlySet<StartMode>;
   /** The provider's usage window, a ring above Settings; null hides it. */
   readonly usage?: RailUsage | null;
+  /** The phone app key above Settings; absent hides it. */
+  readonly onPhoneApp?: () => void;
+  /** Not opened yet: the key wears a dot so people notice the app exists. */
+  readonly phoneAppNew?: boolean;
 }
 
 export interface RailUsage {
@@ -81,6 +85,7 @@ function RailButton({
   onClick,
   disabled,
   unread,
+  unreadNote = "something finished",
 }: {
   readonly icon: SolarIconName;
   /** Drawn instead of the icon (Play shows the Lead's face). */
@@ -90,14 +95,22 @@ function RailButton({
   readonly onClick?: (event: React.MouseEvent) => void;
   readonly disabled?: boolean;
   readonly unread?: boolean;
+  /** What the dot means, read after the name. */
+  readonly unreadNote?: string;
 }): React.ReactElement {
   return (
     <button
       type="button"
       className="rbtn"
       aria-label={label}
-      aria-description={unread ? "Something finished here since you last looked" : undefined}
-      title={unread ? `${label} · something finished` : label}
+      aria-description={
+        unread
+          ? unreadNote === "something finished"
+            ? "Something finished here since you last looked"
+            : unreadNote
+          : undefined
+      }
+      title={unread ? `${label} · ${unreadNote}` : label}
       aria-current={current ? "true" : undefined}
       data-unread={unread || undefined}
       disabled={disabled}
@@ -111,8 +124,8 @@ function RailButton({
 
 /**
  * The 52px rail on the left: its 36px buttons sit centred under the traffic
- * lights. New (named for the mode), Play, the four kinds of session, and Settings
- * at the foot. Search lives in the sidebar's header.
+ * lights. New (named for the mode), Play, the four kinds of session, and the phone
+ * app and Settings at the foot. Search lives in the sidebar's header.
  */
 /** Memoized, like the sidebar: it changes far less often than the app re-renders. */
 export const IconRail = memo(function IconRail({
@@ -123,6 +136,8 @@ export const IconRail = memo(function IconRail({
   onSettings,
   unread,
   usage = null,
+  onPhoneApp,
+  phoneAppNew = false,
 }: IconRailProps): React.ReactElement {
   return (
     <nav className="rail" aria-label="Sections">
@@ -141,6 +156,15 @@ export const IconRail = memo(function IconRail({
       ))}
       <span className="rgrow" />
       {usage && <UsageRing {...usage} />}
+      {onPhoneApp && (
+        <RailButton
+          icon="phone"
+          label="GG Coder for iPhone"
+          unread={phoneAppNew}
+          unreadNote="new"
+          onClick={onPhoneApp}
+        />
+      )}
       <RailButton
         icon="gear"
         label="Settings"

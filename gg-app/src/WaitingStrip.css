@@ -1,0 +1,180 @@
+/* ── What's waiting: one quiet line above the message box (plan step, running
+   processes, helpers, failed processes) that unfolds into rows. Same centred
+   column and gutter as the deck below it. ── */
+.waiting {
+  margin: 0 var(--gutter) var(--space-1);
+  border-radius: var(--radius-card);
+  color: var(--text);
+}
+.waiting-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 28px;
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--t-fast);
+}
+.waiting-head:hover {
+  color: var(--text);
+}
+.waiting-head:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.waiting-chev {
+  flex: none;
+  transition: transform var(--t-fast);
+}
+.waiting-head[aria-expanded="true"] .waiting-chev {
+  transform: rotate(90deg);
+}
+.waiting-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.waiting-body {
+  overflow: hidden;
+}
+.waiting-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+.waiting-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 24px;
+  padding: 0 var(--space-3);
+}
+.waiting-group-title {
+  margin-right: auto;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.waiting-group-meta {
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.waiting-steps,
+.waiting-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.waiting-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 26px;
+  padding: 0 var(--space-3);
+  font-size: var(--fs-base);
+  color: var(--text);
+}
+.waiting-row[data-state="done"],
+.waiting-row[data-state="upcoming"],
+.waiting-quiet {
+  color: var(--text-dim);
+}
+.waiting-row[data-state="current"] {
+  color: var(--bright);
+}
+.waiting-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.waiting-mark[data-state="done"] {
+  box-shadow: none;
+  color: var(--success);
+}
+.waiting-mark[data-state="current"] {
+  box-shadow: inset 0 0 0 1px var(--bright);
+  color: var(--bright);
+}
+.waiting-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.waiting-main.code {
+  font-family: var(--ascii);
+  font-size: var(--fs-sm);
+}
+.waiting-end {
+  flex: none;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.waiting-step {
+  flex: 0 1 auto;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.waiting-bad {
+  color: var(--error);
+}
+.waiting-act {
+  flex: none;
+  height: 24px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast),
+    color var(--t-fast);
+}
+.waiting-act:hover {
+  background: var(--wash-strong);
+  color: var(--bright);
+}
+.waiting-act:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.waiting-more {
+  margin-right: auto;
+  padding-left: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .waiting-head,
+  .waiting-chev,
+  .waiting-act {
+    transition: none;
+  }
+}

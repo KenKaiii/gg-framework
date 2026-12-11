@@ -1113,7 +1113,7 @@ describe("toAnthropicThinking", () => {
 });
 
 describe("toCodexReasoningEffort", () => {
-  it.each(["gpt-6.2-astra", "gpt-6.2-sol"])("resolves %s Ultra without changing Max", (model) => {
+  it.each(["gpt-6.3-astra", "gpt-6.2-sol"])("resolves %s Ultra without changing Max", (model) => {
     expect(toCodexReasoningEffort("ultra", model)).toBe("xhigh");
     expect(toCodexReasoningEffort("max", model)).toBe("max");
     expect(toCodexReasoningEffort("low", model)).toBe("low");

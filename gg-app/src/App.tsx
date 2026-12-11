@@ -51,6 +51,8 @@ import {
   addWorkspaceFolder,
   removeWorkspaceFolder,
   cancelQueued,
+  setQueuedMode,
+  sendQueuedNow,
   type AttachmentChip,
   type PromptMeta,
   type QueuedMessage,
@@ -267,6 +269,7 @@ import { useProgress } from "./useProgress";
 import { useTrophies } from "./useTrophies";
 import { TrophyUnlock } from "./TrophyUnlock";
 import { SettingsScreen, type SettingsTabId } from "./SettingsScreen";
+import { markPhoneAppSeen, phoneAppSeen } from "./phone-app";
 import { PromptSendProvider, warmMarkdown } from "./Markdown";
 import { TranscriptSkeleton } from "./Skeleton";
 import { DeleteGoalModal, DeleteSessionModal, RenameSessionModal } from "./SessionDialogs";
@@ -282,8 +285,14 @@ import {
   attachmentChips,
   toWire,
   type PendingAttachment,
+  textAttachment,
 } from "./attachments";
-import { TranscriptRow } from "./TranscriptRow";
+import { SelectionActions } from "./SelectionActions";
+import { WaitingStrip } from "./WaitingStrip";
+import { ModelNamesContext, mergeModelSwitches } from "./model-switch";
+import { runningHelpers, type WaitingHelper } from "./waiting-items";
+import { toQuote } from "./selection-quote";
+import { TranscriptRow, type QueueActions } from "./TranscriptRow";
 import { useFinalReplies, useTimeMarkers } from "./TimeMarker";
 import { workedLines } from "./time-marker";
 import { nextId, lastIssuedId, type Item, type LiveToolEntry } from "./transcript-item";
@@ -534,6 +543,13 @@ function itemsFromHistory(
       if (h.shell) return shellItemFromHistory(h.shell, nextId(), pendingShellRuns);
       if (h.checkoutNotice) return { kind: "info", id: nextId(), text: h.checkoutNotice };
       if (h.stopped) return { kind: "info", id: nextId(), text: stoppedText(h.stopped.source) };
+      if (h.modelSwitch)
+        return {
+          kind: "model_switch",
+          id: nextId(),
+          from: h.modelSwitch.from,
+          to: h.modelSwitch.to,
+        };
       if (h.prCard) return prCardItem(h.prCard, nextId());
       // Ken "Send to GG Coder" prompts: restore the shimmer label, not the
       // full prompt body (matches live).
@@ -585,7 +601,7 @@ function itemsFromHistory(
     }),
   );
   // The same PR opened again in a later run keeps only its newest card.
-  return mergeProofRows(latestPrCards(rows));
+  return mergeModelSwitches(mergeProofRows(latestPrCards(rows)));
 }
 
 function App(): React.ReactElement {
@@ -814,6 +830,7 @@ function App(): React.ReactElement {
   // Approved-plan progress for the activity bar: total steps + completed set.
   const [planTotal, setPlanTotal] = useState(0);
   const [planDone, setPlanDone] = useState<Set<number>>(new Set());
+  const [planSteps, setPlanSteps] = useState<string[]>([]);
   // Refs mirror the plan progress state for the memoized SSE event handler,
   // which intentionally does not re-capture React state on every render.
   const planTotalRef = useRef(0);
@@ -1085,12 +1102,13 @@ function App(): React.ReactElement {
 
   const setDragOverActive = useDragOverlay({ isFileDragOver, setIsFileDragOver });
 
-  const insertDroppedFolderPaths = useCallback((paths: string[]): void => {
-    if (paths.length === 0) return;
-    const text = paths.join(" ");
+  // Add text to the end of the draft, after `separator`, and focus the message box.
+  const appendToDraft = useCallback((text: string, separator = " "): void => {
+    if (!text) return;
     const append = (prev: string): string => {
       if (!prev.trim()) return text;
-      return `${prev}${/\s$/.test(prev) ? "" : " "}${text}`;
+      if (separator === " ") return `${prev}${/\s$/.test(prev) ? "" : " "}${text}`;
+      return `${prev.replace(/\s+$/, "")}${separator}${text}`;
     };
     setInput(append);
     // A live enhancement's `plain` is the current draft, so the same append
@@ -1100,6 +1118,25 @@ function App(): React.ReactElement {
     );
     requestAnimationFrame(() => inputRef.current?.focus());
   }, []);
+
+  const quoteSelection = useCallback(
+    (text: string) => appendToDraft(toQuote(text), "\n\n"),
+    [appendToDraft],
+  );
+  const attachSelection = useCallback(
+    (text: string) => {
+      void stageAttachments(async () => [textAttachment("selection.md", text)]);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    },
+    [stageAttachments],
+  );
+
+  const insertDroppedFolderPaths = useCallback(
+    (paths: string[]): void => {
+      if (paths.length > 0) appendToDraft(paths.join(" "));
+    },
+    [appendToDraft],
+  );
 
   const showXpChip = useCallback((label: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -1642,6 +1679,7 @@ function App(): React.ReactElement {
     setThinkingAccumMs,
     setPlanTotal,
     setPlanDone,
+    setPlanSteps,
     setPlanReview,
     setQueuedCount,
     setQueuedMessages,
@@ -2554,7 +2592,39 @@ function App(): React.ReactElement {
   );
   // Stable, so passing it doesn't defeat the transcript rows' memo. Queue events
   // own the outcome: a confirmed cancel removes the bubble (useAgentEvents).
-  const cancelQueuedMessage = useCallback((id: string) => void cancelQueued(id), []);
+  const queueActions = useMemo<QueueActions>(
+    () => ({
+      cancel: (id) => void cancelQueued(id),
+      setMode: (id, mode) => void setQueuedMode(id, mode),
+      sendNow: (id) => void sendQueuedNow(id),
+      // Only a confirmed cancel hands the text back, so it is never sent twice.
+      edit: (id, text) =>
+        void cancelQueued(id).then((cancelled) => {
+          if (cancelled) appendToDraft(text, "\n\n");
+        }),
+    }),
+    [appendToDraft],
+  );
+  // The waiting strip's inputs. Helpers keep their identity while nothing
+  // about them changed, so streaming text doesn't re-render the strip.
+  const waitingPlan = useMemo(
+    () =>
+      workspaceMode === "code" && planTotal > 0
+        ? { total: planTotal, done: planDone, steps: planSteps }
+        : null,
+    [workspaceMode, planTotal, planDone, planSteps],
+  );
+  const helpersKeyRef = useRef<{ key: string; helpers: WaitingHelper[] }>({
+    key: "",
+    helpers: [],
+  });
+  const waitingHelpers = useMemo(() => {
+    const next = runningHelpers(items);
+    const key = JSON.stringify(next);
+    if (key !== helpersKeyRef.current.key) helpersKeyRef.current = { key, helpers: next };
+    return helpersKeyRef.current.helpers;
+  }, [items]);
+  const openTaskDetails = useCallback(() => setDeckPanel("bg"), []);
   // Sub-agent groups for the critter floor. Recomputed with `items`, but the
   // floor compares group identities and ignores token-only re-renders.
   const critterGroups = useMemo(
@@ -3335,6 +3405,7 @@ function App(): React.ReactElement {
     planDoneRef.current = new Set();
     setPlanTotal(0);
     setPlanDone(new Set());
+    setPlanSteps([]);
     attachmentGenerationRef.current++;
     attachmentReadsRef.current = 0;
     setAttachmentsLoading(false);
@@ -3626,6 +3697,9 @@ function App(): React.ReactElement {
   );
   // The page Settings opened over, so leaving it goes back there.
   const settingsReturnView = useRef<EntryView>("home");
+  // Bumped to reopen Settings on a page while it's already showing.
+  const [settingsVisit, setSettingsVisit] = useState(0);
+  const [phoneAppNew, setPhoneAppNew] = useState(() => !phoneAppSeen());
   const openSettings = (tab: SettingsTabId = "general"): void =>
     showScreen(() => {
       setSettingsTab(tab);
@@ -4369,9 +4443,17 @@ function App(): React.ReactElement {
         }
       />
     ) : null;
+  const sidebarFooter = useMemo(
+    () =>
+      appUpdate.version && (appUpdate.phase === "available" || appUpdate.phase === "installing") ? (
+        <SidebarUpdate appUpdate={appUpdate} />
+      ) : undefined,
+    [appUpdate],
+  );
   const playSide = (
     <PlaySidebar
       state={play.state}
+      footer={sidebarFooter}
       current={
         playPage?.kind === "channel"
           ? { kind: "channel", id: playPage.id }
@@ -4441,6 +4523,14 @@ function App(): React.ReactElement {
       if (settingsShown) closeSettings();
       else openSettings();
     },
+    phoneAppNew,
+    onPhoneApp: () => {
+      shell.closePeek();
+      markPhoneAppSeen();
+      setPhoneAppNew(false);
+      if (settingsShown) setSettingsVisit((n) => n + 1);
+      openSettings("remote");
+    },
   });
   const [sessionDialog, setSessionDialog] = useState<{
     kind: "rename" | "delete" | "delete-goal";
@@ -4509,13 +4599,6 @@ function App(): React.ReactElement {
         beforeDelete={sessionDialog.here ? leaveSession : undefined}
       />
     );
-  const sidebarFooter = useMemo(
-    () =>
-      appUpdate.version && (appUpdate.phase === "available" || appUpdate.phase === "installing") ? (
-        <SidebarUpdate appUpdate={appUpdate} />
-      ) : undefined,
-    [appUpdate],
-  );
   const sidebarProps = useStableProps<SessionSidebarProps>({
     view: sidebarView,
     modeList: sideModeList,
@@ -4784,7 +4867,9 @@ function App(): React.ReactElement {
               codeHome
             ) : entryView === "settings" ? (
               <SettingsScreen
+                key={settingsVisit}
                 initialTab={settingsTab}
+                updates={appUpdate}
                 navSlot={shell.widthLayout === "open" ? settingsNavSlot : null}
                 onClose={closeSettings}
               />
@@ -4827,7 +4912,9 @@ function App(): React.ReactElement {
           {shellView(
             { title: null, mainLabel: "Settings", bareHead: true, side: settingsSide },
             <SettingsScreen
+              key={settingsVisit}
               initialTab={settingsTab}
+              updates={appUpdate}
               navSlot={shell.widthLayout === "open" ? settingsNavSlot : null}
               onClose={closeSettings}
             />,
@@ -5158,213 +5245,232 @@ function App(): React.ReactElement {
           what the user is actually looking at, at any scroll position. */}
             {playShown && playPageEl}
             <div ref={transcriptFrameRef} className="transcript-frame">
-              {workspaceMode === "code" && kenPowerBanner ? (
-                <KenPowerBanner mode={kenPowerBanner} onDone={() => setKenPowerBanner(null)} />
-              ) : workspaceMode === "code" && tldrBanner ? (
-                <AsciiNotice
-                  label={tldrBanner === "on" ? "TLDR IS ON" : "TLDR IS OFF"}
-                  onDone={() => setTldrBanner(null)}
-                />
-              ) : (
-                levelNotice && (
+              <ModelNamesContext.Provider value={models}>
+                {workspaceMode === "code" && kenPowerBanner ? (
+                  <KenPowerBanner mode={kenPowerBanner} onDone={() => setKenPowerBanner(null)} />
+                ) : workspaceMode === "code" && tldrBanner ? (
                   <AsciiNotice
-                    key={levelNotice.key}
-                    label={levelNotice.label}
-                    onDone={() => setLevelNotice(null)}
+                    label={tldrBanner === "on" ? "TLDR IS ON" : "TLDR IS OFF"}
+                    onDone={() => setTldrBanner(null)}
                   />
-                )
-              )}
-              <div
-                className="transcript"
-                ref={attachTranscript}
-                onScroll={onTranscriptScroll}
-                onWheel={onTranscriptWheel}
-              >
-                {!hydrated && items.length === 0 && !openingEmpty ? (
-                  <TranscriptSkeleton />
                 ) : (
-                  <>
-                    {items.length === 0 &&
-                      (connectError !== null ? (
-                        <div className="picker-empty transcript-reveal" role="alert">
-                          <span>Couldn't connect to the agent.</span>
-                          <span style={{ color: theme.textDim }}>{connectError}</span>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-ghost"
-                            onClick={() => {
-                              // Restart the failed start first so the re-hydrate
-                              // waits on a fresh attempt, not the recorded failure.
-                              void retryWindowSession()
-                                .catch((e: unknown) =>
-                                  toast(
-                                    `Couldn't restart the agent: ${e instanceof Error ? e.message : String(e)}`,
-                                    "error",
-                                  ),
-                                )
-                                .finally(() => setHydrateNonce((n) => n + 1));
-                            }}
-                          >
-                            Try again
-                          </button>
-                        </div>
-                      ) : status === "ready" || openingEmpty ? (
-                        <HomeView
-                          critters={homeCritters}
-                          cards={sessionCards}
-                          {...(workspaceMode === "chat"
-                            ? { phrases: CHAT_PHRASES, heading: "What's on your mind" }
-                            : workspaceMode === "motion"
-                              ? { phrases: MOTION_PHRASES, heading: "Let's make a video" }
-                              : {})}
-                        />
-                      ) : emptyTranscriptStatus(status) ? (
-                        <div className="line transcript-reveal" style={{ color: theme.textDim }}>
-                          {`\u273b ${emptyTranscriptStatus(status)}`}
-                        </div>
-                      ) : null)}
-                    <PlaySkinContext.Provider value={playSkin}>
-                      <PromptSendProvider value={sendKenRecommendedPrompt}>
-                        <LiveTextContext.Provider value={liveText}>
-                          <LatestToolsContext.Provider value={newestToolsId}>
-                            {mountedItems.flatMap((it) => {
-                              const row = playHidden.has(it.id) ? null : (
-                                <TranscriptRow
-                                  key={it.id}
-                                  item={it}
-                                  view={chatView}
-                                  animateIn={it.id >= liveFromId}
-                                  consumeEntrance={entrances.consume}
-                                  kenTalking={it.id === talkingKenId}
-                                  planOutcome={
-                                    it.kind === "plan" ? planOutcomeById.get(it.id) : undefined
-                                  }
-                                  timeMarkerLong={timeMarkerById.get(it.id)?.long}
-                                  timeMarkerShort={timeMarkerById.get(it.id)?.short}
-                                  replyTime={finalReplyTimes.has(it.id)}
-                                  replyAt={finalReplyTimes.get(it.id)}
-                                  worked={workedById.get(it.id)}
-                                  playContinues={playRuns.has(it.id)}
-                                  errorActive={it.id === currentErrorId}
-                                  errorModelPicker={
-                                    it.kind === "error" && it.id === currentErrorId ? (
-                                      <ModelSelect
-                                        models={models}
-                                        currentModel={
-                                          it.scope === "ken_error" || it.scope === "autopilot_error"
-                                            ? (state?.kenModel ?? state?.model ?? "")
-                                            : (state?.model ?? "")
-                                        }
-                                        onSelect={
-                                          it.scope === "ken_error" || it.scope === "autopilot_error"
-                                            ? onSelectKenModel
-                                            : onSelectModel
-                                        }
-                                        disabled={running || kenRunning || autopilotReviewing}
-                                        title={
-                                          it.scope === "ken_error" || it.scope === "autopilot_error"
-                                            ? "Switch Ken's model"
-                                            : "Switch model"
-                                        }
-                                        label={
-                                          it.reason === "usage_limit"
-                                            ? "Switch provider"
-                                            : "Choose model"
-                                        }
-                                      />
-                                    ) : undefined
-                                  }
-                                  onContentGrow={maybeScrollToBottom}
-                                  queueId={queuedBubbleIds.get(it.id)}
-                                  onCancelQueued={cancelQueuedMessage}
-                                  shellActions={shellActions}
-                                  {...(it.kind === "pr_card"
-                                    ? {
-                                        prAnswer: prAnswerById.get(it.id),
-                                        running,
-                                        onPrShip: shipPr,
-                                        onPrRequestChanges: requestPrChanges,
-                                      }
-                                    : {})}
-                                />
-                              );
-                              // Zero-height landing spot for "You have new chats". A flat
-                              // keyed list, so rows never remount when it comes and goes.
-                              const rows = row ? [row] : [];
-                              return it.id === firstNewId
-                                ? [
-                                    <div
-                                      key="new-marker"
-                                      ref={newMarkerRef}
-                                      className="transcript-new-marker"
-                                      aria-hidden="true"
-                                    />,
-                                    ...rows,
-                                  ]
-                                : rows;
-                            })}
-                          </LatestToolsContext.Provider>
-                        </LiveTextContext.Provider>
-                      </PromptSendProvider>
-                    </PlaySkinContext.Provider>
-                    {/* Under the reply being written: GG's, or a manual @Ken reply's
-                        (an automatic review stays GG's). Play's agent acts it out. */}
-                    {playSkin && !(!running && !sending && kenWorking) ? (
-                      <PlayWorkingLine
-                        // Another thread never inherits this one's done beat.
-                        key={openSessionPath ?? "play"}
-                        active={running || sending}
-                        face={playSkin.agent}
-                        items={items}
-                        startedAt={barActivity.startedAt ?? runStartedAt}
-                        state={workingState}
-                        sending={running ? barActivity.startedAt === null : sending}
-                      />
-                    ) : (
-                      <WorkingLineSlot
-                        active={running || sending || kenWorking}
-                        // Play's bubbles keep their time in their own foot: there the lane stays as air.
-                        folded={tailHasTimeLane && !playSkin}
-                        who={!running && !sending && kenWorking ? "ken" : "gg"}
-                        startedAt={
-                          !running && !sending && kenWorking
-                            ? kenRunStartTs
-                            : (barActivity.startedAt ?? runStartedAt)
-                        }
-                        state={workingState}
-                        sending={running ? barActivity.startedAt === null : sending}
-                        plan={
-                          workspaceMode === "code" && planTotal > 0
-                            ? { done: Math.min(planDone.size, planTotal), total: planTotal }
-                            : null
-                        }
-                      />
-                    )}
-                  </>
+                  levelNotice && (
+                    <AsciiNotice
+                      key={levelNotice.key}
+                      label={levelNotice.label}
+                      onDone={() => setLevelNotice(null)}
+                    />
+                  )
                 )}
-              </div>
-              {items.length > 0 && (
-                <TranscriptJumpControls
-                  away={!following}
-                  hasNew={firstNewId !== null}
-                  // An open question is asked in the message box, always in view.
-                  askAt={null}
-                  onScrollToBottom={jumpToLatest}
-                  onJumpToNew={jumpToNew}
-                  onJumpToAsk={jumpToAsk}
-                />
-              )}
+                <div
+                  className="transcript"
+                  ref={attachTranscript}
+                  onScroll={onTranscriptScroll}
+                  onWheel={onTranscriptWheel}
+                >
+                  {!hydrated && items.length === 0 && !openingEmpty ? (
+                    <TranscriptSkeleton />
+                  ) : (
+                    <>
+                      {items.length === 0 &&
+                        (connectError !== null ? (
+                          <div className="picker-empty transcript-reveal" role="alert">
+                            <span>Couldn't connect to the agent.</span>
+                            <span style={{ color: theme.textDim }}>{connectError}</span>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => {
+                                // Restart the failed start first so the re-hydrate
+                                // waits on a fresh attempt, not the recorded failure.
+                                void retryWindowSession()
+                                  .catch((e: unknown) =>
+                                    toast(
+                                      `Couldn't restart the agent: ${e instanceof Error ? e.message : String(e)}`,
+                                      "error",
+                                    ),
+                                  )
+                                  .finally(() => setHydrateNonce((n) => n + 1));
+                              }}
+                            >
+                              Try again
+                            </button>
+                          </div>
+                        ) : status === "ready" || openingEmpty ? (
+                          <HomeView
+                            critters={homeCritters}
+                            cards={sessionCards}
+                            {...(workspaceMode === "chat"
+                              ? { phrases: CHAT_PHRASES, heading: "What's on your mind" }
+                              : workspaceMode === "motion"
+                                ? { phrases: MOTION_PHRASES, heading: "Let's make a video" }
+                                : {})}
+                          />
+                        ) : emptyTranscriptStatus(status) ? (
+                          <div className="line transcript-reveal" style={{ color: theme.textDim }}>
+                            {`\u273b ${emptyTranscriptStatus(status)}`}
+                          </div>
+                        ) : null)}
+                      <PlaySkinContext.Provider value={playSkin}>
+                        <PromptSendProvider value={sendKenRecommendedPrompt}>
+                          <LiveTextContext.Provider value={liveText}>
+                            <LatestToolsContext.Provider value={newestToolsId}>
+                              {mountedItems.flatMap((it) => {
+                                const row = playHidden.has(it.id) ? null : (
+                                  <TranscriptRow
+                                    key={it.id}
+                                    item={it}
+                                    view={chatView}
+                                    animateIn={it.id >= liveFromId}
+                                    consumeEntrance={entrances.consume}
+                                    kenTalking={it.id === talkingKenId}
+                                    planOutcome={
+                                      it.kind === "plan" ? planOutcomeById.get(it.id) : undefined
+                                    }
+                                    timeMarkerLong={timeMarkerById.get(it.id)?.long}
+                                    timeMarkerShort={timeMarkerById.get(it.id)?.short}
+                                    replyTime={finalReplyTimes.has(it.id)}
+                                    replyAt={finalReplyTimes.get(it.id)}
+                                    worked={workedById.get(it.id)}
+                                    playContinues={playRuns.has(it.id)}
+                                    errorActive={it.id === currentErrorId}
+                                    errorModelPicker={
+                                      it.kind === "error" && it.id === currentErrorId ? (
+                                        <ModelSelect
+                                          models={models}
+                                          currentModel={
+                                            it.scope === "ken_error" ||
+                                            it.scope === "autopilot_error"
+                                              ? (state?.kenModel ?? state?.model ?? "")
+                                              : (state?.model ?? "")
+                                          }
+                                          onSelect={
+                                            it.scope === "ken_error" ||
+                                            it.scope === "autopilot_error"
+                                              ? onSelectKenModel
+                                              : onSelectModel
+                                          }
+                                          disabled={running || kenRunning || autopilotReviewing}
+                                          title={
+                                            it.scope === "ken_error" ||
+                                            it.scope === "autopilot_error"
+                                              ? "Switch Ken's model"
+                                              : "Switch model"
+                                          }
+                                          label={
+                                            it.reason === "usage_limit"
+                                              ? "Switch provider"
+                                              : "Choose model"
+                                          }
+                                        />
+                                      ) : undefined
+                                    }
+                                    onContentGrow={maybeScrollToBottom}
+                                    queueId={queuedBubbleIds.get(it.id)?.id}
+                                    queueNext={queuedBubbleIds.get(it.id)?.next}
+                                    queueActions={queueActions}
+                                    shellActions={shellActions}
+                                    {...(it.kind === "pr_card"
+                                      ? {
+                                          prAnswer: prAnswerById.get(it.id),
+                                          running,
+                                          onPrShip: shipPr,
+                                          onPrRequestChanges: requestPrChanges,
+                                        }
+                                      : {})}
+                                  />
+                                );
+                                // Zero-height landing spot for "You have new chats". A flat
+                                // keyed list, so rows never remount when it comes and goes.
+                                const rows = row ? [row] : [];
+                                return it.id === firstNewId
+                                  ? [
+                                      <div
+                                        key="new-marker"
+                                        ref={newMarkerRef}
+                                        className="transcript-new-marker"
+                                        aria-hidden="true"
+                                      />,
+                                      ...rows,
+                                    ]
+                                  : rows;
+                              })}
+                            </LatestToolsContext.Provider>
+                          </LiveTextContext.Provider>
+                        </PromptSendProvider>
+                      </PlaySkinContext.Provider>
+                      {/* Under the reply being written: GG's, or a manual @Ken reply's
+                        (an automatic review stays GG's). Play's agent acts it out. */}
+                      {playSkin && !(!running && !sending && kenWorking) ? (
+                        <PlayWorkingLine
+                          // Another thread never inherits this one's done beat.
+                          key={openSessionPath ?? "play"}
+                          active={running || sending}
+                          face={playSkin.agent}
+                          items={items}
+                          startedAt={barActivity.startedAt ?? runStartedAt}
+                          state={workingState}
+                          sending={running ? barActivity.startedAt === null : sending}
+                        />
+                      ) : (
+                        <WorkingLineSlot
+                          active={running || sending || kenWorking}
+                          // Play's bubbles keep their time in their own foot: there the lane stays as air.
+                          folded={tailHasTimeLane && !playSkin}
+                          who={!running && !sending && kenWorking ? "ken" : "gg"}
+                          startedAt={
+                            !running && !sending && kenWorking
+                              ? kenRunStartTs
+                              : (barActivity.startedAt ?? runStartedAt)
+                          }
+                          state={workingState}
+                          sending={running ? barActivity.startedAt === null : sending}
+                          plan={
+                            workspaceMode === "code" && planTotal > 0
+                              ? { done: Math.min(planDone.size, planTotal), total: planTotal }
+                              : null
+                          }
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
+                {items.length > 0 && (
+                  <TranscriptJumpControls
+                    away={!following}
+                    hasNew={firstNewId !== null}
+                    // An open question is asked in the message box, always in view.
+                    askAt={null}
+                    onScrollToBottom={jumpToLatest}
+                    onJumpToNew={jumpToNew}
+                    onJumpToAsk={jumpToAsk}
+                  />
+                )}
+              </ModelNamesContext.Provider>
             </div>
 
             {/* The dock: everything below the conversation, floating over its
           bottom edge so messages scroll on behind it through a frost (the
           title bar's, mirrored). The transcript reserves the dock's height as
           padding (--dock-h, kept current by a ResizeObserver). */}
+            <SelectionActions
+              rootRef={scrollRef}
+              onQuote={quoteSelection}
+              onAttach={attachSelection}
+            />
             <div ref={dockRef} className="dock">
               {/* Sub-agents walk on top of the pinned region as critters; the lane
           opens (pushing the chat up) only while one is out. */}
               <AsciiLane groups={critterGroups} />
               <div ref={liveRegionRef} className="liveregion"></div>
+              {!playShown && (
+                <WaitingStrip
+                  plan={waitingPlan}
+                  tasks={tasks}
+                  helpers={waitingHelpers}
+                  onOpenDetails={openTaskDetails}
+                />
+              )}
               {keepDeck(
                 <Deck
                   state={state}

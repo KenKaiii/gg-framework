@@ -203,3 +203,126 @@ describe("stopping a run", () => {
     expect(stopSource("{nope")).toBeNull();
   });
 });
+
+describe("queued message choices", () => {
+  const response = () => {
+    const out = { status: 0, body: "" };
+    const res = {
+      headersSent: false,
+      writeHead: vi.fn((code: number) => {
+        out.status = code;
+        return res;
+      }),
+      end: vi.fn((body: string) => {
+        out.body = body;
+      }),
+    };
+    return { res, out };
+  };
+
+  it("switches a queued message to the next turn and tells every client", async () => {
+    const setQueuedMessageMode = vi.fn(() => true);
+    const queued = [{ id: "q1", text: "later", next: true }];
+    const ctx = {
+      session: { setQueuedMessageMode, listQueuedMessages: () => queued },
+      broadcast: vi.fn(),
+    };
+    const { res, out } = response();
+    handleRunControlRoutes(
+      ctx as unknown as SessionRouteContext,
+      request('{"id":"q1","mode":"next"}'),
+      res as unknown as http.ServerResponse,
+      "/queued/mode",
+      "POST",
+    );
+    await vi.waitFor(() => expect(res.end).toHaveBeenCalled());
+    expect(setQueuedMessageMode).toHaveBeenCalledWith("q1", "next");
+    expect(JSON.parse(out.body)).toEqual({ changed: true, queued });
+    expect(ctx.broadcast).toHaveBeenCalledWith("queued", { count: 1, messages: queued });
+  });
+
+  it("refuses an unknown mode", async () => {
+    const ctx = { session: { setQueuedMessageMode: vi.fn() }, broadcast: vi.fn() };
+    const { res, out } = response();
+    handleRunControlRoutes(
+      ctx as unknown as SessionRouteContext,
+      request('{"id":"q1","mode":"later"}'),
+      res as unknown as http.ServerResponse,
+      "/queued/mode",
+      "POST",
+    );
+    await vi.waitFor(() => expect(res.end).toHaveBeenCalled());
+    expect(out.status).toBe(400);
+    expect(ctx.session.setQueuedMessageMode).not.toHaveBeenCalled();
+  });
+
+  it("send now stops the run without draining the queue and runs it next", async () => {
+    const persistAppMarker = vi.fn(async () => {});
+    const drainQueue = vi.fn(() => "");
+    const setQueuedMessageMode = vi.fn(() => true);
+    const ctx = {
+      running: true,
+      autopilotActive: false,
+      taskRunAll: false,
+      autopilotCancelled: false,
+      stopFixAll: vi.fn(),
+      runLifecycle: {
+        running: true,
+        generation: 1,
+        state: "idle",
+        cancel: vi.fn(async () => {
+          ctx.running = false;
+          return { status: "cancelled" };
+        }),
+      },
+      pendingCancelDrain: null,
+      session: {
+        drainQueue,
+        persistAppMarker,
+        setQueuedMessageMode,
+        listQueuedMessages: () => [{ id: "q2", text: "now", next: true }],
+      },
+      broadcast: vi.fn(),
+      runStrandedQueue: vi.fn(async () => {}),
+      CANCEL_TIMEOUT_MS: 1000,
+      trophies: { count: vi.fn(async () => {}) },
+      sessionId: "s",
+      goal: null,
+    };
+    const { res, out } = response();
+    handleRunControlRoutes(
+      ctx as unknown as SessionRouteContext,
+      request('{"id":"q2"}'),
+      res as unknown as http.ServerResponse,
+      "/queued/send-now",
+      "POST",
+    );
+    await vi.waitFor(() => expect(res.end).toHaveBeenCalled());
+    expect(JSON.parse(out.body)).toEqual({ sent: true });
+    expect(setQueuedMessageMode).toHaveBeenCalledWith("q2", "next", { front: true });
+    expect(drainQueue).not.toHaveBeenCalled();
+    expect(persistAppMarker).toHaveBeenCalledWith("run_stopped", { source: "send_now" });
+    expect(ctx.runStrandedQueue).toHaveBeenCalled();
+  });
+
+  it("send now does nothing for a message that already went in", async () => {
+    const ctx = {
+      running: true,
+      runLifecycle: { cancel: vi.fn() },
+      session: { setQueuedMessageMode: () => false, listQueuedMessages: () => [] },
+      broadcast: vi.fn(),
+      runStrandedQueue: vi.fn(),
+    };
+    const { res, out } = response();
+    handleRunControlRoutes(
+      ctx as unknown as SessionRouteContext,
+      request('{"id":"q9"}'),
+      res as unknown as http.ServerResponse,
+      "/queued/send-now",
+      "POST",
+    );
+    await vi.waitFor(() => expect(res.end).toHaveBeenCalled());
+    expect(JSON.parse(out.body)).toEqual({ sent: false, queued: [] });
+    expect(ctx.runLifecycle.cancel).not.toHaveBeenCalled();
+  });
+});

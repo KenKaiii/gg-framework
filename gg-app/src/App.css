@@ -76,11 +76,20 @@
   --stop-fill-hi: #e44c4c;
   --secondary: #dfe5eb;
   --info: #62e8d8;
-  /* The sidebar's app-update key: a requested phosphor green with black ink
-     (10:1); hover lightens, so the ink only gains contrast. */
-  --update-fill: #46d17f;
-  --update-fill-hi: #62dc94;
-  --on-update-fill: #050806;
+  /* App updates wear the logo: its dot blue with near-black ink, and while
+     downloading its dark plate with the dots filling in. */
+  --update-fill: #58a6fa;
+  --update-fill-hi: #6cb3ff;
+  --on-update-fill: #06101c;
+  --update-plate: #18191c;
+  --on-update-plate: #b5d8ff;
+  --update-dot: #58a6fa;
+  --update-dot-shine: #b5d8ff;
+  --update-dot-off: rgb(88 166 250 / 0.2);
+  --update-dot-next: rgb(88 166 250 / 0.55);
+  /* The launch splash's face, in the logo's dots; fresh grains land in its shine. */
+  --splash-ink: #58a6fa;
+  --splash-hot: #b5d8ff;
 
   /* Ambient glow behind the window at rest: neutral slate, so red only shows
      while the agent works. */
@@ -151,11 +160,20 @@
   --stop-fill-hi: #cc2f22;
   --secondary: #14171b;
   --info: #0b6b62;
-  /* Deeper than dark's green so the key still reads on a light sidebar;
-     black ink stays 7.9:1, and 6.8:1 on the hover. */
-  --update-fill: #36b86b;
-  --update-fill-hi: #2fab61;
-  --on-update-fill: #050806;
+  /* The logo's deeper bottom-row blue, so the key still reads on a light
+     sidebar; the plate stays the logo's own dark in both themes. */
+  --update-fill: #4f95e1;
+  --update-fill-hi: #58a6fa;
+  --on-update-fill: #06101c;
+  --update-plate: #18191c;
+  --on-update-plate: #b5d8ff;
+  --update-dot: #58a6fa;
+  --update-dot-shine: #b5d8ff;
+  --update-dot-off: rgb(88 166 250 / 0.22);
+  --update-dot-next: rgb(88 166 250 / 0.55);
+  /* Light: hot grains land darker, as --heat does here. */
+  --splash-ink: #3a7fcf;
+  --splash-hot: #1f5fa8;
 
   --glow: #a9b0ba;
 
@@ -456,6 +474,16 @@
      session that needs you keeps it. */
   --heat: #ff7a59;
   --heat-bloom: rgb(255 122 89 / 0.45);
+  /* Reasoning levels: grey off, then the logo's blue from deep to pale, coral at
+     Max. Each holds 4.5:1 on the panel, since the level's label wears it.
+     (#6b93c4 is the plan's #5b86b8, lifted to pass.) */
+  --think-off: var(--text-dim);
+  --think-minimal: #6b93c4;
+  --think-low: #4f95e1;
+  --think-medium: #58a6fa;
+  --think-high: #86bdfb;
+  --think-xhigh: #b5d8ff;
+  --think-max: var(--heat);
   --on-heat: #14161a;
   /* The older surfaces, retuned from navy to the Studio's neutral greys so
      every screen and modal follows; keys lose their raised edges. */
@@ -504,6 +532,14 @@
   /* Darker on paper, so it holds 4.5:1 on the glass and the panel. */
   --heat: #b23a1c;
   --heat-bloom: transparent;
+  /* Reasoning levels on paper: the same blue, deepening as it rises. */
+  --think-off: var(--text-dim);
+  --think-minimal: #4a6a8f;
+  --think-low: #2f6aa8;
+  --think-medium: #1d5fae;
+  --think-high: #174f96;
+  --think-xhigh: #0f3f80;
+  --think-max: var(--heat);
   --on-heat: #ffffff;
   --bg: #e9ecef;
   --bg-wash: none;
@@ -3539,6 +3575,40 @@ select {
   align-items: center;
   gap: var(--space-2);
   white-space: nowrap;
+}
+/* Send now / Send next / Edit: quiet text buttons beside the label, shown on
+   hover or focus (always on touch), faded rather than hidden so they stay
+   reachable from the keyboard. */
+.queued-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  opacity: 0;
+  transition: opacity var(--t-fast);
+}
+.user-msg.queued:hover .queued-actions,
+.queued-tag:focus-within .queued-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .queued-actions {
+    opacity: 1;
+  }
+}
+.queued-action {
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-2);
+  font-family: var(--sans);
+  font-size: var(--fs-xs);
+  line-height: 1;
+  color: inherit;
+  cursor: pointer;
+  transition: color var(--t-fast);
+}
+.queued-action:hover {
+  color: var(--bright);
 }
 /* Buttons don't inherit ink; take the bubble's, so the dimmed queued bubble
    dims its cancel with it. Hover turns it the error red (.queued-cancel:hover). */
@@ -6981,16 +7051,18 @@ img.user-img[data-sized] {
   opacity: 0;
   transition: opacity 360ms var(--ease-out);
 }
+/* The logo's blue: the face settles in it and fresh grains land in its shine. */
 .boot-gg {
-  color: var(--bright);
+  --heat: var(--splash-hot);
+  color: var(--splash-ink);
 }
 /* Waiting: a slow band of light across the settled letters. */
 .boot-gg.boot-shimmer {
   background: linear-gradient(
       100deg,
-      color-mix(in srgb, var(--bright) 62%, transparent) 40%,
-      var(--bright) 50%,
-      color-mix(in srgb, var(--bright) 62%, transparent) 60%
+      color-mix(in srgb, var(--splash-ink) 62%, transparent) 40%,
+      var(--splash-hot) 50%,
+      color-mix(in srgb, var(--splash-ink) 62%, transparent) 60%
     )
     0 0 / 300% 100%;
   -webkit-background-clip: text;
@@ -7011,7 +7083,7 @@ img.user-img[data-sized] {
   .boot-gg.boot-shimmer {
     animation: none;
     background: none;
-    color: var(--bright);
+    color: var(--splash-ink);
   }
 }
 
@@ -7063,4 +7135,25 @@ img.user-img[data-sized] {
   .hold-quit::before {
     animation: none;
   }
+}
+
+/* Where the model changed mid-chat: a quiet centred divider. The rules sit
+   on the text's baseline and rise half an x-height, so they meet the middle of
+   the lowercase letters; centring on the line box put them at cap height and
+   the words read low. */
+.model-switch-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.model-switch-line::before,
+.model-switch-line::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--border);
+  transform: translateY(calc(0.5px - 0.5ex));
 }

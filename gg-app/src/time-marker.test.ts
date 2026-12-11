@@ -93,6 +93,14 @@ describe("decodeFrame", () => {
     expect(levels[text.indexOf("3")]).toBe(3);
   });
 
+  it("gives words set narrower than the rule's cells longer rules", () => {
+    const mono = markerLayout(60, label);
+    const sans = markerLayout(60, label, (words) => words.length * 0.75);
+    expect(sans.text).toBe(label.long);
+    expect(sans.nL + sans.nR).toBeGreaterThan(mono.nL + mono.nR);
+    expect(Math.abs(sans.nL - sans.nR)).toBeLessThanOrEqual(1);
+  });
+
   it("falls back to just the time when the column is narrow", () => {
     expect(markerLayout(24, label).text).toBe("11:18 AM");
     expect(markerLayout(4, label).cols).toBe(12);

@@ -1,4 +1,6 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useContext, useLayoutEffect, useRef, useState } from "react";
+import { ModelNamesContext } from "./model-switch";
+import { modelShortName } from "./model-name";
 import { reservedImageProps } from "./image-size";
 import { FileIcon } from "./FileIcon";
 import { SolarIcon } from "./SolarIcon";
@@ -281,7 +283,8 @@ export const TranscriptRow = memo(function TranscriptRow({
   errorModelPicker,
   onContentGrow,
   queueId,
-  onCancelQueued,
+  queueNext = false,
+  queueActions,
   shellActions,
   prAnswer,
   running,
@@ -306,7 +309,9 @@ export const TranscriptRow = memo(function TranscriptRow({
   errorModelPicker?: React.ReactNode;
   onContentGrow?: () => void;
   queueId?: string;
-  onCancelQueued?: (id: string) => void;
+  /** That queued message waits for the next turn instead of steering this one. */
+  queueNext?: boolean;
+  queueActions?: QueueActions;
   shellActions?: ShellActions;
   prAnswer?: PrReply;
   running?: boolean;
@@ -348,7 +353,8 @@ export const TranscriptRow = memo(function TranscriptRow({
       errorModelPicker={errorModelPicker}
       onContentGrow={onContentGrow}
       queueId={queueId}
-      onCancelQueued={onCancelQueued}
+      queueNext={queueNext}
+      queueActions={queueActions}
       shellActions={shellActions}
       prAnswer={prAnswer}
       running={running}
@@ -376,13 +382,41 @@ export const TranscriptRow = memo(function TranscriptRow({
   );
 });
 
+/** "Switched from Opus 5.5 to Sol 6.2": a quiet divider where the model changed. */
+function ModelSwitchLine({ from, to }: { from: string; to: string }): React.ReactElement {
+  const models = useContext(ModelNamesContext);
+  return (
+    <div className="model-switch-line" role="note">
+      <span>
+        Switched from {modelShortName(models, from)} to {modelShortName(models, to)}
+      </span>
+    </div>
+  );
+}
+
+/** What a queued bubble's buttons do with its sidecar queue entry. */
+export interface QueueActions {
+  cancel: (id: string) => void;
+  setMode: (id: string, mode: "steer" | "next") => void;
+  sendNow: (id: string) => void;
+  /** Take it off the queue and put its text back in the draft. */
+  edit: (id: string, text: string) => void;
+}
+
 /** The user's bubble: a command chip, Ken's "Sent to GG Coder", or the message. */
 function userBubble(
   item: Extract<Item, { kind: "user" }>,
-  queueId: string | undefined,
-  onCancelQueued: ((id: string) => void) | undefined,
+  queue: { id: string | undefined; next: boolean; actions: QueueActions | undefined },
   skin: PlaySkin | null = null,
 ): React.ReactElement {
+  const queueId = queue.id;
+  const actions = item.queued && queueId !== undefined ? queue.actions : undefined;
+  // The draft holds text only, so a message with files can't go back into it.
+  const editable =
+    !item.images?.length &&
+    !item.attachments?.length &&
+    !item.files?.length &&
+    !item.skills?.length;
   if (item.kenSent) {
     // Sent from a Ken "Send to GG Coder" button: show a shimmering "Sent to GG
     // Coder" in Ken's color (like a slash command shows `/name`), not the
@@ -421,22 +455,68 @@ function userBubble(
           from screen readers as soon as the message stops actually being
           queued, since the remaining frames are decoration. */}
       {(item.queued || item.promoted) && (
-        <span
-          className="queued-tag"
-          aria-hidden={item.promoted}
-          title="Sends at the agent's next turn"
-        >
-          <span className="queued-pill">queued</span>
-          {item.queued && queueId !== undefined && onCancelQueued && (
-            <button
-              type="button"
-              className="queued-cancel"
-              title="Cancel this queued message"
-              aria-label="Cancel queued message"
-              onClick={() => onCancelQueued(queueId)}
-            >
-              <SolarIcon name="close" />
-            </button>
+        <span className="queued-tag" aria-hidden={item.promoted}>
+          <span
+            className="queued-pill"
+            title={
+              queue.next
+                ? "Sends as its own turn once the agent finishes"
+                : "Goes to the agent at its next step"
+            }
+          >
+            {queue.next ? "next turn" : "queued"}
+          </span>
+          {actions && queueId !== undefined && (
+            <>
+              <span className="queued-actions">
+                <button
+                  type="button"
+                  className="queued-action"
+                  title="Stop the agent and send this now"
+                  onClick={() => actions.sendNow(queueId)}
+                >
+                  Send now
+                </button>
+                {queue.next ? (
+                  <button
+                    type="button"
+                    className="queued-action"
+                    title="Give this to the agent at its next step"
+                    onClick={() => actions.setMode(queueId, "steer")}
+                  >
+                    Steer
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="queued-action"
+                    title="Hold this until the agent finishes, then send it as its own turn"
+                    onClick={() => actions.setMode(queueId, "next")}
+                  >
+                    Send next
+                  </button>
+                )}
+                {editable && (
+                  <button
+                    type="button"
+                    className="queued-action"
+                    title="Take this off the queue and put it back in the message box"
+                    onClick={() => actions.edit(queueId, item.text)}
+                  >
+                    Edit
+                  </button>
+                )}
+              </span>
+              <button
+                type="button"
+                className="queued-cancel"
+                title="Cancel this queued message"
+                aria-label="Cancel queued message"
+                onClick={() => actions.cancel(queueId)}
+              >
+                <SolarIcon name="close" />
+              </button>
+            </>
           )}
         </span>
       )}
@@ -480,7 +560,8 @@ function TranscriptRowBody({
   errorModelPicker,
   onContentGrow,
   queueId,
-  onCancelQueued,
+  queueNext = false,
+  queueActions,
   shellActions,
   prAnswer,
   running,
@@ -500,9 +581,10 @@ function TranscriptRowBody({
   errorActive?: boolean;
   errorModelPicker?: React.ReactNode;
   onContentGrow?: () => void;
-  /** The sidecar queue entry this queued bubble is, while it can still be cancelled. */
+  /** The sidecar queue entry this queued bubble is, while it can still be changed. */
   queueId?: string;
-  onCancelQueued?: (id: string) => void;
+  queueNext?: boolean;
+  queueActions?: QueueActions;
   /** Run, cancel or stop the user's own `!` commands. */
   shellActions?: ShellActions;
   /** A PR card's answer, read from the user's later replies. */
@@ -549,7 +631,11 @@ function TranscriptRowBody({
         (item.attachments?.length ?? 0) > 0 ||
         (item.files?.length ?? 0) > 0 ||
         (item.skills?.length ?? 0) > 0;
-      const bubble = userBubble(item, queueId, onCancelQueued, skin);
+      const bubble = userBubble(
+        item,
+        { id: queueId, next: queueNext, actions: queueActions },
+        skin,
+      );
       if (!images && item.at === undefined && !timeMarker) return bubble;
       return (
         <div className="user-turn">
@@ -654,6 +740,8 @@ function TranscriptRowBody({
         </div>
       );
     }
+    case "model_switch":
+      return <ModelSwitchLine from={item.from} to={item.to} />;
     case "info":
       return (
         <div className="line info" style={{ color: theme.textDim }}>

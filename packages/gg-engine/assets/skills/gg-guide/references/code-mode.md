@@ -6,6 +6,8 @@
 - Mentioning files with @
 - Attaching images and files
 - Sending while GG is busy
+- Quoting or attaching text from the chat
+- What's waiting
 - Stopping a run
 - Running your own commands with !
 - Working across more than one folder
@@ -27,6 +29,7 @@
 - Working line and working beam
 - Sub-agents
 - Notices in the transcript
+- Model switches in the chat
 - Moving around the transcript
 - Common questions
 
@@ -60,6 +63,26 @@ A Code-mode window is one session on one project folder. You type in the compose
 - You can keep typing during a run. Enter queues the message instead of interrupting.
 - A queued message goes to GG at the next turn boundary, not after the whole run ends. It shows in the chat dimmed, with a **queued** label above it.
 - To cancel a queued message, click the x next to its label (**Cancel this queued message**). Each queued message has its own x. A message that is already being delivered can't be cancelled.
+- Point at a queued message to see its buttons (on a touch screen they always show):
+  - **Send now** stops the run and sends this message straight away as a new turn. The chat notes that you stopped the run to send it.
+  - **Send next** holds it until GG finishes, then sends it as its own turn instead of steering the current one. Its label changes to **next turn**. **Steer** switches it back.
+  - **Edit** takes it off the queue and puts its text back in the message box. It isn't offered for a message with attachments.
+- If you press Stop, every queued message, including held ones, goes back into the message box.
+
+## Quoting or attaching text from the chat
+
+- Select text in the chat and a small bar appears by it with **Quote** and **Attach**.
+- **Quote** adds the text to your message as a Markdown quote (`> ` lines), with a blank line under it to write your reply.
+- **Attach** adds it as a file named `selection.md`, which GG can open and read.
+- The bar hides when you clear the selection, press Escape or click elsewhere. It doesn't appear for text in the message box or other inputs.
+
+## What's waiting
+
+- A one-line strip above the message box sums up what's still going, for example "Plan 3 of 7 · 2 running · 1 stopped". It only shows when there's something in it. Click it to unfold or fold it; the app remembers your choice.
+- **Plan**: the approved plan's steps, with done ones ticked and the current one bright. When every step is done it says **All done**, and **Dismiss** hides it until the next plan.
+- **Running**: background processes GG started, with how long each has run. **Stop** stops one, **Stop all** stops them all, and **Details** opens the full **Background tasks** list. "N finished" shows the ones that ended cleanly; **Clear** hides them.
+- **Helpers**: sub-agents at work, with what each is doing now.
+- **Stopped**: background processes that exited with an error, with their exit code. **Dismiss** hides one.
 
 ## Stopping a run
 
@@ -257,6 +280,11 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 - Compaction: when the context is compacted, a line led by a critter silhouette shows it working and then done.
 - Hooks: when a project hook steps in, a shimmering line led by a critter says what it's doing, for example "A critter is running the project's checks…". Others cover reviewing the work, re-checking new edits, checking that tests weren't weakened, breaking out of a loop, or re-reading the request after compaction. They are informational; no action is needed.
 
+## Model switches in the chat
+
+- When you change the model partway through a conversation, a quiet line in the chat marks the spot, for example "Switched from Opus 5.5 to Sol 6.2". It's there live and when you reopen the conversation.
+- Switching several times in a row without sending a message shows one line, from the first model to the latest. Switching back to where you started removes it.
+
 ## Moving around the transcript
 
 - After you scroll up, **Scroll to bottom** appears in the corner.
@@ -289,6 +317,12 @@ Q: Does GG see my command output?
 A: Yes, with your next message. The block shows **Shared with GG** once it has been sent.
 Q: Can I send a message while GG is working?
 A: Yes. It is queued and delivered at the next turn boundary. Click its x to cancel it.
+Q: Can I make a queued message wait until GG is done, or send it right away?
+A: Point at it and click **Send next** to hold it for its own turn, or **Send now** to stop the run and send it at once.
+Q: How do I reply to one part of GG's answer?
+A: Select that text in the chat and click **Quote**. It goes into your message as a quote.
+Q: Where did the background tasks key go?
+A: Running processes now show in the strip above the message box. Unfold it and click **Details** for the full list.
 Q: How do I stop GG?
 A: Click the square send button (**Stop the run**) or press Esc.
 Q: How do I reference a file?

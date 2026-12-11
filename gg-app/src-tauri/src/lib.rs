@@ -221,6 +221,8 @@ pub fn run() {
             commands::agent::agent_kill_task,
             commands::agent::agent_import_transcript,
             commands::agent::agent_cancel_queued,
+            commands::agent::agent_queued_mode,
+            commands::agent::agent_queued_send_now,
             commands::agent::agent_radio_state,
             commands::agent::agent_radio_set,
             commands::agent::agent_radio_volume,

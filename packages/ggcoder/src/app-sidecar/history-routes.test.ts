@@ -364,6 +364,55 @@ describe("/history stopped runs", () => {
   });
 });
 
+describe("/history model switches", () => {
+  it("puts back a line where the model changed", async () => {
+    const { handleHistoryRoutes } = await import("./history-routes.js");
+    const messages = [
+      { role: "user", content: "start" },
+      { role: "assistant", content: [{ type: "text", text: "Started." }] },
+      { role: "user", content: "go on" },
+    ];
+    const ctx = {
+      session: {
+        getMessages: () => messages,
+        getMessageTime: () => undefined,
+        getKenTurns: () => [],
+        getAutopilotMarkers: () => [],
+        getAppMarkers: () => [
+          {
+            version: 1,
+            kind: "model_switch",
+            afterMessageCount: 2,
+            data: { from: "claude-opus-5-5", to: "gpt-5", provider: "openai" },
+          },
+        ],
+        loadCustomCommands: async () => [],
+      },
+    } as unknown as Parameters<typeof handleHistoryRoutes>[0];
+    const body = await new Promise<string>((resolve) => {
+      const res = { writeHead: () => {}, end: resolve } as unknown as Parameters<
+        typeof handleHistoryRoutes
+      >[2];
+      handleHistoryRoutes(
+        ctx,
+        {} as Parameters<typeof handleHistoryRoutes>[1],
+        res,
+        "/history",
+        "GET",
+      );
+    });
+    const rows = (JSON.parse(body) as { history: Array<{ text: string; modelSwitch?: unknown }> })
+      .history;
+    expect(rows.map((r) => (r.modelSwitch ? "switch" : r.text))).toEqual([
+      "start",
+      "Started.",
+      "switch",
+      "go on",
+    ]);
+    expect(rows[2]?.modelSwitch).toEqual({ from: "claude-opus-5-5", to: "gpt-5" });
+  });
+});
+
 describe("parsePlayBubble", () => {
   it("restores a Play message or reply label from a user bubble's hint", () => {
     expect(parsePlayBubble({ playMessage: { from: "Lead", messageId: "m1" } })).toEqual({

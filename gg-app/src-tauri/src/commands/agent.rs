@@ -596,6 +596,47 @@ pub(crate) async fn agent_cancel_queued(
     sidecar_json(res).await
 }
 
+/// Proxy: switch a queued message between steering this turn (`steer`) and
+/// waiting for the next one (`next`). Returns `{ changed, queued }`.
+#[tauri::command]
+pub(crate) async fn agent_queued_mode(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+    mode: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/queued/mode", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({ "id": id, "mode": mode }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+/// Proxy: stop the run and send this queued message as a fresh turn.
+/// Returns `{ sent }`.
+#[tauri::command]
+pub(crate) async fn agent_queued_send_now(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/queued/send-now", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({ "id": id }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
 /// Proxy: stop a background task by id. Returns `{ message }`.
 #[tauri::command]
 pub(crate) async fn agent_kill_task(
