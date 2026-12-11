@@ -4,7 +4,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import type { PhonePairingPayload, RelayTokenGrant } from "@kenkaiiii/gg-protocol";
+import type { PhonePairingPayload, PhonePushPrefs, RelayTokenGrant } from "@kenkaiiii/gg-protocol";
 import {
   ed25519FromSecret,
   fromB64url,
@@ -31,6 +31,22 @@ export interface PhoneRecord {
   tokenHash: string;
   pairedAt: number;
   lastSeenAt: number | null;
+  /** Its push key (base64url, 32 bytes) and which pushes it wants; absent: no pushes. */
+  push?: PhonePush;
+}
+
+export interface PhonePush {
+  key: string;
+  prefs: PhonePushPrefs;
+}
+
+function parsePush(raw: unknown): PhonePush | undefined {
+  const p = raw as Partial<PhonePush> | undefined;
+  if (!p || typeof p.key !== "string" || !fromB64url(p.key, 32) || !p.prefs) return undefined;
+  const flags = ["enabled", "done", "ask", "sound"] as const;
+  if (!flags.every((k) => typeof p.prefs![k] === "boolean")) return undefined;
+  const { enabled, done, ask, sound } = p.prefs;
+  return { key: p.key, prefs: { enabled, done, ask, sound } };
 }
 
 interface PhoneFile {
@@ -111,12 +127,16 @@ function parseFile(raw: string): PhoneFile | null {
       v: 1,
       relay: typeof f.relay === "string" ? validRelayUrl(f.relay) : null,
       identity: f.identity,
-      phones: phones.map((p) => ({
-        ...p,
-        platform: typeof p.platform === "string" ? p.platform : "unknown",
-        pairedAt: typeof p.pairedAt === "number" ? p.pairedAt : 0,
-        lastSeenAt: typeof p.lastSeenAt === "number" ? p.lastSeenAt : null,
-      })),
+      phones: phones.map(({ push, ...p }) => {
+        const valid = parsePush(push);
+        return {
+          ...p,
+          platform: typeof p.platform === "string" ? p.platform : "unknown",
+          pairedAt: typeof p.pairedAt === "number" ? p.pairedAt : 0,
+          lastSeenAt: typeof p.lastSeenAt === "number" ? p.lastSeenAt : null,
+          ...(valid ? { push: valid } : {}),
+        };
+      }),
     };
   } catch {
     return null;
@@ -323,6 +343,21 @@ export class PhoneRegistry {
       if (!kept) return;
       kept.lastSeenAt = now;
       await this.save();
+    });
+  }
+
+  /** A phone's push key and prefs; null turns its pushes off. False: no such phone or a bad key. */
+  async setPush(id: string, push: PhonePush | null): Promise<boolean> {
+    const valid = push === null ? null : parsePush(push);
+    if (push !== null && !valid) return false;
+    if (!this.data.phones.some((x) => x.id === id)) return false;
+    return this.change(() => {
+      // Unpaired from the other GG Coder meanwhile: nothing to keep.
+      const p = this.data.phones.find((x) => x.id === id);
+      if (!p) return false;
+      if (valid) p.push = valid;
+      else delete p.push;
+      return true;
     });
   }
 

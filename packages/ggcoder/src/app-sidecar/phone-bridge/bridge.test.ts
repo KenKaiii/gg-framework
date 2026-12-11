@@ -29,6 +29,7 @@ import {
 import { startPhoneBridge, type PhoneBridge, type PhoneSessionHost } from "./bridge.js";
 import { PhoneRegistry } from "./pairing.js";
 import { Reassembler, splitFrame } from "./frames.js";
+import { openPush } from "./push.js";
 
 // ── A relay in memory, speaking the real relay's frames ─────────────────────
 class FakeRelay {
@@ -37,8 +38,12 @@ class FakeRelay {
   clients = new Map<string, FakeClient>();
   seq = 0;
   hostAuthed = false;
+  pushes: { to: string; sealed: string; sound: string | null; collapse: string }[] = [];
   fromHost(frame: Record<string, unknown>) {
     switch (frame.t) {
+      case "push":
+        this.pushes.push(frame as unknown as (typeof this.pushes)[number]);
+        return;
       case "auth": {
         const ok = ed25519.verify(
           fromB64url(frame.sig as string, 64)!,
@@ -245,11 +250,16 @@ class TestPhone {
 // ── Sessions the daemon would hold ─────────────────────────────────────────
 const PLAY: PlayState = { channels: [], requests: [] };
 
-function fakeHost(): PhoneSessionHost & { held: Map<string, Set<string>> } {
+function fakeHost(): PhoneSessionHost & {
+  held: Map<string, Set<string>>;
+  status: Map<string, PhoneLiveSession["status"]>;
+} {
   const held = new Map<string, Set<string>>();
+  const status = new Map<string, PhoneLiveSession["status"]>();
   let n = 0;
   return {
     held,
+    status,
     playState: async () => PLAY,
     open: async (req, holder) => {
       const id = req.cwd === os.homedir() ? `home${++n}` : "s1";
@@ -269,7 +279,7 @@ function fakeHost(): PhoneSessionHost & { held: Map<string, Set<string>> } {
         mode: "code",
         chatAgent: "general",
         title: null,
-        status: "idle",
+        status: status.get(id) ?? "idle",
         window: false,
         phone: (held.get(id)?.size ?? 0) > 0,
       })),
@@ -280,6 +290,7 @@ let dir: string;
 let bridge: PhoneBridge;
 let relay: FakeRelay;
 let host: ReturnType<typeof fakeHost>;
+let skew = 0;
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "gg-bridge-"));
@@ -287,7 +298,9 @@ beforeEach(async () => {
   relay = new FakeRelay();
   FakeSocket.relay = relay;
   host = fakeHost();
+  skew = 0;
   bridge = await startPhoneBridge({
+    now: () => Date.now() + skew,
     file: path.join(dir, "phone.json"),
     daemon: { port, token: TOKEN },
     host,
@@ -536,5 +549,105 @@ describe("phone bridge", () => {
     expect(host.holds("s1", `phone:${welcome.device!.id}`)).toBe(true);
     await new Promise((r) => setTimeout(r, 120));
     expect(host.holds("s1", `phone:${welcome.device!.id}`)).toBe(false);
+  });
+});
+
+describe("push notifications", () => {
+  const key = new Uint8Array(32).fill(7);
+  const prefs = { enabled: true, done: true, ask: true, sound: true };
+
+  /** The bridge's live feed looks again whenever a phone opens a session. */
+  const tick = (phone: TestPhone, id: number) =>
+    phone.req(id, "POST", "/phone/open", { body: { cwd: "/p" } });
+
+  async function withPushes(p = prefs) {
+    const paired = await pairPhone();
+    const r = await paired.phone.req(1, "POST", "/phone/push", {
+      body: { key: toB64url(key), prefs: p },
+    });
+    expect(r.status).toBe(200);
+    await tick(paired.phone, 2);
+    return paired;
+  }
+
+  it("a long run finishing and a question each push a sealed note to the phone's token hash", async () => {
+    const { phone, welcome } = await withPushes();
+    host.status.set("s1", "run");
+    await tick(phone, 3);
+    skew += 20_000;
+    host.status.set("s1", "idle");
+    await tick(phone, 4);
+    host.status.set("s1", "ask");
+    await tick(phone, 5);
+    expect(relay.pushes.map((p) => [p.to, p.sound])).toEqual([
+      [tokenHash(welcome.device!.token), "done"],
+      [tokenHash(welcome.device!.token), "ask"],
+    ]);
+    expect(openPush(key, relay.pushes[0]!.sealed)).toMatchObject({
+      v: 1,
+      k: "done",
+      t: "p",
+      b: "Finished. Tap to see what it did.",
+      cwd: "/p",
+    });
+    expect(relay.pushes[0]!.collapse).toMatch(/^[0-9a-f]{32}$/);
+    expect(JSON.stringify(relay.pushes)).not.toContain("/p");
+  });
+
+  it("short runs and turned-off kinds don't push; sound follows the pref", async () => {
+    const { phone } = await withPushes({ ...prefs, ask: false, sound: false });
+    host.status.set("s1", "run");
+    await tick(phone, 3);
+    host.status.set("s1", "idle");
+    await tick(phone, 4);
+    host.status.set("s1", "ask");
+    await tick(phone, 5);
+    expect(relay.pushes).toEqual([]);
+    host.status.set("s1", "run");
+    await tick(phone, 6);
+    skew += 20_000;
+    host.status.set("s1", "idle");
+    await tick(phone, 7);
+    expect(relay.pushes.map((p) => p.sound)).toEqual([null]);
+  });
+
+  it("each new Play request pushes its question once", async () => {
+    const { phone } = await withPushes();
+    const request = (askId: string, sessionId: string) => ({
+      sessionId,
+      channelId: "web",
+      project: "/work/site",
+      sessionPath: `/s/${sessionId}.jsonl`,
+      askId,
+      questions: [{ id: "q", question: "Ship it?", kind: "confirm" as const }],
+    });
+    const channel = { id: "web", name: "Website" } as PlayState["channels"][number];
+    bridge.pushPlay({ channels: [channel], requests: [request("a1", "x1")] });
+    bridge.pushPlay({ channels: [channel], requests: [request("a1", "x1"), request("a2", "x2")] });
+    bridge.pushPlay({ channels: [channel], requests: [request("a1", "x1"), request("a2", "x2")] });
+    expect(relay.pushes).toHaveLength(2);
+    expect(openPush(key, relay.pushes[1]!.sealed)).toMatchObject({
+      k: "ask",
+      t: "Website",
+      b: "site asks: Ship it?",
+      s: "/s/x2.jsonl",
+      ch: "web",
+      cwd: "/work/site",
+    });
+    void phone;
+  });
+
+  it("refuses a bad key, and a null key turns pushes off", async () => {
+    const { phone } = await withPushes();
+    const bad = await phone.req(3, "POST", "/phone/push", { body: { key: "short", prefs } });
+    expect(bad.status).toBe(400);
+    expect(await phone.req(4, "POST", "/phone/push", { body: { key: null, prefs } })).toMatchObject(
+      {
+        status: 200,
+      },
+    );
+    host.status.set("s1", "ask");
+    await tick(phone, 5);
+    expect(relay.pushes).toEqual([]);
   });
 });

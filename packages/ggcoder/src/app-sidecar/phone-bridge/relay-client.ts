@@ -1,6 +1,12 @@
 // The daemon's single link to its relay room, as the host. Reconnects with
 // backoff; the room is ours because we sign its challenge.
-import type { HostToRelay, PhoneFrame, RelayToHost, RelayTokenGrant } from "@kenkaiiii/gg-protocol";
+import type {
+  HostToRelay,
+  PhoneFrame,
+  PushSound,
+  RelayToHost,
+  RelayTokenGrant,
+} from "@kenkaiiii/gg-protocol";
 import { signChallenge, type KeyPair } from "./crypto.js";
 import { splitFrame } from "./frames.js";
 
@@ -203,5 +209,11 @@ export class RelayHostClient {
 
   kick(client: string): void {
     this.raw({ t: "kick", c: client });
+  }
+
+  /** A sealed push to the phone with this token hash; the relay holds its device token. */
+  push(to: string, sealed: string, sound: PushSound | null, collapse: string): boolean {
+    if (!this.online) return false;
+    return this.raw({ t: "push", to, sealed, sound, collapse });
   }
 }

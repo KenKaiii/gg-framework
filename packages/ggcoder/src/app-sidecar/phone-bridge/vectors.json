@@ -53,5 +53,19 @@
     "room": "1be4dc61152434d5e61517b93731e693",
     "nonce": "challenge-nonce",
     "sig": "glfQIj9SHUwurho1Bvtfmh4tQGc_s89xdDTqkknr0NJwUFC8ON1j9_4GiC7Gn-373scM3XKXMse6MV-Tf_n8BA"
+  },
+  "push": {
+    "key": "8f0f6b2a4c1d9e3b7a5c2e4f6081a3c5e7092b4d6f8091a2b3c4d5e6f7081920",
+    "nonce": "0a1b2c3d4e5f60718293a4b5",
+    "aad": "gg-push/1",
+    "message": {
+      "v": 1,
+      "k": "done",
+      "t": "ggcoder-app",
+      "b": "Finished: add push notifications ✓",
+      "s": "/Users/me/.gg/sessions/abc.jsonl",
+      "cwd": "/Users/me/app"
+    },
+    "sealed": "ChssPU5fYHGCk6S1G0e5-SH01UcPJpv8wQBD6gbrVar3B9wgU-EkDiT2mU0QbcMBbITU1CfzI8cjQpNNvu61l6CUAXD7WpRI5VxEdva-L9FnvSzZTwx1RNf5qiewfnzsoCR0Q7JQOzp4CJ0zytR8RESSDx8KRHiKhUoj1cuxXQq05XGvzqmJfTVqKiEycVbS6QGnBisSPWS32FnyNCuFRDRSTckXMYrF"
   }
 }

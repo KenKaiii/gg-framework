@@ -37,7 +37,15 @@ export type HostToRelay =
   | { t: "tokens"; grants: RelayTokenGrant[] }
   | { t: "to"; c: string; d: PhoneFrame }
   /** Disconnect one client (a phone that was unpaired). */
-  | { t: "kick"; c: string };
+  | { t: "kick"; c: string }
+  /**
+   * A push to the phone whose relay token hashes to `to`. `sealed` is opaque to the
+   * relay (phone-bridge/push.ts); `sound`: which bundled sound, null for silent.
+   */
+  | { t: "push"; to: string; sealed: string; sound: PushSound | null; collapse?: string };
+
+/** The app's bundled notification sounds (gg-done.caf, gg-ask.caf). */
+export type PushSound = "done" | "ask";
 
 /** Relay → client. */
 export type RelayToClient =
@@ -47,10 +55,24 @@ export type RelayToClient =
   | { t: "error"; code: RelayErrorCode; message: string };
 
 /** Client → relay. */
-export type ClientToRelay = { t: "auth"; token: string } | { t: "msg"; d: PhoneFrame };
+export type ClientToRelay =
+  | { t: "auth"; token: string }
+  | { t: "msg"; d: PhoneFrame }
+  /**
+   * This phone's APNs device token, kept by the relay under its relay-token hash so
+   * the host can push without ever seeing it; `apns: null` stops pushes.
+   */
+  | { t: "push"; apns: string; env: "sandbox" | "production" }
+  | { t: "push"; apns: null };
 
 export type RelayErrorCode =
-  "bad_frame" | "unauthorized" | "too_large" | "host_replaced" | "no_host" | "kicked";
+  | "bad_frame"
+  | "unauthorized"
+  | "too_large"
+  | "host_replaced"
+  | "no_host"
+  | "kicked"
+  | "rate_limited";
 
 /** Largest WebSocket message either endpoint may send; bigger payloads go as chunks. */
 export type RelayMaxFrameBytes = 1_000_000;
@@ -190,6 +212,25 @@ export interface PhoneLiveSession {
   phone: boolean;
   /** A Play thread: its channel, and the project for a coder (null: the captain). */
   play?: { channelId: string; project: string | null };
+}
+
+/** Which pushes a phone wants; applied on the host before anything is sent. */
+export interface PhonePushPrefs {
+  enabled: boolean;
+  /** A run finished. */
+  done: boolean;
+  /** GG needs an answer: a question, a plan review, a Play request. */
+  ask: boolean;
+  sound: boolean;
+}
+
+/**
+ * POST /phone/push: the phone's push key (32 random bytes, base64url) and prefs.
+ * `key: null` turns pushes off and forgets the key.
+ */
+export interface PhonePushRequest {
+  key: string | null;
+  prefs: PhonePushPrefs;
 }
 
 /** POST /phone/open: a phone opens (or creates) a conversation. */

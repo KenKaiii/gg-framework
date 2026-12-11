@@ -144,3 +144,42 @@ describe("PhoneRegistry", () => {
     expect(third.record.name).toBe("Three");
   });
 });
+
+describe("push settings", () => {
+  it("keeps a phone's push key and prefs across loads, and drops them on null", async () => {
+    const reg = await PhoneRegistry.load(file);
+    await reg.setRelay("wss://relay.example.com");
+    const { record } = await reg.addPhone(
+      { pub: toB64url(newX25519().pub), name: "iPhone", platform: "ios" },
+      1,
+    );
+    const push = {
+      key: toB64url(new Uint8Array(32).fill(1)),
+      prefs: { enabled: true, done: false, ask: true, sound: true },
+    };
+    expect(await reg.setPush(record.id, push)).toBe(true);
+    expect((await PhoneRegistry.load(file)).phones()[0]!.push).toEqual(push);
+    expect(await reg.setPush(record.id, { ...push, key: "bad" })).toBe(false);
+    expect(await reg.setPush("nobody", push)).toBe(false);
+    await reg.setPush(record.id, null);
+    expect((await PhoneRegistry.load(file)).phones()[0]!.push).toBeUndefined();
+  });
+
+  // Regression: setPush saved its stale copy, bringing back a phone the other GG Coder unpaired.
+  it("never brings back a phone the other GG Coder unpaired", async () => {
+    const a = await PhoneRegistry.load(file);
+    await a.setRelay("wss://relay.example.com");
+    const { record } = await a.addPhone(
+      { pub: toB64url(newX25519().pub), name: "iPhone", platform: "ios" },
+      1,
+    );
+    const b = await PhoneRegistry.load(file);
+    await b.unpair(record.id);
+    const push = {
+      key: toB64url(new Uint8Array(32).fill(1)),
+      prefs: { enabled: true, done: true, ask: true, sound: false },
+    };
+    expect(await a.setPush(record.id, push)).toBe(false);
+    expect((await PhoneRegistry.load(file)).phones()).toEqual([]);
+  });
+});

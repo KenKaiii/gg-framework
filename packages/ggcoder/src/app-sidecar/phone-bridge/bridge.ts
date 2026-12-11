@@ -15,6 +15,8 @@ import type {
 import { PhoneLink } from "./link.js";
 import { createLiveFeed } from "./live.js";
 import { DEFAULT_RELAY, PhoneRegistry } from "./pairing.js";
+import { fromB64url } from "./crypto.js";
+import { createPushNotifier, parsePushPrefs, pushFrame, type PushNotice } from "./push.js";
 import { RelayHostClient } from "./relay-client.js";
 import {
   daemonRequest,
@@ -80,10 +82,26 @@ export async function startPhoneBridge(opts: PhoneBridgeOptions) {
   const linksOf = (phoneId: string) =>
     [...links.entries()].filter(([, s]) => s.link.phone?.id === phoneId);
 
+  const notifier = createPushNotifier({ now });
+
+  /** Each phone with pushes on gets its own sealed copy; phones watching still get it (they hide the banner). */
+  const sendPushes = (notices: PushNotice[]) => {
+    if (notices.length === 0 || !relay?.online) return;
+    for (const phone of registry.phones()) {
+      const key = phone.push ? fromB64url(phone.push.key, 32) : null;
+      if (!phone.push || !key) continue;
+      for (const n of notices) {
+        const frame = pushFrame(n, key, phone.push.prefs);
+        if (frame) relay.push(phone.tokenHash, frame.sealed, frame.sound, frame.collapse);
+      }
+    }
+  };
+
   const live = createLiveFeed({
     list: () => opts.host.live(),
     push: (sessions) => {
       for (const { link } of links.values()) if (link.authed) link.send({ t: "live", sessions });
+      sendPushes(notifier.live(sessions));
     },
   });
 
@@ -97,6 +115,7 @@ export async function startPhoneBridge(opts: PhoneBridgeOptions) {
       relay?.stop();
       relay = null;
       live.stop();
+      notifier.reset();
       return;
     }
     if (relay) return;
@@ -128,6 +147,11 @@ export async function startPhoneBridge(opts: PhoneBridgeOptions) {
     });
     relay.start();
     live.start();
+    // Requests already open aren't news: only ones that appear after this are pushed.
+    void opts.host.playState().then(
+      (state) => void notifier.play(state),
+      () => {},
+    );
   };
 
   const addLink = (client: string): LinkState => {
@@ -318,6 +342,21 @@ export async function startPhoneBridge(opts: PhoneBridgeOptions) {
       setTimeout(() => void control.unpair(id), 0);
       return { status: 200, body: { ok: true } };
     }
+    // The phone's push key and prefs (Settings › Notifications), or null to stop pushes.
+    if (msg.method === "POST" && msg.path === "/phone/push") {
+      const id = holder.slice("phone:".length);
+      const key = body.key;
+      if (key !== null && (typeof key !== "string" || !fromB64url(key, 32))) {
+        return { status: 400, body: { error: "key must be 32 bytes, base64url" } };
+      }
+      const ok = await registry.setPush(
+        id,
+        key === null ? null : { key, prefs: parsePushPrefs(body.prefs) },
+      );
+      return ok
+        ? { status: 200, body: { ok: true } }
+        : { status: 404, body: { error: "unknown phone" } };
+    }
     if (msg.method === "GET" && msg.path === "/phone/live") {
       return { status: 200, body: { sessions: live.current() } };
     }
@@ -367,6 +406,7 @@ export async function startPhoneBridge(opts: PhoneBridgeOptions) {
     /** Play changed: every linked phone gets the new state. */
     pushPlay(state: PlayState): void {
       for (const { link } of links.values()) if (link.authed) link.send({ t: "play", state });
+      sendPushes(notifier.play(state));
     },
     cancelPairing(): void {
       registry.cancelPairing();
