@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.16.0
+
+### Minor Changes
+
+- Add GPT-6.3 Astra, queued-message steer/send-now controls, model-switch markers, and app support for the waiting strip, reasoning slider and selection quoting
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.16.0
+- @kenkaiiii/gg-agent@7.16.0
+- @kenkaiiii/gg-core@7.16.0
+- @kenkaiiii/gg-engine@7.16.0
+- @kenkaiiii/gg-protocol@7.16.0
+
 ## 7.15.0
 
 ### Minor Changes
