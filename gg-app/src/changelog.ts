@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.148.2",
+    date: "2026-12-11",
+    items: [
+      "GG Coder just went on a diet. I cut the heavy speech engine behind `Telegram` voice notes out of the app, so updates download faster and it launches lighter. Type your Telegram messages instead and everything else works exactly as before.",
+    ],
+  },
+  {
     version: "0.148.1",
     date: "2026-12-11",
     items: [
