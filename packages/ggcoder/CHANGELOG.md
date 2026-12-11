@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 7.14.0
+
+### Minor Changes
+
+- Add encrypted push notifications for paired phones (per-phone push key and prefs in the phone bridge) and the new dot-face CLI banner
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@7.14.0
+- @kenkaiiii/gg-agent@7.14.0
+- @kenkaiiii/gg-core@7.14.0
+- @kenkaiiii/gg-engine@7.14.0
+- @kenkaiiii/gg-protocol@7.14.0
+
 ## 7.13.3
 
 ### Patch Changes
