@@ -9,8 +9,8 @@
       "recorded_at": "2026-09-28T09:53:36.217Z"
     },
     "frontend:initial": {
-      "bytes": 1495710,
-      "recorded_at": "2026-12-09T11:38:16.374Z"
+      "bytes": 1543101,
+      "recorded_at": "2026-12-11T21:19:34.054Z"
     },
     "sidecar:deps:darwin-arm64": {
       "bytes": 276277838,
