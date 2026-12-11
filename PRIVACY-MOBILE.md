@@ -2,7 +2,7 @@
 
 _Last updated: 10 December 2026_
 
-GG Coder for iPhone ("the app") is made by Indiana Rustan Di. It's a companion to the GG Coder app on your own computer. This policy explains what the app handles and where it goes.
+GG Coder for iPhone ("the app") is made by Ken Kai. It's a companion to the GG Coder app on your own computer. This policy explains what the app handles and where it goes.
 
 ## The short version
 
