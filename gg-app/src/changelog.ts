@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.148.0",
+    date: "2026-12-11",
+    items: [
+      "Your paired phone now buzzes you the moment GG Coder needs you. Get a nudge when a long run is `done` or when GG has a question, a plan to review or a Play request waiting, then tap straight into that session. Every notification is end-to-end encrypted, so only your phone can read it, and you pick which ones you get and whether they make a sound.",
+    ],
+  },
+  {
     version: "0.147.0",
     date: "2026-12-11",
     items: [
