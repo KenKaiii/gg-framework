@@ -183,3 +183,15 @@ describe("HfPullModal install", () => {
     expect(hfPullCancelMock).toHaveBeenCalledOnce();
   });
 });
+
+describe("HfPullModal opening", () => {
+  it("shows no search box before it knows whether a pull is running", async () => {
+    let answer: (s: Awaited<ReturnType<typeof hfPullStatus>>) => void = () => {};
+    hfPullStatusMock.mockReturnValue(new Promise((r) => (answer = r)));
+    render(<HfPullModal onClose={vi.fn()} />);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    await act(async () => answer({ ...PULL, phase: "downloading", percent: 30 }));
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("30");
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+});

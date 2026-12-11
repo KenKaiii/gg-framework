@@ -132,21 +132,22 @@ function getBundledOpenSrcBinPath(): string {
   const override = process.env[OPENSRC_BIN_ENV]?.trim();
   if (override) return override;
 
-  const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  // In the desktop esbuild bundle this module lives at sidecar/app-sidecar.mjs
-  // and copied externals live directly under sidecar/node_modules. In the npm
-  // package it lives at dist/tools/source-path.js, two levels below the package
-  // root. Probe both layouts instead of assuming the npm layout — that old
-  // assumption escaped the app sandbox and resolved under Contents/node_modules.
-  const bundledAppBin = path.join(currentDir, "node_modules", "opensrc", "bin", "opensrc.js");
-  if (existsSync(bundledAppBin)) return bundledAppBin;
-  // npm may hoist opensrc above this package (e.g. beside it under a CLI install).
-  const packageRoot = path.resolve(currentDir, "../..");
-  for (let dir = packageRoot; path.dirname(dir) !== dir; dir = path.dirname(dir)) {
-    const candidate = path.join(dir, "node_modules", "opensrc", "bin", "opensrc.js");
-    if (existsSync(candidate)) return candidate;
+  return findOpenSrcBin(path.dirname(fileURLToPath(import.meta.url)));
+}
+
+export function findOpenSrcBin(
+  moduleDir: string,
+  exists: (file: string) => boolean = existsSync,
+): string {
+  const binIn = (dir: string) => path.join(dir, "node_modules", "opensrc", "bin", "opensrc.js");
+  // Walk up from this module, nearest first. That covers the desktop bundle
+  // (sidecar/node_modules), the packed Windows runtime (<depsKey>/node_modules
+  // beside app-<appKey>/) and npm hoisting above dist/tools/source-path.js.
+  for (let dir = moduleDir; ; dir = path.dirname(dir)) {
+    if (exists(binIn(dir))) return binIn(dir);
+    if (path.dirname(dir) === dir) break;
   }
-  return path.join(packageRoot, "node_modules", "opensrc", "bin", "opensrc.js");
+  return binIn(path.resolve(moduleDir, "../.."));
 }
 
 function getOpenSrcEnv(): NodeJS.ProcessEnv {

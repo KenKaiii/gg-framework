@@ -54,8 +54,13 @@ pub(crate) fn pick_node(
 /// workspace `dist/app-sidecar.js` relative to this crate.
 ///
 /// Bundled (release): resolve the single-file ESM sidecar shipped under
-/// `bundle.resources` via the Tauri resource directory.
-pub(crate) fn resolve_sidecar(app: &tauri::AppHandle) -> PathBuf {
+/// `bundle.resources` via the Tauri resource directory. Windows builds ship it
+/// packed instead, and this unpacks it first (`sidecar_runtime::prepare`), so
+/// call it off the UI thread.
+pub(crate) fn resolve_sidecar(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    if let Some(packed) = packed_sidecar(app) {
+        return sidecar_runtime::prepare(&packed, &sidecar_runtime_root(app)?);
+    }
     let resource = app
         .path()
         .resolve(
@@ -63,11 +68,57 @@ pub(crate) fn resolve_sidecar(app: &tauri::AppHandle) -> PathBuf {
             tauri::path::BaseDirectory::Resource,
         )
         .ok();
-    pick_sidecar(
+    Ok(pick_sidecar(
         std::env::var("GG_SIDECAR_PATH").ok(),
         cfg!(debug_assertions),
         resource.as_deref(),
+    ))
+}
+
+/// The packed sidecar folder a bundled Windows build ships, else `None`.
+pub(crate) fn packed_sidecar(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let resources = app.path().resource_dir().ok();
+    pick_packed_sidecar(
+        std::env::var_os("GG_SIDECAR_PATH").is_some(),
+        cfg!(debug_assertions),
+        resources.as_deref(),
     )
+}
+
+/// Pure packed-sidecar decision: never with an override or in dev, else only
+/// when the resources carry the packed manifest.
+pub(crate) fn pick_packed_sidecar(
+    has_override: bool,
+    is_dev: bool,
+    resources: Option<&Path>,
+) -> Option<PathBuf> {
+    if has_override || is_dev {
+        return None;
+    }
+    sidecar_runtime::packed_dir(resources?)
+}
+
+/// Where the packed sidecar unpacks: `<app-local data>/sidecar-runtime`.
+pub(crate) fn sidecar_runtime_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_local_data_dir()
+        .map(|dir| dir.join("sidecar-runtime"))
+        .map_err(|e| format!("no app data folder: {e}"))
+}
+
+/// After a packed sidecar starts, delete unpacked versions no launch has used
+/// for two days and the loose `sidecar/` an older install left behind.
+pub(crate) fn clean_packed_sidecars(app: &tauri::AppHandle, running: PathBuf) {
+    let (Ok(resources), Ok(root)) = (app.path().resource_dir(), sidecar_runtime_root(app)) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let removed = sidecar_runtime::cleanup_stale(&root, &running, std::time::SystemTime::now());
+        let legacy = sidecar_runtime::remove_legacy_sidecar(&resources);
+        if removed > 0 || legacy {
+            log::info!("removed {removed} old sidecar runtime(s); legacy folder removed: {legacy}");
+        }
+    });
 }
 
 /// Path to the workspace dev sidecar, relative to this crate.
@@ -329,6 +380,20 @@ mod tests {
         let res = Path::new("/res/sidecar/app-sidecar.mjs");
         let got = pick_sidecar(None, false, Some(res));
         assert_eq!(got, res.to_path_buf());
+    }
+
+    #[test]
+    fn packed_sidecar_is_used_only_by_bundled_builds_that_ship_it() {
+        let tmp = std::env::temp_dir().join(format!("gg-packed-{}", uuid::Uuid::new_v4()));
+        assert_eq!(pick_packed_sidecar(false, false, Some(&tmp)), None);
+        let packed = tmp.join(sidecar_runtime::PACKED_DIR);
+        std::fs::create_dir_all(&packed).unwrap();
+        std::fs::write(packed.join("manifest.json"), "{}").unwrap();
+        assert_eq!(pick_packed_sidecar(false, false, Some(&tmp)), Some(packed));
+        assert_eq!(pick_packed_sidecar(true, false, Some(&tmp)), None);
+        assert_eq!(pick_packed_sidecar(false, true, Some(&tmp)), None);
+        assert_eq!(pick_packed_sidecar(false, false, None), None);
+        std::fs::remove_dir_all(&tmp).ok();
     }
 
     #[test]

@@ -1356,6 +1356,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

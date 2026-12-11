@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { packSidecar } from "./pack-sidecar.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
@@ -329,6 +330,10 @@ async function main() {
   console.log(
     `bundled sidecar → ${outFile}\ncopied ${copied.size} external packages → ${nodeModulesOut}`,
   );
+  // Windows installers ship the sidecar as two tars, not ~8,700 loose files
+  // (tauri.windows.conf.json). macOS signs nested binaries and Linux installs
+  // read-only, so both keep the plain folder.
+  if (process.platform === "win32") packSidecar(outDir);
 }
 
 main().catch((err) => {

@@ -13,6 +13,7 @@ describe("route allowlist", () => {
     expect(matchRoute("POST", "/ask/abc-123")).not.toBeNull();
     expect(matchRoute("GET", "/files?q=src")).not.toBeNull();
     expect(matchRoute("GET", "/image?path=shot.png")?.scope).toBe("session");
+    expect(matchRoute("GET", "/proofs/media-part?path=a.mp4&offset=0")?.scope).toBe("session");
     expect(matchRoute("GET", "/projects")?.scope).toBe("session");
     expect(matchRoute("POST", "/mcp/elicit/e1")).not.toBeNull();
     expect(

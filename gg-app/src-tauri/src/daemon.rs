@@ -222,8 +222,28 @@ pub(crate) fn emit_daemon_error(app: &tauri::AppHandle, message: &str) {
 /// entire descendant tree (every session's MCP stdio children + LSP servers) in
 /// one group-kill — no orphans on quit.
 pub(crate) fn spawn_daemon(app: tauri::AppHandle, is_respawn: bool) {
+    // Windows unpacks the sidecar first (sidecar_runtime.rs), which can take a
+    // while under antivirus: keep it off the UI thread.
+    std::thread::spawn(move || spawn_daemon_now(app, is_respawn));
+}
+
+/// The user-facing reason when the packed sidecar couldn't be unpacked.
+pub(crate) fn unpack_failure_message(error: &str) -> String {
+    format!("Couldn't unpack GG Coder's agent engine: {error}. Your antivirus may be blocking it.")
+}
+
+fn spawn_daemon_now(app: tauri::AppHandle, is_respawn: bool) {
+    if app.state::<AppExiting>().0.load(Ordering::SeqCst) {
+        return;
+    }
+    let script = match resolve_sidecar(&app) {
+        Ok(script) => script,
+        Err(e) => {
+            fail_daemon(&app, unpack_failure_message(&e));
+            return;
+        }
+    };
     let started_at = std::time::Instant::now();
-    let script = resolve_sidecar(&app);
     let node = resolve_node(&app);
     log::info!("spawning daemon: {} {}", node.display(), script.display());
 
@@ -246,6 +266,9 @@ pub(crate) fn spawn_daemon(app: tauri::AppHandle, is_respawn: bool) {
             // recognise this sidecar's MCP/LSP children by lineage if the app is
             // later crashed/force-quit — works for ANY MCP server, no name list.
             record_sidecar_pid(c.id() as i32);
+            if !is_respawn && packed_sidecar(&app).is_some() {
+                clean_packed_sidecars(&app, script.clone());
+            }
             c
         }
         Err(e) => {
@@ -1007,6 +1030,13 @@ mod tests {
             Some("new failure")
         );
         assert!(!record_start_error(&mut map, "gone", 2, "closed window"));
+    }
+
+    #[test]
+    fn unpack_failure_points_at_antivirus() {
+        let message = unpack_failure_message("Access is denied. (os error 5)");
+        assert!(message.contains("os error 5"));
+        assert!(message.contains("antivirus"));
     }
 
     #[test]

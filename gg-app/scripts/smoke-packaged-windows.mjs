@@ -188,9 +188,11 @@ function findNamedFiles(root, expectedName) {
 }
 
 /**
- * Locate the extracted install layout and assert the three files that must ship
- * together. A missing `ggnode.exe` or `sidecar/app-sidecar.mjs` is exactly the
- * "app installs but does nothing" bug this smoke exists to catch.
+ * Locate the extracted install layout and assert the files that must ship
+ * together. A missing `ggnode.exe` or sidecar is exactly the "app installs but
+ * does nothing" bug this smoke exists to catch. Windows builds ship the sidecar
+ * packed (`sidecar-packed/`), which the app unpacks on first launch; then
+ * `sidecar` is the unpacked entry's path under the app's local data folder.
  */
 export function discoverPackagedLayout(extractRoot) {
   const apps = findNamedFiles(extractRoot, "gg-app.exe");
@@ -198,15 +200,32 @@ export function discoverPackagedLayout(extractRoot) {
   const executable = realpathSync.native(apps[0]);
   const installDir = dirname(executable);
   const node = join(installDir, "ggnode.exe");
-  const sidecar = join(installDir, "sidecar", "app-sidecar.mjs");
   if (!existsSync(node)) fail(`packaged Node runtime missing beside app: ${node}`);
+  const layout = { executable, installDir, node: realpathSync.native(node) };
+  const manifestPath = join(installDir, "sidecar-packed", "manifest.json");
+  if (existsSync(manifestPath)) {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    for (const archive of [manifest.deps, manifest.app]) {
+      const file = join(installDir, "sidecar-packed", archive?.file ?? "");
+      if (!archive?.key || !archive.file || !existsSync(file)) {
+        fail(`packed sidecar resource missing: ${file}`);
+      }
+    }
+    return {
+      ...layout,
+      packed: true,
+      sidecar: join(
+        "com.ggcoder.app",
+        "sidecar-runtime",
+        manifest.deps.key,
+        `app-${manifest.app.key}`,
+        "app-sidecar.mjs",
+      ),
+    };
+  }
+  const sidecar = join(installDir, "sidecar", "app-sidecar.mjs");
   if (!existsSync(sidecar)) fail(`packaged sidecar resource missing: ${sidecar}`);
-  return {
-    executable,
-    installDir,
-    node: realpathSync.native(node),
-    sidecar: realpathSync.native(sidecar),
-  };
+  return { ...layout, packed: false, sidecar: realpathSync.native(sidecar) };
 }
 
 export async function waitFor(description, probe, options = {}) {
@@ -488,33 +507,39 @@ async function main() {
     console.log(`LAUNCHED: pid=${appPid}`);
 
     enterStage("waiting for packaged app window and bundled sidecar");
-    await waitFor("packaged app window and bundled sidecar", () => {
-      if (spawnError)
-        throw new StopWaitingError(`packaged app failed to spawn: ${spawnError.message}`);
-      if (!processExists(appPid)) {
-        const how = exited
-          ? `code ${exited.code === null ? "null" : `0x${(exited.code >>> 0).toString(16)}`}, signal ${exited.signal}`
-          : "exit status unknown";
-        throw new StopWaitingError(`packaged app exited early (${how})`);
-      }
-      const processes = processSnapshot();
-      const app = processes.find(
-        (entry) =>
-          entry.ProcessId === appPid &&
-          entry.ExecutablePath &&
-          normalizePath(entry.ExecutablePath) === normalizePath(layout.executable),
-      );
-      // The sidecar must be the PACKAGED ggnode running the PACKAGED bundle,
-      // as a child of the app — not some node the runner happened to have.
-      const node = processes.find(
-        (entry) =>
-          entry.ParentProcessId === appPid &&
-          entry.ExecutablePath &&
-          normalizePath(entry.ExecutablePath) === normalizePath(layout.node) &&
-          normalizeEvidence(entry.CommandLine ?? "").includes(normalizeEvidence(layout.sidecar)),
-      );
-      return app && node && visibleWindowPids().has(appPid);
-    });
+    // The first launch of a packed build unpacks the sidecar before starting it.
+    await waitFor(
+      "packaged app window and bundled sidecar",
+      () => {
+        if (spawnError)
+          throw new StopWaitingError(`packaged app failed to spawn: ${spawnError.message}`);
+        if (!processExists(appPid)) {
+          const how = exited
+            ? `code ${exited.code === null ? "null" : `0x${(exited.code >>> 0).toString(16)}`}, signal ${exited.signal}`
+            : "exit status unknown";
+          throw new StopWaitingError(`packaged app exited early (${how})`);
+        }
+        const processes = processSnapshot();
+        const app = processes.find(
+          (entry) =>
+            entry.ProcessId === appPid &&
+            entry.ExecutablePath &&
+            normalizePath(entry.ExecutablePath) === normalizePath(layout.executable),
+        );
+        // The sidecar must be the PACKAGED ggnode running the PACKAGED bundle,
+        // as a child of the app — not some node the runner happened to have.
+        // A packed build runs the copy it unpacked under the throwaway profile.
+        const node = processes.find(
+          (entry) =>
+            entry.ParentProcessId === appPid &&
+            entry.ExecutablePath &&
+            normalizePath(entry.ExecutablePath) === normalizePath(layout.node) &&
+            normalizeEvidence(entry.CommandLine ?? "").includes(normalizeEvidence(layout.sidecar)),
+        );
+        return app && node && visibleWindowPids().has(appPid);
+      },
+      { timeoutMs: 180000 },
+    );
   } catch (error) {
     // Report and dump the app's own logs BEFORE cleanup deletes the profile.
     reportFailure(error);

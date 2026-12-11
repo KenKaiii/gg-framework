@@ -31,6 +31,8 @@ export const PHONE_ROUTES: readonly Rule[] = [
   r("GET", "/files?"),
   // Images a reply shows (`![](shot.png)`), read like desktop chat reads them.
   r("GET", "/image?"),
+  // Recordings, in base64 parts the phone writes to a file and plays.
+  r("GET", "/proofs/media-part?"),
   r("POST", "/prompt"),
   r("POST", "/cancel"),
   // More › New session: a fresh conversation in the same project; the old one stays saved.

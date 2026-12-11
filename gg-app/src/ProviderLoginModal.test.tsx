@@ -364,3 +364,24 @@ describe("ProviderLoginModal — choosing a method", () => {
     expect(screen.getByRole("button", { name: "Disconnect both" })).toBeDefined();
   });
 });
+
+describe("ProviderLoginModal model list row", () => {
+  it("waits for the catalog read instead of showing the built-in list first", async () => {
+    let answer: (s: { synced: boolean; count: number; baseUrl: string }) => void = () => {};
+    catalogMock.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    render(
+      <ProviderLoginModal
+        provider={{ ...OPENROUTER, connected: true, connectedMethods: ["apikey"] }}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/Using the built-in model list/)).toBeNull();
+    expect(screen.queryByText("Sync models")).toBeNull();
+    await act(async () =>
+      answer({ synced: true, count: 12, baseUrl: "https://openrouter.ai/api/v1" }),
+    );
+    expect(screen.getByText(/Model list synced from the endpoint \(12\)/)).toBeTruthy();
+    expect(screen.queryByText(/Using the built-in model list/)).toBeNull();
+  });
+});

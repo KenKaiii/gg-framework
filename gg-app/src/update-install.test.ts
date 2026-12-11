@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DownloadEvent } from "@tauri-apps/plugin-updater";
-import { installUpdate } from "./update-install";
+import { installUpdate, isBlockedInstallError } from "./update-install";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -46,4 +46,21 @@ describe("installUpdate", () => {
       installUpdate({ downloadAndInstall: vi.fn() }, () => {}, call as never),
     ).rejects.toMatch(/password/);
   });
+});
+
+describe("isBlockedInstallError", () => {
+  it.each([
+    "failed to run installer: Access is denied. (os error 5)",
+    "The system cannot find the file specified. (os error 2)",
+    "ACCESS IS DENIED",
+  ])("treats %s as an antivirus block", (message) => {
+    expect(isBlockedInstallError(message)).toBe(true);
+  });
+
+  it.each(["os error 20", "signature verification failed", "network timeout"])(
+    "leaves %s alone",
+    (message) => {
+      expect(isBlockedInstallError(message)).toBe(false);
+    },
+  );
 });

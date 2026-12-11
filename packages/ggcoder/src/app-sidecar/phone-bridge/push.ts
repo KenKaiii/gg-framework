@@ -121,12 +121,14 @@ export function createPushNotifier(opts: { now: () => number; minRunMs?: number 
   });
 
   return {
-    /** The live list changed: a long run that went idle, or anything that started waiting on the user. */
+    /** The live list changed: a Play run that went idle, or a Play thread that started waiting on the user. */
     live(sessions: PhoneLiveSession[]): PushNotice[] {
       const now = opts.now();
       const out: PushNotice[] = [];
       const ids = new Set<string>();
       for (const s of sessions) {
+        // The phone is for Play: desktop Code and Chat sessions never push.
+        if (!s.play) continue;
         ids.add(s.sessionId);
         const prev = seen.get(s.sessionId);
         const runSince =

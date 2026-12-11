@@ -77,6 +77,8 @@ function harness(): {
         return { tasks: [] };
       case "agent_history":
         return { history: [] };
+      case "agent_pr_status":
+        return { title: "Fix login", state: "OPEN" };
       case "agent_prompt":
         prompts(payload);
         return null;

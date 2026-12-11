@@ -57,8 +57,10 @@ mod macos_event_guard;
 mod paths;
 mod process;
 mod settings;
+mod sidecar_runtime;
 mod state;
 mod tray;
+mod update_cleanup;
 mod window_drag;
 mod window_sessions;
 mod window_zoom;
@@ -350,6 +352,8 @@ pub fn run() {
             // accumulate forever across launches. Best-effort + logged.
             // Cross-platform: uses `ps` on Unix, PowerShell CIM on Windows.
             sweep_orphan_sidecars(None);
+            // Installers the updater downloaded and never deleted (Windows).
+            update_cleanup::spawn_updater_cleanup(app.package_info().name.clone());
             // macOS menu-bar / Windows notification-area presence. Built before
             // the windows so the status item is there even if window restore is
             // slow. Non-fatal: a tray failure must never stop the app launching.

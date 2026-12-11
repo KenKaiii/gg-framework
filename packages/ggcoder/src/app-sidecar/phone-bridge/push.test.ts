@@ -46,7 +46,22 @@ describe("push notifier", () => {
     status,
     window: false,
     phone: true,
+    play: { channelId: "c", project: "/work/app" } as
+      { channelId: string; project: string | null } | undefined,
     ...extra,
+  });
+
+  it("desktop Code and Chat sessions never push", () => {
+    let t = 0;
+    const n = createPushNotifier({ now: () => t });
+    for (const mode of ["code", "chat"] as const) {
+      const desk = { play: undefined, mode };
+      n.live([session("idle", desk)]);
+      n.live([session("run", desk)]);
+      t += 60_000;
+      expect(n.live([session("idle", desk)])).toEqual([]);
+      expect(n.live([session("ask", desk)])).toEqual([]);
+    }
   });
 
   it("first sight is a baseline; every run finishing and new asks are news", () => {

@@ -44,6 +44,8 @@ export function HfPullModal({ onClose }: Props): React.ReactElement {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [highlight, setHighlight] = useState(0);
   const [pull, setPull] = useState<HfPullState | null>(null);
+  // The search view waits for the first status read: a running pull replaces it.
+  const [checked, setChecked] = useState(false);
   const [starting, setStarting] = useState(false);
   const searchId = useId();
   const searchHintId = useId();
@@ -55,6 +57,7 @@ export function HfPullModal({ onClose }: Props): React.ReactElement {
     void hfPullStatus().then((state) => {
       if (cancelled) return;
       if (state && state.phase !== "success" && state.phase !== "error") setPull(state);
+      setChecked(true);
     });
     return () => {
       cancelled = true;
@@ -138,7 +141,7 @@ export function HfPullModal({ onClose }: Props): React.ReactElement {
 
   return (
     <Modal title="Add a Hugging Face model" onClose={onClose} className="hf-modal">
-      {!pull && (
+      {!pull && checked && (
         <>
           <FormField
             label="Search"

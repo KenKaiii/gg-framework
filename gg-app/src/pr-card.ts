@@ -1,4 +1,4 @@
-import type { PrCardData, PrRef } from "@kenkaiiii/gg-protocol";
+import type { PrCardData, PrRef, PrStatus } from "@kenkaiiii/gg-protocol";
 import type { Item } from "./transcript-item";
 
 /** "owner/repo#N", as the card and its replies name a PR. */
@@ -58,4 +58,47 @@ export function prCardAnswers(items: readonly Item[]): Map<number, "ship" | "cha
     }
   }
   return answers;
+}
+
+const SETTLED_KEY = "gg-pr-settled";
+const known = new Map<string, PrStatus>();
+let loaded = false;
+
+function loadSettled(): void {
+  if (loaded) return;
+  loaded = true;
+  try {
+    const raw = JSON.parse(localStorage.getItem(SETTLED_KEY) ?? "{}") as Record<string, PrStatus>;
+    for (const [url, st] of Object.entries(raw)) {
+      if (st && (st.state === "MERGED" || st.state === "CLOSED")) known.set(url, st);
+    }
+  } catch {
+    // A corrupt entry only costs one GitHub read.
+  }
+}
+
+/** The last status read for this PR, so a remounted card opens in its real state. */
+export function knownPrStatus(url: string): PrStatus | null {
+  loadSettled();
+  return known.get(url) ?? null;
+}
+
+/** Remember a PR's status; merged and closed are final, so they outlive a restart. */
+export function rememberPrStatus(url: string, status: PrStatus): void {
+  loadSettled();
+  known.set(url, status);
+  if (status.state === "OPEN") return;
+  try {
+    const settled: Record<string, PrStatus> = {};
+    for (const [u, st] of known) if (st.state !== "OPEN") settled[u] = st;
+    localStorage.setItem(SETTLED_KEY, JSON.stringify(settled));
+  } catch {
+    // Storage full or blocked: the in-memory copy still covers this run.
+  }
+}
+
+/** Test seam: forget every remembered status. */
+export function resetPrStatusCache(): void {
+  known.clear();
+  loaded = false;
 }

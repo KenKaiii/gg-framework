@@ -28,6 +28,19 @@ to make that work:
    dependency trees, pnpm symlinks dereferenced) into
    `src-tauri/sidecar/node_modules/`.
 
+   **Windows ships it packed.** On win32, `bundle-sidecar.mjs` ends with
+   `scripts/pack-sidecar.mjs`, which writes `src-tauri/sidecar-packed/`:
+   `deps.tar` (`node_modules`), `app.tar` (`app-sidecar.mjs`, `skills/`,
+   `motion/`, `live-preview/`) and `manifest.json` with a content key for each.
+   `src-tauri/tauri.windows.conf.json` swaps `bundle.resources` to that folder,
+   so the unsigned installer writes 3 sidecar files instead of ~8,700 (antivirus
+   scanning each one froze users' PCs). On launch `src-tauri/src/sidecar_runtime.rs`
+   unpacks them once per key into
+   `%LOCALAPPDATA%\com.ggcoder.app\sidecar-runtime\<depsKey>\[node_modules | app-<appKey>]`,
+   then deletes versions unused for two days and the loose `sidecar/` an older
+   install left behind. macOS (nested signing) and Linux (read-only install) keep
+   the plain folder.
+
 At runtime the Rust shell resolves both from the bundle in production and falls
 back to the workspace in dev (`src-tauri/src/lib.rs`, `resolve_node` /
 `resolve_sidecar`): a debug build, or `GG_NODE_BIN` / `GG_SIDECAR_PATH` being

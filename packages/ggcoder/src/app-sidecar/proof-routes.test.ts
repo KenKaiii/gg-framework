@@ -81,6 +81,32 @@ describe("proof routes", () => {
     ).toBe(404);
   });
 
+  it("sends media in base64 parts that join to the file", async () => {
+    type Part = { mediaType: string; size: number; offset: number; data: string };
+    const q = (p: string, offset: number, length: number) =>
+      `${base}/proofs/media-part?path=${encodeURIComponent(p)}&offset=${offset}&length=${length}`;
+    const chunks: Buffer[] = [];
+    let offset = 0;
+    for (;;) {
+      const r = await fetch(q(video, offset, 5));
+      expect(r.status).toBe(200);
+      const part = (await r.json()) as Part;
+      expect(part).toMatchObject({ mediaType: "video/mp4", size: 16, offset });
+      const bytes = Buffer.from(part.data, "base64");
+      chunks.push(bytes);
+      offset += bytes.length;
+      if (offset >= part.size) break;
+    }
+    expect(Buffer.concat(chunks).toString()).toBe("0123456789abcdef");
+    expect((await fetch(q(video, 16, 5))).status).toBe(416);
+    expect((await fetch(q(video, -1, 5))).status).toBe(400);
+    expect((await fetch(q(video, 0, 0))).status).toBe(400);
+    expect((await fetch(q(path.join(cwd, "secret.png"), 0, 5))).status).toBe(404);
+    expect(
+      (await fetch(q(path.join(cwd, ".gg", "browser", "..", "..", "secret.png"), 0, 5))).status,
+    ).toBe(404);
+  });
+
   it("only accepts media types inside the roots", async () => {
     await fs.writeFile(path.join(cwd, ".gg", "browser", "notes.txt"), "x");
     expect(

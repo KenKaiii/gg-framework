@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getPrStatus, openUrl } from "./agent";
 import { PR_REFRESH_MS, PrCard, prFoldedState } from "./PrCard";
+import { resetPrStatusCache } from "./pr-card";
 
 vi.mock("./agent", () => ({
   getPrStatus: vi.fn(),
@@ -12,6 +13,8 @@ vi.mock("./agent", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  resetPrStatusCache();
+  localStorage.clear();
 });
 
 const pr = { owner: "acme", repo: "app", number: 9, url: "https://github.com/acme/app/pull/9" };
@@ -128,5 +131,29 @@ describe("prFoldedState", () => {
     expect(prFoldedState({ title: "", state: "OPEN" }, "changes")).toBe("Changes requested");
     expect(prFoldedState({ title: "", state: "CLOSED" }, "ship")).toBe("Closed");
     expect(prFoldedState({ title: "", state: "MERGED" }, "changes")).toBe("Shipped");
+  });
+});
+
+describe("PrCard remount", () => {
+  it("hides Ship it until GitHub answers the first time", async () => {
+    let answer: (s: { title: string; state: "MERGED" }) => void = () => {};
+    vi.mocked(getPrStatus).mockReturnValue(new Promise((r) => (answer = r)));
+    render(<PrCard pr={pr} running={false} onShip={vi.fn()} onRequestChanges={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Ship it" })).toBeNull();
+    await act(async () => answer({ title: "Fix login", state: "MERGED" }));
+    expect(screen.getByText("Shipped")).toBeTruthy();
+  });
+
+  it("opens an already-merged PR as Shipped straight away, even after a restart", async () => {
+    vi.mocked(getPrStatus).mockResolvedValue({ title: "Fix login", state: "MERGED" });
+    render(<PrCard pr={pr} running={false} onShip={vi.fn()} onRequestChanges={vi.fn()} />);
+    await screen.findByText("Shipped");
+    cleanup();
+    resetPrStatusCache();
+    vi.mocked(getPrStatus).mockClear();
+    render(<PrCard pr={pr} running={false} onShip={vi.fn()} onRequestChanges={vi.fn()} />);
+    expect(screen.getByText("Shipped")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ship it" })).toBeNull();
+    expect(getPrStatus).not.toHaveBeenCalled();
   });
 });

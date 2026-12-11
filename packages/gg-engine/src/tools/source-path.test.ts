@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createSourcePathTool } from "./source-path.js";
+import { createSourcePathTool, findOpenSrcBin } from "./source-path.js";
 
 const OPENSRC_BIN_ENV = "GG_CODER_OPENSRC_BIN";
 const OPENSRC_TEST_ENV = "GG_CODER_OPENSRC_TEST_ENV";
@@ -103,5 +103,28 @@ describe("createSourcePathTool", () => {
 
     expect(result).toContain("Error: opensrc failed");
     expect(result).toContain("package not found");
+  });
+});
+
+describe("findOpenSrcBin", () => {
+  const bin = (dir: string) => path.join(dir, "node_modules", "opensrc", "bin", "opensrc.js");
+
+  it("finds opensrc beside app-<key>/ in the packed Windows sidecar runtime", () => {
+    const deps = path.join(path.sep, "data", "sidecar-runtime", "aaaa");
+    const app = path.join(deps, "app-bbbb");
+    expect(findOpenSrcBin(app, (f) => f === bin(deps))).toBe(bin(deps));
+  });
+
+  it("prefers the bundle's own node_modules over anything above it", () => {
+    const sidecar = path.join(path.sep, "App", "Contents", "Resources", "sidecar");
+    const found = findOpenSrcBin(sidecar, (f) => f === bin(sidecar) || f === bin(path.sep));
+    expect(found).toBe(bin(sidecar));
+  });
+
+  it("finds opensrc hoisted above an npm install", () => {
+    const pkg = path.join(path.sep, "lib", "node_modules", "@kenkaiiii", "gg-engine");
+    const hoisted = path.join(path.sep, "lib");
+    const found = findOpenSrcBin(path.join(pkg, "dist", "tools"), (f) => f === bin(hoisted));
+    expect(found).toBe(bin(hoisted));
   });
 });

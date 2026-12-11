@@ -106,6 +106,8 @@ export function ProviderLoginModal({
   // Only OpenRouter syncs a catalog today; `null` = not checked yet.
   const syncsCatalog = provider.allowCustomBaseUrl === true && provider.value === "openrouter";
   const [catalog, setCatalog] = useState<{ synced: boolean; count: number } | null>(null);
+  // The Models row waits for the first read, so it never shows the wrong list first.
+  const [catalogRead, setCatalogRead] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const apiKeyId = useId();
   const baseUrlId = useId();
@@ -121,6 +123,9 @@ export function ProviderLoginModal({
       })
       .catch(() => {
         // The note simply stays hidden; Sync still works.
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogRead(true);
       });
     return () => {
       cancelled = true;
@@ -424,7 +429,7 @@ export function ProviderLoginModal({
               />
             </FormField>
           )}
-          {syncsCatalog && provider.connected && (
+          {syncsCatalog && provider.connected && catalogRead && (
             <SetRow
               name="Models"
               desc={

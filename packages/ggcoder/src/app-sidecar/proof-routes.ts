@@ -105,11 +105,37 @@ export async function sendMediaFile(
   stream.pipe(res);
 }
 
+/** Largest part `/proofs/media-part` sends; base64 JSON must fit the phone link's frames. */
+export const MEDIA_PART_MAX = 2 * 1024 * 1024;
+
+/** One base64 slice of a checked file, for links that carry JSON only. */
+export async function readMediaPart(
+  file: string,
+  offset: number,
+  length: number,
+): Promise<{ mediaType: string; size: number; offset: number; data: string } | "bad"> {
+  const fh = await fs.open(file, "r");
+  try {
+    const { size } = await fh.stat();
+    if (offset > size || (offset === size && size > 0)) return "bad";
+    const buf = Buffer.alloc(Math.min(length, size - offset));
+    const { bytesRead } = await fh.read(buf, 0, buf.length, offset);
+    return {
+      mediaType: MEDIA_TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream",
+      size,
+      offset,
+      data: buf.subarray(0, bytesRead).toString("base64"),
+    };
+  } finally {
+    await fh.close();
+  }
+}
+
 export interface ProofRouteContext {
   readonly cwd: string;
 }
 
-/** GET /proofs, GET /proofs/get?id=, GET|HEAD /proofs/media?path= */
+/** GET /proofs, GET /proofs/get?id=, GET|HEAD /proofs/media?path=, GET /proofs/media-part?path=&offset=&length= */
 export function handleProofRoutes(
   ctx: ProofRouteContext,
   req: http.IncomingMessage,
@@ -140,6 +166,32 @@ export function handleProofRoutes(
         return;
       }
       await sendMediaFile(req, res, file);
+    })().catch((err: unknown) => {
+      if (!res.headersSent) json(res, 500, { error: String(err) });
+    });
+    return true;
+  }
+  if (method === "GET" && u.pathname === "/proofs/media-part") {
+    const offset = Number(u.searchParams.get("offset") ?? "0");
+    const length = Number(u.searchParams.get("length") ?? String(MEDIA_PART_MAX));
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      !Number.isSafeInteger(length) ||
+      length < 1
+    ) {
+      json(res, 400, { error: "offset and length must be whole numbers" });
+      return true;
+    }
+    void (async () => {
+      const file = await checkedMediaFile(u.searchParams.get("path") ?? "", mediaRoots(ctx.cwd));
+      if (!file) {
+        json(res, 404, { error: "not found" });
+        return;
+      }
+      const part = await readMediaPart(file, offset, Math.min(length, MEDIA_PART_MAX));
+      if (part === "bad") json(res, 416, { error: "offset is past the end" });
+      else json(res, 200, part);
     })().catch((err: unknown) => {
       if (!res.headersSent) json(res, 500, { error: String(err) });
     });

@@ -5,7 +5,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { error as logError, info as logInfo } from "@tauri-apps/plugin-log";
 import { playSound } from "./sounds";
 import { announceUpdate } from "./update-announce";
-import { installUpdate } from "./update-install";
+import { BLOCKED_INSTALL_MESSAGE, installUpdate, isBlockedInstallError } from "./update-install";
 import { claimUpdateCheck, recordUpdateCheck, versionFromStorageEvent } from "./update-schedule";
 import { recordPendingUpdate, unappliedUpdate } from "./update-verify";
 
@@ -55,6 +55,9 @@ function storageOrNull(): Storage | null {
     return null;
   }
 }
+
+const mb = (bytes: number): string => `${(bytes / 1048576).toFixed(1)} MB`;
+let launchLogged = false;
 
 /** The update-ready sound, once per version across every window. */
 function announce(version: string): void {
@@ -114,6 +117,10 @@ export function useAppUpdate(): UpdateInfo {
     let live = true;
     void getVersion()
       .then((running) => {
+        if (!launchLogged) {
+          launchLogged = true;
+          logInfo(`Running v${running}`);
+        }
         const promised = unappliedUpdate(storageOrNull(), running);
         if (!live || !promised) return;
         setUnapplied(promised);
@@ -170,12 +177,15 @@ export function useAppUpdate(): UpdateInfo {
     setPhase("installing");
     setProgress(0);
     setError(null);
-    try {
+    const run = async (pending: Update): Promise<void> => {
       let total = 0;
       let downloaded = 0;
-      await installUpdate(update, (event) => {
+      const started = Date.now();
+      logInfo(`Update ${pending.version}: download started`);
+      await installUpdate(pending, (event) => {
         if (event.event === "Started") {
           total = event.data.contentLength ?? 0;
+          logInfo(`Update ${pending.version}: downloading ${mb(total)}`);
         } else if (event.event === "Progress") {
           downloaded += event.data.chunkLength;
           // Cap at 99 until Finished — the install + relaunch tail isn't
@@ -183,15 +193,37 @@ export function useAppUpdate(): UpdateInfo {
           if (total > 0) setProgress(Math.min(99, Math.round((downloaded / total) * 100)));
         } else {
           setProgress(100);
+          // Recorded before installing: on Windows the installer quits this
+          // app, so nothing after this line runs.
+          recordPendingUpdate(storageOrNull(), pending.version);
+          const secs = ((Date.now() - started) / 1000).toFixed(1);
+          logInfo(
+            `Update ${pending.version}: downloaded ${mb(downloaded)} in ${secs}s, running installer`,
+          );
         }
       });
-      recordPendingUpdate(storageOrNull(), update.version);
+    };
+    try {
+      try {
+        await run(update);
+      } catch (e) {
+        if (!isBlockedInstallError(String(e))) throw e;
+        // A locked or quarantined download can pass on a fresh copy.
+        logError(`Update install blocked, retrying once: ${String(e)}`);
+        const fresh = await check();
+        if (!fresh?.available) throw e;
+        setUpdate(fresh);
+        setProgress(0);
+        await run(fresh);
+      }
+      logInfo("Update installed, relaunching");
       await relaunch();
     } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
       setPhase("error");
       setProgress(null);
-      setError(e instanceof Error ? e.message : String(e));
-      logError(`Update install failed: ${String(e)}`);
+      setError(isBlockedInstallError(message) ? BLOCKED_INSTALL_MESSAGE : message);
+      logError(`Update install failed: ${message}`);
     }
   }, [update]);
 

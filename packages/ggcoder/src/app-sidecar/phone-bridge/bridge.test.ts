@@ -253,13 +253,16 @@ const PLAY: PlayState = { channels: [], requests: [] };
 function fakeHost(): PhoneSessionHost & {
   held: Map<string, Set<string>>;
   status: Map<string, PhoneLiveSession["status"]>;
+  play: Set<string>;
 } {
   const held = new Map<string, Set<string>>();
   const status = new Map<string, PhoneLiveSession["status"]>();
+  const play = new Set<string>();
   let n = 0;
   return {
     held,
     status,
+    play,
     playState: async () => PLAY,
     open: async (req, holder) => {
       const id = req.cwd === os.homedir() ? `home${++n}` : "s1";
@@ -282,6 +285,7 @@ function fakeHost(): PhoneSessionHost & {
         status: status.get(id) ?? "idle",
         window: false,
         phone: (held.get(id)?.size ?? 0) > 0,
+        ...(play.has(id) ? { play: { channelId: "web", project: "/p" } } : {}),
       })),
   };
 }
@@ -560,7 +564,8 @@ describe("push notifications", () => {
   const tick = (phone: TestPhone, id: number) =>
     phone.req(id, "POST", "/phone/open", { body: { cwd: "/p" } });
 
-  async function withPushes(p = prefs) {
+  async function withPushes(p = prefs, asPlay = true) {
+    if (asPlay) host.play.add("s1");
     const paired = await pairPhone();
     const r = await paired.phone.req(1, "POST", "/phone/push", {
       body: { key: toB64url(key), prefs: p },
@@ -636,6 +641,18 @@ describe("push notifications", () => {
       cwd: "/work/site",
     });
     void phone;
+  });
+
+  it("a desktop Code session finishing or asking pushes nothing", async () => {
+    const { phone } = await withPushes(prefs, false);
+    host.status.set("s1", "run");
+    await tick(phone, 3);
+    skew += 20_000;
+    host.status.set("s1", "idle");
+    await tick(phone, 4);
+    host.status.set("s1", "ask");
+    await tick(phone, 5);
+    expect(relay.pushes).toEqual([]);
   });
 
   it("refuses a bad key, and a null key turns pushes off", async () => {

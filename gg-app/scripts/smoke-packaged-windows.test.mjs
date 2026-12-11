@@ -71,6 +71,33 @@ describe("packaged Windows smoke artifact discovery", () => {
     expect(discoverPackagedLayout(root).installDir).toBe(realpathSync.native(install));
   });
 
+  it("expects a packed build to run the sidecar it unpacks under local app data", () => {
+    const root = temporaryDirectory();
+    const install = join(root, "PFiles64", "GG Coder");
+    const packed = join(install, "sidecar-packed");
+    mkdirSync(packed, { recursive: true });
+    writeFileSync(join(install, "gg-app.exe"), "app");
+    writeFileSync(join(install, "ggnode.exe"), "node");
+    writeFileSync(join(packed, "deps.tar"), "");
+    writeFileSync(join(packed, "app.tar"), "");
+    writeFileSync(
+      join(packed, "manifest.json"),
+      JSON.stringify({
+        deps: { file: "deps.tar", key: "aaaa" },
+        app: { file: "app.tar", key: "bbbb" },
+      }),
+    );
+
+    const layout = discoverPackagedLayout(root);
+    expect(layout.packed).toBe(true);
+    expect(layout.sidecar).toBe(
+      join("com.ggcoder.app", "sidecar-runtime", "aaaa", "app-bbbb", "app-sidecar.mjs"),
+    );
+
+    rmSync(join(packed, "app.tar"));
+    expect(() => discoverPackagedLayout(root)).toThrow("packed sidecar resource missing");
+  });
+
   it("fails when the bundled Node runtime is missing beside the app", () => {
     // The exact shape of "installs fine, does nothing" that this smoke exists
     // to catch: the shell is there but has no runtime to spawn the sidecar.
