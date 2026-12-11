@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.149.0",
+    date: "2026-12-12",
+    items: [
+      "Your code window just got a proper command center. One `side panel` now holds your live app, GG's own browser, the feature map and a brand new `Git` tab, one click apart, all sharing the same width so nothing jumps around.",
+      "The new `Git` tab puts your whole repo at your fingertips. See every changed file with its added and removed lines, switch or create branches, browse pull requests and issues, and ship with one big button that always knows the next step.",
+      "Meet `TLDR` mode. Flip it on in the More panel and GG answers with just the outcome and a few bullets, in every Code session, so you get what matters and skip the essay.",
+      "Sessions working in their own branch now show that branch right on their row, and `F2` renames or `Delete` removes a focused session in a flash.",
+    ],
+  },
+  {
     version: "0.148.3",
     date: "2026-12-11",
     items: [
