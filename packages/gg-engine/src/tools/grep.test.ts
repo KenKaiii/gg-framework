@@ -245,26 +245,31 @@ describe("in-process fast path", () => {
 
   it("returns the same first matches from workers as from one thread", async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "gg-grep-workers-"));
-    // Enough files for several chunks, so chunks finish out of order.
-    for (let i = 0; i < 400; i++) {
-      const name = `f${String(i).padStart(3, "0")}.txt`;
-      const body = i % 7 === 0 ? "needle a\nskip\nneedle b\n" : "nothing here\n";
-      await fs.writeFile(path.join(tmpDir, name), body);
-    }
-    // One file a worker cannot read whole goes back to the main thread.
-    await fs.writeFile(path.join(tmpDir, "f003.big"), `needle big\n${"y".repeat(1_100_000)}\n`);
+    try {
+      // ~10 chunks of 16 (the smallest chunk), so chunks finish out of order; 46 matching
+      // lines, so 40 truncates and 500 doesn't.
+      for (let i = 0; i < 160; i++) {
+        const name = `f${String(i).padStart(3, "0")}.txt`;
+        const body = i % 7 === 0 ? "needle a\nskip\nneedle b\n" : "nothing here\n";
+        await fs.writeFile(path.join(tmpDir, name), body);
+      }
+      // One file a worker cannot read whole goes back to the main thread.
+      await fs.writeFile(path.join(tmpDir, "f003.big"), `needle big\n${"y".repeat(1_100_000)}\n`);
 
-    for (const max_results of [1, 5, 40, 500]) {
-      const query = { pattern: "needle", max_results };
-      const single = await createGrepTool(tmpDir, localOperations, {
-        useExternalScanner: () => false,
-        workerMinFiles: Number.POSITIVE_INFINITY,
-      }).execute(query, context());
-      const workers = await createGrepTool(tmpDir, localOperations, {
-        useExternalScanner: () => false,
-        workerMinFiles: 1,
-      }).execute(query, context());
-      expect(String(workers)).toBe(String(single));
+      for (const max_results of [1, 5, 40, 500]) {
+        const query = { pattern: "needle", max_results };
+        const single = await createGrepTool(tmpDir, localOperations, {
+          useExternalScanner: () => false,
+          workerMinFiles: Number.POSITIVE_INFINITY,
+        }).execute(query, context());
+        const workers = await createGrepTool(tmpDir, localOperations, {
+          useExternalScanner: () => false,
+          workerMinFiles: 1,
+        }).execute(query, context());
+        expect(String(workers)).toBe(String(single));
+      }
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

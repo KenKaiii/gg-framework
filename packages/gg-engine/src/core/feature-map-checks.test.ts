@@ -18,8 +18,11 @@ beforeEach(async () => {
   git("init", "-q");
 });
 afterEach(async () => {
-  await fs.rm(root, { recursive: true, force: true });
+  // Windows holds the folder briefly after a git child exits (EBUSY).
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
+// 7-8 real commits are the point of these tests (the link rule needs 8); each is two git spawns.
+const HISTORY_TIMEOUT_MS = 60_000;
 
 async function put(rel: string, content: string): Promise<void> {
   await fs.mkdir(path.dirname(path.join(root, rel)), { recursive: true });
@@ -131,43 +134,51 @@ describe("buildFeatureMapSnapshot", () => {
     expect(kinds(await snapshot(manifest(MAP)), "panel")).not.toContain("split");
   });
 
-  it("finds fragile files and hidden links from history, and drops them after an addressed action until new evidence", async () => {
-    await commit("init", {
-      "src/panel/p.ts": "export const p = 0;\n",
-      "src/store/s.ts": "export const s = 0;\n",
-    });
-    for (let i = 1; i <= 7; i++)
-      await commit(`fix: panel bug ${i}`, {
-        "src/panel/p.ts": `export const p = ${i};\n`,
-        "src/store/s.ts": `import "../panel/p.js";\nexport const s = ${i};\n`,
+  it(
+    "finds fragile files and hidden links from history, and drops them after an addressed action until new evidence",
+    async () => {
+      await commit("init", {
+        "src/panel/p.ts": "export const p = 0;\n",
+        "src/store/s.ts": "export const s = 0;\n",
       });
-    const s = await snapshot(manifest(MAP));
-    const panel = s.features.find((f) => f.id === "panel");
-    expect(kinds(s, "panel")).toEqual(expect.arrayContaining(["fragile", "coupled", "untested"]));
-    expect(panel?.actions.find((a) => a.kind === "fragile")?.why).toBe(
-      "7 of 8 recent changes were fixes",
-    );
+      for (let i = 1; i <= 7; i++)
+        await commit(`fix: panel bug ${i}`, {
+          "src/panel/p.ts": `export const p = ${i};\n`,
+          "src/store/s.ts": `import "../panel/p.js";\nexport const s = ${i};\n`,
+        });
+      const s = await snapshot(manifest(MAP));
+      const panel = s.features.find((f) => f.id === "panel");
+      expect(kinds(s, "panel")).toEqual(expect.arrayContaining(["fragile", "coupled", "untested"]));
+      expect(panel?.actions.find((a) => a.kind === "fragile")?.why).toBe(
+        "7 of 8 recent changes were fixes",
+      );
 
-    // Addressed just now: the old fixes no longer count.
-    const later = await snapshot(manifest(MAP), (id) =>
-      id.startsWith("fragile:") || id.startsWith("coupled:") ? Date.now() : 0,
-    );
-    expect(kinds(later, "panel")).not.toContain("fragile");
-    expect(kinds(later, "panel")).not.toContain("coupled");
-  });
+      // Addressed just now: the old fixes no longer count.
+      const later = await snapshot(manifest(MAP), (id) =>
+        id.startsWith("fragile:") || id.startsWith("coupled:") ? Date.now() : 0,
+      );
+      expect(kinds(later, "panel")).not.toContain("fragile");
+      expect(kinds(later, "panel")).not.toContain("coupled");
+    },
+    HISTORY_TIMEOUT_MS,
+  );
 
-  it("needs 8 shared commits before calling two files linked", async () => {
-    await commit("init", {
-      "src/panel/p.ts": "export const p = 0;\n",
-      "src/store/s.ts": "export const s = 0;\n",
-    });
-    for (let i = 1; i <= 6; i++)
-      await commit(`change ${i}`, {
-        "src/panel/p.ts": `export const p = ${i};\n`,
-        "src/store/s.ts": `export const s = ${i};\n`,
+  it(
+    "needs 8 shared commits before calling two files linked",
+    async () => {
+      await commit("init", {
+        "src/panel/p.ts": "export const p = 0;\n",
+        "src/store/s.ts": "export const s = 0;\n",
       });
-    expect(kinds(await snapshot(manifest(MAP)), "panel")).not.toContain("coupled");
-  });
+      for (let i = 1; i <= 6; i++)
+        await commit(`change ${i}`, {
+          "src/panel/p.ts": `export const p = ${i};\n`,
+          "src/store/s.ts": `export const s = ${i};\n`,
+        });
+      expect(kinds(await snapshot(manifest(MAP)), "panel")).not.toContain("coupled");
+    },
+    HISTORY_TIMEOUT_MS,
+  );
 
   it("keeps a package's published files and a framework's route files out of dead code", async () => {
     await commit("init", {
