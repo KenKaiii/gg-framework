@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.14.1
+
+### Patch Changes
+
+- Keep Play coders listed while they still run or ask after their job ends, and push a phone notification for every finished run
+  - @kenkaiiii/gg-ai@7.14.1
+  - @kenkaiiii/gg-agent@7.14.1
+  - @kenkaiiii/gg-core@7.14.1
+  - @kenkaiiii/gg-engine@7.14.1
+  - @kenkaiiii/gg-protocol@7.14.1
+
 ## 7.14.0
 
 ### Minor Changes
