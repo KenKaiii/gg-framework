@@ -49,13 +49,13 @@ describe("push notifier", () => {
     ...extra,
   });
 
-  it("first sight is a baseline; long runs finishing and new asks are news", () => {
+  it("first sight is a baseline; every run finishing and new asks are news", () => {
     let t = 0;
     const n = createPushNotifier({ now: () => t });
     expect(n.live([session("ask")])).toEqual([]);
     expect(n.live([session("run")])).toEqual([]);
-    t = 14_000;
-    expect(n.live([session("idle")])).toEqual([]);
+    t = 2_000;
+    expect(n.live([session("idle")])).toEqual([expect.objectContaining({ kind: "done" })]);
     expect(n.live([session("run")])).toEqual([]);
     t += 15_000;
     expect(n.live([session("idle")])).toEqual([
@@ -69,6 +69,18 @@ describe("push notifier", () => {
         sessionPath: "/s/1.jsonl",
       }),
     ]);
+  });
+
+  it("a minimum run length keeps shorter runs quiet", () => {
+    let t = 0;
+    const n = createPushNotifier({ now: () => t, minRunMs: 10_000 });
+    n.live([session("idle")]);
+    n.live([session("run")]);
+    t = 9_000;
+    expect(n.live([session("idle")])).toEqual([]);
+    n.live([session("run")]);
+    t += 10_000;
+    expect(n.live([session("idle")])).toEqual([expect.objectContaining({ kind: "done" })]);
   });
 
   it("names Play threads by channel and says one ask per session", () => {

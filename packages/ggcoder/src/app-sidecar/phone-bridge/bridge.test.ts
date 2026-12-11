@@ -594,21 +594,22 @@ describe("push notifications", () => {
     expect(JSON.stringify(relay.pushes)).not.toContain("/p");
   });
 
-  it("short runs and turned-off kinds don't push; sound follows the pref", async () => {
+  it("every finished run pushes, turned-off kinds don't; sound follows the pref", async () => {
     const { phone } = await withPushes({ ...prefs, ask: false, sound: false });
     host.status.set("s1", "run");
     await tick(phone, 3);
     host.status.set("s1", "idle");
     await tick(phone, 4);
+    expect(relay.pushes.map((p) => p.sound)).toEqual([null]);
     host.status.set("s1", "ask");
     await tick(phone, 5);
-    expect(relay.pushes).toEqual([]);
+    expect(relay.pushes).toHaveLength(1);
     host.status.set("s1", "run");
     await tick(phone, 6);
     skew += 20_000;
     host.status.set("s1", "idle");
     await tick(phone, 7);
-    expect(relay.pushes.map((p) => p.sound)).toEqual([null]);
+    expect(relay.pushes.map((p) => p.sound)).toEqual([null, null]);
   });
 
   it("each new Play request pushes its question once", async () => {

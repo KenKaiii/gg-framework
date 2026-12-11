@@ -50,8 +50,8 @@ export function openPush(key: Uint8Array, sealed: string): PushPayload | null {
 
 // ── When to push ─────────────────────────────────────────────────────────────
 
-/** A run shorter than this finishing isn't worth a buzz. */
-export const MIN_RUN_MS = 15_000;
+/** A run shorter than this finishing stays quiet; 0: every finished run is news. */
+export const MIN_RUN_MS = 0;
 /** One "needs you" per session in this window (a live ask and its Play request). */
 const ASK_DEDUPE_MS = 30_000;
 const MAX_TITLE = 80;
