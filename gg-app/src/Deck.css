@@ -988,6 +988,51 @@
 .model-pop .deck-group {
   background: var(--panel-solid);
 }
+/* Tools floats from its key the same way: one row per tool, with its critter,
+   what it does and its switch. The message box stays live under it. */
+.tools-pop {
+  width: min(320px, calc(100vw - 16px));
+  min-width: 0;
+}
+.tools-list {
+  padding: var(--space-3);
+  border-top: 1px solid var(--hairline);
+}
+.tools-list:focus {
+  outline: none;
+}
+.tool-switch {
+  --critter-size: 22px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tool-switch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.tool-switch:disabled:hover {
+  background: transparent;
+}
+.tool-switch:focus-visible {
+  outline: 2px solid rgb(var(--ink-rgb) / 0.55);
+  outline-offset: -2px;
+}
+/* What it does may take two lines; it never hides behind an ellipsis. */
+.tool-switch .pop-item-meta {
+  white-space: normal;
+}
+.tool-switch[aria-checked="true"] .key-switch {
+  background: var(--bright);
+}
+.tool-switch[aria-checked="true"] .key-switch::after {
+  background: var(--on-bright);
+  transform: translateX(9px);
+}
 /* The folded picker's one row: the current model; it unfolds the list. */
 .model-current {
   display: grid;
@@ -1229,12 +1274,13 @@
 .row-end.bad {
   color: var(--error);
 }
-/* Background tasks read like the command menu: compact washed rows whose text
-   sits on the panel's 12px gutter (6px list inset + 6px), and one shared
-   column grid so every row's time and Stop line up. */
+/* Background tasks read like the Git pane's file rows: the tool's icon, the
+   command in mono, then its state. One shared column grid, so every row's
+   icon, time and Stop line up; the text sits on the panel's 12px gutter. */
 .bg-tasks {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   column-gap: var(--space-4);
+  padding-top: var(--space-3);
 }
 .bg-tasks .deck-row {
   grid-column: 1 / -1;
@@ -1242,31 +1288,47 @@
   min-height: 28px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-button);
-  font-size: var(--fs-base);
   line-height: 1.3;
   transition: background-color var(--t-fast);
 }
 .bg-tasks .deck-row:hover {
   background: var(--wash-strong);
 }
+.bg-tasks .row-icon {
+  display: inline-flex;
+  color: var(--text-muted);
+}
 .bg-tasks .row-main {
-  font-weight: 500;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+/* What has ended steps back, so the ones still going read first. */
+.bg-tasks .deck-row:not([data-state="running"]) .row-main {
+  color: var(--text-muted);
 }
 .bg-tasks .deck-row:hover .row-main {
   color: var(--bright);
 }
+/* The mark leads its column and the words end it, so the marks line up too. */
 .bg-tasks .row-end {
-  font-size: var(--fs-base);
-  color: var(--text-dim);
-  text-align: right;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
 }
-.bg-tasks .row-end.bad {
+.bg-tasks .row-end .g[data-status="ok"] {
+  color: var(--success);
+}
+.bg-tasks .row-end.bad,
+.bg-tasks .row-end .g[data-status="bad"] {
   color: var(--error);
 }
 .deck .bg-tasks .key {
   background: transparent;
   box-shadow: none;
-  color: var(--text-dim);
+  color: var(--text-muted);
   line-height: 1.3;
 }
 .deck .bg-tasks .key:hover:not(:disabled) {

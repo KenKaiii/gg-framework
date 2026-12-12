@@ -7,7 +7,7 @@
 - Attaching images and files
 - Sending while GG is busy
 - Quoting or attaching text from the chat
-- What's waiting
+- Background tasks
 - Stopping a run
 - Running your own commands with !
 - Working across more than one folder
@@ -20,7 +20,10 @@
 - Schedules
 - Prompt enhancement
 - Plan mode and plan review
+- Tools
 - Autopilot
+- TLDR
+- Double-check
 - Tasks
 - Notes
 - Checklist
@@ -76,13 +79,12 @@ A Code-mode window is one session on one project folder. You type in the compose
 - **Attach** adds it as a file named `selection.md`, which GG can open and read.
 - The bar hides when you clear the selection, press Escape or click elsewhere. It doesn't appear for text in the message box or other inputs.
 
-## What's waiting
+## Background tasks
 
-- A one-line strip above the message box sums up what's still going, for example "Plan 3 of 7 · 2 running · 1 stopped". It only shows when there's something in it. Click it to unfold or fold it; the app remembers your choice.
-- **Plan**: the approved plan's steps, with done ones ticked and the current one bright. When every step is done it says **All done**, and **Dismiss** hides it until the next plan.
-- **Running**: background processes GG started, with how long each has run. **Stop** stops one, **Stop all** stops them all, and **Details** opens the full **Background tasks** list. "N finished" shows the ones that ended cleanly; **Clear** hides them.
-- **Helpers**: sub-agents at work, with what each is doing now.
-- **Stopped**: background processes that exited with an error, with their exit code. **Dismiss** hides one.
+- While GG has processes running in the background (a dev server, a watcher), a key under the message box shows how many. Click it to open the **Background tasks** list in the message box's place.
+- Running ones come first, each with its tool's icon, its command and how long it has run. Ones that ended sit under them as **Finished**, **Stopped** (you stopped it) or "Exit N" (it failed with that code).
+- **Stop** stops one. **Stop all** shows when more than one is running and stops them all. Stopping the last running one takes you back to the message box.
+- The key goes away once nothing is running.
 
 ## Stopping a run
 
@@ -211,18 +213,33 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 - While Autopilot is on, Ken may review the plan as well. The status then reads **Ken is reviewing it. Your call still wins**.
 - During a run, the working line under the reply shows plan progress as "step X of Y". Each finished step leaves a line in the chat such as "✓ Step 2 completed".
 
+## Tools
+
+- The **Tools** key on the bottom bar, beside ⋯, opens GG's own switches: **Autopilot**, **TLDR** and **Double-check**. It shows in Code windows.
+- It floats over the chat from its key, like the model picker, so the message box stays where it is and you can keep typing. Click outside it or press Esc to close it.
+- Each tool has its own critter. It's up and moving while its tool is on, and rests, dimmed, while it's off.
+
 ## Autopilot
 
-- Turn **Autopilot** on or off in the **More** panel (the ⋯ key on the bottom bar). After each run, Ken reviews the work and GG continues if it needs changes. Busywork such as commits or status checks is skipped.
+- Turn **Autopilot** on or off in the **Tools** popover (the **Tools** key on the bottom bar, beside ⋯). After each run, Ken reviews the work and GG continues if it needs changes. Busywork such as commits or status checks is skipped.
 - You can't change the switch during a run or a review.
 
 ## TLDR
 
-- Turn **TLDR** on or off in the **More** panel (the ⋯ key on the bottom bar), right after **Autopilot**. Its tooltip says: **TLDR: GG's replies say only what you need to know, in every Code session**. You'll see "TLDR IS ON" or "TLDR IS OFF" over the chat for a moment.
+- Turn **TLDR** on or off in the **Tools** popover (the **Tools** key on the bottom bar, beside ⋯), right after **Autopilot**. Its tooltip says: **TLDR: GG's replies say only what you need to know, in every Code session**. You'll see "TLDR IS ON" or "TLDR IS OFF" over the chat for a moment.
 - With it on, GG's reply is just the outcome in one line, then a few bullets for anything you must do or decide. Ask for more detail any time.
 - It's one setting for the whole app: turning it on in one window turns it on in every Code window, and it's remembered after a restart. It's off until you turn it on.
 - It doesn't change Goals, Play, Chat or Motion, or Ken's reviews.
 - You can't change the switch during a run.
+
+## Double-check
+
+- Turn **Double-check** on or off in the **Tools** popover (the **Tools** key on the bottom bar, beside ⋯), right after **TLDR**. Its tooltip says: **Double-check: press Enter in an empty message box to ask GG if everything is clear and done, in every Code session**.
+- With it on, the empty composer's placeholder reads **Is everything clear? Have you done everything I've asked for in this conversation?** Press Enter or click send without typing anything, and that question goes to GG as a normal message.
+- Type something, or attach, mention or pick something, and the composer works as usual: only what you wrote is sent.
+- It waits while GG, Ken or an Autopilot review is working, or while a question is open: the placeholder goes back to normal and Enter in an empty composer does nothing. During a run the send button is Stop.
+- It's one setting for the whole app: turning it on in one window turns it on in every Code window, and it's remembered after a restart. It's off until you turn it on.
+- It doesn't apply in Goals, Play, Chat or Motion.
 
 ## Tasks
 
@@ -321,8 +338,8 @@ Q: Can I make a queued message wait until GG is done, or send it right away?
 A: Point at it and click **Send next** to hold it for its own turn, or **Send now** to stop the run and send it at once.
 Q: How do I reply to one part of GG's answer?
 A: Select that text in the chat and click **Quote**. It goes into your message as a quote.
-Q: Where did the background tasks key go?
-A: Running processes now show in the strip above the message box. Unfold it and click **Details** for the full list.
+Q: How do I stop a dev server GG started?
+A: Click the key under the message box that counts background tasks, then click **Stop** next to it in the **Background tasks** list.
 Q: How do I stop GG?
 A: Click the square send button (**Stop the run**) or press Esc.
 Q: How do I reference a file?
@@ -345,6 +362,8 @@ Q: How do I see my web app and talk to GG from it?
 A: Click **Live preview** in the **More** panel (the ⋯ key). If your dev server isn't running yet, click **Start dev server**. Your app opens in the browser with GG's chat on it; right-click an element to ask about it.
 Q: How do I work on two folders at once?
 A: Click **Add folder** in the **More** panel (the ⋯ key on the bottom bar) and pick the folder. To drop it, click **Remove folder** and then **Remove** next to it.
+Q: GG missed something I asked for. Is there a quick way to check?
+A: Turn on **Double-check** in the **Tools** popover (the **Tools** key on the bottom bar). Then press Enter in an empty composer and GG is asked whether everything is clear and done.
 Q: Where can I keep private notes?
 A: Open **Notes** in the deck. GG never sees them.
 Q: How do I fix everything on the Feature map at once?

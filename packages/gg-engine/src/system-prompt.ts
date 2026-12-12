@@ -386,7 +386,7 @@ export interface SystemPromptEnvironment {
    */
   userAway?: UserAwayReason;
   /**
-   * TLDR mode (app ⋯ panel, Code sessions). Never rendered into the prompt, so
+   * TLDR mode (app Tools popover, Code sessions). Never rendered into the prompt, so
    * toggling it keeps the cache; the env-delta note carries `TLDR_RULES`.
    */
   tldr?: boolean;

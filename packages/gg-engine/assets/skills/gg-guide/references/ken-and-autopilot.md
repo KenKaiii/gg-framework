@@ -48,7 +48,7 @@ Ken is GG Coder's second agent in a Code window. GG does the building; Ken is a 
 
 ## Autopilot
 
-- Autopilot makes Ken review GG's work automatically. Turn it on or off with the **Autopilot** switch in the **More** panel, the ⋯ key on the bottom bar. Its small switch shows on or off. Its tooltip says: **Autopilot: after each run, Ken reviews the work and GG continues if it needs changes**.
+- Autopilot makes Ken review GG's work automatically. Turn it on or off with the **Autopilot** switch in the **Tools** popover, the **Tools** key on the bottom bar. Its small switch shows on or off. Its tooltip says: **Autopilot: after each run, Ken reviews the work and GG continues if it needs changes**.
 - The setting is saved per project and only exists in Code windows.
 - You can't flip the switch while GG is running or Ken is reviewing.
 - Flipping it says so over the chat in big ASCII letters, "KEN IS ON" or "KEN IS OFF", which gather in, rest a moment and crumble away.
@@ -90,7 +90,7 @@ Ken is GG Coder's second agent in a Code window. GG does the building; Ken is a 
   - Finished: "The critters are back with the goods".
   - One or more failed: "The critter ran into trouble". The critter is faded.
   - You stopped them: "The critters were called back". That's not a failure.
-- Small critters also lead rows in popovers such as **Background tasks** and Schedules. They mean the same everywhere: walking is busy, standing still is idle or done, a dimmed critter is waiting, and a faded one means something went wrong.
+- Small critters also lead rows in popovers such as Schedules. They mean the same everywhere: walking is busy, standing still is idle or done, a dimmed critter is waiting, and a faded one means something went wrong.
 - Critters also appear on Home (your projects' critters pacing under the title), in the sidebar next to each project (walking while one of its sessions works), over the plan review box, and in error notices. They're decoration and don't need any action.
 
 ## Level and Scorecard
@@ -138,7 +138,7 @@ Q: What does Autopilot do?
 A: After each GG run, Ken reviews the work. If something is missing he sends GG back in, up to 3 rounds per message, then reports or hands it back to you.
 
 Q: How do I turn Autopilot on?
-A: Open the **More** panel (the ⋯ key on the bottom bar) and click **Autopilot**. You'll see "KEN IS ON" over the chat. It's remembered for that project.
+A: Open the **Tools** popover (the **Tools** key on the bottom bar) and click **Autopilot**. You'll see "KEN IS ON" over the chat. It's remembered for that project.
 
 Q: Why did Autopilot stop after a few rounds?
 A: It pauses after 3 review rounds for one message so it can't loop forever. Check the work, then send a new message to carry on.

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentState } from "./agent";
+import type { AgentState, BackgroundTask } from "./agent";
 import type { FixAllBadge } from "./fix-all";
 import type { DeckPanelId } from "./Deck";
 import { useState } from "react";
@@ -10,8 +10,12 @@ import { useState } from "react";
 mockWindows("main");
 mockIPC(() => new Promise(() => {}));
 const { Deck } = await import("./Deck");
+const agent = await import("./agent");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const state = {
   cwd: "/Users/me/gg-coder",
@@ -94,6 +98,166 @@ describe("Deck", () => {
     render(<Deck {...props} fixes={badge} onOpenFixes={onOpenFixes} />);
     fireEvent.click(screen.getByRole("button", { name: /^Fixes, 1\/3, Checking…/ }));
     expect(onOpenFixes).toHaveBeenCalled();
+  });
+});
+
+describe("Deck — background tasks", () => {
+  const task = (id: string, command: string, exitCode: number | null): BackgroundTask => ({
+    id,
+    pid: 1,
+    command,
+    startedAt: Date.now() - 65_000,
+    exitCode,
+  });
+  const dev = task("dev", "npm run dev", null);
+  const rows = (): (string | null)[] =>
+    [...document.querySelectorAll(".bg-tasks .deck-row")].map((row) => row.textContent);
+
+  it("counts what is running on a key under the message box, which opens the list", () => {
+    const onPanelChange = vi.fn();
+    const { rerender } = render(
+      <Deck {...props} tasks={[dev, task("b", "pnpm build", 0)]} onPanelChange={onPanelChange} />,
+    );
+    const key = screen.getByRole("button", { name: "1 background task running" });
+    expect(key.textContent).toBe("1");
+    expect(document.querySelector(".deck-rail")?.contains(key)).toBe(true);
+    fireEvent.click(key);
+    expect(onPanelChange).toHaveBeenCalledWith("bg");
+    // Nothing running: no key.
+    rerender(<Deck {...props} tasks={[task("b", "pnpm build", 0)]} />);
+    expect(screen.queryByRole("button", { name: /background task/ })).toBeNull();
+  });
+
+  it("lists running tasks first, each with its tool's icon and its state", () => {
+    render(
+      <Deck
+        {...props}
+        panel="bg"
+        tasks={[
+          task("b", "pnpm build", 0),
+          task("t", "cargo test", 101),
+          dev,
+          task("w", "tail -f server.log", null),
+        ]}
+      />,
+    );
+    const panel = screen.getByRole("region", { name: "Background tasks" });
+    expect(panel.textContent).toContain("2 running \u00b7 1 finished \u00b7 1 failed");
+    expect(rows()).toEqual([
+      "npm run dev1:05Stop",
+      "tail -f server.log1:05Stop",
+      "pnpm buildFinished",
+      "cargo testExit 101",
+    ]);
+    const list = [...document.querySelectorAll(".bg-tasks .deck-row")];
+    expect(list.map((row) => row.getAttribute("data-state"))).toEqual([
+      "running",
+      "running",
+      "finished",
+      "failed",
+    ]);
+    // A known tool wears its file icon; anything else the terminal.
+    expect(list[0]?.querySelector(".row-icon svg.file-icon")).not.toBeNull();
+    expect(list[1]?.querySelector('.row-icon svg[data-icon="term"]')).not.toBeNull();
+    expect(list[3]?.querySelector(".row-end")?.classList.contains("bad")).toBe(true);
+  });
+
+  it("offers Stop all in the panel's head only when more than one is running", () => {
+    const kill = vi.spyOn(agent, "killTask").mockResolvedValue({ ok: true, message: null });
+    const { rerender } = render(<Deck {...props} panel="bg" tasks={[dev]} />);
+    expect(screen.queryByRole("button", { name: "Stop all" })).toBeNull();
+    rerender(<Deck {...props} panel="bg" tasks={[dev, task("w", "pnpm watch", null)]} />);
+    const all = screen.getByRole("button", { name: "Stop all" });
+    expect(all.closest(".tool-head")).not.toBeNull();
+    fireEvent.click(all);
+    expect(kill.mock.calls.map(([id]) => id)).toEqual(["dev", "w"]);
+  });
+
+  it("goes back to the message box when Stop ends the last running task", async () => {
+    const kill = vi.spyOn(agent, "killTask").mockResolvedValue({ ok: true, message: null });
+    const onPanelChange = vi.fn();
+    const built = task("b", "pnpm build", 0);
+    const { rerender } = render(
+      <Deck {...props} panel="bg" tasks={[dev, built]} onPanelChange={onPanelChange} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Stop npm run dev" }));
+    expect(kill).toHaveBeenCalledWith("dev");
+    expect(onPanelChange).not.toHaveBeenCalled();
+    rerender(
+      <Deck
+        {...props}
+        panel="bg"
+        tasks={[{ ...dev, exitCode: 143 }, built]}
+        onPanelChange={onPanelChange}
+      />,
+    );
+    await waitFor(() => expect(onPanelChange).toHaveBeenCalledWith(null));
+    // It was stopped, not broken.
+    expect(rows()).toContain("npm run devStopped");
+    expect(document.querySelector('.deck-row[data-state="failed"]')).toBeNull();
+  });
+
+  it("stays open when the last task ends by itself, so its result can be read", () => {
+    const onPanelChange = vi.fn();
+    const { rerender } = render(
+      <Deck {...props} panel="bg" tasks={[dev]} onPanelChange={onPanelChange} />,
+    );
+    rerender(
+      <Deck
+        {...props}
+        panel="bg"
+        tasks={[{ ...dev, id: "dev2", exitCode: 1 }]}
+        onPanelChange={onPanelChange}
+      />,
+    );
+    expect(onPanelChange).not.toHaveBeenCalled();
+    expect(rows()).toEqual(["npm run devExit 1"]);
+  });
+});
+
+describe("Deck — the Tools key", () => {
+  const switches = (
+    <button role="switch" aria-checked="false">
+      Autopilot
+    </button>
+  );
+  const withTools = { ...props, menu: <button>Notes</button>, switches };
+
+  it("sits beside the More key and floats GG's switches from it, the message box still live", () => {
+    const onPanelChange = vi.fn();
+    const { rerender } = render(<Deck {...withTools} onPanelChange={onPanelChange} />);
+    const key = screen.getByRole("button", { name: "Tools" });
+    expect(key.nextElementSibling).toBe(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(key);
+    expect(onPanelChange).toHaveBeenCalledWith("switches");
+    rerender(<Deck {...withTools} panel="switches" onPanelChange={onPanelChange} />);
+    expect(key.getAttribute("aria-expanded")).toBe("true");
+    const pop = screen.getByRole("dialog", { name: "Tools" });
+    expect(pop.classList.contains("pop-panel")).toBe(true);
+    expect(pop.contains(screen.getByRole("switch", { name: "Autopilot" }))).toBe(true);
+    // Portaled out of the deck, not in the message box's place.
+    expect(document.querySelector(".deck")?.contains(pop)).toBe(false);
+    expect(document.querySelector(".deck-panel-host")).toBeNull();
+    const message = screen.getByRole("textbox", { name: "Message" });
+    expect(message.closest("[inert]")).toBeNull();
+    expect(message.closest("[data-away]")).toBeNull();
+  });
+
+  it("closes on Escape and on a press outside it, but not on a press inside", () => {
+    const onPanelChange = vi.fn();
+    render(<Deck {...withTools} panel="switches" onPanelChange={onPanelChange} />);
+    fireEvent.pointerDown(screen.getByRole("switch", { name: "Autopilot" }));
+    expect(onPanelChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("switch", { name: "Autopilot" }), { key: "Escape" });
+    expect(onPanelChange).toHaveBeenLastCalledWith(null);
+    onPanelChange.mockClear();
+    fireEvent.pointerDown(screen.getByRole("textbox", { name: "Message" }));
+    expect(onPanelChange).toHaveBeenCalledWith(null);
+  });
+
+  it("stays off the rail where there are no switches", () => {
+    render(<Deck {...props} menu={<button>Notes</button>} />);
+    expect(screen.queryByRole("button", { name: "Tools" })).toBeNull();
   });
 });
 

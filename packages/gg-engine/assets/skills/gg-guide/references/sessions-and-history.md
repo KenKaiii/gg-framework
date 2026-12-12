@@ -89,8 +89,6 @@ The row at the top of every window's main panel. It is frosted, so the chat scro
 The deck runs along the bottom of the window. Its **More** key (shown as ⋯) opens the **More** panel, which holds these keys (which ones appear depends on the window):
 
 - **New session** / **New chat**: start fresh in this window.
-- **Autopilot** (Code): after each run, Ken reviews the work and GG continues if it needs changes. See `code-mode.md`.
-- **TLDR** (Code): GG's replies say only what you need to know, in every Code session. See `code-mode.md`.
 - **Checklist** (Code): the project health checklist.
 - **Notes**: your notes.
 - **Tasks** (Code): the project's tasks, with a count of pending ones.
@@ -101,6 +99,8 @@ The deck runs along the bottom of the window. Its **More** key (shown as ⋯) op
 - **Radio**: internet radio.
 - **Export chat**: save the conversation as Markdown.
 - **Arrange**: tidy the open windows on screen.
+
+In a Code window, the **Tools** key beside the ⋯ key opens the **Tools** popover: the **Autopilot**, **TLDR** and **Double-check** switches. See `code-mode.md`.
 
 ## Context usage and compaction
 

@@ -237,7 +237,6 @@ export interface AgentEventsDeps {
   setThinkingAccumMs: Dispatch<SetStateAction<number>>;
   setPlanTotal: Dispatch<SetStateAction<number>>;
   setPlanDone: Dispatch<SetStateAction<Set<number>>>;
-  setPlanSteps: Dispatch<SetStateAction<string[]>>;
   setPlanReview: Dispatch<SetStateAction<string | null>>;
   setQueuedCount: Dispatch<SetStateAction<number>>;
   /** Pending queued messages (id + text) for the cancel affordance. */
@@ -295,7 +294,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     setThinkingAccumMs,
     setPlanTotal,
     setPlanDone,
-    setPlanSteps,
     setPlanReview,
     setQueuedCount,
     setQueuedMessages,
@@ -776,12 +774,11 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         setTokens(progress.outputTokens);
       }
       if (d.planProgress !== undefined) {
-        const { total, completed, steps } = parsePlanProgress(d.planProgress);
+        const { total, completed } = parsePlanProgress(d.planProgress);
         planTotalRef.current = total;
         planDoneRef.current = completed;
         setPlanTotal(total);
         setPlanDone(completed);
-        setPlanSteps(steps);
       }
       const queue = parseQueued(d.queued);
       if (queue) {
@@ -802,7 +799,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       setTokens,
       setPlanTotal,
       setPlanDone,
-      setPlanSteps,
       setQueuedCount,
       setQueuedMessages,
       planTotalRef,
@@ -1565,12 +1561,11 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // stays accurate even if implementation expands or rewrites `## Steps`.
           // It is authoritative over the approval-time count and local streamed
           // marker detection, both of which can be stale between tool calls.
-          const { total, completed, steps } = parsePlanProgress(d);
+          const { total, completed } = parsePlanProgress(d);
           planTotalRef.current = total;
           planDoneRef.current = completed;
           setPlanTotal(total);
           setPlanDone(completed);
-          setPlanSteps(steps);
           break;
         }
         case "plan_exit": {
@@ -1851,7 +1846,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             planDoneRef.current = new Set();
             setPlanTotal(carriedTotal);
             setPlanDone(new Set());
-            setPlanSteps([]);
           }
           setAttachments([]);
           setQueuedCount(0);
@@ -1965,7 +1959,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       setThinkingAccumMs,
       setPlanTotal,
       setPlanDone,
-      setPlanSteps,
       setPlanReview,
       setQueuedCount,
       setQueuedMessages,

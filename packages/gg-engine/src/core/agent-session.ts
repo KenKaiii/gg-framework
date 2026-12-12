@@ -5039,7 +5039,7 @@ export class AgentSession {
     this.userAway = reason ?? undefined;
   }
 
-  /** TLDR mode (app ⋯ panel); heard as an env-delta note at the next turn, like `setUserAway`. */
+  /** TLDR mode (app Tools popover); heard as an env-delta note at the next turn, like `setUserAway`. */
   setTldr(on: boolean): void {
     this.tldr = on;
   }

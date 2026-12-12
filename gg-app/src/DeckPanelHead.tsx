@@ -6,10 +6,13 @@ import "./SidePanel.css";
 export function PanelHead({
   title,
   meta,
+  actions,
   onClose,
 }: {
   title: string;
   meta?: ReactNode;
+  /** Keys for the whole panel (Stop all), beside the close key. */
+  actions?: ReactNode;
   onClose: () => void;
 }): React.ReactElement {
   return (
@@ -17,6 +20,7 @@ export function PanelHead({
       <h2 className="tool-title">{title}</h2>
       {meta && <span className="deck-pm">{meta}</span>}
       <span className="deck-spacer" />
+      {actions}
       <button
         type="button"
         className="key sp-icon"

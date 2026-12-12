@@ -147,7 +147,6 @@ function LiveApp() {
     setStatus: noopSet,
     setPlanTotal: noopSet,
     setPlanDone: noopSet,
-    setPlanSteps: noopSet,
     setPlanReview: noopSet,
     setQueuedCount: noopSet,
     setQueuedMessages: noopSet,

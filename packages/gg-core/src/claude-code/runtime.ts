@@ -365,8 +365,8 @@ export async function logoutClaudeCode(opts: ClaudeCodeRunOptions = {}): Promise
 
 // Claude Code runs $BROWSER with the sign-in URL as its only argument. Pointing
 // it at Node with this preload hands us the URL instead of opening a tab, so the
-// app opens it (once). Node resolves argv[1] like a script path, so only the
-// callback port is read back from it.
+// app opens it (once). Node resolves argv[1] like a script path, so the URL
+// comes back as "<cwd>/https:/host/…" and `openedUrl` undoes that.
 const OPEN_URL_HOOK = `const arg = String(process.argv[1] || "");
 const file = process.env.GG_CLAUDE_CODE_URL_FILE;
 if (file && /https?:/.test(arg)) {
@@ -382,12 +382,33 @@ function stripAnsi(text: string): string {
   return text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]/g, "");
 }
 
+// The sign-in URL Claude Code passed to $BROWSER, rebuilt from the path Node made of it.
+function openedUrl(captured: string): string | null {
+  const match = /(https?):[\\/]+(\S+)/.exec(captured);
+  if (!match) return null;
+  try {
+    const url = new URL(`${match[1]}://${match[2]!.replace(/\\/g, "/")}`);
+    const redirect = url.searchParams.get("redirect_uri") ?? "";
+    const complete =
+      url.protocol === "https:" &&
+      url.searchParams.has("client_id") &&
+      /^http:\/\/localhost:\d{2,5}\/callback/.test(redirect);
+    return complete ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The browser sign-in URL with Claude Code's localhost callback instead of the paste-code page. */
 export function claudeCodeCallbackUrl(manualUrl: string, captured: string): string | null {
+  const opened = openedUrl(captured);
+  if (opened) return opened;
   const port = /localhost(?::|%3A)(\d{2,5})(?:\/|%2F)callback/i.exec(captured)?.[1];
   if (!port) return null;
   try {
     const url = new URL(manualUrl);
+    // Newer Claude Code prints a short link ("authorize?z-…") with nothing to redirect.
+    if (!url.searchParams.has("client_id")) return null;
     url.searchParams.set("redirect_uri", `http://localhost:${port}/callback`);
     return url.toString();
   } catch {

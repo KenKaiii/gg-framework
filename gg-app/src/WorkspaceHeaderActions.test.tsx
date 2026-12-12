@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DeckMenu, TitleBarActions } from "./WorkspaceHeaderActions";
+import { DeckMenu, DeckSwitches, TitleBarActions } from "./WorkspaceHeaderActions";
+import { dotLookFor, lookKey } from "./CritterMark";
 import { EMPTY_TALLY, tallyGoal, type GoalTally } from "./goal-progress";
 import type { WorkspaceMode } from "./agent";
 
@@ -41,8 +42,6 @@ function renderMenu(
   workspaceMode: WorkspaceMode,
   isGoal = false,
   extra: {
-    tldr?: boolean;
-    onTldrChange?: (next: boolean) => void;
     onAddFolder?: () => void;
     onRemoveFolder?: () => void;
     onOpenLivePreview?: () => void;
@@ -54,11 +53,6 @@ function renderMenu(
       workspaceMode={workspaceMode}
       isGoal={isGoal}
       running={false}
-      autopilot={false}
-      autopilotReviewing={false}
-      onAutopilotChange={vi.fn()}
-      tldr={extra.tldr ?? false}
-      onTldrChange={extra.onTldrChange ?? vi.fn()}
       onNewSession={vi.fn()}
       onOpenNotes={vi.fn()}
       onOpenMemories={vi.fn()}
@@ -185,24 +179,8 @@ describe("DeckMenu", () => {
     // The side panel's Map tab and the sidebar's project list cover these.
     expect(labels).not.toContain("Feature map");
     expect(labels).not.toContain("All sessions");
-    expect(screen.getByRole("switch", { name: "Autopilot" }).getAttribute("aria-checked")).toBe(
-      "false",
-    );
-  });
-
-  it("offers the TLDR switch in a code window only, and toggles it", () => {
-    const onTldrChange = vi.fn();
-    renderMenu("code", false, { tldr: true, onTldrChange });
-    const key = screen.getByRole("switch", { name: "TLDR" });
-    expect(key.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(key);
-    expect(onTldrChange).toHaveBeenCalledWith(false);
-    cleanup();
-    renderMenu("chat");
-    expect(screen.queryByRole("switch", { name: "TLDR" })).toBeNull();
-    cleanup();
-    renderMenu("code", true);
-    expect(screen.queryByRole("switch", { name: "TLDR" })).toBeNull();
+    // GG's own switches live in the Tools panel.
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 
   it("offers Live preview in a code window, lit while it runs", () => {
@@ -228,19 +206,11 @@ describe("DeckMenu", () => {
     expect(screen.queryByRole("button", { name: "All sessions" })).toBeNull();
   });
 
-  it("offers Add folder fifth in a code window, and runs it from the button", () => {
+  it("offers Add folder third in a code window, and runs it from the button", () => {
     const onAddFolder = vi.fn();
     renderMenu("code", false, { onAddFolder });
-    // Every key in on-screen order (Autopilot and TLDR are switches, not buttons).
     const keys = [...document.querySelectorAll("button")].map((b) => b.textContent);
-    expect(keys.slice(0, 6)).toEqual([
-      "New session",
-      "Autopilot",
-      "TLDR",
-      "Checklist",
-      "Add folder",
-      "Notes",
-    ]);
+    expect(keys.slice(0, 4)).toEqual(["New session", "Checklist", "Add folder", "Notes"]);
     fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
     expect(onAddFolder).toHaveBeenCalledOnce();
   });
@@ -283,5 +253,75 @@ describe("Feature map keys", () => {
     cleanup();
     renderTitleBar({ isGoal: true, mapKey: { open: true, onToggle } });
     expect(screen.queryByRole("button", { name: /Feature map/ })).toBeNull();
+  });
+});
+
+describe("DeckSwitches", () => {
+  function renderSwitches(extra: Partial<React.ComponentProps<typeof DeckSwitches>> = {}): void {
+    render(
+      <DeckSwitches
+        running={false}
+        autopilot={false}
+        autopilotReviewing={false}
+        onAutopilotChange={vi.fn()}
+        tldr={false}
+        onTldrChange={vi.fn()}
+        doubleCheck={false}
+        onDoubleCheckChange={vi.fn()}
+        {...extra}
+      />,
+    );
+  }
+
+  it("holds Autopilot, TLDR and Double-check, in that order, each saying what it does", () => {
+    renderSwitches({ tldr: true });
+    const keys = screen.getAllByRole("switch");
+    expect(keys.map((k) => k.querySelector(".pop-item-main")?.textContent)).toEqual([
+      "Autopilot",
+      "TLDR",
+      "Double-check",
+    ]);
+    expect(keys.map((k) => k.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    const tldr = screen.getByRole("switch", { name: "TLDR" });
+    expect(tldr.getAttribute("aria-describedby")).toBe(
+      tldr.querySelector(".pop-item-meta")?.getAttribute("id"),
+    );
+    expect(tldr.querySelector(".pop-item-meta")?.textContent).toBe(
+      "Replies say only what you need to know",
+    );
+  });
+
+  it("gives each tool its own critter: up and about while on, resting while off", () => {
+    renderSwitches({ doubleCheck: true });
+    const poses = screen
+      .getAllByRole("switch")
+      .map((k) => k.querySelector(".pop-critter")?.getAttribute("data-pose"));
+    expect(poses).toEqual(["waiting", "waiting", "busy"]);
+    const looks = ["robot", "fox", "owl"].map((id) => lookKey(dotLookFor(id)));
+    expect(new Set(looks).size).toBe(3);
+  });
+
+  it("toggles each switch", () => {
+    const onAutopilotChange = vi.fn();
+    const onTldrChange = vi.fn();
+    const onDoubleCheckChange = vi.fn();
+    renderSwitches({ tldr: true, onAutopilotChange, onTldrChange, onDoubleCheckChange });
+    fireEvent.click(screen.getByRole("switch", { name: "Autopilot" }));
+    expect(onAutopilotChange).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole("switch", { name: "TLDR" }));
+    expect(onTldrChange).toHaveBeenCalledWith(false);
+    fireEvent.click(screen.getByRole("switch", { name: "Double-check" }));
+    expect(onDoubleCheckChange).toHaveBeenCalledWith(true);
+  });
+
+  it("locks Autopilot and TLDR during a run, but not Double-check", () => {
+    renderSwitches({ running: true });
+    expect(screen.getByRole<HTMLButtonElement>("switch", { name: "Autopilot" }).disabled).toBe(
+      true,
+    );
+    expect(screen.getByRole<HTMLButtonElement>("switch", { name: "TLDR" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("switch", { name: "Double-check" }).disabled).toBe(
+      false,
+    );
   });
 });

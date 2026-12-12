@@ -1,4 +1,6 @@
+import { useId } from "react";
 import type { ProjectTask, WorkspaceMode } from "./agent";
+import { PopCritter, critterById } from "./PopCritter";
 import { WindowLayoutButton } from "./WindowLayoutButton";
 import { describeTally, tallyParts, type GoalRunState, type GoalTally } from "./goal-progress";
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
@@ -223,6 +225,107 @@ function GoalReadout({
   );
 }
 
+/** One of GG's own tools: its critter, what it does and its switch. */
+function ToolSwitch({
+  critter,
+  name,
+  detail,
+  title,
+  on,
+  disabled = false,
+  onChange,
+}: {
+  /** A critter id: each tool keeps its own. */
+  critter: string;
+  name: string;
+  detail: string;
+  title: string;
+  on: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}): React.ReactElement {
+  const id = useId();
+  return (
+    <button
+      type="button"
+      className="pop-item tool-switch"
+      role="switch"
+      aria-checked={on}
+      aria-labelledby={`${id}-name`}
+      aria-describedby={`${id}-detail`}
+      disabled={disabled}
+      title={title}
+      onClick={() => onChange(!on)}
+    >
+      {/* Up and about while its tool is on; resting, dimmed, while it is off. */}
+      <PopCritter critter={critterById(critter)} pose={on ? "busy" : "waiting"} size={22} />
+      <span className="pop-item-text">
+        <span id={`${id}-name`} className="pop-item-main">
+          {name}
+        </span>
+        <span id={`${id}-detail`} className="pop-item-meta">
+          {detail}
+        </span>
+      </span>
+      <span className="key-switch" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** The deck's Tools popover: GG's own switches, in a Code window. */
+export function DeckSwitches({
+  running,
+  autopilot,
+  autopilotReviewing,
+  onAutopilotChange,
+  tldr,
+  onTldrChange,
+  doubleCheck,
+  onDoubleCheckChange,
+}: {
+  running: boolean;
+  autopilot: boolean;
+  autopilotReviewing: boolean;
+  onAutopilotChange: (next: boolean) => void;
+  /** TLDR mode: app-wide, so every Code window's switch follows it. */
+  tldr: boolean;
+  onTldrChange: (next: boolean) => void;
+  /** Double-check: app-wide too; it never reaches the agent until it sends. */
+  doubleCheck: boolean;
+  onDoubleCheckChange: (next: boolean) => void;
+}): React.ReactElement {
+  return (
+    <>
+      <ToolSwitch
+        critter="robot"
+        name="Autopilot"
+        detail="Ken reviews the work after each run"
+        title="Autopilot: after each run, Ken reviews the work and GG continues if it needs changes"
+        on={autopilot}
+        disabled={running || autopilotReviewing}
+        onChange={onAutopilotChange}
+      />
+      <ToolSwitch
+        critter="fox"
+        name="TLDR"
+        detail="Replies say only what you need to know"
+        title="TLDR: GG's replies say only what you need to know, in every Code session"
+        on={tldr}
+        disabled={running}
+        onChange={onTldrChange}
+      />
+      <ToolSwitch
+        critter="owl"
+        name="Double-check"
+        detail="Empty Enter asks if everything is done"
+        title="Double-check: press Enter in an empty message box to ask GG if everything is clear and done, in every Code session"
+        on={doubleCheck}
+        onChange={onDoubleCheckChange}
+      />
+    </>
+  );
+}
+
 /**
  * The deck's ⋯ keypad: every tool that used to sit in the second header row.
  * Plain words, no icons; the label already says what each does.
@@ -231,11 +334,6 @@ export function DeckMenu({
   workspaceMode,
   isGoal = false,
   running,
-  autopilot,
-  autopilotReviewing,
-  onAutopilotChange,
-  tldr,
-  onTldrChange,
   onNewSession,
   onOpenNotes,
   onOpenMemories,
@@ -256,12 +354,6 @@ export function DeckMenu({
   workspaceMode: WorkspaceMode;
   isGoal?: boolean;
   running: boolean;
-  autopilot: boolean;
-  autopilotReviewing: boolean;
-  onAutopilotChange: (next: boolean) => void;
-  /** TLDR mode: app-wide, so every Code window's switch follows it. */
-  tldr: boolean;
-  onTldrChange: (next: boolean) => void;
   onNewSession: () => void;
   onOpenNotes: () => void;
   onOpenMemories: () => void;
@@ -302,34 +394,6 @@ export function DeckMenu({
           onClick={onNewSession}
         >
           {workspaceMode === "chat" ? "New chat" : "New session"}
-        </button>
-      )}
-      {code && (
-        <button
-          type="button"
-          className="key"
-          role="switch"
-          aria-checked={autopilot}
-          disabled={running || autopilotReviewing}
-          title="Autopilot: after each run, Ken reviews the work and GG continues if it needs changes"
-          onClick={() => onAutopilotChange(!autopilot)}
-        >
-          Autopilot
-          <span className="key-switch" aria-hidden="true" />
-        </button>
-      )}
-      {code && (
-        <button
-          type="button"
-          className="key"
-          role="switch"
-          aria-checked={tldr}
-          disabled={running}
-          title="TLDR: GG's replies say only what you need to know, in every Code session"
-          onClick={() => onTldrChange(!tldr)}
-        >
-          TLDR
-          <span className="key-switch" aria-hidden="true" />
         </button>
       )}
       {code && (

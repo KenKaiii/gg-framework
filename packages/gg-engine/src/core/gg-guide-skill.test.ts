@@ -161,7 +161,6 @@ const COVERAGE: Record<string, string> = {
   Composer: "code-mode.md",
   BranchPicker: "code-mode.md",
   SelectionActions: "code-mode.md",
-  WaitingStrip: "code-mode.md",
   ProjectWorktrees: "code-mode.md",
   FileMentionMenu: "code-mode.md",
   AttachmentBar: "code-mode.md",

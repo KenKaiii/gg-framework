@@ -5885,6 +5885,13 @@ img.user-img[data-sized] {
   /* Reference: --cursor-input-placeholder-foreground = base ink at 36%. */
   color: color-mix(in srgb, var(--text) 36%, transparent);
 }
+/* Double-check's prompt is longer than the usual placeholder and comes and
+   goes with each run: it keeps to one line so the box never changes height. */
+.input[data-double-check]::placeholder {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 
 .footer {
   flex: 0 0 auto;

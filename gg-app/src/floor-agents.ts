@@ -60,7 +60,7 @@ export function collectFloorAgents(groups: readonly CritterGroup[]): FloorAgent[
   );
 }
 
-/** Out on the lane: still working, or waiting between tools. */
+/** Out on the lane: still working. An idle one has finished and only stays available for a follow-up. */
 export function isOut(agent: FloorAgent): boolean {
-  return agent.status === "running" || agent.status === "idle";
+  return agent.status === "running";
 }

@@ -82,7 +82,11 @@
 
 **User away** — The run has nobody at the screen (scheduled, Telegram, phone, Play, Goal, Fix all). The model hears it only as an env-delta note, never in the cached prompt; it is what makes a Proof the default ending.
 
-**TLDR mode** — An app-wide switch in the ⋯ (More) panel, saved as `tldr` in `~/.gg/gg-app.json`. With it on, every Code session (not Goals, Play, Chat or Motion) replies with only what the user needs to know: the outcome in one line, then a few bullets. Like User away, the model hears it only as an env-delta note, never in the cached prompt.
+**TLDR mode** — An app-wide switch in the **Tools popover**, saved as `tldr` in `~/.gg/gg-app.json`. With it on, every Code session (not Goals, Play, Chat or Motion) replies with only what the user needs to know: the outcome in one line, then a few bullets. Like User away, the model hears it only as an env-delta note, never in the cached prompt.
+
+**Tools popover** — GG's own switches in a Code window (Autopilot, TLDR mode, Double-check), floating from the rail's **Tools** key beside ⋯ like the model picker, with the message box live under it (panel id `switches`; `DeckSwitches` in `WorkspaceHeaderActions.tsx`). Each tool keeps its own critter: up and moving while the tool is on, resting while it is off. Not a deck tool (`DeckTool`: Notes, Tasks, Checklist and the rest, opened from the ⋯ keypad, in the message box's place) and not the agent's tools.
+
+**Double-check** — An app-wide switch in the Tools popover, kept in `localStorage` (`gg.double-check`, `double-check.ts`) and followed by every window. With it on, an empty, idle message box in a Code session (not Goals, Play, Chat or Motion) shows `DOUBLE_CHECK_PROMPT` as its placeholder, and Enter or the send key sends it as an ordinary prompt. Typed text, anything attached, a run in progress or an open question leave the box as usual. The agent never hears the switch, only the prompt.
 
 **GG's view** — The agent's own browser or device, streamed live into the **side panel**'s GG's view tab (the agent browser pane) whenever someone watches. Take over hands the page to the user and the agent's browser calls wait; Give back returns it. Not the live preview, which shows the user's app.
 

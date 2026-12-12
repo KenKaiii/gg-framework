@@ -30,14 +30,16 @@ import { pluralize } from "./workspace-title";
 import { formatRunFor, useNow } from "./run-clock";
 import { RowsSkeleton } from "./Skeleton";
 import { StatusGlyph } from "./StatusGlyph";
+import { FileIcon } from "./FileIcon";
+import { taskIconFile } from "./task-icon";
 import type { FixAllBadge } from "./fix-all";
 import { basename } from "./tool-format";
 
 /**
  * What can take the message box's place. One at a time. "bg" is background
  * processes; "todo" is the project's task list; "brain" is chat memory.
- * "model" is the exception: it floats over the chat from its key, and the
- * message box stays live under it.
+ * "model" and "switches" (the Tools popover) are the exceptions: each floats
+ * over the chat from its key, and the message box stays live under it.
  */
 export type DeckPanelId =
   | "model"
@@ -45,6 +47,7 @@ export type DeckPanelId =
   | "bg"
   | "radio"
   | "more"
+  | "switches"
   | "notes"
   | "todo"
   | "brain"
@@ -81,6 +84,8 @@ export interface DeckProps {
   frozen?: boolean;
   /** The ⋯ keypad's keys; null leaves the ⋯ key off the rail. */
   menu: ReactNode | null;
+  /** The Tools popover's switches (Autopilot, TLDR, Double-check); none leaves the Tools key off the rail. */
+  switches?: ReactNode | null;
   running: boolean;
   contextPct: number;
   models: readonly ModelOption[];
@@ -169,8 +174,9 @@ export function Deck(props: DeckProps): React.ReactElement {
 
   const planMode = state?.planMode === true;
   const modelOpen = panel === "model";
-  // Only the panels that take the field; the model picker floats instead.
-  const fieldPanel = modelOpen ? null : panel;
+  const toolsOpen = panel === "switches";
+  // Only the panels that take the field; the model picker and Tools float instead.
+  const fieldPanel = modelOpen || toolsOpen ? null : panel;
   const {
     anchorRef: modelKeyRef,
     popoverRef: modelPopRef,
@@ -181,6 +187,16 @@ export function Deck(props: DeckProps): React.ReactElement {
     () => onPanelChange(null),
     "auto",
     { align: "end" },
+  );
+  const {
+    anchorRef: toolsKeyRef,
+    popoverRef: toolsPopRef,
+    style: toolsPopStyle,
+    side: toolsPopSide,
+  } = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>(
+    toolsOpen,
+    () => onPanelChange(null),
+    "auto",
   );
 
   return (
@@ -217,7 +233,13 @@ export function Deck(props: DeckProps): React.ReactElement {
           <div className="deck-compose">{props.composer}</div>
         </div>
       </div>
-      <Rail {...props} radio={radio} toggle={toggle} modelKeyRef={modelKeyRef} />
+      <Rail
+        {...props}
+        radio={radio}
+        toggle={toggle}
+        modelKeyRef={modelKeyRef}
+        toolsKeyRef={toolsKeyRef}
+      />
       {createPortal(
         <FloatingSurface>
           {modelOpen && (
@@ -244,6 +266,28 @@ export function Deck(props: DeckProps): React.ReactElement {
         </FloatingSurface>,
         document.body,
       )}
+      {createPortal(
+        <FloatingSurface>
+          {toolsOpen && (
+            <div
+              ref={toolsPopRef}
+              className="studio pop-panel tools-pop"
+              data-side={toolsPopSide}
+              role="dialog"
+              aria-label={PANEL_NAMES.switches}
+              style={toolsPopStyle}
+            >
+              <header className="pop-head">
+                <h2 className="pop-title">Tools</h2>
+              </header>
+              <div className="tools-list" tabIndex={-1} data-pop-focus>
+                {props.switches}
+              </div>
+            </div>
+          )}
+        </FloatingSurface>,
+        document.body,
+      )}
     </div>
   );
 }
@@ -254,6 +298,7 @@ const PANEL_NAMES: Readonly<Record<DeckPanelId, string>> = {
   bg: "Background tasks",
   radio: "Radio",
   more: "More",
+  switches: "Tools",
   notes: "Notes",
   todo: "Tasks",
   brain: "Brain",
@@ -274,12 +319,15 @@ function Rail({
   contextPct,
   models,
   second,
+  tasks,
   schedules,
   onStopSchedule,
   radio,
   toggle,
   modelKeyRef,
+  toolsKeyRef,
   menu,
+  switches = null,
   fixes,
   fixesOpen = false,
   onOpenFixes,
@@ -289,6 +337,7 @@ function Rail({
   radio: Radio;
   toggle: (id: DeckPanelId, event: React.MouseEvent<HTMLElement>) => void;
   modelKeyRef: RefObject<HTMLButtonElement | null>;
+  toolsKeyRef: RefObject<HTMLButtonElement | null>;
 }): React.ReactElement {
   const key = (id: DeckPanelId) => ({
     "aria-expanded": panel === id,
@@ -297,6 +346,7 @@ function Rail({
   const branch = state?.gitBranch ?? null;
   const project = state?.cwd ? basename(state.cwd) : null;
   const dirty = state?.gitDirtyFileCount ?? 0;
+  const runningTasks = tasks.filter((t) => t.exitCode === null).length;
   const levels = state?.supportedThinkingLevels ?? [];
   const modelName = modelDisplayName(models, state?.model);
   // A model that spends real money (Claude fast mode) says so on the rail, not
@@ -334,6 +384,22 @@ function Rail({
         <span className="deck-flag" title="Plan mode: GG reads and plans, and edits nothing">
           Plan mode
         </span>
+      )}
+      {runningTasks > 0 && (
+        <button
+          type="button"
+          className="key rail-key"
+          title={pluralize(runningTasks, "background task running", "background tasks running")}
+          aria-label={pluralize(
+            runningTasks,
+            "background task running",
+            "background tasks running",
+          )}
+          {...key("bg")}
+        >
+          <SolarIcon name="tasks" size={16} />
+          <span className="well">{runningTasks}</span>
+        </button>
       )}
       {schedules.length > 0 && (
         <RunningSchedulesButton schedules={schedules} onStop={onStopSchedule} />
@@ -374,6 +440,18 @@ function Rail({
         </button>
       )}
       {fixes && <FixesKey badge={fixes} open={fixesOpen} onOpen={onOpenFixes} />}
+      {switches !== null && (
+        <button
+          ref={toolsKeyRef}
+          type="button"
+          className="key rail-key tools-key"
+          aria-haspopup="dialog"
+          title="Tools: Autopilot, TLDR and Double-check"
+          {...key("switches")}
+        >
+          <span className="rail-label">Tools</span>
+        </button>
+      )}
       {menu !== null && (
         <button
           type="button"
@@ -515,6 +593,9 @@ function PanelBody(
           </div>
         </div>
       );
+    case "switches":
+      // Floats from its key too.
+      return null;
     case "notes":
     case "todo":
     case "brain":
@@ -710,6 +791,10 @@ function UsagePanel({
   );
 }
 
+// Tasks stopped from the panel: they exit non-zero, but they didn't fail.
+const stoppedByUser = new Set<string>();
+const TASK_MARK = { running: "run", finished: "ok", stopped: "stop", failed: "bad" } as const;
+
 function TasksPanel({
   tasks,
   onEmpty,
@@ -719,14 +804,33 @@ function TasksPanel({
   onEmpty: () => void;
   onClose: () => void;
 }): React.ReactElement {
+  // What is still going leads; what ended sits quietly under it.
   const running = tasks.filter((t) => t.exitCode === null);
-  const finished = tasks.length - running.length;
+  const ended = tasks.filter((t) => t.exitCode !== null);
+  const wasStopped = (t: BackgroundTask): boolean => t.exitCode !== 0 && stoppedByUser.has(t.id);
+  const stopped = ended.filter(wasStopped).length;
+  const failed = ended.filter((t) => t.exitCode !== 0).length - stopped;
+  const finished = ended.length - failed - stopped;
+  // Nothing to list, or a Stop here just ended the last one going: back to the
+  // message box. One that ends by itself leaves its result on show.
+  const stopping = useRef(new Set<string>());
   useEffect(() => {
-    if (tasks.length === 0) onEmpty();
-  }, [tasks.length, onEmpty]);
+    let landed = false;
+    for (const id of [...stopping.current]) {
+      if (tasks.some((t) => t.id === id && t.exitCode === null)) continue;
+      stopping.current.delete(id);
+      landed = true;
+    }
+    if (tasks.length === 0 || (landed && tasks.every((t) => t.exitCode !== null))) onEmpty();
+  }, [tasks, onEmpty]);
   const stop = (task: BackgroundTask): void => {
+    stopping.current.add(task.id);
+    stoppedByUser.add(task.id);
     void killTask(task.id).then((res) => {
-      if (!res.ok) toast(`Couldn't stop the task: ${res.error}`, "error");
+      if (res.ok) return;
+      stopping.current.delete(task.id);
+      stoppedByUser.delete(task.id);
+      toast(`Couldn't stop the task: ${res.error}`, "error");
     });
   };
   const now = useNow(running.length > 0);
@@ -734,32 +838,53 @@ function TasksPanel({
     <div className="deck-panel">
       <PanelHead
         title="Background tasks"
-        meta={`${running.length} running${finished > 0 ? ` \u00b7 ${finished} finished` : ""}`}
+        meta={[
+          `${running.length} running`,
+          finished > 0 ? `${finished} finished` : "",
+          stopped > 0 ? `${stopped} stopped` : "",
+          failed > 0 ? `${failed} failed` : "",
+        ]
+          .filter(Boolean)
+          .join(" \u00b7 ")}
+        actions={
+          running.length > 1 ? (
+            <button type="button" className="key key-sm" onClick={() => running.forEach(stop)}>
+              Stop all
+            </button>
+          ) : undefined
+        }
         onClose={onClose}
       />
-      {running.length > 1 && (
-        <div className="deck-prow deck-actions">
-          <span className="deck-spacer" />
-          <button type="button" className="key key-sm" onClick={() => running.forEach(stop)}>
-            Stop all
-          </button>
-        </div>
-      )}
       <ul className="deck-list deck-rows bg-tasks">
-        {tasks.map((task) => {
-          const live = task.exitCode === null;
+        {[...running, ...ended].map((task) => {
+          const state =
+            task.exitCode === null
+              ? "running"
+              : task.exitCode === 0
+                ? "finished"
+                : wasStopped(task)
+                  ? "stopped"
+                  : "failed";
+          const live = state === "running";
           const first = task.command.split("\n")[0] ?? task.command;
+          const file = taskIconFile(task.command);
           return (
-            <li key={task.id} className="deck-row">
-              <span className="row-main code" title={task.command}>
+            <li key={task.id} className="deck-row" data-state={state}>
+              <span className="row-icon" aria-hidden="true">
+                {file ? <FileIcon name={file} /> : <SolarIcon name="term" size={14} />}
+              </span>
+              <span className="row-main" title={task.command}>
                 {first}
               </span>
-              <span className={`row-end${!live && task.exitCode !== 0 ? " bad" : ""}`}>
+              <span className={`row-end${state === "failed" ? " bad" : ""}`}>
+                <StatusGlyph status={TASK_MARK[state]} size={12} />
                 {live
                   ? formatRunFor(now - task.startedAt)
-                  : task.exitCode === 0
+                  : state === "finished"
                     ? "Finished"
-                    : `Exit ${task.exitCode}`}
+                    : state === "stopped"
+                      ? "Stopped"
+                      : `Exit ${task.exitCode}`}
               </span>
               {live ? (
                 <button

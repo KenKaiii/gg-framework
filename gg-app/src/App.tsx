@@ -288,9 +288,7 @@ import {
   textAttachment,
 } from "./attachments";
 import { SelectionActions } from "./SelectionActions";
-import { WaitingStrip } from "./WaitingStrip";
 import { ModelNamesContext, mergeModelSwitches } from "./model-switch";
-import { runningHelpers, type WaitingHelper } from "./waiting-items";
 import { toQuote } from "./selection-quote";
 import { TranscriptRow, type QueueActions } from "./TranscriptRow";
 import { useFinalReplies, useTimeMarkers } from "./TimeMarker";
@@ -301,7 +299,12 @@ import { useTranscriptScroll } from "./useTranscriptScroll";
 import { useTrayIntents } from "./useTrayIntents";
 import { useAttachments } from "./useAttachments";
 import { useDragOverlay, useWindowFileDrop } from "./useFileDrop";
-import { DeckMenu, TitleBarActions, type LiveKeyState } from "./WorkspaceHeaderActions";
+import {
+  DeckMenu,
+  DeckSwitches,
+  TitleBarActions,
+  type LiveKeyState,
+} from "./WorkspaceHeaderActions";
 import { FeatureMapPanel } from "./FeatureMapPanel";
 import { useFeatureMap } from "./useFeatureMap";
 import { FixesPanel } from "./FixesPanel";
@@ -329,6 +332,7 @@ import { useSessionAttachments } from "./session-attachments";
 import { dockGlides, nextDockHeight } from "./dock-height";
 import { captureAnchor, restoreAnchor } from "./scroll-anchor";
 import { Deck, type DeckPanelId, type DeckProps } from "./Deck";
+import { doubleCheckPrompt, setDoubleCheck, useDoubleCheck } from "./double-check";
 import { useChecklist } from "./useChecklist";
 import { useProjectNotes } from "./useProjectNotes";
 import { useTranscriptExport } from "./useTranscriptExport";
@@ -830,7 +834,6 @@ function App(): React.ReactElement {
   // Approved-plan progress for the activity bar: total steps + completed set.
   const [planTotal, setPlanTotal] = useState(0);
   const [planDone, setPlanDone] = useState<Set<number>>(new Set());
-  const [planSteps, setPlanSteps] = useState<string[]>([]);
   // Refs mirror the plan progress state for the memoized SSE event handler,
   // which intentionally does not re-capture React state on every render.
   const planTotalRef = useRef(0);
@@ -1679,7 +1682,6 @@ function App(): React.ReactElement {
     setThinkingAccumMs,
     setPlanTotal,
     setPlanDone,
-    setPlanSteps,
     setPlanReview,
     setQueuedCount,
     setQueuedMessages,
@@ -2605,26 +2607,6 @@ function App(): React.ReactElement {
     }),
     [appendToDraft],
   );
-  // The waiting strip's inputs. Helpers keep their identity while nothing
-  // about them changed, so streaming text doesn't re-render the strip.
-  const waitingPlan = useMemo(
-    () =>
-      workspaceMode === "code" && planTotal > 0
-        ? { total: planTotal, done: planDone, steps: planSteps }
-        : null,
-    [workspaceMode, planTotal, planDone, planSteps],
-  );
-  const helpersKeyRef = useRef<{ key: string; helpers: WaitingHelper[] }>({
-    key: "",
-    helpers: [],
-  });
-  const waitingHelpers = useMemo(() => {
-    const next = runningHelpers(items);
-    const key = JSON.stringify(next);
-    if (key !== helpersKeyRef.current.key) helpersKeyRef.current = { key, helpers: next };
-    return helpersKeyRef.current.helpers;
-  }, [items]);
-  const openTaskDetails = useCallback(() => setDeckPanel("bg"), []);
   // Sub-agent groups for the critter floor. Recomputed with `items`, but the
   // floor compares group identities and ignores token-only re-renders.
   const critterGroups = useMemo(
@@ -2735,6 +2717,20 @@ function App(): React.ReactElement {
     const it = id === null ? undefined : items.find((row) => row.id === id);
     return it?.kind === "ask" ? it : null;
   }, [items]);
+  // Double-check: an empty, idle message box in a Code session sends its prompt.
+  const doubleCheckOn = useDoubleCheck();
+  const doubleCheck = doubleCheckPrompt({
+    on: doubleCheckOn,
+    code: workspaceMode === "code" && !state?.goal && !playOn,
+    idle: !running && !sending && !kenRunning && !autopilotReviewing && openAskItem === null,
+    empty:
+      input === "" &&
+      !attachmentsLoading &&
+      attachments.length === 0 &&
+      mentionedPaths.length === 0 &&
+      pickedSkills.length === 0 &&
+      previewPick === null,
+  });
   const openAskPromptId = openAskItem?.prompt.id ?? null;
   const openAskItemId = openAskItem?.id ?? null;
   const [askFlowState, setAskFlowState] = useState<AskFlow>(() => freshAskFlow(null));
@@ -2989,6 +2985,11 @@ function App(): React.ReactElement {
     }
     const trimmed = input.trim();
     if (!readyRef.current) return;
+    if (doubleCheck !== null) {
+      setSendCount((n) => n + 1);
+      submitText(doubleCheck);
+      return;
+    }
     if (
       !trimmed &&
       attachments.length === 0 &&
@@ -3405,7 +3406,6 @@ function App(): React.ReactElement {
     planDoneRef.current = new Set();
     setPlanTotal(0);
     setPlanDone(new Set());
-    setPlanSteps([]);
     attachmentGenerationRef.current++;
     attachmentReadsRef.current = 0;
     setAttachmentsLoading(false);
@@ -5463,14 +5463,6 @@ function App(): React.ReactElement {
           opens (pushing the chat up) only while one is out. */}
               <AsciiLane groups={critterGroups} />
               <div ref={liveRegionRef} className="liveregion"></div>
-              {!playShown && (
-                <WaitingStrip
-                  plan={waitingPlan}
-                  tasks={tasks}
-                  helpers={waitingHelpers}
-                  onOpenDetails={openTaskDetails}
-                />
-              )}
               {keepDeck(
                 <Deck
                   state={state}
@@ -5676,26 +5668,35 @@ function App(): React.ReactElement {
                       </span>
                     )
                   }
+                  switches={
+                    workspaceMode === "code" && !state?.goal ? (
+                      <DeckSwitches
+                        running={running}
+                        autopilot={state?.autopilot ?? false}
+                        autopilotReviewing={autopilotReviewing}
+                        onAutopilotChange={(next) => {
+                          setState((s) => (s ? { ...s, autopilot: next } : s));
+                          void setAutopilot(next);
+                          setTldrBanner(null);
+                          setKenPowerBanner(next ? "on" : "off");
+                        }}
+                        tldr={state?.tldr ?? false}
+                        onTldrChange={(next) => {
+                          setState((s) => (s ? { ...s, tldr: next } : s));
+                          void setTldr(next);
+                          setKenPowerBanner(null);
+                          setTldrBanner(next ? "on" : "off");
+                        }}
+                        doubleCheck={doubleCheckOn}
+                        onDoubleCheckChange={setDoubleCheck}
+                      />
+                    ) : null
+                  }
                   menu={
                     <DeckMenu
                       workspaceMode={workspaceMode}
                       isGoal={Boolean(state?.goal)}
                       running={running}
-                      autopilot={state?.autopilot ?? false}
-                      autopilotReviewing={autopilotReviewing}
-                      onAutopilotChange={(next) => {
-                        setState((s) => (s ? { ...s, autopilot: next } : s));
-                        void setAutopilot(next);
-                        setTldrBanner(null);
-                        setKenPowerBanner(next ? "on" : "off");
-                      }}
-                      tldr={state?.tldr ?? false}
-                      onTldrChange={(next) => {
-                        setState((s) => (s ? { ...s, tldr: next } : s));
-                        void setTldr(next);
-                        setKenPowerBanner(null);
-                        setTldrBanner(next ? "on" : "off");
-                      }}
                       onNewSession={closeDeckThen(() => setConfirmNewSession(true))}
                       onOpenNotes={() => setDeckPanel("notes")}
                       onOpenMemories={() => setDeckPanel("brain")}
@@ -5736,7 +5737,7 @@ function App(): React.ReactElement {
                       kenRunning={kenRunning}
                       autopilotReviewing={autopilotReviewing}
                       cancelling={cancelling}
-                      sendDisabled={sendDisabled}
+                      sendDisabled={sendDisabled && doubleCheck === null}
                       input={input}
                       setInput={setInput}
                       caret={caret}
@@ -5797,6 +5798,7 @@ function App(): React.ReactElement {
                       kenActive={kenActive}
                       kenInputParts={kenInputParts}
                       attachInput={attachInput}
+                      doubleCheck={doubleCheck}
                       displayPlaceholder={
                         playShown
                           ? playChannel

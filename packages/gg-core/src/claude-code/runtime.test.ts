@@ -284,7 +284,10 @@ describe("claudeCodeEnv", () => {
 
 describe("claudeCodeCallbackUrl", () => {
   const manual =
-    "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=s1";
+    "https://claude.com/cai/oauth/authorize?code=true&client_id=c1&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=s1";
+  const shortManual = "https://claude.ai/oauth/authorize?z-70N7013G4nmL0H";
+  const opened =
+    "https://claude.com/cai/oauth/authorize?code=true&client_id=c1&redirect_uri=http%3A%2F%2Flocalhost%3A49473%2Fcallback&scope=a%3Ab+c&state=s1";
   it("swaps in the localhost callback port read from a path-mangled capture", () => {
     const captured =
       "/private/tmp/https:/claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A49473%2Fcallback&state=s1";
@@ -294,6 +297,16 @@ describe("claudeCodeCallbackUrl", () => {
   });
   it("returns null without a port", () => {
     expect(claudeCodeCallbackUrl(manual, "garbage")).toBeNull();
+  });
+  it("opens the URL Claude Code opened when the manual link is the short form", () => {
+    for (const resolve of [path.posix.resolve, path.win32.resolve]) {
+      expect(claudeCodeCallbackUrl(shortManual, `${resolve(opened)}\n`)).toBe(opened);
+    }
+  });
+  it("never adds a callback to a short manual link", () => {
+    const captured =
+      "/tmp/https:/claude.com/x?redirect_uri=http%3A%2F%2Flocalhost%3A49473%2Fcallback";
+    expect(claudeCodeCallbackUrl(shortManual, captured)).toBeNull();
   });
 });
 
@@ -307,10 +320,11 @@ if (args.startsWith("auth status")) {
   process.exit(loggedIn ? 0 : 1);
 }
 if (args.startsWith("auth login")) {
-  const manual = "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=s1";
-  process.stdout.write("Opening browser to sign in\\nIf the browser didn't open, visit: " + manual + "\\nPaste code here if prompted > ");
+  // Claude Code 2.1.337: a short manual link, the full URL only to $BROWSER.
+  const manual = "https://claude.ai/oauth/authorize?z-70N7013G4nmL0H";
+  process.stdout.write("Opening browser to sign in\\nIf the browser didn't open, visit:\\n" + manual + "\\nPaste code here if prompted > ");
   if (process.env.FAKE_OPEN === "1") {
-    spawnSync(process.env.BROWSER, [manual.replace("https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback", "http%3A%2F%2Flocalhost%3A5123%2Fcallback")]);
+    spawnSync(process.env.BROWSER, ["https://claude.com/cai/oauth/authorize?code=true&client_id=c1&redirect_uri=http%3A%2F%2Flocalhost%3A5123%2Fcallback&state=s1"]);
     setTimeout(() => { console.log("Login successful."); process.exit(0); }, 400);
   } else {
     process.stdin.on("data", (d) => {
@@ -375,6 +389,7 @@ describe("loginClaudeCode / claudeCodeAuthStatus", () => {
     expect(new URL(urls[0]!).searchParams.get("redirect_uri")).toBe(
       "http://localhost:5123/callback",
     );
+    expect(new URL(urls[0]!).searchParams.get("client_id")).toBe("c1");
     expect(prompted).toBe(false);
     expect(fs.readdirSync(home).filter((n) => n.startsWith(".open-url"))).toEqual([]);
   });
@@ -386,9 +401,7 @@ describe("loginClaudeCode / claudeCodeAuthStatus", () => {
       { onOpenUrl: (u) => urls.push(u), onPromptCode: async () => " code#s1 ", onStatus: () => {} },
       { home, binary: process.execPath, binaryArgs: [script], browserWaitMs: 50 },
     );
-    expect(new URL(urls[0]!).searchParams.get("redirect_uri")).toBe(
-      "https://platform.claude.com/oauth/code/callback",
-    );
+    expect(urls).toEqual(["https://claude.ai/oauth/authorize?z-70N7013G4nmL0H"]);
   });
 
   it("surfaces Claude Code's failure message", async () => {
