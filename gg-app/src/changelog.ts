@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.152.0",
+    date: "2026-12-13",
+    items: [
+      "I rebuilt the sidebar so you can set it up your way. Make your own sections, switch to `One list` across projects, or select a whole batch of sessions to move, pin or archive in one go.",
+      "You can tuck the sidebar away and still jump straight into a project. I gave each project a critter on the left. Hover it for recent sessions or hit `New session here` to start fresh.",
+      "Your first nine sessions are a shortcut away. Hold `Cmd` or `Ctrl` to see the numbers, then tap `1 to 9` to jump in, even with the sidebar hidden.",
+      "I put your `usage rings` right beside the model name. Hover to see how much room is left in your chat and, on `Claude` or `Kimi Code` plans, when your limits reset.",
+      "Big chats with lots of code feel snappier. I cut the work GG does when you switch `Code` sessions, so you can get right back to typing.",
+    ],
+  },
+  {
     version: "0.151.0",
     date: "2026-12-12",
     items: [
