@@ -317,8 +317,6 @@ pub fn run() {
             commands::live_preview::live_preview_stop,
             commands::live_preview::live_preview_status,
             commands::live_preview::live_preview_pages,
-            commands::agent_admin::agent_steroids_status,
-            commands::agent_admin::agent_steroids_install,
             commands::agent_admin::agent_mcp_list,
             commands::agent_admin::agent_mcp_add,
             commands::agent_admin::agent_mcp_import_sources,

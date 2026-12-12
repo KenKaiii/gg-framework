@@ -6,9 +6,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { GeneralPage, type GeneralUpdates } from "./GeneralPage";
 import { LoginScreen } from "./LoginScreen";
 import { McpPage } from "./McpPage";
-import { SteroidsPage } from "./SteroidsPage";
 import { SettingsReadyProvider, useSettingsPageGate } from "./settings-ready";
-import { waitForReady, getSteroidsStatus, onSteroidsChange, type SteroidsStatus } from "./agent";
 import { toast } from "./toast";
 
 // The About page carries the whole changelog, so it loads on demand: it adds
@@ -23,7 +21,7 @@ const RemotePage = lazy(() =>
 
 const LAZY_TABS: ReadonlySet<SettingsTabId> = new Set(["about", "remote"]);
 
-export type SettingsTabId = "general" | "providers" | "remote" | "mcp" | "steroids" | "about";
+export type SettingsTabId = "general" | "providers" | "remote" | "mcp" | "about";
 
 interface Props {
   onClose: () => void;
@@ -86,13 +84,6 @@ const GROUPS: readonly (readonly [string, readonly SettingsTabDef[]])[] = [
         sub: "Extra tools your agent can use",
         keywords: "servers tools",
       },
-      {
-        id: "steroids",
-        label: "Steroids",
-        icon: "bolt",
-        sub: "Lets your agent read current code from real repos first. Free and offline",
-        keywords: "code search repos",
-      },
     ],
   ],
   [
@@ -122,12 +113,10 @@ function SettingsNav({
   tab,
   onSelect,
   onBack,
-  alert,
 }: {
   readonly tab: SettingsTabId;
   readonly onSelect: (id: SettingsTabId) => void;
   readonly onBack: () => void;
-  readonly alert: ReadonlySet<SettingsTabId>;
 }): React.ReactElement {
   const [query, setQuery] = useState("");
   const [version, setVersion] = useState<string | null>(null);
@@ -202,11 +191,6 @@ function SettingsNav({
                   >
                     <SolarIcon name={t.icon} />
                     <span>{t.label}</span>
-                    {alert.has(t.id) && (
-                      <span className="cs-alert" aria-label="needs attention">
-                        ?
-                      </span>
-                    )}
                   </button>
                 ))}
               </div>
@@ -238,7 +222,6 @@ export function SettingsScreen({
   updates,
 }: Props): React.ReactElement {
   const [tab, setTab] = useState<SettingsTabId>(initialTab);
-  const [steroids, setSteroids] = useState<SteroidsStatus | null>(null);
   // The first page rises in like the other screens' rows; later tab switches
   // crossfade, as in yaatuber's settings.
   const [switched, setSwitched] = useState(false);
@@ -262,25 +245,14 @@ export function SettingsScreen({
     return hold();
   }, [tab, mountedChunks, hold]);
 
-  useEffect(() => {
-    void waitForReady()
-      .then(() => getSteroidsStatus())
-      .then(setSteroids)
-      .catch(() => {});
-    return onSteroidsChange(setSteroids);
-  }, []);
-
   const current = TABS.find((t) => t.id === tab) ?? TABS[0];
-  const alert = new Set<SettingsTabId>(
-    steroids !== null && !steroids.connected ? ["steroids"] : [],
-  );
 
   function selectTab(id: SettingsTabId): void {
     setSwitched(true);
     setTab(id);
   }
 
-  const nav = <SettingsNav tab={tab} onSelect={selectTab} onBack={onClose} alert={alert} />;
+  const nav = <SettingsNav tab={tab} onSelect={selectTab} onBack={onClose} />;
 
   return (
     <div className={`settings-screen${gate.waiting ? " is-waiting" : ""}`}>
@@ -313,7 +285,6 @@ export function SettingsScreen({
                 </Suspense>
               )}
               {tab === "mcp" && <McpPage />}
-              {tab === "steroids" && <SteroidsPage status={steroids} onStatus={setSteroids} />}
               {tab === "about" && (
                 <Suspense fallback={null}>
                   <AboutPage />

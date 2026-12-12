@@ -23,7 +23,6 @@ const READ_ONLY_AGENT_TOOLS: ReadonlySet<string> = new Set([
   "source_path",
   "web_fetch",
   "web_search",
-  "steroids",
 ]);
 
 /** An agent whose allow-list is all read-only tools (an empty list inherits everything). */

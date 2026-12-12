@@ -47,7 +47,6 @@ const OPT_IN_TOOLS = new Set([
   "enter_plan", // needs onEnterPlan callback
   "exit_plan", // needs onExitPlan callback
   "generate_image", // gated on OpenAI auth
-  "steroids", // gated on the `steroids` binary being on this machine
   "device", // needs the app sidecar's simulator/window handler
 ]);
 
@@ -67,7 +66,7 @@ async function buildCatalog(): Promise<
   // embed cwd (verified — factories use static description text).
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "gg-tool-catalog-"));
   try {
-    const { tools } = await createTools(cwd, { steroidsBin: null });
+    const { tools } = await createTools(cwd);
     return tools.map((tool) => {
       const entry = {
         name: tool.name,

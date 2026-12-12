@@ -183,10 +183,11 @@ describe("bundled agents", () => {
     }
   });
 
-  it("gives the researcher the steroids corpus so it cannot fall back to training data", () => {
+  it("gives the researcher source and documentation tools without an MCP dependency", () => {
     const researcher = BUNDLED_AGENTS.find((a) => a.name === "researcher")!;
-    expect(researcher.tools).toContain("steroids");
-    // Native tool: no MCP server needs connecting for it.
+    expect(researcher.tools).toEqual(
+      expect.arrayContaining(["source_path", "web_fetch", "web_search"]),
+    );
     expect(mcpServersForAgent(researcher.tools)).toEqual([]);
   });
 

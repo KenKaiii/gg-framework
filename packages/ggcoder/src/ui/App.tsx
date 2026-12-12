@@ -224,7 +224,7 @@ export {
 } from "./item-helpers.js";
 
 /** Tools that get aggregated into a single compact group when possible. */
-const AGGREGATABLE_TOOLS = new Set(["read", "grep", "find", "ls", "steroids"]);
+const AGGREGATABLE_TOOLS = new Set(["read", "grep", "find", "ls"]);
 
 const RUNNING_INDICATOR_ANIMATION_MS = 1_200;
 

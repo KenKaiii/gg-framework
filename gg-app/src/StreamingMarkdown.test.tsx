@@ -119,6 +119,20 @@ describe("StreamingMarkdown", () => {
     expect(cancel).not.toHaveBeenCalled();
   });
 
+  it("keeps the same tokens and line text as a highlighted stream settles", async () => {
+    const text = "```ts\nconst name = `test`;\n```";
+    const { container, rerender } = render(<StreamingMarkdown text="" streaming />);
+    rerender(<StreamingMarkdown text={text} streaming />);
+    await wait(1000);
+    const line = () => container.querySelector(".code-line");
+    const tokens = line()?.innerHTML;
+    expect(line()?.textContent).toBe("const name = `test`;\n");
+    expect(line()?.querySelector(".hljs-keyword")?.textContent).toBe("const");
+    rerender(<StreamingMarkdown text={text} streaming={false} />);
+    await wait(1000);
+    expect(line()?.innerHTML).toBe(tokens);
+  });
+
   it("renders a finished reply as plain markup with no fade", () => {
     // History and finished replies mount settled: nothing animates.
     const { container } = render(<StreamingMarkdown text="Already **done**." />);

@@ -453,7 +453,7 @@ describe("phone bridge", () => {
     expect(await phone.req(3, "POST", "/auth/logout", { session: "s1" })).toMatchObject({
       status: 403,
     });
-    expect(await phone.req(4, "POST", "/steroids/install", { session: "s1" })).toMatchObject({
+    expect(await phone.req(4, "POST", "/mcp/add", { session: "s1" })).toMatchObject({
       status: 403,
     });
     expect(await phone.req(5, "GET", "/state", { session: "someone-elses" })).toMatchObject({

@@ -10,10 +10,6 @@
  *
  *   ALL_CLEAR
  *
- *   ALL_CLEAR CORPUS_UNVERIFIED
- *   (approval whose real-world cross-check was impossible; the flag rides on
- *   the verdict line so it can't be lost the way a separate JSON reply was)
- *
  *   IGNORE
  *
  *   HUMAN
@@ -39,15 +35,13 @@
 
 export type AutopilotVerdict =
   | { kind: "prompt"; body: string }
-  | { kind: "all_clear"; evidenceLimitation?: "corpus_unverified" }
+  | { kind: "all_clear" }
   | { kind: "ignore" }
   | { kind: "human"; reason: string };
 
 /** Cap on the raw-reply text we echo back as a HUMAN reason when Ken's output
  *  is unrecognized — keeps a garbage/huge reply from bloating the transcript. */
 const RAW_REASON_CAP = 500;
-
-export const CORPUS_UNVERIFIED_REASON = "Not cross-checked against real-world implementations.";
 
 const DEFAULT_HUMAN_REASON = "Ken flagged this for a human but gave no reason.";
 
@@ -80,26 +74,12 @@ function normalizeKeywordLine(line: string): string {
     .replace(/\s+/g, "_");
 }
 
-/** The flagged approval, e.g. `ALL_CLEAR CORPUS_UNVERIFIED` or
- *  `all clear: corpus_unverified`, after {@link normalizeKeywordLine}. */
-const FLAGGED_ALL_CLEAR_RE = /^ALL_CLEAR[_:,-]*CORPUS_UNVERIFIED$/;
-
-/** The flag anywhere in an approval reply: on the verdict line, or drifted
- *  below it (the benchmarked failure). Keeping a warning is always safe. */
-const CORPUS_FLAG_RE = /corpus_unverified/i;
-
-function allClear(flagged: boolean): AutopilotVerdict {
-  return flagged
-    ? { kind: "all_clear", evidenceLimitation: "corpus_unverified" }
-    : { kind: "all_clear" };
-}
-
 /**
  * Fallback for when Ken ignores the "keyword-first, nothing before it"
  * instruction and buries a bare ALL_CLEAR/IGNORE/SKIP line after a recap or
  * explanation (a real drift pattern models fall into despite the system
- * prompt). Only matches a line that is EXACTLY one of these bare keywords (or
- * the flagged approval). PROMPT/HUMAN carry payloads and get their own
+ * prompt). Only matches a line that is EXACTLY one of these bare keywords.
+ * PROMPT/HUMAN carry payloads and get their own
  * dedicated recovery passes in parseAutopilotVerdict. Returns the LAST such
  * line (the verdict conventionally lands at the end of the drift), or null if
  * none is present.
@@ -108,8 +88,7 @@ function findTrailingBareVerdict(lines: string[]): AutopilotVerdict | null {
   let found: AutopilotVerdict | null = null;
   for (const line of lines) {
     const normalized = normalizeKeywordLine(line);
-    if (normalized === "ALL_CLEAR") found = allClear(false);
-    else if (FLAGGED_ALL_CLEAR_RE.test(normalized)) found = allClear(true);
+    if (normalized === "ALL_CLEAR") found = { kind: "all_clear" };
     else if (normalized === "IGNORE" || normalized === "SKIP") found = { kind: "ignore" };
   }
   return found;
@@ -124,28 +103,9 @@ export function parseAutopilotVerdict(reply: string): AutopilotVerdict {
     return { kind: "human", reason: DEFAULT_HUMAN_REASON };
   }
 
-  // Only this explicit evidence limitation can accompany a structured approval.
-  // No free-text warning or failed-check exception can become an all-clear.
+  // Never recover an approval from inside an unsupported structured reply.
   const structured = stripPromptFence(raw);
   if (structured.startsWith("{") || structured.startsWith("[") || /^```json(?:\s|$)/i.test(raw)) {
-    try {
-      if (structured.length > 1024) throw new Error("oversized verdict");
-      const value: unknown = JSON.parse(structured);
-      if (
-        value !== null &&
-        typeof value === "object" &&
-        !Array.isArray(value) &&
-        Object.keys(value).length === 2 &&
-        "verdict" in value &&
-        value.verdict === "ALL_CLEAR" &&
-        "evidenceLimitation" in value &&
-        value.evidenceLimitation === "corpus_unverified"
-      ) {
-        return { kind: "all_clear", evidenceLimitation: "corpus_unverified" };
-      }
-    } catch {
-      // Malformed structured output must not fall through to keyword recovery.
-    }
     return { kind: "human", reason: "Ken's structured verdict was invalid; review it manually." };
   }
 
@@ -156,24 +116,14 @@ export function parseAutopilotVerdict(reply: string): AutopilotVerdict {
     keywordLineIdx++;
   }
   const keywordLine = (lines[keywordLineIdx] ?? "").trim();
-  // Normalize the leading keyword: uppercase, drop a trailing colon, collapse a
-  // space between words so "ALL CLEAR" and "ALL_CLEAR" both match.
-  const normalized = keywordLine
-    .toUpperCase()
-    .replace(/[:.]+\s*$/, "")
-    .trim();
-  const collapsed = normalized.replace(/\s+/g, "_");
+  const collapsed = normalizeKeywordLine(keywordLine);
 
   const rest = lines
     .slice(keywordLineIdx + 1)
     .join("\n")
     .trim();
 
-  if (collapsed === "ALL_CLEAR" || collapsed.startsWith("ALL_CLEAR")) {
-    // Lines before the keyword line are blank, so `raw` is the keyword line plus
-    // the rest: catches the flag on the verdict line and any later drift.
-    return allClear(CORPUS_FLAG_RE.test(raw));
-  }
+  if (collapsed === "ALL_CLEAR") return { kind: "all_clear" };
 
   // IGNORE / SKIP: the turn wasn't real work — nothing to say, nothing to show.
   if (

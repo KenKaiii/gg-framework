@@ -693,6 +693,40 @@ describe("pinned rows", () => {
 });
 
 describe("useBackgroundSessions tray feed", () => {
+  it("does not put a finished run back in the tray after a newer broadcast", async () => {
+    const { renderHook, act } = await import("@testing-library/react");
+    const agent = await import("./agent");
+    const { useBackgroundSessions } = await import("./useWindowSessions");
+    const running = {
+      sessionId: "a",
+      sessionPath: "/s/a.jsonl",
+      cwd: "/a",
+      title: null,
+      mode: "code",
+      chatAgent: "general",
+    } as const;
+    let resolve!: (sessions: [typeof running]) => void;
+    const pending = new Promise<[typeof running]>((r) => (resolve = r));
+    const read = vi.spyOn(agent, "listBackgroundSessions").mockReturnValue(pending);
+    const events = vi.spyOn(agent, "subscribe").mockReturnValue(() => {});
+    const tray = vi.spyOn(agent, "setTrayBackground").mockResolvedValue(undefined);
+    const windows: WindowSession[] = [];
+    const { result, unmount } = renderHook(() => useBackgroundSessions(windows));
+    try {
+      const emit = events.mock.calls[0]![0];
+      act(() => emit({ type: "background_sessions", data: { sessions: [running] } }));
+      act(() => emit({ type: "background_sessions", data: { sessions: [] } }));
+      await act(async () => resolve([running]));
+      expect(result.current).toEqual([]);
+      expect(tray.mock.calls).toEqual([[[running]], [[]]]);
+    } finally {
+      unmount();
+      tray.mockRestore();
+      events.mockRestore();
+      read.mockRestore();
+    }
+  });
+
   it("tells the tray the daemon's list once it has read it", async () => {
     const { renderHook, waitFor } = await import("@testing-library/react");
     const { invoke } = await import("@tauri-apps/api/core");
@@ -1148,7 +1182,8 @@ describe("useModeList", () => {
       return null;
     });
     const { result, rerender } = renderHook(
-      ({ view }: { view: "chat" | "motion" | "goal" }) => useModeList(view, NO_WINDOWS),
+      ({ view }: { view: "chat" | "motion" | "goal" }) =>
+        useModeList(view, { windows: NO_WINDOWS, background: [], settled: [] }),
       { initialProps: { view: "chat" } },
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -1157,15 +1192,21 @@ describe("useModeList", () => {
       expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_goals")).toHaveLength(1),
     );
     await waitFor(() =>
-      expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_sessions")).toHaveLength(3),
+      expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_sessions")).toHaveLength(2),
     );
+    const reads = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_sessions");
+    expect(reads()[0]?.[1]).not.toEqual(reads()[1]?.[1]);
     rerender({ view: "motion" });
     expect(result.current.loading).toBe(false);
     expect(result.current.rows).toHaveLength(1);
+    await waitFor(() => expect(reads()).toHaveLength(3));
+    expect(reads()[2]?.[1]).toEqual(reads()[1]?.[1]);
     // And back again: the kept rows, still no skeleton.
     rerender({ view: "chat" });
     expect(result.current.loading).toBe(false);
     expect(result.current.rows).toHaveLength(1);
+    await waitFor(() => expect(reads()).toHaveLength(4));
+    expect(reads()[3]?.[1]).toEqual(reads()[0]?.[1]);
   });
 });
 

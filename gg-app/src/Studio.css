@@ -2466,14 +2466,6 @@ html.pin-grabbing * {
 .side-row[aria-selected="true"] .si {
   color: var(--bright);
 }
-/* Needs you: the sidebar's own mark, not a dot. */
-.cs-alert {
-  margin-left: auto;
-  font-family: var(--ascii);
-  font-size: var(--fs-base);
-  line-height: 1;
-  color: var(--bright);
-}
 .settings-screen {
   flex: 1 1 auto;
   min-height: 0;

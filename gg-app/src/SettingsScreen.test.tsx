@@ -6,15 +6,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 // file covers only the screen: the header, the tabs, and Back.
 vi.mock("./GeneralPage", () => ({ GeneralPage: () => <p>general page</p> }));
 vi.mock("./McpPage", () => ({ McpPage: () => <p>mcp page</p> }));
-vi.mock("./SteroidsPage", () => ({ SteroidsPage: () => <p>steroids page</p> }));
 vi.mock("./AboutPage", () => ({ AboutPage: () => <p>about page</p> }));
 
 vi.mock("./LoginScreen", () => ({ LoginScreen: () => <p>providers page</p> }));
 vi.mock("./agent", () => ({
   waitForReady: () => Promise.resolve(),
   hasModelSource: () => Promise.resolve(false),
-  getSteroidsStatus: () => Promise.resolve({ installed: true, connected: true }),
-  onSteroidsChange: () => () => {},
   getPhoneStatus: vi.fn(() =>
     Promise.resolve({ relay: null, online: false, phones: [], pairing: null }),
   ),
@@ -70,10 +67,10 @@ describe("SettingsScreen", () => {
   });
 
   it("opens on the requested tab", async () => {
-    await renderScreen({ initialTab: "steroids" });
+    await renderScreen({ initialTab: "providers" });
 
-    expect(heading()).toBe("Steroids");
-    expect(screen.getByRole("tab", { name: "Steroids" }).getAttribute("aria-selected")).toBe(
+    expect(heading()).toBe("AI Providers");
+    expect(screen.getByRole("tab", { name: "AI Providers" }).getAttribute("aria-selected")).toBe(
       "true",
     );
   });
@@ -131,10 +128,16 @@ describe("SettingsScreen", () => {
     expect(screen.queryByRole("button", { name: "Start serving" })).toBeNull();
   });
 
-  it("ends with the About tab", async () => {
+  it("lists the Settings pages in order and opens About", async () => {
     await renderScreen();
     const tabs = screen.getAllByRole("tab");
-    expect(tabs[tabs.length - 1]?.textContent).toBe("About");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "General",
+      "Phone",
+      "AI Providers",
+      "MCP",
+      "About",
+    ]);
 
     fireEvent.click(screen.getByRole("tab", { name: "About" }));
 

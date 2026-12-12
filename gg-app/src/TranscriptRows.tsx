@@ -1,0 +1,122 @@
+import { memo, useMemo, type ComponentProps, type RefObject } from "react";
+import type { PrRef, QueuedMessage } from "./agent";
+import { ModelSelect } from "./ModelSelect";
+import { planOutcomes } from "./plan-outcome";
+import { prCardAnswers } from "./pr-card";
+import { queueIdsForBubbles } from "./queued-bubble";
+import { useTimeMarkers } from "./TimeMarker";
+import { workedLines } from "./time-marker";
+import type { Item } from "./transcript-item";
+import { TranscriptRow, type QueueActions } from "./TranscriptRow";
+import type { ShellActions } from "./useShellRuns";
+
+const chatView = { visible: true };
+
+interface Props {
+  items: readonly Item[];
+  mountedItems: readonly Item[];
+  liveFromId: number;
+  consumeEntrance: (id: number) => boolean;
+  talkingKenId: number | null;
+  finalReplyTimes: ReadonlyMap<number, number | undefined>;
+  playHidden: ReadonlySet<number>;
+  playRuns: ReadonlySet<number>;
+  currentErrorId: number | null;
+  errorPicker: ComponentProps<typeof ModelSelect> | undefined;
+  onContentGrow: () => void;
+  queuedMessages: readonly QueuedMessage[];
+  queueActions: QueueActions;
+  shellActions: ShellActions;
+  running: boolean;
+  shipPr: (pr: PrRef) => void;
+  requestPrChanges: (pr: PrRef) => void;
+  firstNewId: number | null;
+  newMarkerRef: RefObject<HTMLDivElement | null>;
+}
+
+// Live text reaches each row directly; draft edits needn't rebuild the list.
+export const TranscriptRows = memo(function TranscriptRows({
+  items,
+  mountedItems,
+  liveFromId,
+  consumeEntrance,
+  talkingKenId,
+  finalReplyTimes,
+  playHidden,
+  playRuns,
+  currentErrorId,
+  errorPicker,
+  onContentGrow,
+  queuedMessages,
+  queueActions,
+  shellActions,
+  running,
+  shipPr,
+  requestPrChanges,
+  firstNewId,
+  newMarkerRef,
+}: Props) {
+  const planOutcomeById = useMemo(() => planOutcomes(items), [items]);
+  const timeMarkerById = useTimeMarkers(items);
+  const workedById = useMemo(() => workedLines(items, finalReplyTimes), [items, finalReplyTimes]);
+  const prAnswerById = useMemo(() => prCardAnswers(items), [items]);
+  const queuedBubbleIds = useMemo(
+    () => queueIdsForBubbles(items, queuedMessages),
+    [items, queuedMessages],
+  );
+
+  return mountedItems.flatMap((it) => {
+    const rows = [];
+    // Keep one flat keyed list so moving the marker never remounts a row.
+    if (it.id === firstNewId) {
+      rows.push(
+        <div
+          key="new-marker"
+          ref={newMarkerRef}
+          className="transcript-new-marker"
+          aria-hidden="true"
+        />,
+      );
+    }
+    if (playHidden.has(it.id)) return rows;
+    const time = timeMarkerById.get(it.id);
+    const queued = queuedBubbleIds.get(it.id);
+    rows.push(
+      <TranscriptRow
+        key={it.id}
+        item={it}
+        view={chatView}
+        animateIn={it.id >= liveFromId}
+        consumeEntrance={consumeEntrance}
+        kenTalking={it.id === talkingKenId}
+        planOutcome={it.kind === "plan" ? planOutcomeById.get(it.id) : undefined}
+        timeMarkerLong={time?.long}
+        timeMarkerShort={time?.short}
+        replyTime={finalReplyTimes.has(it.id)}
+        replyAt={finalReplyTimes.get(it.id)}
+        worked={workedById.get(it.id)}
+        playContinues={playRuns.has(it.id)}
+        errorActive={it.id === currentErrorId}
+        errorModelPicker={
+          it.kind === "error" && it.id === currentErrorId && errorPicker ? (
+            <ModelSelect {...errorPicker} />
+          ) : undefined
+        }
+        onContentGrow={onContentGrow}
+        queueId={queued?.id}
+        queueNext={queued?.next}
+        queueActions={queueActions}
+        shellActions={shellActions}
+        {...(it.kind === "pr_card"
+          ? {
+              prAnswer: prAnswerById.get(it.id),
+              running,
+              onPrShip: shipPr,
+              onPrRequestChanges: requestPrChanges,
+            }
+          : {})}
+      />,
+    );
+    return rows;
+  });
+});

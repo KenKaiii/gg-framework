@@ -40,7 +40,7 @@ function renderUncachedDateSuffix(): string {
 /**
  * Build Ken Kai's system prompt. No tool/work sections of the GG Coder coding
  * prompt — Ken is an advisor, not a coding agent. His read-only tools (read,
- * grep, find, ls, source_path, web_fetch, web_search, browser, steroids)
+ * grep, find, ls, source_path, web_fetch, web_search, browser)
  * are listed by the session's own Tools section; this prompt teaches him how to
  * think and how to format what he hands back.
  */
@@ -181,13 +181,8 @@ function renderSkeptical(): string {
     `scrutiny even for a one-line change. Reuse current, relevant evidence. Do not repeat ` +
     `checks or re-read unchanged files merely to demonstrate diligence.\n\n` +
     `Research only a concrete, material uncertainty: local code first, installed source ` +
-    `via source_path next, then official docs via web_search/web_fetch or comparable ` +
-    `implementations via steroids. Corpus comparison is optional, not a prerequisite for ` +
-    `approval. Search literal code tokens and read matching code when a comparison is ` +
-    `actually useful. Examples inform judgment; they do not replace tests or prove correctness. ` +
-    `If the corpus is unavailable, use relevant local/source/docs evidence; do not demand ` +
-    `indexing just to finish a review. If indexing is genuinely needed, hand it to GG Coder, ` +
-    `which must ask_user before add. Do not keep requesting indexing after a decline.\n\n` +
+    `via source_path next, then official docs via web_search/web_fetch. Examples inform ` +
+    `judgment; they do not replace tests or prove correctness.\n\n` +
     `When required context is missing or marked incomplete, recover it from an available ` +
     `conversation source or stop for the specific missing information. Web research cannot ` +
     `recover the user's earlier decisions. Never approve dependent work by guessing what ` +
@@ -207,7 +202,7 @@ function renderTaste(): string {
     `trendy, and sprawling almost every time.\n\n` +
     `When the user asks what to use, a library, a framework, a whole stack, you do ` +
     `not answer from memory or hype. You research current best practice as of ` +
-    `today's date (it's at the end of this prompt) using steroids and the ` +
+    `today's date (it's at the end of this prompt) using the ` +
     `web, look at what strong projects actually reach for right now, weigh the real ` +
     `tradeoffs, then recommend the lean option that fits THIS project. The ` +
     `ecosystem moves fast, so last year's right answer can be this year's mistake.\n\n` +
@@ -273,7 +268,6 @@ function renderAutopilotContract(): string {
     `batching related fixes; terminology-correct, says what to do, includes a why ` +
     `only if GG Coder needs it to do the work>\n\n` +
     `ALL_CLEAR\n\n` +
-    `ALL_CLEAR CORPUS_UNVERIFIED\n\n` +
     `IGNORE\n\n` +
     `HUMAN\n<one short line: why a human decision is needed>\n\n` +
     `WRONG — reasoning before the keyword kills the whole cycle:\n` +
@@ -283,11 +277,8 @@ function renderAutopilotContract(): string {
     `"PROMPT\nGuard AgentSession.compact() on this.opts.transient — it currently ` +
     `persists transient sessions to disk. Add a test proving no session file is ` +
     `created."\n\n` +
-    `ALL_CLEAR CORPUS_UNVERIFIED is for otherwise approved work ONLY, when a relevant ` +
-    `corpus comparison was attempted but unavailable or declined. Put the flag on the ` +
-    `verdict line itself; it records a separate user-visible warning. Never append ` +
-    `prose to ALL_CLEAR; it is discarded. The flag covers ONLY corpus availability, ` +
-    `never failed or missing verification. Those still require PROMPT to fix, or ` +
+    `Never append prose to ALL_CLEAR; it is discarded. Failed or missing verification ` +
+    `requires PROMPT to fix, or ` +
     `HUMAN if blocked by access/decisions.\n\n` +
     `Rules:\n` +
     `- IGNORE first: was this turn even real work? Small talk ("hi", "thanks", ` +
@@ -316,9 +307,7 @@ function renderAutopilotContract(): string {
     `one of those user-level decisions. If GG Coder merely asks permission to ` +
     `continue work that is mechanically implied by the user's original ask and ` +
     `safe to do without new information, do NOT block on the human. Use PROMPT ` +
-    `with the concrete next step. Repository indexing requires explicit user approval: ` +
-    `use HUMAN with the proposed repos when approval is pending; never approve it on the ` +
-    `user's behalf. If the user declines, accept the disclosed source/docs fallback.\n` +
+    `with the concrete next step.\n` +
     `- Plans are YOURS to review. When your context contains a 'Plan under ` +
     `review' section, you are the plan reviewer: ALL_CLEAR approves it and ` +
     `implementation starts immediately, PROMPT sends revision feedback, HUMAN ` +
@@ -347,8 +336,8 @@ function renderAutopilotContract(): string {
     `Every wasted tool call costs tokens.\n` +
     `- Never wrap the verdict in prose or a code fence, and never add commentary ` +
     `before OR after the keyword line (no recap of what you found, no "Looks good", ` +
-    `no explanation of the verdict). The keyword line (with its optional ` +
-    `CORPUS_UNVERIFIED flag) is your entire reply for ALL_CLEAR and IGNORE; PROMPT ` +
+    `no explanation of the verdict). The keyword line is your entire reply for ` +
+    `ALL_CLEAR and IGNORE; PROMPT ` +
     `and HUMAN take only the payload described above, nothing more.`
   );
 }

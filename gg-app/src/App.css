@@ -108,9 +108,6 @@
   /* Critters — pink; must match theme.critter in theme.ts. */
   --critter: #ff8fd0;
 
-  --steroids: #ff4d5e;
-  --steroids-glow: rgba(255, 77, 94, 0.45);
-
   /* Keys: the raised controls of the deck and title bar. A lit top edge, a
      dark lip below, and a recessed well for the value a key reads out. */
   --key: #262932;
@@ -183,9 +180,6 @@
   --critter: #a8256f;
 
   --code-bg: #e6e9ed;
-
-  --steroids: #c8283a;
-  --steroids-glow: rgba(200, 40, 58, 0.3);
 
   --key: #f5f7f9;
   --key-hi: #ffffff;
@@ -1486,7 +1480,6 @@ select {
   color: var(--text);
 }
 .settings-tab-icon {
-  position: relative;
   display: flex;
   flex-shrink: 0;
 }
@@ -1509,17 +1502,6 @@ select {
   padding-left: 7px;
   line-height: 1.2;
   white-space: nowrap;
-}
-/* Steroids not connected yet. */
-.settings-tab-alert {
-  position: absolute;
-  top: -2px;
-  right: -3px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--steroids);
-  box-shadow: 0 0 6px var(--steroids-glow);
 }
 
 /* ── Login screen ──

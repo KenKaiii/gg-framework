@@ -145,6 +145,7 @@ const COVERAGE: Record<string, string> = {
   Deck: "sessions-and-history.md",
   WorkspaceHeaderActions: "sessions-and-history.md",
   TranscriptRow: "sessions-and-history.md",
+  TranscriptRows: "sessions-and-history.md",
   TranscriptJumpControls: "sessions-and-history.md",
   ReferencedFiles: "sessions-and-history.md",
   ImageCard: "sessions-and-history.md",
@@ -251,7 +252,6 @@ const COVERAGE: Record<string, string> = {
   RemotePage: "settings.md",
   PhoneSection: "settings.md",
   McpPage: "settings.md",
-  SteroidsPage: "settings.md",
   KeepAwakeButton: "settings.md",
   // mcp-and-skills.md
   McpElicitModal: "mcp-and-skills.md",

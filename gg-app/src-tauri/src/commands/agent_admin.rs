@@ -398,53 +398,6 @@ pub(crate) async fn agent_serve_stop(
     sidecar_json(res).await
 }
 
-/// Proxy: Agent Steroids status (`{ installed, connected, version?, repos?, … }`).
-#[tauri::command]
-pub(crate) async fn agent_steroids_status(
-    webview: WebviewWindow,
-    client: State<'_, reqwest::Client>,
-) -> Result<serde_json::Value, String> {
-    let port = port_for(&webview).ok_or("daemon not ready")?;
-    let gg_sid = session_for(&webview).ok_or("session not ready")?;
-    let res = client
-        .get(format!("{}/steroids", sidecar_base(port)))
-        .header("x-gg-session", &gg_sid)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    sidecar_json(res).await
-}
-
-/// Proxy: download + verify + install the `steroids` binary. Returns the
-/// post-install status or the sidecar's error text.
-#[tauri::command]
-pub(crate) async fn agent_steroids_install(
-    webview: WebviewWindow,
-    client: State<'_, reqwest::Client>,
-) -> Result<serde_json::Value, String> {
-    let port = port_for(&webview).ok_or("daemon not ready")?;
-    let gg_sid = session_for(&webview).ok_or("session not ready")?;
-    let res = client
-        .post(format!("{}/steroids/install", sidecar_base(port)))
-        .header("x-gg-session", &gg_sid)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = res.status();
-    let body = res
-        .json::<serde_json::Value>()
-        .await
-        .map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        let msg = body
-            .get("error")
-            .and_then(|v| v.as_str())
-            .unwrap_or("failed to install Steroids");
-        return Err(msg.to_string());
-    }
-    Ok(body)
-}
-
 /// Proxy: list MCP servers with live connection status (`{ servers: […] }`).
 /// `cwd` (project scope) scopes the project servers to a specific project path.
 #[tauri::command]

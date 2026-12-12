@@ -16,7 +16,6 @@
 - Blocked skills
 - Built-in skills
 - Making a new skill
-- Steroids
 - Common questions
 
 ## What MCP servers are
@@ -148,10 +147,6 @@ A user skill with the same name as a built-in one replaces it in Coder mode.
 Ask GG to make one, for example "make a skill for writing our release notes". The agent knows where each mode keeps skills, writes the `SKILL.md` with a name and description, and in Coder asks whether it is for this project or every project. Start a new chat to use it.
 
 You can also write one by hand in the folders above. Keep the description short and say when to use it, because the agent decides from the description alone whether to load the skill.
-
-## Steroids
-
-Steroids is a separate tab in Settings with extra agent options. See `references/settings.md`.
 
 ## Common questions
 

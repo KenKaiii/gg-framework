@@ -177,7 +177,7 @@ function toolPhase(name: string, args: Record<string, unknown>): string {
   if (["read", "grep", "find", "ls", "source_path"].includes(name))
     return "Reading the relevant code…";
   if (["edit", "write"].includes(name)) return "Making the changes…";
-  if (["web_search", "web_fetch", "steroids"].includes(name)) return "Checking references…";
+  if (["web_search", "web_fetch"].includes(name)) return "Checking references…";
   if (["subagent", "spawn_agent", "wait_agent"].includes(name)) return "Coordinating agent work…";
   if (name === "browser" || name === "screenshot") return "Inspecting the app…";
   if (name === "debug") return "Stepping through the code…";

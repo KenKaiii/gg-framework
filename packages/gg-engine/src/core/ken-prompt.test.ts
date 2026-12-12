@@ -43,12 +43,8 @@ describe("buildKenAutopilotSystemPrompt — verdict contract", () => {
     expect(prompt).toContain("Use PROMPT with the concrete next step");
   });
 
-  it("targets research without approving indexing or repeating settled reviews", () => {
+  it("targets research without repeating settled reviews", () => {
     expect(prompt).toContain("Research only material facts genuinely in doubt");
-    expect(prompt).not.toContain("compare against Steroids evidence before your verdict");
-    expect(prompt).toContain("use HUMAN with the proposed repos when approval is pending");
-    expect(prompt).toContain("never approve it on the user's behalf");
-    expect(prompt).toContain("accept the disclosed source/docs fallback");
     expect(prompt).toContain("or repeat a completed comparison on every turn");
   });
 
@@ -115,15 +111,10 @@ describe("buildKenAutopilotSystemPrompt — verdict contract", () => {
     expect(chat).not.toContain("ALL_CLEAR");
   });
 
-  it("limits the approval warning to corpus availability, not failed verification", () => {
-    // The flag rides on the verdict line, so the first-line rule has no exception.
-    expect(prompt).toContain("ALL_CLEAR CORPUS_UNVERIFIED");
-    expect(prompt).toContain("Put the flag on the verdict line itself");
+  it("requires a fix or a human decision for verification gaps", () => {
     expect(prompt).not.toContain('{"verdict"');
-    expect(prompt).not.toContain("except the structured corpus limitation");
     expect(prompt).toContain("Never append prose to ALL_CLEAR");
-    expect(prompt).toContain("never failed or missing verification");
-    expect(prompt).toContain("Those still require PROMPT to fix, or HUMAN");
+    expect(prompt).toContain("Failed or missing verification requires PROMPT to fix, or HUMAN");
   });
 
   it("tells Ken injected transcript lines are his own, not user asks", () => {
@@ -185,19 +176,14 @@ describe("buildKenSystemPrompt — chat mode unaffected", () => {
   });
 });
 
-describe("Steroids guidance alignment", () => {
-  it("gives chat Ken and Autopilot the same evidence bar and corpus-gap rules", async () => {
+describe("Research guidance alignment", () => {
+  it("gives chat Ken and Autopilot the same evidence bar", async () => {
     for (const prompt of [
       await buildKenSystemPrompt(TEST_CWD),
       await buildKenAutopilotSystemPrompt(TEST_CWD),
     ]) {
-      expect(prompt).toContain("Corpus comparison is optional, not a prerequisite for approval");
       expect(prompt).toContain("Reuse current, relevant evidence");
       expect(prompt).toContain("Research only a concrete, material uncertainty");
-      expect(prompt).toContain("which must ask_user before add");
-      expect(prompt).toContain("do not demand indexing just to finish a review");
-      expect(prompt).not.toContain("never silently skip the comparison");
-      expect(prompt).toContain("Do not keep requesting indexing after a decline");
       expect(prompt).toContain("they do not replace tests or prove correctness");
       expect(prompt).not.toContain("repo that ships is proof");
     }

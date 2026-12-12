@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentState, PlayChannelState } from "./agent";
+import type { AgentState, PlayChannelState, WindowSession } from "./agent";
 
 mockWindows("main");
 mockIPC(() => new Promise(() => {}));
@@ -225,6 +225,50 @@ describe("switching modes over an open session", () => {
       expect(select).toHaveBeenCalledWith("motion", "/workspaces/GG Motion", undefined, "general"),
     );
     expect(pickerShown()).toBe(false);
+  });
+});
+
+describe("the sidebar's background feed", () => {
+  it("reads once per switch and ignores a late window snapshot", async () => {
+    openCodeSession();
+    let report!: (windows: WindowSession[]) => void;
+    let snapshot!: (windows: WindowSession[]) => void;
+    vi.spyOn(agent, "onWindowSessions").mockImplementation(async (cb) => {
+      report = cb;
+      return () => {};
+    });
+    vi.spyOn(agent, "listWindowSessions").mockReturnValue(new Promise((r) => (snapshot = r)));
+    const read = vi.spyOn(agent, "listBackgroundSessions").mockResolvedValue([]);
+    const tray = vi.spyOn(agent, "setTrayBackground").mockResolvedValue(undefined);
+    const row: WindowSession = {
+      label: "main",
+      cwd: "/workspaces/app",
+      mode: "code",
+      status: "run",
+      title: null,
+      sessionPath: "/s/a.jsonl",
+    };
+    render(<App />);
+    await screen.findByRole("button", { name: "More" });
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => report([row]));
+    expect(read).toHaveBeenCalledTimes(2);
+    const left = {
+      title: null,
+      sessionId: "a",
+      sessionPath: row.sessionPath,
+      cwd: "/workspaces/app",
+      mode: "code",
+      chatAgent: "general",
+    } as const;
+    read.mockResolvedValue([left]);
+    const next = { ...row, sessionPath: "/s/b.jsonl", status: "idle" } as const;
+    await act(async () => report([next]));
+    await act(async () => report([{ ...next, status: "run" }]));
+    await act(async () => snapshot([row]));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(tray).toHaveBeenCalledTimes(1);
+    expect(tray).toHaveBeenCalledWith([left]);
   });
 });
 

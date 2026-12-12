@@ -106,7 +106,7 @@ import {
   type PrRef,
 } from "./agent";
 import { isWorking } from "./session-status";
-import { changesReply, latestPrCards, prCardAnswers, prCardItem, shipReply } from "./pr-card";
+import { changesReply, latestPrCards, prCardItem, shipReply } from "./pr-card";
 import { refreshShipStatus, ShipButton, shippedToast } from "./GitShipModal";
 import {
   answerAskItem,
@@ -153,7 +153,7 @@ import {
   tallyGoal,
   type GoalTally,
 } from "./goal-progress";
-import { ModelSelect, loadModelsInto } from "./ModelSelect";
+import { loadModelsInto, type ModelSelect } from "./ModelSelect";
 import {
   describeSchedule,
   isScheduleDraft,
@@ -200,7 +200,6 @@ const PlanReviewModal = lazy(() =>
 import { CHAT_PHRASES, MOTION_PHRASES } from "./AsciiHero";
 import { HomeView, type HomeCard } from "./HomeView";
 import { HomeLead } from "./HomeLead";
-import { planOutcomes } from "./plan-outcome";
 import { SettingsModal } from "./SettingsModal";
 import { railStart, sessionModeOf, type EntryView } from "./app-entry-view";
 import { useShell } from "./useShell";
@@ -289,9 +288,9 @@ import {
 import { SelectionActions } from "./SelectionActions";
 import { ModelNamesContext, mergeModelSwitches } from "./model-switch";
 import { toQuote } from "./selection-quote";
-import { TranscriptRow, type QueueActions } from "./TranscriptRow";
-import { useFinalReplies, useTimeMarkers } from "./TimeMarker";
-import { workedLines } from "./time-marker";
+import type { QueueActions } from "./TranscriptRow";
+import { TranscriptRows } from "./TranscriptRows";
+import { useFinalReplies } from "./TimeMarker";
 import { nextId, lastIssuedId, type Item, type LiveToolEntry } from "./transcript-item";
 import { createTranscriptCache } from "./transcript-cache";
 import { useTranscriptScroll } from "./useTranscriptScroll";
@@ -344,7 +343,6 @@ import { shellCommandFromInput, shellItemFromHistory, useShellRuns } from "./use
 import { filterShellSuggestions, shellEnterPicks } from "./shell-menu";
 import { BOOT_DATA_WAIT_MS, markAppReady } from "./boot";
 import "./App.css";
-import { queueIdsForBubbles } from "./queued-bubble";
 import "./Deck.css";
 import { NewProjectModal } from "./NewProjectModal";
 import "./Studio.css";
@@ -912,8 +910,6 @@ function App(): React.ReactElement {
       return isOpen ? null : open;
     });
   }, []);
-  // The chat never leaves the screen for the checklist any more.
-  const chatView = useMemo(() => ({ visible: true }), []);
   // The window shell: which screen shows before a session is chosen, the
   // reopened picker, the workspace mode, and the sidebar (useShell.ts).
   const shell = useShell();
@@ -1079,19 +1075,14 @@ function App(): React.ReactElement {
     maybeScrollToBottom,
     transcriptFilled,
   );
-  // Each plan row's decision, so its PLAN MODE banner can turn into the outcome.
-  const planOutcomeById = useMemo(() => planOutcomes(items), [items]);
-  const timeMarkerById = useTimeMarkers(items);
   const finalReplyTimes = useFinalReplies(items, running);
   const newestToolsId = useMemo(() => latestToolsId(items), [items]);
-  const workedById = useMemo(() => workedLines(items, finalReplyTimes), [items, finalReplyTimes]);
   // The chat's last row ends in its own time lane (a finished turn's reply or tool
   // block), so the working line's slot can fold away.
   const lastItemId = items[items.length - 1]?.id;
   const tailHasTimeLane =
     items.length === 0 ||
     (lastItemId !== undefined && finalReplyTimes.get(lastItemId) !== undefined);
-  const prAnswerById = useMemo(() => prCardAnswers(items), [items]);
 
   const setDragOverActive = useDragOverlay({ isFileDragOver, setIsFileDragOver });
 
@@ -1842,6 +1833,13 @@ function App(): React.ReactElement {
   // opened, so the old session's last events are not this view's.
   const switchingRef = useRef<number | null>(null);
   const switchSeqRef = useRef(0);
+  const warmIntent = useRef(0);
+  useEffect(
+    () => () => {
+      warmIntent.current++;
+    },
+    [],
+  );
   // The preview history on screen while its session opens, to compare with what loads.
   const shownHistoryRef = useRef<readonly HistoryEntry[] | null>(null);
   // The event stream dropped and came back: what happened meanwhile (tool rows,
@@ -2543,11 +2541,6 @@ function App(): React.ReactElement {
     setItems(dropSupersededAsks);
   }, [setItems]);
 
-  // Which sidecar queue entry each queued bubble is, so the bubble can cancel it.
-  const queuedBubbleIds = useMemo(
-    () => queueIdsForBubbles(items, queuedMessages),
-    [items, queuedMessages],
-  );
   // Stable, so passing it doesn't defeat the transcript rows' memo. Queue events
   // own the outcome: a confirmed cancel removes the bubble (useAgentEvents).
   const queueActions = useMemo<QueueActions>(
@@ -3357,6 +3350,7 @@ function App(): React.ReactElement {
     setClosingPlan(null);
     pendingPlanDecisionRef.current = null;
     switchEpochRef.current++;
+    warmIntent.current++;
     planTotalRef.current = 0;
     planDoneRef.current = new Set();
     setPlanTotal(0);
@@ -3403,7 +3397,7 @@ function App(): React.ReactElement {
     goal: Boolean(state?.goal),
     mode: workspaceMode === "chat" || workspaceMode === "motion" ? workspaceMode : "code",
   });
-  const modeList = useModeList(sidebarView, sidebarData.windows, homeRefreshSignal);
+  const modeList = useModeList(sidebarView, sidebarData, homeRefreshSignal);
 
   // The launch splash lifts once the first real page is showing (Home, or the
   // restored session or its connect error) and the sidebar and start cards
@@ -4426,6 +4420,20 @@ function App(): React.ReactElement {
       onRetry={play.refresh}
     />
   );
+  const kenError =
+    currentError?.kind === "error" &&
+    (currentError.scope === "ken_error" || currentError.scope === "autopilot_error");
+  const errorPicker = useStableProps<React.ComponentProps<typeof ModelSelect>>({
+    models,
+    currentModel: (kenError ? state?.kenModel : undefined) ?? state?.model ?? "",
+    onSelect: kenError ? onSelectKenModel : onSelectModel,
+    disabled: selfBusy,
+    title: kenError ? "Switch Ken's model" : "Switch model",
+    label:
+      currentError?.kind === "error" && currentError.reason === "usage_limit"
+        ? "Switch provider"
+        : "Choose model",
+  });
   const railProps = useStableProps<IconRailProps>({
     unread: unreadViews,
     // The mode whose list the sidebar shows stays lit, an open session's too.
@@ -4575,19 +4583,21 @@ function App(): React.ReactElement {
     loading: sidebarData.loading,
     onSession: onSidebarSession,
     onSessionIntent: (session, project) => {
+      const intent = ++warmIntent.current;
       if (!session.path || session.here || session.windowLabel || session.goal) return;
       if (session.source !== undefined && session.source !== "ggcoder") return;
+      // A click can still reuse the preview even when another hover cancels its rendering.
+      const cancelled = () => intent !== warmIntent.current;
       void prefetchPreview(session.path, project.path, isWorking(session.status)).then(
         (history) => {
-          // Its newest replies' markdown rendered between frames now, so the
-          // click that likely follows reuses it instead of stalling on it.
-          if (history)
-            warmMarkdown(
-              history
-                .slice(-TAIL_FIRST_ROWS * 2)
-                .filter((h) => h.role === "assistant" && h.text)
-                .map((h) => h.text),
-            );
+          if (!history || cancelled()) return;
+          warmMarkdown(
+            history
+              .slice(-TAIL_FIRST_ROWS * 2)
+              .filter((h) => h.role === "assistant" && h.text)
+              .map((h) => h.text),
+            cancelled,
+          );
         },
       );
     },
@@ -5283,86 +5293,27 @@ function App(): React.ReactElement {
                         <PromptSendProvider value={sendKenRecommendedPrompt}>
                           <LiveTextContext.Provider value={liveText}>
                             <LatestToolsContext.Provider value={newestToolsId}>
-                              {mountedItems.flatMap((it) => {
-                                const row = playHidden.has(it.id) ? null : (
-                                  <TranscriptRow
-                                    key={it.id}
-                                    item={it}
-                                    view={chatView}
-                                    animateIn={it.id >= liveFromId}
-                                    consumeEntrance={entrances.consume}
-                                    kenTalking={it.id === talkingKenId}
-                                    planOutcome={
-                                      it.kind === "plan" ? planOutcomeById.get(it.id) : undefined
-                                    }
-                                    timeMarkerLong={timeMarkerById.get(it.id)?.long}
-                                    timeMarkerShort={timeMarkerById.get(it.id)?.short}
-                                    replyTime={finalReplyTimes.has(it.id)}
-                                    replyAt={finalReplyTimes.get(it.id)}
-                                    worked={workedById.get(it.id)}
-                                    playContinues={playRuns.has(it.id)}
-                                    errorActive={it.id === currentErrorId}
-                                    errorModelPicker={
-                                      it.kind === "error" && it.id === currentErrorId ? (
-                                        <ModelSelect
-                                          models={models}
-                                          currentModel={
-                                            it.scope === "ken_error" ||
-                                            it.scope === "autopilot_error"
-                                              ? (state?.kenModel ?? state?.model ?? "")
-                                              : (state?.model ?? "")
-                                          }
-                                          onSelect={
-                                            it.scope === "ken_error" ||
-                                            it.scope === "autopilot_error"
-                                              ? onSelectKenModel
-                                              : onSelectModel
-                                          }
-                                          disabled={running || kenRunning || autopilotReviewing}
-                                          title={
-                                            it.scope === "ken_error" ||
-                                            it.scope === "autopilot_error"
-                                              ? "Switch Ken's model"
-                                              : "Switch model"
-                                          }
-                                          label={
-                                            it.reason === "usage_limit"
-                                              ? "Switch provider"
-                                              : "Choose model"
-                                          }
-                                        />
-                                      ) : undefined
-                                    }
-                                    onContentGrow={maybeScrollToBottom}
-                                    queueId={queuedBubbleIds.get(it.id)?.id}
-                                    queueNext={queuedBubbleIds.get(it.id)?.next}
-                                    queueActions={queueActions}
-                                    shellActions={shellActions}
-                                    {...(it.kind === "pr_card"
-                                      ? {
-                                          prAnswer: prAnswerById.get(it.id),
-                                          running,
-                                          onPrShip: shipPr,
-                                          onPrRequestChanges: requestPrChanges,
-                                        }
-                                      : {})}
-                                  />
-                                );
-                                // Zero-height landing spot for "You have new chats". A flat
-                                // keyed list, so rows never remount when it comes and goes.
-                                const rows = row ? [row] : [];
-                                return it.id === firstNewId
-                                  ? [
-                                      <div
-                                        key="new-marker"
-                                        ref={newMarkerRef}
-                                        className="transcript-new-marker"
-                                        aria-hidden="true"
-                                      />,
-                                      ...rows,
-                                    ]
-                                  : rows;
-                              })}
+                              <TranscriptRows
+                                items={items}
+                                mountedItems={mountedItems}
+                                liveFromId={liveFromId}
+                                consumeEntrance={entrances.consume}
+                                talkingKenId={talkingKenId}
+                                finalReplyTimes={finalReplyTimes}
+                                playHidden={playHidden}
+                                playRuns={playRuns}
+                                currentErrorId={currentErrorId}
+                                errorPicker={currentErrorId === null ? undefined : errorPicker}
+                                onContentGrow={maybeScrollToBottom}
+                                queuedMessages={queuedMessages}
+                                queueActions={queueActions}
+                                shellActions={shellActions}
+                                running={running}
+                                shipPr={shipPr}
+                                requestPrChanges={requestPrChanges}
+                                firstNewId={firstNewId}
+                                newMarkerRef={newMarkerRef}
+                              />
                             </LatestToolsContext.Provider>
                           </LiveTextContext.Provider>
                         </PromptSendProvider>

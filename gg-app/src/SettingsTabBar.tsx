@@ -19,8 +19,6 @@ export interface SettingsTab<Id extends string> {
   id: Id;
   label: string;
   icon: SolarIconName;
-  /** A small red dot on the icon: something on this tab needs attention. */
-  alert?: boolean;
 }
 
 interface Props<Id extends string> {
@@ -337,7 +335,6 @@ export function SettingsTabBar<Id extends string>({
             >
               <span className="settings-tab-icon">
                 <SolarIcon name={tab.icon} />
-                {tab.alert && <span className="settings-tab-alert" aria-hidden="true" />}
               </span>
               <span className="settings-tab-label">
                 <span className="settings-tab-label-text">{tab.label}</span>

@@ -57,6 +57,7 @@
         "turn",
         "tool",
         "stream",
+        "source_path",
         "agent"
       ]
     },
@@ -783,28 +784,6 @@
         "telegram",
         "serve",
         "agent-home"
-      ]
-    },
-    {
-      "id": "steroids",
-      "name": "Steroids",
-      "area": "Setup",
-      "say": "Installs a helper that gives the agent up-to-date open-source code to read.",
-      "files": [
-        "gg-app/src/SteroidsPage.tsx",
-        "packages/gg-engine/src/core/steroids.ts",
-        "packages/gg-engine/src/tools/steroids.ts",
-        "packages/gg-engine/src/tools/source-path.ts"
-      ],
-      "links": [
-        "coding-session"
-      ],
-      "commands": [
-        "agent_steroids_status",
-        "agent_steroids_install"
-      ],
-      "logs": [
-        "source_path"
       ]
     },
     {

@@ -9,6 +9,7 @@ mockWindows("main");
 mockIPC(() => new Promise(() => {}));
 const { default: App } = await import("./App");
 const agent = await import("./agent");
+const { clearPreviews, readyPreview } = await import("./session-preview");
 const scrollToDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTo");
 
 beforeEach(() => {
@@ -19,6 +20,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   clearMocks();
   localStorage.clear();
+  clearPreviews();
   if (scrollToDescriptor)
     Object.defineProperty(HTMLElement.prototype, "scrollTo", scrollToDescriptor);
   else Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
@@ -527,6 +529,37 @@ describe("the title row while a switch lands", () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
     });
     expect(head()).toEqual({ folder: "beta", title: "Beta work" });
+  });
+
+  it("drops superseded hover work without losing a late preview for the next click", async () => {
+    const markdown = await import("./Markdown");
+    const warm = vi.spyOn(markdown, "warmMarkdown").mockImplementation(() => {});
+    let releaseBeta!: () => void;
+    const beta = [row("Beta answer", "assistant")];
+    twoProjects((command, args) => {
+      if (command === "agent_state")
+        return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl", sessionTitle: "Alpha one" };
+      if (command !== "agent_history_preview") return undefined;
+      const { path } = args as { path: string };
+      if (path === "/s/b1.jsonl")
+        return new Promise((r) => (releaseBeta = () => r({ history: beta })));
+      return { history: path === "/s/a2.jsonl" ? [row("Alpha answer", "assistant")] : [] };
+    });
+    const view = render(<App />);
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    fireEvent.pointerEnter(sidebarRow("Beta work"));
+    fireEvent.focus(sidebarRow("Alpha two"));
+    await waitFor(() => expect(warm).toHaveBeenCalledWith(["Alpha answer"], expect.any(Function)));
+    const cancelled = warm.mock.lastCall![1]!;
+    expect(cancelled()).toBe(false);
+    await act(async () => releaseBeta());
+    expect(readyPreview("/s/b1.jsonl", false)).toEqual(beta);
+    expect(warm).toHaveBeenCalledTimes(1);
+    fireEvent.pointerEnter(sidebarRow("Beta work"));
+    expect(cancelled()).toBe(true);
+    await waitFor(() => expect(warm).toHaveBeenCalledWith(["Beta answer"], expect.any(Function)));
+    view.unmount();
+    expect(warm.mock.lastCall![1]!()).toBe(true);
   });
 
   it("ignores a superseded session's state landing after a newer click", async () => {

@@ -8,19 +8,18 @@
 - AI Providers
 - Phone
 - MCP
-- Steroids
 - About
 - What is not in Settings
 - Common questions
 
-Settings is where you set up GG Coder: how it looks, sounds and behaves, your project folder, your AI providers, your phone, extra tools (MCP servers) and Steroids. It also has an About page.
+Settings is where you set up GG Coder: how it looks, sounds and behaves, your project folder, your AI providers, your phone and extra tools (MCP servers). It also has an About page.
 
 ## Opening Settings
 
 - Click **Settings** at the bottom of the icon rail on the left of any window. On macOS and Windows the tray menu also has a **Settings** item.
 - Settings fills the window. The icon rail stays on the left, and beside it the Settings list takes the place of the session sidebar: **Settings** at the top, a **Search** field (**Search settings**) that filters the list, then the pages in groups:
   - **App**: **General**, **Phone**
-  - **Agent**: **AI Providers**, **MCP**, **Steroids**
+  - **Agent**: **AI Providers**, **MCP**
   - **GG Coder**: **About**
 - The installed version sits at the bottom of the list, for example "GG Coder 0.122.0".
 - Click a page to open it, or use the Up and Down arrow keys to move through the list. In the search field, Enter opens the first match.
@@ -126,16 +125,6 @@ MCP servers are extra tools your agent can use.
 - Click **Add server** (or press Enter in the command box).
 - Windows that are already open load a new server right away.
 
-## Steroids
-
-Steroids lets your agent read current code from real repositories on your computer before it writes code. It is free and works offline.
-
-- **Corpus** section:
-  - **Status** shows **Connected** with a ✓ (with the version, number of repos and files, and disk space used), **Not installed** with an **Install Steroids** button, **Broken** with a × and the error, or **Empty corpus** with a ? when it is installed but has no repos.
-  - **Add repos**: ask the agent to "curate a Steroids corpus for this project".
-  - **How it works**: **Read the README** opens the Steroids documentation.
-- When Steroids is not connected, a **?** appears next to **Steroids** in the Settings list.
-
 ## About
 
 - At the top, a line from Ken types itself out. Click it to finish the line or go to the next one.
@@ -194,9 +183,6 @@ A: Install GG Coder for iPhone from TestFlight, then open **Phone**, click **Sho
 
 Q: How do I add an MCP server?
 A: In **MCP**, paste a `claude mcp add` command into **Command**, choose **Global** or **Project** under **Where**, and click **Add server**.
-
-Q: Why is there a dot next to Steroids?
-A: Steroids isn't connected. Open the page to install it or to see why it isn't working.
 
 Q: Where is Full Disk Access?
 A: In **General**, under **Files**. It only appears on macOS. Click **Grant access…** to open System Settings; once it's on the row shows **Granted**.

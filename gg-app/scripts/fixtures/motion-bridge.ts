@@ -12,6 +12,7 @@ const state = {
   running: false,
 };
 export const bridge = {
+  override: undefined as ((command: string, payload: unknown) => unknown) | undefined,
   unknown: [] as string[],
   prompts: [] as unknown[],
   checklist: "loaded",
@@ -22,6 +23,8 @@ export const bridge = {
 mockWindows("main");
 mockIPC(
   (command, payload) => {
+    const answer = bridge.override?.(command, payload);
+    if (answer !== undefined) return answer;
     switch (command) {
       case "window_restore_target":
         return { mode: "code", cwd: state.cwd, sessionPath: null };

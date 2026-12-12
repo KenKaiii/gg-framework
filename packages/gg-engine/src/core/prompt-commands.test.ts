@@ -61,18 +61,9 @@ describe("prompt commands", () => {
     expect(cmd?.prompt).toContain("tests included");
   });
 
-  it("defines /steroids as profile, discover, ask, then index only what was chosen", () => {
-    const cmd = PROMPT_COMMANDS.find((command) => command.name === "steroids");
-    expect(cmd?.prompt).toContain("Profile the project");
-    expect(cmd?.prompt).toContain("`discover` queries WITHOUT `add`");
-    expect(cmd?.prompt).toContain("`ask_user` tool");
-    expect(cmd?.prompt).toContain("Do not index anything until the user answers");
-    expect(cmd?.prompt).toContain("`steroids` `add`");
-  });
-
-  it("routes real-code comparison through the native steroids tool", () => {
+  it("grounds /expand in peer sources and official examples", () => {
     const cmd = PROMPT_COMMANDS.find((command) => command.name === "expand");
-    expect(cmd?.prompt).toContain("`steroids`");
+    expect(cmd?.prompt).toContain("source or official examples");
     expect(cmd?.prompt).not.toContain("kencode");
   });
 
@@ -300,7 +291,6 @@ describe("prompt commands", () => {
       "knowledge",
       "commit",
       "setup-commit",
-      "steroids",
     ]);
   });
 

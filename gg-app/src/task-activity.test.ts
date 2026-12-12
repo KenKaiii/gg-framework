@@ -340,9 +340,9 @@ describe("whole-task activity", () => {
   });
   it("keeps a reviewer limitation in the details", () => {
     const s = event(start(), "run_end", { reviewPending: true });
-    expect(
-      event(s, "autopilot_done", { reason: "Corpus comparison unavailable" }).detail,
-    ).toContain("Corpus comparison unavailable");
+    expect(event(s, "autopilot_done", { reason: "Limited review" }).detail).toContain(
+      "Limited review",
+    );
   });
   it("resets on a project/session change and does not claim completion after a disconnect", () => {
     expect(event(start(), "session_reset").phase).toBe("idle");

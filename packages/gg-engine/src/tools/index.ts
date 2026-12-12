@@ -42,8 +42,6 @@ import { createProofTool } from "./proof.js";
 import { createGenerateImageTool, type GenerateImageAuth } from "./generate-image.js";
 import { createEnterPlanTool } from "./enter-plan.js";
 import { createExitPlanTool } from "./exit-plan.js";
-import { createSteroidsTool } from "./steroids.js";
-import { findSteroidsBinary } from "../core/steroids.js";
 import { localOperations, type ToolOperations } from "./operations.js";
 import type { ReadTracker } from "./read-tracker.js";
 import type { WriteGuardSettings } from "../core/workspace-guard.js";
@@ -154,12 +152,6 @@ export interface CreateToolsOptions {
    * (grepUseRipgrep). Defaults to enabled when omitted.
    */
   getUseExternalGrep?: () => boolean;
-  /**
-   * Path to the Agent Steroids `steroids` binary. `null` hides the tool;
-   * omitted means detect it here. Callers that already probed pass it in so
-   * detection happens once.
-   */
-  steroidsBin?: string | null;
   /** Runs web_search as a separate provider request (Anthropic); see side-web-search.ts. */
   sideWebSearch?: SideWebSearch;
   /**
@@ -322,10 +314,6 @@ export async function createTools(
       ? [createProofTool(cwd, { getSessionPath: opts?.getSessionPath })]
       : []),
   ];
-
-  // Local corpus of real repos; only when the CLI is actually on this machine.
-  const steroidsBin = opts?.steroidsBin === undefined ? findSteroidsBinary() : opts.steroidsBin;
-  if (steroidsBin) tools.push(createSteroidsTool(steroidsBin));
 
   // Client web search. On Anthropic it runs the native search in a side
   // request (sideWebSearch), so result pages stay out of the main context.

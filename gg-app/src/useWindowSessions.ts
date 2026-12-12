@@ -777,6 +777,7 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
   }, [resuming]);
   // Set once the daemon's list arrives, so a new window never clears the tray with its empty start.
   const heard = useRef(false);
+  const broadcasts = useRef(0);
   useEffect(
     () =>
       subscribe((e) => {
@@ -785,6 +786,7 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
         const sessions = data?.sessions;
         if (!Array.isArray(sessions)) return;
         const ended = Array.isArray(data?.ended) ? (data.ended as BackgroundSessionEnd[]) : [];
+        broadcasts.current++;
         noteBackgroundSessions(sessions as BackgroundSession[], ended);
         heard.current = true;
         const next = sessions as BackgroundSession[];
@@ -799,12 +801,15 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
   const key = windowsKey(windows);
   useEffect(() => {
     let alive = true;
+    const atRead = broadcasts.current;
     void listBackgroundSessions()
       .then((sessions) => {
         if (!alive) return;
+        setPending((prev) => (prev.length ? [] : prev));
+        // A newer broadcast may already have removed a finished run.
+        if (atRead !== broadcasts.current) return;
         heard.current = true;
         setList((prev) => (sameJson(prev, sessions) ? prev : sessions));
-        setPending([]);
       })
       .catch(() => alive && setPending([]));
     return () => {
@@ -835,11 +840,17 @@ export function useWindowSessions(): WindowSession[] {
     const take = (list: WindowSession[]): void => {
       if (alive) setWindows((prev) => (sameJson(prev, list) ? prev : list));
     };
-    void onWindowSessions(take).then((un) => {
+    let received = false;
+    void onWindowSessions((list) => {
+      received = true;
+      take(list);
+    }).then((un) => {
       if (alive) unlisten = un;
       else un();
     });
-    void listWindowSessions().then(take);
+    void listWindowSessions().then((list) => {
+      if (!received) take(list);
+    });
     return () => {
       alive = false;
       unlisten?.();
@@ -890,6 +901,12 @@ export function continuedSidebar(
   return out;
 }
 
+interface SidebarSessions {
+  windows: WindowSession[];
+  background: readonly BackgroundSession[];
+  settled: readonly SettledSession[];
+}
+
 /**
  * The sidebar's projects and sessions: recent projects from every source,
  * their latest sessions, and live status from every window. Reloads when a
@@ -899,9 +916,8 @@ export function useSidebarProjects(
   refreshSignal = 0,
   /** The sidebar's search: matched against every saved session of each listed project. */
   query = "",
-): {
+): SidebarSessions & {
   projects: SidebarProject[];
-  windows: WindowSession[];
   loading: boolean;
   reload: () => void;
 } {
@@ -994,7 +1010,10 @@ export function useSidebarProjects(
   const search = useProjectSearch(lists?.projects ?? null, pinnedProjects, query);
 
   // A window's session we haven't listed: fetch again so it gets its row.
-  const unlisted = lists ? unlistedKey(windows, lists.known, lists.sessions.keys()) : "";
+  const unlisted = useMemo(
+    () => (lists ? unlistedKey(windows, lists.known, lists.sessions.keys()) : ""),
+    [windows, lists],
+  );
   const prevUnlisted = useRef("");
   useEffect(() => {
     const prev = prevUnlisted.current;
@@ -1046,7 +1065,7 @@ export function useSidebarProjects(
       settled,
     );
   }, [lists, windows, marks, background, settled, continued, depths, search]);
-  return { projects, windows, loading: lists === null, reload };
+  return { projects, windows, background, settled, loading: lists === null, reload };
 }
 
 /** Pure: how many of a project's sessions to read: what it shows, plus the next "Show more". */
@@ -1268,7 +1287,7 @@ export function mergeGoals(
  */
 export function useModeList(
   view: SidebarView,
-  windows: readonly WindowSession[],
+  { windows, background, settled }: SidebarSessions,
   refreshSignal = 0,
 ): { rows: ModeRow[]; loading: boolean; error: string | null } {
   // Every mode's last list, so switching back to a mode shows its rows at once
@@ -1276,13 +1295,13 @@ export function useModeList(
   const [lists, setLists] = useState<Partial<Record<SidebarView, ModeLists>>>({});
   const [error, setError] = useState<string | null>(null);
   const marks = useSessionMarks();
-  const background = useBackgroundSessions(windows);
-  const settled = useSettledSessions(background);
+  const active = useRef(view);
   // A goal's saved state, or a chat's or video's file, moves on when its
   // session goes to or stops in the background.
   const backgroundSignal = view === "code" ? "" : backgroundKey(background);
 
   useEffect(() => {
+    active.current = view;
     if (view === "code") return;
     let cancelled = false;
     setError(null);
@@ -1306,9 +1325,11 @@ export function useModeList(
     void (async () => {
       for (const other of PREFETCH_VIEWS) {
         if (cancelled) return;
+        if (other === active.current) continue;
         try {
           const loaded = await loadModeLists(other);
-          if (!cancelled) setLists((prev) => (prev[other] ? prev : { ...prev, [other]: loaded }));
+          if (!cancelled && other !== active.current)
+            setLists((prev) => (prev[other] ? prev : { ...prev, [other]: loaded }));
         } catch {
           // Loaded for real (with its error shown) when the mode is opened.
         }

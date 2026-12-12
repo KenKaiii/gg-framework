@@ -3,16 +3,14 @@ import type { MCPServerConfig } from "./types.js";
 import { loadServers } from "./store.js";
 import { getModel } from "@kenkaiiii/gg-core";
 
-/** Servers every provider gets. Real-code research is the native `steroids`
- *  tool now, so nothing ships here by default; provider-specific servers are
- *  added in `getMCPServers`. */
+// Providers can add model-specific servers in getMCPServers.
 export const DEFAULT_MCP_SERVERS: MCPServerConfig[] = [];
 
 /**
  * Whether a session on this model gets Z.AI's bundled servers. Only GLM models
  * without native image input need them (GLM-5.3, for zai_vision); GLM-5.4 and
- * 5.3-Flash read images themselves and use the built-in web_search, web_fetch
- * and steroids tools instead. An unknown GLM id keeps the servers.
+ * 5.3-Flash read images themselves and use the built-in web_search and
+ * web_fetch tools instead. An unknown GLM id keeps the servers.
  */
 export function usesZaiMcpServers(provider: Provider, model: string): boolean {
   return provider === "glm" && getModel(model)?.supportsImages !== true;

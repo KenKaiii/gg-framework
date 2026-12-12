@@ -7,7 +7,6 @@ import {
   removeCustomEndpoint,
 } from "@kenkaiiii/gg-engine/internal/core/local-endpoint-store.js";
 import { startServeMode } from "../modes/serve-mode.js";
-import { installSteroids, probeSteroids } from "@kenkaiiii/gg-engine/internal/core/steroids.js";
 import {
   loadTelegramConfig,
   saveTelegramConfig,
@@ -288,25 +287,6 @@ export function handleIntegrationRoutes(
       }
       json(res, 200, { running: false });
     })();
-    return true;
-  }
-
-  // ── Agent Steroids (local code corpus) ───────────────────────────────
-  if (method === "GET" && url === "/steroids") {
-    void probeSteroids().then((status) => json(res, 200, status));
-    return true;
-  }
-
-  if (method === "POST" && url === "/steroids/install") {
-    void installSteroids()
-      .then((status) => {
-        ctx.broadcast("steroids_change", status);
-        log("INFO", "app-sidecar", "steroids installed", { version: status.version });
-        json(res, 200, status);
-      })
-      .catch((err: unknown) => {
-        json(res, 400, { error: err instanceof Error ? err.message : String(err) });
-      });
     return true;
   }
 

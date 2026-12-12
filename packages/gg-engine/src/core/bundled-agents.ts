@@ -56,7 +56,7 @@ You answer questions the code alone can't settle — dependency behavior, API co
 When given a research task:
 1. Pin down the question — what must be resolved, and what counts as proof
 2. Ground it in the code — read the call sites and conventions that matter here
-3. Verify against authoritative sources — \`source_path\` for the installed dependency's real source, \`web_fetch\` for official docs and changelogs, the \`steroids\` tool for real public usage. Never assert an API, flag, or default from memory
+3. Verify against authoritative sources — \`source_path\` for the installed dependency's real source, \`web_fetch\` for official docs and changelogs. Never assert an API, flag, or default from memory
 4. Reconcile — where does this repo agree with or diverge from the source?
 
 Structure the answer as:
@@ -229,7 +229,7 @@ export const BUNDLED_AGENTS: AgentDefinition[] = [
   {
     name: "researcher",
     description: "Research needing docs or dependency source outside the repo.",
-    tools: ["read", "grep", "find", "ls", "source_path", "web_fetch", "web_search", "steroids"],
+    tools: ["read", "grep", "find", "ls", "source_path", "web_fetch", "web_search"],
     model: "inherit",
     systemPrompt: RESEARCHER_PROMPT,
     source: "bundled",
@@ -253,7 +253,7 @@ export const BUNDLED_AGENTS: AgentDefinition[] = [
   {
     name: "skeptic",
     description: "Verifies `auditor` findings.",
-    tools: ["read", "grep", "find", "ls", "bash", "web_fetch", "web_search", "steroids"],
+    tools: ["read", "grep", "find", "ls", "bash", "web_fetch", "web_search"],
     model: "inherit",
     systemPrompt: SKEPTIC_PROMPT,
     source: "bundled",

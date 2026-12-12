@@ -65,7 +65,6 @@ const ICONS = {
   plane: "plain-linear",
   key: "key-linear",
   puzzle: "widget-add-linear",
-  bolt: "bolt-linear",
   info: "info-circle-linear",
   warn: "danger-triangle-linear",
   error: "danger-circle-linear",

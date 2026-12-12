@@ -1061,15 +1061,13 @@ describe("useAgentEvents", () => {
   it("retains an evidence limitation on an approved plan marker", () => {
     const { hook, getItems } = setup();
     act(() =>
-      hook.result.current.handleEvent(
-        ev("autopilot_plan_accepted", { reason: "Corpus unavailable." }),
-      ),
+      hook.result.current.handleEvent(ev("autopilot_plan_accepted", { reason: "Limited review." })),
     );
     expect(getItems()).toContainEqual(
       expect.objectContaining({
         kind: "autopilot",
         phase: "plan_approved",
-        reason: "Corpus unavailable.",
+        reason: "Limited review.",
       }),
     );
   });

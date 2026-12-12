@@ -20,7 +20,7 @@
  * plan) still halts as HUMAN — Ken must never prompt into a read-only
  * plan-mode session.
  */
-import { CORPUS_UNVERIFIED_REASON, type AutopilotVerdict } from "./autopilot-verdict.js";
+import type { AutopilotVerdict } from "./autopilot-verdict.js";
 
 /** Reason shown in the Ken bubble when the build session is still INSIDE plan
  *  mode (enter_plan without exit_plan) when the cycle checks in — there is no
@@ -79,7 +79,7 @@ export function buildPlanRevisionPrompt(feedback: string): string {
 
 /** SSE frame types the cycle can emit (matched by the webview). */
 export type AutopilotCycleEmit =
-  | { type: "autopilot_done"; data: { reason?: string } }
+  | { type: "autopilot_done"; data: Record<string, never> }
   | { type: "autopilot_ignored"; data: Record<string, never> }
   | { type: "autopilot_human"; data: { reason: string } }
   | { type: "autopilot_capped"; data: { rounds: number } }
@@ -110,7 +110,7 @@ export interface AutopilotCycleDeps {
   /** Auto-accept the pending plan (fresh session + approved-plan prompt).
    *  Resolves false when the plan generation went stale (a user Accept/Reject
    *  raced the review and won) — the cycle stops silently. */
-  acceptPlan: (reason?: string) => Promise<boolean>;
+  acceptPlan: () => Promise<boolean>;
   /** Run the "plan approved — implement it now" prompt on the fresh session. */
   runImplement: () => Promise<void>;
   /** Feed a PROMPT verdict's body to GG Coder as an injected run.
@@ -190,8 +190,7 @@ export async function driveAutopilotCycle(deps: AutopilotCycleDeps): Promise<voi
         });
         return;
       }
-      const reason = verdict.evidenceLimitation ? CORPUS_UNVERIFIED_REASON : undefined;
-      const ok = await deps.acceptPlan(reason);
+      const ok = await deps.acceptPlan();
       // Acceptance awaits session/plan setup. A cancellation during that await
       // must win before we dispatch any implementation, even if setup succeeded.
       if (!ok || deps.isCancelled()) return;
@@ -209,10 +208,7 @@ export async function driveAutopilotCycle(deps: AutopilotCycleDeps): Promise<voi
     const verdict = await deps.review();
     if (!verdict || deps.isCancelled() || stopIfUnverified()) return;
     if (verdict.kind === "all_clear") {
-      deps.emit({
-        type: "autopilot_done",
-        data: verdict.evidenceLimitation ? { reason: CORPUS_UNVERIFIED_REASON } : {},
-      });
+      deps.emit({ type: "autopilot_done", data: {} });
       return;
     }
     if (verdict.kind === "ignore") {

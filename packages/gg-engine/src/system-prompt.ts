@@ -107,15 +107,14 @@ ${
 }
 
 export function renderPlanModeSection(reachableTools?: readonly string[]): string {
-  // Name only research tools this session can reach (steroids needs its binary).
   const tools = new Set(reachableTools ?? DEFAULT_TOOL_NAMES);
-  const research = ["read/search tools", "read-only bash"];
-  if (tools.has("steroids")) research.push("`steroids` for how real projects solve it");
-  if (tools.has("web_search") || tools.has("web_fetch")) research.push("the web for current docs");
-  const researchList = `${research.slice(0, -1).join(", ")} and ${research.at(-1)}`;
+  const researchList =
+    tools.has("web_search") || tools.has("web_fetch")
+      ? "read/search tools, read-only bash and the web for current docs"
+      : "read/search tools and read-only bash";
   return (
     `## Plan Mode (ACTIVE)\n\n` +
-    `- Research first: the code involved, its callers and tests. Use ${researchList}; no code edits outside \`.gg/plans/\`, no mutating bash, and only read-only helper agents. Repository indexing needs user approval even in plan mode.\n` +
+    `- Research first: the code involved, its callers and tests. Use ${researchList}; no code edits outside \`.gg/plans/\`, no mutating bash, and only read-only helper agents.\n` +
     `- If a requirement or tradeoff is unclear, ask the user before planning; don't guess.\n` +
     `- Write the plan to \`.gg/plans/<name>.md\`, not in chat: goal, approach, exact files and functions, risks, verification commands. Keep it short.\n` +
     `- End it with a heading exactly \`## Steps\` and a numbered list of concrete steps, each checkable on its own (no notes or questions).\n` +

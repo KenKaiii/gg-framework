@@ -564,8 +564,12 @@ function isPromptBlockComplete(raw: string): boolean {
   return /`{3,}\s*$/.test(body);
 }
 
+// Registration builds a language registry, but the transform only mutates its input tree and file.
+let highlighter: ReturnType<typeof rehypeHighlight> | undefined;
+const highlight = () => (highlighter ??= rehypeHighlight());
+
 const ANIMATED_PLUGINS = [
-  rehypeHighlight,
+  highlight,
   rehypeCodeLines,
   rehypeArrows,
   rehypeTopTables,
@@ -578,7 +582,7 @@ const ANIMATED_PLUGINS = [
  * last words of a finished paragraph finish fading instead of snapping solid.
  */
 const WORD_FADE_HOLD_MS = 450;
-const PLUGINS = [rehypeHighlight, rehypeCodeLines, rehypeArrows, rehypeTopTables, rehypeMentions];
+const PLUGINS = [highlight, rehypeCodeLines, rehypeArrows, rehypeTopTables, rehypeMentions];
 const COMPONENTS = {
   a: ExternalLink,
   code: CodeSpan,
@@ -632,17 +636,27 @@ export function warmMarkdown(
   texts: readonly string[],
   cancelled: () => boolean = () => false,
 ): void {
-  const blocks = texts.flatMap((text) => parseMarkdownIntoBlocks(text)).map(normalizeBlock);
+  let remaining = texts.length;
+  let blocks: string[] = [];
   let at = 0;
   const step = (): void => {
     const until = performance.now() + 6;
-    while (at < blocks.length && performance.now() < until && !cancelled()) {
-      settledBlock(blocks[at]!);
-      at++;
+    while (!cancelled()) {
+      if (at === blocks.length && !remaining) return;
+      if (performance.now() >= until) {
+        setTimeout(step, 0);
+        return;
+      }
+      if (at === blocks.length) {
+        // The newest replies are mounted first. Lex only one reply before checking the budget again.
+        blocks = parseMarkdownIntoBlocks(texts[--remaining]!);
+        at = 0;
+      } else {
+        settledBlock(normalizeBlock(blocks[at++]!));
+      }
     }
-    if (at < blocks.length && !cancelled()) setTimeout(step, 0);
   };
-  setTimeout(step, 0);
+  if (remaining) setTimeout(step, 0);
 }
 
 const MemoizedMarkdownBlock = memo(

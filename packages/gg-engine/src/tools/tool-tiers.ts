@@ -44,11 +44,8 @@ export const CORE_TOOL_NAMES: readonly string[] = [
  * (the child-agent control cluster follows `spawn_agent`).
  *
  * `web_search` moved here after a 30-day usage count over 718 local sessions
- * found it in ~6% of working sessions. `steroids` (~8%) and `subagent` (~15%)
- * followed after a 2026-10 count over 255 working sessions, and a GLM-5.3
- * head-to-head with Dirac (bench/h2h/DIRAC-FINDINGS.md) showed the always-on
- * prefix — ~5.4k chars for these two schemas — was GG's main per-request
- * overhead.
+ * found it in ~6% of working sessions. `subagent` (~15%) followed after a
+ * 2026-10 count over 255 working sessions.
  *
  * The 2026-10 prompt diet (bench/prompt-diet, GLM-5.3-Flash, 22 tasks) counted
  * 1,429 sessions over 60 days and deferred every built-in under the one-in-five
@@ -88,7 +85,6 @@ export const DEFERRED_TOOL_NAMES: readonly string[] = [
   "spawn_agent",
   "exit_plan",
   "web_search",
-  "steroids",
   "subagent",
   "ui_registry",
   "ui_adopt",

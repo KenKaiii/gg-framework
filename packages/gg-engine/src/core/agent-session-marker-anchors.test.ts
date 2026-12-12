@@ -12,7 +12,6 @@ import {
   normalizeKenTurnsForHistory,
 } from "./session-history.js";
 import { useFakeHome } from "../test-support/fake-home.js";
-import { CORPUS_UNVERIFIED_REASON } from "./autopilot-verdict.js";
 
 const shouldCompactMock = vi.hoisted(() => vi.fn());
 const compactMock = vi.hoisted(() => vi.fn());
@@ -126,7 +125,7 @@ describe("AgentSession transcript marker anchors", () => {
     // Markers recorded while the session is settled: anchor = 2.
     await session.persistAppMarker("error", { headline: "mid error" });
     await session.persistKenTurn("question", "reply");
-    await session.persistAutopilotMarker("done", { reason: CORPUS_UNVERIFIED_REASON });
+    await session.persistAutopilotMarker("human", { reason: "Choose a target." });
 
     // Failed second run: the loop appends partial messages in place and an
     // error row is recorded before they are flushed. The user message itself
@@ -174,7 +173,7 @@ describe("AgentSession transcript marker anchors", () => {
     expect(restoredCount).toBe(6);
     expect(
       normalizeAutopilotMarkersForHistory(resumed.getAutopilotMarkers(), restoredCount),
-    ).toContainEqual(expect.objectContaining({ phase: "done", reason: CORPUS_UNVERIFIED_REASON }));
+    ).toContainEqual(expect.objectContaining({ phase: "human", reason: "Choose a target." }));
 
     const replayed = normalizeAppMarkersForHistory(resumed.getAppMarkers(), restoredCount).filter(
       (m) => m.kind === "error",

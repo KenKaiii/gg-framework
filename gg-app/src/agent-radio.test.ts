@@ -20,7 +20,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
   }),
 }));
 
-import { getRadioState, getSteroidsStatus, listProjects, waitForReady } from "./agent";
+import { getRadioState, listProjects, waitForReady } from "./agent";
 
 const state = {
   stations: [{ id: "lofi", name: "Lofi", description: "", url: "" }],
@@ -65,18 +65,16 @@ describe("mount-time session calls", () => {
     emitReady = undefined;
   });
 
-  it.each([
-    ["agent_projects", () => listProjects(), { projects: [] }],
-    ["agent_steroids_status", () => getSteroidsStatus(), { installed: true, connected: true }],
-  ] as const)("%s waits for the window session first", async (command, call, reply) => {
+  it("agent_projects waits for the window session first", async () => {
+    const command = "agent_projects";
     let port: number | null = null;
     invoke.mockImplementation((name: string) => {
       if (name === "sidecar_port") return Promise.resolve(port);
-      if (name === command) return Promise.resolve(reply);
+      if (name === command) return Promise.resolve({ projects: [] });
       return Promise.reject(new Error(`unexpected ${name}`));
     });
 
-    const pending = call();
+    const pending = listProjects();
     await vi.waitFor(() => expect(emitReady).toBeDefined());
     expect(invoke).not.toHaveBeenCalledWith(command);
 

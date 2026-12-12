@@ -45,7 +45,6 @@ export const TOOL_PROMPT_HINTS: Record<string, string> = {
   tool_search: "Load on-demand and integration tools by capability.",
   generate_image:
     "Make images and animated GIFs (OpenAI); use it, not code, when asked for a picture or GIF.",
-  steroids: "Current open-source code, when it may be newer than your training.",
 };
 
 /**
@@ -87,7 +86,7 @@ export const TOOL_STEERING_CLAUSES: ReadonlyArray<{
   },
   {
     // A fact, not a rule: the model can't see how calls execute. Told only to
-    // batch "reads/searches", race lanes made one steroids call per reply and
+    // batch "reads/searches", race lanes made one search call per reply and
     // packed reads into bash loops instead (agent-race, 2026-11-03).
     needs: ["bash"],
     text: "Calls in one reply run in parallel, except shell commands and edits (run in listed order); batch independent work.",
@@ -169,7 +168,6 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "skill",
   "source_path",
   "spawn_agent",
-  "steroids",
   "subagent",
   "task_output",
   "task_send",
@@ -202,5 +200,4 @@ export const DEFAULT_TOOL_NAMES: readonly string[] = [
   "subagent",
   "skill",
   "generate_image",
-  "steroids",
 ];

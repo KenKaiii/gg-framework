@@ -1471,7 +1471,7 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
             generation: planGenAtReview,
           });
         },
-        acceptPlan: async (reason) => {
+        acceptPlan: async () => {
           if (pendingPlan.planPath === null || pendingPlan.generation !== planGenAtReview) {
             return false;
           }
@@ -1484,7 +1484,7 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
           }
           // Persisted into the NEW session (as the desktop does) so a reload
           // shows the marker.
-          persistMarker(target, "plan_approved", { reason });
+          persistMarker(target, "plan_approved");
           injectedPrompts = [];
           return true;
         },

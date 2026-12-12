@@ -16,9 +16,9 @@ const tool = (name: string): Tool => ({
 });
 const read = tool("read");
 const search = tool("tool_search");
-const steroids = tool("steroids");
+const sourcePath = tool("source_path");
 const debug = tool("debug");
-const catalog = [steroids, debug];
+const catalog = [sourcePath, debug];
 
 const user: Message = { role: "user", content: "find code" };
 const call: Message = {
@@ -32,7 +32,7 @@ const loaded: Message = {
       type: "tool_result",
       toolCallId: "call_1",
       content: "1 tool(s) now available",
-      loadedTools: ["steroids"],
+      loadedTools: ["source_path"],
     },
   ],
 };
@@ -54,13 +54,13 @@ describe("deferred tool loading", () => {
   it("keeps the Anthropic tools block byte-identical across a promotion", () => {
     const before = anthropicTools([read, search], [user]);
     // The session appends the promoted tool to its live list, as before.
-    const after = anthropicTools([read, search, steroids], [user, call, loaded]);
+    const after = anthropicTools([read, search, sourcePath], [user, call, loaded]);
     expect(after).toBe(before);
     const parsed = JSON.parse(before) as Array<Record<string, unknown>>;
     expect(parsed.map((t) => [t.name, t.defer_loading ?? false])).toEqual([
       ["read", false],
       ["tool_search", false],
-      ["steroids", true],
+      ["source_path", true],
       ["debug", true],
     ]);
     // cache_control stays on the last live tool, never on a deferred one.
@@ -69,7 +69,7 @@ describe("deferred tool loading", () => {
   });
 
   it("loads the tool through a tool_reference and keeps the result text", () => {
-    const plan = planDeferredTools([read, search, steroids], catalog, [user, call, loaded]);
+    const plan = planDeferredTools([read, search, sourcePath], catalog, [user, call, loaded]);
     const { messages } = toAnthropicMessages([user, call, loaded], undefined, {
       toolReferences: plan?.loaded,
     });
@@ -77,7 +77,7 @@ describe("deferred tool loading", () => {
       {
         type: "tool_result",
         tool_use_id: "call_1",
-        content: [{ type: "tool_reference", tool_name: "steroids" }],
+        content: [{ type: "tool_reference", tool_name: "source_path" }],
         is_error: undefined,
       },
       { type: "text", text: "Result of tool call call_1:\n1 tool(s) now available" },
@@ -108,7 +108,7 @@ describe("deferred tool loading", () => {
       }
     };
     await send([read, search], [user, call]);
-    await send([read, search, steroids], [user, call, loaded]);
+    await send([read, search, sourcePath], [user, call, loaded]);
     const bodies = vi
       .mocked(fetch)
       .mock.calls.map((c) => JSON.parse(c[1]?.body as string) as Record<string, unknown[]>);
@@ -120,7 +120,7 @@ describe("deferred tool loading", () => {
       {
         type: "tool_search_output",
         call_id: "gg_tool_load_1",
-        tools: [{ type: "function", name: "steroids", defer_loading: true }],
+        tools: [{ type: "function", name: "source_path", defer_loading: true }],
       },
     ]);
   });
@@ -174,8 +174,8 @@ describe("deferred tools on the ChatGPT plan route", () => {
       provider: "openai",
       model: "gpt-6-luna",
       messages: [{ role: "user", content: "hi" }],
-      tools: [tool("read"), tool("steroids")],
-      deferredTools: [tool("steroids"), tool("other")],
+      tools: [tool("read"), tool("source_path")],
+      deferredTools: [tool("source_path"), tool("other")],
       apiKey: "t",
       accountId: "a",
     })) {
@@ -187,7 +187,7 @@ describe("deferred tools on the ChatGPT plan route", () => {
     };
     expect(body.tools).toHaveLength(1);
     expect(body.tools[0]!.type).toBe("namespace");
-    expect(body.tools[0]!.tools.map((t) => t.name)).toEqual(["read", "steroids"]);
+    expect(body.tools[0]!.tools.map((t) => t.name)).toEqual(["read", "source_path"]);
     expect(JSON.stringify(body)).not.toContain("tool_search");
   });
 });

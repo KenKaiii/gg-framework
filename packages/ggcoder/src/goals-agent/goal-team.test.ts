@@ -39,12 +39,9 @@ describe("GG Goals' team", () => {
     expect(byName("checker").systemPrompt).toMatch(/run the checks again until they pass/);
   });
 
-  it("gives the workers that build, check or research real-repo code via steroids", () => {
+  it("lets the builder, researcher and checker read official documentation", () => {
     for (const name of ["builder", "researcher", "checker"]) {
-      expect(byName(name).tools).toContain("steroids");
-    }
-    for (const name of ["builder", "researcher"]) {
-      expect(byName(name).systemPrompt).toMatch(/with steroids \(if you have it\)/);
+      expect(byName(name).tools).toContain("web_fetch");
     }
   });
 
