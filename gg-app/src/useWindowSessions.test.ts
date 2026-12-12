@@ -631,9 +631,8 @@ describe("useBackgroundSessions handoff", () => {
 
 describe("pinned rows", () => {
   const marksWith = (pinned: string[], pinnedProjects: string[] = []) => ({
+    ...NO_MARKS,
     pinned: new Set(pinned),
-    archived: new Set<string>(),
-    showArchived: false,
     pinnedProjects,
   });
 
@@ -1167,5 +1166,55 @@ describe("useModeList", () => {
     rerender({ view: "chat" });
     expect(result.current.loading).toBe(false);
     expect(result.current.rows).toHaveLength(1);
+  });
+});
+
+describe("sectioned rows", () => {
+  const inSection = (keys: string[]) => ({
+    ...NO_MARKS,
+    sections: [{ id: "sec-1", name: "Release", keys }],
+  });
+
+  it("keeps a sectioned session past the cut, flagged with its section and created time", () => {
+    const p = project("app");
+    const own = Array.from({ length: SIDEBAR_SESSIONS + 2 }, (_, i) => ({
+      ...session("app", `s${i}`),
+      createdMs: 1_000 + i,
+      lastActiveMs: 5_000 + i,
+    }));
+    const old = own[own.length - 1]!;
+    const merged = mergeSidebar([p], new Map([[p.path, own]]), [], "main", inSection([old.path]));
+    const rows = merged[0]?.sessions ?? [];
+    expect(rows).toHaveLength(SIDEBAR_SESSIONS + 1);
+    expect(rows.find((s) => s.path === old.path)).toMatchObject({
+      section: "sec-1",
+      createdMs: old.createdMs,
+      activeMs: old.lastActiveMs,
+    });
+    expect(rows[0]?.section).toBeUndefined();
+  });
+
+  it("flags sectioned chats and goals too", () => {
+    const chat = { ...session("chat", "c1"), createdMs: 42 };
+    const chats = mergeModeSessions("chat", "/r", [chat], [], "main", inSection([chat.path]));
+    expect(chats[0]?.session).toMatchObject({ section: "sec-1", createdMs: 42 });
+    const goal = {
+      id: "g",
+      name: "g",
+      goal: "",
+      context: [],
+      path: "/g/g",
+      createdAt: "2026-01-02T00:00:00.000Z",
+      lastActiveMs: 9,
+      lastActiveDisplay: "1h",
+      latestSessionPath: null,
+      status: "idle" as const,
+    };
+    const goals = mergeGoals([goal], [], "main", inSection(["goal:g"]));
+    expect(goals[0]?.session).toMatchObject({
+      section: "sec-1",
+      activeMs: 9,
+      createdMs: Date.parse(goal.createdAt),
+    });
   });
 });

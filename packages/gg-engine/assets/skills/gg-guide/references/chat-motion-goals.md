@@ -16,7 +16,7 @@ Chat is for talking things through. You don't need a project.
 
 How do I open Chat?
 
-- Click **Chat** on the icon rail, or the **+** (**New chat**) at the top of the icon rail. A fresh chat opens straight away. If this window already has a chat open, the button goes back to it; use **New chat** in the **More** panel to start another.
+- Click **Chat** on the icon rail, or **New chat** at the top of the sidebar (Cmd/Ctrl+N). A fresh chat opens straight away. If this window already has a chat open, the button goes back to it; use **New chat** in the **More** panel to start another.
 - Earlier chats are listed in the sidebar while Chat is picked. Click one to pick it up again.
 - If no projects folder is set, you're taken to **Settings** to choose one first.
 
@@ -74,7 +74,7 @@ Motion makes short videos and animations from a request: product launches, app w
 
 How do I start a video?
 
-- Click **Motion** on the icon rail, or the **+** (**New video**) at the top of the icon rail. A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
+- Click **Motion** on the icon rail, or **New video** at the top of the sidebar (Cmd/Ctrl+N). A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
 - On a fresh video's page, starter cards under the animated title fill in the start of a request, and you finish the sentence before sending (point at one to see what it's for):
   - **Make a product launch**
   - **Make an app walkthrough**
@@ -106,7 +106,7 @@ How is it made and rendered?
 
 Where are videos saved?
 
-- **Motion** sessions are listed like chats. The **More** panel has **New session**, **Notes**, **Radio**, **Export chat** and **Arrange**. Earlier videos are in the sidebar.
+- **Motion** sessions are listed like chats. The **More** panel has **Notes**, **Radio**, **Export chat** and **Arrange**. Earlier videos are in the sidebar.
 
 - Each video gets its own folder inside the `GG Motion` folder in your projects folder.
 - Finished files go in that video's `renders/` folder as versioned `.mp4` files, such as `name-v1.mp4`. Earlier exports are never overwritten.
@@ -125,7 +125,7 @@ A goal is a long-running objective that's too big for one session, for example "
 
 How do I create a goal?
 
-- Click **Goal** on the icon rail, or the **+** (**New goal**) at the top of the icon rail. The **New goal** page opens (if this window already has a goal open, the button goes back to it instead). Fill in:
+- Click **Goal** on the icon rail, or **New goal** at the top of the sidebar (Cmd/Ctrl+N). The **New goal** page opens (if this window already has a goal open, the button goes back to it instead). Fill in:
   - **Name**: up to 15 characters.
   - **Goal**: the objective, up to 2000 characters.
   - **Context** (optional): click **Add**, then **Add folders** or **Add files**. Up to 20 items, such as repos, specs or mockups. Remove one with its x button.
@@ -150,7 +150,7 @@ Goal settings:
 
 - In the **More** panel, click **Goal settings** to change the goal's standing instructions and its attached folders and files, then click **Save**.
 - You can't change settings while the goal is working. Pause it first. GG Goals picks up the change on its next step.
-- Goals also have **Radio**, but no **Notes**, **New session** or **Export chat**. Use the sidebar to switch to another goal.
+- Goals also have **Radio**, but no **Notes** or **Export chat**. Use the sidebar to switch to another goal.
 
 Critters model:
 
@@ -177,7 +177,7 @@ Opening Play:
 
 Starting a channel:
 
-- Click **+** at the top of the icon rail. Type a **Channel name**: one word of letters, digits and dashes, up to 10 characters (like `clients` or `web-app`), then click **Create**. The channel gets its own captain straight away.
+- Click **New channel** at the top of Play's sidebar (or press Cmd/Ctrl+N). Type a **Channel name**: one word of letters, digits and dashes, up to 10 characters (like `clients` or `web-app`), then click **Create**. The channel gets its own captain straight away.
 - A new channel has no projects yet. It shows its captain and **Add projects**: pick the folders it works in (up to 20). You can also ask the captain to add one; it asks you to confirm.
 - Each project is read once and described in two or three lines. While that happens the channel shows "Reading…" with the projects being read, and it opens by itself when they're done. Reading uses a small model and only looks at files.
 
@@ -286,7 +286,7 @@ A: Yes. Click **Add folder** in the **More** panel (the ⋯ key on the bottom ba
 Q: What is Play?
 A: Channels on the icon rail. Each channel has a captain you talk to, and a coder for each of its projects. The captain sends the coders work and reads their answers; it never writes code itself.
 Q: How do I start a channel?
-A: Click **+** on the icon rail in Play, type a one-word **Channel name** (letters, digits and dashes, up to 10 characters) and click **Create**. Then click **Add projects**.
+A: Click **New channel** at the top of Play's sidebar, type a one-word **Channel name** (letters, digits and dashes, up to 10 characters) and click **Create**. Then click **Add projects**.
 Q: How does the captain know which project I mean?
 A: Each project in a channel has a short description, written when it was added. Check or fix them on the **Projects** tab of **Space** (right-click the captain's row, or the **Space** key in the title row).
 Q: Why is a job waiting?

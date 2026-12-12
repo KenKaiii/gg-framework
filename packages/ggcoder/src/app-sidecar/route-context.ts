@@ -30,8 +30,6 @@ import type { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecy
 import type { HfSearchRow } from "../hf-pull.js";
 import type { ServeController } from "../modes/serve-mode.js";
 import type { GitHubCI } from "@kenkaiiii/gg-engine/internal/utils/github-ci.js";
-import type { ProgressManager } from "./progress-manager.js";
-import type { TrophyManager } from "./trophy-manager.js";
 import type { ShellRunner } from "./shell-runs.js";
 import type { PrCardQueue } from "./pr-card.js";
 import type { HfPullState } from "@kenkaiiii/gg-protocol";
@@ -70,12 +68,10 @@ export interface SessionRouteContext {
     /** A Play session (a channel's captain, or a coder): Code's lists skip it. */
     play: boolean;
   };
-  readonly progress: ProgressManager;
   /** Commands the user runs themselves (`!cmd`). */
   readonly shell: ShellRunner;
   /** PR cards owed to the transcript, shown when the run ends. */
   readonly prCards: PrCardQueue;
-  readonly trophies: TrophyManager;
   readonly memoryStore: MemoryStore;
   readonly jiwaStore: JiwaStore;
   clientSeq: number;

@@ -92,7 +92,7 @@ const LANGUAGE_EXTENSIONS = {
 /**
  * Upstream's Tailwind colours → [token, light, dark]. Upstream draws for light editors, but many of its
  * 400/500s are under 3:1 on our light surfaces, so light takes the first darker shade that reaches 3:1
- * on --surface-2; dark lifts 600/500 to 400 and red/pink 400 to 300, as Zeron's dark copies do.
+ * on --surface-2; dark lifts 600/500 to 400 and red/pink 400 to 300 so dark copies stay as legible.
  */
 const PALETTE = {
   "#64748B": ["slate-500", "#64748B", "#94A3B8"],

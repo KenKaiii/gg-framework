@@ -7,7 +7,10 @@ import {
   isLive,
   nextFinishing,
   nextHeld,
+  oneList,
   placementOf,
+  sectionGroups,
+  sortRows,
 } from "./sidebar-now";
 import type { SidebarProject, SidebarSession } from "./useWindowSessions";
 import { tileStatus } from "./session-status";
@@ -309,5 +312,102 @@ describe("Now's two hours", () => {
       nowMs: NOW,
     });
     expect(keys(out.now)).toEqual(["here"]);
+  });
+});
+
+describe("sections and sort", () => {
+  const section = (id: string, keys: string[]) => ({ id, name: id, keys });
+
+  it("places a sectioned row in its section, under Now and Pinned", () => {
+    const p = project("a", [
+      row("s1", { section: "x" }),
+      row("s2", { section: "x", status: "run" }),
+      row("s3", { section: "x", pinned: true }),
+      row("home"),
+    ]);
+    const out = arrangeSidebar({ projects: [p], unread: new Set(), nowMs: NOW });
+    expect(keys(out.now)).toEqual(["s2"]);
+    expect(keys(out.pinned)).toEqual(["s3"]);
+    expect(keys(out.sectioned)).toEqual(["s1"]);
+    expect(out.active[0]?.recent.map((s) => s.key)).toEqual(["home"]);
+    expect(
+      placementOf(row("q", { section: "x", activeMs: NOW }), new Set(), new Set(), new Map(), NOW),
+    ).toBe("section");
+  });
+
+  it("groups rows by section in the order they were made, keeping a fresh empty one", () => {
+    const p = project("a", []);
+    const rows = [
+      { session: row("b", { section: "two" }), project: p },
+      { session: row("a", { section: "one" }), project: p },
+    ];
+    const groups = sectionGroups(
+      rows,
+      [
+        section("one", ["/s/a.jsonl"]),
+        section("two", ["/s/b.jsonl"]),
+        section("new", []),
+        section("elsewhere", ["/s/z.jsonl"]),
+      ],
+      "active",
+    );
+    expect(groups.map((g) => [g.section.id, keys(g.rows)])).toEqual([
+      ["one", ["a"]],
+      ["two", ["b"]],
+      ["new", []],
+    ]);
+  });
+
+  it("sorts by creation, falling back to activity, with unsaved rows first", () => {
+    const rows = [
+      row("old", { createdMs: 1, activeMs: 90 }),
+      row("new", { createdMs: 50, activeMs: 10 }),
+      row("noCreated", { activeMs: 20 }),
+      row("unsaved", { activeMs: undefined, path: null }),
+    ];
+    expect(sortRows(rows, "created").map((s) => s.key)).toEqual([
+      "unsaved",
+      "new",
+      "noCreated",
+      "old",
+    ]);
+    expect(sortRows(rows, "active").map((s) => s.key)).toEqual([
+      "unsaved",
+      "old",
+      "noCreated",
+      "new",
+    ]);
+  });
+
+  it("orders a project's rows by creation when asked, and keeps that order once shown", () => {
+    const p = project("a", [
+      row("a", { createdMs: 1 }),
+      row("b", { createdMs: 3 }),
+      row("c", { createdMs: 2 }),
+    ]);
+    const [slice] = arrangeSidebar({
+      projects: [p],
+      unread: new Set(),
+      sort: "created",
+      nowMs: NOW,
+    }).active;
+    expect(slice?.recent.map((s) => s.key)).toEqual(["b", "c", "a"]);
+    expect(inProjectOrder(p, [...slice!.recent].reverse(), "created").map((s) => s.key)).toEqual([
+      "b",
+      "c",
+      "a",
+    ]);
+  });
+
+  it("lays every project's own rows out as one list for One list", () => {
+    const a = project("a", [
+      row("a1", { activeMs: NOW - HOUR * 5 }),
+      row("a2", { activeMs: NOW - 4 * RECENT_MS }),
+    ]);
+    const b = project("b", [row("b1", { activeMs: NOW - HOUR * 4 }), row("pin", { pinned: true })]);
+    const out = arrangeSidebar({ projects: [a, b], unread: new Set(), nowMs: NOW });
+    const list = oneList(out, "active");
+    expect(keys(list)).toEqual(["b1", "a1", "a2"]);
+    expect(list[0]?.project).toBe(b);
   });
 });

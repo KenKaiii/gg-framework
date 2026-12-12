@@ -188,8 +188,6 @@ pub fn run() {
             commands::agent::agent_delete_memory,
             commands::agent::agent_jiwa,
             commands::agent::agent_delete_jiwa,
-            commands::agent::agent_progress,
-            commands::agent::agent_trophies,
             commands::agent::agent_background_sessions,
             commands::agent::agent_pr_status,
             commands::agent::agent_keep_awake_get,

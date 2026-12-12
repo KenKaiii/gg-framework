@@ -75,7 +75,7 @@ describe("play routes", () => {
     });
 
   it("leaves other routes alone", async () => {
-    expect((await call("GET", "/progress")).status).toBe(418);
+    expect((await call("GET", "/checklist")).status).toBe(418);
   });
 
   it("answers a Play session's question, and only a Play session's", async () => {

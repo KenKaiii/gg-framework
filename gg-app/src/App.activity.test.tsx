@@ -60,6 +60,7 @@ function harness(history: HistoryEntry[] = []): { emit: (event: SidecarEvent) =>
     mode: "code",
     provider: "anthropic",
     model: "claude-sonnet-4-6",
+    contextWindow: 200_000,
     running: false,
   };
   mockWindows("main");
@@ -102,9 +103,8 @@ const TEST_MS = 4 * APP_BOOT_MS;
 const ev = (type: string, data: Record<string, unknown> = {}): SidecarEvent =>
   ({ type, data }) as SidecarEvent;
 const word = () => document.querySelector(".working-word")?.textContent ?? null;
-// The session's state has landed: an event sent before that is overwritten by it.
-const sessionOpen = () =>
-  screen.findByRole("button", { name: /^Context \d+% used/ }, { timeout: APP_BOOT_MS });
+// The session's state has landed (its context ring is in): an event sent before that is overwritten by it.
+const sessionOpen = () => screen.findByRole("meter", { name: "Context" }, { timeout: APP_BOOT_MS });
 
 describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
   it("reopens a session's tool calls as a folded block that opens to its rows", async () => {

@@ -4,8 +4,7 @@
 import fuguUrl from "./assets/fugu.mp3";
 import { playSynth } from "./ascii-sounds";
 
-export type UiSound =
-  "click" | "warning" | "hover" | "done" | "fugu" | "levelUp" | "xp" | "updateReady" | "error";
+export type UiSound = "click" | "warning" | "hover" | "done" | "fugu" | "updateReady" | "error";
 
 // Per-sound master volume: clicks are frequent so they sit quietest.
 const VOLUME: Record<UiSound, number> = {
@@ -14,8 +13,6 @@ const VOLUME: Record<UiSound, number> = {
   hover: 0.12,
   done: 0.45,
   fugu: 0.6,
-  levelUp: 0.45,
-  xp: 0.4,
   updateReady: 0.42,
   error: 0.42,
 };

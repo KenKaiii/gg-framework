@@ -13,7 +13,13 @@ vi.mock("./toast", () => ({ toast: vi.fn() }));
 vi.mock("./session-marks", () => ({ forgetSession: vi.fn(), forgetGoal: vi.fn() }));
 vi.mock("./session-unread", () => ({ markRead: vi.fn() }));
 
-import { DeleteGoalModal, DeleteSessionModal, RenameSessionModal } from "./SessionDialogs";
+import {
+  DeleteGoalModal,
+  DeleteSessionModal,
+  DeleteSessionsModal,
+  RenameSessionModal,
+  type DeleteTarget,
+} from "./SessionDialogs";
 import { forgetGoal, forgetSession } from "./session-marks";
 import { toast } from "./toast";
 
@@ -114,5 +120,67 @@ describe("session dialogs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(order).toEqual(["leave", "trash"]);
+  });
+});
+
+describe("deleting several sessions", () => {
+  const target = (path: string, over: Partial<DeleteTarget> = {}): DeleteTarget => ({
+    path,
+    title: path.slice(3, -6),
+    here: false,
+    blocked: null,
+    ...over,
+  });
+
+  it("trashes each in turn, leaving blocked ones, and leaves the open one first", async () => {
+    api.trashSession.mockResolvedValue(undefined);
+    const order: string[] = [];
+    const beforeDeleteHere = vi.fn(async () => {
+      order.push("leave");
+    });
+    api.trashSession.mockImplementation(async (p: string) => {
+      order.push(p);
+    });
+    const onDone = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <DeleteSessionsModal
+        sessions={[
+          target("/s/a.jsonl", { here: true }),
+          target("/s/b.jsonl"),
+          target("/s/c.jsonl", { blocked: "Close its window first" }),
+        ]}
+        onClose={onClose}
+        onDone={onDone}
+        beforeDeleteHere={beforeDeleteHere}
+      />,
+    );
+    expect(screen.getByText(/1 stays: “c” \(Close its window first\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Delete 2" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(order).toEqual(["leave", "/s/a.jsonl", "/s/b.jsonl"]);
+    expect(onDone).toHaveBeenCalledWith(["/s/a.jsonl", "/s/b.jsonl"]);
+    expect(forgetSession).toHaveBeenCalledTimes(2);
+    expect(toast).toHaveBeenCalledWith("2 sessions deleted.", "success");
+  });
+
+  it("says which failed, keeps the rest deleted, and stays open on the failed ones", async () => {
+    api.trashSession.mockImplementation(async (p: string) => {
+      if (p === "/s/b.jsonl") throw new Error("busy");
+    });
+    const onDone = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <DeleteSessionsModal
+        sessions={[target("/s/a.jsonl"), target("/s/b.jsonl")]}
+        onClose={onClose}
+        onDone={onDone}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Delete 2" }));
+    expect(await screen.findByText("Deleted 1 of 2. Couldn't delete “b”: busy")).toBeTruthy();
+    expect(onDone).toHaveBeenCalledWith(["/s/a.jsonl"]);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });

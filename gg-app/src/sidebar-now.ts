@@ -1,11 +1,12 @@
-import { sessionKey } from "./session-marks";
+import { sessionKey, type SidebarSection, type SidebarLayout } from "./session-marks";
 import { isWorking, needsYou } from "./session-status";
 import type { ModeRow, SidebarProject, SidebarSession } from "./useWindowSessions";
 
-// The Code sidebar's sections: Now (live or recently worked-in sessions across every project), each
-// project's recent few with its older ones folded behind "N older", and Quiet
-// for projects with nothing live or recent. A session sits in exactly one
-// place; the one open in this window stays where it was when it was opened.
+// The Code sidebar's sections: Now (live or recently worked-in sessions across every project),
+// Pinned, the user's own sections, each project's recent few with its older ones
+// folded behind "N older", and Quiet for projects with nothing live or recent. A
+// session sits in exactly one place (now > pinned > section > project); the one
+// open in this window stays where it was when it was opened.
 
 /** How long a session counts as recent in its project. */
 export const RECENT_MS = 2 * 24 * 60 * 60 * 1000;
@@ -15,7 +16,10 @@ export const RECENT_MAX = 3;
 export const NOW_KEEP_MS = 2 * 60 * 60 * 1000;
 
 /** Where a session is listed. */
-export type Placement = "now" | "pinned" | "project";
+export type Placement = "now" | "pinned" | "section" | "project";
+
+/** How rows are sorted: by last activity, or by when they were started. */
+export type SortBy = SidebarLayout["sort"];
 
 /** Rows held in place while open in this window, by row key. */
 export type Held = ReadonlyMap<string, Placement>;
@@ -33,6 +37,8 @@ export interface ProjectSlice {
 export interface ArrangedSidebar {
   now: ModeRow[];
   pinned: ModeRow[];
+  /** Rows the user moved into a section (each row's `section` names it), in the chosen sort. */
+  sectioned: ModeRow[];
   /** When the next row kept in Now only for being worked in recently leaves it, or null. */
   expiresMs: number | null;
   /** Projects with something live or recent. */
@@ -63,13 +69,13 @@ export function touchedAt(
   return seen === undefined ? s.activeMs : Math.max(seen, s.activeMs);
 }
 
-/** Pure: worked in within the last two hours, so it stays in Now. Pinned ones keep their place in Pinned. */
+/** Pure: worked in within the last two hours, so it stays in Now. Pinned and sectioned ones keep their place. */
 export function isKept(
   s: SidebarSession,
   touched: ReadonlyMap<string, number>,
   nowMs: number,
 ): boolean {
-  if (s.pinned || s.archived) return false;
+  if (s.pinned || s.section || s.archived) return false;
   const at = touchedAt(s, touched);
   return at !== undefined && at > nowMs - NOW_KEEP_MS;
 }
@@ -83,7 +89,59 @@ export function placementOf(
   nowMs = Date.now(),
 ): Placement {
   if (isLive(s, unread) || linger.has(s.key) || isKept(s, touched, nowMs)) return "now";
-  return s.pinned ? "pinned" : "project";
+  return s.pinned ? "pinned" : s.section ? "section" : "project";
+}
+
+/** A row's time for `sort`; a row with none (a window's unsaved session) is the newest. */
+function sortTime(s: SidebarSession, sort: SortBy): number {
+  const at = sort === "created" ? (s.createdMs ?? s.activeMs) : s.activeMs;
+  return at ?? Infinity;
+}
+
+/** Pure: rows newest first by `sort`, ties keeping their order. */
+export function sortRows<T extends { session: SidebarSession } | SidebarSession>(
+  rows: readonly T[],
+  sort: SortBy,
+): T[] {
+  const of = (r: T): SidebarSession => ("session" in r ? r.session : r);
+  return rows
+    .map((r, i) => [r, sortTime(of(r), sort), i] as const)
+    .sort((a, b) => (b[1] === a[1] ? a[2] - b[2] : b[1] > a[1] ? 1 : -1))
+    .map(([r]) => r);
+}
+
+/** Pure: a project's rows in the order it lists them: its own (by activity), or by creation. */
+export function projectOrder(project: SidebarProject, sort: SortBy): readonly SidebarSession[] {
+  return sort === "created" ? sortRows(project.sessions, sort) : project.sessions;
+}
+
+/**
+ * Pure: the user's sections with the rows each holds here, in the order they
+ * were made. A section shows where it has rows, and everywhere while it holds
+ * nothing at all (just made), so it can be found and filled.
+ */
+export function sectionGroups(
+  rows: readonly ModeRow[],
+  sections: readonly SidebarSection[],
+  sort: SortBy,
+): { section: SidebarSection; rows: ModeRow[] }[] {
+  return sections
+    .map((section) => ({
+      section,
+      rows: sortRows(
+        rows.filter((r) => r.session.section === section.id),
+        sort,
+      ),
+    }))
+    .filter((g) => g.rows.length > 0 || g.section.keys.length === 0);
+}
+
+/** Pure: "One list": every project's own rows (not Now, Pinned or a section) as one list by `sort`. */
+export function oneList(arranged: ArrangedSidebar, sort: SortBy): ModeRow[] {
+  const rows = [...arranged.active, ...arranged.quiet].flatMap((slice) =>
+    [...slice.recent, ...slice.older].map((session) => ({ session, project: slice.project })),
+  );
+  return sortRows(rows, sort);
 }
 
 /** What the sidebar saw last: each row's status, the rows kept in Now as they finish, and when each stopped working. */
@@ -159,8 +217,9 @@ export function nextHeld(
 export function inProjectOrder(
   project: SidebarProject,
   rows: readonly SidebarSession[],
+  sort: SortBy = "active",
 ): SidebarSession[] {
-  const at = new Map(project.sessions.map((s, i) => [s.key, i]));
+  const at = new Map(projectOrder(project, sort).map((s, i) => [s.key, i]));
   return [...rows].sort((a, b) => (at.get(a.key) ?? -1) - (at.get(b.key) ?? -1));
 }
 
@@ -177,6 +236,7 @@ export function arrangeSidebar({
   held = new Map(),
   linger = new Set(),
   touched = new Map(),
+  sort = "active",
   nowMs = Date.now(),
 }: {
   projects: readonly SidebarProject[];
@@ -184,10 +244,12 @@ export function arrangeSidebar({
   held?: Held;
   linger?: ReadonlySet<string>;
   touched?: ReadonlyMap<string, number>;
+  sort?: SortBy;
   nowMs?: number;
 }): ArrangedSidebar {
   const now: ModeRow[] = [];
   const pinned: ModeRow[] = [];
+  const sectioned: ModeRow[] = [];
   const active: ProjectSlice[] = [];
   const quiet: ProjectSlice[] = [];
   const cutoff = nowMs - RECENT_MS;
@@ -195,7 +257,7 @@ export function arrangeSidebar({
   for (const project of projects) {
     const home: SidebarSession[] = [];
     const nowCounts = { ask: 0, run: 0 };
-    for (const session of project.sessions) {
+    for (const session of projectOrder(project, sort)) {
       const place = held.get(session.key) ?? placementOf(session, unread, linger, touched, nowMs);
       const keptOnly =
         !held.has(session.key) &&
@@ -211,6 +273,7 @@ export function arrangeSidebar({
         if (needsYou(session.status)) nowCounts.ask++;
         if (session.status === "run") nowCounts.run++;
       } else if (place === "pinned") pinned.push({ session, project });
+      else if (place === "section" && session.section) sectioned.push({ session, project });
       else home.push(session);
     }
     // An open session is always listed, and one left unsent; the rest fill up to the cap if recent.
@@ -242,5 +305,5 @@ export function arrangeSidebar({
     (a, b) =>
       nowRank(a.session) - nowRank(b.session) || at(b) - at(a) || rank.get(a)! - rank.get(b)!,
   );
-  return { now, pinned, expiresMs, active, quiet };
+  return { now, pinned, sectioned: sortRows(sectioned, sort), expiresMs, active, quiet };
 }

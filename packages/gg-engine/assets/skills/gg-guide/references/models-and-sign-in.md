@@ -18,7 +18,7 @@
 - Ken's and the Critters' model
 - Local models
 - Downloading from Hugging Face
-- Usage meter and Usage panel
+- Usage rings
 - Common questions
 
 How to connect AI providers in the GG Coder desktop app, choose a model and thinking level, use local models, and read your plan usage.
@@ -145,12 +145,13 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 - Progress is shown. **Hide** closes the window without stopping the download; **Cancel download** stops it.
 - When it finishes it says it is installed in Ollama and ready to pick. **Download another** starts a new search.
 
-## Usage meter and Usage panel
+## Usage rings
 
-- On a Claude sign-in or a Kimi Code plan key, the bottom of the session sidebar shows your plan usage, for example "5h usage 42%".
-- Claude figures update after each request, so they appear once you have sent one.
-- The context key in the bar under the message box shows how full the conversation is. Click it for the **Usage** panel: **Context**, the 5-hour window and **Week**, plus your level and trophies.
-- If usage can't be fetched, the last known figures stay up, marked as last known.
+- Two small rings sit at the right end of the bar under the message box, after the model name. Hover one, or Tab to it, for its card.
+- The plan ring shows on a Claude sign-in or a Kimi Code plan key. It fills to whichever limit is most used. Its card is headed with the plan (for example "Anthropic plan") and has a row per limit (5-hour and weekly): a bar, the percentage and when it resets ("Resets in 2h 14m"). It turns amber from 80% and red from 95%.
+- Claude figures update after each request, so the plan ring appears once you have sent one.
+- The context ring shows how full the conversation is: its card has **Context**, the percentage, the tokens used out of the model's window and how many are left. It turns amber from 75% and red from 90%.
+- If usage can't be fetched, the last known figures stay up, and the card says "Last known".
 
 ## Common questions
 
@@ -197,7 +198,7 @@ Q: How do I download a model from Hugging Face?
 A: Click **Browse** on the **Hugging Face** row, search, and click a result. It downloads into Ollama and then appears in the Model panel.
 
 Q: Where do I see how much of my plan I've used?
-A: The usage line at the bottom of the session sidebar (Claude sign-in or Kimi Code plan), or the **Usage** panel from the context key.
+A: Hover the plan ring at the right end of the bar under the message box (Claude sign-in or Kimi Code plan). Its card shows each limit and when it resets.
 
 Q: It says my old sign-in no longer works.
 A: Click **Reconnect** on the notice in **AI Providers** and connect again, or **Dismiss** to remove the dead sign-in.

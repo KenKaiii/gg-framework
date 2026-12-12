@@ -56,8 +56,6 @@ describe("route allowlist", () => {
       ["GET", "/feature-map"],
       ["GET", "/memories"],
       ["POST", "/shell/run"],
-      ["GET", "/progress"],
-      ["GET", "/trophies"],
       ["GET", "/usage?provider=anthropic"],
       ["POST", "/autopilot"],
     ] as const) {

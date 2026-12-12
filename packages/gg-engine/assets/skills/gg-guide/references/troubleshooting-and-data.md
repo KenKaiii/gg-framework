@@ -39,7 +39,6 @@ Work and history:
 - `~/.gg/tool-output`: full tool outputs kept for recovery. The app deletes them after 48 hours.
 - `~/.gg/diagnostics/sessions`: diagnostic records. The app deletes them after 30 days.
 - `~/.gg/skills`: the user's global skills.
-- `~/.gg/progress.json` and `~/.gg/trophies.json`: progress and earned trophies.
 
 Logs and housekeeping:
 

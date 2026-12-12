@@ -479,6 +479,28 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(sessions[0]?.lastActiveMs).toBe(Date.parse(later));
   });
 
+  it("carries when each session was started, from its header", async () => {
+    const projectPath = path.join(tmp, "projects", "created-time");
+    await fs.mkdir(projectPath, { recursive: true });
+    const started = new Date(Date.now() - 300_000).toISOString();
+    const talked = new Date(Date.now() - 60_000).toISOString();
+    await writeSessionRecords(projectPath, "created.jsonl", {
+      id: "created",
+      timestamp: started,
+      records: [
+        { type: "message", timestamp: talked, message: { role: "user", content: "Hello" } },
+      ],
+    });
+
+    const [first] = await listRecentSessions(projectPath);
+    // Listed again from the summary index, it keeps the time.
+    const [again] = await listRecentSessions(projectPath);
+
+    expect(first?.createdMs).toBe(Date.parse(started));
+    expect(first?.lastActiveMs).toBe(Date.parse(talked));
+    expect(again?.createdMs).toBe(Date.parse(started));
+  });
+
   it("collapses compaction checkpoints and keeps a legacy saved label", async () => {
     const projectPath = path.join(tmp, "projects", "checkpoint-title");
     await fs.mkdir(projectPath, { recursive: true });

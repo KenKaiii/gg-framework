@@ -100,11 +100,6 @@ export function handleSessionRoutes(
     return true;
   }
 
-  if (method === "GET" && url === "/progress") {
-    json(res, 200, ctx.progress.snapshot());
-    return true;
-  }
-
   if (method === "GET" && url === "/memories") {
     void ctx.memoryStore
       .snapshot()

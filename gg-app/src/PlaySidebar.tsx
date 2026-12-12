@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   type PlayChannelState,
   type PlayChannelUpdateInput,
@@ -11,12 +11,15 @@ import { Pill } from "./settings-ui";
 import { useContextMenu, type MenuEntry } from "./ContextMenu";
 import { DotCritter, moodFor } from "./DotCritter";
 import { SolarIcon } from "./SolarIcon";
+import { SideTop } from "./SideTop";
+import { NEW_LABEL } from "./IconRail";
 import { StatusGlyph } from "./StatusGlyph";
 import { CHANNEL_NAME_MAX } from "./PlayChannelNew";
 import { PlayConfirmModal, PlayNameModal, folderName } from "./PlayDialogs";
 import { inPlayOrder, movePlayChannel, usePlayOrder } from "./play-order";
 import { coderCritter } from "./play-faces";
 import { usePinDrag, type PinHandleProps } from "./usePinDrag";
+import { useJumpKeys } from "./sidebar-jump";
 
 export { folderName };
 
@@ -113,6 +116,8 @@ export interface PlaySidebarProps {
   readonly onRetry?: () => void;
   /** The list's foot, e.g. the app update key, as in Code's sidebar. */
   readonly footer?: React.ReactNode;
+  /** The New channel row at the top (the rail's + while this list is beside it). */
+  readonly onNewChannel?: () => void;
 }
 
 /** Play's sidebar: each channel as a foldable group, its captain first, then a coder per project. */
@@ -127,9 +132,12 @@ export function PlaySidebar({
   loadError = null,
   onRetry,
   footer,
+  onNewChannel,
 }: PlaySidebarProps): React.ReactElement {
   const [query, setQuery] = useState("");
   const [dialog, setDialog] = useState<Dialog>(null);
+  const navRef = useRef<HTMLElement>(null);
+  useJumpKeys(navRef);
   const [folded, setFolded] = useState(readFolded);
   const ctx = useContextMenu();
   const requests = state?.requests ?? [];
@@ -217,23 +225,20 @@ export function PlaySidebar({
     };
 
   return (
-    <nav className="side play-side" aria-label="Play">
-      <label className="side-search">
-        <SolarIcon name="find" />
-        <span className="sr-only">Search channels and coders</span>
-        <input
-          type="search"
-          placeholder="Search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && query) {
-              e.stopPropagation();
-              setQuery("");
-            }
-          }}
-        />
-      </label>
+    <nav className="side play-side" aria-label="Play" ref={navRef}>
+      <SideTop
+        onNew={onNewChannel}
+        newLabel={NEW_LABEL.play}
+        searchLabel="Search channels and coders"
+        query={query}
+        onQuery={setQuery}
+        onSearchKeyDown={(e) => {
+          if (e.key === "Escape" && query) {
+            e.stopPropagation();
+            setQuery("");
+          }
+        }}
+      />
       <div className="side-scroll play-list">
         {state === null && loadError ? (
           <div className="side-note play-load-error" role="alert">

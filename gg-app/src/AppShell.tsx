@@ -3,9 +3,12 @@ import { ShellHeadContext } from "./shell-head";
 import { IconRail, NEW_LABEL, type IconRailProps } from "./IconRail";
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
 import { SolarIcon } from "./SolarIcon";
-import { PixelBrand } from "./PixelBrand";
+import { AppBrand } from "./AppBrand";
 import { workspaceProductName } from "./agent";
 import { usePeekOpen, type ShellLayout } from "./useShell";
+import { SidebarDivider } from "./SidebarDivider";
+import { ProjectStrip } from "./ProjectStrip";
+import { useSidebarWidth } from "./sidebar-width";
 import { useDust } from "./useDust";
 
 export interface AppShellProps {
@@ -97,7 +100,7 @@ function Brand({
   // One box, so the spacing around it never sits between the name and the Dev pill.
   return (
     <span className="brand" data-tauri-drag-region>
-      <PixelBrand
+      <AppBrand
         name={
           view === "play"
             ? PLAY_NAME
@@ -145,6 +148,7 @@ export function AppShell({
   onAsideWidth,
 }: AppShellProps): React.ReactElement {
   useDust();
+  const sideWidth = useSidebarWidth();
   const peekStore = usePeekOpen();
   const peek = (peekProp ?? peekStore) && layout !== "open";
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -195,6 +199,16 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKey);
   }, [peek, onClosePeek]);
 
+  // Beside a list the rail drops its + on every screen, so its keys never shift:
+  // the session and Play lists open with New, Settings has ⌘N.
+  const sessionList = (
+    <SessionSidebar
+      {...sidebar}
+      onNew={rail.onNewSession}
+      newLabel={rail.newLabel ?? NEW_LABEL.code}
+      newCurrent={rail.current === "new"}
+    />
+  );
   const left = (
     <div className="lcol">
       <div className="lstrip" data-tauri-drag-region>
@@ -209,9 +223,10 @@ export function AppShell({
       </div>
       <div className="lbody">
         {/* The rail stays in every screen, so there's always a way back. */}
-        <IconRail {...rail} />
-        {side ?? list ?? <SessionSidebar {...sidebar} />}
+        <IconRail {...rail} showNew={false} />
+        {side ?? list ?? sessionList}
       </div>
+      <SidebarDivider />
     </div>
   );
 
@@ -233,6 +248,16 @@ export function AppShell({
   );
 
   const open = layout === "open";
+  const stripShown = layout === "rail" && !side && !list && (sidebar.view ?? "code") === "code";
+  const { projects: sideProjects, onSession, onProject } = sidebar;
+  // The hidden Code list's projects stay a pointer away; memoized so the rail's own memo holds.
+  const strip = useMemo(
+    () =>
+      stripShown ? (
+        <ProjectStrip projects={sideProjects} onSession={onSession} onProject={onProject} />
+      ) : undefined,
+    [stripShown, sideProjects, onSession, onProject],
+  );
   // One tree for every layout: only what's around the panel changes, so a
   // resize across a breakpoint never rebuilds the chat (its scroll, drafts
   // and animations stay put).
@@ -243,6 +268,7 @@ export function AppShell({
       data-peek={peek || undefined}
       data-overlay-head={overlayHead || undefined}
       data-aside={(asideOpen && !asideOverlay) || undefined}
+      style={{ "--side-w": `${sideWidth}px` } as React.CSSProperties}
     >
       {open ? left : null}
       {!open ? (
@@ -281,7 +307,7 @@ export function AppShell({
         </div>
       ) : null}
       <div className="wbody" ref={bodyRef}>
-        {layout === "rail" ? <IconRail {...rail} /> : null}
+        {layout === "rail" ? <IconRail {...rail} strip={strip} /> : null}
         <section className="studio-main" aria-label={mainLabel}>
           {open && !bareHead ? head : null}
           <ShellHeadContext.Provider value={slots}>{children}</ShellHeadContext.Provider>
@@ -319,8 +345,8 @@ export function AppShell({
               inert={!peek}
               aria-hidden={!peek || undefined}
             >
-              {layout === "rail" ? null : <IconRail {...rail} />}
-              {side ?? list ?? <SessionSidebar {...sidebar} />}
+              {layout === "rail" ? null : <IconRail {...rail} showNew={false} />}
+              {side ?? list ?? sessionList}
             </div>
           </div>
         </>

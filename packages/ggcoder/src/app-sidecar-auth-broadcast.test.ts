@@ -229,12 +229,12 @@ describe("loopback daemon auth", () => {
   });
 
   it("rejects requests with a wrong token", async () => {
-    const res = await request("GET", "/progress", { token: "not-the-token" });
+    const res = await request("GET", "/sessions/background", { token: "not-the-token" });
     expect(res.status).toBe(401);
   });
 
   it("rejects requests with a non-loopback Host (DNS rebinding)", async () => {
-    const res = await request("GET", "/progress", { host: "attacker.example" });
+    const res = await request("GET", "/sessions/background", { host: "attacker.example" });
     expect(res.status).toBe(403);
   });
 });

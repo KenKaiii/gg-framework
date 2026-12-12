@@ -37,7 +37,7 @@ Every window has the same layout: a narrow icon rail on the left, the session si
 
 The icon rail, top to bottom (point at a button for its name):
 
-- **+**: starts something new in the mode the sidebar shows. Its name follows that mode: **New session** in Code (back to Home), **New chat** in Chat (a fresh chat), **New goal** in Goal (the **New goal** page), **New video** in Motion (a fresh video session) and **New channel** in Play (the **New channel** dialog).
+- **+**: starts something new in the mode the sidebar shows. Its name follows that mode: **New session** in Code (back to Home), **New chat** in Chat (a fresh chat), **New goal** in Goal (the **New goal** page), **New video** in Motion (a fresh video session) and **New channel** in Play (the **New channel** dialog). Whenever a sidebar is beside the rail, the + moves to the top of that sidebar as a labelled row (below), so the rail's buttons never shift between screens; Settings has none (use Cmd/Ctrl+N). With the sidebar hidden, the + is back on the rail.
 - A divider, then the five modes:
   - **Play**: your channels, where you talk to each channel's captain and it sends work to a coder per project. See the Play section of the Chat, Motion, Goals and Play page.
   - **Code**: its start page, with your projects in the sidebar.
@@ -46,33 +46,38 @@ The icon rail, top to bottom (point at a button for its name):
   - **Motion**: a fresh video session, straight away.
   - Each mode's earlier sessions are listed in the sidebar. If this window already has a session of that mode open, its own mode button goes back to it; a session you leave keeps working in the background.
 - A divider, then **Project checklist**: the open project's Checklist. It only works in a code project.
-- The rail looks the same whether the sidebar is shown or hidden. In a narrow window, the sidebar key slides the session sidebar out from the rail, over the chat; click outside it or press Esc to close it.
+- The rail looks the same on every screen while a sidebar is beside it; with the sidebar hidden it adds the **+** at the top. In a narrow window, the sidebar key slides the session sidebar out from the rail, over the chat; click outside it or press Esc to close it.
 - **GG Coder for iPhone**, the phone key just above Settings. It has a coral dot until you first open it, and opens **Settings** › **Phone**, where you can get the iPhone app.
 - **Settings**, at the bottom. Pressing it again while in Settings goes back to the page you were on.
 
 The session sidebar, top to bottom:
 
 - The mode's name sits in the title row, just right of the sidebar toggle: **GG Coder**, **GG Chat**, **GG Goals**, **GG Motion** or **GG Play**, in pixel letters, following the mode the sidebar shows. In a very narrow window it hides while the sidebar is hidden, to leave room for the session's title.
-- A **Search** field (**Search sessions**), always open, level with the **+** on the icon rail. It filters projects and sessions by name. Escape clears it, and a second Escape leaves the field.
-- To start something new, use the **+** at the top of the icon rail. A window too narrow for the rail has the same **+** in its title row.
+- At the top, a **New** row named for the mode (**New session**, **New chat**, **New goal**, **New video** or, in Play, **New channel**) with its shortcut, Cmd/Ctrl+N, shown on the right. It does what the rail's **+** does, and is highlighted on the new-session page. With the sidebar hidden, use the **+** on the icon rail; a window too narrow for the rail has the same **+** in its title row.
+- Under it, a **Search** field (**Search sessions**; **Search channels and coders** in Play), always open, with Cmd/Ctrl+K shown on the right until you type. It filters projects and sessions by name. Cmd/Ctrl+K jumps to it from anywhere, showing the sidebar first if it's hidden. Escape clears it, and a second Escape leaves the field.
 - What follows depends on the mode picked on the icon rail, or the open session's mode:
   - **Chat**: **Chats**, your chats newest first.
   - **Goal**: **Goals**, by name, each with its state (working, needs you, done).
   - **Motion**: **Videos**, your video sessions.
-  - **Code** (and Home or Settings): **Now**, **Pinned**, **Projects** and **Quiet**, below.
+  - **Code** (and Home or Settings): **Now**, **Pinned**, your own sections, **Projects** and **Quiet**, below.
     Each row opens like a session row. A window that has one open shows its live state on that row.
-- Each session row has two lines: its title, then its state in words (**Working**, **Needs you**, **Failed**, **Done**, **Stopped** or **Idle**) with its mark, then where it belongs and how long ago, for example "Done · 2h ago".
-- **Now** (Code only) shows at the top when something is live or recent in any project: sessions working, waiting on you, finished while you weren't looking (bright until you open them), new sessions not saved yet, and any session worked in during the last 2 hours. Needs you comes first, then working, then the most recently worked in. Each row names its project. The count beside **Now** turns coral when something needs you. It shows 8 at first; **Show more** lists the rest. When nothing is live, **Now** isn't shown.
-- A session sits in one place only: in **Now** while it's live or worked in during the last 2 hours, else in **Pinned** if pinned, else under its project. A session goes back to its project 2 hours after you last sent it something or it last ran, even if you've read it (a pinned session goes back to **Pinned** as soon as it's done). Opening a session doesn't move it; sending it a message moves it to **Now** straight away.
+- Each session row is one line: its title, then one slot on the right. The slot shows the status mark while it matters (working, needs you, plan ready, hit a limit, or done or failed while you weren't looking), with a word for working and waiting ones; otherwise how long ago, short ("5m", "now"). When a title or that slot changes, the old one fades out as the new one fades in, so the row never jumps.
+- **Now** (Code only) shows at the top when something is live or recent in any project: sessions working, waiting on you, finished while you weren't looking (bright until you open them), new sessions not saved yet, and any session worked in during the last 2 hours. Needs you comes first, then working, then the most recently worked in. Each row starts with its project's critter (point at the row to see the project's name). The count beside **Now** turns coral when something needs you. It shows 8 at first; **Show more** lists the rest. When nothing is live, **Now** isn't shown.
+- A session sits in one place only: in **Now** while it's live or worked in during the last 2 hours, else in **Pinned** if pinned, else in the section you moved it to, else under its project. A session goes back to its project 2 hours after you last sent it something or it last ran, even if you've read it (a pinned session goes back to **Pinned** as soon as it's done). Opening a session doesn't move it; sending it a message moves it to **Now** straight away.
 - **Projects**, with **New** (**Create a new project folder**: name it, and it's made in your project folder and a session starts there) and a + button (**Open a project**) that asks for a project folder and starts a session in it. Under it, each project shows its critter mark and its sessions from the last two days, up to three. Older ones wait behind "N older". A project with sessions in **Now** shows how many need you (?) and how many are working beside its name. A project's critter walks while one of its sessions is working.
 - **Quiet** (folded at first) holds projects with nothing live and nothing from the last two days. Click it to open it.
-- Click the **Projects** heading to fold the whole list away, and click it again to bring it back. The sidebar remembers this.
-- **Pinned** appears at the top of the sidebar once you pin something, in every mode: pinned sessions and projects in Code, pinned chats in Chat, pinned goals in Goal, pinned videos in Motion. Pinned things stay there in the order you pinned them. A pinned session moves out of its project into **Pinned**, with its project's name beside it. The **Pinned** heading folds the same way as **Projects**, and so do the **Chats**, **Goals** and **Videos** headings.
+- Click the **Projects** heading to fold the whole list away, and click it again to bring it back. The sidebar remembers this. Every heading and project folds the same way: its rows fade out, then the space closes; opening, the space opens, then the rows fade in. With reduced motion turned on in your system settings, it folds at once.
+- **View** (the list key on the sidebar's first heading) changes how the list is laid out. In Code: **Group by project** (the usual) or **One list**, which swaps **Projects** and **Quiet** for one **Sessions** list across every project, newest first, each row led by its project's critter (20 at first; **Show more** adds 20). In every mode: **Sort by last activity** (the usual) or **Sort by created** (when each session was started; a continued conversation counts from its latest checkpoint). **New section…** makes a section of your own. Your choices are remembered on this computer and shared by its windows.
+- Your own sections show under **Pinned**, each with its own heading, in every mode. Move a session there from its right-click menu (**Move to** and the section's name, or **New section…** to make one with it in), and take it out with **Remove from** and the section's name. A section's … key (or right-clicking its heading) has **Rename…** and **Delete section**; deleting a section sends its sessions back to their projects. A new section shows everywhere until something is moved into it; after that it shows in the lists that have its sessions.
+- **Pinned** appears at the top of the sidebar once you pin something, in every mode: pinned sessions and projects in Code, pinned chats in Chat, pinned goals in Goal, pinned videos in Motion. Pinned things stay there in the order you pinned them. A pinned session moves out of its project into **Pinned**, led by its project's critter. The **Pinned** heading folds the same way as **Projects**, and so do the **Chats**, **Goals** and **Videos** headings.
 - Click a project's row to fold its sessions away, and click again to show them. A chevron on the row shows which way it is. The choice is remembered on this computer. A project with no sessions yet opens its session list instead.
 - Point at a project to see two buttons. The + (tooltip **New session here**; screen readers hear "New session in" and the project name) opens that project's session list, where you start a new session or pick an earlier one. The … (tooltip **More**) opens the project's menu.
 - The project's menu (the … button, or right-click the project) has **New session**, **Fold sessions** (or **Show sessions**), **Pin** (or **Unpin**), **Reveal in Finder** (**Open folder** on Windows and Linux), **Copy path** and **Remove from list**.
 - **Remove from list** takes the project off the sidebar. Its folder and files stay on your computer. To bring it back, open its folder again with the + next to **Projects**.
-- Right-click a session for **Rename**, **Pin** (or **Unpin**), **Open** (or **Go to its window** when another window has it), **Open in new window**, **Copy title**, **Copy file path**, **Archive** (or **Unarchive**) and **Delete…**. Each item shows a letter you can press while the menu is open; Escape closes it.
+- Right-click a session for **Rename**, **Pin** (or **Unpin**), **Move to** a section (or **Remove from** it) and **New section…**, **Open** (or **Go to its window** when another window has it), **Open in new window**, **Copy title**, **Copy file path**, **Archive** (or **Unarchive**) and **Delete…**. Each item shows a letter you can press while the menu is open; Escape closes it.
+- To act on several sessions at once, Cmd-click (Ctrl-click on Windows and Linux) each one, or Shift-click to pick every row between the last one and this. Picked rows are highlighted and a "N selected" bar with **Clear** floats at the bottom of the sidebar. Right-click a picked row for **Pin** (or **Unpin**), **Move to** a section, **New section…**, **Archive** (or **Unarchive**), Delete with the count (for example "Delete 3…") and **Clear selection**; the Delete key deletes them too, after asking. Deleting several leaves out any that are open in another window or still working, and says which. A plain click, Escape or **Clear** drops the selection.
+- Hold Cmd (Ctrl on Windows and Linux) for a moment and the first nine rows show their keys, ⌘1 to ⌘9, in place of their time. Cmd/Ctrl plus a number opens that row, even while the sidebar is hidden. The keys don't show for a quick Cmd-shortcut or Cmd-click.
+- Drag the sidebar's right edge to make it wider or narrower (242 to 400 pixels). With the edge focused, the arrow keys step it, Home and End go to the narrowest and widest, and double-clicking it goes back to the usual width. The width is remembered and shared by every window.
 - **Rename** gives the session a title of your own, shown in the sidebar and the session lists.
 - **Pin** moves a session, chat, goal or video into **Pinned** at the top of the sidebar. Pins are remembered on this computer. Right-clicking a goal offers **Pin**, **Open**, **Copy title** and **Delete…**, which deletes the whole goal and its conversation after you confirm (your attached folders and files aren't touched, and it can't be undone). It's greyed out while the goal is open in another window or still working.
 - **Archive** hides a session from the sidebar without deleting anything. Once something is archived, the session and project menus offer **Show archived sessions** (archived rows show dimmed) and **Hide archived sessions**.
@@ -80,7 +85,7 @@ The session sidebar, top to bottom:
 - Opening a session keeps its done check until it starts working again, and a session's mark fades from one state to the next.
 - While you search, every match shows, even in folded projects.
 - Each open session is listed once. Its tooltip says "Open here" or "Open in another window".
-- At the bottom, your plan usage when the provider reports it, for example "5h usage 42%". While an app update is out, a blue "Update ready v<version>" key takes its place (see Updates).
+- At the bottom, while an app update is out, a blue "Update ready v<version>" key (see Updates).
 
 Clicking a session in the sidebar:
 
@@ -92,6 +97,7 @@ Showing and hiding the sidebar:
 
 - The toggle at the top left reads "Hide sidebar (⌘B)" or "Show sidebar (⌘B)". The shortcut is Cmd/Ctrl+B. Your choice is remembered.
 - Under 1000px wide, the window shows just the rail. Under 640px (for example tiled windows), it shows just a title row and the chat. In both cases the toggle opens the sidebar over the chat; Escape or clicking outside it closes it again.
+- With the sidebar hidden in Code, the rail lists your projects under the modes, as critters (pinned ones first, up to 8). A critter walks while one of its sessions works and wears a dot when one needs you. Point at one (or focus it with Tab) and a panel opens beside it with the project's name, its recent sessions (mark, title and time) and **New session here**. Press Enter or the right arrow to move into it, the arrow keys to move through it, and Escape to close it.
 - Settings has its own list in place of the sidebar (beside the icon rail), so it has no toggle.
 
 The title row:
@@ -148,7 +154,7 @@ In an empty code session:
 ## Windows
 
 - Each window holds its own project, chat, goal or video session.
-- Cmd/Ctrl+N opens a new window on Home.
+- Cmd/Ctrl+Shift+N opens a new window on Home.
 - Clicking a session in the sidebar while this window is working opens it here; the working one carries on in the background (see above).
 - Inside a session, **Arrange** in the **More** panel (the ⋯ key on the bottom bar) lays out windows. Its options:
   - **2 windows**, **4 windows** or **6 windows** sets the app up as a grid of that many windows.
@@ -216,7 +222,9 @@ On macOS use Cmd; on Windows and Linux use Ctrl.
 
 | Shortcut              | Action                                                                                                   |
 | --------------------- | -------------------------------------------------------------------------------------------------------- |
-| Cmd/Ctrl+N            | New window                                                                                               |
+| Cmd/Ctrl+N            | New session (or new chat, goal or video, following the sidebar's mode), like the sidebar's **New** row   |
+| Cmd/Ctrl+Shift+N      | New window                                                                                               |
+| Cmd/Ctrl+K            | Search sessions in the sidebar                                                                           |
 | Cmd/Ctrl+`            | Next window                                                                                              |
 | Cmd/Ctrl+Shift+`      | Previous window                                                                                          |
 | Cmd/Ctrl+Shift+A      | Auto-arrange all windows                                                                                 |
@@ -224,6 +232,8 @@ On macOS use Cmd; on Windows and Linux use Ctrl.
 | Cmd+Shift+T (macOS)   | Reopen the most recently closed window                                                                   |
 | Hold Cmd+Q (macOS)    | Quit after about 1.5 seconds                                                                             |
 | Cmd/Ctrl+B            | Show or hide the sidebar                                                                                 |
+| Hold Cmd/Ctrl         | Show the sidebar's jump keys on its first nine rows                                                      |
+| Cmd/Ctrl+1–9          | Open that row of the sidebar (works while it's hidden too)                                               |
 | Cmd/Ctrl + = / - / 0  | Zoom in / out / reset                                                                                    |
 | Enter                 | Send a message (in the composer)                                                                         |
 | Shift+Enter           | New line in the composer                                                                                 |
@@ -253,7 +263,7 @@ Q: If I switch sessions while one is working, does it stop?
 A: No. It keeps working in the background with a turning ring on its row. Click the row to go back to it. Closing its window does stop it.
 
 Q: How do I open a second project side by side?
-A: Press Cmd/Ctrl+N for a new window and pick the project there, or open a session, choose **Arrange** in the **More** panel and pick **2 windows**.
+A: Press Cmd/Ctrl+Shift+N for a new window and pick the project there, or open a session, choose **Arrange** in the **More** panel and pick **2 windows**.
 
 Q: How do I tidy all my windows into a grid?
 A: Choose **Auto-arrange all** from **Arrange** in the **More** panel, or press Cmd/Ctrl+Shift+A.
@@ -263,6 +273,15 @@ A: On macOS it needs a short hold so a stray press can't stop your agents. Keep 
 
 Q: Will my windows come back after I quit?
 A: Yes. Each window reopens with its mode, project, session, position and size, unless its folder was deleted.
+
+Q: Can I group my sessions my own way?
+A: Yes. Right-click a session and choose **New section…** (or **View** › **New section…** on the sidebar's first heading), name it, then use **Move to** on other sessions. **View** also lays everything out as **One list** and sorts by **last activity** or **created**.
+
+Q: How do I delete or archive many sessions at once?
+A: Cmd-click (Ctrl-click on Windows and Linux) or Shift-click the rows to pick them, then right-click one of them and choose **Archive**, or Delete with the count ("Delete 3…").
+
+Q: Can I make the sidebar wider?
+A: Drag its right edge. Double-click the edge to go back to the usual width.
 
 Q: How do I remove a project from the list?
 A: Right-click it in the sidebar and choose **Remove from list**. This only hides it; the folder stays on disk.
@@ -304,7 +323,7 @@ Q: Where can I find the version I'm running?
 A: Next to **What's new** on Home, at the bottom of the Settings list, and under **Your version** in **Settings** › **About**.
 
 Q: Where did Code, Chat, Goal and Motion go?
-A: They're on the icon rail on the left, under the **+** (**New session**), after **Play**. Each opens its own list.
+A: They're on the icon rail on the left, after **Play**. Each opens its own list.
 
 Q: How do I hide a project's sessions in the sidebar?
 A: Click the project's row. Its sessions fold away; click again to show them. The app remembers this on your computer.

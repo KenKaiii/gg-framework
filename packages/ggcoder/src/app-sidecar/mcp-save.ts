@@ -46,7 +46,6 @@ export async function saveMcpServers(
       const probe = await probeMcp(config);
       // Open windows load it now; the reply doesn't wait on a second connect.
       void ctx.syncMcpServer(config.name);
-      void ctx.trophies.count("mcpServersAdded", ctx.sessionId);
       results[i] = {
         name: config.name,
         ok: true,

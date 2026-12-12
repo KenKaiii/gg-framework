@@ -118,7 +118,6 @@ function harness(tasks: TaskRecord[]) {
     runClaim: new RunClaim(),
     runLifecycle: new RunLifecycle(),
     asks: { pendingCount: 0, cancelAll: vi.fn() },
-    trophies: { count: vi.fn(async () => {}), recordPrompt: vi.fn(async () => {}) },
     broadcast: vi.fn(),
     broadcastError: vi.fn(),
     startGoalFromMessage: async () => {},

@@ -29,7 +29,6 @@ function renderTitleBar(
       goalTally={opts.goalTally ?? null}
       goalState={opts.goalState}
       onGoalPauseChange={opts.onPause}
-      xpChips={[]}
       running={opts.running ?? false}
       needsGitInit={opts.needsGitInit ?? false}
       onInitGit={vi.fn()}
@@ -52,8 +51,6 @@ function renderMenu(
     <DeckMenu
       workspaceMode={workspaceMode}
       isGoal={isGoal}
-      running={false}
-      onNewSession={vi.fn()}
       onOpenNotes={vi.fn()}
       onOpenMemories={vi.fn()}
       projectTasks={[{ id: "t", title: "Open one", prompt: "", status: "pending", createdAt: "" }]}
@@ -173,9 +170,11 @@ describe("DeckMenu", () => {
   it("holds the full project toolset in a code window", () => {
     renderMenu("code");
     const labels = screen.getAllByRole("button").map((b) => b.textContent);
-    for (const label of ["New session", "Checklist", "Notes", "Tasks1", "Radio", "Arrange"]) {
+    for (const label of ["Checklist", "Notes", "Tasks1", "Radio", "Arrange"]) {
       expect(labels).toContain(label);
     }
+    // The sidebar's New row, ⌘N and the rail's + start a session.
+    expect(labels).not.toContain("New session");
     // The side panel's Map tab and the sidebar's project list cover these.
     expect(labels).not.toContain("Feature map");
     expect(labels).not.toContain("All sessions");
@@ -195,10 +194,10 @@ describe("DeckMenu", () => {
     expect(screen.queryByRole("button", { name: /Live preview/ })).toBeNull();
   });
 
-  it("offers Brain and New chat in a chat window, and no project tools", () => {
+  it("offers Brain in a chat window, and no project tools or New chat", () => {
     renderMenu("chat");
     expect(screen.getByRole("button", { name: "Brain" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "New chat" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Checklist" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Autopilot" })).toBeNull();
     // Chats are listed in the sidebar, so there is no way back to a list.
@@ -206,11 +205,11 @@ describe("DeckMenu", () => {
     expect(screen.queryByRole("button", { name: "All sessions" })).toBeNull();
   });
 
-  it("offers Add folder third in a code window, and runs it from the button", () => {
+  it("offers Add folder second in a code window, and runs it from the button", () => {
     const onAddFolder = vi.fn();
     renderMenu("code", false, { onAddFolder });
     const keys = [...document.querySelectorAll("button")].map((b) => b.textContent);
-    expect(keys.slice(0, 4)).toEqual(["New session", "Checklist", "Add folder", "Notes"]);
+    expect(keys.slice(0, 3)).toEqual(["Checklist", "Add folder", "Notes"]);
     fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
     expect(onAddFolder).toHaveBeenCalledOnce();
   });

@@ -224,6 +224,7 @@
      --ease-pop     the critters' overshoot pop (bubbles, props, ticks).
      --ease-glow    the slow ambient window-glow crossfade.
      --ease-spring  the Settings tab bar's spring (with --duration-spring).
+     --ease-fold    a sidebar group folding open or shut (ease-out cubic).
 
      Colour feedback (duration + curve shorthands, no movement):
      --t-fast       plain state changes (glass controls, switches, links).
@@ -232,13 +233,14 @@
 
      Durations: --dur-press (press dips), --dur-enter/--dur-exit (surfaces),
      --dur-row, --dur-dissolve, --dur-strip-*, --dur-toast-*,
-     --dur-enhance-dissolve, --dur-plan-out. */
+     --dur-enhance-dissolve, --dur-plan-out, --dur-fold-*, --dur-xfade. */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-hover: cubic-bezier(0.32, 0, 0.24, 1);
   --ease-glow: cubic-bezier(0.33, 0, 0.15, 1);
+  --ease-fold: cubic-bezier(0.33, 1, 0.68, 1);
   --t-fast: 0.15s ease;
   --t-in: 0.12s var(--ease-hover);
   --t-out: 0.24s var(--ease-hover);
@@ -304,6 +306,17 @@
   /* The plan review dissolving out. PlanReviewModal's EXIT_FALLBACK_MS must
      stay longer than this so `animationend` normally wins. */
   --dur-plan-out: 300ms;
+  /* A sidebar group folding (sidebar-fold.ts mirrors all four). Shutting, its
+     rows fade out first, then the height closes; opening, the height opens,
+     then the rows fade in. A row leaving the list fades for --dur-fold-fade-out
+     before the gap closes (sidebar-glide.ts EXIT_MS). */
+  --dur-fold-open: 260ms;
+  --dur-fold-close: 240ms;
+  --dur-fold-fade-in: 180ms;
+  --dur-fold-fade-out: 90ms;
+  /* Text swapped in place (a row's title, its time and status): the old copy
+     fades out over the new. FadeSwap.tsx's XFADE_MS mirrors it. */
+  --dur-xfade: 180ms;
   /* One breath of something live and working (a goal's working count, its
      "Running now" pill), with the shared `live-breathe` keyframes. */
   --dur-breathe: 1.8s;
@@ -424,7 +437,7 @@
   --shimmer-peak: #ffffff;
 
   /* Decorative — gradients and ink for a few one-off flourishes (radio
-     volume, meters, update banner and progress, rank badges). Not semantic:
+     volume, meters, update banner and progress). Not semantic:
      never reuse these for state or meaning. A decorative colour used twice in
      one feature gets a token; single-use gradient stops stay literal. */
   --fx-volume-from: #00f260;
@@ -454,6 +467,8 @@
   --wash: rgb(223 229 235 / 0.06);
   --wash-strong: rgb(223 229 235 / 0.1);
   --hairline: rgb(223 229 235 / 0.08);
+  /* The chat panel's dot grid (Studio.css › .studio-main::before). */
+  --dot-grid: rgb(223 229 235 / 0.15);
   --bright: #fbfcfd;
   --on-bright: #14161a;
   --tag-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.6);
@@ -519,6 +534,7 @@
   --wash: rgb(10 20 40 / 0.05);
   --wash-strong: rgb(10 20 40 / 0.09);
   --hairline: rgb(10 20 40 / 0.1);
+  --dot-grid: rgb(10 20 40 / 0.13);
   --bright: #07090b;
   --on-bright: #f6f7f9;
   --tag-shadow: 0 8px 24px -8px rgb(30 45 70 / 0.35);
@@ -6152,72 +6168,6 @@ img.user-img[data-sized] {
   background: var(--surface-1);
 }
 
-/* ── Rank / Progress (Ranks system) ───────────────────────────────────── */
-.rank-xp-chip-layer {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 4px);
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: center;
-  gap: 3px;
-  pointer-events: none;
-  transform: translateX(-50%);
-  z-index: var(--z-float);
-}
-.rank-xp-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px var(--space-4);
-  border: 0;
-  border-radius: var(--radius-pill);
-  /* Neutral raised chip in the Studio's ink, like the other readouts. */
-  background: var(--surface-2);
-  color: var(--bright);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  font-family: var(--sans);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  line-height: 1.25;
-  white-space: nowrap;
-  animation: rankXpChip 1.7s ease-out both;
-}
-/* Reduced motion: the chip fades in place over the same lifetime. */
-@keyframes rankXpChipStill {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  16%,
-  72% {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .rank-xp-chip {
-    animation-name: rankXpChipStill;
-  }
-}
-@keyframes rankXpChip {
-  0% {
-    opacity: 0;
-    transform: translateY(7px) scale(0.96);
-  }
-  16% {
-    opacity: 1;
-  }
-  72% {
-    opacity: 1;
-    transform: translateY(-4px) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-10px) scale(0.98);
-  }
-}
 /* Compact subscription quota in the title strip. The track is the primary
    signal; labels stay terse so the session title keeps most of the width. */
 .title-usage-meter {

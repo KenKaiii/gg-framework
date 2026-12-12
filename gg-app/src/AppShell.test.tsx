@@ -109,10 +109,10 @@ describe("AppShell", () => {
     const live = screen.getByRole("button", { name: /Checkout screens/ });
     expect(live.getAttribute("data-state")).toBe("run");
     expect(live.textContent).toContain("Open in another window");
-    // New session is on the rail only, not in the list, and current on Home.
+    // New session heads the list (the rail beside it drops its +), current on Home.
     const fresh = screen.getAllByRole("button", { name: "New session", current: true });
     expect(fresh).toHaveLength(1);
-    expect(fresh[0]?.closest(".rail")).not.toBeNull();
+    expect(fresh[0]?.closest(".side-top")).not.toBeNull();
   });
 
   // Regression: the hidden sidebar's rail listed every project, and the sidebar
@@ -282,14 +282,14 @@ describe("AppShell", () => {
   it("puts the product name right of the sidebar toggle in every layout", () => {
     const brandAfterToggle = (): void => {
       const brand = document.querySelector(".brand");
-      expect(brand?.querySelector(".pixel-brand")).toBeTruthy();
+      expect(brand?.querySelector(".app-brand")).toBeTruthy();
       expect(brand?.previousElementSibling?.getAttribute("aria-label")).toMatch(/sidebar \(⌘B\)$/);
-      expect(document.querySelectorAll(".pixel-brand")).toHaveLength(1);
-      expect(document.querySelector(".shead .pixel-brand")).toBeNull();
+      expect(document.querySelectorAll(".app-brand")).toHaveLength(1);
+      expect(document.querySelector(".shead .app-brand")).toBeNull();
     };
     const p = props();
     const { rerender } = render(<AppShell {...p} />);
-    expect(document.querySelector(".lstrip .pixel-brand")).toBeTruthy();
+    expect(document.querySelector(".lstrip .app-brand")).toBeTruthy();
     brandAfterToggle();
     for (const [layout, peek] of [
       ["rail", false],
@@ -298,12 +298,12 @@ describe("AppShell", () => {
       ["solo", true],
     ] as const) {
       rerender(<AppShell {...p} layout={layout} peek={peek} />);
-      expect(document.querySelector(".wtop .pixel-brand")).toBeTruthy();
+      expect(document.querySelector(".wtop .app-brand")).toBeTruthy();
       brandAfterToggle();
     }
     // A screen with its own list (Settings) has no toggle, so no name beside one.
     rerender(<AppShell {...p} side={<nav aria-label="Settings" />} />);
-    expect(document.querySelector(".pixel-brand")).toBeNull();
+    expect(document.querySelector(".app-brand")).toBeNull();
   });
 
   it("keeps the session search open, and Escape clears it", () => {
@@ -620,6 +620,7 @@ describe("sidebar right-click menus", () => {
     expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual([
       "RenameR",
       "PinP",
+      "New section\u2026S",
       "OpenO",
       "Open in new windowW",
       "Copy titleC",
@@ -711,13 +712,13 @@ describe("shellLayoutFor with the preview open", () => {
   });
 });
 
-describe("the rail's new key", () => {
+describe("the new key", () => {
   it.each([
     ["chat", "New chat"],
     ["goal", "New goal"],
     ["motion", "New video"],
     ["code", "New session"],
-  ] as const)("in %s is named %s, and the list has none", (view, name) => {
+  ] as const)("in %s is named %s and heads the list, not the rail beside it", (view, name) => {
     const base = props();
     const onNewSession = vi.fn();
     render(
@@ -727,11 +728,33 @@ describe("the rail's new key", () => {
         sidebar={{ ...base.sidebar, view, modeList: { rows: [], loading: false, error: null } }}
       />,
     );
-    const rail = screen.getByRole("navigation", { name: "Sections" });
-    fireEvent.click(within(rail).getByRole("button", { name }));
-    expect(onNewSession).toHaveBeenCalledOnce();
     const nav = screen.getByRole("navigation", { name: "Sessions" });
-    expect(within(nav).queryByRole("button", { name })).toBeNull();
+    fireEvent.click(within(nav).getByRole("button", { name }));
+    expect(onNewSession).toHaveBeenCalledOnce();
+    const rail = screen.getByRole("navigation", { name: "Sections" });
+    expect(within(rail).queryByRole("button", { name })).toBeNull();
+  });
+
+  // Regression: the + came back on Play's and Settings' screens, so every rail key shifted down.
+  it("leaves the rail beside any list without a +, Play's and Settings' too", () => {
+    const { rerender } = render(
+      <AppShell {...props({ list: <nav aria-label="Play">team</nav> })} />,
+    );
+    const keys = (): (string | null)[] =>
+      [...document.querySelectorAll(".lbody > .rail button")].map((b) =>
+        b.getAttribute("aria-label"),
+      );
+    expect(keys()[0]).toBe("Play");
+    rerender(<AppShell {...props({ side: <div>settings list</div> })} />);
+    expect(keys()[0]).toBe("Play");
+  });
+
+  it("stays on the rail while the list is hidden", () => {
+    const base = props({ layout: "rail" });
+    render(<AppShell {...base} />);
+    const rail = document.querySelector<HTMLElement>(".wbody > .rail")!;
+    fireEvent.click(within(rail).getByRole("button", { name: "New session" }));
+    expect(base.rail.onNewSession).toHaveBeenCalledOnce();
   });
 });
 
@@ -757,15 +780,52 @@ describe("AppShell's list slot", () => {
     );
     expect(screen.getByRole("navigation", { name: "Play" })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Sessions" })).toBeNull();
-    expect(document.querySelector(".lstrip .pixel-brand")).toBeTruthy();
+    expect(document.querySelector(".lstrip .app-brand")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Hide sidebar/ })).toBeTruthy();
     rerender(<AppShell {...props({ side: <div>settings list</div> })} />);
-    expect(document.querySelector(".lstrip .pixel-brand")).toBeNull();
+    expect(document.querySelector(".lstrip .app-brand")).toBeNull();
   });
 
   it("keeps the list hidden while the user has hidden the sidebar", () => {
     render(<AppShell {...props({ layout: "rail", list: <nav aria-label="Play">team</nav> })} />);
     expect(document.querySelector(".peek nav[aria-label='Play']")).toBeTruthy();
     expect(document.querySelector(".lcol")).toBeNull();
+  });
+});
+
+describe("AppShell's sidebar width", () => {
+  afterEach(async () => {
+    (await import("./sidebar-width")).setSidebarWidth(null);
+  });
+
+  it("puts a divider on the open list's edge that sets the list's width, and none when hidden", async () => {
+    const { rerender } = render(<AppShell {...props()} />);
+    const win = document.querySelector<HTMLElement>(".studio-win")!;
+    expect(win.style.getPropertyValue("--side-w")).toBe("248px");
+    const divider = screen.getByRole("separator", { name: "Resize the sidebar" });
+    expect(divider.closest(".lcol")).toBeTruthy();
+    fireEvent.keyDown(divider, { key: "End" });
+    expect(win.style.getPropertyValue("--side-w")).toBe("400px");
+    rerender(<AppShell {...props({ layout: "rail" })} />);
+    expect(screen.queryByRole("separator", { name: "Resize the sidebar" })).toBeNull();
+    // The hidden list (the peek) keeps the chosen width.
+    expect(win.style.getPropertyValue("--side-w")).toBe("400px");
+  });
+});
+
+describe("AppShell's project strip", () => {
+  it("puts the hidden Code list's projects in the rail, and nothing for other lists", () => {
+    const { rerender } = render(<AppShell {...props({ layout: "rail" })} />);
+    const rail = screen.getByRole("navigation", { name: "Sections" });
+    const strip = within(rail).getByRole("group", { name: "Projects" });
+    expect(within(strip).getAllByRole("button")).toHaveLength(1);
+    rerender(<AppShell {...props()} />);
+    expect(screen.queryByRole("group", { name: "Projects" })).toBeNull();
+    rerender(
+      <AppShell {...props({ layout: "rail", sidebar: { ...props().sidebar, view: "chat" } })} />,
+    );
+    expect(screen.queryByRole("group", { name: "Projects" })).toBeNull();
+    rerender(<AppShell {...props({ layout: "rail", list: <nav aria-label="Play">team</nav> })} />);
+    expect(screen.queryByRole("group", { name: "Projects" })).toBeNull();
   });
 });

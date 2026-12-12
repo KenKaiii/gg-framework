@@ -19,7 +19,7 @@ How the GG Coder desktop app works, for answering the user's questions about it.
 
 ## Quick answers
 
-- New session: **New session** in the **More** panel (the ⋯ key on the bottom bar), **New session** in the sidebar, or **+ New session** in the project's session list. See `references/sessions-and-history.md`.
+- New session: the **New** row at the top of the sidebar (Cmd/Ctrl+N), the **+** on the icon rail, or **New session here** on a project in the sidebar. See `references/sessions-and-history.md`.
 - Play, Code, Chat, Goal and Motion: the five mode buttons on the icon rail (left of every window, Settings too). They are not in the sidebar. See `references/getting-started.md`.
 - Play (channels, captains, coders, jobs, watching, requests): see `references/chat-motion-goals.md`.
 - Change model or thinking: click the model readout in a session to open the **Model** panel. See `references/models-and-sign-in.md`.
@@ -35,7 +35,7 @@ How the GG Coder desktop app works, for answering the user's questions about it.
 | First run, the icon rail (modes, checklist, Settings) and session sidebar (projects, folding), session status marks, the title row, Home, projects, windows and layout, tray menu, updates, What's new, About, zoom, keyboard shortcuts | `references/getting-started.md`          |
 | Sessions: new, resume, import, export, the transcript, answering GG's questions, context and compaction, errors in the chat                                                                                                             | `references/sessions-and-history.md`     |
 | Code windows: composer, `@` files, attachments, queued messages, `!` commands, `/` commands, schedules, Enhance, plan review, tasks, notes, git and commits, CI                                                                         | `references/code-mode.md`                |
-| Ken, Autopilot, sub-agents and critters, trophies, Radio                                                                                                                                                                                | `references/ken-and-autopilot.md`        |
+| Ken, Autopilot, sub-agents and critters, Radio                                                                                                                                                                                          | `references/ken-and-autopilot.md`        |
 | Checklist, project health, making an app safe or ready to ship, and how GG Coder keeps the user safe                                                                                                                                    | `references/checklist-and-safety.md`     |
 | Providers and sign-in, plans and keys, choosing a model, thinking levels, local models, usage                                                                                                                                           | `references/models-and-sign-in.md`       |
 | Every Settings tab: General, Phone, AI Providers, MCP, Steroids, About                                                                                                                                                                  | `references/settings.md`                 |

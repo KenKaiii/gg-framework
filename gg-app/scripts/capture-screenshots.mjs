@@ -134,26 +134,6 @@ const commands = [
   ["memory", "Show what the agent remembers"],
 ].map(([name, description]) => ({ name, aliases: [], description, source: "built-in" }));
 
-const progress = {
-  level: 14,
-  rankName: "Shipwright",
-  tier: 3,
-  tierName: "Gold",
-  tierGlyph: "◆",
-  effectId: "gold",
-  xp: 18240,
-  xpIntoLevel: 740,
-  xpForLevel: 1200,
-  percent: 62,
-  streak: { current: 9, best: 21 },
-  totals: { prompts: 1284, commits: 337, linesShipped: 91240, projects: 7 },
-  xpBySource: { prompts: 9820, commits: 6410, streakBonus: 2010 },
-  memberSince: "2026-01-14T00:00:00.000Z",
-  ladder: [],
-  levelUp: null,
-  eventNonce: null,
-};
-
 const usage = {
   provider: "anthropic",
   displayName: "Anthropic",
@@ -218,7 +198,6 @@ const responses = {
   agent_background_sessions: { sessions: [] },
   agent_goals: { goals: [] },
   agent_state: state,
-  agent_progress: progress,
   agent_usage: usage,
   app_auth_status: { providers: authProviders },
   app_settings_get: { projectsRoot: "/Users/demo/projects", configured: true },

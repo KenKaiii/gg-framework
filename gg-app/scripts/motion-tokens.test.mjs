@@ -11,7 +11,6 @@ const FILES = [
   "Deck.css",
   "ChecklistScreen.css",
   "ChatErrorNotice.css",
-  "Trophies.css",
   "PlayWorkingLine.css",
   "SidePanel.css",
 ];
@@ -116,11 +115,15 @@ const MIRRORS = [
   ["sidebar-glide.ts", "DURATION_MS", "--dur-row", "equal"],
   ["sidebar-glide.ts", "DISSOLVE_MS", "--dur-dissolve", "equal"],
   ["sidebar-glide.ts", "EASING", "--ease-out", "equal"],
+  ["sidebar-glide.ts", "EXIT_MS", "--dur-fold-fade-out", "equal"],
+  ["sidebar-fold.ts", "OPEN_MS", "--dur-fold-open", "equal"],
+  ["sidebar-fold.ts", "CLOSE_MS", "--dur-fold-close", "equal"],
+  ["sidebar-fold.ts", "FADE_IN_MS", "--dur-fold-fade-in", "equal"],
+  ["sidebar-fold.ts", "FADE_OUT_MS", "--dur-fold-fade-out", "equal"],
+  ["sidebar-fold.ts", "EASING", "--ease-fold", "equal"],
+  ["FadeSwap.tsx", "XFADE_MS", "--dur-xfade", "equal"],
   ["transcript-motion.ts", "EASE_OUT", "--ease-out", "equal"],
   ["transcript-motion.ts", "EASE_IN", "--ease-in", "equal"],
-  ["TrophyUnlock.tsx", "EASE_OUT", "--ease-out", "equal"],
-  ["TrophyUnlock.tsx", "EASE_EXPO", "--ease-expo", "equal"],
-  ["TrophyUnlock.tsx", "EASE_IN", "--ease-in", "equal"],
   ["ImageViewer.tsx", "EASE_EXPO", "--ease-expo", "equal"],
 ];
 

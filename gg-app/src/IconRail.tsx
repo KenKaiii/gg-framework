@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { DotCritter } from "./DotCritter";
 import { SolarIcon } from "./SolarIcon";
 import type { SolarIconName } from "./solar-icons";
@@ -37,44 +37,14 @@ export interface IconRailProps {
   readonly onSettings: () => void;
   /** Modes with a session that finished while nobody was looking: each gets a dot. */
   readonly unread?: ReadonlySet<StartMode>;
-  /** The provider's usage window, a ring above Settings; null hides it. */
-  readonly usage?: RailUsage | null;
   /** The phone app key above Settings; absent hides it. */
   readonly onPhoneApp?: () => void;
   /** Not opened yet: the key wears a dot so people notice the app exists. */
   readonly phoneAppNew?: boolean;
-}
-
-export interface RailUsage {
-  readonly label: string;
-  readonly percent: number;
-  /** The full readout: window and percent, then a line with provider and reset. */
-  readonly title: string;
-}
-
-/** Usage as the Deck's ░▓ meter: the percent over a row of cells; the rest is in its tooltip. */
-function UsageRing({ label, percent, title }: RailUsage): React.ReactElement {
-  const p = Math.round(Math.min(100, Math.max(0, percent)));
-  return (
-    <div
-      className="rusage"
-      role="meter"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={p}
-      aria-valuetext={title}
-      title={title}
-      data-tip="split"
-      data-hot={p >= 80 || undefined}
-    >
-      <span className="rusage-v" aria-hidden="true">
-        {p}
-        <small>%</small>
-      </span>
-      <span className="rusage-bar" aria-hidden="true" style={{ "--p": p } as React.CSSProperties} />
-    </div>
-  );
+  /** False while the session list beside the rail has its own New row. */
+  readonly showNew?: boolean;
+  /** Under the modes: the hidden sidebar's projects (ProjectStrip). */
+  readonly strip?: ReactNode;
 }
 
 function RailButton({
@@ -124,7 +94,8 @@ function RailButton({
 
 /**
  * The 52px rail on the left: its 36px buttons sit centred under the traffic
- * lights. New (named for the mode), Play, the four kinds of session, and the phone
+ * lights. New (named for the mode; the session list's New row takes its place
+ * when the list is beside it), Play, the four kinds of session, and the phone
  * app and Settings at the foot. Search lives in the sidebar's header.
  */
 /** Memoized, like the sidebar: it changes far less often than the app re-renders. */
@@ -135,14 +106,24 @@ export const IconRail = memo(function IconRail({
   onMode,
   onSettings,
   unread,
-  usage = null,
   onPhoneApp,
   phoneAppNew = false,
+  showNew = true,
+  strip,
 }: IconRailProps): React.ReactElement {
   return (
     <nav className="rail" aria-label="Sections">
-      <RailButton icon="plus" label={newLabel} current={current === "new"} onClick={onNewSession} />
-      <i className="rsep" aria-hidden="true" />
+      {showNew && (
+        <>
+          <RailButton
+            icon="plus"
+            label={newLabel}
+            current={current === "new"}
+            onClick={onNewSession}
+          />
+          <i className="rsep" aria-hidden="true" />
+        </>
+      )}
       {MODES.map(([mode, icon, name]) => (
         <RailButton
           key={mode}
@@ -154,8 +135,13 @@ export const IconRail = memo(function IconRail({
           onClick={() => onMode(mode)}
         />
       ))}
+      {strip && (
+        <>
+          <i className="rsep" aria-hidden="true" />
+          {strip}
+        </>
+      )}
       <span className="rgrow" />
-      {usage && <UsageRing {...usage} />}
       {onPhoneApp && (
         <RailButton
           icon="phone"

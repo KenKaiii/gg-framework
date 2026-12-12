@@ -188,6 +188,7 @@ describe("gg-app sidecar session listings", () => {
       ["coding-2", ...Array.from({ length: 10 }, (_, i) => `coding-2${i}`)].sort(),
     );
     expect(found.sessions[0]?.id).toBe("coding-29");
+    expect(found.sessions.every((s) => (s.createdMs ?? 0) > 0)).toBe(true);
     expect(found.hasMore).toBe(false);
   });
 

@@ -368,9 +368,128 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-/* A progress bar on a footer key (Fix all), and the context gauge. */
-.plan-steps-bar,
-.cbar {
+/* Usage rings: the plan's limits and the conversation's context, two quiet
+   12px gauges at the footer's right end (UsageRings.tsx). Each opens a small
+   card on hover (after a beat) or focus (at once). */
+.uring {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--space-12);
+  height: 28px;
+  border-radius: var(--radius-button);
+  color: var(--text-muted);
+  cursor: default;
+  outline: none;
+}
+.uring[data-tone="warn"] {
+  color: var(--warning);
+}
+.uring[data-tone="full"] {
+  color: var(--error);
+}
+.uring:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.uring-track,
+.uring-arc {
+  fill: none;
+  stroke-width: 2;
+}
+.uring-track {
+  stroke: var(--border-strong);
+}
+.uring-arc {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--t-out);
+}
+.uring-card {
+  position: fixed;
+  z-index: var(--z-system);
+  display: grid;
+  gap: var(--space-3);
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-button);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-md);
+  color: var(--bright);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  --enter-y: 3px;
+  animation: surface-in var(--dur-enter) var(--ease-out) backwards;
+}
+.uring-card-head,
+.uring-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-6);
+}
+.uring-card-head {
+  font-weight: 600;
+}
+.uring-card-foot,
+.uring-k,
+.uring-reset,
+.uring-stale {
+  color: var(--text-secondary);
+}
+.uring-stale {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.uring-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* One row per window; the columns line up across rows. */
+.uring-rows {
+  display: grid;
+  grid-template-columns: auto minmax(48px, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+.uring-win {
+  display: contents;
+}
+.uring-bar {
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--border-strong);
+}
+.uring-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% * var(--p, 0) / 100);
+  border-radius: inherit;
+  background: var(--text-muted);
+}
+.uring-bar[data-tone="warn"]::before {
+  background: var(--warning);
+}
+.uring-bar[data-tone="full"]::before {
+  background: var(--error);
+}
+@media (prefers-reduced-motion: reduce) {
+  .uring-arc {
+    transition: none;
+  }
+  .uring-card {
+    animation: none;
+  }
+}
+
+/* A progress bar on a footer key (Fix all). */
+.plan-steps-bar {
   position: relative;
   flex: none;
   width: 48px;
@@ -380,8 +499,7 @@
   background: var(--well);
   box-shadow: inset 0 1px 1px var(--well-shadow);
 }
-.plan-steps-bar::before,
-.cbar::before {
+.plan-steps-bar::before {
   content: "";
   position: absolute;
   inset: 2px auto 2px 2px;
@@ -676,15 +794,6 @@
 }
 .deck-rail .deck-flag {
   margin: 0 var(--space-2);
-}
-.ctx-key[data-hot] .cbar::before {
-  background: var(--bright);
-}
-.ctx-key[data-hot] .well {
-  color: var(--bright);
-}
-.ctx-key .cbar {
-  width: 22px;
 }
 .model-key {
   flex: 0 1 auto;
@@ -1336,58 +1445,6 @@
   color: var(--text);
 }
 
-/* Usage. */
-/* Usage: context, the 5-hour and the weekly limit side by side, each one
-   line (label, bar, value, reset), wrapping whole meters when narrow. */
-.usage-row {
-  flex-wrap: wrap;
-  column-gap: var(--space-8);
-  row-gap: var(--space-3);
-}
-.meter {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  white-space: nowrap;
-}
-.meter-k {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-}
-.meter-v {
-  min-width: 3ch;
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.meter-d {
-  color: var(--text-muted);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-}
-.meter .cbar.wide {
-  width: 64px;
-}
-.level-row {
-  flex-wrap: wrap;
-  row-gap: var(--space-3);
-}
-.level-key {
-  padding-left: 3px;
-}
-.level-name {
-  font-weight: 600;
-}
-/* Nearly full reads in the brightest ink, not amber. */
-.meter[data-hot] .meter-v {
-  color: var(--bright);
-}
-.meter[data-hot] .cbar::before {
-  background: var(--bright);
-}
-
 /* Radio player. */
 .radio-list .deck-option {
   grid-template-columns: auto minmax(0, 1fr);
@@ -1706,7 +1763,6 @@
   .model-key .model-effort {
     display: none;
   }
-  .ctx-key .cbar,
   .onair-key .rail-label {
     display: none;
   }
@@ -2018,191 +2074,4 @@
 }
 .git-panel .branch-row[aria-current] .git-meta {
   color: var(--text-secondary);
-}
-
-/* ── Scorecard ──
-   The Studio's character card: the level as a big number beside the rank
-   name, in the window's own ink, then the XP to the next level and a column
-   per stat, each with an ASCII bar toward its next milestone. */
-.scorecard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-9);
-}
-.sc-hero {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas:
-    "level id"
-    "xp xp";
-  align-items: end;
-  column-gap: var(--space-8);
-  row-gap: var(--space-7);
-}
-.sc-level {
-  grid-area: level;
-  display: grid;
-  gap: var(--space-2);
-}
-.sc-level-k {
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-}
-.sc-level-n {
-  color: var(--bright);
-  font-size: 44px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-.sc-id {
-  grid-area: id;
-  min-width: 0;
-}
-.sc-rank {
-  display: block;
-  margin: 0;
-  color: var(--text);
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sc-tier {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: var(--space-2) 0 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-}
-.sc-glyph {
-  color: var(--text-secondary);
-  line-height: 1;
-}
-.sc-xp {
-  grid-area: xp;
-  display: grid;
-  gap: var(--space-3);
-}
-.sc-xp-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-5);
-}
-.sc-xp-k {
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-}
-.sc-xp-v {
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-}
-.sc-of {
-  color: var(--text-dim);
-}
-.sc-xp-note {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-}
-.sc-next {
-  color: var(--text);
-  font-weight: 500;
-}
-
-/* Bars: a row of ░ with the done part printed over it in ▓ (the dust's
-   grain), cut to whole cells (1ch) so no cell is ever split. */
-.sc-bar {
-  position: relative;
-  display: block;
-  overflow: hidden;
-  color: var(--text-dim);
-  font-family: var(--ascii);
-  /* A whole 7px cell (Cascadia's advance is 1200/2048 em): fractional cells
-     leave seams between the blocks. */
-  font-size: calc(7px / 0.5859375);
-  line-height: 1;
-  white-space: nowrap;
-  user-select: none;
-}
-.sc-bar::after {
-  content: "░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░";
-  display: block;
-  opacity: 0.6;
-}
-.sc-bar::before {
-  content: "▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓";
-  position: absolute;
-  inset: 0 auto 0 0;
-  overflow: hidden;
-  color: var(--text);
-  width: calc(100% * var(--p, 0) / 100);
-  width: round(down, calc(100% * var(--p, 0) / 100), 1ch);
-  transition: width var(--t-out);
-}
-.sc-bar-xp::before {
-  color: var(--bright);
-}
-
-/* Stats: as many columns as fit at ~140px each (four in a normal deck, two
-   in a small window), under a hairline, no cards. */
-.sc-tiles {
-  list-style: none;
-  margin: 0;
-  padding: var(--space-8) 0 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: var(--space-8);
-  border-top: 1px solid var(--hairline);
-}
-.sc-tile {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-.sc-tile-k {
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-}
-.sc-tile-v {
-  color: var(--bright);
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sc-tile-goal {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-3);
-  color: var(--text-secondary);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.sc-tile-note {
-  color: var(--text-dim);
-  font-size: var(--fs-xs);
-}
-
-.sc-foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-8);
-  padding-top: var(--space-6);
-  border-top: 1px solid var(--hairline);
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
 }

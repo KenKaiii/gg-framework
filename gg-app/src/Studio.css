@@ -102,7 +102,6 @@
     .well,
     .rail-label,
     .model-effort,
-    .srow-hint,
     .srow-branch,
     .srow-when,
     .opt-sub,
@@ -176,11 +175,12 @@
 .studio .ghost[aria-expanded="true"] {
   color: var(--bright);
 }
-.studio :is(.ghost, .rbtn, .side-row, .srow, .proj-row):focus-visible {
+.studio :is(.ghost, .rbtn, .side-row, .side-new, .srow, .proj-row):focus-visible {
   outline: 2px solid var(--bright);
   outline-offset: -2px;
 }
 .lcol {
+  position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -268,68 +268,9 @@
 .rgrow {
   flex: 1 1 auto;
 }
-/* Usage above Settings: the percent over the scorecard's ░ row with the used
-   part printed over it in ▓, cut to whole cells so no block is ever split. */
-.rusage {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  width: var(--icon-rail-btn);
-  padding: var(--space-2) 0;
-  font-family: var(--ascii);
-  color: var(--text-secondary);
-  user-select: none;
-}
-.rusage-v {
-  font-size: var(--fs-xs);
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-.rusage-v small {
-  font-size: 0.8em;
-  color: var(--text-dim);
-}
-.rusage-bar {
-  position: relative;
-  display: block;
-  width: 6ch;
-  overflow: hidden;
-  /* A whole 5px cell (Cascadia's advance is 1200/2048 em). */
-  font-size: calc(5px / 0.5859375);
-  line-height: 1;
-  white-space: nowrap;
-  color: var(--text-dim);
-}
-.rusage-bar::after {
-  content: "░░░░░░";
-  display: block;
-  opacity: 0.6;
-}
-.rusage-bar::before {
-  content: "▓▓▓▓▓▓";
-  position: absolute;
-  inset: 0 auto 0 0;
-  overflow: hidden;
-  color: var(--text);
-  width: calc(100% * var(--p, 0) / 100);
-  width: round(nearest, calc(100% * var(--p, 0) / 100), 1ch);
-  transition: width var(--t-out);
-}
-/* Nearly full reads in the brightest ink, as the Deck's meters do. */
-.rusage[data-hot] .rusage-v,
-.rusage[data-hot] .rusage-bar::before {
-  color: var(--bright);
-}
-@media (prefers-reduced-motion: reduce) {
-  .rusage-bar::before {
-    transition: none;
-  }
-}
-
 /* Session list, split from the rail by a hairline. */
 .slist {
+  position: relative;
   flex: none;
   width: var(--side-w);
   /* One cell for the list, the search and foot laid over its ends, so rows
@@ -345,13 +286,13 @@
 .slist > * {
   grid-column: 1;
 }
-.slist > .side-search {
+.slist > :is(.side-search, .side-top) {
   grid-row: 1;
 }
 .slist > .side-foot {
   grid-row: 3;
 }
-.slist > :is(.side-search, .side-foot) {
+.slist > :is(.side-search, .side-top, .side-foot) {
   position: relative;
   z-index: 2;
   isolation: isolate;
@@ -383,7 +324,7 @@
 }
 /* A soft blur over that fade, only while rows are under that edge. No tint
    and a long feathered mask, so it never shows a band of its own. */
-.slist > :is(.side-search, .side-foot)::before {
+.slist > :is(.side-search, .side-top, .side-foot)::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -393,7 +334,7 @@
   backdrop-filter: blur(4px);
   transition: opacity var(--t-fast);
 }
-.slist > .side-search::before {
+.slist > :is(.side-search, .side-top)::before {
   inset: 0 0 calc(var(--space-4) * -1);
   -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0) 35%, transparent);
   mask-image: linear-gradient(to bottom, rgb(0 0 0) 35%, transparent);
@@ -403,45 +344,65 @@
   -webkit-mask-image: linear-gradient(to top, rgb(0 0 0) 35%, transparent);
   mask-image: linear-gradient(to top, rgb(0 0 0) 35%, transparent);
 }
-.slist[data-frost-top] > .side-search::before,
+.slist[data-frost-top] > :is(.side-search, .side-top)::before,
 .slist[data-frost-foot] > .side-foot::before {
   opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
-  .slist > :is(.side-search, .side-foot)::before {
+  .slist > :is(.side-search, .side-top, .side-foot)::before {
     transition: none;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .slist > :is(.side-search, .side-foot)::before {
+  .slist > :is(.side-search, .side-top, .side-foot)::before {
     display: none;
   }
 }
-/* The product name in pixel capitals, coral sweeping through the ink. */
-.pixel-brand {
+/* The product name in plain text, led by the launch splash's bead face in the
+   logo's blue, with the splash's slow band of light crossing it. */
+.app-brand {
   flex: none;
   display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--bright);
+  font-size: var(--fs-base);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
 }
-.pixel-brand-art {
-  display: block;
+.app-brand-mark {
+  flex: none;
+  width: 20px;
+  height: var(--space-6);
   background: linear-gradient(
-    100deg,
-    var(--bright) 0%,
-    var(--bright) 38%,
-    var(--heat) 50%,
-    var(--bright) 62%,
-    var(--bright) 100%
-  );
-  background-size: 220% 100%;
-  background-position: 180% 0;
+      100deg,
+      var(--splash-ink) 40%,
+      var(--splash-hot) 50%,
+      var(--splash-ink) 60%
+    )
+    0 0 / 300% 100%;
   -webkit-mask: var(--brand-mask) 0 0 / 100% 100% no-repeat;
   mask: var(--brand-mask) 0 0 / 100% 100% no-repeat;
-  animation: ggshimmer 3.2s linear infinite;
+  animation: boot-shimmer 2.2s linear infinite;
   animation-play-state: var(--loop-play-state, running);
 }
+/* Every name this spot may show sits in one cell, so it keeps the widest's width. */
+.app-brand-name {
+  display: inline-grid;
+}
+.app-brand-name > * {
+  grid-area: 1 / 1;
+}
+.app-brand-hold {
+  visibility: hidden;
+}
 @media (prefers-reduced-motion: reduce) {
-  .pixel-brand-art {
+  .app-brand-mark {
     animation: none;
+    background: var(--splash-ink);
   }
 }
 /* Right of the sidebar toggle: clear of its hover square, and of the title after it. */
@@ -495,6 +456,56 @@
   outline: none;
 }
 .side-search input::placeholder {
+  color: var(--text-dim);
+}
+/* New over Search at the list's top (SideTop.tsx): each a labelled
+   row with its shortcut, the rail's + moving here while a list is beside it.
+   The rows below start under both. */
+.side-top {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--space-4);
+}
+.side-top > .side-search {
+  margin-bottom: 0;
+}
+.slist:has(> .side-top > .side-new) > .side-scroll {
+  --side-top: calc(var(--icon-rail-btn) * 2 + var(--space-4));
+}
+.side-new {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--icon-rail-btn);
+  margin: 0 var(--space-4);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-md);
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--t-fast);
+}
+.side-new .trunc {
+  flex: 1 1 auto;
+}
+.side-new:hover {
+  color: var(--text);
+}
+.side-new[aria-current="true"] {
+  background: rgb(var(--ink-rgb) / 0.05);
+  color: var(--bright);
+}
+/* A shortcut hint: dim, on the row's right edge. */
+.side-key {
+  flex: none;
+  font-family: inherit;
+  font-size: var(--fs-xs);
   color: var(--text-dim);
 }
 .side-scroll {
@@ -724,7 +735,7 @@
 /* Rows straight under a section label (Now, pinned sessions, a Chat, Goals or
    Motion list) start where the label and the project tiles do, not indented
    like a project's own rows. */
-:is(#side-now, #side-pinned, #side-mode-rows) > .srow {
+:is(#side-now, #side-pinned, #side-sessions, .side-sec, .mode-rows) > .srow {
   padding-left: var(--space-5);
 }
 .srow .t {
@@ -816,8 +827,8 @@ html.pin-grabbing * {
 .srow[data-archived] {
   opacity: 0.55;
 }
-/* A session is one line: its title, then a right-hand column with where it
-   belongs (Now, Pinned), its age when it's the open one, and its status. */
+/* A session is one line: its title, then one slot on the right for its status
+   or age; a row away from its project leads with that project's critter. */
 .srow {
   position: relative;
 }
@@ -832,7 +843,7 @@ html.pin-grabbing * {
   font-weight: 400;
   color: var(--text-muted);
 }
-/* A status word takes room of its own: the project name keeps enough to read. */
+/* A status word takes room of its own: the title keeps enough to read. */
 .srow-end:has(.srow-status) {
   max-width: 60%;
 }
@@ -847,13 +858,58 @@ html.pin-grabbing * {
   width: 11px;
   height: 11px;
 }
-.srow-hint {
-  flex: 0 1 auto;
-  min-width: 0;
+/* The project's critter, for a row listed away from it (Now, Pinned). */
+.srow-lead {
+  flex: none;
+  display: inline-flex;
+  margin-right: calc(var(--space-2) * -1);
 }
 .srow-when {
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+/* A swapped title or slot (FadeSwap.tsx): the old copy, out of flow, fades out
+   over the new one fading in, so the row never changes size. */
+.xfade {
+  position: relative;
+}
+.srow-slot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+}
+.xfade-out {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: xfade-out var(--dur-xfade) var(--ease-out) forwards;
+}
+.xfade[data-align="end"] > .xfade-out {
+  display: inline-flex;
+  align-items: center;
+  inset-inline-start: auto;
+  overflow: visible;
+}
+.xfade-in {
+  animation: fade-in var(--dur-xfade) var(--ease-out) backwards;
+}
+@keyframes xfade-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xfade-out {
+    display: none;
+  }
+  .xfade-in {
+    animation: none;
+  }
 }
 .srow-mark {
   flex: none;
@@ -1194,6 +1250,32 @@ html.pin-grabbing * {
   border-radius: 12px;
   background: var(--panel);
   overflow: hidden;
+}
+
+/* The chat's and Home's ground: a faint dot grid that shows only in soft, uneven patches
+   (a stitched noise tile as its mask), over a dim glow from the top. Static
+   paint behind the rows; `isolation` keeps the z-index -1 layers above the
+   panel's own fill. */
+.studio-main:has(> .transcript-frame, > .home2) {
+  isolation: isolate;
+}
+.studio-main:has(> .transcript-frame, > .home2)::before,
+.studio-main:has(> .transcript-frame, > .home2)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.studio-main:has(> .transcript-frame, > .home2)::before {
+  background: radial-gradient(ellipse 75% 55% at 50% 0%, var(--wash), transparent 70%);
+}
+.studio-main:has(> .transcript-frame, > .home2)::after {
+  background: radial-gradient(circle, var(--dot-grid) 0.7px, transparent 1.2px) 0 0 / 7px 7px;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='960' height='960'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0045' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3.4 0 0 0 -1.45'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")
+    0 0 / 960px 960px repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='960' height='960'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0045' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3.4 0 0 0 -1.45'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")
+    0 0 / 960px 960px repeat;
 }
 /* Panel headers are 34px under the 8px inset, so they sit level with the lights. */
 .studio-head {
@@ -1669,13 +1751,11 @@ html.pin-grabbing * {
   background: var(--wash);
   color: var(--bright);
 }
-.plan-steps-bar,
-.cbar {
+.plan-steps-bar {
   background: var(--wash);
   box-shadow: none;
 }
-.plan-steps-bar::before,
-.cbar::before {
+.plan-steps-bar::before {
   background: var(--text-muted);
 }
 .deck .icon-circle-primary,
@@ -3491,7 +3571,7 @@ textarea.modal-input {
   background: var(--wash-strong);
   color: var(--bright);
 }
-/* The composer's pickers (/, @, !) share one row, as Zeron's mention menu:
+/* The composer's pickers (/, @, !) share one row, as a mention menu:
    a small heading, then 32px rows of an 18px glyph box, the name at the
    list's weight and a smaller dim detail right after it. */
 .slash-menu > .slash-menu-title {
@@ -3549,9 +3629,9 @@ textarea.modal-input {
   font-size: var(--fs-base);
   color: var(--text-dim);
 }
-/* Their panel, as Zeron's: the message box's own material and hairline, not
+/* Their panel: the message box's own material and hairline, not
    a lifted grey, with a soft deep shadow; inks are the text at set strengths
-   (Zeron's 60% glyphs; details 55%, up from its 42%, to keep 4.5:1) and the
+   (60% glyphs; details 55%, the least that keeps 4.5:1) and the
    lit row a 5% wash that leaves the name's ink alone. */
 .slash-menu {
   --menu-glyph: color-mix(in srgb, var(--text) 60%, transparent);
@@ -5313,5 +5393,210 @@ textarea.modal-input {
 @media (prefers-reduced-motion: reduce) {
   .selection-bar {
     animation: none;
+  }
+}
+
+/* ── Sidebar extras: jump keys, selection, the View key, the width divider ── */
+
+/* ⌘ held: the first nine rows trade their time or status for their key
+   (sidebar-jump.ts sets --jump-key, a quoted string, on each). */
+.slist[data-jump-hints] .srow[data-jump-key] .srow-end {
+  position: relative;
+}
+.slist[data-jump-hints] .srow[data-jump-key] .srow-end > * {
+  visibility: hidden;
+}
+:is(
+  .slist[data-jump-hints] .srow[data-jump-key] .srow-end,
+  .play-side[data-jump-hints] .play-row[data-jump-key]
+)::after {
+  content: var(--jump-key);
+  position: absolute;
+  right: 0;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--wash-strong);
+  color: var(--text-secondary);
+  font-family: var(--sans);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  white-space: nowrap;
+  animation: fade-in var(--dur-enter) var(--ease-out) backwards;
+}
+.play-side[data-jump-hints] .play-row[data-jump-key] {
+  position: relative;
+}
+.play-side[data-jump-hints] .play-row[data-jump-key]::after {
+  top: var(--space-4);
+  right: var(--space-4);
+}
+
+/* Rows picked with ⌘/Ctrl- or Shift-click: a firmer wash and a hairline. */
+.srow[data-marked] {
+  background: var(--wash-strong);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--bright);
+}
+/* "N selected · Clear", floating over the list's foot. */
+.slist > .side-marked {
+  grid-row: 1 / -1;
+  position: absolute;
+  z-index: 3;
+  right: var(--space-4);
+  bottom: calc(var(--side-foot-h, 0px) + var(--space-4));
+  left: var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 32px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
+  border-radius: var(--radius-button);
+  background: var(--panel-solid);
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--ink-rgb) / 0.1),
+    var(--shadow-md);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  animation: fade-in var(--dur-enter) var(--ease-out) backwards;
+}
+/* The View key on the list's first heading: as quiet as the heading. */
+.side-label .side-view-key {
+  color: var(--text-dim);
+}
+.side-label .side-view-key:hover {
+  color: var(--text);
+}
+
+/* The list's right edge: drag, arrow keys, or double-click for the usual width. */
+.side-split {
+  position: absolute;
+  top: 0;
+  right: -5px;
+  bottom: 0;
+  z-index: 4;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.side-split::after {
+  content: "";
+  position: absolute;
+  inset: 0 4px;
+  background: transparent;
+  transition: background-color var(--t-fast);
+}
+.side-split:hover::after,
+.side-split[data-drag]::after {
+  background: var(--border-strong);
+}
+.side-split:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.side-split:focus-visible::after {
+  background: var(--bright);
+}
+
+/* ── The hidden sidebar's projects, in the rail (ProjectStrip.tsx) ── */
+.proj-strip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+.strip-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.strip-tile[aria-expanded="true"] {
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--bright);
+}
+.strip-tile .proj-tile-mark {
+  top: 5px;
+  right: 5px;
+}
+/* Its flyout wears the context menu's material (.ctx-menu), beside the tile. */
+.strip-fly {
+  width: 264px;
+  min-width: 0;
+}
+.strip-fly-head {
+  display: flex;
+  min-width: 0;
+  padding: var(--space-2) var(--space-5) var(--space-3);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.strip-fly-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  color: var(--text-dim);
+  font-size: var(--fs-base);
+}
+.strip-fly-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+.strip-fly-row .trunc {
+  flex: 1 1 auto;
+}
+.strip-fly-row:hover,
+.strip-fly-row:focus-visible {
+  outline: none;
+  background: var(--wash-strong);
+  color: var(--bright);
+}
+.strip-fly-row[aria-current="true"] {
+  color: var(--bright);
+  font-weight: 500;
+}
+.strip-fly-when {
+  flex: none;
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.strip-fly-new {
+  margin-top: var(--space-2);
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    .slist[data-jump-hints] .srow[data-jump-key] .srow-end,
+    .play-side[data-jump-hints] .play-row[data-jump-key]
+  )::after,
+  .slist > .side-marked {
+    animation: none;
+  }
+  .side-split::after {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .srow[data-marked] {
+    outline: 1px solid Highlight;
+  }
+  .side-split:hover::after,
+  .side-split[data-drag]::after {
+    background: CanvasText;
   }
 }

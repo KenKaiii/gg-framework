@@ -34,7 +34,7 @@ const props = {
   composer: <textarea aria-label="Message" />,
   menu: null,
   running: false,
-  contextPct: 12,
+  context: { tokens: 24_000, window: 200_000 },
   models: [],
   modelsFailed: false,
   onSelectModel: () => {},
@@ -42,9 +42,6 @@ const props = {
   tasks: [],
   schedules: [],
   onStopSchedule: () => {},
-  usageExtras: null,
-  progress: null,
-  trophies: null,
   tools: {},
 };
 
@@ -56,6 +53,18 @@ describe("Deck", () => {
     expect(field?.contains(screen.getByRole("textbox", { name: "Message" }))).toBe(true);
     expect(field?.contains(footer)).toBe(false);
     expect(footer?.previousElementSibling).toBe(field);
+  });
+
+  it("ends the footer with the context ring after the model key, with no Usage key", () => {
+    const { container, rerender } = render(<Deck {...props} />);
+    const ring = screen.getByRole("meter", { name: "Context" });
+    expect(ring.getAttribute("aria-valuenow")).toBe("12");
+    const footer = container.querySelector(".deck-rail");
+    expect(footer?.lastElementChild).toBe(ring);
+    expect(ring.previousElementSibling?.classList.contains("model-key")).toBe(true);
+    expect(screen.queryByRole("button", { name: /Usage/ })).toBeNull();
+    rerender(<Deck {...props} context={null} />);
+    expect(screen.queryByRole("meter", { name: "Context" })).toBeNull();
   });
 
   it("reads project › branch on the key that opens the side panel's Git tab", () => {

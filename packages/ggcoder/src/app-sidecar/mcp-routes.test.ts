@@ -36,7 +36,6 @@ beforeAll(async () => {
     sessionId: "s1",
     session: { trustProject },
     syncMcpServer,
-    trophies: { count: vi.fn(async () => {}) },
   } as unknown as SessionRouteContext;
   server = http.createServer((req, res) => {
     if (!handleMcpRoutes(ctx, req, res, req.url ?? "/", req.method ?? "GET")) {

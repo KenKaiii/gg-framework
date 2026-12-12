@@ -4,8 +4,7 @@
 
 import { restAfter, soundContext } from "./sound-context";
 
-export type SynthSound =
-  "click" | "hover" | "done" | "warning" | "error" | "updateReady" | "xp" | "levelUp";
+export type SynthSound = "click" | "hover" | "done" | "warning" | "error" | "updateReady";
 
 let noise: AudioBuffer | null = null;
 /** When the last source scheduled stops, in context seconds. */
@@ -74,7 +73,6 @@ const C5 = 523.25;
 const E5 = 659.25;
 const G5 = 783.99;
 const A5 = 880;
-const B5 = 987.77;
 const C6 = 1046.5;
 const D6 = 1174.66;
 const E3 = 164.81;
@@ -117,17 +115,6 @@ export function playSynth(sound: SynthSound, volume: number): void {
       note(ac, out, t + 0.04, C5, 0.12, 0.2, "triangle", 2400);
       note(ac, out, t + 0.12, E5, 0.12, 0.2, "triangle", 2400);
       note(ac, out, t + 0.2, G5, 0.3, 0.22, "triangle", 2400);
-      break;
-    case "xp":
-      tick(ac, out, t, 4200, 0.5);
-      note(ac, out, t + 0.03, B5, 0.14, 0.18, "square", 2200);
-      break;
-    case "levelUp":
-      for (let i = 0; i < 4; i++) tick(ac, out, t + i * 0.035, 2400 + i * 600, 0.45);
-      [C5, E5, G5, C6].forEach((f, i) =>
-        note(ac, out, t + 0.15 + i * 0.075, f, i === 3 ? 0.4 : 0.12, 0.2, "square", 2000),
-      );
-      note(ac, out, t + 0.375, A5 * 2, 0.4, 0.06, "triangle", 3000);
       break;
   }
   restAfter(ac, lastStop);

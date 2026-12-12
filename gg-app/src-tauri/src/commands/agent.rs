@@ -141,37 +141,6 @@ pub(crate) async fn agent_delete_jiwa(
     Ok(body)
 }
 
-/// Proxy: current XP/rank progress snapshot (Ranks system).
-#[tauri::command]
-pub(crate) async fn agent_progress(
-    webview: WebviewWindow,
-    client: State<'_, reqwest::Client>,
-) -> Result<serde_json::Value, String> {
-    let port = port_for(&webview).ok_or("daemon not ready")?;
-    let res = client
-        .get(format!("{}/progress", sidecar_base(port)))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    sidecar_json(res).await
-}
-
-/// Proxy: every trophy, earned or not. Daemon-level like progress (trophies
-/// are app-wide), so no session header.
-#[tauri::command]
-pub(crate) async fn agent_trophies(
-    webview: WebviewWindow,
-    client: State<'_, reqwest::Client>,
-) -> Result<serde_json::Value, String> {
-    let port = port_for(&webview).ok_or("daemon not ready")?;
-    let res = client
-        .get(format!("{}/trophies", sidecar_base(port)))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    sidecar_json(res).await
-}
-
 /// Proxy: sessions still working after their window switched away
 /// (`GET /sessions/background`). Daemon-level, so no session header.
 #[tauri::command]

@@ -47,9 +47,6 @@ import type {
   FixAllStep,
   GoalContextItem,
   GoalSummary,
-  LevelUpEvent,
-  RankLadderEntry,
-  ProgressSnapshot,
   DiscoveredProject,
   RunProgress,
   RecentSession,
@@ -57,9 +54,6 @@ import type {
   BlockedSkill,
   SlashCommandInfo as SlashCommand,
   SkillInfo,
-  TrophyTier,
-  TrophyView as Trophy,
-  TrophySnapshot,
   McpServerRow,
   McpAddedServer,
   McpImportSource,
@@ -163,9 +157,6 @@ export type {
   FixAllStep,
   GoalContextItem,
   GoalSummary,
-  LevelUpEvent,
-  RankLadderEntry,
-  ProgressSnapshot,
   DiscoveredProject,
   RunProgress,
   RecentSession,
@@ -173,9 +164,6 @@ export type {
   BlockedSkill,
   SlashCommand,
   SkillInfo,
-  TrophyTier,
-  Trophy,
-  TrophySnapshot,
   McpServerRow,
   McpAddedServer,
   McpImportSource,
@@ -708,28 +696,11 @@ export async function getState(): Promise<AgentState> {
   return invoke<AgentState>("agent_state");
 }
 
-// ── Progress (Ranks) ─────────────────────────────────────────────────────
-
-/** Fetch the current XP/rank snapshot (initial paint; live updates ride `progress` frames). */
-export async function getProgress(): Promise<ProgressSnapshot> {
-  await waitForReady();
-  return invoke<ProgressSnapshot>("agent_progress");
-}
-
-// ── Trophies ─────────────────────────────────────────────────────────────
-
-/** Every trophy, earned or not (initial paint; live updates ride `trophies` frames). */
-
 /** Sessions working with no window; kept current by `background_sessions` events. */
 export async function listBackgroundSessions(): Promise<BackgroundSession[]> {
   await waitForReady();
   const result = await invoke<{ sessions?: unknown }>("agent_background_sessions");
   return Array.isArray(result.sessions) ? (result.sessions as BackgroundSession[]) : [];
-}
-
-export async function getTrophies(): Promise<TrophySnapshot> {
-  await waitForReady();
-  return invoke<TrophySnapshot>("agent_trophies");
 }
 
 /** Non-2xx sidecar errors throw from the proxy; also reject a malformed body. */

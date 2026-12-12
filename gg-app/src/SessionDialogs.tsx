@@ -171,3 +171,106 @@ export function DeleteGoalModal({
     </Modal>
   );
 }
+
+/** One of several sessions to delete; `blocked` says why it can't go now, and it is left. */
+export interface DeleteTarget {
+  readonly path: string;
+  readonly title: string;
+  /** This window's own session: the window moves off it first. */
+  readonly here: boolean;
+  readonly blocked: string | null;
+}
+
+/**
+ * Delete several saved sessions: each goes to `~/.gg/trash` in turn. Ones that
+ * can't go now are left and said so; if any fail, the rest still go and the
+ * dialog stays open on the ones that failed.
+ */
+export function DeleteSessionsModal({
+  sessions,
+  onClose,
+  onDone,
+  beforeDeleteHere,
+}: {
+  readonly sessions: readonly DeleteTarget[];
+  readonly onClose: () => void;
+  /** Some were deleted: refresh the lists, with their paths. */
+  readonly onDone: (deleted: readonly string[]) => void;
+  /** One of them is open here: move the window off it first. */
+  readonly beforeDeleteHere?: () => Promise<void>;
+}): React.ReactElement {
+  const skipped = sessions.filter((s) => s.blocked !== null);
+  const [left, setLeft] = useState<readonly DeleteTarget[]>(() =>
+    sessions.filter((s) => s.blocked === null),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const n = left.length;
+  const remove = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    const failed: DeleteTarget[] = [];
+    const deleted: string[] = [];
+    let firstReason = "";
+    try {
+      if (left.some((s) => s.here)) await beforeDeleteHere?.();
+    } catch (e: unknown) {
+      setError(`Couldn't leave the open session: ${reason(e)}`);
+      setBusy(false);
+      return;
+    }
+    for (const s of left) {
+      try {
+        await trashSession(s.path);
+        forgetSession(s.path);
+        markRead(s.path);
+        deleted.push(s.path);
+      } catch (e: unknown) {
+        failed.push(s);
+        firstReason ||= reason(e);
+      }
+    }
+    if (deleted.length > 0) onDone(deleted);
+    if (failed.length === 0) {
+      toast(
+        deleted.length === 1 ? "Session deleted." : `${deleted.length} sessions deleted.`,
+        "success",
+      );
+      onClose();
+      return;
+    }
+    setLeft(failed);
+    setError(
+      `Deleted ${deleted.length} of ${deleted.length + failed.length}. Couldn't delete ${failed
+        .map((s) => `“${s.title}”`)
+        .join(", ")}: ${firstReason}`,
+    );
+    setBusy(false);
+  };
+  const named = n === 1 ? `“${left[0]!.title}”` : `These ${n} sessions`;
+  return (
+    <Modal title={n === 1 ? "Delete session?" : `Delete ${n} sessions?`} onClose={onClose}>
+      {n > 0 ? (
+        <SetNote>
+          {`${named} and their saved images leave your session lists. The files move to GG Coder's trash folder (~/.gg/trash), so you can still restore them by hand.`}
+        </SetNote>
+      ) : (
+        <SetNote>None of these can be deleted right now.</SetNote>
+      )}
+      {skipped.length > 0 && (
+        <SetNote>
+          {`${skipped.length === 1 ? "1 stays" : `${skipped.length} stay`}: ${skipped
+            .map((s) => `“${s.title}” (${s.blocked})`)
+            .join(", ")}.`}
+        </SetNote>
+      )}
+      {error && <SetNote tone="bad">{error}</SetNote>}
+      <FormActions>
+        <ModalDismissButton onClick={onClose}>Cancel</ModalDismissButton>
+        <Pill primary disabled={busy || n === 0} onClick={() => void remove()}>
+          {busy ? "Deleting…" : error ? "Try again" : n === 1 ? "Delete" : `Delete ${n}`}
+        </Pill>
+      </FormActions>
+    </Modal>
+  );
+}

@@ -96,7 +96,6 @@ export function TitleBarActions({
   goalTally = null,
   goalState = "stopped",
   onGoalPauseChange,
-  xpChips,
   running,
   needsGitInit,
   onInitGit,
@@ -110,8 +109,6 @@ export function TitleBarActions({
   goalTally?: GoalTally | null;
   goalState?: GoalRunState;
   onGoalPauseChange?: (paused: boolean) => void;
-  /** XP gains float up from the title bar for a moment. */
-  xpChips: Array<{ id: string; label: string }>;
   running: boolean;
   needsGitInit: boolean;
   onInitGit: () => void;
@@ -133,13 +130,6 @@ export function TitleBarActions({
   const { inPanel: mapInPanel = false, ...mapKeyProps } = mapKey ?? {};
   return (
     <>
-      <div className="rank-xp-chip-layer" aria-hidden="true">
-        {xpChips.map((chip) => (
-          <span className="rank-xp-chip" key={chip.id}>
-            {chip.label}
-          </span>
-        ))}
-      </div>
       {isGoal && goalTally && (
         <GoalReadout tally={goalTally} state={goalState} onPauseChange={onGoalPauseChange} />
       )}
@@ -333,8 +323,6 @@ export function DeckSwitches({
 export function DeckMenu({
   workspaceMode,
   isGoal = false,
-  running,
-  onNewSession,
   onOpenNotes,
   onOpenMemories,
   projectTasks,
@@ -353,8 +341,6 @@ export function DeckMenu({
 }: {
   workspaceMode: WorkspaceMode;
   isGoal?: boolean;
-  running: boolean;
-  onNewSession: () => void;
   onOpenNotes: () => void;
   onOpenMemories: () => void;
   projectTasks: ProjectTask[];
@@ -379,23 +365,6 @@ export function DeckMenu({
   const code = workspaceMode === "code" && !isGoal;
   return (
     <>
-      {!isGoal && (
-        <button
-          type="button"
-          className="key"
-          disabled={running}
-          title={
-            workspaceMode === "chat"
-              ? "Start a new chat"
-              : workspaceMode === "motion"
-                ? "Start a new video session"
-                : "Start a new session for this project"
-          }
-          onClick={onNewSession}
-        >
-          {workspaceMode === "chat" ? "New chat" : "New session"}
-        </button>
-      )}
       {code && (
         <button
           type="button"

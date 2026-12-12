@@ -178,7 +178,6 @@ import { GoalSettingsModal } from "./GoalSettingsModal";
 import { isHiddenScroller } from "./transcript-pin";
 import { emptyTranscriptStatus } from "./transcript-status";
 import { MOTION_STARTERS } from "./motion-starters";
-import { ConfirmModal } from "./ConfirmModal";
 import { InitGitModal } from "./InitGitModal";
 import type { PlanDecision } from "./PlanDecisionNotice";
 import { AsciiNotice, KenPowerBanner } from "./KenPowerBanner";
@@ -223,7 +222,7 @@ import { LEAD_CRITTER, PlaySkinContext, playRunIds, type PlaySkin } from "./play
 import { coderCritter } from "./play-faces";
 import { playHiddenSteps } from "./play-steps";
 import { PlayWorkingLine } from "./PlayWorkingLine";
-import type { SessionSidebarProps } from "./SessionSidebar";
+import { deleteBlocked, type SessionSidebarProps } from "./SessionSidebar";
 import { StatusGlyph } from "./StatusGlyph";
 import {
   pendingOpenLanded,
@@ -255,24 +254,24 @@ const DECK_FREEZE_MAX_MS = 1000;
 const PLAY_PREVIEW_WAIT_MS = 400;
 /** How long after a session starts opening each frame re-checks the chat sits at the bottom. */
 const OPEN_PIN_MS = 1200;
-import { useSubscriptionUsage } from "./TitleUsageMeter";
 import { prefetchPreview, readyPreview } from "./session-preview";
 import { useStableProps } from "./stable-props";
-import { fullResetLabel } from "./usage-display";
 import { showsQueuedBubble, submitDisposition } from "./submit-disposition";
 import { Toaster } from "./Toaster";
-import { ScorecardPanel } from "./Scorecard";
 import { useWindowFocused } from "./useWindowFocused";
 import { formatWorkspaceTitle } from "./workspace-title";
 import { IMPLEMENT_PLAN_PROMPT, chatTitle, firstPromptTitle, firstUserPrompt } from "./chat-title";
-import { useProgress } from "./useProgress";
-import { useTrophies } from "./useTrophies";
-import { TrophyUnlock } from "./TrophyUnlock";
 import { SettingsScreen, type SettingsTabId } from "./SettingsScreen";
 import { markPhoneAppSeen, phoneAppSeen } from "./phone-app";
 import { PromptSendProvider, warmMarkdown } from "./Markdown";
 import { TranscriptSkeleton } from "./Skeleton";
-import { DeleteGoalModal, DeleteSessionModal, RenameSessionModal } from "./SessionDialogs";
+import {
+  DeleteGoalModal,
+  DeleteSessionModal,
+  DeleteSessionsModal,
+  RenameSessionModal,
+  type DeleteTarget,
+} from "./SessionDialogs";
 import { recoverPromptLabel } from "./prompt-labels";
 import { playSound } from "./sounds";
 import { countPlanSteps } from "./plan-steps";
@@ -348,7 +347,6 @@ import "./App.css";
 import { queueIdsForBubbles } from "./queued-bubble";
 import "./Deck.css";
 import { NewProjectModal } from "./NewProjectModal";
-import "./Trophies.css";
 import "./Studio.css";
 import "./Play.css";
 
@@ -654,13 +652,6 @@ function App(): React.ReactElement {
   // compact transcript markers + a "Ken reviewing…" flag. Separate hook, same
   // shared setItems/nextId pattern as useKenMentor.
   const { autopilotReviewing, handleAutopilotEvent } = useAutopilot({ setItems, nextId });
-  const { snapshot: progress, levelUp, levelUpNonce, levelUpOrigin } = useProgress();
-  const trophies = useTrophies();
-  const [, setRankCelebrateNonce] = useState<string | null>(null);
-  const [xpChips, setXpChips] = useState<Array<{ id: string; label: string }>>([]);
-  const lastProgressXpRef = useRef<number | null>(null);
-  // "LEVEL 12" over the chat when a level is reached.
-  const [levelNotice, setLevelNotice] = useState<{ key: string; label: string } | null>(null);
   const [input, setInput] = useState("");
   // An element picked in the preview panel: a chip in the composer until the next send.
   const [previewPick, setPreviewPick] = useState<PickedOnPage | null>(null);
@@ -950,8 +941,7 @@ function App(): React.ReactElement {
   // Bumped on each workspace/session choice to force re-hydration.
   const [hydrateNonce, setHydrateNonce] = useState(0);
   const { activity, handleActivityEvent } = useTaskActivity(hydrateNonce);
-  // New-session confirmation modal + in-flight guard.
-  const [confirmNewSession, setConfirmNewSession] = useState(false);
+  // In-flight guard for starting a new session.
   /** The added folder being removed right now (Remove folder panel). */
   const [removingFolder, setRemovingFolder] = useState<string | null>(null);
   const [newSessionBusy, setNewSessionBusy] = useState(false);
@@ -1140,40 +1130,6 @@ function App(): React.ReactElement {
     },
     [appendToDraft],
   );
-
-  const showXpChip = useCallback((label: string) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    playSound("xp");
-    setXpChips((chips) => [...chips.slice(-2), { id, label }]);
-    window.setTimeout(() => {
-      setXpChips((chips) => chips.filter((chip) => chip.id !== id));
-    }, 1700);
-  }, []);
-
-  useEffect(() => {
-    if (!progress) return;
-    const previous = lastProgressXpRef.current;
-    lastProgressXpRef.current = progress.xp;
-    if (previous == null) return;
-    const gained = progress.xp - previous;
-    // Chip + sound only in the window whose run earned the XP — other windows
-    // still receive the frame (badge/percent update) but stay quiet.
-    if (gained > 0 && progress.origin) showXpChip(`+${gained} XP`);
-  }, [progress, showXpChip]);
-
-  useEffect(() => {
-    if (!levelUp || !levelUpNonce) return;
-    toast(`Level ${levelUp.to}: ${levelUp.rankName}`, "success", 5200);
-    // Rank-up visuals show everywhere; the sound only plays in the earning window.
-    if (levelUpOrigin) playSound("levelUp");
-    setRankCelebrateNonce(levelUpNonce);
-    const clearRank = window.setTimeout(() => setRankCelebrateNonce(null), 2400);
-    setLevelNotice({ key: levelUpNonce, label: `LEVEL ${levelUp.to}` });
-
-    return () => {
-      window.clearTimeout(clearRank);
-    };
-  }, [levelUp, levelUpNonce, levelUpOrigin]);
 
   // Re-pin to the bottom before every paint — but only while pinned. The live
   // tool panel + activity bar (.liveregion) grow/shrink below the transcript as
@@ -1574,8 +1530,8 @@ function App(): React.ReactElement {
     };
   }, [autosizeInput]);
 
-  // Keyboard shortcuts for multi-window navigation.
-  //   Cmd/Ctrl+N         → new project window
+  // Keyboard shortcuts for multi-window navigation (Cmd/Ctrl+N, New, is with the rail's props).
+  //   Cmd/Ctrl+Shift+N    → new project window
   //   Cmd/Ctrl+`          → cycle forward through windows (reading order)
   //   Cmd/Ctrl+Shift+`    → cycle backward
   //   Cmd/Ctrl+Shift+A    → auto-arrange all windows into a clean grid
@@ -1583,8 +1539,8 @@ function App(): React.ReactElement {
     const onKey = (e: KeyboardEvent): void => {
       const meta = e.metaKey || e.ctrlKey;
       if (!meta) return;
-      // New window: Cmd/Ctrl + N (no Shift/Alt).
-      if (e.key.toLowerCase() === "n" && !e.altKey && !e.shiftKey) {
+      // New window: Cmd/Ctrl + Shift + N.
+      if (e.key.toLowerCase() === "n" && !e.altKey && e.shiftKey) {
         e.preventDefault();
         void newWindow();
         return;
@@ -1606,7 +1562,7 @@ function App(): React.ReactElement {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const { windowIndex, windowTotal } = useWindowOrder(inputRef);
+  useWindowOrder(inputRef);
 
   // A goal cut off by a daemon restart (found on reconnect) carries on, or
   // asks its briefing question again. The sidecar ignores it when nothing was
@@ -2091,12 +2047,12 @@ function App(): React.ReactElement {
     });
   }
 
-  // Context-window usage percentage for the footer meter. 0 (hidden) until we
-  // have both a window size and a real token reading from a completed turn.
-  const contextPct =
-    state?.contextWindow && contextTokens > 0
-      ? Math.min(100, Math.round((contextTokens / state.contextWindow) * 100))
-      : 0;
+  // The footer's context ring: hidden until the model's window size is known.
+  const contextWindow = state?.contextWindow ?? 0;
+  const context = useMemo(
+    () => (contextWindow > 0 ? { tokens: contextTokens, window: contextWindow } : null),
+    [contextTokens, contextWindow],
+  );
 
   // `/schedule ` (past the command token) swaps the palette for the argument
   // hint. An invalid draft is blocked from being sent to the agent.
@@ -3318,9 +3274,8 @@ function App(): React.ReactElement {
     setNewSessionBusy(true);
     try {
       await newSession();
-      setConfirmNewSession(false);
     } catch {
-      // Surface nothing extra — agent.ts logged it; keep the modal open.
+      // Surface nothing extra: agent.ts logged it.
     } finally {
       setNewSessionBusy(false);
     }
@@ -3467,7 +3422,6 @@ function App(): React.ReactElement {
   // the rail and the sessions.
   const [settingsNavSlot, setSettingsNavSlot] = useState<HTMLDivElement | null>(null);
   const settingsSide = <div className="settings-side" ref={setSettingsNavSlot} />;
-  const usage = useSubscriptionUsage(state?.provider ?? "");
   const selfBusy = running || kenRunning || autopilotReviewing;
   const currentError = useMemo(
     () => (currentErrorId === null ? null : items.find((it) => it.id === currentErrorId)),
@@ -4286,7 +4240,6 @@ function App(): React.ReactElement {
     () => ({ ...modeList, rows: withPendingOpenRows(modeList.rows, pendingOpen) }),
     [modeList, pendingOpen],
   );
-  const railUsageWindow = usage.snapshot?.windows[0];
   const unreadSnapshot = useUnreadSnapshot();
   const unreadViews = useMemo(
     () =>
@@ -4295,19 +4248,6 @@ function App(): React.ReactElement {
         sidebarData.projects.flatMap((p) => p.sessions),
       ),
     [unreadSnapshot, sidebarData.projects],
-  );
-  const railUsageLabel = railUsageWindow ? `${railUsageWindow.label} usage` : null;
-  const railUsagePercent = railUsageWindow?.usedPercent ?? 0;
-  const railUsageTitle =
-    usage.snapshot && railUsageWindow
-      ? `${railUsageWindow.label} usage · ${Math.round(railUsageWindow.usedPercent)}% used\n${usage.snapshot.displayName} · ${fullResetLabel(railUsageWindow.resetsAt, usage.now)}${usage.snapshot.stale ? " · last known" : ""}`
-      : null;
-  const railUsage = useMemo(
-    () =>
-      railUsageLabel && railUsageTitle
-        ? { label: railUsageLabel, percent: railUsagePercent, title: railUsageTitle }
-        : null,
-    [railUsageLabel, railUsagePercent, railUsageTitle],
   );
   // The Play thread this window shows, its sidebar, and the skin its rows draw in.
   const playThread = currentPlayThread(play.state, state, playOpeningRef.current);
@@ -4454,6 +4394,10 @@ function App(): React.ReactElement {
     <PlaySidebar
       state={play.state}
       footer={sidebarFooter}
+      onNewChannel={() => {
+        shell.closePeek();
+        setPlayNewOpen(true);
+      }}
       current={
         playPage?.kind === "channel"
           ? { kind: "channel", id: playPage.id }
@@ -4484,7 +4428,6 @@ function App(): React.ReactElement {
   );
   const railProps = useStableProps<IconRailProps>({
     unread: unreadViews,
-    usage: railUsage,
     // The mode whose list the sidebar shows stays lit, an open session's too.
     current: settingsShown
       ? "settings"
@@ -4532,14 +4475,30 @@ function App(): React.ReactElement {
       openSettings("remote");
     },
   });
-  const [sessionDialog, setSessionDialog] = useState<{
-    kind: "rename" | "delete" | "delete-goal";
-    /** The session file, or the goal's id. */
-    path: string;
-    title: string;
-    /** It's this window's own session or goal. */
-    here?: boolean;
-  } | null>(null);
+  // Cmd/Ctrl+N starts something new in the sidebar's mode, as the New row does.
+  const startNew = railProps.onNewSession;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "n") return;
+      e.preventDefault();
+      startNew();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [startNew]);
+  const [sessionDialog, setSessionDialog] = useState<
+    | {
+        kind: "rename" | "delete" | "delete-goal";
+        /** The session file, or the goal's id. */
+        path: string;
+        title: string;
+        /** It's this window's own session or goal. */
+        here?: boolean;
+      }
+    | { kind: "delete-many"; sessions: readonly DeleteTarget[] }
+    | null
+  >(null);
   // Leave this window with no session open, on Home or the goals list.
   const leaveToEntry = (view: "home" | "goals"): void =>
     showScreen(() => {
@@ -4569,7 +4528,17 @@ function App(): React.ReactElement {
     />
   );
   const sessionDialogEl =
-    sessionDialog === null ? null : sessionDialog.kind === "delete-goal" ? (
+    sessionDialog === null ? null : sessionDialog.kind === "delete-many" ? (
+      <DeleteSessionsModal
+        sessions={sessionDialog.sessions}
+        onClose={() => setSessionDialog(null)}
+        onDone={(deleted) => {
+          setParkedNew((p) => deleted.reduce(withoutParked, p));
+          setHomeRefreshSignal((n) => n + 1);
+        }}
+        beforeDeleteHere={leaveSession}
+      />
+    ) : sessionDialog.kind === "delete-goal" ? (
       <DeleteGoalModal
         id={sessionDialog.path}
         name={sessionDialog.title}
@@ -4661,6 +4630,14 @@ function App(): React.ReactElement {
         setSessionDialog({ kind: "delete-goal", path: session.key, title: session.title, here });
       else if (session.path)
         setSessionDialog({ kind: "delete", path: session.path, title: session.title, here });
+    },
+    onDeleteSessions: (sessions) => {
+      const targets = sessions.flatMap((s): DeleteTarget[] =>
+        s.path && !s.goal
+          ? [{ path: s.path, title: s.title, here: s.here, blocked: deleteBlocked(s) }]
+          : [],
+      );
+      if (targets.length > 0) setSessionDialog({ kind: "delete-many", sessions: targets });
     },
     onRevealProject: (project) => void openProjectPath(project.path),
     onHideProject: (project) => {
@@ -5114,7 +5091,6 @@ function App(): React.ReactElement {
                       : "stopped"
                 }
                 onGoalPauseChange={state?.goal?.phase === "active" ? setGoalPaused : undefined}
-                xpChips={xpChips}
                 running={running}
                 needsGitInit={needsGitInit}
                 onInitGit={() => setShowInitGit(true)}
@@ -5253,15 +5229,7 @@ function App(): React.ReactElement {
                     label={tldrBanner === "on" ? "TLDR IS ON" : "TLDR IS OFF"}
                     onDone={() => setTldrBanner(null)}
                   />
-                ) : (
-                  levelNotice && (
-                    <AsciiNotice
-                      key={levelNotice.key}
-                      label={levelNotice.label}
-                      onDone={() => setLevelNotice(null)}
-                    />
-                  )
-                )}
+                ) : null}
                 <div
                   className="transcript"
                   ref={attachTranscript}
@@ -5492,7 +5460,7 @@ function App(): React.ReactElement {
                   panel={deckPanel}
                   onPanelChange={setDeckPanel}
                   running={running}
-                  contextPct={contextPct}
+                  context={context}
                   models={models}
                   modelsFailed={modelsFailed}
                   onSelectModel={onSelectModel}
@@ -5639,9 +5607,6 @@ function App(): React.ReactElement {
                           ),
                         }
                       : undefined,
-                    scorecard: progress
-                      ? { title: "Scorecard", body: <ScorecardPanel snapshot={progress} /> }
-                      : undefined,
                     brain:
                       workspaceMode === "chat"
                         ? {
@@ -5654,20 +5619,6 @@ function App(): React.ReactElement {
                           }
                         : undefined,
                   }}
-                  progress={progress}
-                  trophies={trophies.snapshot}
-                  usageExtras={
-                    windowTotal > 1 &&
-                    windowIndex !== null && (
-                      <span
-                        className="deck-pm"
-                        title={`Window ${windowIndex} of ${windowTotal}\n⌘\` to cycle`}
-                        data-tip="split"
-                      >
-                        Window {windowIndex} of {windowTotal}
-                      </span>
-                    )
-                  }
                   switches={
                     workspaceMode === "code" && !state?.goal ? (
                       <DeckSwitches
@@ -5696,8 +5647,6 @@ function App(): React.ReactElement {
                     <DeckMenu
                       workspaceMode={workspaceMode}
                       isGoal={Boolean(state?.goal)}
-                      running={running}
-                      onNewSession={closeDeckThen(() => setConfirmNewSession(true))}
                       onOpenNotes={() => setDeckPanel("notes")}
                       onOpenMemories={() => setDeckPanel("brain")}
                       projectTasks={projectTasks}
@@ -5889,20 +5838,6 @@ function App(): React.ReactElement {
           />
         )}
 
-        {confirmNewSession && (
-          <ConfirmModal
-            title={workspaceMode === "chat" ? "Start a new chat?" : "Start a new session?"}
-            // Nothing is cleared: `newSession()` writes a NEW session file and
-            // leaves the old one on disk, still listed and re-openable. Saying
-            // "will be cleared" made a safe action read as destructive.
-            message="Start fresh? This conversation stays saved."
-            confirmLabel={workspaceMode === "chat" ? "New chat" : "New session"}
-            busy={newSessionBusy}
-            onConfirm={() => void startNewSession()}
-            onClose={() => setConfirmNewSession(false)}
-          />
-        )}
-
         {/* Always mounted: an MCP server can ask for input at any moment, in any
           workspace mode, and its tool call stays blocked until we answer. */}
         <McpElicitModal />
@@ -5914,21 +5849,9 @@ function App(): React.ReactElement {
         {sessionDialogEl}
         {newProjectEl}
 
-        {/* Workspace toasts (saved transcript, Remote on/off, rank-up) need their
+        {/* Workspace toasts (saved transcript, Remote on/off) need their
           own host: the one in the Home/Settings branch isn't mounted here. */}
         <Toaster />
-
-        {/* One trophy at a time, in the order earned; it files itself into the
-          deck's trophies key, so it only plays where the deck is. */}
-        {trophies.queue[0] && (
-          <TrophyUnlock
-            key={trophies.queue[0].id}
-            trophy={trophies.queue[0]}
-            snapshot={trophies.snapshot}
-            onOpenTrophies={() => setDeckPanel("trophies")}
-            onDone={trophies.shift}
-          />
-        )}
       </div>
     </>
   );

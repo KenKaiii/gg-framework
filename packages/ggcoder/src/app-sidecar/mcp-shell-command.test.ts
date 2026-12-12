@@ -28,7 +28,6 @@ function deps(over: Partial<McpShellDeps> = {}): McpShellDeps {
     probe: vi.fn(async () => ({ ok: true, toolCount: 3 })),
     clearOAuth: vi.fn(async () => {}),
     trustProject: vi.fn(async () => {}),
-    onAdded: vi.fn(),
     saveOAuthClient: vi.fn(async () => {}),
     sync: vi.fn(async (name: string) => ({
       here: { name, removed: false, connected: true, toolCount: 3 },
@@ -62,7 +61,6 @@ describe("runMcpShellCommand", () => {
     expect(added.output).toContain("Also loaded in 1 other open window");
     expect(d.sync).toHaveBeenCalledWith("airtable");
     expect(d.trustProject).toHaveBeenCalledWith(cwd);
-    expect(d.onAdded).toHaveBeenCalled();
     const saved = await loadServers(cwd);
     expect(saved.find((s) => s.config.name === "airtable")).toMatchObject({
       scope: "project",

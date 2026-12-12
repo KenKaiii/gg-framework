@@ -36,26 +36,6 @@ mockIPC(
       case "set_remote_active":
       case "agent_prewarm":
         return null;
-      case "agent_progress":
-        return {
-          level: 1,
-          rankName: "Fixture",
-          tier: 1,
-          tierName: "Fixture",
-          tierGlyph: "",
-          effectId: "",
-          xp: 0,
-          xpIntoLevel: 0,
-          xpForLevel: 100,
-          percent: 0,
-          streak: { current: 0, best: 0 },
-          totals: { prompts: 0, commits: 0, linesShipped: 0, projects: 0 },
-          xpBySource: { prompts: 0, commits: 0, streakBonus: 0 },
-          memberSince: "2026-10-07",
-          ladder: [],
-          levelUp: null,
-          eventNonce: null,
-        };
       case "agent_serve_status":
         return { running: false, configured: false };
       case "agent_radio_state":
@@ -112,15 +92,6 @@ mockIPC(
       case "agent_prompt":
         bridge.prompts.push(payload);
         return null;
-      case "agent_trophies":
-        return {
-          trophies: [],
-          categories: [],
-          earned: 0,
-          total: 0,
-          unlocked: [],
-          eventNonce: null,
-        };
       case "agent_shell_trust":
         return { trusted: false };
       case "agent_cancel_queued":

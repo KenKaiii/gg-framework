@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HomeView } from "./HomeView";
-import { pixelText, PIXEL_MARKS } from "./PixelMark";
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -32,12 +31,5 @@ describe("HomeView", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Review and commit the 4 changed files." }));
     expect(onPick).toHaveBeenCalledOnce();
-  });
-});
-
-describe("pixelText", () => {
-  it("draws two pixel rows per text row in half blocks", () => {
-    expect(pixelText(["#.", "##"])).toBe("█▄");
-    expect(pixelText(PIXEL_MARKS.trophy).split("\n")).toHaveLength(5);
   });
 });

@@ -28,6 +28,7 @@ import {
   NO_MARKS,
   arrangeByMarks,
   goalPinKey,
+  sectionOf,
   sessionKey,
   useSessionMarks,
   type SessionMarks,
@@ -63,13 +64,22 @@ async function deliverAlerts(alerts: SessionAlert[]): Promise<void> {
 const onAlerts = (alerts: SessionAlert[]): void => void deliverAlerts(alerts);
 
 /** The row flags for a listed session's marks. */
-function markFlags(path: string, marks: SessionMarks): { pinned?: true; archived?: true } {
+function markFlags(
+  path: string,
+  marks: SessionMarks,
+): { pinned?: true; archived?: true; section?: string } {
   const key = sessionKey(path);
+  const section = sectionOf(marks, key)?.id;
   return {
     ...(marks.pinned.has(key) ? { pinned: true as const } : {}),
     ...(marks.archived.has(key) ? { archived: true as const } : {}),
+    ...(section ? { section } : {}),
   };
 }
+
+/** Kept past a list's cut, like a pin: it is placed in its own sidebar section. */
+const placedOut = (path: string, marks: SessionMarks): boolean =>
+  marks.pinned.has(sessionKey(path)) || sectionOf(marks, path) !== undefined;
 
 /** One session row in the sidebar. */
 export interface SidebarSession {
@@ -87,11 +97,15 @@ export interface SidebarSession {
   when: string;
   /** Last activity (epoch ms) of a listed session; absent for live rows and older sidecars. */
   activeMs?: number;
+  /** When it was started (epoch ms); absent for unsaved rows and older sidecars. */
+  createdMs?: number;
   /** Where a listed session came from: Claude Code and Codex ones are imported first. */
   source?: RecentSession["source"];
   chatAgent?: RecentSession["chatAgent"];
   /** Kept at the top of its list. */
   pinned?: boolean;
+  /** The id of the user's section it was moved into. */
+  section?: string;
   /** Hidden from its list unless archived rows are shown. */
   archived?: boolean;
   /** A goal's row: pinned by the goal, not its session file, which isn't renamed or deleted here. */
@@ -288,7 +302,7 @@ export function sidebarProjectList(
   );
 }
 
-/** Pure: a list cut to `limit` rows, keeping every pinned row (they lead the Pinned section). */
+/** Pure: a list cut to `limit` rows, keeping every pinned or sectioned row (they show in their own sections). */
 function withPinned<T>(rows: readonly T[], isPinned: (row: T) => boolean, limit: number): T[] {
   let unpinned = 0;
   return rows.filter((r) => isPinned(r) || unpinned++ < limit);
@@ -390,8 +404,8 @@ export function mergeSidebar(
       activeMs: p.lastActiveMs,
     };
     const listed = arrangeByMarks(sessionsByPath.get(p.path) ?? [], (s) => s.path, marks);
-    const pinned = (s: RecentSession): boolean => marks.pinned.has(sessionKey(s.path));
-    for (const s of withPinned(listed, pinned, limitOf(p.path))) {
+    const kept = (s: RecentSession): boolean => placedOut(s.path, marks);
+    for (const s of withPinned(listed, kept, limitOf(p.path))) {
       project.sessions.push({
         ...markFlags(s.path, marks),
         key: s.path,
@@ -404,6 +418,7 @@ export function mergeSidebar(
         ...(s.branch ? { branch: s.branch } : {}),
         when: s.lastActiveDisplay,
         ...(s.lastActiveMs !== undefined ? { activeMs: s.lastActiveMs } : {}),
+        ...(s.createdMs ? { createdMs: s.createdMs } : {}),
         source: s.source,
         chatAgent: s.chatAgent,
       });
@@ -1151,8 +1166,8 @@ export function mergeModeSessions(
     busy: false,
   };
   const listed = arrangeByMarks(sessions, (x) => x.path, marks);
-  const pinned = (x: RecentSession): boolean => marks.pinned.has(sessionKey(x.path));
-  for (const s of withPinned(listed, pinned, SIDEBAR_MODE_ROWS)) {
+  const kept = (x: RecentSession): boolean => placedOut(x.path, marks);
+  for (const s of withPinned(listed, kept, SIDEBAR_MODE_ROWS)) {
     project.sessions.push({
       ...markFlags(s.path, marks),
       key: s.path,
@@ -1163,6 +1178,8 @@ export function mergeModeSessions(
       here: false,
       mode,
       when: s.lastActiveDisplay,
+      ...(s.lastActiveMs !== undefined ? { activeMs: s.lastActiveMs } : {}),
+      ...(s.createdMs ? { createdMs: s.createdMs } : {}),
       chatAgent: s.chatAgent,
     });
   }
@@ -1183,6 +1200,7 @@ export function mergeModeSessions(
       mode,
       when: liveWhen(w, row, status),
       chatAgent: row?.chatAgent,
+      ...(w.sessionPath ? markFlags(w.sessionPath, marks) : {}),
     };
     if (row) Object.assign(row, live);
     else project.sessions.unshift(live);
@@ -1207,14 +1225,22 @@ export function mergeGoals(
   background: readonly BackgroundSession[] = [],
 ): ModeRow[] {
   const isPinned = (g: GoalSummary): boolean => marks.pinned.has(goalPinKey(g.id));
+  const sectionOfGoal = (g: GoalSummary): string | undefined =>
+    sectionOf(marks, goalPinKey(g.id))?.id;
+  const kept = (g: GoalSummary): boolean => isPinned(g) || sectionOfGoal(g) !== undefined;
   const ordered = [...goals.filter(isPinned), ...goals.filter((g) => !isPinned(g))];
   const working = new Set(
     background.filter((b) => b.mode === "code" && bgStatus(b) === "run").map((b) => norm(b.cwd)),
   );
-  return withPinned(ordered, isPinned, SIDEBAR_MODE_ROWS).map((g) => {
+  return withPinned(ordered, kept, SIDEBAR_MODE_ROWS).map((g) => {
     const w = windows.find((x) => x.mode === "goal" && x.cwd && norm(x.cwd) === norm(g.path));
+    const section = sectionOfGoal(g);
+    const created = Date.parse(g.createdAt);
     const session: SidebarSession = {
       ...(isPinned(g) ? { pinned: true } : {}),
+      ...(section ? { section } : {}),
+      ...(g.lastActiveMs ? { activeMs: g.lastActiveMs } : {}),
+      ...(created ? { createdMs: created } : {}),
       goal: true,
       key: g.id,
       title: g.name,

@@ -3,7 +3,6 @@ import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { detectNewCommits } from "../core/progress/git-xp.js";
 import { checkDestructiveGit } from "../core/destructive-git-guard.js";
 import { captureVerificationSnapshot } from "../core/verification-snapshot.js";
 import {
@@ -179,12 +178,8 @@ describe("GitSpawn: hardened background git", () => {
     expect(await fired()).toEqual([]);
   });
 
-  it("git-xp scores the new (signed, textconv-attributed) commit without running anything", async () => {
-    const { repo, baseHead } = await evilRepo();
-    const result = await detectNewCommits(repo, baseHead, Date.now());
-    expect(result?.commits).toHaveLength(1);
-    expect(result?.commits[0]?.linesChanged).toBe(2);
-    expect(result?.commits[0]?.patchId).toMatch(/^[a-f0-9]{40,64}$/);
+  it("`git show` of the signed, textconv-attributed commit runs nothing", async () => {
+    const { repo } = await evilRepo();
     // `git show` paths explicitly, with the diff family's own vectors in play.
     const shown = await runBackgroundGit(["show", "HEAD"], { cwd: repo });
     expect(shown.stdout).toContain("+two");

@@ -52,3 +52,44 @@ it("hangs a button's menu under it and keeps it inside the main panel (regressio
   expect(menu.style.left).toBe(`${1190 - 220}px`);
   expect(menu.style.top).toBe("84px");
 });
+
+function Chooser({ onPick }: { readonly onPick: (v: string) => void }): React.ReactElement {
+  const menu = useContextMenu();
+  return (
+    <section className="studio-main">
+      <button
+        type="button"
+        onClick={(e) =>
+          menu.open(e, "View", [
+            { label: "Group by project", checked: true, keyHint: "G", onSelect: () => onPick("g") },
+            { label: "One list", checked: false, keyHint: "O", onSelect: () => onPick("o") },
+            "sep",
+            { label: "New section…", onSelect: () => onPick("n") },
+          ])
+        }
+      >
+        View
+      </button>
+      {menu.menu}
+    </section>
+  );
+}
+
+it("offers a set of choices as radio items, ticking the current one", () => {
+  const onPick = vi.fn();
+  render(<Chooser onPick={onPick} />);
+  fireEvent.click(screen.getByText("View"));
+  const radios = screen.getAllByRole("menuitemradio");
+  expect(radios.map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([
+    ["Group by projectG", "true"],
+    ["One listO", "false"],
+  ]);
+  expect(screen.getByRole("menuitem", { name: "New section…" })).toBeTruthy();
+  // Arrow keys move through radios and plain items alike.
+  const menu = screen.getByRole("menu");
+  radios[1]!.focus();
+  fireEvent.keyDown(menu, { key: "ArrowDown" });
+  expect(document.activeElement?.textContent).toBe("New section…");
+  fireEvent.keyDown(menu, { key: "o" });
+  expect(onPick).toHaveBeenCalledWith("o");
+});

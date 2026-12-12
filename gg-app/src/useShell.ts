@@ -155,17 +155,28 @@ export function useShell() {
     if (shellLayoutFor(BAND_FLOOR[band], false, asideOpen) === "open") setPeekOpen(false);
   }, [band, asideOpen]);
 
-  // Cmd/Ctrl+B shows or hides the sidebar, as in most editors.
+  // Cmd/Ctrl+B shows or hides the sidebar, as in most editors. Cmd/Ctrl+K
+  // goes to its search, bringing a hidden sidebar out first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-      if (e.key.toLowerCase() !== "b") return;
+      const key = e.key.toLowerCase();
+      if (key === "k") {
+        e.preventDefault();
+        if (layout !== "open" && !readPeek()) toggleSidebar();
+        // After the commit that lifts the hidden sidebar's `inert`.
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLInputElement>("nav.side .side-search input")?.focus(),
+        );
+        return;
+      }
+      if (key !== "b") return;
       e.preventDefault();
       toggleSidebar();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleSidebar]);
+  }, [toggleSidebar, layout]);
 
   return {
     /** The layout the width alone allows: Settings' list can't be hidden. */

@@ -102,7 +102,6 @@ describe("POST /cancel", () => {
         session: { drainQueue: () => "", persistAppMarker: vi.fn(async () => {}) },
         broadcast: vi.fn(),
         CANCEL_TIMEOUT_MS: 1000,
-        trophies: { count: vi.fn(async () => {}) },
         sessionId: "s",
         goal: { dir: created.value.dir, record: created.value.record },
       };
@@ -143,7 +142,6 @@ describe("stopping a run", () => {
       session: { drainQueue: () => "", persistAppMarker },
       broadcast: vi.fn(),
       CANCEL_TIMEOUT_MS: 1000,
-      trophies: { count: vi.fn(async () => {}) },
       sessionId: "s",
       goal: null,
     };
@@ -179,7 +177,6 @@ describe("stopping a run", () => {
       session: { drainQueue: () => "", persistAppMarker },
       broadcast: vi.fn(),
       CANCEL_TIMEOUT_MS: 1000,
-      trophies: { count: vi.fn(async () => {}) },
       sessionId: "s",
       goal: null,
     };
@@ -285,7 +282,6 @@ describe("queued message choices", () => {
       broadcast: vi.fn(),
       runStrandedQueue: vi.fn(async () => {}),
       CANCEL_TIMEOUT_MS: 1000,
-      trophies: { count: vi.fn(async () => {}) },
       sessionId: "s",
       goal: null,
     };

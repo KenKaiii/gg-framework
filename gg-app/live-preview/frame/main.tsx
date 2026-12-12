@@ -4,7 +4,6 @@
 // the page only through the postMessage protocol (../protocol.ts).
 import "../../src/App.css";
 import "../../src/Deck.css";
-import "../../src/Trophies.css";
 import "../../src/Studio.css";
 import "./live.css";
 import {
@@ -467,10 +466,11 @@ function LiveApp() {
     [state?.cwd],
   );
 
-  const contextPct =
-    state?.contextWindow && contextTokens > 0
-      ? Math.min(100, Math.round((contextTokens / state.contextWindow) * 100))
-      : 0;
+  const contextWindow = state?.contextWindow ?? 0;
+  const context = useMemo(
+    () => (contextWindow > 0 ? { tokens: contextTokens, window: contextWindow } : null),
+    [contextTokens, contextWindow],
+  );
 
   const threadRef = useRef<HTMLDivElement>(null);
   const scrollToBottom = useCallback(() => {
@@ -699,7 +699,7 @@ function LiveApp() {
             }
             menu={null}
             running={running}
-            contextPct={contextPct}
+            context={context}
             models={models}
             modelsFailed={modelsFailed}
             onSelectModel={onSelectModel}
@@ -707,9 +707,6 @@ function LiveApp() {
             tasks={[]}
             schedules={[]}
             onStopSchedule={noop}
-            usageExtras={null}
-            progress={null}
-            trophies={null}
             tools={{}}
           />
         </div>

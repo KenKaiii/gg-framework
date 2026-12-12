@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest";
 // Guard: every looping CSS animation must follow the window's motion level.
 // A loop that ignores `--loop-play-state` keeps repainting in background
 // windows (see `:root[data-motion]` in App.css): that is how the plan-mode
-// shimmer, the signal arcs and the scorecard's rank shimmer were missed by
-// the old hand-kept pause list.
+// shimmer and the signal arcs were missed by the old hand-kept pause list.
 
 /** Every stylesheet next to this test, as text, keyed by "./Name.css". */
 const SHEETS = import.meta.glob<string>("./*.css", {
