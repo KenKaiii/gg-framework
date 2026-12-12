@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 7.16.1
+
+### Patch Changes
+
+- Fix Claude Code sign-in when Claude Code prints a short authorize link, and update the gg-guide skill for the Tools popover, Double-check and the Background tasks panel.
+  - @kenkaiiii/gg-ai@7.16.1
+  - @kenkaiiii/gg-agent@7.16.1
+  - @kenkaiiii/gg-core@7.16.1
+  - @kenkaiiii/gg-engine@7.16.1
+  - @kenkaiiii/gg-protocol@7.16.1
+
 ## 7.16.0
 
 ### Minor Changes
