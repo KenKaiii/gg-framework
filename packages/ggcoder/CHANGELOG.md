@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 8.0.0
+
+### Major Changes
+
+- Remove the `/steroids` command and `steroids` tool, and retire XP, Scorecard and trophies. Drop references to the progress and trophy types in `@kenkaiiii/gg-protocol` and the `progressFile`, `progressBackupFile` and `trophiesFile` fields returned by `getAppPaths()`. Session listings now include an optional `createdMs` for sorting by start time.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.0.0
+- @kenkaiiii/gg-agent@8.0.0
+- @kenkaiiii/gg-core@8.0.0
+- @kenkaiiii/gg-engine@8.0.0
+- @kenkaiiii/gg-protocol@8.0.0
+
 ## 7.16.1
 
 ### Patch Changes
