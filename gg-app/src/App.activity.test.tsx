@@ -102,6 +102,9 @@ const TEST_MS = 4 * APP_BOOT_MS;
 const ev = (type: string, data: Record<string, unknown> = {}): SidecarEvent =>
   ({ type, data }) as SidecarEvent;
 const word = () => document.querySelector(".working-word")?.textContent ?? null;
+// The session's state has landed: an event sent before that is overwritten by it.
+const sessionOpen = () =>
+  screen.findByRole("button", { name: /^Context \d+% used/ }, { timeout: APP_BOOT_MS });
 
 describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
   it("reopens a session's tool calls as a folded block that opens to its rows", async () => {
@@ -139,7 +142,7 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
   it("keeps one word for the turn while it writes and runs tools, and folds the block when it ends", async () => {
     const { emit } = harness();
     render(<App />);
-    await screen.findByRole("combobox", undefined, { timeout: APP_BOOT_MS });
+    await sessionOpen();
     act(() => emit(ev("run_start")));
     await waitFor(() => expect(word()).not.toBeNull(), { timeout: APP_BOOT_MS });
     const first = word();
@@ -165,7 +168,7 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
   it("gives Ken's turn the same words in his colour", async () => {
     const { emit } = harness();
     render(<App />);
-    await screen.findByRole("combobox", undefined, { timeout: APP_BOOT_MS });
+    await sessionOpen();
     act(() => emit(ev("ken_run_start")));
     await waitFor(() => expect(WORKING_WORDS).toContain(word()), { timeout: APP_BOOT_MS });
     expect(document.querySelector(".working-line")?.getAttribute("data-who")).toBe("ken");
@@ -178,7 +181,7 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
   it("reports a usage or rate limit as Hit a limit, and any other error as failed", async () => {
     const { emit } = harness();
     render(<App />);
-    await screen.findByRole("combobox", undefined, { timeout: APP_BOOT_MS });
+    await sessionOpen();
     const lastStatus = () => reports[reports.length - 1]?.status;
     act(() => emit(ev("run_start")));
     act(() => emit(ev("error", { headline: "Usage limit reached", reason: "usage_limit" })));
@@ -193,7 +196,7 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
   it("says in the chat when a read-only turn leaves earlier work unchecked", async () => {
     const { emit } = harness();
     render(<App />);
-    await screen.findByRole("combobox", undefined, { timeout: APP_BOOT_MS });
+    await sessionOpen();
     act(() => emit(ev("run_start")));
     act(() =>
       emit(

@@ -285,11 +285,16 @@ describe("reopening a long conversation", () => {
         .filter((h) => h.role === "user")
         .map((h) => h.text),
     );
-    // Then a few older rows each frame, never all in one.
-    flushFrame();
+    // Then a few older rows a frame, never all in one. Each frame is asked for after a paint.
+    await waitFor(() => {
+      flushFrame();
+      expect(questions().length).toBeGreaterThan(1);
+    });
     expect(questions().length).toBeLessThan(20);
-    for (let i = 0; i < 12; i++) flushFrame();
-    await waitFor(() => expect(questions()).toHaveLength(20));
+    await waitFor(() => {
+      flushFrame();
+      expect(questions()).toHaveLength(20);
+    });
     expect(questions()[0]).toBe("question 0");
   });
 });
