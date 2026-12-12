@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.151.0",
+    date: "2026-12-12",
+    items: [
+      "Meet `Double-check`. Flip it on, then hit Enter in an empty message box and GG gets asked whether everything is clear and everything you asked for is really done. One keypress to catch anything it missed.",
+      "GG's own switches have a new home: the `Tools` key on the bottom bar. `Autopilot`, `TLDR` and `Double-check` each get a little critter that perks up while its tool is on and rests while it's off, and the message box stays live underneath so you never stop typing.",
+      "`Background tasks` are back in their own list, better than before. A key under the message box counts what's running, every task wears its tool's icon and shows how long it has been going, and `Stop all` shuts the lot down in one click. It takes over from the waiting strip, so the space above your message box is clear again.",
+      "Signing in with `Claude Code` works on its newest version again. I now open the exact sign-in page it asks for, so one click in your browser and you're in.",
+      "Critters head home the moment their work is done and stroll back out when you send a follow-up, so the lane only shows who's really busy.",
+    ],
+  },
+  {
     version: "0.150.0",
     date: "2026-12-12",
     items: [
