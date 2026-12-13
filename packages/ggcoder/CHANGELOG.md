@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.1.1
+
+### Patch Changes
+
+- Limit automatic Proof reports for visible changes to requests from paired phones. Other sessions can still request a Proof explicitly.
+  - @kenkaiiii/gg-ai@8.1.1
+  - @kenkaiiii/gg-agent@8.1.1
+  - @kenkaiiii/gg-core@8.1.1
+  - @kenkaiiii/gg-engine@8.1.1
+  - @kenkaiiii/gg-protocol@8.1.1
+
 ## 8.1.0
 
 ### Minor Changes
