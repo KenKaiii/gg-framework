@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.153.3",
+    date: "2026-12-14",
+    items: [
+      "Zoom in or out all you like. The model picker, `Tools` and every other popup now open right on their button and stay fully on screen at any `Cmd +` or `Cmd -` level, instead of sliding off the edge where you couldn't reach them.",
+    ],
+  },
+  {
     version: "0.153.2",
     date: "2026-12-14",
     items: [
