@@ -204,6 +204,7 @@ pub(crate) fn apply_mac_glass<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     builder
 }
 
+#[cfg(any(target_os = "macos", windows))]
 pub(crate) fn build_app_window(
     app: &tauri::AppHandle,
     label: &str,
