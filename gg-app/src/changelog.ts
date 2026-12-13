@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.153.1",
+    date: "2026-12-13",
+    items: [
+      "I gave `Yaa` the best spot on your desktop. Look for those red cheeks on the new GG Coder icon and a little wave when you install on `Mac` or `Windows`.",
+    ],
+  },
+  {
     version: "0.153.0",
     date: "2026-12-13",
     items: [
