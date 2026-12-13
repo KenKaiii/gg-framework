@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.1.3
+
+### Patch Changes
+
+- Fix OpenAI cache reporting and custom-endpoint cache health, make background task alerts reliable after exits and stops, and trim system and tool prompts.
+  - @kenkaiiii/gg-ai@8.1.3
+  - @kenkaiiii/gg-agent@8.1.3
+  - @kenkaiiii/gg-core@8.1.3
+  - @kenkaiiii/gg-engine@8.1.3
+  - @kenkaiiii/gg-protocol@8.1.3
+
 ## 8.1.2
 
 ### Patch Changes
