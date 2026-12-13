@@ -27,8 +27,7 @@ export const TOOL_PROMPT_HINTS: Record<string, string> = {
     "Real browser: test a web app by script (open, click, fill, check, screenshot) with console and network errors reported.",
   device:
     "Phone simulator/emulator or desktop app window: tap, type, screenshot and record a captioned video.",
-  proof:
-    "Proof of a user-visible change: plan, steps, verdict and screenshots/videos for the app, phone and PR.",
+  proof: "Plan, steps, verdict and evidence for a requested or phone-initiated UI Proof.",
   debug: "Node debugger.",
   send_message: "Steer a child.",
   followup_task: "Re-task a child.",
@@ -99,11 +98,15 @@ export const TOOL_STEERING_CLAUSES: ReadonlyArray<{
   {
     needs: ["browser", "proof"],
     without: ["device"],
-    text: "After a change a user can see, look at it before saying done (`browser` screenshot; record a flow). When the user is away or before a PR, end with `proof`; the proof skill has the rules.",
+    text: "Check visible changes with `browser` before saying done. Use screenshots as needed.",
   },
   {
     needs: ["browser", "proof", "device"],
-    text: "After a change a user can see, look at it before saying done (`browser` for pages, `device` for phone and desktop apps; record a flow). When the user is away or before a PR, end with `proof`; the proof skill has the rules.",
+    text: "Check visible changes before saying done (`browser` for pages, `device` for phone and desktop apps). Use screenshots as needed.",
+  },
+  {
+    needs: ["proof"],
+    text: "Use `proof` or record video only on explicit request or when an environment note says the message came from the user's phone.",
   },
   {
     needs: ["read", "grep"],

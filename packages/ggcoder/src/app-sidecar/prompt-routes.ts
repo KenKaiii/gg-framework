@@ -24,14 +24,15 @@ import {
 } from "@kenkaiiii/gg-engine/internal/core/live-preview.js";
 import type { SkillInfo, SlashCommandInfo } from "@kenkaiiii/gg-protocol";
 
-/** Why nobody watches a prompt's run: scheduled, sent from the phone, or the session's own reason. */
-export function awayReasonFor(
+export function promptContextFor(
   meta: { scheduled?: boolean; origin?: unknown } | undefined,
   base: UserAwayReason | null,
-): UserAwayReason | null {
-  if (meta?.scheduled === true) return "scheduled";
-  if (meta?.origin === "phone") return "phone";
-  return base;
+): { userAway: UserAwayReason | null; fromPhone: boolean } {
+  const scheduled = meta?.scheduled === true;
+  return {
+    userAway: scheduled ? "scheduled" : base,
+    fromPhone: !scheduled && meta?.origin === "phone",
+  };
 }
 
 export function handlePromptRoutes(
@@ -116,7 +117,7 @@ export function handlePromptRoutes(
               planRevision?: boolean;
               livePreview?: unknown;
               prAnswer?: unknown;
-              /** "phone": sent from a paired phone, so the user is away. */
+              // "phone": sent from a paired phone.
               origin?: unknown;
             };
           };
@@ -216,6 +217,7 @@ export function handlePromptRoutes(
         // prompt arriving in that window must queue, not start a second run.
         // Sent from a PR card: that card moves after this run's reply.
         if (prAnswer) ctx.prCards.note(prAnswer.url, prAnswer.answer);
+        const { userAway, fromPhone } = promptContextFor(meta, ctx.awayReason());
         if (ctx.running || ctx.runClaim.active || ctx.autopilotActive) {
           // Queue prompts as mid-run steering (mirrors the CLI). Also queue while
           // an autopilot cycle is active but between injected runs (build idle,
@@ -226,7 +228,10 @@ export function handlePromptRoutes(
           const prepared =
             preparedForAsk ??
             (attachments.length > 0 ? await prepareAttachments(ctx.cwd, attachments) : []);
-          const count = ctx.session.queueMessage(text, prepared, { answeredAsk: answersAsk });
+          const count = ctx.session.queueMessage(text, prepared, {
+            answeredAsk: answersAsk,
+            fromPhone,
+          });
           announcePrompt(true);
           ctx.broadcast("queued", { count, messages: ctx.session.listQueuedMessages() });
           json(res, 202, { queued: true, count });
@@ -238,7 +243,7 @@ export function handlePromptRoutes(
         // A scheduled prompt has nobody watching: short ask deadline.
         ctx.scheduledRunActive = meta?.scheduled === true;
         // The model hears this as an env-delta note at its first turn.
-        ctx.session.setUserAway(awayReasonFor(meta, ctx.awayReason()));
+        ctx.session.setUserAway(userAway);
         json(res, 202, { accepted: true });
         // Gate inputs captured around the run: whether this turn is a workflow
         // slash command (attachment prompts skip slash expansion entirely), and
@@ -305,13 +310,13 @@ export function handlePromptRoutes(
               // Persist each attachment under .gg/uploads so files are inspectable
               // by the agent's tools, then prompt with the media as native blocks.
               const prepared = await prepareAttachments(ctx.cwd, attachments);
-              await ctx.session.promptWithAttachments(text, prepared);
+              await ctx.session.promptWithAttachments(text, prepared, { fromPhone });
             } else {
               // Pass the raw text straight through. AgentSession.prompt() is the
               // single source of truth for slash-command expansion (built-in +
               // `.gg/commands/*.md` custom), so the agent gets the right body
               // while the webview keeps showing the short `/name`.
-              await ctx.session.prompt(text);
+              await ctx.session.prompt(text, undefined, { fromPhone });
             }
           },
           () => ctx.autopilot,

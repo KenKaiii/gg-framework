@@ -459,7 +459,7 @@
     },
     {
       "name": "proof",
-      "description": "Record a Proof: a reviewable verdict with evidence (plan → steps → verdict → screenshots and videos) that reaches the app, the phone, Telegram and the PR. Use it when the user is away, before opening a PR, or when asked, and only for behaviour a user can see. Call stage \"plan\" with the checks first, then test (browser record()/note()/stop(), device, screenshots), then call the verdict with each step and the evidence paths. A verdict is pass only when every step passed and you attached evidence; otherwise report fail or partial honestly.",
+      "description": "Create a Proof of user-visible behaviour only when explicitly requested or when an environment note says the message came from the user's phone. A screenshot request alone needs no Proof. Call stage \"plan\" before testing, then report the verdict with each step and its evidence paths. Prefer screenshots. Record video only if requested or a phone Proof needs to show motion. Pass only when every step passed with evidence; otherwise report fail or partial.",
       "schema": {
         "type": "object",
         "properties": {
@@ -538,7 +538,7 @@
             "type": "string"
           },
           "evidence": {
-            "description": "Screenshot and video paths from browser/device",
+            "description": "Screenshot or video paths from browser/device",
             "maxItems": 12,
             "type": "array",
             "items": {
@@ -554,7 +554,7 @@
           "stage"
         ]
       },
-      "hash": "8c24642eb44fae73e0682df76abdd18ef653a102b3eabe5fe9b1ec17f51fccde"
+      "hash": "609b5743c87e581544b0a665954df3cf293f142e7b02a430f22599e0080fa72d"
     },
     {
       "name": "read",

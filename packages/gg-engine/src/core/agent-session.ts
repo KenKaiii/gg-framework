@@ -235,6 +235,7 @@ import {
   buildEnvDeltaMessage,
   buildKnowledgeUpdateMessage,
   buildLanguageUpdateMessage,
+  buildPhonePromptNote,
 } from "./env-delta.js";
 import { buildUserShellContextText } from "./user-shell-context.js";
 import { buildPlanStateMessage, samePlanState, type PlanPromptState } from "./plan-delta.js";
@@ -327,6 +328,7 @@ export interface SessionAttachment {
 
 /** Per-prompt run controls. */
 export interface PromptRunOptions {
+  fromPhone?: boolean;
   /** Offer the model no tools for this prompt. */
   disableTools?: boolean;
   /** Hold reasoning effort at the plan-mode ceiling for this prompt. */
@@ -839,6 +841,7 @@ export class AgentSession {
     text: string;
     attachments: SessionAttachment[];
     answeredAsk?: boolean;
+    fromPhone?: boolean;
     // Held for the next turn: never steered into the running one.
     next?: true;
   }> = [];
@@ -2209,7 +2212,11 @@ export class AgentSession {
    * agent can open them with its tools. Slash-command parsing is skipped —
    * attachments are always a direct conversational turn.
    */
-  async promptWithAttachments(text: string, attachments: SessionAttachment[]): Promise<void> {
+  async promptWithAttachments(
+    text: string,
+    attachments: SessionAttachment[],
+    options: PromptRunOptions = {},
+  ): Promise<void> {
     this.prewarmController?.abort();
     this.humanPromptSeq += 1;
     await this.settlePostTurnCompaction();
@@ -2227,7 +2234,7 @@ export class AgentSession {
     this.messages.push(userMessage);
     await this.persistMessage(userMessage);
     this.lastPersistedIndex = this.messages.length;
-    await this.runLoop();
+    await this.runLoop(options);
   }
 
   /** A typed reply's attachments as blocks for the question it answers (ask_user). */
@@ -2589,10 +2596,11 @@ export class AgentSession {
         ];
         return { role: "user", content: parts, provenance };
       });
-      steeringMessages.forEach((message, index) => {
-        const { id, text, answeredAsk } = queued[index]!;
+      const delivery = steeringMessages.flatMap((message, index) => {
+        const { id, text, answeredAsk, fromPhone } = queued[index]!;
         if (answeredAsk) this.askAnswerSteering.add(message);
         this.deliveringQueue.push({ id, text, content: message.content });
+        return fromPhone ? [message, buildPhonePromptNote()] : [message];
       });
       const userShell = this.takeUserShellContext();
       markEnvironmentTold();
@@ -2601,7 +2609,7 @@ export class AgentSession {
         ...(planNotice ? [planNotice] : []),
         ...(mcpNotice ? [mcpNotice] : []),
         ...(userShell ? [userShell] : []),
-        ...steeringMessages,
+        ...delivery,
         ...(notificationMessage ? [notificationMessage] : []),
       ];
     }
@@ -3056,6 +3064,14 @@ export class AgentSession {
       .reverse()
       .find((m) => m.role === "user" && m.provenance?.kind !== "notification");
     this.resetHookState(requestTextForRegrounding(lastUser));
+
+    // Claude Code sends the initial input before polling steering.
+    if (options.fromPhone) {
+      const note = buildPhonePromptNote();
+      this.messages.push(note);
+      await this.persistMessage(note);
+      this.lastPersistedIndex = this.messages.length;
+    }
 
     // A Claude subscription only connects through Claude Code; compaction stays ours.
     const claudeCode = await this.claudeCodeProcess();
@@ -4514,7 +4530,7 @@ export class AgentSession {
   queueMessage(
     text: string,
     attachments: SessionAttachment[] = [],
-    opts: { answeredAsk?: boolean; next?: boolean } = {},
+    opts: { answeredAsk?: boolean; next?: boolean; fromPhone?: boolean } = {},
   ): number {
     this.queueSeq += 1;
     this.userQueue.push({
@@ -4522,6 +4538,7 @@ export class AgentSession {
       text,
       attachments,
       ...(opts.answeredAsk ? { answeredAsk: true } : {}),
+      fromPhone: opts.fromPhone,
       ...(opts.next ? { next: true as const } : {}),
     });
     if (!opts.next) this.fireSteeringListeners();
@@ -4621,13 +4638,21 @@ export class AgentSession {
    *  Used by the sidecar to run a message that queued while autopilot was
    *  reviewing (no run in flight to steer it into) — unlike {@link drainQueue},
    *  attachments survive so queued media isn't silently dropped. */
-  takeNextQueuedMessage(): { text: string; attachments: SessionAttachment[] } | null {
+  takeNextQueuedMessage(): {
+    text: string;
+    attachments: SessionAttachment[];
+    fromPhone?: boolean;
+  } | null {
     const next = this.userQueue.shift();
     if (next === undefined) return null;
     // Strip the internal queue id: it exists only so clients can cancel a
     // specific pending message, and callers here feed the result straight into
     // a run.
-    return { text: next.text, attachments: next.attachments };
+    return {
+      text: next.text,
+      attachments: next.attachments,
+      ...(next.fromPhone ? { fromPhone: true } : {}),
+    };
   }
 
   /** Clear the queue, returning the combined text (to restore to the composer).
@@ -4982,11 +5007,7 @@ export class AgentSession {
     return environment;
   }
 
-  /**
-   * Whether the user is watching. The sidecar sets it per run (scheduled,
-   * Telegram, phone, Play, Goal, Fix all); the model hears a change as an
-   * appended env-delta note at its next turn, never a prompt rebuild.
-   */
+  // Unattended runs use an env-delta note, independent of individual phone messages.
   setUserAway(reason: UserAwayReason | null): void {
     this.userAway = reason ?? undefined;
   }

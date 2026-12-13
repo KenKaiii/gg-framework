@@ -125,15 +125,61 @@ describe("AgentSession environment drift", () => {
     const { session, internals } = await makeSession();
     try {
       const before = String(session.getMessages()[0]?.content ?? "");
-      session.setUserAway("telegram");
+      session.setUserAway("scheduled");
       const messages = internals.getHookSteeringMessages();
       expect(messages).toHaveLength(1);
-      expect(messages![0]!.content).toContain("The user is away (a Telegram message)");
+      expect(messages![0]!.content).toContain("The user is away (a scheduled run)");
       expect(internals.getHookSteeringMessages()).toBeNull();
       expect(String(session.getMessages()[0]?.content ?? "")).toBe(before);
       expect(before).not.toContain("The user is away");
       session.setUserAway(null);
-      expect(internals.getHookSteeringMessages()![0]!.content).toContain("The user is back");
+      expect(internals.getHookSteeringMessages()![0]!.content).toContain(
+        "unattended run has ended",
+      );
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("does not leak a queued phone command into a background prompt", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      session.queueMessage("/help", [], { fromPhone: true, next: true });
+      expect(internals.getHookSteeringMessages()).toBeNull();
+      const next = session.takeNextQueuedMessage()!;
+      expect(next.fromPhone).toBe(true);
+      await session.prompt(next.text, undefined, { fromPhone: next.fromPhone });
+      await session.prompt("Background task", {
+        source: "runtime",
+        kind: "automation",
+        visibility: "hidden",
+      });
+      expect(internals.getHookSteeringMessages()).toBeNull();
+      expect(JSON.stringify(session.getMessages().slice(1))).not.toMatch(
+        /paired phone|back and watching/,
+      );
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("marks only phone requests in mixed steering batches", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      session.queueMessage("phone one", [], { fromPhone: true });
+      session.queueMessage("desktop one");
+      session.queueMessage("phone two", [], { fromPhone: true });
+      session.queueMessage("desktop two");
+      const messages = internals.getHookSteeringMessages()!;
+      expect(messages.map((m) => m.content)).toEqual([
+        expect.stringContaining("phone one"),
+        expect.stringContaining("preceding user message only"),
+        expect.stringContaining("desktop one"),
+        expect.stringContaining("phone two"),
+        expect.stringContaining("preceding user message only"),
+        expect.stringContaining("desktop two"),
+      ]);
+      expect(internals.getHookSteeringMessages()).toBeNull();
     } finally {
       await session.dispose();
     }

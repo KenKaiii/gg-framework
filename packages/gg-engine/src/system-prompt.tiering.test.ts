@@ -283,11 +283,15 @@ describe("parallel tool-call steering", () => {
 });
 
 describe("visual proof steering", () => {
-  it("tells an agent with browser and proof to look before saying done", () => {
-    const steering = buildToolSteering(["bash", "browser", "proof"]);
-    expect(steering).toContain("look at it before saying done (`browser` screenshot");
-    expect(steering).toContain("end with `proof`");
-    expect(steering).not.toContain("`device`");
+  it.each([false, true])("checks UI without requiring video (device: %s)", (device) => {
+    const steering = buildToolSteering(["browser", "proof", ...(device ? ["device"] : [])]);
+    expect(steering).toContain("Check visible changes");
+    expect(steering).toContain("`browser`");
+    expect(steering).toContain("before saying done");
+    expect(steering).toContain("Use `proof` or record video only on explicit request");
+    expect(steering).toContain("environment note says the message came from the user's phone");
+    expect(steering).not.toMatch(/record a flow|user is away|before a PR/i);
+    if (!device) expect(steering).not.toContain("`device`");
   });
 
   it("names device when the app gives it, and stays silent without proof", () => {

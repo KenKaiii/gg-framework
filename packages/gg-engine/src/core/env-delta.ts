@@ -37,10 +37,20 @@ export function fingerprintEnvironment(env: SystemPromptEnvironment): string {
   });
 }
 
+// Phone origin belongs to one request, never to the session or the next run.
+export function buildPhonePromptNote(): Message {
+  return {
+    role: "user",
+    provenance: { source: "runtime", kind: "notification", visibility: "hidden" },
+    content:
+      "Environment note for the preceding user message only: it came from their paired phone. " +
+      "For visible changes requested in that message, load the proof skill and end with one Proof. " +
+      "Prefer screenshots; record video only if requested or needed to show behaviour screenshots cannot capture.",
+  };
+}
+
 const AWAY_LABEL: Record<UserAwayReason, string> = {
   scheduled: "a scheduled run",
-  telegram: "a Telegram message",
-  phone: "a message from their phone",
   play: "a Play job",
   goal: "a Goal",
   fix_all: "a Fix all run",
@@ -82,8 +92,8 @@ export function buildEnvDeltaMessage(
   if ((rendered.userAway ?? null) !== (current.userAway ?? null)) {
     lines.push(
       current.userAway
-        ? `- The user is away (${AWAY_LABEL[current.userAway]}) and won't watch this run. If you change something a user can see, end with a Proof (load the proof skill) so the result reaches them.`
-        : "- The user is back and watching: show screenshots of visible changes; a Proof only before a PR or when asked.",
+        ? `- The user is away (${AWAY_LABEL[current.userAway]}). Being away alone does not call for a Proof or video.`
+        : "- The previous unattended run has ended.",
     );
   }
 

@@ -152,16 +152,16 @@ A Code-mode window is one session on one project folder. You type in the compose
 - Ask GG to test your web app in the browser (for example "check the signup flow works"). It opens pages in its own browser, clicks, fills in forms and takes screenshots, and reports console errors and failed or slow requests.
 - It runs on this computer, so it can only reach pages this computer can reach, such as your local dev server.
 - GG can also drive a phone app on a booted iOS Simulator or Android emulator, or a desktop app's window. Taps on the iOS Simulator need idb (`pip install fb-idb`). On macOS, desktop windows need GG Coder allowed under System Settings → Privacy & Security → Screen Recording and Accessibility.
-- After a change you can see, GG takes a screenshot before saying it's done. For layout or theme changes it can show every width and light/dark in one grid, and for a visual fix a before/after side by side.
+- GG checks visible changes and can use screenshots as needed. For layout or theme changes it can show every width and light/dark in one grid, and for a visual fix a before/after side by side.
 
 ## Recordings and Proofs
 
 - Click a screenshot or a linked picture to open it in chat. Other local file links open in your default app. If the file can't be found, the app tells you.
 - On macOS 15 or newer, native window recordings include the selected app's sound, not the microphone. Screenshot-based recordings have no audio. Older silent recordings stay silent.
 
-- For a flow or an animation, GG records a short video: a cursor, a ripple where it clicks, zoom toward the action, captions for each step, and a title and end slide. Idle moments are cut short. The video shows in the chat with its poster and length; click it to play.
+- GG can record a flow or animation as a short video: a cursor, a ripple where it clicks, zoom toward the action, captions for each step, and a title and end slide. Idle moments are cut short. The video shows in the chat with its poster and length; click it to play.
 - A **Proof** is GG's verdict on a change you can see: the checks it planned, each step's result, and the screenshots and recordings that show it. It shows as one card in the chat that moves from **Planned** to **Passed**, **Failed** or **Partly passed**. **Open report** opens a single HTML page with everything in it, saved in the project's `.gg/proof` folder.
-- GG makes a Proof when you're away (a scheduled run, Telegram, your phone, Play, a Goal or Fix all), before opening a pull request, or when you ask. While you're watching it just shows screenshots. With Telegram serving, a Proof arrives there when the run ends: the verdict, a few screenshots and the clip.
+- GG automatically makes a Proof for visible changes only when you message from your paired phone. It uses screenshots unless the behaviour needs video. Otherwise, including scheduled runs and pull requests, GG makes a Proof or records video only when you ask for it.
 - A Proof only passes when every step passed and it has evidence; otherwise it says what failed.
 - After the first passing Proof in a project, GG may ask to save how it started and tested the app as a `test-this-app` skill, so the next run starts faster. It never writes passwords or keys into it.
 

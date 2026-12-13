@@ -1,7 +1,7 @@
 import type http from "node:http";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { awayReasonFor, handlePromptRoutes } from "./prompt-routes.js";
+import { handlePromptRoutes, promptContextFor } from "./prompt-routes.js";
 import type { SessionRouteContext } from "./route-context.js";
 
 function get(ctx: object, url: string): { handled: boolean; status: number; body: unknown } {
@@ -36,12 +36,18 @@ describe("GET /skills", () => {
   });
 });
 
-describe("awayReasonFor", () => {
-  it("marks scheduled and phone prompts as away, else keeps the session's reason", () => {
-    expect(awayReasonFor({ scheduled: true }, null)).toBe("scheduled");
-    expect(awayReasonFor({ origin: "phone" }, null)).toBe("phone");
-    expect(awayReasonFor(undefined, "play")).toBe("play");
-    expect(awayReasonFor({}, null)).toBeNull();
+describe("promptContextFor", () => {
+  it("keeps phone origin separate from unattended runs", () => {
+    expect(promptContextFor({ scheduled: true, origin: "phone" }, null)).toEqual({
+      userAway: "scheduled",
+      fromPhone: false,
+    });
+    expect(promptContextFor({ origin: "phone" }, null)).toEqual({
+      userAway: null,
+      fromPhone: true,
+    });
+    expect(promptContextFor(undefined, "play")).toEqual({ userAway: "play", fromPhone: false });
+    expect(promptContextFor({}, null)).toEqual({ userAway: null, fromPhone: false });
   });
 });
 

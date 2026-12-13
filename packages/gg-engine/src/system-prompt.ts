@@ -376,7 +376,7 @@ export const TLDR_RULES =
 
 /** Extra Environment-section facts that vary per session rather than per host. */
 /** Why nobody is watching a run; only ever told to the model as an env-delta note. */
-export type UserAwayReason = "scheduled" | "telegram" | "phone" | "play" | "goal" | "fix_all";
+export type UserAwayReason = "scheduled" | "play" | "goal" | "fix_all";
 
 export interface SystemPromptEnvironment {
   /**

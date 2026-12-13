@@ -169,8 +169,6 @@ export async function startServeMode(options: ServeModeOptions): Promise<ServeCo
       });
 
       await session.initialize();
-      // Telegram runs have nobody at the screen: the model learns it from an env-delta note.
-      session.setUserAway("telegram");
       log("INFO", "serve", `Session initialized for chat ${chatId}`, { cwd });
 
       const state: ChatState = {

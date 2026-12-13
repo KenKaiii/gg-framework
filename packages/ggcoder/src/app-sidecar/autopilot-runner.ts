@@ -416,10 +416,11 @@ export function createAutopilotRunner(ctx: AutopilotRunnerContext): AutopilotRun
         await ctx.runAgent(
           next.text,
           async () => {
+            const options = { fromPhone: next.fromPhone };
             if (next.attachments.length > 0) {
-              await ctx.session.promptWithAttachments(next.text, next.attachments);
+              await ctx.session.promptWithAttachments(next.text, next.attachments, options);
             } else {
-              await ctx.session.prompt(next.text);
+              await ctx.session.prompt(next.text, undefined, options);
             }
           },
           () => ctx.autopilot,
