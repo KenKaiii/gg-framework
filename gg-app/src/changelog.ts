@@ -22,6 +22,18 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.153.0",
+    date: "2026-12-13",
+    items: [
+      "I built `GG Home` so you can see what's working, what needs you and how much of your plan is left. Click the GG face to check in without closing your session.",
+      "Meet `Yaa`, your guide through first setup. I made permissions and AI sign-in optional so you can pick a projects folder and look around first.",
+      "You can scroll back to the very first question, even in a long chat. I kept your planning conversation in place after `Accept plan`, too, so you can reopen it and see why you made each call.",
+      "You can now tell the `Play` captain to stop one project's coder. I made sure the others keep working and your queued messages stay put.",
+      "I fixed when GG makes a `Proof` on its own. You'll get one for visible changes you request from your paired phone. Everywhere else, just ask when you want one.",
+      "Your window recordings can finally sound like your app. On `macOS 15` and newer, I added audio from the window's app and left your microphone out.",
+    ],
+  },
+  {
     version: "0.152.0",
     date: "2026-12-13",
     items: [
