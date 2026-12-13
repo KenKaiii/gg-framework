@@ -120,7 +120,10 @@ describe("synth cues", () => {
       createBiquadFilter = node;
       createOscillator = source;
       createBufferSource = source;
-      createBuffer = (_c: number, len: number) => ({ getChannelData: () => new Float32Array(len) });
+      createBuffer = (_c: number, len: number, rate: number) => ({
+        duration: len / rate,
+        getChannelData: () => new Float32Array(len),
+      });
     }
     vi.stubGlobal("AudioContext", Synth);
     const { playSynth } = await import("./ascii-sounds");

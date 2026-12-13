@@ -114,7 +114,7 @@ async function* runStream(
   const { system, input } = toResponsesInput(downgraded, {
     supportsImages: options.supportsImages,
     toolSearchLoads,
-    mapId: remapCallId,
+    mapId: createCallIdMapper(),
     ...(plan ? { toolNamespace: CHATGPT_PLAN_TOOL_NAMESPACE } : {}),
     // Stamped reasoning belongs to another transport (e.g. Grok's) and would
     // be rejected here; OpenAI's own items are never stamped.
@@ -292,21 +292,29 @@ async function* parseSSE(
  * dashes. Continued sessions can contain IDs from other transports/tools such
  * as `toolu_*` or `fc_tasks:153`.
  */
-function remapCallId(id: string, idMap: Map<string, string>): string {
-  const existing = idMap.get(id);
-  if (existing) return existing;
+function createCallIdMapper(): (id: string) => string {
+  const idMap = new Map<string, string>();
+  // Every issued ID reserves its spelling, even when it is itself a generated suffix.
+  const nextSuffix = new Map<string, number>();
+  return (id) => {
+    const existing = idMap.get(id);
+    if (existing) return existing;
 
-  const withPrefix =
-    id.startsWith("fc_") || id.startsWith("fc-") ? id : `fc_${id.replace(/^toolu_/, "")}`;
-  const sanitized = withPrefix.replace(/[^A-Za-z0-9_-]/g, "_");
-  let mapped = sanitized;
-  let suffix = 2;
-  const used = new Set(idMap.values());
-  while (used.has(mapped)) {
-    mapped = `${sanitized}_${suffix++}`;
-  }
-  idMap.set(id, mapped);
-  return mapped;
+    const withPrefix =
+      id.startsWith("fc_") || id.startsWith("fc-") ? id : `fc_${id.replace(/^toolu_/, "")}`;
+    const sanitized = withPrefix.replace(/[^A-Za-z0-9_-]/g, "_");
+    let mapped = sanitized;
+    let suffix = nextSuffix.get(sanitized);
+    if (suffix !== undefined) {
+      do {
+        mapped = `${sanitized}_${suffix++}`;
+      } while (nextSuffix.has(mapped));
+      nextSuffix.set(sanitized, suffix);
+    }
+    nextSuffix.set(mapped, 2);
+    idMap.set(id, mapped);
+    return mapped;
+  };
 }
 
 // ── Tool Conversion ────────────────────────────────────────

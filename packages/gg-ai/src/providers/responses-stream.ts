@@ -87,8 +87,8 @@ export async function* consumeResponsesEvents(
   >();
   let inputTokens = 0;
   let outputTokens = 0;
-  let cacheRead = 0;
-  let cacheWrite = 0;
+  let cacheRead: number | undefined;
+  let cacheWrite: number | undefined;
   // Whether any visible reasoning text has streamed yet — a section break is
   // only needed between sections, never before the first one.
   let thinkingTextEmitted = false;
@@ -408,9 +408,9 @@ export async function* consumeResponsesEvents(
           })
         | undefined;
       if (usage) {
-        cacheRead = usage.input_tokens_details?.cached_tokens ?? 0;
-        cacheWrite = usage.input_tokens_details?.cache_write_tokens ?? 0;
-        inputTokens = (usage.input_tokens ?? 0) - cacheRead - cacheWrite;
+        cacheRead = usage.input_tokens_details?.cached_tokens;
+        cacheWrite = usage.input_tokens_details?.cache_write_tokens;
+        inputTokens = (usage.input_tokens ?? 0) - (cacheRead ?? 0) - (cacheWrite ?? 0);
         outputTokens = usage.output_tokens ?? 0;
       }
     }
@@ -532,6 +532,9 @@ export async function* consumeResponsesEvents(
         ? "tool_use"
         : "end_turn";
 
+  // OpenAI distinguishes a reported zero from an absent counter; keep xAI's sparse usage.
+  const reportCounter = (value: number | undefined) =>
+    typeof value === "number" && (value > 0 || (ctx.provider === "openai" && value === 0));
   const streamResponse: StreamResponse = {
     message: {
       role: "assistant",
@@ -541,8 +544,8 @@ export async function* consumeResponsesEvents(
     usage: {
       inputTokens,
       outputTokens,
-      ...(cacheRead > 0 && { cacheRead }),
-      ...(cacheWrite > 0 && { cacheWrite }),
+      ...(reportCounter(cacheRead) && { cacheRead }),
+      ...(reportCounter(cacheWrite) && { cacheWrite }),
     },
   };
 
@@ -569,7 +572,7 @@ export function toResponsesInput(
   options: {
     supportsImages?: boolean;
     /** Rewrite a tool-call id into the server's id grammar; identity by default. */
-    mapId?: (id: string, idMap: Map<string, string>) => string;
+    mapId?: (id: string) => string;
     /** Whether a captured encrypted reasoning part may be replayed to this server. */
     keepReasoning: (part: RawContent) => boolean;
     /**
@@ -602,7 +605,6 @@ export function toResponsesInput(
         };
   let system: string | undefined;
   const input: unknown[] = [];
-  const idMap = new Map<string, string>();
   const loadedTools = new Set<string>();
   let toolLoads = 0;
 
@@ -653,8 +655,8 @@ export function toResponsesInput(
             !options.minimalAssistantItems || (native && !!itemId && itemId !== "undefined");
           input.push({
             type: "function_call",
-            ...(sendItemId ? { id: mapId(itemId ?? callId, idMap) } : {}),
-            call_id: mapId(callId, idMap),
+            ...(sendItemId ? { id: mapId(itemId ?? callId) } : {}),
+            call_id: mapId(callId),
             name: part.name,
             ...(options.toolNamespace ? { namespace: options.toolNamespace } : {}),
             arguments: JSON.stringify(part.args),
@@ -674,7 +676,7 @@ export function toResponsesInput(
         const text = toolResultText(result.content);
         input.push({
           type: "function_call_output",
-          call_id: mapId(callId, idMap),
+          call_id: mapId(callId),
           output: text.length > 0 ? text : "(see attached image)",
         });
         const loads = options.toolSearchLoads;

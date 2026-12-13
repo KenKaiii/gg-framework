@@ -31,6 +31,23 @@ describe("assessCacheHealth", () => {
     expect(health.low).toBe(false);
   });
 
+  it("does not warn about an OpenAI miss without an explicit read counter", () => {
+    const usage = { inputTokens: 100_000, outputTokens: 5, cacheWrite: 1_000 };
+    const route = { provider: "openai" } as const;
+    expect(assessCacheHealth(usage, route)).toMatchObject({ ratio: null, low: false });
+    expect(assessCacheHealth({ ...usage, cacheRead: 0 }, route)).toMatchObject({
+      ratio: 0,
+      low: true,
+    });
+  });
+
+  it("counts sparse zeroes on custom Chat Completions routes, but not on a ChatGPT plan", () => {
+    const usage = { inputTokens: 100_000, outputTokens: 5 };
+    const route = { provider: "openai", baseUrl: "https://custom.example/v1" } as const;
+    expect(assessCacheHealth(usage, route)).toMatchObject({ ratio: 0, low: true });
+    expect(assessCacheHealth(usage, { ...route, accountId: "plan" }).ratio).toBeNull();
+  });
+
   it("flags the GLM pattern: large prompt, almost nothing served from cache", () => {
     // Incident shape: 200K prompt, zero cache read
     const health = assessCacheHealth({ inputTokens: 200_000, outputTokens: 500 });

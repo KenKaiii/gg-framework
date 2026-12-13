@@ -1,5 +1,5 @@
 // Core entry point
-export { stream, localWireModelId } from "./stream.js";
+export { stream, localWireModelId, usesOpenAIResponses } from "./stream.js";
 export { LOCAL_NO_API_KEY, localBearerKey } from "./local-api-key.js";
 export {
   FAST_MODE_SUFFIX,

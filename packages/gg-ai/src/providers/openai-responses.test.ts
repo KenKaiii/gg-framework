@@ -247,6 +247,67 @@ describe("streamOpenAIResponses", () => {
     );
   });
 
+  it.each([undefined, "acct"])(
+    "keeps colliding call and item IDs stable on retry (account %s)",
+    async (accountId) => {
+      const ids = ["toolu_a:b", "fc_a_b_2", "a.b", "fc_a_b", "fc_a_b_3", "call|fc_call"];
+      const expected = ["fc_a_b", "fc_a_b_2", "fc_a_b_3", "fc_a_b_4", "fc_a_b_3_2", "fc_call_2"];
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ error: { code: "invalid_encrypted_content" } }), {
+            status: 400,
+          }),
+        )
+        .mockResolvedValueOnce(createSseResponse([{ type: "response.completed", response: {} }]));
+      vi.stubGlobal("fetch", fetchMock);
+      await streamOpenAIResponses({
+        provider: "openai",
+        model: "gpt-5.4",
+        apiKey: "test",
+        accountId,
+        messages: [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "raw",
+                data: {
+                  type: "reasoning",
+                  id: "rs_1",
+                  encrypted_content: "encrypted",
+                  summary: [],
+                },
+              },
+              ...ids.map((id) => ({ type: "tool_call" as const, id, name: "read", args: {} })),
+            ],
+          },
+          {
+            role: "tool",
+            content: ids.map((toolCallId) => ({
+              type: "tool_result" as const,
+              toolCallId,
+              content: "ok",
+            })),
+          },
+        ],
+      }).response;
+      const first = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(first.input.shift().type).toBe("reasoning");
+      for (const [i, call_id] of expected.entries()) {
+        expect(first.input[i]).toMatchObject({
+          id: i === ids.length - 1 ? "fc_call" : call_id,
+          call_id,
+        });
+        expect(first.input[i + ids.length]).toMatchObject({
+          type: "function_call_output",
+          call_id,
+        });
+      }
+      expect(fetchMock.mock.calls[1][1].body).toBe(JSON.stringify(first));
+    },
+  );
+
   it("does not send an output token cap because the ChatGPT Codex backend rejects it", async () => {
     vi.stubGlobal(
       "fetch",
@@ -604,6 +665,36 @@ describe("streamOpenAIResponses", () => {
     await expect(result.response).rejects.toThrow("when no tools are configured");
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      details: { cached_tokens: 0, cache_write_tokens: 0 },
+      expected: { cacheRead: 0, cacheWrite: 0 },
+    },
+    { details: { cache_write_tokens: 4 }, expected: { cacheWrite: 4 } },
+    { details: { cached_tokens: null }, expected: {} },
+    { details: undefined, expected: {} },
+  ])(
+    "preserves reported OpenAI zeros but not missing counters: $details",
+    async ({ details, expected }) => {
+      const usage = { input_tokens: 20, output_tokens: 2, input_tokens_details: details };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => createSseResponse([{ type: "response.completed", response: { usage } }])),
+      );
+      const result = streamOpenAIResponses({
+        provider: "openai",
+        model: "gpt-5.4",
+        apiKey: "test",
+        messages: [{ role: "user", content: "hi" }],
+      });
+      expect((await result.response).usage).toStrictEqual({
+        inputTokens: 20 - (details?.cache_write_tokens ?? 0),
+        outputTokens: 2,
+        ...expected,
+      });
+    },
+  );
 
   it("reports GPT-5.6 cache reads and writes separately from uncached input", async () => {
     vi.stubGlobal(

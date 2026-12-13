@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   opensTurn,
+  usesOpenAIResponses,
   type CacheRetention,
   type Message,
   type PreparedContext,
@@ -21,6 +22,7 @@ function digest(value: unknown): string {
 }
 
 interface RequestSnapshot {
+  openAIResponses: boolean;
   messages: string[];
   settings: string;
   route: string;
@@ -78,7 +80,7 @@ export interface CacheContextReport {
 
 export interface CacheUsageReport extends CacheContextReport {
   promptTokens: number;
-  cacheRead: number;
+  cacheRead: number | null;
   cacheWrite: number;
   comparison: "first_request" | "compaction" | "route_changed" | "cache_unreported" | "comparable";
   /** Upper-bound proxy for repeated input not read from cache, not proven avoidable waste. */
@@ -146,7 +148,13 @@ export class CacheDiagnostics {
   prepare(context: PreparedContext, input: CacheRequestObservation): CacheContextReport {
     const started = performance.now();
     const previous = this.completed;
+    const route = {
+      provider: input.provider,
+      baseUrl: routeField(input.route, "baseUrl"),
+      accountId: routeField(input.route, "accountId"),
+    };
     const snapshot: RequestSnapshot = {
+      openAIResponses: usesOpenAIResponses(route),
       messages: context.messages.map((message) =>
         digest({ role: message.role, content: message.content }),
       ),
@@ -160,11 +168,9 @@ export class CacheDiagnostics {
       at: input.at,
       touch: (() => {
         const policy = resolveCacheTtl({
-          provider: input.provider,
+          ...route,
           model: input.model,
           cacheRetention: input.cacheRetention,
-          baseUrl: routeField(input.route, "baseUrl"),
-          accountId: routeField(input.route, "accountId"),
         });
         return policy ? { provider: input.provider, model: input.model, policy } : null;
       })(),
@@ -244,7 +250,10 @@ export class CacheDiagnostics {
     const cacheRead = usage.cacheRead ?? 0;
     const cacheWrite = usage.cacheWrite ?? 0;
     const routeChanged = previous !== undefined && previous.route !== snapshot.route;
-    const hasCache = cacheRead + cacheWrite > 0 || (!routeChanged && this.reportedCache);
+    // Chat Completions omits zeroes, but OpenAI Responses reports them explicitly.
+    const hasCache = snapshot.openAIResponses
+      ? usage.cacheRead != null
+      : cacheRead + cacheWrite > 0 || (!routeChanged && this.reportedCache);
     const comparison = !previous?.usage
       ? "first_request"
       : this.edits.has("compaction")
@@ -269,7 +278,7 @@ export class CacheDiagnostics {
     return {
       ...report,
       promptTokens: promptTokens(usage),
-      cacheRead,
+      cacheRead: snapshot.openAIResponses && !hasCache ? null : cacheRead,
       cacheWrite,
       comparison,
       reprocessedPromptTokensEstimate: reprocessed,

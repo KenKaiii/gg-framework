@@ -602,7 +602,7 @@ export function createBashTool(
       // "Never by name or pattern" moved here from the lean skill, which only
       // loads for perf work: a pattern kill took down the host daemon and every
       // sibling session.
-      "never `&`, nohup or sleep. Leave servers running. Kill by exact PID, never by name or pattern (pkill, killall, taskkill /IM): you run inside a host process.",
+      "never `&`, nohup or sleep. Leave servers running. Kill by exact PID, never by name or pattern (shared host: no pkill, killall or taskkill /IM).",
     parameters: BashParams,
     executionMode: "sequential",
     async execute(args, context) {

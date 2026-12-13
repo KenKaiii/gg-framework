@@ -1,6 +1,7 @@
 import { ZodError, prettifyError } from "zod";
 import {
   stream,
+  usesOpenAIResponses,
   EventStream,
   GGAIError,
   ResponseStalledError,
@@ -583,7 +584,7 @@ const CACHE_HEALTH_LOW_RATIO = 0.5; // less than half served from cache on a lar
 
 export interface CacheHealth {
   /** Served-from-cache share of the prompt, or null when the prompt is too
-   *  small for the ratio to matter. */
+   *  small for the ratio to matter or OpenAI Responses did not report reads. */
   ratio: number | null;
   promptTokens: number;
   cacheRead: number;
@@ -591,12 +592,18 @@ export interface CacheHealth {
 }
 
 /** Per-turn prompt-cache health from normalized provider usage. */
-export function assessCacheHealth(usage: Usage): CacheHealth {
+export function assessCacheHealth(
+  usage: Usage,
+  route?: Pick<AgentOptions, "provider" | "baseUrl" | "accountId">,
+): CacheHealth {
   const input = usage.inputTokens ?? 0;
   const cacheRead = usage.cacheRead ?? 0;
   const cacheWrite = usage.cacheWrite ?? 0;
   const promptTokens = input + cacheRead + cacheWrite;
-  if (promptTokens < CACHE_HEALTH_MIN_PROMPT_TOKENS) {
+  if (
+    promptTokens < CACHE_HEALTH_MIN_PROMPT_TOKENS ||
+    (usage.cacheRead == null && route && usesOpenAIResponses(route))
+  ) {
     return { ratio: null, promptTokens, cacheRead, low: false };
   }
   const ratio = cacheRead / promptTokens;
@@ -902,6 +909,7 @@ export async function* agentLoop(
 
       // ── Call LLM with overflow recovery ──
       let response;
+      let liveAccountId = options.accountId;
       // Per-attempt abort controller: allows idle timeout to abort the stream
       // without affecting the caller's signal. The caller's abort is forwarded.
       const streamController = new AbortController();
@@ -1041,7 +1049,6 @@ export async function* agentLoop(
         // failure is not fatal here: fall back to the captured credential and
         // let the provider report the real auth error.
         let liveApiKey = options.apiKey;
-        let liveAccountId = options.accountId;
         if (options.resolveCredentials) {
           try {
             const fresh = await options.resolveCredentials();
@@ -1873,7 +1880,11 @@ export async function* agentLoop(
       // Per-turn prompt-cache health. This is the evidence that decides
       // which providers need a latency cap in resolveCompactionPolicy: a
       // large prompt consistently served mostly uncached is the GLM pattern.
-      const cacheHealth = assessCacheHealth(response.usage);
+      const cacheHealth = assessCacheHealth(response.usage, {
+        provider: options.provider,
+        baseUrl: options.baseUrl,
+        accountId: liveAccountId,
+      });
       if (cacheHealth.ratio !== null) {
         diag("cache_health", {
           promptTokens: cacheHealth.promptTokens,

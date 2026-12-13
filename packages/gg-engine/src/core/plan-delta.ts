@@ -36,9 +36,7 @@ export async function buildPlanStateMessage(
   if (current.planMode) {
     parts.push(renderPlanModeSection(reachableTools));
   } else {
-    parts.push(
-      "## Plan Mode (OFF)\n\nPlan mode has ended: ignore any earlier Plan Mode instructions; normal edits and tools are allowed again.",
-    );
+    parts.push("## Plan Mode (OFF)\n\nPlan mode has ended. Normal tool and edit rules apply.");
   }
   const approved = await renderApprovedPlanSection(current.approvedPlanPath);
   if (approved) {
@@ -50,8 +48,7 @@ export async function buildPlanStateMessage(
     role: "user",
     provenance: { source: "runtime", kind: "notification", visibility: "hidden" },
     content:
-      "Plan state update. These instructions changed after your system prompt was written and " +
-      "supersede it and any earlier plan update:\n\n" +
+      "Plan state update. Replace only prior planning instructions with the following:\n\n" +
       parts.join("\n\n") +
       "\n\nDo not restate this note; just proceed.",
   };

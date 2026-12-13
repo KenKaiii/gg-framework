@@ -11,7 +11,7 @@ const ULTRA_ORCHESTRATION_PROMPT =
 
 const EXPLICIT_ORCHESTRATION_PROMPT =
   `${ASYNC_ORCHESTRATION_MARKER}` +
-  `Use spawn_agent and the async agent controls only when the user or applicable project/skill instructions explicitly request delegation. Start independent children before waiting, avoid overlapping file edits, and collect required results before finalizing.`;
+  `Use spawn_agent and async controls only when the user or applicable project/skill instructions explicitly request delegation. Launch independent children together, keep edits disjoint and collect required results.`;
 
 export const OPENAI_SKILL_MARKER = "\n\n## Skill loading\n";
 
@@ -22,8 +22,8 @@ export const OPENAI_SKILL_MARKER = "\n\n## Skill loading\n";
 // On `explore` Luna searched in up to 6 narrow rounds where Haiku used 1-2.
 const OPENAI_SKILL_PROMPT =
   `${OPENAI_SKILL_MARKER}` +
-  "Load a skill only for that skill's specific kind of work; ordinary features, bug fixes, refactors and renames need none.\n" +
-  "Find code with one broad search, then read all relevant hits in one response.";
+  "Unless explicitly in scope, ordinary features, bug fixes, refactors and renames need none.\n" +
+  "Start with one broad search; batch targeted reads.";
 
 /**
  * Re-render the model-dependent end of a system prompt: OpenAI skill-loading

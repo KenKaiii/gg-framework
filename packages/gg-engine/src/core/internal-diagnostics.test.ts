@@ -20,6 +20,7 @@ vi.mock("../config.js", async (orig) => {
 import {
   SessionDiagnosticsRecorder,
   aggregateRecentDiagnostics,
+  summarizeRecord,
   createDiagnoseCommand,
   diagnosticsSessionsDir,
   isInternalDiagnosticsEnabled,
@@ -167,6 +168,47 @@ describe("SessionDiagnosticsRecorder", () => {
     expect(snapshot.truncations).toEqual([{ reason: "max_tokens", continued: true }]);
   });
 
+  it("counts writes in total input and calculates reuse only where reads were reported", () => {
+    const rec = recorder();
+    for (const [i, usage] of [
+      { cacheRead: 600, cacheWrite: 200 },
+      { cacheRead: 0 },
+      { cacheWrite: 500 },
+    ].entries()) {
+      rec.recordTurnMetric({
+        turn: i + 1,
+        stopReason: "end_turn",
+        usage: { inputTokens: 200, outputTokens: 1, ...usage },
+        timing: { providerDurationMs: 500 },
+      });
+    }
+    for (const text of [rec.summary(), aggregateRecentDiagnostics(10).report]) {
+      expect(text).toContain("1900 prompt");
+      expect(text).toContain("50% on reporting turns");
+      expect(text).toContain("2/3 retained turns");
+    }
+  });
+
+  it("keeps full totals but does not infer zero reads from absent legacy counters", async () => {
+    const record = recorder().snapshotForTests();
+    Object.assign(record.totals, { turns: 501, inputTokens: 4000, cacheRead: 1000 });
+    Reflect.deleteProperty(record.totals, "cacheWrite");
+    record.turns.push({
+      turn: 501,
+      stopReason: "end_turn",
+      inputTokens: 100,
+      outputTokens: 1,
+      providerDurationMs: 2,
+    });
+    await mkdir(tmpDir, { recursive: true });
+    await writeFile(path.join(tmpDir, "legacy.json"), JSON.stringify(record));
+    for (const text of [summarizeRecord(record), aggregateRecentDiagnostics(10).report]) {
+      expect(text).toContain("5000 prompt");
+      expect(text).toContain("reuse unknown");
+      expect(text).toContain("0/1 retained turns");
+    }
+  });
+
   it("summary() is agent-readable and includes cache reuse", () => {
     const bus = new EventBus();
     const rec = recorder();
@@ -226,6 +268,7 @@ describe("aggregateRecentDiagnostics + /diagnose", () => {
 
     const { report, sessionCount } = aggregateRecentDiagnostics(10);
     expect(sessionCount).toBe(2);
+    expect(report).toContain("90% on reporting turns (reads reported for 1/2 retained turns)");
     expect(report).toContain("grep");
     expect(report).toContain("5\u00d7"); // clustered error count surfaced
     expect(report.toLowerCase()).toContain("repeat");

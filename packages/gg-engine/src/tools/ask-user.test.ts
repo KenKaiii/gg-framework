@@ -26,27 +26,19 @@ function harness() {
 }
 
 describe("ask_user", () => {
-  // The routing rule is about WHETHER a question exists, not how weighty it is.
-  // Scoping the tool to "blocking decisions" left soft closers ("want me to
-  // also…?") with nowhere legal to go: the system prompt bans a written asking
-  // line whenever this tool is registered, so a narrow description pushed the
-  // model back into prose and the user lost the clickable card. The opposite
-  // failure matters just as much: the description must not read as an
-  // obligation to ask something every turn.
-  it("routes soft follow-up offers through the card, not just blocking decisions", async () => {
+  it("reserves the card for decisions blocking requested work, not follow-up offers", async () => {
     const { description } = createAskUserTool(vi.fn());
     expect(description).toContain("instead of a prose question");
-    // Chat and Goals see only this description, so the short lead-in rule lives here too.
+    // Chat and Goals see the tool description without Code's reply rules.
+    expect(description).toContain("only when requested work needs a user decision");
+    expect(description).toContain("Never for discussion or lookup");
     expect(description).toContain("if they asked something, answer it in full first");
     expect(description).not.toContain("one to three");
-    // The routing rule now lives in the system prompt (rendered whenever this
-    // tool is registered) rather than repeated in the schema.
     const prompt = await buildSystemPrompt(os.tmpdir(), undefined, false, undefined, ["ask_user"]);
     expect(prompt).toContain("While the user is asking or discussing, answer and stop");
     expect(prompt).toContain("is an `ask_user` call");
     // …and never manufactures a question when none exists.
     expect(prompt).toContain("No question? Just end.");
-    // The old blocked-only scoping must be gone, not merely softened.
     expect(description).not.toContain("ask once, at the point you are blocked");
   });
 

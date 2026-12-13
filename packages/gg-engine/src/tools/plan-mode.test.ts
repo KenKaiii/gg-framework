@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createTools } from "./index.js";
-import { buildSystemPrompt } from "../system-prompt.js";
+import { buildSystemPrompt, renderPlanModeSection } from "../system-prompt.js";
+import { buildPlanStateMessage } from "../core/plan-delta.js";
 
 async function makeTempDir(): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), "gg-plan-mode-"));
@@ -14,6 +15,26 @@ function toolContext(): { signal: AbortSignal; toolCallId: string } {
 }
 
 describe("plan mode", () => {
+  it("keeps fresh and mid-session planning read-only without overriding other rules", async () => {
+    const tools = ["read", "bash", "write", "enter_plan", "exit_plan"];
+    const active = { planMode: true, approvedPlanPath: undefined };
+    const inactive = { ...active, planMode: false };
+    const prompt = await buildSystemPrompt(os.tmpdir(), [], true, undefined, tools);
+    const update = await buildPlanStateMessage(inactive, active, tools);
+    const plan = renderPlanModeSection(tools);
+    expect(prompt).toContain(plan);
+    expect(update?.content).toContain(plan);
+    expect(update?.content).toContain("Replace only prior planning instructions");
+    expect(await buildPlanStateMessage(active, active, tools)).toBeNull();
+    expect(plan).toContain("Defer implementation until approval");
+    expect(plan).toContain("no mutating bash");
+    expect(plan).toContain("only read-only helpers");
+    expect(plan).toContain("verification commands and expected results");
+    expect(plan).toContain("flat numbered list");
+    expect(prompt).toContain("Outside Plan Mode: Call `enter_plan`");
+    expect(plan.length).toBeLessThan(750);
+  });
+
   it("registers plan transition tools when callbacks are supplied", async () => {
     const { tools, processManager } = await createTools(os.tmpdir(), {
       onEnterPlan: () => {},

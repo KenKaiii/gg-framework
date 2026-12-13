@@ -282,7 +282,7 @@ export function useAgentLoop(
     ) => void;
     /** Polled when the agent would otherwise stop. Return a user message to
      *  inject and continue the loop (e.g. "continue with the next plan step"). */
-    getFollowUpMessages?: () => Message[] | null;
+    getFollowUpMessages?: AgentOptions["getFollowUpMessages"];
   },
 ): UseAgentLoopReturn {
   const onComplete = callbacks?.onComplete;

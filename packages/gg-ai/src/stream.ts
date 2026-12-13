@@ -66,7 +66,7 @@ providerRegistry.register("openai", {
   stream: (options) => {
     // OpenAI itself — the ChatGPT plan (accountId) or an API key — rides the
     // Responses API; a custom OpenAI-compatible server stays on Chat Completions.
-    if (options.accountId || isOpenAIHost(options.baseUrl)) {
+    if (usesOpenAIResponses(options)) {
       return streamOpenAIResponses(options);
     }
     return streamOpenAI(options);
@@ -281,8 +281,14 @@ providerRegistry.register("local", {
     ),
 });
 
-function isOpenAIHost(baseUrl: string | undefined): boolean {
-  if (!baseUrl) return true;
+export function usesOpenAIResponses(route: {
+  provider: string;
+  baseUrl?: string;
+  accountId?: string;
+}): boolean {
+  if (route.provider !== "openai") return false;
+  const { baseUrl, accountId } = route;
+  if (accountId || !baseUrl) return true;
   try {
     return new URL(baseUrl).hostname === "api.openai.com";
   } catch {

@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import { killProcessTree } from "../utils/process.js";
 import { getSafeToolEnv } from "../tools/safe-env.js";
 import { resolveShell, type ShellResolution } from "./shell.js";
-import type { AgentNotificationQueue } from "./agent-notifications.js";
+import { processLabel, type AgentNotificationQueue } from "./agent-notifications.js";
 
 export interface BackgroundProcess {
   id: string;
@@ -18,6 +18,9 @@ export interface BackgroundProcess {
   startedAt: number;
   exitCode: number | null;
   lastReadOffset: number;
+  // An empty read counts, but a read started while running cannot acknowledge an exit.
+  lastReadState?: "running" | "exited";
+  stopRequested?: boolean;
   /** Unread wake, retained even if it fired before task_output waited. */
   wakeReason?: WakeReason;
   /** Log offset the wake is about. A read that reaches it consumes the wake;
@@ -332,9 +335,6 @@ export class ProcessManager {
   private wakeStates = new Map<string, WakeState>();
   /** Log size at the last emitted checkpoint, so a quiet process stays quiet. */
   private watchedSizes = new Map<string, number>();
-  /** Processes the agent or host is deliberately stopping: their non-zero exit
-   *  is the stop working, not news, so it must not raise an urgent alert. */
-  private stopping = new Set<string>();
   /** Timestamp of the last retention sweep; 0 means "never swept". */
   private lastPruneAt = 0;
   private readonly ledgerId = crypto.randomUUID().slice(0, 8);
@@ -606,7 +606,8 @@ export class ProcessManager {
   /** Stat the log once and cache its size on the record. Returns 0 if unreadable. */
   private async refreshLogSize(proc: BackgroundProcess): Promise<number> {
     try {
-      proc.logSize = (await fsp.stat(proc.logFile)).size;
+      const { size } = await fsp.stat(proc.logFile);
+      proc.logSize = Math.max(proc.logSize, size);
     } catch {
       // Log may be gone (pruned, or never created); keep the last known size.
     }
@@ -619,56 +620,59 @@ export class ProcessManager {
     if (!queue) return false;
     const size = await this.refreshLogSize(proc);
     const previous = this.watchedSizes.get(proc.id) ?? 0;
-    if (size <= previous) return false;
+    if (size <= previous || size <= proc.lastReadOffset) return false;
     if (proc.exitCode !== null) return false;
 
-    const tail = await this.readTail(proc.logFile, size);
+    const tail = await this.readTail(proc, size);
     // The tail read can race a dispose: a wake rule firing (its declared
     // signal outranks generic progress) or the process exiting (the terminal
     // notification owns that case). An enqueue after that would supersede
     // that notification in the latest-only queue, so a disposed watcher
     // stays silent.
-    if (!this.watchers.has(proc.id)) return false;
+    if (!this.watchers.has(proc.id) || size <= proc.lastReadOffset) return false;
     this.watchedSizes.set(proc.id, size);
     queue.enqueue(
       "process",
       proc.id,
-      `Background process ${proc.id} (${proc.command}) is still running after ` +
+      `Background process ${processLabel(proc)} is still running after ` +
         `${formatElapsed(Date.now() - proc.startedAt)}, ${size} bytes logged` +
         `${tail ? `. Latest: ${tail}` : ""}`,
+      { processOffset: size },
     );
     return true;
   }
 
-  private notifyExit(proc: BackgroundProcess): void {
+  private async notifyExit(proc: BackgroundProcess): Promise<void> {
     const queue = this.ops.notifications;
     if (!queue) return;
-    // A failed exit is news the agent must act on; a deliberate stop is not.
-    const urgent = proc.exitCode !== 0 && !this.stopping.has(proc.id);
-    void (async () => {
-      const size = proc.logSize;
-      const tail = size > 0 ? await this.readTail(proc.logFile, size) : "";
-      queue.enqueue(
-        "process",
-        proc.id,
-        `Background process ${proc.id} (${proc.command}) exited with code ${proc.exitCode} ` +
-          `after ${formatElapsed(Date.now() - proc.startedAt)}` +
-          `${tail ? `. Last output: ${tail}` : ""}. ` +
-          `Read it with task_output id="${proc.id}".`,
-        { terminal: true, urgent },
-      );
-    })();
+    const size = proc.logSize;
+    const tail = await this.readTail(proc, size);
+    // task_output can finish either before the exit stat or during this tail read.
+    if (proc.lastReadState === "exited" && proc.lastReadOffset >= size) return;
+    const urgent = proc.exitCode !== 0 && !proc.stopRequested;
+    queue.enqueue(
+      "process",
+      proc.id,
+      `Background process ${processLabel(proc)} exited with code ${proc.exitCode} ` +
+        `after ${formatElapsed(Date.now() - proc.startedAt)}` +
+        `${tail ? `. Last output: ${tail}` : ""}. ` +
+        `Read it with task_output id="${proc.id}".`,
+      { terminal: true, urgent, processOffset: size },
+    );
   }
 
   /** Read the trailing bytes of a log without loading the whole file. */
-  private async readTail(logFile: string, size: number): Promise<string> {
-    const start = Math.max(0, size - CHECKPOINT_TAIL_CHARS * 4);
+  private async readTail(proc: BackgroundProcess, size: number): Promise<string> {
+    const start = Math.max(proc.lastReadOffset, size - CHECKPOINT_TAIL_CHARS * 4);
+    if (start >= size) return "";
     try {
-      const fh = await fsp.open(logFile, "r");
+      const fh = await fsp.open(proc.logFile, "r");
       try {
         const buf = Buffer.alloc(size - start);
         const { bytesRead } = await fh.read(buf, 0, buf.length, start);
-        return tailDigest(buf.subarray(0, bytesRead).toString("utf-8"));
+        return tailDigest(
+          buf.subarray(Math.max(0, proc.lastReadOffset - start), bytesRead).toString("utf-8"),
+        );
       } finally {
         await fh.close();
       }
@@ -791,7 +795,7 @@ export class ProcessManager {
         queue.enqueue(
           "process",
           proc.id,
-          `Background process ${proc.id} (${proc.command}) produced output matching your wake ` +
+          `Background process ${processLabel(proc)} produced output matching your wake ` +
             `pattern /${pattern.source}/: ${boundedLine(line)}. Still running — ` +
             `task_output id="${proc.id}" for full context.`,
         );
@@ -831,7 +835,7 @@ export class ProcessManager {
           queue?.enqueue(
             "process",
             proc.id,
-            `Background process ${proc.id} (${proc.command}) ${what}: ` +
+            `Background process ${processLabel(proc)} ${what}: ` +
               `${shown}. Still running — read it with task_output id="${proc.id}", ` +
               `then fix the cause, stop it, or keep waiting if the failure is expected.`,
             { urgent: true },
@@ -854,14 +858,14 @@ export class ProcessManager {
     ) {
       state.silenceFired = true;
       this.disposeProgressWatcher(proc.id);
-      const tail = await this.readTail(proc.logFile, size);
+      const tail = await this.readTail(proc, size);
       if (gone()) return;
       queue.enqueue(
         "process",
         proc.id,
-        `Background process ${proc.id} (${proc.command}) has produced no output for ` +
+        `Background process ${processLabel(proc)} has produced no output for ` +
           `${Math.round((Date.now() - state.lastGrowthAt) / 1000)}s — it may be stalled` +
-          `${tail ? `. Last output: ${tail}` : " (no output so far)"}. ` +
+          `${tail ? `. Last output: ${tail}` : size ? "" : " (no output so far)"}. ` +
           `Check task_output id="${proc.id}" and decide whether to wait, send input, or stop it.`,
       );
       this.fireWake(proc, "silence", size);
@@ -975,19 +979,30 @@ export class ProcessManager {
       };
     }
 
+    const exited = proc.exitCode !== null;
     const offset = fromStart ? 0 : proc.lastReadOffset;
     let output = "";
 
     try {
-      const stat = await fsp.stat(proc.logFile);
-      proc.logSize = stat.size;
-      if (stat.size > offset) {
-        const buf = Buffer.alloc(stat.size - offset);
+      const { size } = await fsp.stat(proc.logFile);
+      proc.logSize = Math.max(proc.logSize, size);
+      let readTo = offset;
+      if (size > offset) {
+        const buf = Buffer.alloc(size - offset);
         const fh = await fsp.open(proc.logFile, "r");
-        const { bytesRead } = await fh.read(buf, 0, buf.length, offset);
-        await fh.close();
-        output = buf.subarray(0, bytesRead).toString("utf-8");
-        proc.lastReadOffset = offset + bytesRead;
+        try {
+          const { bytesRead } = await fh.read(buf, 0, buf.length, offset);
+          output = buf.subarray(0, bytesRead).toString("utf-8");
+          readTo += bytesRead;
+        } finally {
+          await fh.close();
+        }
+      }
+      proc.lastReadOffset = Math.max(proc.lastReadOffset, readTo);
+      if (readTo >= size) {
+        if (exited) proc.lastReadState = "exited";
+        else proc.lastReadState ??= "running";
+        this.ops.notifications?.acknowledgeProcess(id, readTo, exited);
       }
       // Consume the wake only once this read covers what it is about: a wake
       // that fired while the read was in flight, for output past it, stays.
@@ -1062,7 +1077,6 @@ export class ProcessManager {
       return `Process ${id} already exited (code ${proc.exitCode})`;
     }
     if (proc.pid <= 0) return `Process ${id} failed to start`;
-    this.stopping.add(id);
 
     const isWindows = (this.ops.platform ?? process.platform) === "win32";
     if (isWindows) {
@@ -1082,6 +1096,7 @@ export class ProcessManager {
       }
     }
 
+    proc.stopRequested = true;
     // Wait up to 5s, then hard-kill a surviving tree.
     const exited = await new Promise<boolean>((resolve) => {
       const timeout = setTimeout(() => resolve(false), 5000);
@@ -1093,6 +1108,7 @@ export class ProcessManager {
 
     if (!exited) {
       if (isWindows) {
+        delete proc.stopRequested;
         return `Failed to stop process ${id}: it did not exit within 5 seconds and may still be running.`;
       }
       stopProcessTree(proc.pid, this.ops);
@@ -1101,13 +1117,26 @@ export class ProcessManager {
     return `Process ${id} stopped`;
   }
 
+  async listForCompletion(runStartedAt: number): Promise<BackgroundProcess[]> {
+    const processes = this.list();
+    // Only an empty read can hide first output written since the last watcher tick.
+    const silent = processes.filter(
+      (proc) =>
+        proc.startedAt >= runStartedAt &&
+        proc.exitCode === null &&
+        proc.lastReadState === "running" &&
+        proc.logSize === 0,
+    );
+    await Promise.all(silent.map((proc) => this.refreshLogSize(proc)));
+    return processes;
+  }
+
   list(): BackgroundProcess[] {
     // Prune completed processes older than 5 minutes to prevent Map growth
     const cutoff = Date.now() - 5 * 60 * 1000;
     for (const [id, proc] of this.processes) {
       if (proc.exitCode !== null && !this.children.has(id) && proc.startedAt < cutoff) {
         this.processes.delete(id);
-        this.stopping.delete(id);
         this.disposeWatcher(id);
       }
     }
@@ -1117,7 +1146,7 @@ export class ProcessManager {
   shutdownAll(): void {
     for (const [id, proc] of this.processes) {
       if (this.children.has(id)) {
-        this.stopping.add(id);
+        proc.stopRequested = true;
         stopProcessTree(proc.pid, this.ops);
         proc.exitCode = proc.exitCode ?? 1;
         this.children.delete(id);

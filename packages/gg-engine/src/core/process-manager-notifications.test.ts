@@ -4,11 +4,12 @@
  * assert the two invariants that keep it cheap: bounded injected bytes, and no
  * timer outliving its process.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ProcessManager } from "./process-manager.js";
+import { isUnresolvedProcess } from "./process-gate.js";
 import {
   AgentNotificationQueue,
   NOTIFICATION_MAX_CHARS,
@@ -102,6 +103,68 @@ afterEach(async () => {
 });
 
 describe("ProcessManager progress notifications", () => {
+  it("counts only successful empty reads and keeps a later silent failure urgent", async () => {
+    const queue = new AgentNotificationQueue();
+    const pm = await manager(queue);
+    const { id } = await pm.start("read -r signal; exit 8", await tempDir());
+    const [proc] = pm.list();
+    const file = proc.logFile;
+    proc.logFile += ".missing";
+    expect((await pm.readOutput(id)).output).toContain("failed to read");
+    expect(isUnresolvedProcess(proc, 0)).toBe(true);
+    proc.logFile = file;
+    expect(await pm.readOutput(id)).toMatchObject({ output: "", isRunning: true, exitCode: null });
+    expect(isUnresolvedProcess(proc, 0)).toBe(false);
+    await pm.sendInput(id, "finish");
+    await vi.waitFor(() => expect(queue.hasUrgent()).toBe(true), { timeout: 10000 });
+    expect(isUnresolvedProcess(proc, 0)).toBe(true);
+    expect(await pm.readOutput(id)).toMatchObject({ output: "", exitCode: 8 });
+    expect(isUnresolvedProcess(proc, 0)).toBe(false);
+    expect(queue.drain()).toEqual([]);
+  });
+
+  it("drops read progress, then shows just the unread tail and the exit for a long command", async () => {
+    const queue = new AgentNotificationQueue();
+    const pm = await manager(queue, 30);
+    const command = "echo first; read -r signal; echo last; exit 7 # " + "x".repeat(1500);
+    const { id } = await pm.start(command, await tempDir());
+    await vi.waitFor(() => expect(queue.size).toBe(1), { timeout: 10000 });
+    expect((await pm.readOutput(id)).output).toContain("first");
+    expect(queue.drain()).toEqual([]);
+    await pm.sendInput(id, "finish");
+    const exit = await waitForNotification(queue, (e) => e.terminal);
+    expect(exit).toMatchObject({ urgent: true, id });
+    expect(exit.text).toContain("exited with code 7");
+    expect(exit.text).toContain("Last output: last");
+    expect(exit.text).toContain(`task_output id="${id}"`);
+    expect((await pm.readOutput(id, true)).output).toMatch(/first\s+last/);
+    expect(pm.list()[0].command).toBe(command);
+  });
+
+  it("a running read that finishes after close cannot acknowledge the failed exit", async () => {
+    const queue = new AgentNotificationQueue();
+    const pm = await manager(queue);
+    const { id, logFile } = await pm.start("echo ready; read -r signal; exit 6", await tempDir());
+    await vi.waitFor(async () => expect((await fs.stat(logFile)).size).toBeGreaterThan(0), {
+      timeout: 10000,
+    });
+    const stat = await fs.stat(logFile);
+    const spy = vi.spyOn(fs, "stat").mockImplementationOnce(async () => {
+      await pm.sendInput(id, "finish");
+      await vi.waitFor(() => expect(queue.hasUrgent()).toBe(true), { timeout: 10000 });
+      return stat;
+    });
+    try {
+      expect((await pm.readOutput(id)).output).toContain("ready");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(queue.hasUrgent()).toBe(true);
+    expect(isUnresolvedProcess(pm.list()[0], 0)).toBe(true);
+    expect(await pm.readOutput(id)).toMatchObject({ exitCode: 6, output: "" });
+    expect(queue.size).toBe(0);
+  });
+
   it("pushes a terminal exit checkpoint without any task_output call", async () => {
     const queue = new AgentNotificationQueue();
     const instance = await manager(queue);
@@ -173,8 +236,11 @@ describe("ProcessManager progress notifications", () => {
     const started = await instance.start("sleep 30", cwd);
     expect(instance.activeWatchers()).toContain(started.id);
 
+    await instance.readOutput(started.id);
     await instance.stop(started.id);
-    await waitForNotification(queue, (entry) => entry.terminal);
+    const exit = await waitForNotification(queue, (entry) => entry.terminal);
+    expect(exit.urgent).toBe(false);
+    expect(isUnresolvedProcess(instance.list()[0], 0)).toBe(false);
     expect(instance.activeWatchers()).toEqual([]);
   }, 30_000);
 

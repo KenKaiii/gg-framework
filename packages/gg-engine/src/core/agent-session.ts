@@ -2910,7 +2910,7 @@ export class AgentSession {
     // one per stop cost a separate model round-trip each.
     const processFollowUp =
       buildProcessCompletionFollowUp(
-        this.processManager?.list() ?? [],
+        (await this.processManager?.listForCompletion(this.runStartedAt)) ?? [],
         this.runStartedAt,
         this.processGateInjected,
       ) ?? [];
@@ -3182,7 +3182,7 @@ export class AgentSession {
             model: this.model,
             at: Date.now(),
             cacheRetention: this.isSpeedOptimized() ? "long" : "short",
-            route: { baseUrl: effectiveBaseUrl, accountId: this.lastAccountId ?? accountId },
+            route: { baseUrl: effectiveBaseUrl, accountId: this.lastAccountId },
             settings: {
               thinking:
                 this.planModeRef.current || options.capThinking

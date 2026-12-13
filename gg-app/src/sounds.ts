@@ -6,12 +6,12 @@ import { playSynth } from "./ascii-sounds";
 
 export type UiSound = "click" | "warning" | "hover" | "done" | "fugu" | "updateReady" | "error";
 
-// Per-sound master volume: clicks are frequent so they sit quietest.
+// Velvet's click is mixed quieter than its chord; both use the sampler's default level.
 const VOLUME: Record<UiSound, number> = {
-  click: 0.18,
+  click: 0.55,
   warning: 0.4,
   hover: 0.12,
-  done: 0.45,
+  done: 0.55,
   fugu: 0.6,
   updateReady: 0.42,
   error: 0.42,

@@ -17,9 +17,18 @@ credentials, route/account identifiers or content hashes are logged.
   changes can invalidate caching even when this count is unchanged.
 - `imagesBefore`, `imagesAfter`, `imagesDropped`: current image-budget effects.
 - `pruneFreedTokensEstimate`: the pruner's estimated savings, not measured billing.
-- `cacheRead`, `cacheWrite`, `promptTokens`: provider-reported usage, using GG's
-  normalized usage contract. New input can contribute to cache writes; not every
-  cache write is wasted work.
+- `promptTokens` includes uncached input, `cacheRead` and `cacheWrite`. Writes
+  can include new content; they are not necessarily wasted work.
+- OpenAI Responses: `cacheRead: 0` means the provider explicitly reported zero.
+  `null` means unknown, even after a hit or when writes are present. A missing
+  read gives `cache_unreported` on otherwise comparable requests. Older records
+  collapsed omitted and zero counts; no positive read is not proof of a miss.
+  Other transports keep their existing conventions for omitted counters.
+- Session and recent-session diagnostics show full prompt totals. Read coverage
+  counts retained turns (up to 500 per session) with a numeric read counter,
+  including zero. Reuse divides their summed reads by their summed prompt tokens,
+  not by all input. Without covered input it is unknown. Coverage is about the
+  counters GG recorded, not a measurement of provider-side cache availability.
 - `reprocessedPromptTokensEstimate`: when comparable, the smaller of the current
   and previous successful prompt sizes minus current cache reads, floored at zero.
   It is an upper-bound proxy for repeated uncached input, **not avoidable waste**.

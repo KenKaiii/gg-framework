@@ -42,6 +42,17 @@ describe("isUnresolvedProcess", () => {
     expect(isUnresolvedProcess(proc({ lastReadOffset: 42, logSize: 42 }), RUN_START)).toBe(false);
   });
 
+  test("a silent watcher stays read only until its first output or failed exit", () => {
+    const silent = proc({ lastReadState: "running" });
+    expect(isUnresolvedProcess(silent, RUN_START)).toBe(false);
+    expect(isUnresolvedProcess({ ...silent, logSize: 1 }, RUN_START)).toBe(true);
+    expect(isUnresolvedProcess({ ...silent, exitCode: 2 }, RUN_START)).toBe(true);
+    expect(
+      isUnresolvedProcess({ ...silent, exitCode: 2, lastReadState: "exited" }, RUN_START),
+    ).toBe(false);
+    expect(isUnresolvedProcess(proc({ exitCode: 1 }), RUN_START)).toBe(true);
+  });
+
   test("exempts a clean exit", () => {
     expect(isUnresolvedProcess(proc({ exitCode: 0, logSize: 900 }), RUN_START)).toBe(false);
   });
@@ -99,6 +110,17 @@ describe("buildProcessCompletionGateMessage", () => {
     expect(message).toContain("exited with code 2");
     expect(message).toContain("task_output");
     expect(message).toContain("task_stop");
+  });
+
+  test("bounds command echoes without cutting the process ID or exit code", () => {
+    const command = "pnpm\n build " + "--flag ".repeat(500);
+    const message = buildProcessCompletionGateMessage(
+      [proc({ command, exitCode: 13 })],
+      RUN_START,
+    )!;
+    expect(message).toContain("aaaa1111 (pnpm build");
+    expect(message).toContain("exited with code 13");
+    expect(message.length).toBeLessThan(600);
   });
 
   test("omits the failed section when everything is still running", () => {

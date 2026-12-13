@@ -23,19 +23,16 @@ export const TOOL_PROMPT_HINTS: Record<string, string> = {
   task_output: "Process output.",
   task_stop: "Stop a process.",
   // Names the cues a request gives ("test", "click", "screenshot") so tool_search finds it.
-  browser:
-    "Real browser: test a web app by script (open, click, fill, check, screenshot) with console and network errors reported.",
-  device:
-    "Phone simulator/emulator or desktop app window: tap, type, screenshot and record a captioned video.",
-  proof: "Plan, steps, verdict and evidence for a requested or phone-initiated UI Proof.",
+  browser: "Test web apps: open, click, fill, check, screenshot; console/network errors.",
+  device: "Phone simulator/emulator or desktop app: tap, type, screenshot, record video.",
+  proof: "UI Proof: plan, steps, evidence, verdict.",
   debug: "Node debugger.",
   send_message: "Steer a child.",
   followup_task: "Re-task a child.",
   wait_agent: "Await children.",
   list_agents: "List children.",
   interrupt_agent: "Interrupt a child.",
-  checklist:
-    "Read/record project checks with evidence and scope; re-record an item after fixing it. No unasked audits.",
+  checklist: "Read/record scoped checks with evidence; update after fixes. No unasked audits.",
   tasks: "Task list; only if asked.",
   ask_user: "Ask the user via clickable options; mark your pick `recommended`.",
   exit_plan: "Submit a plan.",
@@ -69,7 +66,7 @@ export const TOOL_STEERING_CLAUSES: ReadonlyArray<{
     // otherwise reaches for GNU `sed -i`, which fails on macOS.
     needs: ["bash"],
     oneCommandChanges: true,
-    text: "Make each change in one `bash` command that writes only what's new: `cat > file <<'EOF'` for a small file that mostly changes, a `python3` replace asserting exactly one match for a few lines of a bigger file, `cat >>` for added tests; end it with the test command.",
+    text: "For implementation: Make each change in one `bash` command that writes only what's new: `cat > file <<'EOF'` for small rewrites, `python3` replace asserting exactly one match for patches, `cat >>` to append tests; test last.",
   },
   {
     needs: ["edit", "write"],
@@ -81,7 +78,7 @@ export const TOOL_STEERING_CLAUSES: ReadonlyArray<{
     // A head-to-head against the pi agent found the strict
     // "rather than bash" wording split exploration into one ls/find per turn
     // (~50s per suite); one combined read-only bash command does it in one.
-    text: "To orient, combine `ls`/`find`/`rg`/`cat` in one `bash` call.",
+    text: "Combine `ls`/`find`/`rg`/`cat` in one `bash` call; limit output to relevant matches.",
   },
   {
     // A fact, not a rule: the model can't see how calls execute. Told only to
@@ -93,7 +90,7 @@ export const TOOL_STEERING_CLAUSES: ReadonlyArray<{
   {
     // Planning costs a review round-trip, so it is for work that needs it.
     needs: ["enter_plan"],
-    text: "Call `enter_plan` first only when the request needs research and careful step-by-step work (several files, real risk, or an unclear approach). Go straight to work on small or clear changes; planning slows them down. Never while the user is still asking or discussing.",
+    text: "Outside Plan Mode: Call `enter_plan` first only when the request needs research and sequencing (risk, scope, ambiguity). Go straight to work on small or clear changes.",
   },
   {
     needs: ["browser", "proof"],
@@ -102,7 +99,7 @@ export const TOOL_STEERING_CLAUSES: ReadonlyArray<{
   },
   {
     needs: ["browser", "proof", "device"],
-    text: "Check visible changes before saying done (`browser` for pages, `device` for phone and desktop apps). Use screenshots as needed.",
+    text: "Check visible changes before saying done: `browser` for web, `device` for phone/desktop. Screenshot as needed.",
   },
   {
     needs: ["proof"],

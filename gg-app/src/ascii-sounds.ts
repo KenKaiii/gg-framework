@@ -1,8 +1,5 @@
-// The Studio's sound palette, synthesized with Web Audio: a dot-matrix tick
-// for clicks and short, muffled square/triangle notes (an old terminal heard
-// through a wall) for outcomes. Quiet and short on purpose: nothing rings on.
-
 import { restAfter, soundContext } from "./sound-context";
+import { velvetBuffer } from "./velvet";
 
 export type SynthSound = "click" | "hover" | "done" | "warning" | "error" | "updateReady";
 
@@ -46,15 +43,10 @@ function note(
   gain: number,
   wave: OscillatorType = "square",
   cutoff = 1800,
-  slideFrom?: number,
 ): void {
   const osc = ac.createOscillator();
   osc.type = wave;
   osc.frequency.value = freq;
-  if (slideFrom) {
-    osc.frequency.setValueAtTime(slideFrom, at);
-    osc.frequency.exponentialRampToValueAtTime(freq, at + 0.04);
-  }
   const low = ac.createBiquadFilter();
   low.type = "lowpass";
   low.frequency.value = cutoff;
@@ -72,9 +64,6 @@ function note(
 const C5 = 523.25;
 const E5 = 659.25;
 const G5 = 783.99;
-const A5 = 880;
-const C6 = 1046.5;
-const D6 = 1174.66;
 const E3 = 164.81;
 const A3 = 220;
 
@@ -91,16 +80,14 @@ export function playSynth(sound: SynthSound, volume: number): void {
       tick(ac, out, t, 5200, 0.35);
       break;
     case "click":
-      tick(ac, out, t, 3400, 0.8);
-      note(ac, out, t, 1760, 0.025, 0.08, "sine", 4000);
+    case "done": {
+      const src = ac.createBufferSource();
+      src.buffer = velvetBuffer(ac, sound);
+      src.connect(out);
+      src.start(t);
+      lastStop = Math.max(lastStop, t + src.buffer.duration);
       break;
-    case "done":
-      // A soft "bip-boop" up a fourth, the second note slurring up into place
-      // with a faint octave sparkle: a critter's happy chirp, not a printer.
-      note(ac, out, t, A5, 0.07, 0.16, "triangle", 3000);
-      note(ac, out, t + 0.09, D6, 0.22, 0.18, "triangle", 3000, C6);
-      note(ac, out, t + 0.1, D6 * 2, 0.14, 0.025, "sine", 6000);
-      break;
+    }
     case "warning":
       note(ac, out, t, E5, 0.09, 0.22, "triangle", 2200);
       note(ac, out, t + 0.12, E5, 0.12, 0.2, "triangle", 2200);

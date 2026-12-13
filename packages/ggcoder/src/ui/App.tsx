@@ -1768,7 +1768,7 @@ export function App(props: AppProps) {
       // enough — some models (notably Opus) treat each [DONE:n] as a
       // natural completion boundary regardless. The stuck-guard caps
       // nudges per step so a genuinely blocked agent surfaces.
-      getFollowUpMessages: useCallback(() => {
+      getFollowUpMessages: useCallback(async () => {
         const childCompletionFollowUp = buildSubAgentCompletionFollowUp(props.subAgentManager);
 
         // Background processes started this run and never read block
@@ -1779,7 +1779,7 @@ export function App(props: AppProps) {
         const gateFollowUp = budgetGateTurn(
           buildHostCompletionGateFollowUp(
             childCompletionFollowUp,
-            props.processManager?.list() ?? [],
+            (await props.processManager?.listForCompletion(runStartedAt)) ?? [],
             runStartedAt,
             processGateRef.current,
           ),

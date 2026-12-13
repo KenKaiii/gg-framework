@@ -507,15 +507,12 @@ function createDeviceApi(
   };
 }
 
-const DESCRIPTION = `Drive and capture a phone app on the booted iOS Simulator or Android emulator, or a native desktop window, by running a short async JavaScript script. Return a value or log() what you want to see; screenshots are attached. The chosen target and a recording stay between calls.
-API (positions are fractions 0..1 of the screen; target = a label, a ref like "d3" from tree(), or {x, y}):
-  devices() → simulators, emulators and desktop windows with ids
-  use(id or name) → pick one (default: the first booted phone)
-  tree() → labelled elements with refs
-  tap(target) / swipe("up"|"down"|"left"|"right" or {from: [x, y], to: [x, y]}, ms) / type(text) / key("enter"|"backspace")
-  screenshot() → saved path; image attached
-  record({title, steps}) → start a video (spans calls); note(text) → caption; stop({verdict: "pass"|"fail"|"partial", title, lines}) → video with taps and captions
-  wait(ms)`;
+const DESCRIPTION = `Drive a booted iOS Simulator, Android emulator or native desktop window via async JS. Return or log() results. Target and recording persist across calls.
+devices() → ids; use(id or name) selects one (default first booted phone)
+tree() → labels and refs. Target: label, ref "d3" or {x,y}; positions are screen fractions 0..1.
+tap(target), swipe("up"|"down"|"left"|"right" or {from:[x,y],to:[x,y]},ms), type(text), key("enter"|"backspace"), wait(ms)
+screenshot() → path and attached image
+record({title,steps}) starts video; note(text) captions it; stop({verdict:"pass"|"fail"|"partial",title,lines}) saves with taps and captions.`;
 
 const DeviceParams = z.object({
   code: z.string().min(1).describe("Async function body; use await and return"),
