@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.153.2",
+    date: "2026-12-14",
+    items: [
+      "GG Coder sounds brand new. I gave every button and session a low, soft click, and when GG finishes a turn you get a warm `stereo` chord that fades out instead of a chirp. Flip `Sound` off in Settings any time.",
+      "`Background tasks` keep you properly in the loop. GG catches a quiet task's first output, stops nagging about tasks that already finished, and knows when you stopped one on purpose.",
+      "Every chat starts leaner. I trimmed GG's built-in instructions so more room goes to your work, and I stopped false cache warnings on `OpenAI` and custom endpoints.",
+    ],
+  },
+  {
     version: "0.153.1",
     date: "2026-12-13",
     items: [
