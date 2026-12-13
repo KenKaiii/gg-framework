@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 8.1.0
+
+### Minor Changes
+
+- Keep conversation history across compaction and resume, let the Play captain stop individual jobs without dropping queued messages, and add native macOS window recording.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.1.0
+- @kenkaiiii/gg-agent@8.1.0
+- @kenkaiiii/gg-core@8.1.0
+- @kenkaiiii/gg-engine@8.1.0
+- @kenkaiiii/gg-protocol@8.1.0
+
 ## 8.0.0
 
 ### Major Changes
