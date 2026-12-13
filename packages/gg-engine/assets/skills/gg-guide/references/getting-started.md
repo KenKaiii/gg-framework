@@ -19,7 +19,8 @@
 
 ## First run and setup
 
-- While the app loads, a "GG" splash forms from blue dust, in the logo's blue, then dissolves as the window appears. With reduced motion, a background window or the **Home animation** switch off (**Settings** › **General** › **Effects**), it shows a still "GG" and swaps straight to the app.
+- On macOS, open the `.dmg` and follow the arrow under Yaa: drag the blue GG Coder icon with red cheeks into Applications. On Windows, run the `.exe` or `.msi` and follow the setup wizard.
+- While the app loads, a face forms from blue dots, then dissolves as the window appears. With reduced motion, a background window or the **Home animation** switch off (**Settings** › **General** › **Effects**), it shows the still face and swaps straight to the app.
 - If there's no window to restore and you haven't set a projects folder, GG opens a small setup window. **Welcome to GG Coder** appears on a dotted background that fills the window. Yaa moves with you through four steps:
   1. Click **Start now**. The speaker at the top right mutes the setup music and remembers your choice.
   2. **Optional permissions** lets you allow notifications. On macOS, **Open** takes you to System Settings for Full Disk Access, Screen Recording, Accessibility or Automation. Opening a pane doesn't grant access. You can click **Continue** without granting anything. Some prompts appear only when you first use a feature.
@@ -189,7 +190,7 @@ In an empty code session:
 
 - The app checks for updates in the background about once an hour. To check right away, click **Check for updates** in **Settings** › **General** › **Updates**.
 - When one is out, Home shows an "Update to v<version>" key next to **What's new**. In a workspace, the sidebar shows a blue "Update ready v<version>" key in place of the usage line. Clicking either installs the update and restarts the app. There's no update bar under the message box.
-- While installing, the key on Home and Code's start page reads "Updating" with a percentage, and the sidebar key turns dark with a row of ten blue dots filling in (like the logo) and a percentage, then reads "Restarting…" and the app restarts.
+- While installing, the key on Home and Code's start page reads "Updating" with a percentage, and the sidebar key turns dark with a row of ten blue dots filling in and a percentage, then reads "Restarting…" and the app restarts.
 - If the install fails, the sidebar shows **Update failed** with **Retry**, and a **Download** key that opens the latest release page on GitHub.
 - The tray's "Update now" item does the same install.
 

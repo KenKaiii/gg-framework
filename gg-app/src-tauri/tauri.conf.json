@@ -35,6 +35,10 @@
       }
     },
     "windows": {
+      "wix": {
+        "bannerPath": "../installer/out/wix-banner.bmp",
+        "dialogImagePath": "../installer/out/wix-dialog.bmp"
+      },
       "nsis": {
         "headerImage": "../installer/out/nsis-header.bmp",
         "sidebarImage": "../installer/out/nsis-sidebar.bmp",

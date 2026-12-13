@@ -24,3 +24,5 @@ dist-live-preview
 *.sln
 *.sw?
 
+# Tauri bundles the checked-in installer artwork, not the source PNGs.
+!installer/out/

@@ -1,5 +1,5 @@
 // Builds GG Coder's whole icon set from one piece of art: icon-art.png, a
-// full-bleed 1024px square (blue dot critter on charcoal).
+// full-bleed 1024px square (Yaa’s eyes and red cheeks on blue).
 //
 //   node gg-app/scripts/build-icons.mjs
 //
@@ -26,9 +26,9 @@ const require = createRequire(join(app, "..", "packages", "gg-engine", "package.
 const sharp = require("sharp");
 
 const ART = readFileSync(join(app, "icon-art.png"));
-const BG = "#18191c"; // the art's background, for opaque and adaptive fills
+export const BG = "#59a6f9"; // the art's background, for opaque and adaptive fills
 
-/** The art's 10 × 10 dot grid: "o" dot, "." empty, "p" pupil. Drives the tray template. */
+// The monochrome menu bar keeps the bead face: "o" dot, "." empty, "p" pupil.
 export const FACE = [
   "oooooooooo",
   "oooooooooo",
