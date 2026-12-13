@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import type { SubscriptionUsageProviderSnapshot } from "./agent";
 import { FloatingSurface } from "./FloatingSurface";
-import { placePopover, type PopoverPlace } from "./popover";
+import { appZoom, placePopover, type PopoverPlace } from "./popover";
 import { fullResetLabel } from "./usage-display";
 
 /** Hover intent: the card waits this long to open, and to close (so the pointer can reach it). */
@@ -177,7 +177,7 @@ function Gauge({
           rect,
           { width: card.offsetWidth, height: card.offsetHeight },
           { width: window.innerWidth, height: window.innerHeight },
-          { side: "above", align: "end" },
+          { side: "above", align: "end", zoom: appZoom() },
         ),
       );
     };

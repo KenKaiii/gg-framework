@@ -62,6 +62,11 @@ export interface PopoverPlace {
   room: number;
 }
 
+/** The app's Cmd +/- level: CSS `zoom` on <html> (ZoomController). */
+export function appZoom(): number {
+  return parseFloat(document.documentElement.style.getPropertyValue("zoom")) || 1;
+}
+
 export interface PopoverOptions {
   /** Line the panel up with the trigger's left ("start") or right ("end") edge. */
   align?: "start" | "end";
@@ -71,13 +76,28 @@ export interface PopoverOptions {
  * Where a floating panel goes against its trigger. "auto" prefers above and
  * flips below only when the panel doesn't fit above and there is more room
  * below. The panel is clamped into the viewport, with an 8px margin.
+ *
+ * `anchorRect` and `viewportSize` are viewport pixels, already scaled by the app's
+ * `zoom`; the inline position is scaled again, so this places in layout
+ * pixels or the panel drifts off its trigger and out of the window.
  */
 export function placePopover(
-  anchor: PopoverRect,
+  anchorRect: PopoverRect,
   panel: { width: number; height: number },
-  viewport: { width: number; height: number },
-  { side, align = "start" }: { side: PopoverSide | "auto"; align?: "start" | "end" },
+  viewportSize: { width: number; height: number },
+  {
+    side,
+    align = "start",
+    zoom = 1,
+  }: { side: PopoverSide | "auto"; align?: "start" | "end"; zoom?: number },
 ): PopoverPlace {
+  const anchor = {
+    left: anchorRect.left / zoom,
+    right: anchorRect.right / zoom,
+    top: anchorRect.top / zoom,
+    bottom: anchorRect.bottom / zoom,
+  };
+  const viewport = { width: viewportSize.width / zoom, height: viewportSize.height / zoom };
   const roomAbove = anchor.top - ANCHOR_GAP - VIEWPORT_MARGIN;
   const roomBelow = viewport.height - anchor.bottom - ANCHOR_GAP - VIEWPORT_MARGIN;
   const chosen: PopoverSide =
@@ -155,7 +175,7 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
           height: popoverRef.current?.offsetHeight ?? 0,
         },
         { width: window.innerWidth, height: window.innerHeight },
-        { side, align },
+        { side, align, zoom: appZoom() },
       );
       setPlace((prev) => (samePlace(prev, next) ? prev : next));
     };

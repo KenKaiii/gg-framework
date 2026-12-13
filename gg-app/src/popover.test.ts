@@ -55,3 +55,22 @@ describe("placePopover", () => {
     expect(place.side).toBe("above");
   });
 });
+
+describe("placePopover under the app's CSS zoom", () => {
+  // Rects and the window come in zoomed; the browser zooms the inline position again.
+  for (const zoom of [0.8, 1.25, 1.5]) {
+    it(`keeps the panel on its trigger and inside the window at ${zoom * 100}%`, () => {
+      const place = placePopover(KEY, PANEL, VIEW, { side: "auto", align: "end", zoom });
+      expect(place.side).toBe("above");
+      expect(place.left * zoom + PANEL.width * zoom).toBeCloseTo(KEY.right);
+      expect(VIEW.height - place.edge * zoom).toBeCloseTo(KEY.top - 8 * zoom);
+      expect(place.left * zoom).toBeGreaterThanOrEqual(0);
+    });
+
+    it(`clamps to the window's right edge at ${zoom * 100}%`, () => {
+      const right = { left: 1150, right: 1199, top: 700, bottom: 728 };
+      const place = placePopover(right, PANEL, VIEW, { side: "auto", zoom });
+      expect((place.left + PANEL.width) * zoom).toBeCloseTo(VIEW.width - 8 * zoom);
+    });
+  }
+});

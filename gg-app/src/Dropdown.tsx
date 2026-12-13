@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { SolarIcon } from "./SolarIcon";
 import { FloatingSurface } from "./FloatingSurface";
-import { useScrollEdges } from "./popover";
+import { appZoom, useScrollEdges } from "./popover";
 
 export interface DropdownOption {
   value: string;
@@ -142,8 +142,10 @@ export function Dropdown({
         top = Math.max(top, bounds.top);
         bottom = Math.min(bottom, bounds.bottom);
       }
-      const above = rect.top - top;
-      const below = bottom - rect.bottom;
+      // Rects are zoomed viewport pixels; --pop-room and scrollHeight are layout pixels.
+      const zoom = appZoom();
+      const above = (rect.top - top) / zoom;
+      const below = (bottom - rect.bottom) / zoom;
       // Prefer below if four rows fit. Reserve the trigger gap and edge margin.
       const up = below < Math.min(150, list.scrollHeight) + 16 && above > below;
       const room = Math.max(0, Math.floor((up ? above : below) - 16));
