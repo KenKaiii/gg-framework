@@ -10,6 +10,19 @@ export interface GitHubItem {
   draft?: boolean;
 }
 
+export type GitHubListKind = "issues" | "pulls";
+
+export interface GitHubPageInfo {
+  totalCount: number;
+  // Opaque GitHub cursor, null on the last page.
+  nextCursor: string | null;
+}
+
+export interface GitHubPage {
+  items: GitHubItem[];
+  pageInfo: GitHubPageInfo;
+}
+
 export interface ChangedFile {
   path: string;
   /** null for binary files, which have no line counts. */
@@ -27,6 +40,8 @@ export interface GitOverview {
   /** null when GitHub couldn't be asked (no gh, not signed in, not GitHub). */
   issues: GitHubItem[] | null;
   pulls: GitHubItem[] | null;
+  // Older sidecars return only the first two lists, without paging.
+  pagination?: Record<GitHubListKind, GitHubPageInfo | null>;
   changes: ChangedFile[];
 }
 

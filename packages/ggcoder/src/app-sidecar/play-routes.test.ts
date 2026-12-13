@@ -9,6 +9,7 @@ import {
   addChannelFolder,
   readChannels,
   recordJob,
+  setChannelLeadSession,
   setChannelAbout,
 } from "@kenkaiiii/gg-engine/internal/core/play-channels.js";
 import type { PlayMemorySnapshot, PlayState } from "@kenkaiiii/gg-protocol";
@@ -285,6 +286,29 @@ describe("play routes", () => {
     state = await buildPlayState(deps);
     expect(state.channels).toEqual([]);
     expect(deps.changed).toHaveBeenCalledTimes(5);
+  });
+
+  it("ranks a channel by its latest real activity even without a live captain", async () => {
+    await call("POST", "/play/channels", { name: "Crew" });
+    const root = playRoot(tmp);
+    const captain = path.join(tmp, "captain.jsonl");
+    await setChannelLeadSession(root, "crew", captain);
+    const state = async () => (await buildPlayState(deps)).channels[0]!;
+    const created = Date.parse((await state()).createdAt);
+    expect((await state()).lastActiveMs).toBe(created);
+    await addChannelFolder(root, "crew", project);
+    await recordJob(root, "crew", {
+      project,
+      sessionPath: path.join(tmp, "job.jsonl"),
+      title: "Test",
+      startedAt: new Date(created + 1000).toISOString(),
+      endedAt: new Date(created + 2000).toISOString(),
+    });
+    expect((await state()).lastActiveMs).toBe(created + 2000);
+    await fs.writeFile(captain, "");
+    const later = new Date(created + 10000);
+    await fs.utimes(captain, later, later);
+    expect((await state()).lastActiveMs).toBe((await fs.stat(captain)).mtimeMs);
   });
 
   it("lists only live coders, with their status and the channel's questions", async () => {

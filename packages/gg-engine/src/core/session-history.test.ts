@@ -84,6 +84,29 @@ describe("reconstructCheckpointHistory", () => {
     expect(restored).toEqual([fallback, ...afterFirst, ...afterSecond]);
   });
 
+  it("matches a retained call by ID even after its arguments were shortened", () => {
+    const call = (id: string, text: string): Message => ({
+      role: "assistant",
+      content: [{ type: "tool_call", name: "write", id, args: { text } }],
+    });
+    const full = call("a", "x".repeat(9000));
+    const short = call("a", "x".repeat(8000) + "\n\n[... 1000 more characters truncated]");
+    const result: Message = {
+      role: "tool",
+      content: [{ type: "tool_result", toolCallId: "a", content: "ok" }],
+    };
+    const next = call("b", "new");
+    expect(
+      reconstructCheckpointHistory([
+        { header: { id: "parent" }, messages: [full, result] },
+        {
+          header: { id: "child", parentSessionId: "parent", retainedMessageCount: 2 },
+          messages: [summary("context"), short, result, next],
+        },
+      ]),
+    ).toEqual([full, result, next]);
+  });
+
   it("never consumes repeated messages appended after the retained-tail boundary", () => {
     const repeated: Message[] = [
       { role: "user", content: "repeat me" },

@@ -13,13 +13,16 @@ import {
   requestPermission,
   sendNotification,
 } from "@tauri-apps/plugin-notification";
-import { isNotificationsEnabled } from "./notifications";
+import { isNotificationsEnabled, setNotificationsEnabled } from "./notifications";
 import { parseFeatureMapSnapshot } from "./feature-map";
+import { toast } from "./toast";
 import { parseFixAllState } from "./fix-all";
+import { isGitHubPage, isGitOverview } from "./git-overview";
 import { parsePlayMemorySnapshot } from "./play-memory";
 import type {
   BackgroundSession,
   BackgroundSessionEnd,
+  SessionContinuation,
   LivePreviewActivity,
   LivePreviewStatus,
   HfPullState,
@@ -58,6 +61,8 @@ import type {
   McpAddedServer,
   McpImportSource,
   GitHubItem,
+  GitHubListKind,
+  GitHubPage,
   ChangedFile,
   GitOverview,
   GitHubCI,
@@ -130,6 +135,7 @@ export type {
   PrStatus,
   BackgroundSession,
   BackgroundSessionEnd,
+  SessionContinuation,
   LivePreviewActivity,
   LivePreviewStatus,
   HfPullState,
@@ -168,6 +174,8 @@ export type {
   McpAddedServer,
   McpImportSource,
   GitHubItem,
+  GitHubListKind,
+  GitHubPage,
   ChangedFile,
   GitOverview,
   GitHubCI,
@@ -233,6 +241,15 @@ export interface SubAgentStatePayload {
 export interface SidecarEvent {
   type: string;
   data: unknown;
+}
+
+export function isSessionContinuation(
+  event: SidecarEvent,
+): event is SidecarEvent & { data: SessionContinuation } {
+  if (event.type !== "session_continued" || !event.data || typeof event.data !== "object")
+    return false;
+  const { from, to } = event.data as Partial<SessionContinuation>;
+  return typeof from === "string" && !!from && typeof to === "string" && !!to && from !== to;
 }
 
 export interface MemoryChangeEvent extends SidecarEvent {
@@ -825,6 +842,18 @@ export async function openUrl(url: string): Promise<void> {
 let notifyAllowed = false;
 let notifyAsked = false;
 
+export async function enableNotifications(): Promise<boolean> {
+  try {
+    notifyAsked = true;
+    notifyAllowed = (await isPermissionGranted()) || (await requestPermission()) === "granted";
+    setNotificationsEnabled(notifyAllowed);
+    return notifyAllowed;
+  } catch (e) {
+    await logError(`Notification permission failed: ${String(e)}`);
+    return false;
+  }
+}
+
 /** Show an OS notification when the user has them switched on. */
 export async function notify(title: string, body: string): Promise<void> {
   if (!isNotificationsEnabled()) return;
@@ -863,6 +892,7 @@ export async function openProjectPath(path: string): Promise<void> {
   try {
     await invoke("open_project_path", { path: decoded });
   } catch (e) {
+    toast(`Couldn't open ${decoded}: ${String(e)}`, "error");
     await logError(`open_project_path failed: ${String(e)}`);
   }
 }
@@ -1437,6 +1467,7 @@ export type AuthMethod = "oauth" | "apikey";
  * endpoints/credentials (currently only Xiaomi: Token Plan vs. API Credits).
  */
 export interface ApiKeyVariant {
+  connected?: boolean;
   /** Storage key in auth.json (distinct from the provider `value`). */
   key: string;
   /** Display label, e.g. "Token Plan" or "API Credits". */
@@ -1527,10 +1558,17 @@ export async function authStatus(): Promise<AuthProvider[]> {
   return (await readAuthStatus()).providers ?? [];
 }
 
-/** True when the agent has something to run on: a connected provider or a local endpoint. */
-export async function hasModelSource(): Promise<boolean> {
+export async function modelSources(): Promise<{ providers: AuthProvider[]; local: boolean }> {
   const status = await readAuthStatus();
-  return status.localConnected === true || (status.providers ?? []).some((p) => p.connected);
+  return {
+    providers: (status.providers ?? []).filter((p) => p.connected),
+    local: status.localConnected === true,
+  };
+}
+
+export async function hasModelSource(): Promise<boolean> {
+  const sources = await modelSources();
+  return sources.local || sources.providers.length > 0;
 }
 
 /**
@@ -1824,7 +1862,18 @@ export async function setThinkingLevel(level: string | null): Promise<ThinkingSt
 /** The Git panel's issues, pull requests and changed files for this project. */
 export async function getGitOverview(): Promise<GitOverview> {
   await waitForReady();
-  return invoke<GitOverview>("agent_git_overview");
+  const overview = await invoke<unknown>("agent_git_overview");
+  if (isGitOverview(overview)) return overview;
+  await logError("agent_git_overview returned an invalid overview");
+  throw new Error("Unreadable git overview");
+}
+
+export async function getGitHubPage(kind: GitHubListKind, after: string): Promise<GitHubPage> {
+  await waitForReady();
+  const page = await invoke<unknown>("agent_git_github_page", { kind, after });
+  if (isGitHubPage(page)) return page;
+  await logError("agent_git_github_page returned an invalid page");
+  throw new Error("Unreadable GitHub page");
 }
 
 /** What the Git panel's ship button would do now, and why it can't when it can't. */
@@ -2097,11 +2146,24 @@ export async function getPermissionsStatus(): Promise<PermissionsStatus> {
 
 /** Open the OS's permission-grant screen (macOS: System Settings → Privacy &
  *  Security → Full Disk Access). No-op on platforms where it's not applicable. */
-export async function openPermissionsSettings(): Promise<void> {
+export async function openPermissionsSettings(
+  pane: "fullDiskAccess" | "screenRecording" | "accessibility" | "automation" = "fullDiskAccess",
+): Promise<boolean> {
   try {
-    await invoke("open_permissions_settings");
+    await invoke("open_permissions_settings", { pane });
+    return true;
   } catch (e) {
     await logError(`open_permissions_settings failed: ${String(e)}`);
+    return false;
+  }
+}
+
+// Expanding the window is best-effort; Home also works at setup size.
+export async function finishOnboarding(reducedMotion: boolean): Promise<void> {
+  try {
+    await invoke("finish_onboarding", { reducedMotion });
+  } catch (e) {
+    await logError(`finish_onboarding failed: ${String(e)}`);
   }
 }
 
@@ -3299,31 +3361,25 @@ export async function getProof(id: string): Promise<Proof> {
   return r.proof;
 }
 
-// Blob URLs by file path, so a re-render doesn't fetch a video twice; the oldest are freed.
-const mediaUrls = new Map<string, Promise<string>>();
-const MAX_MEDIA_URLS = 40;
+// Only the bytes are shared. A mounted card may still need its URL after eviction.
+const mediaBlobs = new Map<string, Promise<Blob>>();
+const MAX_MEDIA_BLOBS = 40;
 
-/**
- * A screenshot, recording or poster under the project's `.gg/proof`,
- * `.gg/browser` or `.gg/device`, as a blob URL the webview can show
- * (it can't load the sidecar's files directly).
- */
-export function proofMediaUrl(path: string, mediaType: string): Promise<string> {
-  const cached = mediaUrls.get(path);
-  if (cached) return cached;
-  const pending = (async () => {
-    await waitForReady();
-    const bytes = await invoke<ArrayBuffer>("agent_proof_media", { path });
-    return URL.createObjectURL(new Blob([bytes], { type: mediaType }));
-  })();
-  mediaUrls.set(path, pending);
-  pending.catch(() => mediaUrls.delete(path));
-  if (mediaUrls.size > MAX_MEDIA_URLS) {
-    const [oldest, url] = mediaUrls.entries().next().value as [string, Promise<string>];
-    mediaUrls.delete(oldest);
-    void url.then((u) => URL.revokeObjectURL(u)).catch(() => {});
+export async function proofMediaUrl(path: string, mediaType: string): Promise<string> {
+  let pending = mediaBlobs.get(path);
+  if (!pending) {
+    pending = (async () => {
+      await waitForReady();
+      const bytes = await invoke<ArrayBuffer>("agent_proof_media", { path });
+      return new Blob([bytes], { type: mediaType });
+    })();
+    mediaBlobs.set(path, pending);
+    pending.catch(() => {
+      if (mediaBlobs.get(path) === pending) mediaBlobs.delete(path);
+    });
+    if (mediaBlobs.size > MAX_MEDIA_BLOBS) mediaBlobs.delete(mediaBlobs.keys().next().value!);
   }
-  return pending;
+  return URL.createObjectURL(await pending);
 }
 
 export interface AgentStreamStatus {

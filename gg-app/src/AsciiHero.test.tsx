@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AsciiHero, HERO_PHRASES } from "./AsciiHero";
+import { AsciiHero, GOAL_WORDS, HERO_PHRASES, PLAY_PHRASES } from "./AsciiHero";
 import { dissolve, dissolveIntro } from "./vendor/ascii-rest/dissolve";
 
 afterEach(() => {
@@ -73,6 +73,24 @@ describe("AsciiHero intro", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   };
   const settledFirst = dissolve({ words: HERO_PHRASES, cols: 176, rows: 9 })(0);
+
+  it.each([
+    ["New goal", GOAL_WORDS],
+    ["Let's play", PLAY_PHRASES],
+  ] as const)("puts Yaa over %s and honours the motion setting", (heading, phrases) => {
+    expect(phrases.length).toBeGreaterThanOrEqual(3);
+    for (const phrase of phrases) expect(phrase.length).toBeLessThanOrEqual(22);
+    motion(false);
+    const { container, unmount } = render(<AsciiHero heading={heading} phrases={phrases} />);
+    expect(container.querySelector(".hero > .yaa + .hero-text .hero-words")).toBeTruthy();
+    expect(container.querySelector(".hero-words")?.textContent).not.toMatch(/█/);
+    unmount();
+    motion(true);
+    const still = render(<AsciiHero heading={heading} phrases={phrases} />);
+    expect(still.container.querySelector(".hero-words")?.textContent).toBe(
+      dissolve({ words: phrases, cols: 176, rows: 9 })(0),
+    );
+  });
 
   it("condenses the first phrase from dust on mount, then rests on it", () => {
     motion(false);

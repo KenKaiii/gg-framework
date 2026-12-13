@@ -27,6 +27,8 @@ import {
   resolveSessionToolResultCharLimit,
   resolveSessionTurnToolResultCharLimit,
 } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
+import { outputCapForRequest } from "@kenkaiiii/gg-engine/internal/core/compaction/policy.js";
+import type { CompactionRoute } from "./useContextCompaction.js";
 import { claudeCodeLoop } from "@kenkaiiii/gg-engine/internal/core/claude-code/loop.js";
 import type { ClaudeCodeProcess } from "@kenkaiiii/gg-engine/internal/core/claude-code/complete.js";
 import {
@@ -121,6 +123,7 @@ export interface AgentLoopOptions {
   tools: AgentTool[];
   webSearch?: boolean;
   maxTokens: number;
+  getCompactionSettings?: () => { threshold?: number; compactAtTokens?: number };
   /** Whether the active model supports native image input. */
   supportsImages?: boolean;
   /** Whether the active model supports native video input. */
@@ -140,6 +143,7 @@ export interface AgentLoopOptions {
   transformContext?: (
     messages: Message[],
     options: TransformContextOptions,
+    route: CompactionRoute,
   ) => Message[] | Promise<Message[]>;
   /** Claude Code settings when this run goes through a Claude subscription, else null. */
   resolveClaudeCode?: () => Promise<ClaudeCodeProcess | null>;
@@ -441,8 +445,11 @@ export function useAgentLoop(
 
   const run = useCallback(
     async (userContent: UserContent) => {
-      /** Claude subscription route: Claude Code drives the loop (and its own compaction). */
       const runClaudeCode = async function* (process: ClaudeCodeProcess, base: AgentOptions) {
+        // Claude Code owns its inner loop; apply GG's trigger before choosing a resume anchor.
+        if (base.transformContext) {
+          messages.current = await base.transformContext(messages.current, { pendingMessages: [] });
+        }
         const history = messages.current;
         const resume = claudeCodeResumeId(claudeCodeSessionRef.current, history);
         let sessionId = resume;
@@ -650,7 +657,14 @@ export function useAgentLoop(
             model: options.model,
             tools: options.tools,
             webSearch: options.webSearch,
-            maxTokens: options.maxTokens,
+            maxTokens: outputCapForRequest({
+              provider: options.provider,
+              model: options.model,
+              maxTokens: options.maxTokens,
+              accountId,
+              claudeCode: Boolean(claudeCode),
+              ...options.getCompactionSettings?.(),
+            }),
             supportsImages: options.supportsImages,
             supportsVideo: options.supportsVideo,
             thinking: options.thinking,
@@ -663,6 +677,7 @@ export function useAgentLoop(
               ? {
                   resolveCredentials: async () => {
                     const live = await resolveCredentials();
+                    accountId = live.accountId;
                     lastResolvedApiKey.current = live.apiKey;
                     return live;
                   },
@@ -682,7 +697,7 @@ export function useAgentLoop(
             // the context — the re-grounding hook keys off this.
             transformContext: transformContext
               ? async (msgs, opts) => {
-                  const result = await transformContext(msgs, opts);
+                  const result = await transformContext(msgs, opts, { accountId, claudeCode });
                   if (result !== msgs && result.length < msgs.length) {
                     compactionOccurredRef.current = true;
                     // Each compaction is its own drift point: re-arm the note.

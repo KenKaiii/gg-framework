@@ -48,7 +48,7 @@ General opens first. It has no Save button: every change saves as soon as you ma
 ### Effects
 
 - **Sound**: a switch for all of the app's sound effects: soft terminal-style ticks and short muffled tones, such as the few quick ticks and soft chime when GG finishes a turn. It is on by default. Turning it back on plays a click to confirm.
-- **Home animation**: a switch for the dissolving title on Home. With it off, Home shows a still frame. It is on by default.
+- **Home animation**: turns Yaa’s gestures and the dissolving headings on or off across start pages. It is on by default.
 - Both choices are kept on this computer and last after a restart.
 
 ### Power

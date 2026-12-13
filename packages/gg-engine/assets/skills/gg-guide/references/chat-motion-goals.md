@@ -8,7 +8,7 @@
 - Play
 - Common questions
 
-The icon rail on the left has a button for each mode: **Play**, **Code**, **Chat**, **Goal** and **Motion**. **Play** opens your channels. **Code** shows its start page, with your projects in the sidebar. **Chat** and **Motion** open a fresh chat or video straight away, and **Goal** opens the **New goal** page. If this window already has a session of that mode open, its own mode button goes back to it. Earlier chats, videos and goals are listed in the sidebar. Code is for working in a project folder. The other three are covered here. Chat and Motion both need a projects folder: set one in **Settings** first. You can switch modes while this window is working: the session you leave keeps working in the background.
+The icon rail on the left has a button for each mode: **Play**, **Code**, **Chat**, **Goal** and **Motion**. **Play** opens your channels. **Code** shows its start page, with your projects in the sidebar. **Chat** and **Motion** open a fresh chat or video straight away, and **Goal** opens the Goals start page. If this window already has a session of that mode open, its own mode button goes back to it. Earlier chats, videos and goals are listed in the sidebar. Code is for working in a project folder. The other three are covered here. Chat and Motion both need a projects folder: set one in **Settings** first. You can switch modes while this window is working: the session you leave keeps working in the background.
 
 ## Chat
 
@@ -75,13 +75,10 @@ Motion makes short videos and animations from a request: product launches, app w
 How do I start a video?
 
 - Click **Motion** on the icon rail, or **New video** at the top of the sidebar (Cmd/Ctrl+N). A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
-- On a fresh video's page, starter cards under the animated title fill in the start of a request, and you finish the sentence before sending (point at one to see what it's for):
+- On a fresh video's page, up to three starter cards under the animated title fill in the start of a request, and you finish the sentence before sending (point at one to see what it's for):
   - **Make a product launch**
   - **Make an app walkthrough**
   - **Make a website video**
-  - **Make a before and after**
-  - **Make a developer tool video**
-  - **Make one like my example**
 - You can also just type what you want and attach a logo, photos, screenshots, footage or an example video.
 
 What will I be asked?
@@ -125,7 +122,7 @@ A goal is a long-running objective that's too big for one session, for example "
 
 How do I create a goal?
 
-- Click **Goal** on the icon rail, or **New goal** at the top of the sidebar (Cmd/Ctrl+N). The **New goal** page opens (if this window already has a goal open, the button goes back to it instead). Fill in:
+- Click **Goal** on the icon rail, then **New goal** below Yaa and the animated heading. If a goal is already open, the rail takes you back to it. You can always use **New goal** in the Goals sidebar or Cmd/Ctrl+N in Goals. In the dialog, fill in:
   - **Name**: up to 15 characters.
   - **Goal**: the objective, up to 2000 characters.
   - **Context** (optional): click **Add**, then **Add folders** or **Add files**. Up to 20 items, such as repos, specs or mockups. Remove one with its x button.
@@ -171,7 +168,7 @@ Play is where you run your projects through **channels**. Each channel has its o
 
 Opening Play:
 
-- Click **Play** at the top of the icon rail. It opens the channel you were last in, or your newest one. With no channels yet, it offers **New channel**.
+- Click **Play** at the top of the icon rail. It opens the channel you were last in, or your newest one. With no channels yet, click **New channel** below Yaa and the animated heading.
 - The sidebar shows each channel as its own group (click the group's name to fold it): the captain's row first, then a row for each coder that's working right now, marked **Coder**, with its job's title (or **Needs you**, or "Waiting:" and the title for a job waiting its turn). The captain's line says what it's doing: "Leading 2 coders" while coders run (with a dot in each running coder's colour), "Thinking" while it works alone, or **Idle**. A running row has a turning ring and a moving shine on its line; a `?` marks **Needs you**. A coder never wears its captain's colour, or one close to it. Click the captain to open the channel's conversation; click a coder to open its conversation, watch it work and type to steer it. When its job ends, the coder's row goes away.
 - A coral number counts the open questions on that row. **Search** filters by channel, captain or project name.
 
@@ -185,6 +182,7 @@ Jobs:
 
 - Tell the captain what you need ("fix the video editor"). It picks the project by its description and sends the job to that project's coder.
 - Only one job works in a project at a time, and one more can wait behind it.
+- To stop a coder, tell the captain which project to stop. It stops that coder and cancels any job waiting for that project in this channel. Other channels and projects keep working. This doesn't undo changes already made.
 - A coder's thread opens with a "Message from" the captain line. The job itself isn't shown there; the coder gets the whole job, and the sidebar shows its short title. When the coder finishes, its answer always goes back to the captain's conversation, shown there as a "Reply from" the project line with an Open work link to the coder's thread, and the captain decides what's next: it tells you, sends a follow-up, or starts work in another project.
 - Each reply has an **Open work** link to the conversation of the coder that did it, so a finished job's work stays one click away.
 - The captain checks before it tells you something is done or in place.
@@ -263,7 +261,7 @@ A: Reopen its session from the sidebar and say what to change. Only that part ch
 Q: Can Motion make up images or facts?
 A: No. It uses your real product, words and assets, asks for missing ones, and only generates images if you ask.
 Q: How do I create a goal?
-A: Click **Goal** on the icon rail. Fill in **Name** and **Goal**, optionally add context and instructions, and click **Create goal**.
+A: Click **Goal** on the icon rail, then **New goal**. Fill in **Name** and **Goal**, optionally add context and instructions, and click **Create goal**.
 Q: Why isn't my goal doing any work?
 A: New goals start in briefing, where GG Goals only asks questions. Choose the start option or type "start the goal now".
 Q: How do I pause a goal?

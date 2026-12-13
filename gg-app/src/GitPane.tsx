@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import {
+  getGitHubPage,
   getGitOverview,
   openUrl,
   type AgentState,
   type ChangedFile,
   type GitHubItem,
+  type GitHubListKind,
+  type GitHubPage,
   type GitOverview,
 } from "./agent";
 import { PaneHead, PreviewDivider, type HeadTarget } from "./AppPreview";
@@ -18,10 +21,52 @@ import { pluralize } from "./workspace-title";
 import "./AppPreview.css";
 import "./SidePanel.css";
 
-/** Matches the sidecar's fetch limit (utils/git-overview.ts). */
-const GITHUB_ITEM_LIMIT = 20;
+type GitSection = "changes" | "branches" | GitHubListKind;
 
-type GitSection = "changes" | "branches" | "pulls" | "issues";
+const FIRST = { index: 0, pages: [] as GitHubPage[], loading: false, failed: false };
+
+function useGitHubPages(kind: GitHubListKind, data: GitOverview | null, repo: string | null) {
+  const first = data?.[kind] ?? null;
+  const info = data?.pagination?.[kind];
+  const [view, setView] = useState(FIRST);
+  // A local edit refreshes the overview, but needn't send either list back to page one.
+  useEffect(() => setView(FIRST), [repo, info?.nextCursor, info?.totalCount]);
+  const { pages, loading, failed } = view;
+  const index = info ? view.index : 0;
+  const page = pages[index - 1];
+  const items = page?.items ?? first;
+  const { totalCount, nextCursor } = page?.pageInfo ?? info ?? {};
+  const offset = index * (first?.length ?? 0);
+  const range = items?.length ? `${offset + 1}–${offset + items.length} of ${totalCount}` : null;
+
+  const previous = () => setView({ ...view, index: index - 1, failed: false });
+  const next = async () => {
+    if (loading || !nextCursor) return;
+    if (pages[index]) {
+      setView({ ...view, index: index + 1 });
+      return;
+    }
+    const pending = { ...view, loading: true, failed: false };
+    setView(pending);
+    const result = await getGitHubPage(kind, nextCursor).catch(() => null);
+    setView((current) => {
+      // The repo or first page may have changed during the request.
+      if (current !== pending) return current;
+      if (!result) return { ...view, failed: true };
+      return { ...FIRST, index: index + 1, pages: [...pages, result] };
+    });
+  };
+  return {
+    items,
+    totalCount,
+    index,
+    range,
+    loading,
+    failed,
+    previous: index ? previous : null,
+    next: nextCursor ? next : null,
+  };
+}
 
 // The sub-tab the user last picked, for as long as the window runs: the pane remounts on every open.
 let lastSection: GitSection = "changes";
@@ -74,7 +119,8 @@ export function GitPane({
   const dirty = state?.gitDirtyFileCount ?? 0;
   const repo = state?.gitHubRepoUrl ?? null;
   const target: HeadTarget = toolsHost ? (open ? toolsHost : null) : "inline";
-  const [data, setData] = useState<GitOverview | null>(null);
+  const [snapshot, setSnapshot] = useState<{ repo: string | null; data: GitOverview } | null>(null);
+  const data = snapshot?.repo === repo ? snapshot.data : null;
   const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState<GitSection>(lastSection);
   const pick = (next: GitSection): void => {
@@ -87,7 +133,7 @@ export function GitPane({
     getGitOverview()
       .then((overview) => {
         if (!cancelled) {
-          setData(overview);
+          setSnapshot({ repo, data: overview });
           setFailed(false);
         }
       })
@@ -98,7 +144,7 @@ export function GitPane({
       cancelled = true;
     };
     // Re-read when the repo moves (a commit from the ship key).
-  }, [branch, dirty]);
+  }, [branch, dirty, repo]);
 
   useEffect(() => {
     if (!open || !overlay) return;
@@ -109,8 +155,10 @@ export function GitPane({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, overlay, onClose]);
 
-  const pulls = data?.pulls?.length ?? state?.gitHubPRs ?? null;
-  const issues = data?.issues?.length ?? state?.gitHubIssues ?? null;
+  const pullPages = useGitHubPages("pulls", data, repo);
+  const issuePages = useGitHubPages("issues", data, repo);
+  const pulls = pullPages.totalCount ?? state?.gitHubPRs ?? pullPages.items?.length ?? null;
+  const issues = issuePages.totalCount ?? state?.gitHubIssues ?? issuePages.items?.length ?? null;
   const changes = data ? data.changes.length : dirty;
   const sections: Array<SidePanelTabItem<GitSection>> = [
     {
@@ -142,6 +190,8 @@ export function GitPane({
     );
   // Pull requests and Issues go when the project has no GitHub repo.
   const section = sections.some((s) => s.id === picked) ? picked : "changes";
+  const list = section === "issues" ? issuePages : section === "pulls" ? pullPages : null;
+  const kind = section === "issues" ? "issues" : "pull requests";
   return (
     <section className="pv git-pane" id="git-pane" aria-label="Git">
       {!overlay && <PreviewDivider label="Resize the panel" />}
@@ -181,6 +231,7 @@ export function GitPane({
         onSelect={pick}
       />
       <div
+        key={`${section}-${list?.index ?? 0}`}
         className="sp-body git-pane-body"
         id="git-sec-panel"
         role="tabpanel"
@@ -199,21 +250,50 @@ export function GitPane({
             <BranchPicker running={running} onMoveToWorktree={onMoveToWorktree} />
           </div>
         )}
-        {section === "pulls" &&
+        {list &&
           repo &&
-          (data ? (
-            <GitHubList items={data.pulls} kind="pull requests" more={`${repo}/pulls`} />
+          (!data && !failed ? (
+            <RowsSkeleton label="Asking GitHub…" />
           ) : (
-            !failed && <RowsSkeleton label="Asking GitHub…" />
-          ))}
-        {section === "issues" &&
-          repo &&
-          (data ? (
-            <GitHubList items={data.issues} kind="issues" more={`${repo}/issues`} />
-          ) : (
-            !failed && <RowsSkeleton label="Asking GitHub…" />
+            <GitHubList
+              items={list.items}
+              kind={kind}
+              more={data?.pagination ? undefined : `${repo}/${section}`}
+              first={list.index === 0}
+            />
           ))}
       </div>
+      {list && (list.previous || list.next) && (
+        <div className="sp-tools git-pager" role="group" aria-label={`Pages of ${kind}`}>
+          <span className="sp-meta" aria-live="polite">
+            {list.loading
+              ? "Loading…"
+              : list.failed
+                ? "Couldn’t load page. Try again."
+                : list.range}
+          </span>
+          <button
+            type="button"
+            className="key sp-icon"
+            title="Previous page"
+            aria-label="Previous page"
+            disabled={list.loading || !list.previous}
+            onClick={list.previous ?? undefined}
+          >
+            <SolarIcon name="back" size={14} />
+          </button>
+          <button
+            type="button"
+            className="key sp-icon"
+            title="Next page"
+            aria-label="Next page"
+            disabled={list.loading || !list.next}
+            onClick={list.next ?? undefined}
+          >
+            <SolarIcon name="chevr" size={14} />
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -260,10 +340,12 @@ function GitHubList({
   items,
   kind,
   more,
+  first,
 }: {
   items: GitHubItem[] | null;
   kind: string;
-  more: string;
+  more?: string;
+  first: boolean;
 }): React.ReactElement {
   if (items === null) {
     return (
@@ -272,7 +354,12 @@ function GitHubList({
       </p>
     );
   }
-  if (items.length === 0) return <p className="sp-empty">No open {kind}.</p>;
+  if (items.length === 0)
+    return (
+      <p className="sp-empty">
+        {first ? "No open" : "No more open"} {kind}.
+      </p>
+    );
   return (
     <ul className="sp-list" aria-label={kind}>
       {items.map((item) => (
@@ -299,7 +386,7 @@ function GitHubList({
           </button>
         </li>
       ))}
-      {items.length >= GITHUB_ITEM_LIMIT && (
+      {more && (
         <li>
           <button
             type="button"

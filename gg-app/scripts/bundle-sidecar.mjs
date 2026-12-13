@@ -9,6 +9,7 @@
 // versions into that external node_modules tree. Each OS/arch bundle is built on
 // its own runner, so copied native binaries match the target.
 import { build } from "esbuild";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import {
   cpSync,
@@ -294,6 +295,18 @@ async function main() {
     }
   }
   cpSync(livePreviewBuilt, livePreviewOut, { recursive: true });
+  if (process.platform === "darwin") {
+    // Stage before sign-nested-macos.sh signs the sidecar's Mach-O payloads.
+    execFileSync("xcrun", [
+      "swiftc",
+      "-O",
+      "-target",
+      `${process.arch === "arm64" ? "arm64" : "x86_64"}-apple-macos15.0`,
+      join(ggcoderRoot, "assets", "record-window.swift"),
+      "-o",
+      join(outDir, "record-window"),
+    ]);
+  }
 
   await build({
     entryPoints: [sidecarEntry],

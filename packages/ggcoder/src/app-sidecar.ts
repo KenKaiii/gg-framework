@@ -206,7 +206,12 @@ import {
   recordJob,
   unreadProjects,
 } from "@kenkaiiii/gg-engine/internal/core/play-channels.js";
-import type { PlayChannel, PlayMemory, PlayRiskyKind } from "@kenkaiiii/gg-protocol";
+import type {
+  PlayChannel,
+  PlayMemory,
+  PlayRiskyKind,
+  SessionContinuation,
+} from "@kenkaiiii/gg-protocol";
 import {
   channelProjectsNote,
   channelPromptTail,
@@ -261,7 +266,7 @@ import {
   setupNote,
 } from "./app-sidecar/worktrees.js";
 import { readCheckoutRecord } from "@kenkaiiii/gg-engine/internal/core/checkout-record.js";
-import { handleRunControlRoutes } from "./app-sidecar/run-control-routes.js";
+import { handleRunControlRoutes, stopActiveRun } from "./app-sidecar/run-control-routes.js";
 import { handleAuthRoutes } from "./app-sidecar/auth-routes.js";
 import { handleIntegrationRoutes } from "./app-sidecar/integration-routes.js";
 import { handleMcpRoutes } from "./app-sidecar/mcp-routes.js";
@@ -833,6 +838,11 @@ async function main(): Promise<void> {
       await run;
     },
     lastAnswer: () => ctx.lastAnswer?.() ?? "",
+    wasStopped: () => ctx.lastRunOutcome() === "aborted",
+    release: () => {
+      // Stopped before prompt() could detach the newly opened session.
+      if (headlessPlay.delete(ctx.id) && !detachSession(ctx.id)) void closeSession(ctx.id);
+    },
   });
   // A channel's captain, opened headless when no window has it.
   const channelOpening = new Map<string, Promise<SessionContext>>();
@@ -882,6 +892,7 @@ async function main(): Promise<void> {
     playStateTimer.unref?.();
   }
   const playMail = createPlayMail({
+    sessions: () => sessions.values(),
     channels: () => readChannels(playDir),
     // Every job gets a fresh coder: its job text carries all it needs.
     openCoder: async (channel, project) => {
@@ -937,6 +948,7 @@ async function main(): Promise<void> {
           ),
       ),
       startJob: (input) => playMail.startJob(channelId, input, leadName),
+      stopJob: (project) => playMail.stopJob(channelId, project),
       channelStatus: async () => {
         const state = await buildPlayState(playRoutes);
         const channel = state.channels.find((c) => c.id === channelId);
@@ -2865,6 +2877,10 @@ async function createSession(
   });
   session.eventBus.on("compaction_start", (d) => broadcast("compaction_start", d));
   session.eventBus.on("compaction_end", (d) => broadcast("compaction_end", d));
+  // Other windows may still list the old file, even for a background run.
+  session.eventBus.on("session_continued", (d: SessionContinuation) =>
+    broadcastAll("session_continued", d),
+  );
 
   // Keep the computer awake while this window's agent works: owned runs and
   // autopilot cycles (RunLifecycle state), Ken replies, and background
@@ -3222,6 +3238,7 @@ async function createSession(
     // Stop means "stop acting on your own" — that includes background alerts.
     idleWake?.noteStop();
     abort.abort();
+    void deviceState?.cancelRecording();
     // An MCP tool call parked on user input is not cancelled by the signal —
     // the promise lives in the bridge. Release it, or the aborted turn's tool
     // call never returns. Same for a question parked on the user.
@@ -3250,6 +3267,7 @@ async function createSession(
     const cancelled = runLifecycle.isCancellationRequested(generation);
     const settlement = runLifecycle.settle(generation, outcome);
     if (!settlement.settled) return cancelled;
+    void deviceState?.cancelRecording();
     // An Autopilot cycle settles as completed even when one of its runs failed.
     lastRunOutcome = cancelled ? "aborted" : lastRunOutcome === "failed" ? "failed" : outcome;
     // A replacement signal is safe only after the provider-backed owner settled.
@@ -4377,12 +4395,32 @@ async function createSession(
     kenAutoSession?.stopBackgroundProcesses();
   }
 
+  let startingPlayPrompt = false;
+  async function stopPlayCoder(): Promise<"cancelled" | "idle" | "failed"> {
+    if (!isBusy() && !asks.openIds().length && pendingPlanPath === null) return "idle";
+    clearPendingPlan();
+    if (runLifecycle.running)
+      return (await stopActiveRun(routeCtx, "captain", { keepQueue: true })).result.status;
+    // The prompt may still be opening, or only its deferred questions or workers remain.
+    const starting = startingPlayPrompt;
+    startingPlayPrompt = false;
+    idleWake?.noteStop();
+    asks.cancelAll();
+    await session.interruptSubAgents();
+    deps.onPlayChange();
+    return !starting && isBusy() ? "failed" : "cancelled";
+  }
+
   // A Play message: a prompt the daemon starts, its bubble marked with who sent it.
   // Claimed synchronously, so the session reads as busy from the first moment.
   const playPrompt = async (text: string, hint: PlayHint): Promise<void> => {
     if (running || autopilotActive || !runClaim.claim()) throw new Error("This session is busy.");
     try {
+      startingPlayPrompt = true;
       await session.persistAppMarker("user_hint", hint, 1).catch(() => {});
+      if (savedLocalModelPending) await savedLocalModelPending;
+      if (!startingPlayPrompt) return;
+      startingPlayPrompt = false;
       broadcast("play_prompt", { text, ...hint });
       mailTurn = true;
       try {
@@ -4406,6 +4444,7 @@ async function createSession(
     },
     playChannelId: playChannel?.id ?? playCoder?.channel.id ?? null,
     playProject: playCoder?.project ?? null,
+    ...(playCoder ? { stopPlayCoder } : {}),
     asks,
     ...(isPlaySession
       ? { playPrompt, lastAnswer: () => lastAssistantText(session.getMessages()) }

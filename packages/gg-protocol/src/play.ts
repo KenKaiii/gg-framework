@@ -114,6 +114,8 @@ export interface PlayCoderState {
 }
 
 export interface PlayChannelState extends Omit<PlayChannel, "jobs"> {
+  // Latest captain or job activity. Older sidecars: fall back to createdAt.
+  lastActiveMs?: number;
   /** The channel's folder: its captain session's cwd. */
   dir: string;
   /** Working while the captain or a coder runs, asking while one waits on the user. */

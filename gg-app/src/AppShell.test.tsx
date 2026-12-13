@@ -63,6 +63,7 @@ function props(over: Partial<AppShellProps> = {}): AppShellProps {
       current: "new",
       onNewSession: vi.fn(),
       onMode: vi.fn(),
+      onHome: vi.fn(),
       onSettings: vi.fn(),
     },
     sidebar: {
@@ -109,7 +110,7 @@ describe("AppShell", () => {
     const live = screen.getByRole("button", { name: /Checkout screens/ });
     expect(live.getAttribute("data-state")).toBe("run");
     expect(live.textContent).toContain("Open in another window");
-    // New session heads the list (the rail beside it drops its +), current on Home.
+    // New session heads the list (the rail beside it drops its +), current on Code’s start page.
     const fresh = screen.getAllByRole("button", { name: "New session", current: true });
     expect(fresh).toHaveLength(1);
     expect(fresh[0]?.closest(".side-top")).not.toBeNull();
@@ -744,9 +745,11 @@ describe("the new key", () => {
       [...document.querySelectorAll(".lbody > .rail button")].map((b) =>
         b.getAttribute("aria-label"),
       );
-    expect(keys()[0]).toBe("Play");
+    expect(keys().slice(0, 2)).toEqual(["GG Home", "Play"]);
+    expect(keys()).not.toContain("New session");
     rerender(<AppShell {...props({ side: <div>settings list</div> })} />);
-    expect(keys()[0]).toBe("Play");
+    expect(keys().slice(0, 2)).toEqual(["GG Home", "Play"]);
+    expect(keys()).not.toContain("New session");
   });
 
   it("stays on the rail while the list is hidden", () => {

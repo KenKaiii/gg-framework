@@ -75,6 +75,17 @@ describe("sections and view", () => {
   const stored = (): { id: string; name: string; keys: string[] }[] =>
     JSON.parse(localStorage.getItem("gg-sidebar-sections") ?? "[]") as never;
 
+  it("keeps pinned and grouped conversations in place after compaction", async () => {
+    const store = await import("./session-marks");
+    store.setPinned("/s/first.jsonl", true);
+    store.setPinned("/s/other.jsonl", true);
+    const id = store.createSection("Work", ["/s/grouped.jsonl"]);
+    store.moveSessionMarks("/s/first.jsonl.gz", "/s/latest.jsonl");
+    store.moveSessionMarks("/s/grouped.jsonl", "/s/new.jsonl");
+    expect([...store.sessionMarks().pinned]).toEqual(["/s/latest.jsonl", "/s/other.jsonl"]);
+    expect(stored()).toEqual([{ id, name: "Work", keys: ["/s/new.jsonl"] }]);
+  });
+
   it("makes, renames and deletes a section, moving rows in and out", async () => {
     const store = await import("./session-marks");
     store.setPinned("/s/a.jsonl", true);

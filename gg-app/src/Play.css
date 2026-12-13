@@ -777,7 +777,7 @@
   visibility: hidden;
 }
 
-/* Play before a thread opens, and a channel before its captain starts */
+/* A channel while its projects are being read. */
 .play-view {
   display: flex;
   flex-direction: column;
@@ -882,7 +882,6 @@
     transform: translateY(3px);
   }
 }
-/* The captain's face, with the sparks it throws when ready. */
 .play-view-face {
   position: relative;
   display: grid;

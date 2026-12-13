@@ -358,13 +358,10 @@
     display: none;
   }
 }
-/* The product name in plain text, led by the launch splash's bead face in the
-   logo's blue, with the splash's slow band of light crossing it. */
 .app-brand {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
   color: var(--bright);
   font-size: var(--fs-base);
   font-weight: 600;
@@ -1241,6 +1238,7 @@ html.pin-grabbing * {
 
 /* The panel: a see-through grey a step lighter than the glass. */
 .studio-main {
+  --panel-head-height: var(--title-row);
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
@@ -1256,34 +1254,52 @@ html.pin-grabbing * {
    (a stitched noise tile as its mask), over a dim glow from the top. Static
    paint behind the rows; `isolation` keeps the z-index -1 layers above the
    panel's own fill. */
-.studio-main:has(> .transcript-frame, > .home2) {
+:is(
+  .studio-main:has(> .transcript-frame, > .home2, > .studio-home, > .setup-body, > .play-page),
+  .whatsnew-window
+) {
   isolation: isolate;
 }
-.studio-main:has(> .transcript-frame, > .home2)::before,
-.studio-main:has(> .transcript-frame, > .home2)::after {
+:is(
+  .studio-main:has(> .transcript-frame, > .home2, > .studio-home, > .setup-body, > .play-page),
+  .whatsnew-window
+)::before,
+:is(
+  .studio-main:has(> .transcript-frame, > .home2, > .studio-home, > .setup-body, > .play-page),
+  .whatsnew-window
+)::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
 }
-.studio-main:has(> .transcript-frame, > .home2)::before {
+:is(
+  .studio-main:has(> .transcript-frame, > .home2, > .studio-home, > .setup-body, > .play-page),
+  .whatsnew-window
+)::before {
   background: radial-gradient(ellipse 75% 55% at 50% 0%, var(--wash), transparent 70%);
 }
-.studio-main:has(> .transcript-frame, > .home2)::after {
+:is(
+  .studio-main:has(> .transcript-frame, > .home2, > .studio-home, > .setup-body, > .play-page),
+  .whatsnew-window
+)::after {
   background: radial-gradient(circle, var(--dot-grid) 0.7px, transparent 1.2px) 0 0 / 7px 7px;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='960' height='960'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0045' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3.4 0 0 0 -1.45'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")
     0 0 / 960px 960px repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='960' height='960'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0045' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3.4 0 0 0 -1.45'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")
     0 0 / 960px 960px repeat;
 }
-/* Panel headers are 34px under the 8px inset, so they sit level with the lights. */
+/* The open sidebar puts the title inside the inset panel, level with the lights. */
+.studio-win[data-layout="open"] .studio-main {
+  --panel-head-height: 34px;
+}
 .studio-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  height: 34px;
+  height: var(--panel-head-height);
   padding: 0 var(--space-8);
 }
 .head-title,
@@ -1568,6 +1584,8 @@ html.pin-grabbing * {
   right: 0;
   z-index: 4;
   isolation: isolate;
+  /* The sidebar swaps headers. A mount dissolve cuts off their backdrop blur until it ends. */
+  animation: none;
 }
 .studio-win[data-overlay-head] > .wtop {
   z-index: 6;
@@ -1607,7 +1625,7 @@ html.pin-grabbing * {
   mask-image: linear-gradient(to bottom, rgb(0 0 0) 20%, transparent 65%);
 }
 .studio-win[data-overlay-head][data-layout="open"] .studio-main .transcript {
-  padding-top: calc(34px + var(--space-6));
+  padding-top: calc(var(--panel-head-height) + var(--space-6));
   scroll-padding-top: 40px;
 }
 /* Sidebar hidden: the full-width title row floats over the whole window, so
@@ -1630,7 +1648,7 @@ html.pin-grabbing * {
 /* A picker fills the same title row, and its list scrolls up under the frost
    like the conversation does. */
 .studio-win[data-overlay-head][data-layout="open"] .studio-main .picker-list {
-  padding-top: calc(34px + var(--space-4));
+  padding-top: calc(var(--panel-head-height) + var(--space-4));
   scroll-padding-top: 40px;
 }
 .studio-win[data-overlay-head]:is([data-layout="rail"], [data-layout="solo"])
@@ -1661,7 +1679,7 @@ html.pin-grabbing * {
     display: none;
   }
   /* The session's title needs the room more, until the sidebar comes out. */
-  .studio-win:not([data-peek]) > .wtop > .brand {
+  .studio-win:not([data-peek]) > .wtop > .brand:not([data-home]) {
     display: none;
   }
 }
@@ -1805,22 +1823,26 @@ html.pin-grabbing * {
   user-select: none;
 }
 
-/* ── Home: the dissolving hero, the parade, suggestions, then the start ── */
+/* Anchor every hero to the panel, not to the variable cards or dock below it. */
+.studio-home,
+.studio-main > .home2,
+.play-page > .home2,
+.studio-win[data-overlay-head] .studio-main .transcript:has(> .home2) {
+  padding-top: var(--panel-head-height);
+  scroll-padding-top: var(--panel-head-height);
+  padding-inline: var(--rail);
+  scrollbar-gutter: stable both-edges;
+  overflow-y: auto;
+}
 .home2 {
-  flex: 1 1 auto;
-  min-height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 0 var(--space-12) var(--space-8);
+  flex: 1;
+  min-height: 0;
 }
 .transcript > .home2 {
-  /* In a session the message box floats below; the page fills what's above it. */
   min-height: 100%;
-  padding: 0;
 }
-/* An empty session's page ends where the message box starts, as on a fresh
-   window's Home: no room kept for the dock's frost, which only matters once a
-   conversation scrolls under it. */
 .studio-main .transcript:has(> .home2) {
   padding-bottom: var(--dock-h, 0px);
 }
@@ -1829,17 +1851,35 @@ html.pin-grabbing * {
 .transcript > .home2 ~ .turn-lane:empty {
   height: 0;
 }
-.home2 .hero {
-  /* The phrase sizes itself to this width (asciiFluidStyle), so a side panel shrinks it smoothly. */
+:is(.home2, .studio-home) > .hero {
   container-type: inline-size;
-  flex: 1 1 auto;
+  flex: none;
+  width: var(--column);
+  margin-inline: auto;
+  padding-block: max(var(--space-8), 32vh - 128px) clamp(var(--space-8), 5vh, 48px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: var(--space-2);
+}
+.mode-start {
+  height: 100%;
+  text-align: center;
+  padding-bottom: var(--space-8);
+}
+.mode-start-actions {
+  flex: none;
+  display: grid;
+  justify-items: center;
   gap: var(--space-8);
-  min-height: 0;
-  padding: var(--space-8) 0;
+  margin-inline: auto;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+}
+.mode-start-actions p {
+  margin: 0;
+  max-width: 48ch;
+  text-wrap: balance;
 }
 .hero-text {
   display: flex;
@@ -1886,25 +1926,11 @@ html.pin-grabbing * {
 }
 .home2 .bottom {
   flex: none;
-  width: min(100%, 780px);
-  margin: 0 auto;
+  width: var(--column);
+  margin: auto auto 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-.sugg-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  min-height: 24px;
-  font-size: var(--fs-base);
-  color: var(--text-dim);
-}
-.sugg-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-6);
-  margin-right: auto;
 }
 .home-version {
   font-variant-numeric: tabular-nums;
@@ -2089,16 +2115,9 @@ html.pin-grabbing * {
 :root.platform-macos #root {
   background: transparent;
 }
-/* A fresh window's Home fills the panel under its title row. */
-.studio-main > .home2 {
-  min-height: 0;
-  overflow-y: auto;
-  /* The deck's footer row (32px) and bottom margin, so the start key sits where the message box will. */
+.studio-main > .home2:not(.mode-start) {
+  /* Match the deck footer so the start key sits where the message box will. */
   padding-bottom: calc(32px + var(--space-3));
-}
-/* The deck's centred column, so the start key is the message box's width too. */
-.studio-main > .home2 .bottom {
-  width: var(--column);
 }
 
 /* ── The deck's insides: no dashed rules, sentence-case labels ── */
@@ -3451,6 +3470,9 @@ textarea.modal-input {
   position: fixed;
   inset: 0;
   z-index: var(--z-modal-raised);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: none;
   cursor: zoom-out;
 }
 .imgview-back {
@@ -3461,37 +3483,67 @@ textarea.modal-input {
   backdrop-filter: blur(22px) saturate(120%);
 }
 .imgview-img {
-  position: fixed;
+  position: absolute;
   object-fit: contain;
   border-radius: var(--radius-card);
   box-shadow: 0 24px 80px -16px rgb(0 0 0 / 0.7);
   transform-origin: 0 0;
-  cursor: default;
-  will-change: transform;
+  cursor: zoom-in;
+  user-select: none;
 }
-.imgview-close {
-  position: fixed;
-  top: var(--space-8);
+.imgview-img[data-zoomed] {
+  cursor: grab;
+}
+.imgview-img[data-zoomed]:active {
+  cursor: grabbing;
+}
+.imgview-tools {
+  position: absolute;
+  top: var(--space-4);
   right: var(--space-8);
-  display: inline-flex;
+  display: flex;
+  gap: var(--space-4);
+  cursor: default;
+}
+.imgview-zoom,
+.imgview-tools .imgview-close {
+  display: flex;
   align-items: center;
+  border-radius: var(--radius-pill);
+  color: var(--bright);
+  background: var(--panel-solid);
+  box-shadow: var(--tag-shadow);
+}
+.imgview-tools button {
+  display: grid;
+  place-items: center;
   justify-content: center;
   width: 36px;
   height: 36px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
-  background: rgb(255 255 255 / 0.14);
-  color: #fff;
+  color: inherit;
+  background: transparent;
   cursor: pointer;
   transition: background-color var(--t-fast);
 }
-.imgview-close:hover {
-  background: rgb(255 255 255 / 0.24);
+.imgview-tools .imgview-percent {
+  width: 54px;
+  font: 500 var(--fs-base) var(--sans);
+  font-variant-numeric: tabular-nums;
 }
-.imgview-close:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
+.imgview-tools button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.imgview-tools button:hover:not(:disabled) {
+  background: var(--field-solid);
+  color: var(--bright);
+}
+.imgview-tools button:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -3px;
 }
 .imgview[data-closing] {
   pointer-events: none;
@@ -4277,6 +4329,13 @@ textarea.modal-input {
   border-radius: inherit;
   box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.12);
   pointer-events: none;
+}
+.img-card[data-capture] {
+  max-width: min(100%, 480px);
+}
+.img-card[data-capture] .img-thumb {
+  --img-max-h: 480px;
+  max-width: 100%;
 }
 .img-card .img-thumb {
   --img-max-h: 400px;

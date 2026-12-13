@@ -1,0 +1,196 @@
+.studio.setup {
+  height: 100%;
+  border-radius: 0;
+  background: linear-gradient(var(--panel), var(--panel)), var(--glass);
+  color: var(--text);
+}
+.setup > header {
+  flex: 0 0 44px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.studio.setup > header .btn {
+  position: absolute;
+}
+.studio.setup > header .setup-mute {
+  right: var(--space-8);
+}
+.studio.setup > header .btn:not(.setup-mute) {
+  left: var(--space-8);
+}
+.platform-macos .studio.setup > header .btn:not(.setup-mute) {
+  left: 84px;
+}
+.setup [role="progressbar"] {
+  position: absolute;
+  right: 60px;
+  display: flex;
+  gap: var(--space-3);
+  pointer-events: none;
+}
+.setup [role="progressbar"] i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--text-muted);
+}
+.setup [role="progressbar"] [data-lit="true"] {
+  border-color: var(--splash-ink);
+  background: var(--splash-ink);
+  color: var(--on-bright);
+}
+.setup-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  overflow: auto;
+  padding: var(--space-5) var(--space-10) var(--space-8);
+  text-align: center;
+}
+/* The guide travels independently of the centred form, outside the controls. */
+.setup-guide {
+  position: absolute;
+  pointer-events: none;
+  width: 148px;
+  top: calc(50% - 74px);
+  left: calc(50% - 74px);
+  transform: translateY(-68px);
+}
+.setup-body[data-step="0"] > form {
+  padding-top: 138px;
+}
+.setup-body[data-step="1"] .setup-guide {
+  transform: translate(max(-40vw, -310px), calc(-17vh + var(--follow, 0px))) scale(0.65)
+    rotate(-10deg);
+}
+.setup-body[data-step="2"] .setup-guide {
+  transform: translate(max(-35vw, -260px), 18vh) scale(0.73) rotate(9deg);
+}
+.setup-body[data-step="3"] .setup-guide {
+  transform: translate(min(39vw, 300px), 9vh) scale(0.73) rotate(6deg);
+}
+/* Follow the permissions row being read, without moving any controls. */
+.setup-body[data-step="1"] {
+  --permission-height: 48px;
+}
+.setup-body:has(.setup-permissions .cs-row:nth-child(2):is(:hover, :focus-within)) {
+  --follow: var(--permission-height);
+}
+.setup-body:has(.setup-permissions .cs-row:nth-child(3):is(:hover, :focus-within)) {
+  --follow: calc(2 * var(--permission-height));
+}
+.setup-body:has(.setup-permissions .cs-row:nth-child(4):is(:hover, :focus-within)) {
+  --follow: calc(3 * var(--permission-height));
+}
+.setup-body:has(.setup-permissions .cs-row:nth-child(5):is(:hover, :focus-within)) {
+  --follow: calc(4 * var(--permission-height));
+}
+@media (max-width: 639px), (max-height: 410px) {
+  .setup-body[data-step] .setup-guide {
+    top: -29px;
+    transform: translateX(var(--spot, 0px)) scale(0.54);
+  }
+  .setup-body[data-step="1"] {
+    --spot: -27vw;
+  }
+  .setup-body[data-step="2"] {
+    --spot: 25vw;
+  }
+  .setup-body[data-step="3"] {
+    --spot: -13vw;
+  }
+  .setup-body[data-step] > form {
+    padding-top: 76px;
+  }
+}
+.setup-body > form {
+  width: min(100%, 430px);
+  margin-block: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion="full"] .setup-guide {
+    transition: transform var(--dur-enhance-dissolve) var(--ease-in-out);
+  }
+  /* A hidden WebKit window can suspend a new fade on its transparent first frame. */
+  :root[data-motion="full"] .setup-body > form {
+    animation: fade-in var(--dur-xfade) var(--ease-out) backwards;
+  }
+}
+.setup h1 {
+  font-size: var(--fs-3xl);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--bright);
+  margin: var(--space-4) 0;
+  letter-spacing: -0.025em;
+  outline: none;
+}
+.setup-body > form > p {
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin: 0 0 var(--space-5);
+  text-wrap: balance;
+}
+.setup .setup-next {
+  min-width: 144px;
+  min-height: 38px;
+  margin-top: var(--space-8);
+}
+.setup-row {
+  display: flex;
+  gap: var(--space-5);
+  align-items: center;
+  width: 100%;
+  text-align: left;
+}
+.setup-permissions {
+  width: 100%;
+}
+.setup-permissions .cs-row {
+  min-height: var(--permission-height);
+  padding: var(--space-3) 0;
+}
+.setup-permissions .cs-txt {
+  gap: 0;
+  text-align: left;
+}
+.setup-permissions .cs-txt > span {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.setup-permissions .cs-pill {
+  min-width: 66px;
+  justify-content: center;
+}
+.setup-folder .cs-field,
+.setup-provider .setup-row > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+.setup-login {
+  width: min(100%, 390px);
+}
+.setup-provider {
+  display: grid;
+  gap: var(--space-6);
+  justify-items: center;
+}
+.setup [role="alert"] {
+  margin-top: var(--space-4);
+  overflow-wrap: anywhere;
+  color: var(--error);
+}
+@media (max-width: 450px) {
+  .setup-permissions .cs-row {
+    gap: var(--space-4);
+  }
+}

@@ -30,10 +30,16 @@ export function firstUserPrompt(items: readonly Item[]): string | null {
  * when it has one (a checklist run, a slash command), so a hidden full prompt
  * is never put in the title row or the sidebar.
  */
-export function firstPromptTitle(items: readonly Item[]): string | null {
+export function firstPromptTitle(items: readonly Item[], saved?: string): string | null {
   for (const item of items) {
-    // An accepted plan's build opens with Accept's prompt; the conversation keeps its own title.
-    if (item.kind === "user" && item.text.trim() === IMPLEMENT_PLAN_PROMPT) continue;
+    // A later prompt must not rename an accepted build or a partially recoverable transcript.
+    if (
+      item.kind === "compaction" ||
+      (item.kind === "user" && item.text.trim() === IMPLEMENT_PLAN_PROMPT)
+    ) {
+      if (saved) return saved;
+      continue;
+    }
     if (item.kind === "user" && !item.ken && !item.kenSent && item.text.trim()) {
       return item.label?.trim() || item.text;
     }

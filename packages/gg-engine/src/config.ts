@@ -4,6 +4,7 @@ import fsSync from "node:fs";
 import { createHash } from "node:crypto";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
 import { getAppPaths, withoutPaidTier, type AppPaths } from "@kenkaiiii/gg-core";
+import { DEFAULT_COMPACTION_THRESHOLD } from "./core/compaction/policy.js";
 
 export type ThemeName =
   "dark" | "light" | "dark-ansi" | "light-ansi" | "dark-daltonized" | "light-daltonized";
@@ -94,7 +95,7 @@ export function loadSavedSettings(
   const filePath = settingsFilePath ?? getAppPaths().settingsFile;
   const result: SavedSettings = {
     autoCompact: true,
-    compactThreshold: 0.85,
+    compactThreshold: DEFAULT_COMPACTION_THRESHOLD,
     thinkingEnabled: false,
     theme: "auto",
     idealReviewEnabled: true,

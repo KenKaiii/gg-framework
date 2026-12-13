@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import type http from "node:http";
 import path from "node:path";
 import { playRoot } from "@kenkaiiii/gg-engine/internal/core/play-store.js";
@@ -120,22 +121,41 @@ export async function buildPlayState(deps: PlayRoutesDeps): Promise<PlayState> {
       s.awaitsUser() || (!s.isBusy() && s.openAsks().length > 0) ? "asking" : "working";
     return { project, sessionPath, title: job?.title ?? "Job", status, queued: 0 };
   };
-  const channelStates: PlayChannelState[] = channels.map((c) => {
-    const { jobs: _jobs, ...rest } = c;
-    const coders = c.folders.flatMap((f) => coderOf(c, f) ?? []);
-    const lead = live.find((s) => s.playChannelId === c.id && s.playProject === null);
-    const asking = coders.some((k) => k.status === "asking") || (lead?.awaitsUser() ?? false);
-    const working = coders.some((k) => k.status === "working") || (lead?.isBusy() ?? false);
-    const inReader = new Set(deps.readingFor?.(c.id).map((f) => path.resolve(f)) ?? []);
-    const unread = new Set(unreadProjects(c));
-    return {
-      ...rest,
-      coders,
-      dir: playChannelDir(deps.agentDir, c.id),
-      status: asking ? "asking" : working ? "working" : "idle",
-      reading: c.folders.filter((f) => unread.has(f) || inReader.has(path.resolve(f))),
-    };
-  });
+  const channelStates = await Promise.all(
+    channels.map(async (c): Promise<PlayChannelState> => {
+      const { jobs, ...rest } = c;
+      const coders = c.folders.flatMap((f) => coderOf(c, f) ?? []);
+      const lead = live.find((s) => s.playChannelId === c.id && s.playProject === null);
+      // A new captain may not have saved its first turn yet.
+      const file = lead?.sessionPath() ?? c.leadSessionPath;
+      const captain = file
+        ? await stat(file).then(
+            (s) => s.mtimeMs,
+            () => 0,
+          )
+        : 0;
+      let lastActiveMs = Math.max(Date.parse(c.createdAt) || 0, captain);
+      for (const job of jobs) {
+        lastActiveMs = Math.max(
+          lastActiveMs,
+          Date.parse(job.startedAt) || 0,
+          job.endedAt ? Date.parse(job.endedAt) || 0 : 0,
+        );
+      }
+      const asking = coders.some((k) => k.status === "asking") || (lead?.awaitsUser() ?? false);
+      const working = coders.some((k) => k.status === "working") || (lead?.isBusy() ?? false);
+      const inReader = new Set(deps.readingFor?.(c.id).map((f) => path.resolve(f)) ?? []);
+      const unread = new Set(unreadProjects(c));
+      return {
+        ...rest,
+        lastActiveMs,
+        coders,
+        dir: playChannelDir(deps.agentDir, c.id),
+        status: asking ? "asking" : working ? "working" : "idle",
+        reading: c.folders.filter((f) => unread.has(f) || inReader.has(path.resolve(f))),
+      };
+    }),
+  );
   const requests: PlayRequest[] = live.flatMap((s) =>
     s.playChannelId
       ? s.openAsks().map((ask) => ({

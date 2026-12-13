@@ -6,6 +6,7 @@ import { isHookKind, type HookKind } from "./HookNotice";
 import { continueSession } from "./session-continuations";
 import {
   getState,
+  isSessionContinuation,
   listCommands,
   listModels,
   type SidecarEvent,
@@ -250,7 +251,7 @@ export interface AgentEventsDeps {
   planTotalRef: MutableRefObject<number>;
   planReviewPathRef: MutableRefObject<string | null>;
   pendingPlanTotalRef: MutableRefObject<number | null>;
-  /** A plan decision whose session_reset is due: its row leads the fresh transcript. */
+  /** A plan decision waiting for the build checkpoint. */
   pendingPlanDecisionRef: MutableRefObject<PlanDecision | null>;
   stickToBottomRef: MutableRefObject<boolean>;
   /** Where the streaming reply's text grows until it ends (live-text.ts). */
@@ -1286,6 +1287,13 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           pushItem({ kind: "compaction", id, status: "running" });
           break;
         }
+        case "session_continued": {
+          if (!isSessionContinuation(e)) break;
+          const { from, to } = e.data;
+          continueSession(from, to);
+          setState((s) => (s?.sessionPath === from ? { ...s, sessionPath: to } : s));
+          break;
+        }
         case "compaction_end": {
           const originalCount = typeof d.originalCount === "number" ? d.originalCount : undefined;
           const newCount = typeof d.newCount === "number" ? d.newCount : undefined;
@@ -1802,30 +1810,28 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           break;
         }
         case "session_reset":
-          // Sidecar started a fresh session — clear the transcript + counters.
+          // Approval resets the model context, not the conversation on screen.
           // Buffered sub-agent snapshots are dropped, not flushed: a late
           // flush would recreate a stale group in the fresh transcript.
           dropPendingSubagentSnapshots();
-          // The transcript is going away, so acked queue texts from the old
-          // session must not gate clears in the new one.
+          // Old queue acknowledgements must not gate clears in the new context.
           ackedQueueTextsRef.current.clear();
           queueSnapshotRef.current = [];
           armedHooksRef.current.clear();
           heldTextRef.current = "";
           if (heldSegRef.current) heldSegRef.current.dropped = true;
           heldSegRef.current = null;
-          // Its row is going away with the transcript; nothing left to show.
           if (streamingIdRef.current !== null) liveText.release(streamingIdRef.current);
           stickToBottomRef.current = true;
           {
-            // An Accept's reset: its decision row leads the fresh transcript,
-            // ahead of the implementation run that starts right behind it.
             const decision = pendingPlanDecisionRef.current;
+            const approved =
+              typeof d.planTotal === "number" || pendingPlanTotalRef.current !== null;
             pendingPlanDecisionRef.current = null;
-            setItems(decision ? [{ kind: "plan_decision", id: nextId(), decision }] : []);
+            if (decision) pushItem({ kind: "plan_decision", id: nextId(), decision });
+            else if (!approved) setItems([]);
           }
-          // The empty transcript must show the welcome screen, not the previous
-          // run's status (for example "cancelled").
+          // Do not carry the previous run’s status into the new context.
           setStatus("ready");
           setLiveToolFeed([]);
           setTokens(0);

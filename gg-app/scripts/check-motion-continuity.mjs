@@ -18,6 +18,40 @@ await mkdir(evidence, { recursive: true });
 await mkdir(path.join(root, ".gg"), { recursive: true });
 const temporary = await mkdtemp(path.join(root, ".gg/motion-continuity-"));
 let server;
+// Compare the ink, not the equal-sized transparent boxes around each pose.
+async function checkYaaFrames(page) {
+  const sprite = await readFile(path.join(root, "src/assets/yaa.webp"));
+  const heights = await page.evaluate(
+    async (src) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const size = image.height / 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext("2d");
+      const result = [];
+      for (let y = 0; y < image.height; y += size) {
+        for (let x = 0; x < image.width; x += size) {
+          context.clearRect(0, 0, size, size);
+          context.drawImage(image, -x, -y);
+          const { data } = context.getImageData(0, 0, size, size);
+          const opaque = (v, i) => i % 4 === 3 && v >= 128;
+          const row = (i) => Math.floor(i / (size * 4));
+          result.push(row(data.findLastIndex(opaque)) - row(data.findIndex(opaque)) + 1);
+        }
+      }
+      return result;
+    },
+    `data:image/webp;base64,${sprite.toString("base64")}`,
+  );
+  assert.equal(heights.length, 20);
+  assert(
+    Math.min(...heights) > 1 && Math.max(...heights) - Math.min(...heights) <= 2,
+    `Yaa heights: ${heights}`,
+  );
+}
 async function sample(page, selector) {
   return page.locator(selector).evaluateAll((nodes) =>
     nodes.map((el) => {
@@ -435,6 +469,7 @@ try {
             size: { width, height: 900 },
           },
         });
+        if (width === 1280) await checkYaaFrames(page);
         const traces = [];
         const errors = [];
         page.on("pageerror", (error) => errors.push(error.message));

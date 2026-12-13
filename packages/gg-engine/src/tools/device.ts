@@ -1,5 +1,5 @@
 import path from "node:path";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import type { AgentTool, StructuredToolResult, ToolContext } from "@kenkaiiii/gg-agent";
 import { downscaleForPreview, shrinkToFit } from "../utils/image.js";
@@ -7,7 +7,7 @@ import { runBrowserScript } from "./browser-sandbox.js";
 import { BrowserManager } from "./browser-session.js";
 import type { RecordedFrame, ReelEvent } from "./browser-capture.js";
 import type { Video } from "./browser-api.js";
-import { renderReel, type ReelSource, type SlideTone } from "./reel.js";
+import { REEL_FPS, renderReel, type ReelSource, type SlideTone } from "./reel.js";
 
 /** A booted simulator or emulator, or a native desktop window. */
 export interface DeviceTarget {
@@ -47,7 +47,7 @@ export interface DeviceSession {
   type(text: string): Promise<void>;
   key(key: DeviceKeyName): Promise<void>;
   /** Record the screen natively into `file`; absent targets are recorded frame by frame. */
-  startRecording?(file: string): Promise<NativeRecording>;
+  startRecording?(file: string): Promise<NativeRecording | undefined>;
 }
 
 /** What the app sidecar provides: phones through simctl/idb/adb, windows through the OS. */
@@ -74,8 +74,9 @@ const DEVICE_SCRIPT_TIMEOUT_MS = 120_000;
 const MAX_DEVICE_IMAGES = 4;
 const MAX_DEVICE_OUTPUT = 10_000;
 // Polled frames for targets without a native recorder (desktop windows).
-export const FRAME_POLL_MS = 250;
+export const FRAME_POLL_MS = Math.ceil(1000 / REEL_FPS);
 const MAX_POLLED_FRAMES = 2400;
+const MAX_RECORDING_MS = 120_000;
 
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -122,6 +123,7 @@ interface DeviceRecording {
   frames?: RecordedFrame[];
   dir: string;
   timer?: NodeJS.Timeout;
+  disarm?: () => void;
   polling?: Promise<unknown>;
 }
 
@@ -145,14 +147,24 @@ export class DeviceState {
     }
   }
 
-  async shutdown(): Promise<void> {
+  takeRecording(): DeviceRecording | undefined {
     const rec = this.recording;
     this.recording = undefined;
-    if (rec) {
-      clearInterval(rec.timer);
-      await rec.native?.rec.stop().catch(() => {});
-      await rm(rec.dir, { recursive: true, force: true }).catch(() => {});
-    }
+    rec?.disarm?.();
+    clearInterval(rec?.timer);
+    return rec;
+  }
+
+  async cancelRecording(): Promise<void> {
+    const rec = this.takeRecording();
+    if (!rec) return;
+    await rec.native?.rec.stop().catch(() => {});
+    await rec.polling;
+    await rm(rec.dir, { recursive: true, force: true }).catch(() => {});
+  }
+
+  async shutdown(): Promise<void> {
+    await this.cancelRecording();
     await this.compositor?.shutdown().catch(() => {});
   }
 }
@@ -166,6 +178,7 @@ function createDeviceApi(
   state: DeviceState,
   shots: { path: string; data: Buffer }[],
   videos: Video[],
+  signal: AbortSignal,
 ): (name: string, args: unknown[]) => Promise<unknown> {
   const outDir = path.join(cwd, ".gg", "device");
 
@@ -339,9 +352,10 @@ function createDeviceApi(
       if (state.recording) return "Already recording.";
       const s = await current();
       const o = obj(opts);
-      const dir = path.join(outDir, `rec-${Date.now()}`);
-      await mkdir(dir, { recursive: true });
       const first = await s.screenshot();
+      signal.throwIfAborted();
+      await mkdir(outDir, { recursive: true });
+      const dir = await mkdtemp(path.join(outDir, "rec-"));
       const size = imageSize(first) ?? { width: 1170, height: 2532 };
       const title = str(o.title);
       const rec: DeviceRecording = {
@@ -358,13 +372,19 @@ function createDeviceApi(
             }
           : {}),
       };
-      if (s.startRecording) {
-        rec.native = { rec: await s.startRecording(path.join(dir, "clip.mp4")), ...size };
+      const native = await s.startRecording?.(path.join(dir, "clip.mp4"));
+      // Don't count native encoder startup as footage; taps and captions use this clock.
+      rec.startedAt = Date.now();
+      if (native) {
+        rec.native = { rec: native, ...size };
       } else {
         rec.frames = [];
         const add = async (data: Buffer): Promise<void> => {
           const frames = rec.frames!;
-          if (frames.length >= MAX_POLLED_FRAMES) return;
+          if (frames.length >= MAX_POLLED_FRAMES) {
+            clearInterval(rec.timer);
+            return;
+          }
           const sz = imageSize(data) ?? size;
           const file = path.join(dir, `f-${String(frames.length + 1).padStart(6, "0")}.img`);
           await writeFile(file, data);
@@ -381,7 +401,22 @@ function createDeviceApi(
         }, FRAME_POLL_MS);
         rec.timer.unref();
       }
+      const cancel = () => {
+        if (state.recording === rec) void state.cancelRecording();
+      };
+      const deadline = setTimeout(cancel, MAX_RECORDING_MS);
+      deadline.unref();
+      signal.addEventListener("abort", cancel, { once: true });
+      rec.disarm = () => {
+        clearTimeout(deadline);
+        signal.removeEventListener("abort", cancel);
+      };
       state.recording = rec;
+      // Cancellation can land while the native encoder is starting.
+      if (signal.aborted) {
+        await state.cancelRecording();
+        return "Recording cancelled.";
+      }
       return "Recording. Use note(text) for captions, then stop().";
     },
 
@@ -393,10 +428,8 @@ function createDeviceApi(
     },
 
     async stop(opts) {
-      const rec = state.recording;
+      const rec = state.takeRecording();
       if (!rec) return "Not recording.";
-      state.recording = undefined;
-      clearInterval(rec.timer);
       await rec.polling;
       const stoppedAt = Date.now();
       try {
@@ -515,7 +548,7 @@ export function createDeviceTool(
       const outcome = await runBrowserScript(
         args.code,
         names,
-        createDeviceApi(cwd, handler, state, shots, videos),
+        createDeviceApi(cwd, handler, state, shots, videos, context.signal),
         {
           timeoutMs: DEVICE_SCRIPT_TIMEOUT_MS,
           signal: context.signal,

@@ -105,6 +105,66 @@ afterEach(async () => {
 });
 
 describe("AgentSession transcript marker anchors", () => {
+  it("joins planning and implementation only for display, including after a reopen", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    const options = {
+      provider: "anthropic" as const,
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "test system prompt",
+    };
+    agentLoopMock.mockImplementation(async function* (messages: Message[]) {
+      messages.push({ role: "assistant", content: "reply" });
+      yield { type: "agent_done" };
+    });
+    const session = new AgentSession(options);
+    await session.initialize();
+    const from = session.getState().sessionPath;
+    const moved = vi.fn();
+    session.eventBus.on("session_continued", moved);
+    try {
+      await session.prompt("plan this");
+      await session.persistAppMarker("plan", { reason: "review" });
+      await session.newSession(true);
+      expect(moved).toHaveBeenCalledExactlyOnceWith({ from, to: session.getState().sessionPath });
+      expect(session.getMessages().filter((m) => m.role !== "system")).toEqual([]);
+      expect((await session.getDisplayHistory()).getMessages()).toHaveLength(2);
+      await session.persistAutopilotMarker("plan_approved");
+      await session.prompt("build it");
+    } finally {
+      await session.dispose();
+    }
+    const reopened = new AgentSession({ ...options, sessionId: from });
+    await reopened.initialize();
+    try {
+      const display = await reopened.getDisplayHistory();
+      expect(display.getMessages().map((m) => m.content)).toEqual([
+        "plan this",
+        "reply",
+        "build it",
+        "reply",
+      ]);
+      expect(display.getAppMarkers()).toContainEqual(
+        expect.objectContaining({ kind: "plan", afterMessageCount: 2 }),
+      );
+      expect(display.getAutopilotMarkers()).toMatchObject([
+        { phase: "plan_approved", afterMessageCount: 2 },
+      ]);
+      expect(
+        reopened
+          .getMessages()
+          .filter((m) => m.role !== "system")
+          .map((m) => m.content),
+      ).toEqual(["build it", "reply"]);
+      await reopened.newSession();
+      expect(
+        (await reopened.getDisplayHistory()).getMessages().filter((m) => m.role !== "system"),
+      ).toEqual([]);
+    } finally {
+      await reopened.dispose();
+    }
+  });
+
   it("anchors markers to the persisted prefix so a run's unflushed messages cannot shift them down on resume", async () => {
     const { AgentSession } = await import("./agent-session.js");
     const session = new AgentSession({
@@ -245,7 +305,16 @@ describe("AgentSession transcript marker anchors", () => {
         anchorRemap: { summarizedCount: 8, prefixCount: 2, newNonSystemCount: 6 },
       },
     });
+    const moved = vi.fn();
+    const from = session.getState().sessionPath;
+    session.eventBus.on("session_continued", moved);
     await session.compact();
+    const to = session.getState().sessionPath;
+    expect(to).not.toBe(from);
+    expect(moved).toHaveBeenCalledExactlyOnceWith({ from, to });
+    const live = await session.getDisplayHistory();
+    expect(live.getMessages()).toHaveLength(13);
+    expect(live.getKenTurns().map((t) => t.afterMessageCount)).toEqual([4]);
 
     const compactedCount = session.getMessages().filter((m) => m.role !== "system").length;
     expect(compactedCount).toBe(6);
@@ -270,6 +339,12 @@ describe("AgentSession transcript marker anchors", () => {
 
     const restoredCount = resumed.getMessages().filter((m) => m.role !== "system").length;
     expect(restoredCount).toBe(10); // 6 compacted + 2 turns × 2 messages
+    const display = await resumed.getDisplayHistory();
+    expect(display.getMessages()).toHaveLength(17); // 8 turns and a compaction notice
+    expect(display.getMessages()[0]?.content).toBe("turn 1");
+    expect(display.getKenTurns().map((t) => t.afterMessageCount)).toEqual([4]);
+    expect(display.getAutopilotMarkers().map((m) => m.afterMessageCount)).toEqual([4, 10]);
+    expect(resumed.getMessages().filter((m) => m.role !== "system")).toHaveLength(10);
 
     const errors = normalizeAppMarkersForHistory(resumed.getAppMarkers(), restoredCount).filter(
       (m) => m.kind === "error",

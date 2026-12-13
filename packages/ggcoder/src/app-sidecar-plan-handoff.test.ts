@@ -420,6 +420,10 @@ describe("plan hand-off (real daemon)", () => {
     });
     expect(accepted.status).toBe(200);
     expect(accepted.json.planTotal).toBe(2);
+    const history = await request("GET", "/history", { session: window.session });
+    expect(history.json.history).toContainEqual(
+      expect.objectContaining({ text: "PLAN_IT please" }),
+    );
     // Offered once — no duplicate boxes from later settle points.
     expect(count(window.events, "plan_review")).toBe(1);
   }, 120_000);
@@ -449,6 +453,15 @@ describe("plan hand-off (real daemon)", () => {
     await waitFor(() => count(window.events, "autopilot_plan_accepted") > 0, "plan accepted");
     await waitFor(() => count(window.events, "autopilot_done") > 0, "autopilot_done");
     expect(count(window.events, "plan_review")).toBe(0);
+    const history = await request("GET", "/history", { session: window.session });
+    expect(history.json.history).toContainEqual(
+      expect.objectContaining({ text: "PLAN_IT please" }),
+    );
+    expect(history.json.history).toContainEqual(
+      expect.objectContaining({
+        autopilot: { phase: "plan_approved", copySeed: expect.stringMatching(/^plan_approved/) },
+      }),
+    );
   }, 120_000);
 
   it("autopilot on: unverified earlier work still reaches the user with a reason", async () => {

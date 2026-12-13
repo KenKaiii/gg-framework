@@ -5,11 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("./agent", () => ({ readChatImage: vi.fn() }));
 
 import { readChatImage } from "./agent";
-import { fitBox, ImageViewerHost, openImage } from "./ImageViewer";
+import { beginImageRequest, fitBox, ImageViewerHost, openImage } from "./ImageViewer";
 
 const SRC = "data:image/png;base64,iVBORw0KGgo=";
 
 afterEach(() => {
+  fireEvent.keyDown(window, { key: "Escape" });
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -66,6 +67,30 @@ describe("ImageViewer", () => {
     expect(document.activeElement).toBe(thumb);
   });
 
+  it("does not let a stale read or close animation dismiss the next picture", async () => {
+    stubImageSize(640, 480);
+    const thumb = setup();
+    const pending = beginImageRequest();
+    const animations: { onfinish?: () => void }[] = [];
+    const before = HTMLElement.prototype.animate;
+    HTMLElement.prototype.animate = () => {
+      const animation = { onfinish: undefined };
+      animations.push(animation);
+      return animation as unknown as Animation;
+    };
+    try {
+      await act(async () => openImage(SRC, thumb, "A"));
+      expect(pending()).toBe(false);
+      fireEvent.keyDown(window, { key: "Escape" });
+      const finish = animations[animations.length - 1].onfinish!;
+      await act(async () => openImage(SRC, thumb, "B"));
+      act(() => finish());
+      expect(screen.getByRole("dialog", { name: "B" })).toBeTruthy();
+    } finally {
+      HTMLElement.prototype.animate = before;
+    }
+  });
+
   it("closes from its own button and from a click on the backdrop", () => {
     vi.useFakeTimers();
     setup();
@@ -119,5 +144,70 @@ describe("ImageViewer", () => {
     const big = fitBox(4000, 2000);
     expect(big.width).toBe(window.innerWidth - 96);
     expect(big.width).toBeLessThan(4000);
+  });
+});
+
+describe("image zoom", () => {
+  async function open(): Promise<HTMLImageElement> {
+    stubImageSize(800, 600);
+    const thumb = setup();
+    await act(async () => openImage(SRC, thumb, "Screenshot"));
+    return screen.getByAltText<HTMLImageElement>("Screenshot");
+  }
+
+  it("anchors a trackpad pinch at the pointer, bounds scrolling, and fits again", async () => {
+    const image = await open();
+    const wheel = new WheelEvent("wheel", {
+      ctrlKey: true,
+      deltaY: -Math.log(2) * 100,
+      clientX: 600,
+      clientY: 400,
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(image, wheel);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(image.style.width).toBe("1600px");
+    expect(parseFloat(image.style.left)).toBeCloseTo(2 * fitBox(800, 600).left - 600);
+    fireEvent.wheel(image, { deltaX: -4000, deltaY: 4000 });
+    expect(parseFloat(image.style.left)).toBe(48);
+    expect(parseFloat(image.style.top)).toBe(window.innerHeight - 1200 - 48);
+    fireEvent.keyDown(image, { key: "ArrowRight" });
+    expect(parseFloat(image.style.left)).toBe(-16);
+    fireEvent.click(screen.getByText("200%"));
+    expect(image.style.width).toBe("800px");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Zoom out" }).disabled).toBe(true);
+  });
+
+  it("uses cumulative WebKit gesture scales and isolates keyboard zoom from the app", async () => {
+    const image = await open();
+    const appZoom = vi.fn();
+    window.addEventListener("keydown", appZoom);
+    try {
+      for (const [type, scale] of [
+        ["gesturestart", 1],
+        ["gesturechange", 1.5],
+        ["gesturechange", 2],
+        ["gestureend", 2],
+      ] as const) {
+        const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+          scale,
+        });
+        fireEvent(image, event);
+        expect(event.defaultPrevented).toBe(true);
+      }
+      expect(image.style.width).toBe("1600px");
+      fireEvent.keyDown(image, { key: "=", metaKey: true });
+      expect(image.style.width).toBe("2400px");
+      fireEvent.keyDown(image, { key: "0", ctrlKey: true });
+      expect(image.style.width).toBe("800px");
+      expect(appZoom).not.toHaveBeenCalled();
+      fireEvent.doubleClick(image);
+      expect(image.style.width).toBe("1600px");
+      fireEvent.doubleClick(image);
+      expect(image.style.width).toBe("800px");
+    } finally {
+      window.removeEventListener("keydown", appZoom);
+    }
   });
 });

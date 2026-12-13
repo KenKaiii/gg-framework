@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { AppBrand, FACE_MASK } from "./AppBrand";
+import { AppBrand, BrandMark, FACE_MASK } from "./AppBrand";
 import { FACE } from "./boot-face";
 
 afterEach(cleanup);
 
 describe("AppBrand", () => {
-  it("reads the product name as plain text, after the splash's face", () => {
-    render(<AppBrand name="GG Coder" />);
-    const name = screen.getByText("GG Coder");
-    expect(name.closest(".app-brand")?.firstElementChild?.className).toBe("app-brand-mark");
+  it("shows the mode name without a duplicate sidebar icon in the header", () => {
+    const { container } = render(<AppBrand name="GG Coder" />);
+    expect(screen.getByText("GG Coder").closest(".app-brand")).toBeTruthy();
+    expect(container.querySelector(".app-brand-mark")).toBeNull();
+  });
+
+  it("keeps the animated face on the sidebar's Home button", () => {
+    render(<BrandMark />);
     const mark = document.querySelector<HTMLElement>(".app-brand-mark");
     expect(mark?.getAttribute("aria-hidden")).toBe("true");
     expect(mark?.style.getPropertyValue("--brand-mask")).toBe(FACE_MASK);

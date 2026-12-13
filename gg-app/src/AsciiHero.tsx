@@ -6,6 +6,7 @@ import { PerchedCritters } from "./PerchedCritters";
 import { studioMotionAllowed } from "./studio-ticker";
 import { pickTerrain, TERRAINS, terrainText } from "./terrain";
 import { TerrainGround } from "./TerrainGround";
+import { HomeYaa } from "./Yaa";
 import { readMotionLevel, subscribeMotion } from "./window-motion";
 import {
   dissolve,
@@ -15,7 +16,8 @@ import {
 } from "./vendor/ascii-rest/dissolve";
 import type { Frame } from "./vendor/ascii-rest/types";
 
-/** The phrases the hero's dissolve cycles through. */
+export const HOME_PHRASES = ["WELCOME HOME", "WHAT'S NEXT", "LET'S GET STARTED"] as const;
+
 export const HERO_PHRASES = [
   "LET'S HAVE SOME FUN",
   "LET'S MAKE SOME MONEY",
@@ -39,8 +41,8 @@ export const MOTION_PHRASES = [
   "ROLL THE CAMERA",
 ] as const;
 
-/** The New goal page's heading, set on the left above the form. */
 export const GOAL_WORDS = ["NEW GOAL", "START A GOAL", "SET A GOAL"] as const;
+export const PLAY_PHRASES = ["LET'S PLAY", "TEAM UP", "LET'S BUILD TOGETHER"] as const;
 
 /**
  * Plays an ascii.rest piece in a <pre> at its own frame rate, while the
@@ -160,6 +162,7 @@ export function AsciiHero({
       data-fonts={fontsReady || undefined}
       style={{ "--hero-heat": `var(--play-${TERRAINS[terrain].topInk})` } as React.CSSProperties}
     >
+      <HomeYaa key={heading} />
       <div className="hero-text">
         <h1 className="sr-only">{heading}</h1>
         <div className="hero-stage">

@@ -1,15 +1,17 @@
-import { useCallback, type MutableRefObject } from "react";
+import { useCallback, useRef, type MutableRefObject } from "react";
 import type { Message, Provider } from "@kenkaiiii/gg-ai";
 import {
   appendMessagesToSession as appendSessionMessages,
+  checkpointMetadata,
   createCompactedSessionCheckpoint,
+  sourceFingerprint,
+  visibleRetainedCount,
 } from "@kenkaiiii/gg-engine/internal/core/session-compaction.js";
 import type {
   SessionManager,
   TurnMetricPayload,
 } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import { log } from "@kenkaiiii/gg-core";
-import { findUserSessionPrompt } from "@kenkaiiii/gg-engine/internal/core/session-preview.js";
 import type { SessionStats } from "../session-summary.js";
 
 /** Minimal session-store surface the persistence layer mirrors into. */
@@ -33,21 +35,10 @@ interface UseSessionPersistenceOptions {
   onCompactedSession?: (sessionId: string) => Promise<void>;
 }
 
-export interface SessionPersistence {
-  appendMessagesToSession: (
-    sessionPath: string,
-    messages: readonly Message[],
-    startIndex: number,
-  ) => Promise<void>;
-  persistCompactedSession: (compactedMessages: readonly Message[]) => Promise<void>;
-  persistNewMessages: () => Promise<void>;
-}
+type Checkpoint =
+  | { kind: "compaction"; messages: Message[]; retainedCount: number }
+  | { kind: "plan"; messages: Message[] };
 
-/**
- * Owns session message persistence: appending new turn messages, persisting a
- * compacted checkpoint, and keeping `persistedIndexRef`/`sessionStatsRef`/the
- * session store in sync. Extracted verbatim from `App.tsx`.
- */
 export function useSessionPersistence({
   sessionManagerRef,
   sessionPathRef,
@@ -60,46 +51,80 @@ export function useSessionPersistence({
   currentModel,
   sessionStore,
   onCompactedSession,
-}: UseSessionPersistenceOptions): SessionPersistence {
-  const appendMessagesToSession = useCallback(
-    async (sessionPath: string, messages: readonly Message[], startIndex: number) => {
-      const sm = sessionManagerRef.current;
-      if (!sm) return;
-      await appendSessionMessages(sm, sessionPath, messages, startIndex);
-    },
-    [sessionManagerRef],
-  );
+}: UseSessionPersistenceOptions) {
+  // A turn can still be flushing when the next compaction or approval starts.
+  const pending = useRef(Promise.resolve());
+  const persistNewMessages = useCallback(() => {
+    const sm = sessionManagerRef.current;
+    const path = sessionPathRef.current;
+    if (!sm || !path) return Promise.resolve();
+    const messages = [...messagesRef.current];
+    const write = pending.current.then(async () => {
+      while (persistedIndexRef.current < messages.length) {
+        await appendSessionMessages(sm, path, [messages[persistedIndexRef.current]!]);
+        persistedIndexRef.current++;
+      }
+      if (sessionStore && sessionStore.sessionPath === path) {
+        sessionStore.messages = messages;
+        sessionStore.sessionPath = path;
+        sessionStore.sessionId = sessionStatsRef.current.sessionId;
+      }
+    });
+    // Fail this checkpoint but let the next flush retry from the first unwritten row.
+    pending.current = write.catch(() => {});
+    return write;
+  }, [
+    sessionManagerRef,
+    sessionPathRef,
+    messagesRef,
+    persistedIndexRef,
+    sessionStore,
+    sessionStatsRef,
+  ]);
 
-  const persistCompactedSession = useCallback(
-    async (compactedMessages: readonly Message[]): Promise<void> => {
+  const persistCheckpoint = useCallback(
+    async (checkpoint: Checkpoint) => {
       const sm = sessionManagerRef.current;
-      if (!sm) return;
+      const path = sessionPathRef.current;
+      if (!sm || !path) return;
+      await persistNewMessages();
+      const parent = await sm.load(path, { canonical: true });
+      const source = messagesRef.current;
       const session = await createCompactedSessionCheckpoint(sm, {
         cwd: cwdRef.current,
         provider: currentProvider,
         model: currentModel,
-        messages: compactedMessages,
-        preview: findUserSessionPrompt(messagesRef.current),
+        messages: checkpoint.messages,
+        ...checkpointMetadata(parent, source),
+        sourceFingerprint: checkpoint.kind === "compaction" ? sourceFingerprint(source) : undefined,
+        retainedMessageCount:
+          checkpoint.kind === "compaction"
+            ? visibleRetainedCount(checkpoint.messages, checkpoint.retainedCount)
+            : 0,
       });
       sessionPathRef.current = session.path;
       sessionStatsRef.current.sessionId = session.id;
       for (const metric of turnMetricsRef.current) {
         await sm.appendTurnMetric(session.path, metric);
       }
-      await onCompactedSession?.(session.id);
-      persistedIndexRef.current = compactedMessages.length;
+      persistedIndexRef.current = checkpoint.messages.length;
       if (sessionStore) {
         sessionStore.sessionPath = session.path;
         sessionStore.sessionId = session.id;
-        sessionStore.messages = [...compactedMessages];
+        sessionStore.messages = [...checkpoint.messages];
       }
-      log("INFO", "compaction", "Persisted compacted session checkpoint", { path: session.path });
+      if (checkpoint.kind === "compaction") {
+        await onCompactedSession?.(session.id);
+        log("INFO", "compaction", "Persisted compacted session checkpoint", { path: session.path });
+      }
+      return session;
     },
     [
       currentModel,
       currentProvider,
       sessionStore,
       onCompactedSession,
+      persistNewMessages,
       sessionManagerRef,
       sessionPathRef,
       sessionStatsRef,
@@ -110,25 +135,5 @@ export function useSessionPersistence({
     ],
   );
 
-  const persistNewMessages = useCallback(async () => {
-    const sp = sessionPathRef.current;
-    if (!sp) return;
-    const allMsgs = messagesRef.current;
-    await appendMessagesToSession(sp, allMsgs, persistedIndexRef.current);
-    persistedIndexRef.current = allMsgs.length;
-    if (sessionStore) {
-      sessionStore.messages = [...allMsgs];
-      sessionStore.sessionPath = sp;
-      sessionStore.sessionId = sessionStatsRef.current.sessionId;
-    }
-  }, [
-    appendMessagesToSession,
-    sessionStore,
-    sessionPathRef,
-    messagesRef,
-    persistedIndexRef,
-    sessionStatsRef,
-  ]);
-
-  return { appendMessagesToSession, persistCompactedSession, persistNewMessages };
+  return { persistCheckpoint, persistNewMessages };
 }

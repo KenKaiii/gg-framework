@@ -20,6 +20,7 @@ function deps(overrides: Partial<LeadToolDeps> = {}): LeadToolDeps {
   return {
     channelId: "web",
     startJob: vi.fn(async () => "Job started in site."),
+    stopJob: vi.fn(async () => "Stopped the coder in site."),
     channelStatus: async () => "- site (/work/site): coder idle",
     confirmFolders: vi.fn(async () => true),
     addFolders: vi.fn(async () => "Added /work/site."),
@@ -68,6 +69,7 @@ describe("Play captain", () => {
     expect(opts.agentPrompt).toBe(leadSystemPrompt("Kapitan"));
     expect((opts.additionalTools ?? []).map((t) => t.name)).toEqual([
       "start_job",
+      "stop_job",
       "channel_status",
       "add_folders",
       "work_log",
@@ -88,6 +90,7 @@ describe("Play captain", () => {
     expect(prompt).toContain("heavy lifting");
     expect(prompt).toContain("write each job to stand on its own");
     expect(prompt).toContain("Give each job a short title");
+    expect(prompt).toContain("call stop_job right away");
     // Risky steps are enforced by GG Coder, and claims get checked first.
     expect(prompt).toContain("always stop for the user's approval in GG Coder");
     expect(prompt).toContain("Check before you tell the user something is done");
@@ -145,6 +148,7 @@ describe("Play captain", () => {
     const memory = { name: "remember" } as unknown as ReturnType<typeof createLeadTools>[number];
     expect(createLeadTools(deps({ memoryTools: [memory] })).map((t) => t.name)).toEqual([
       "start_job",
+      "stop_job",
       "channel_status",
       "add_folders",
       "work_log",
@@ -172,6 +176,15 @@ describe("Play captain", () => {
     });
     await tool(createLeadTools(d), "start_job").execute({ project: "api", text: "Go" }, ctx);
     expect(d.startJob).toHaveBeenLastCalledWith({ project: "api", text: "Go" });
+  });
+
+  it("can stop a coder by project without granting general agent controls", async () => {
+    const d = deps();
+    const stop = tool(createLeadTools(d), "stop_job");
+    expect(LEAD_CORE_TOOLS).toContain(stop.name);
+    expect(LEAD_WITHOUT_TOOLS).toContain("interrupt_agent");
+    expect(await stop.execute({ project: "site" }, ctx)).toBe("Stopped the coder in site.");
+    expect(d.stopJob).toHaveBeenCalledWith("site");
   });
 
   it("reports the channel's status", async () => {

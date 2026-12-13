@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { continuesSession } from "./session-continuations";
 import { sessionKey } from "./session-marks";
 
 // Unsent composer text, kept per session so switching sessions never carries
@@ -52,9 +53,11 @@ export function withDraft(
   return next;
 }
 
-function saveDraft(storage: Storage, key: string, text: string): void {
+function saveDraft(storage: Storage, key: string, text: string, previous?: string): void {
   try {
-    storage.setItem(DRAFTS_KEY, JSON.stringify(withDraft(readDrafts(storage), key, text)));
+    const drafts = readDrafts(storage);
+    if (previous) delete drafts[previous];
+    storage.setItem(DRAFTS_KEY, JSON.stringify(withDraft(drafts, key, text)));
   } catch {
     // Storage full or unavailable: the draft just isn't kept.
   }
@@ -87,7 +90,8 @@ export function useSessionDrafts(
     if (ownerRef.current !== null) saveDraft(storage, ownerRef.current, inputRef.current);
   };
 
-  useEffect(() => {
+  // Restore before paint so a saved draft never flashes an empty prompt.
+  useLayoutEffect(() => {
     if (key === null) {
       if (ownerRef.current !== null) switchingRef.current = true;
       return;
@@ -104,11 +108,10 @@ export function useSessionDrafts(
       }
       return;
     }
-    if (!switching && owner.startsWith(NEW_PREFIX) && !key.startsWith(NEW_PREFIX)) {
-      // The new session saved its first message: same session, same draft.
-      saveDraft(storage, owner, "");
+    const firstSave = !switching && owner.startsWith(NEW_PREFIX) && !key.startsWith(NEW_PREFIX);
+    if (firstSave || continuesSession(owner, key)) {
       ownerRef.current = key;
-      saveDraft(storage, key, inputRef.current);
+      saveDraft(storage, key, inputRef.current, owner);
       return;
     }
     flush();

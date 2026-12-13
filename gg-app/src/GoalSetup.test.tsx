@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { createGoal, selectProject, type GoalSummary } from "./agent";
-import { GOAL_WORDS } from "./AsciiHero";
 import { GoalSetup } from "./GoalSetup";
 
 vi.mock("./agent", () => ({
@@ -35,10 +34,10 @@ afterEach(() => {
 });
 
 describe("GoalSetup", () => {
-  it("is a New goal page with no Cancel, and Create waits for a name and a goal", () => {
-    render(<GoalSetup onChosen={vi.fn()} />);
-    expect(screen.getByRole("heading", { name: "New goal" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  it("opens as a dialog and waits for both a name and a goal", () => {
+    render(<GoalSetup onClose={vi.fn()} onChosen={vi.fn()} />);
+    expect(screen.getByRole("dialog", { name: "New goal" })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
     const create = screen.getByRole("button", { name: "Create goal" }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "x" } });
@@ -54,7 +53,7 @@ describe("GoalSetup", () => {
     selectProjectMock.mockResolvedValue();
     openDialogMock.mockResolvedValue(["/repos/api"]);
     const onChosen = vi.fn();
-    render(<GoalSetup onChosen={onChosen} />);
+    render(<GoalSetup onClose={vi.fn()} onChosen={onChosen} />);
 
     const name = screen.getByLabelText("Name") as HTMLInputElement;
     expect(name.maxLength).toBe(15);
@@ -82,7 +81,7 @@ describe("GoalSetup", () => {
   it("stays put with the sidecar's reason when creating fails", async () => {
     createGoalMock.mockRejectedValue(new Error("Not found: /gone"));
     const onChosen = vi.fn();
-    render(<GoalSetup onChosen={onChosen} />);
+    render(<GoalSetup onClose={vi.fn()} onChosen={onChosen} />);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "x" } });
     fireEvent.change(screen.getByLabelText("Goal"), { target: { value: "y" } });
     fireEvent.click(screen.getByRole("button", { name: "Create goal" }));
@@ -95,28 +94,11 @@ describe("GoalSetup", () => {
     ).toBe(false);
   });
 
-  it("cycles two-to-three-word headings that fit the banner", () => {
-    expect(GOAL_WORDS.length).toBe(3);
-    for (const word of GOAL_WORDS) expect(word.split(" ").length).toBeLessThanOrEqual(3);
-    render(<GoalSetup onChosen={vi.fn()} />);
-    const art = document.querySelector(".goal-setup-title pre");
-    expect(art?.getAttribute("aria-hidden")).toBe("true");
-    // NEW GOAL condenses in from dust instead of standing there formed.
-    expect(art?.textContent).not.toMatch(/█/);
-  });
-
-  it("shows NEW GOAL formed with reduced motion", () => {
-    vi.stubGlobal("matchMedia", (media: string) => ({
-      matches: media.includes("reduce"),
-      media,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
-    try {
-      render(<GoalSetup onChosen={vi.fn()} />);
-      expect(document.querySelector(".goal-setup-title pre")?.textContent).toMatch(/█/);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it("cancels without creating a goal", () => {
+    const close = vi.fn();
+    render(<GoalSetup onClose={close} onChosen={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(createGoalMock).not.toHaveBeenCalled();
   });
 });

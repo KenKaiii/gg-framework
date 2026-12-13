@@ -16,7 +16,7 @@ import rehypeHighlight from "rehype-highlight";
 import { openProjectPath, openUrl, readChatImage, sendPrompt } from "./agent";
 import { toast } from "./toast";
 import { ImageCard } from "./ImageCard";
-import { openImage } from "./ImageViewer";
+import { beginImageRequest, openImage } from "./ImageViewer";
 import { codeLanguage, codeNodeText } from "./markdown-prompt";
 import { visibleBlockCount } from "./collapse";
 import { CodeBlock, fenceFilename } from "./CodeBlock";
@@ -64,7 +64,7 @@ function isExternalHref(href: string): boolean {
   return Boolean(scheme && scheme !== "file" && scheme.length > 1);
 }
 
-const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)([?#].*)?$/i;
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)(?::\d+){0,2}([?#].*)?$/i;
 
 /**
  * Anchor that opens outside the webview. Browser links go to the OS browser;
@@ -91,14 +91,17 @@ function ExternalLink({
         }
         if (href.startsWith("#")) return;
         e.preventDefault();
+        const current = beginImageRequest();
         if (isExternalHref(href)) {
           void openUrl(href);
         } else if (IMAGE_FILE.test(href)) {
           // A picture the agent points at opens in the app, like one shown inline.
           const link = e.currentTarget;
-          void readChatImage(href)
-            .then((url) => (url ? openImage(url, link) : openProjectPath(href)))
-            .catch(() => openProjectPath(href));
+          void readChatImage(href).then((url) => {
+            if (!current()) return;
+            if (url) openImage(url, link);
+            else void openProjectPath(href);
+          });
         } else {
           void openProjectPath(href);
         }
@@ -175,15 +178,20 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }): React.Reac
   );
 }
 
-// Keep `file://` and raster `data:` image sources (react-markdown strips them) so MarkdownImage can
-// read the file; everything else gets the default safety filter.
+// Only local paths bypass the URL scheme filter; never turn an arbitrary scheme into a file.
 function urlTransform(url: string, key: string, node: { tagName?: string }): string {
-  if (
-    key === "src" &&
-    node.tagName === "img" &&
-    /^(file:\/\/|data:image\/(png|jpeg|gif|webp|bmp);)/i.test(url)
-  ) {
-    return url;
+  const image = key === "src" && node.tagName === "img";
+  if (image && /^data:image\/(png|jpeg|gif|webp|bmp);/i.test(url)) return url;
+  if (image || (key === "href" && node.tagName === "a")) {
+    if (/^file:\/\//i.test(url)) {
+      const local = /^file:\/\/(?:localhost)?(\/(?![/\\]|%5c|%2f).*)$/i.exec(url);
+      if (!local) return "";
+      const path = local[1];
+      return /^\/[a-z]:\//i.test(path) ? path.slice(1) : `file://${path}`;
+    }
+    // A drive letter or a filename with a line number looks like a protocol to Markdown.
+    if (/^[a-z]:(?:\/|%5c)/i.test(url)) return url;
+    if (/^[\w.-]+\.[\w-]+:\d+(?::\d+)?(?:[?#].*)?$/.test(url)) return `./${url}`;
   }
   return defaultUrlTransform(url);
 }

@@ -22,9 +22,18 @@ export interface PlayMailTarget {
   prompt: (text: string, hint: PlayHint) => Promise<void>;
   /** The final assistant text of the latest run. */
   lastAnswer: () => string;
+  wasStopped?: () => boolean;
+  release?: () => void;
+}
+
+export interface PlayCoderControl {
+  playChannelId?: string | null;
+  playProject?: string | null;
+  stopPlayCoder?: () => Promise<"cancelled" | "idle" | "failed">;
 }
 
 export interface PlayMailDeps {
+  sessions: () => Iterable<PlayCoderControl>;
   channels: () => Promise<PlayChannel[]>;
   /** A fresh coder session for one job in a channel's project. */
   openCoder: (channel: PlayChannel, project: string) => Promise<PlayMailTarget>;
@@ -45,6 +54,15 @@ export interface PlayMailDeps {
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
   log?: (message: string, data?: Record<string, string>) => void;
+}
+
+interface RunningJob {
+  channelId: string;
+  title: string;
+  session?: PlayMailTarget;
+  sessionPath: string | null;
+  stopped: boolean;
+  finishing: boolean;
 }
 
 interface Job {
@@ -116,7 +134,9 @@ export function projectFor(channel: PlayChannel, named: string): string | { erro
   const name = named.trim();
   if (path.isAbsolute(name)) {
     const dir = path.resolve(name);
-    const hit = channel.folders.find((f) => folderInside(f, dir));
+    const hit =
+      channel.folders.find((f) => path.resolve(f) === dir) ??
+      channel.folders.find((f) => folderInside(f, dir));
     return hit ?? { error: `${dir} isn't one of #${channel.name}'s projects (${list}). ${add}` };
   }
   const lower = name.toLowerCase();
@@ -131,8 +151,8 @@ export function projectFor(channel: PlayChannel, named: string): string | { erro
 /**
  * Play's mail: the captain's start_job delivered. Every job opens a fresh
  * coder session; one job runs per project at a time (two writers in one
- * checkout would trip over each other), and at most one more waits. When a
- * job ends, the coder's final answer always goes back to the channel's
+ * checkout would trip over each other), and at most one more waits. Unless
+ * stopped, the coder's final answer goes back to the channel's
  * captain, once the captain is idle; watcher notices reach it the same way.
  */
 export function createPlayMail(deps: PlayMailDeps) {
@@ -140,28 +160,23 @@ export function createPlayMail(deps: PlayMailDeps) {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const log = deps.log ?? (() => {});
   const now = deps.now ?? (() => new Date());
-  const running = new Map<
-    string,
-    { channelId: string; sessionId: string | null; sessionPath: string | null; title: string }
-  >();
+  const running = new Map<string, RunningJob>();
   const queues = new Map<string, Job[]>();
   // One chain per captain: what it hears arrives in order, one turn at a time.
   const leadChains = new Map<string, Promise<void>>();
 
   const projectKey = (project: string): string => path.resolve(project);
 
-  const waitIdle = async (target: PlayMailTarget): Promise<void> => {
-    while (target.isBusy()) await sleep(IDLE_POLL_MS);
-  };
-
   /** Prompt once the session is idle; someone typing in between only delays it. */
   const promptWhenIdle = async (
     target: PlayMailTarget,
     text: string,
     hint: PlayHint,
+    job?: RunningJob,
   ): Promise<void> => {
     for (let attempt = 0; ; attempt++) {
-      await waitIdle(target);
+      while (!job?.stopped && target.isBusy()) await sleep(IDLE_POLL_MS);
+      if (job?.stopped) return;
       try {
         await target.prompt(text, hint);
         return;
@@ -191,7 +206,14 @@ export function createPlayMail(deps: PlayMailDeps) {
     const key = projectKey(job.project);
     const folder = path.basename(job.project);
     const { title } = job;
-    running.set(key, { channelId: job.channelId, sessionId: null, sessionPath: null, title });
+    const entry: RunningJob = {
+      channelId: job.channelId,
+      title,
+      sessionPath: null,
+      stopped: false,
+      finishing: false,
+    };
+    running.set(key, entry);
     deps.onChange();
     let sessionPath: string | undefined;
     const reply = (answer: string): Promise<void> =>
@@ -204,6 +226,7 @@ export function createPlayMail(deps: PlayMailDeps) {
         },
       });
     const finish = async (outcome: string): Promise<void> => {
+      entry.finishing = true;
       if (!sessionPath) return;
       await deps
         .finishJob(job.channelId, sessionPath, outcome, now().toISOString())
@@ -216,8 +239,11 @@ export function createPlayMail(deps: PlayMailDeps) {
     };
     try {
       const channel = (await deps.channels()).find((c) => c.id === job.channelId);
+      if (entry.stopped) return;
       if (!channel) throw new Error("The channel is gone.");
       const session = await deps.openCoder(channel, job.project);
+      entry.session = session;
+      if (entry.stopped) return;
       sessionPath = session.sessionPath();
       if (sessionPath) {
         await deps.recordJob(job.channelId, {
@@ -227,20 +253,29 @@ export function createPlayMail(deps: PlayMailDeps) {
           startedAt: now().toISOString(),
         });
       }
-      running.set(key, {
-        channelId: job.channelId,
-        sessionId: session.id,
-        sessionPath: sessionPath ?? null,
-        title,
-      });
+      entry.sessionPath = sessionPath ?? null;
       deps.onChange();
-      await promptWhenIdle(session, job.text, {
-        playMessage: { from: job.from, messageId: job.messageId, title },
-      });
+      await promptWhenIdle(
+        session,
+        job.text,
+        {
+          playMessage: { from: job.from, messageId: job.messageId, title },
+        },
+        entry,
+      );
+      // A stopped coder has no final answer. Sending partial text could restart the job.
+      if (entry.stopped || session.wasStopped?.()) {
+        await finish(entry.stopped ? "Stopped by the captain." : "Stopped.");
+        return;
+      }
       const answer = session.lastAnswer();
       await finish(jobOutcome(answer));
       void reply(answer);
     } catch (error) {
+      if (entry.stopped) {
+        await finish("Stopped by the captain.");
+        return;
+      }
       log("play job failed", {
         channelId: job.channelId,
         project: job.project,
@@ -250,6 +285,7 @@ export function createPlayMail(deps: PlayMailDeps) {
       await finish(jobOutcome(`Couldn't run: ${message}`));
       void reply(`The job couldn't run: ${message}`);
     } finally {
+      entry.session?.release?.();
       running.delete(key);
       const queue = queues.get(key);
       const next = queue?.shift();
@@ -288,6 +324,47 @@ export function createPlayMail(deps: PlayMailDeps) {
       void start(job);
       return `Job started in ${folder}. Its coder's answer will come back to you.`;
     },
+    async stopJob(channelId: string, named: string): Promise<string> {
+      const channel = (await deps.channels()).find((c) => c.id === channelId);
+      if (!channel) return "This channel is gone.";
+      const project = projectFor(channel, named);
+      if (typeof project !== "string") return `Not stopped: ${project.error}`;
+      const key = projectKey(project);
+      const folder = path.basename(project);
+      // Remove only our follow-up before aborting: settlement starts the next job immediately.
+      const queue = queues.get(key) ?? [];
+      const kept = queue.filter((j) => j.channelId !== channelId);
+      const removed = kept.length !== queue.length;
+      if (removed) {
+        if (kept.length) queues.set(key, kept);
+        else queues.delete(key);
+        deps.onChange();
+      }
+      const entry = running.get(key);
+      const active = entry?.channelId === channelId && !entry.finishing;
+      if (active) entry.stopped = true;
+      // A late approval or a user message can keep a coder working after its job ended.
+      const stops: Promise<"cancelled" | "idle" | "failed">[] = [];
+      for (const s of deps.sessions()) {
+        if (
+          s.playChannelId === channelId &&
+          s.playProject &&
+          projectKey(s.playProject) === key &&
+          s.stopPlayCoder
+        ) {
+          stops.push(s.stopPlayCoder());
+        }
+      }
+      const results = await Promise.all(stops);
+      const waiting = removed ? `Cancelled the waiting job in ${folder}.` : "";
+      if (results.includes("failed")) {
+        return `Stop requested in ${folder}, but the coder hasn't confirmed it stopped. ${waiting}`.trim();
+      }
+      if (active || results.includes("cancelled")) {
+        return `Stopped the coder in ${folder}. ${waiting}`.trim();
+      }
+      return waiting || `No job running or waiting in ${folder} for this channel.`;
+    },
     /** A notice for a channel's captain (a watcher's event): one turn, once it's idle. */
     notifyLead(channelId: string, from: string, text: string): Promise<void> {
       return toLead(channelId, text, { playMessage: { from, messageId: newId() } });
@@ -301,7 +378,7 @@ export function createPlayMail(deps: PlayMailDeps) {
       const next = waiting[0];
       return {
         running: mine !== undefined,
-        sessionId: mine?.sessionId ?? null,
+        sessionId: mine?.session?.id ?? null,
         sessionPath: mine?.sessionPath ?? null,
         title: mine?.title ?? next?.title ?? null,
         queued: waiting.length,

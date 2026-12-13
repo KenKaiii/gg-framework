@@ -1,4 +1,5 @@
 import {
+  resolveFastModeModel,
   stream,
   type Message,
   type Provider,
@@ -6,10 +7,25 @@ import {
   type ToolResult,
   type StreamResponse,
 } from "@kenkaiiii/gg-ai";
-import { estimateConversationTokens, estimateMessageTokens } from "./token-estimator.js";
+import {
+  estimateConversationTokens,
+  estimateMessageTokens,
+  estimateTokens,
+} from "./token-estimator.js";
 import { findLatestHumanQuery, selectQueryAwareContext } from "./query-aware-selector.js";
-import { getSummaryModel, getContextWindow, getModel, log } from "@kenkaiiii/gg-core";
+import {
+  getSummaryModel,
+  getContextWindow,
+  getModel,
+  log,
+  usesOpenAICodexTransport,
+} from "@kenkaiiii/gg-core";
 import { isModelUnavailableFailure } from "../model-unavailable.js";
+import {
+  DEFAULT_COMPACTION_THRESHOLD,
+  resolveCompactionPolicy,
+  resolveLatencyWindowCap,
+} from "./policy.js";
 import { editTargetPaths } from "../../tools/edit-targets.js";
 
 /**
@@ -338,15 +354,14 @@ const COMPACTION_MIN_MESSAGES = 4;
 export function shouldCompact(
   messages: Message[],
   contextWindow: number,
-  threshold = 0.85,
+  threshold = DEFAULT_COMPACTION_THRESHOLD,
   /** Actual API-reported token count — preferred over char-based estimate when available. */
   actualTokens?: number,
   /** Pre-resolved trigger limit (policy.targetTokens). Takes precedence over
    *  contextWindow × threshold so latency-capped policies fire where they should. */
   triggerLimitTokens?: number,
 ): boolean {
-  // Don't attempt compaction with too few messages — compact() would bail
-  // anyway (middleMessages <= 2), but this avoids the spinner + LLM auth dance.
+  // Avoid the spinner and auth dance before there is history to summarize.
   // Skip the guard when actualTokens is provided (force-compact / overflow paths
   // where the caller has precise token info regardless of message count).
   if (actualTokens == null && messages.length < COMPACTION_MIN_MESSAGES) {
@@ -717,7 +732,7 @@ function repairToolPairing(msgs: Message[]): void {
         continue;
       }
       if (kept.length < results.length) {
-        (msgs[i] as { content: ToolResult[] }).content = kept;
+        msgs[i] = { ...msg, content: kept };
       }
     }
 
@@ -735,11 +750,7 @@ function repairToolPairing(msgs: Message[]): void {
             p.type !== "tool_call" ||
             allToolResultIds.has((p as ContentPart & { type: "tool_call"; id: string }).id),
         );
-        if (kept.length === 0) {
-          (msgs[i] as { content: string | ContentPart[] }).content = "";
-        } else {
-          (msgs[i] as { content: ContentPart[] }).content = kept;
-        }
+        msgs[i] = { ...msg, content: kept.length === 0 ? "" : kept };
       }
     }
   }
@@ -1146,6 +1157,15 @@ export function extractSummaryText(content: string | ContentPart[]): string {
 
 /** Budget of recent tokens initially kept verbatim after the summary. */
 const KEEP_RECENT_TOKENS = 8_000;
+// Include the truncation marker in the budget and use the calibrated estimator.
+function fitSummaryText(text: string, budget: number): string {
+  if (budget <= 0) return "";
+  const tokens = estimateTokens(text);
+  if (tokens <= budget) return text;
+  const chars = Math.floor((text.length * budget) / tokens);
+  return text.slice(0, Math.max(0, chars - 1)) + "…";
+}
+
 const MIN_MATERIAL_REDUCTION_RATIO = 0.05;
 const MIN_MATERIAL_REDUCTION_TOKENS = 256;
 
@@ -1178,6 +1198,7 @@ export async function compact(
     model: string;
     apiKey?: string;
     accountId?: string;
+    claudeCode?: boolean;
     baseUrl?: string;
     contextWindow: number;
     /** The active-context trigger this rewrite must land below. */
@@ -1202,7 +1223,10 @@ export async function compact(
 ): Promise<{ messages: Message[]; result: CompactionResult }> {
   const originalCount = messages.length;
   const tokensBeforeEstimate = estimateConversationTokens(messages);
-  const targetTokens = Math.max(1, Math.ceil(options.targetTokens ?? options.contextWindow * 0.85));
+  const targetTokens = Math.max(
+    1,
+    Math.ceil(options.targetTokens ?? resolveCompactionPolicy(options).targetTokens),
+  );
   options.signal?.throwIfAborted();
 
   log("INFO", "compaction", `Starting compaction`, {
@@ -1212,12 +1236,14 @@ export async function compact(
     targetTokens: String(targetTokens),
   });
 
-  // Find the cut point — keep ~8K tokens of recent conversation. Completed
-  // tool calls may contain an entire generated file in their arguments; cap
-  // those historical payloads so one atomic call/result pair cannot defeat
-  // the recent-token budget and overflow the next provider request.
+  // Leave room for the summary even when the whole window is smaller than the usual tail.
   const systemMessage = messages[0];
-  const recentStart = findRecentCutPoint(messages, KEEP_RECENT_TOKENS);
+  const available = Math.max(
+    0,
+    targetTokens - (systemMessage ? estimateMessageTokens(systemMessage) : 0),
+  );
+  const recentBudget = Math.min(KEEP_RECENT_TOKENS, Math.floor(available / 2));
+  const recentStart = findRecentCutPoint(messages, recentBudget);
   const recentMessages = compactHistoricalToolCallArgs(messages.slice(recentStart));
   const middleMessages = messages.slice(1, recentStart);
 
@@ -1230,8 +1256,11 @@ export async function compact(
     recentRoles: recentMessages.map((m) => m.role).join(","),
   });
 
-  // If there's nothing to compact, return as-is
-  if (middleMessages.length <= 2) {
+  // A single large exchange can exhaust a small window.
+  if (
+    messages.length < COMPACTION_MIN_MESSAGES ||
+    (middleMessages.length <= 2 && tokensBeforeEstimate < targetTokens)
+  ) {
     log("INFO", "compaction", `Skipping compaction — too few messages to summarize`, {
       middleMessages: String(middleMessages.length),
       recentStart: String(recentStart),
@@ -1259,10 +1288,14 @@ export async function compact(
   const summarizationSource = messages.slice(1);
   const fileOps = extractFileOperations(summarizationSource);
 
-  // The cheaper summary model goes first (see getSummaryModel). The ACTIVE
-  // model is the fallback when the provider rejects it — retired upstream, or
-  // not on the user's plan — which the registry cannot know in advance.
-  const summaryModel = getSummaryModel(options.provider, options.model);
+  const cheaper = getSummaryModel(options.provider, options.model);
+  // Don't funnel a 500K plan session into a 272K summary window or charge Fast rates.
+  const useLargerWindow =
+    usesOpenAICodexTransport(options) &&
+    getContextWindow(cheaper.id, options) < options.contextWindow;
+  const summaryModelId = useLargerWindow
+    ? resolveFastModeModel(options.provider, options.model).model
+    : cheaper.id;
 
   const previousSummary = findLatestPreviousSummary(summarizationSource);
   // Carry the prior tracked edits forward as DATA, not as prose the summarizer
@@ -1290,17 +1323,6 @@ export async function compact(
   );
   const classifiedMessages = classifyMessagesForSummary(summarizationSource);
 
-  // Prior compacted memory is pinned separately, never presented as a fresh human turn.
-  const promptOverhead = 1000;
-  const previousSummaryMessage: Message | undefined = previousSummary
-    ? {
-        role: "user",
-        content: `<previous-summary>\n${truncateString(carriedSummary.text, USER_MSG_MAX_CHARS)}\n</previous-summary>`,
-      }
-    : undefined;
-  const previousSummaryTokens = previousSummaryMessage
-    ? estimateMessageTokens(previousSummaryMessage)
-    : 0;
   const query = findLatestHumanQuery(summarizationSource);
 
   // Add plan preservation and summary-update instructions when applicable.
@@ -1317,7 +1339,7 @@ export async function compact(
       `facts, and open questions — verbatim where possible. Content relevant to the focus is ` +
       `never condensed into a passing mention.`
     : "";
-  const updateInstruction = previousSummaryMessage
+  const updateInstruction = previousSummary
     ? "\n\n## Superseding a previous summary\n" +
       "The anchored <previous-summary> is this conversation's compacted memory so far. Do not treat it " +
       "as a new human request.\n" +
@@ -1326,6 +1348,17 @@ export async function compact(
       "evidence completed, reversed, or made irrelevant. Never concatenate, never emit an 'update since " +
       "the previous summary' section, and never restate a fact in both old and new wording."
     : "";
+
+  const instructions: Message = {
+    role: "system",
+    content: COMPACTION_SYSTEM_PROMPT + planPreservation + focusDirective + updateInstruction,
+  };
+  const summaryRequest: Message = { role: "user", content: COMPACTION_USER_PROMPT };
+  const promptOverhead = estimateConversationTokens([instructions, summaryRequest]);
+  const wrapPrevious = (text: string): Message => ({
+    role: "user",
+    content: `<previous-summary>\n${text}\n</previous-summary>`,
+  });
 
   /**
    * Size and assemble the summary request for one model. Re-run when the
@@ -1336,22 +1369,43 @@ export async function compact(
       provider: options.provider,
       accountId: options.accountId,
     });
-    const outputTokens = Math.min(
-      getModel(modelId)?.maxOutputTokens ?? Number.POSITIVE_INFINITY,
-      resolveSummaryOutputTokens(contextWindow),
+    const outputTokens = Math.max(
+      0,
+      Math.min(
+        getModel(modelId)?.maxOutputTokens ?? Number.POSITIVE_INFINITY,
+        resolveSummaryOutputTokens(contextWindow),
+        Math.floor((contextWindow - promptOverhead) / 2),
+        Math.floor(available / 2),
+      ),
     );
-    // Budget: summary model context - output tokens - system/user prompt overhead (~1K).
-    // Capped at a share of the window: the estimator undercounts dense content.
+    // The cheaper model (or its fallback) can have a different price line.
+    const inputWindow = usesOpenAICodexTransport(options)
+      ? contextWindow
+      : Math.min(
+          contextWindow,
+          resolveLatencyWindowCap(options.provider, modelId, options.claudeCode) ?? contextWindow,
+        );
     const tokenBudget = Math.max(
       0,
       Math.floor(
-        budgetOverride ??
-          Math.min(
-            contextWindow - outputTokens - promptOverhead,
-            contextWindow * SUMMARY_INPUT_WINDOW_RATIO,
-          ),
+        Math.min(
+          budgetOverride ?? Infinity,
+          contextWindow - outputTokens - promptOverhead,
+          inputWindow * SUMMARY_INPUT_WINDOW_RATIO - promptOverhead,
+        ),
       ),
     );
+    // Re-budget pinned memory on every retry, reserving at least half for new evidence.
+    const previousText = previousSummary
+      ? fitSummaryText(
+          carriedSummary.text,
+          Math.floor(tokenBudget / 2) - estimateMessageTokens(wrapPrevious("")),
+        )
+      : "";
+    const previousSummaryMessage = previousText ? wrapPrevious(previousText) : undefined;
+    const previousSummaryTokens = previousSummaryMessage
+      ? estimateMessageTokens(previousSummaryMessage)
+      : 0;
     const contextSelection = selectQueryAwareContext(
       classifiedMessages,
       query,
@@ -1381,13 +1435,10 @@ export async function compact(
     });
 
     const summaryMessages: Message[] = [
-      {
-        role: "system",
-        content: COMPACTION_SYSTEM_PROMPT + planPreservation + focusDirective + updateInstruction,
-      },
+      instructions,
       ...(previousSummaryMessage ? [previousSummaryMessage] : []),
       ...selectedMessages,
-      { role: "user", content: COMPACTION_USER_PROMPT },
+      summaryRequest,
     ];
 
     log("INFO", "compaction", `Calling summary LLM`, {
@@ -1406,9 +1457,9 @@ export async function compact(
     };
   };
 
-  let request = prepareSummaryRequest(summaryModel.id);
+  let request = prepareSummaryRequest(summaryModelId);
   // Only a DIFFERENT model can rescue a rejected one.
-  let canFallBackToActiveModel = summaryModel.id !== options.model;
+  let canFallBackToActiveModel = !useLargerWindow && summaryModelId !== options.model;
   let overflowRetries = 0;
 
   // Retry empty successful responses only. Transport failures and timeouts use
@@ -1417,6 +1468,8 @@ export async function compact(
   let summaryText = "";
   for (let attempt = 0; attempt <= MAX_SUMMARY_RETRIES; attempt++) {
     options.signal?.throwIfAborted();
+    // Instructions alone aren't a conversation; use the extractive fallback instead.
+    if (!request.outputTokens || request.summaryMessages.length <= 2) break;
     const attemptController = new AbortController();
     const forwardAbort = () => attemptController.abort(options.signal?.reason);
     options.signal?.addEventListener("abort", forwardAbort, { once: true });
@@ -1616,10 +1669,13 @@ export async function compact(
 
   // Tighten the verbatim tail progressively until the rewrite lands below the
   // same trigger that initiated compaction. Atomic tool groups remain whole.
-  const tailStarts = [KEEP_RECENT_TOKENS, 4_000, 2_000, 1_000]
-    .map((budget) => findRecentCutPoint(messages, budget))
-    .filter((start, index, starts) => starts.indexOf(start) === index);
-  tailStarts.push(messages.length); // summary-only fallback
+  const tailStarts = new Set(
+    [1, 2, 4, 8].map((divisor) => findRecentCutPoint(messages, Math.floor(recentBudget / divisor))),
+  );
+  // Never replace a pending request with the summarizer's interpretation of it.
+  const last = messages.length - 1;
+  const minimumTail = isHumanRequest(messages[last]) ? last : messages.length;
+  tailStarts.add(minimumTail);
 
   let candidate: Candidate | undefined;
   let smallestCandidate: Candidate | undefined;
@@ -1636,16 +1692,14 @@ export async function compact(
     }
   }
 
-  // Bound an unexpectedly verbose generated summary only when summary-only
-  // context still misses the target. The system message is never truncated.
+  // Count the actual framing, ack and pending request before trimming verbose prose.
   if (!candidate) {
-    const systemTokens = estimateMessageTokens(systemMessage);
-    const summaryTokenAllowance = Math.max(0, targetTokens - systemTokens - 16);
-    const summaryCharAllowance = Math.floor(summaryTokenAllowance * 3.5);
-    if (summaryCharAllowance > 0 && summaryPayload.length > summaryCharAllowance) {
+    const fixed = buildCandidate(minimumTail, "").tokens;
+    const summaryTokenAllowance = targetTokens - fixed - 1;
+    if (summaryTokenAllowance > 0 && estimateTokens(summaryPayload) > summaryTokenAllowance) {
       const bounded = buildCandidate(
-        messages.length,
-        truncateString(summaryPayload, summaryCharAllowance),
+        minimumTail,
+        fitSummaryText(summaryPayload, summaryTokenAllowance),
       );
       if (!smallestCandidate || bounded.tokens < smallestCandidate.tokens)
         smallestCandidate = bounded;

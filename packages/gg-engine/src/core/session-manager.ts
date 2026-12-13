@@ -39,6 +39,8 @@ import {
   plainSessionPath,
   resolveSessionPath,
   sessionAssetDir,
+  retryWindowsReplace,
+  temporarySiblingPath,
   thawSessionArchive,
   type StorageNormalizationMetrics,
 } from "./session-storage.js";
@@ -686,6 +688,7 @@ export class SessionManager {
       parentSessionId?: string;
       sourceFingerprint?: string;
       retainedMessageCount?: number;
+      initialEntries?: readonly SessionEntry[];
     },
   ): Promise<{
     id: string;
@@ -723,7 +726,25 @@ export class SessionManager {
       leafId: null,
     };
 
-    await fs.appendFile(filePath, JSON.stringify(header) + "\n", "utf-8");
+    const firstLine = JSON.stringify(header) + "\n";
+    if (options?.initialEntries) {
+      // A partial checkpoint must never supersede its parent during discovery.
+      const temp = temporarySiblingPath(filePath);
+      try {
+        await fs.writeFile(temp, firstLine, { flag: "wx" });
+        for (const entry of options.initialEntries) {
+          const line = await this.serializeEntry(entry, filePath);
+          if (line) await fs.appendFile(temp, line, "utf-8");
+        }
+        await retryWindowsReplace(() => fs.rename(temp, filePath));
+      } catch (error) {
+        await fs.unlink(temp).catch(() => {});
+        this.handlePersistError(error, "create checkpoint");
+        throw error;
+      }
+    } else {
+      await fs.appendFile(filePath, firstLine, "utf-8");
+    }
     return { id, path: filePath, header };
   }
 
@@ -823,21 +844,39 @@ export class SessionManager {
     // Resuming the newest checkpoint is a write operation, so thaw only that
     // generation. Historical parents stay archived and read-only.
     const newest = await this.loadPhysicalCheckpoint(await thawSessionArchive(newestPath));
+    return [...(await this.loadCheckpointParents(newest, summaries)), newest];
+  }
+
+  // A live transcript already has its exact tip, including messages not on disk yet.
+  async loadCheckpointParents(
+    newest: { header: SessionHeader; path: string },
+    summaries?: readonly SessionSummary[],
+  ): Promise<Array<{ header: SessionHeader; entries: SessionEntry[]; path: string }>> {
     const newestConversationId = newest.header.conversationId ?? newest.header.id;
-    const byPhysicalId = new Map(summaries.map((summary) => [summary.id, summary.path]));
+    const byPhysicalId = new Map<string, string>();
+    const index = (rows: readonly (SessionSummary | null)[]) => {
+      for (const row of rows) if (row) byPhysicalId.set(row.id, row.path);
+    };
+    index(summaries ?? (await this.indexedSummaries(path.dirname(newest.path))));
+    let localOnly = !summaries;
     const newestResolvedPath = path.resolve(newest.path);
     const visited = new Set<string>([newest.header.id]);
-    const chain = [newest];
+    const chain: Array<{ header: SessionHeader; entries: SessionEntry[]; path: string }> = [];
     let current = newest;
 
     while (current.header.parentSessionId) {
       const parentId = current.header.parentSessionId;
       if (visited.has(parentId)) break;
+      if (localOnly && !byPhysicalId.has(parentId)) {
+        index(await this.indexedSummariesIn(await this.storageDirectories()));
+        localOnly = false;
+      }
       const parentPath = byPhysicalId.get(parentId);
       if (!parentPath || path.resolve(parentPath) === newestResolvedPath) break;
 
       try {
         const parent = await this.loadPhysicalCheckpoint(parentPath, true);
+        if (parent.header.id !== parentId) break;
         if ((parent.header.conversationId ?? parent.header.id) !== newestConversationId) break;
         visited.add(parentId);
         chain.unshift(parent);
@@ -1510,18 +1549,26 @@ export class SessionManager {
     return metrics;
   }
 
-  async appendEntry(sessionPath: string, entry: SessionEntry): Promise<void> {
+  private async serializeEntry(entry: SessionEntry, sessionPath: string): Promise<string | null> {
+    const safeEntry = redactValue(entry, { secrets: environmentSecrets(process.env) });
+    const normalized = await normalizeSessionEntryForStorage(safeEntry, sessionPath);
+    return normalized === null ? null : `${JSON.stringify(normalized)}\n`;
+  }
+
+  async appendEntry(
+    sessionPath: string,
+    entry: SessionEntry,
+    options?: { strict: boolean },
+  ): Promise<void> {
     try {
-      // Persist a sanitized, bounded clone. The live conversation remains
-      // untouched so the current turn keeps full tool output and media.
-      const safeEntry = redactValue(entry, { secrets: environmentSecrets(process.env) });
       const writablePath = await thawSessionArchive(sessionPath);
-      const normalized = await normalizeSessionEntryForStorage(safeEntry, writablePath);
-      if (normalized === null) return;
+      const line = await this.serializeEntry(entry, writablePath);
+      if (!line) return;
       await this.sealTornTail(writablePath);
-      await fs.appendFile(writablePath, `${JSON.stringify(normalized)}\n`, "utf-8");
+      await fs.appendFile(writablePath, line, "utf-8");
     } catch (error) {
       this.handlePersistError(error, "appendEntry");
+      if (options?.strict) throw error;
     }
   }
 

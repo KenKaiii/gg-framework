@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { Message, Provider } from "@kenkaiiii/gg-ai";
 import { getHistoryMessageVisibility } from "./session-history.js";
+import { findUserSessionPrompt } from "./session-preview.js";
 import {
   stampMessage,
   type SessionManager,
@@ -23,16 +24,39 @@ export async function appendMessagesToSession(
   for (let i = startIndex; i < messages.length; i++) {
     const msg = messages[i];
     if (msg.role === "system") continue;
-    const entry: MessageEntry = {
-      type: "message",
-      id: crypto.randomUUID(),
-      parentId: null,
-      // A checkpoint keeps each message's original time.
-      timestamp: new Date(stampMessage(msg, Date.now())).toISOString(),
-      message: msg,
-    };
-    await sessionManager.appendEntry(sessionPath, entry);
+    await sessionManager.appendEntry(sessionPath, messageEntry(msg), { strict: true });
   }
+}
+
+function messageEntry(msg: Message): MessageEntry {
+  return {
+    type: "message",
+    id: crypto.randomUUID(),
+    parentId: null,
+    // A checkpoint keeps each message's original time.
+    timestamp: new Date(stampMessage(msg, Date.now())).toISOString(),
+    message: msg,
+  };
+}
+
+export function checkpointMetadata(
+  parent: Awaited<ReturnType<SessionManager["load"]>>,
+  source: readonly Message[],
+) {
+  return {
+    conversationId: parent.header.conversationId ?? parent.header.id,
+    generation: (parent.header.generation ?? 0) + 1,
+    parentSessionId: parent.header.id,
+    preview: parent.header.preview ?? findUserSessionPrompt(source),
+    title: [...parent.entries]
+      .reverse()
+      .find((entry) => entry.type === "label")
+      ?.label.trim(),
+  };
+}
+
+export function visibleRetainedCount(messages: readonly Message[], retained: number): number {
+  return retained === 0 ? 0 : getRestoredMessagesForDisplay(messages.slice(-retained)).length;
 }
 
 export async function createCompactedSessionCheckpoint(
@@ -51,15 +75,9 @@ export async function createCompactedSessionCheckpoint(
     title?: string;
   },
 ): Promise<{ path: string; id: string }> {
-  const session = await sessionManager.create(options.cwd, options.provider, options.model, {
-    conversationId: options.conversationId,
-    generation: options.generation,
-    parentSessionId: options.parentSessionId,
-    sourceFingerprint: options.sourceFingerprint,
-    retainedMessageCount: options.retainedMessageCount,
-    preview: options.preview ?? options.title,
-  });
-  await appendMessagesToSession(sessionManager, session.path, options.messages, 0);
+  const initialEntries: (MessageEntry | LabelEntry)[] = options.messages
+    .filter((msg) => msg.role !== "system")
+    .map(messageEntry);
   if (options.title) {
     const titleEntry: LabelEntry = {
       type: "label",
@@ -68,8 +86,17 @@ export async function createCompactedSessionCheckpoint(
       timestamp: new Date().toISOString(),
       label: options.title,
     };
-    await sessionManager.appendEntry(session.path, titleEntry);
+    initialEntries.push(titleEntry);
   }
+  const session = await sessionManager.create(options.cwd, options.provider, options.model, {
+    initialEntries,
+    conversationId: options.conversationId,
+    generation: options.generation,
+    parentSessionId: options.parentSessionId,
+    sourceFingerprint: options.sourceFingerprint,
+    retainedMessageCount: options.retainedMessageCount,
+    preview: options.preview ?? options.title,
+  });
   return { path: session.path, id: session.id };
 }
 

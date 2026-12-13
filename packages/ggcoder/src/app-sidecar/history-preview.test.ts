@@ -2,7 +2,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { SessionManager } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import {
+  SessionManager,
+  type MessageEntry,
+  type CustomEntry,
+} from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import { buildHistory } from "./history-routes.js";
 import { readHistorySource } from "./history-preview.js";
 
@@ -90,4 +94,87 @@ describe("readHistorySource", () => {
     await fs.writeFile(file, '{"type":"gg_session_redirect","target":"x.jsonl.gz"}\n');
     expect(await readHistorySource(file, cwd, sessionsDir)).toBeNull();
   });
+});
+
+it("replays multiple compactions once from a stale path, preserving repeated follow-ups", async () => {
+  const { sessionsDir, cwd, file } = await savedSession();
+  const manager = new SessionManager(sessionsDir);
+  const root = (await manager.load(file)).header;
+  let parent = root;
+  const copied: MessageEntry["message"] = {
+    role: "assistant",
+    content: [{ type: "text", text: "A small project." }],
+  };
+  const markers = [];
+  for (const generation of [1, 2]) {
+    const child = await manager.create(cwd, "anthropic", "claude-sonnet-5", {
+      parentSessionId: parent.id,
+      conversationId: root.id,
+      generation,
+      retainedMessageCount: 1,
+    });
+    parent = child.header;
+    const add = (
+      entry: Pick<MessageEntry, "type" | "message"> | Pick<CustomEntry, "type" | "kind" | "data">,
+    ) =>
+      manager.appendEntry(child.path, {
+        id: crypto.randomUUID(),
+        timestamp: new Date().toISOString(),
+        parentId: null,
+        ...entry,
+      });
+    await add({
+      type: "message",
+      message: { role: "user", content: "[Previous conversation summary] internal" },
+    });
+    await add({ type: "message", message: copied });
+    markers.push({
+      version: 1,
+      kind: "compaction",
+      afterMessageCount: 2,
+      data: { originalCount: generation === 1 ? 3 : 5, newCount: 3 },
+    });
+    for (const data of markers) await add({ type: "custom", kind: "app_transcript_marker", data });
+    await add({ type: "message", message: { role: "user", content: "Repeat?" } });
+    await add({ type: "message", message: copied });
+  }
+  const source = (await readHistorySource(file, cwd, sessionsDir))!;
+  const rows = await buildHistory(source);
+  expect(rows.map((r) => (r.compacted ? r.compactionCounts?.originalCount : r.text))).toEqual([
+    "what's in here?",
+    "A small project.",
+    3,
+    "Repeat?",
+    "A small project.",
+    5,
+    "Repeat?",
+    "A small project.",
+  ]);
+  expect(JSON.stringify(rows)).not.toContain("internal");
+  expect(source.getMessages()).toHaveLength(4);
+});
+
+it("keeps the retained messages when a parent is missing, without showing the internal summary", async () => {
+  const { sessionsDir, cwd } = await savedSession();
+  const manager = new SessionManager(sessionsDir);
+  const missing = crypto.randomUUID();
+  const child = await manager.create(cwd, "anthropic", "claude-sonnet-5", {
+    conversationId: missing,
+    parentSessionId: missing,
+    generation: 1,
+    retainedMessageCount: 1,
+    preview: "Original title",
+  });
+  for (const content of ["[Previous conversation summary] internal", "Retained", "New"]) {
+    await manager.appendEntry(child.path, {
+      id: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+      parentId: null,
+      type: "message",
+      message: { role: "user", content },
+    });
+  }
+  const rows = await buildHistory((await readHistorySource(child.path, cwd, sessionsDir))!);
+  expect(rows.map((r) => (r.compacted ? "notice" : r.text))).toEqual(["notice", "Retained", "New"]);
+  expect(JSON.stringify(rows)).not.toContain("internal");
 });

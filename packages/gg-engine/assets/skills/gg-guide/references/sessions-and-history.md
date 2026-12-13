@@ -103,10 +103,10 @@ In a Code window, the **Tools** key beside the ⋯ key opens the **Tools** popov
 
 - The right end of the bar under the message box has a small ring for context use, after the model name. Hover it (or Tab to it) for a card with **Context**, the percentage, the tokens used out of the model's window and how many are left. It turns amber from 75% and red from 90%.
 - Beside it, a second ring shows your plan's usage limits where the provider reports them. See `models-and-sign-in.md`.
-- Compaction summarises older messages so the conversation fits again. It happens automatically when the context gets close to full.
+- Compaction summarises older messages so the conversation fits again. It happens automatically when the context gets close to full. With a ChatGPT plan, the default is 90% before the next model request: 450,000 tokens for Sol and Terra, 244,800 for Astra and Luna (including Fast).
 - To compact by hand, send `/compact`. Add a focus to say what the summary should keep, for example `/compact the database migration decisions`.
 - While it works, a line led by a walking critter silhouette appears in the transcript (for example "A critter is munching on the context…"), then a done line saying how many messages became how many.
-- Session titles survive compaction.
+- Compaction shortens what the model reads, not the conversation you see. Reopen the same session under its original title and scroll up to see earlier messages. If an older session file is missing, only the available history is shown.
 
 ## The transcript
 
@@ -117,14 +117,15 @@ In a Code window, the **Tools** key beside the ⋯ key opens the **Tools** popov
 - An ` ```html ` block shows the same **Preview** and **Code** tabs. The preview runs no scripts and loads nothing from the internet.
 - Math in a reply (`$…$`, `$$…$$`, `\(…\)`, `\[…\]` or a ` ```math ` block) is shown as a typeset formula.
 - Files you referenced with `@` are listed with the message they were sent with.
-- Images you attached appear above your message, on the right. GG's and tools' images show on their own, rounded, with the file name as a tooltip; hover one for its save button. Click any image in the chat (yours, GG's or a tool's), or a link GG gives to a picture file, to see it full size inside the app over a dimmed, blurred window; it grows out of its spot. Screenshots and generated images open from their original file at full quality, never enlarged past their own size, so they stay sharp. Click outside it, press Escape or click the x (**Close image**) to shrink it back.
+- Images you attached appear above your message, on the right. GG's and tools' images show on their own, rounded, with the file name as a tooltip; hover one for its save button. Click any image in the chat (yours, GG's or a tool's), or a link GG gives to a picture file, to see it full size inside the app over a dimmed, blurred window; it grows out of its spot. Screen captures load at full quality in the chat when the original is available. Images open fitted to the window, no larger than their original size. Click outside it, press Escape or click the x (**Close image**) to shrink it back.
 - Tool calls appear as compact rows as GG works. The status line in the deck says what GG is doing while a run is going.
 - Hook and review lines from Ken and Autopilot appear as short notes, such as "Plan looks solid. Approved it — implementation is underway."
 - Shell commands you ran with `!` show their output with **Stop** while running and **Copy** after. **GG will see this with your next message** means the output is waiting to be sent; **Shared with GG** means GG has already received it.
 
 ## Images in the transcript
 
-- Images GG shows you appear as cards with the file name. Click a card to open the file; use **Save image** to save a full-size copy wherever you choose.
+- Images GG shows you appear as cards with the file name. Click a card to open the picture; use **Save image** to save a full-size copy wherever you choose.
+- Pinch on the trackpad, use ⌘/Ctrl+scroll or press + or − to zoom the open picture. Drag, scroll or use the arrow keys to pan. Click the percentage or press 0 to fit it again. Double-click a detail to zoom in; double-click again to fit.
 - While GG generates an image, a card reads **Creating image** (or **Creating GIF**). You can play a small snake game on it with the arrow keys while you wait; Escape stops it.
 
 ## Answering GG's questions

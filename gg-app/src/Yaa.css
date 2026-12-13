@@ -1,0 +1,200 @@
+/* Only the paint moves. The mascot's slot and the heading below it stay put. */
+.yaa {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.hero > .yaa,
+.play-view-face {
+  width: clamp(72px, 16vh, 140px);
+  flex: none;
+}
+.yaa::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background-image: url("./assets/yaa.webp");
+  background-size: 1000% 200%;
+  background-repeat: no-repeat;
+  background-position-x: inherit;
+  transform-origin: 50% 89%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .yaa[data-animate]::before {
+    animation:
+      var(--arrival, yaa-hop) var(--dur-enhance-dissolve) var(--ease-out),
+      var(--gesture, yaa-sway) var(--tempo, 6s) var(--ease-in-out) var(--dur-enhance-dissolve)
+        infinite,
+      var(--expression, yaa-blink) 7s steps(1, end) infinite;
+    animation-play-state: running, var(--loop-play-state, running), var(--loop-play-state, running);
+  }
+}
+.yaa[data-pose="wave"] {
+  --expression: yaa-wave;
+}
+.yaa:is([data-pose="panik"], [data-pose="soyjak"]) {
+  --arrival: yaa-drop;
+  --gesture: yaa-startle;
+  --tempo: 4.7s;
+}
+.yaa:is([data-pose="derp"], [data-pose="nerd"]) {
+  --arrival: yaa-peek;
+  --gesture: yaa-sway;
+  --tempo: 4.2s;
+}
+.yaa:is([data-pose="smug"], [data-pose="chad"]) {
+  --arrival: yaa-strut;
+  --gesture: yaa-nod;
+}
+.yaa:is([data-pose="monk"], [data-pose="kalm"]) {
+  --arrival: yaa-drift;
+  --gesture: yaa-float;
+  --expression: yaa-look;
+  --tempo: 3.8s;
+}
+.yaa[data-pose="doomer"] {
+  --arrival: yaa-drift;
+  --gesture: yaa-nod;
+  --tempo: 7.5s;
+}
+
+@keyframes yaa-hop {
+  0% {
+    transform: scale(1.1, 0.85);
+  }
+  40% {
+    transform: translateY(-18%) rotate(-8deg);
+  }
+  75% {
+    transform: scale(1.06, 0.92);
+  }
+}
+@keyframes yaa-drop {
+  0% {
+    transform: translateY(-26%) rotate(9deg);
+  }
+  48% {
+    transform: scale(1.12, 0.84);
+  }
+  74% {
+    transform: translateY(-6%) rotate(-3deg);
+  }
+}
+@keyframes yaa-peek {
+  0% {
+    transform: translateX(-18%) rotate(-18deg) scale(0.88);
+  }
+  65% {
+    transform: rotate(6deg);
+  }
+}
+@keyframes yaa-strut {
+  0% {
+    transform: translateX(20%) rotate(12deg);
+  }
+  62% {
+    transform: translateX(-3%) rotate(-4deg);
+  }
+}
+@keyframes yaa-drift {
+  from {
+    transform: translateY(12%) scale(0.94);
+  }
+  74% {
+    transform: translateY(-4%);
+  }
+}
+
+@keyframes yaa-sway {
+  18% {
+    transform: translateY(-3%) rotate(-5deg);
+  }
+  33%,
+  75% {
+    transform: none;
+  }
+  55% {
+    transform: rotate(4deg) scaleY(1.025);
+  }
+  87% {
+    transform: scaleY(0.975);
+  }
+}
+@keyframes yaa-startle {
+  14%,
+  68% {
+    transform: scaleY(0.97);
+  }
+  21%,
+  34% {
+    transform: none;
+  }
+  25% {
+    transform: translateY(-8%) rotate(-5deg);
+  }
+  29% {
+    transform: rotate(4deg) scaleY(0.94);
+  }
+  49%,
+  84% {
+    transform: translateY(-2%);
+  }
+}
+@keyframes yaa-nod {
+  22%,
+  84% {
+    transform: rotate(-3deg) scaleY(1.02);
+  }
+  36%,
+  54% {
+    transform: none;
+  }
+  41%,
+  50% {
+    transform: rotate(2deg) scaleY(0.94);
+  }
+  46% {
+    transform: translateY(-2%);
+  }
+}
+@keyframes yaa-float {
+  50% {
+    transform: translateY(-6%) rotate(2deg);
+  }
+}
+
+/* The second sprite row changes just the eyes, or the raised paw. */
+@keyframes yaa-blink {
+  32%,
+  83% {
+    background-position-y: 100%;
+  }
+  34%,
+  85% {
+    background-position-y: 0%;
+  }
+}
+@keyframes yaa-look {
+  63% {
+    background-position-y: 100%;
+  }
+  76% {
+    background-position-y: 0%;
+  }
+}
+@keyframes yaa-wave {
+  12%,
+  18%,
+  65%,
+  71% {
+    background-position-y: 100%;
+  }
+  15%,
+  21%,
+  68%,
+  74% {
+    background-position-y: 0%;
+  }
+}

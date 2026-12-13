@@ -314,7 +314,7 @@ describe("GPT-6.2 Sol", () => {
       name: "GPT-6.2 Sol",
       provider: "openai",
       contextWindow: 1_050_000,
-      codexContextWindow: 272_000,
+      codexContextWindow: 500_000,
       maxOutputTokens: 128_000,
       supportsThinking: true,
       defaultThinkingLevel: "low",
@@ -350,6 +350,7 @@ describe("model registry context windows", () => {
   it.each([
     ["gpt-6.3-astra", 1_050_000],
     ["gpt-6.2-sol", 1_050_000],
+    ["gpt-6.1-terra", 1_050_000],
     ["gpt-6-luna", 1_050_000],
   ] as const)("uses the %s public API context window without an OAuth account", (model, limit) => {
     expect(getContextWindow(model, { provider: "openai" })).toBe(limit);
@@ -357,7 +358,8 @@ describe("model registry context windows", () => {
 
   it.each([
     ["gpt-6.3-astra", 272_000],
-    ["gpt-6.2-sol", 272_000],
+    ["gpt-6.2-sol", 500_000],
+    ["gpt-6.1-terra", 500_000],
     ["gpt-6-luna", 272_000],
   ] as const)("uses the %s Codex product window for OpenAI OAuth", (model, limit) => {
     const options = { provider: "openai" as const, accountId: "acct_123" };

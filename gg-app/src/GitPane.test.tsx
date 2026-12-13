@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentState, GitOverview } from "./agent";
+import type { AgentState, GitOverview, GitHubPage } from "./agent";
 
-const { getGitOverview, openUrl } = vi.hoisted(() => ({
+const { getGitOverview, getGitHubPage, openUrl } = vi.hoisted(() => ({
+  getGitHubPage: vi.fn<(kind: string, after: string) => Promise<GitHubPage>>(),
   getGitOverview: vi.fn<() => Promise<GitOverview>>(),
   openUrl: vi.fn(),
 }));
-vi.mock("./agent", () => ({ getGitOverview, openUrl }));
+vi.mock("./agent", () => ({ getGitOverview, getGitHubPage, openUrl }));
 vi.mock("./BranchPicker", () => ({
   BranchPicker: () => <p>Branch list</p>,
 }));
@@ -128,6 +129,93 @@ describe("GitPane", () => {
     expect(screen.getByText(/Couldn't ask GitHub/)).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Branches" }));
     expect(screen.getByText("Branch list")).toBeTruthy();
+  });
+
+  it("shows full counts and pages both lists independently without leaving the pane", async () => {
+    const rows = Array.from({ length: 50 }, (_, i) => ({
+      ...OVERVIEW.pulls![0]!,
+      title: `Item ${i + 1}`,
+      number: i + 1,
+    }));
+    getGitOverview.mockResolvedValue({
+      ...OVERVIEW,
+      issues: rows,
+      pulls: rows,
+      pagination: {
+        issues: { totalCount: 51, nextCursor: "i" },
+        pulls: { totalCount: 100, nextCursor: "p" },
+      },
+    });
+    getGitHubPage.mockResolvedValueOnce({
+      items: OVERVIEW.pulls!,
+      pageInfo: { totalCount: 51, nextCursor: null },
+    });
+    show();
+    const next = () => screen.getByRole<HTMLButtonElement>("button", { name: "Next page" });
+    const prev = () => screen.getByRole<HTMLButtonElement>("button", { name: "Previous page" });
+    const tab = await screen.findByRole("tab", { name: "Issues, 51 open issues" });
+    fireEvent.click(tab);
+    expect(screen.getByText("Item 50")).toBeTruthy();
+    expect(screen.getByText("1–50 of 51")).toBeTruthy();
+    expect(screen.getAllByRole("listitem")).toHaveLength(50);
+    expect(screen.queryByText(/See all issues/)).toBeNull();
+    expect(prev().disabled).toBe(true);
+    fireEvent.click(next());
+    expect(next().disabled).toBe(true);
+    expect(await screen.findByText("51–51 of 51")).toBeTruthy();
+    expect(getGitHubPage).toHaveBeenCalledWith("issues", "i");
+    expect(next().disabled).toBe(true);
+    expect(screen.queryByText("Item 50")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Pull requests, 100 open pull requests" }));
+    getGitHubPage
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ items: rows, pageInfo: { totalCount: 100, nextCursor: null } });
+    fireEvent.click(next());
+    expect(await screen.findByText(/Couldn’t load page/)).toBeTruthy();
+    expect(screen.getByText("Item 50")).toBeTruthy();
+    fireEvent.click(next());
+    expect(await screen.findByText("51–100 of 100")).toBeTruthy();
+    expect(getGitHubPage).toHaveBeenLastCalledWith("pulls", "p");
+    fireEvent.click(tab);
+    expect(screen.getByText("Checkout on phones")).toBeTruthy();
+    fireEvent.click(prev());
+    expect(screen.getByText("Item 50")).toBeTruthy();
+    fireEvent.click(next());
+    expect(screen.getByText("Checkout on phones")).toBeTruthy();
+    expect(getGitHubPage).toHaveBeenCalledTimes(3);
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("ignores a pending page after switching repositories", async () => {
+    const page = { items: OVERVIEW.pulls!, pageInfo: { totalCount: 51, nextCursor: null } };
+    let finish!: (page: GitHubPage) => void;
+    getGitHubPage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    getGitOverview.mockResolvedValueOnce({
+      ...OVERVIEW,
+      issues: OVERVIEW.pulls,
+      pagination: { issues: { totalCount: 51, nextCursor: "old" }, pulls: null },
+    });
+    const { rerender } = show();
+    fireEvent.click(await screen.findByRole("tab", { name: "Issues, 51 open issues" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    getGitOverview.mockResolvedValueOnce({ ...OVERVIEW, issues: [] });
+    rerender(
+      <GitPane
+        state={{ ...state, gitHubRepoUrl: "https://github.com/me/other" }}
+        running={false}
+        open
+        overlay={false}
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("No open issues.")).toBeTruthy();
+    await act(async () => finish(page));
+    expect(screen.queryByText("Checkout on phones")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
   });
 
   it("has an Open on GitHub key, and no GitHub sections without a repo", async () => {

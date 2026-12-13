@@ -168,6 +168,7 @@ export function handleSessionRoutes(
           ...st,
           mode: ctx.mode,
           chatAgent: ctx.chatAgent,
+          sessionTitle: ctx.session.getSessionPreview() || undefined,
           // The app replaces its state with this on every (re)connect: a goal
           // window must stay a goal (live bug: after a daemon restart it fell
           // back to a plain project screen).

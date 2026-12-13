@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { getContextWindow, MODELS } from "@kenkaiiii/gg-core";
+import {
+  clearRuntimeModels,
+  DEFAULT_LOCAL_ENDPOINTS,
+  getContextWindow,
+  getProviderCatalog,
+  MODELS,
+  parseOpenCodeCatalog,
+  parseOpenRouterCatalog,
+  registerRuntimeModels,
+  setProviderCatalog,
+  toModelInfo,
+  type ModelInfo,
+} from "@kenkaiiii/gg-core";
 import {
   DEFAULT_COMPACTION_THRESHOLD,
+  outputCapForRequest,
   resolveCompactionPolicy,
   resolveLatencyWindowCap,
 } from "./policy.js";
@@ -17,6 +30,49 @@ describe("resolveCompactionPolicy", () => {
 
     expect(policy.threshold).toBe(DEFAULT_COMPACTION_THRESHOLD);
     expect(policy.targetTokens).toBe(170_000);
+  });
+
+  it.each([
+    ["gpt-6.3-astra", 244_800],
+    ["gpt-6.2-sol", 450_000],
+    ["gpt-6.1-terra", 450_000],
+    ["gpt-6-luna", 244_800],
+  ] as const)("matches the Codex limit for %s, including Fast", (id, limit) => {
+    const route = { provider: "openai" as const, accountId: "acct" };
+    for (const model of [id, `${id}-fast`]) {
+      const contextWindow = getContextWindow(model, route);
+      const options = { ...route, model, contextWindow };
+      const policy = resolveCompactionPolicy({ ...options, threshold: 0.85 });
+      expect(resolveCompactionPolicy(options)).toEqual(policy);
+      expect(policy.threshold).toBe(0.9);
+      expect(policy.targetTokens).toBe(limit);
+      expect(
+        shouldCompact([], contextWindow, policy.threshold, limit - 1, policy.targetTokens),
+      ).toBe(false);
+      expect(shouldCompact([], contextWindow, policy.threshold, limit, policy.targetTokens)).toBe(
+        true,
+      );
+    }
+  });
+
+  it("floors the Codex budget and honors only lower configured limits", () => {
+    const options = {
+      provider: "openai" as const,
+      model: "gpt-6.2-sol",
+      accountId: "acct",
+      contextWindow: 500_001,
+    };
+    expect(
+      resolveCompactionPolicy({ ...options, threshold: 0.99, compactAtTokens: 600_000 })
+        .targetTokens,
+    ).toBe(450_000);
+    expect(resolveCompactionPolicy({ ...options, compactAtTokens: 410_000 }).targetTokens).toBe(
+      410_000,
+    );
+    expect(resolveCompactionPolicy({ ...options, threshold: 0.7 }).targetTokens).toBe(350_001);
+    expect(resolveCompactionPolicy({ ...options, accountId: undefined }).targetTokens).toBe(
+      231_200,
+    );
   });
 
   it("keys retries by transport, model, threshold, and approved plan", () => {
@@ -81,7 +137,7 @@ describe("resolveCompactionPolicy", () => {
   });
 
   it("leaves providers with evidence of healthy caching on the advertised window", () => {
-    for (const provider of ["anthropic", "deepseek", "moonshot", "openrouter"] as const) {
+    for (const provider of ["anthropic", "deepseek", "moonshot"] as const) {
       expect(resolveLatencyWindowCap(provider), provider).toBeUndefined();
     }
     const policy = resolveCompactionPolicy({
@@ -94,7 +150,14 @@ describe("resolveCompactionPolicy", () => {
   });
 
   it("applies the conservative default cap only to providers with no evidence", () => {
-    for (const provider of ["sakana", "huggingface", "opencode-go", "opencode"] as const) {
+    for (const provider of [
+      "sakana",
+      "huggingface",
+      "opencode-go",
+      "opencode",
+      "openrouter",
+      "local",
+    ] as const) {
       expect(resolveLatencyWindowCap(provider), provider).toBe(400_000);
     }
     const policy = resolveCompactionPolicy({
@@ -105,7 +168,7 @@ describe("resolveCompactionPolicy", () => {
     expect(policy.targetTokens).toBe(340_000); // 0.85 × 400K default cap
   });
 
-  it("caps where evidence says to: input limits, price tiers, the vendor's own agent", () => {
+  it("keeps the default below higher price lines and guards lower tiers", () => {
     // MiniMax-M3 doubles its price past 512K input.
     expect(
       resolveCompactionPolicy({
@@ -114,14 +177,14 @@ describe("resolveCompactionPolicy", () => {
         contextWindow: 1_000_000,
       }).targetTokens,
     ).toBe(400_000); // price-line cap 435.2K, then the 400K default trigger
-    // Gemini CLI compresses at 50% of 1,048,576 on the same Code Assist route.
+    // AI Studio Flash uses the standard default.
     expect(
       resolveCompactionPolicy({
         provider: "gemini",
         model: "gemini-3.8-flash",
         contextWindow: 1_048_576,
       }).targetTokens,
-    ).toBe(400_000); // Gemini CLI line 523.6K, then the 400K default trigger
+    ).toBe(400_000);
     // Price lines that reprice the whole request: Grok at 200K, GPT-6 at 272K.
     expect(
       resolveCompactionPolicy({ provider: "xai", model: "grok-4.7", contextWindow: 500_000 })
@@ -134,7 +197,7 @@ describe("resolveCompactionPolicy", () => {
         contextWindow: 1_050_000,
       }).targetTokens,
     ).toBe(231_200);
-    // Gemini 3.1 Pro's own price line (200K) wins over the provider's 616K cap.
+    // Gemini 3.1 Pro has its own 200K price line.
     expect(
       resolveCompactionPolicy({
         provider: "gemini",
@@ -163,26 +226,148 @@ describe("resolveCompactionPolicy", () => {
     expect(policy.targetTokens).toBe(209_716); // 0.8 × 262,144 — unchanged
   });
 
-  it("gives every registered model a trigger inside its window, from a sourced rule", () => {
-    // Providers verified to have NO evidence either way. Adding a provider
-    // means adding a sourced rule to policy.ts, or listing it here on purpose.
-    const unverified = new Set(["sakana", "huggingface", "opencode-go", "opencode"]);
-    for (const model of MODELS) {
-      const contextWindow = getContextWindow(model.id, { provider: model.provider });
-      const { targetTokens } = resolveCompactionPolicy({
-        provider: model.provider,
-        model: model.id,
-        contextWindow,
-      });
-      expect(targetTokens, model.id).toBeLessThan(contextWindow);
-      // Catches a mistyped cap; GLM's measured 176K cap sits at 15% of 1M.
-      expect(targetTokens, model.id).toBeGreaterThan(contextWindow * 0.1);
-      if (!unverified.has(model.provider)) {
-        expect(
-          resolveLatencyWindowCap(model.provider),
-          `${model.provider} has a sourced rule`,
-        ).not.toBe(400_000);
+  function boundary(
+    { provider, id: model }: ModelInfo,
+    limit: number,
+    overrides: { claudeCode?: boolean; compactAtTokens?: number; threshold?: number } = {},
+  ) {
+    const contextWindow = getContextWindow(model, { provider });
+    const policy = resolveCompactionPolicy({ provider, model, contextWindow, ...overrides });
+    expect(policy.targetTokens, model).toBe(limit);
+    expect(limit).toBeLessThan(contextWindow);
+    const maxTokens = 1_000_000;
+    const output = outputCapForRequest({ provider, model, maxTokens, ...overrides });
+    expect(output).toBeGreaterThan(0);
+    expect(output + limit).toBeLessThanOrEqual(contextWindow);
+    for (const tokens of [limit - 1, limit]) {
+      expect(
+        shouldCompact([], contextWindow, policy.threshold, tokens, policy.targetTokens),
+        model,
+      ).toBe(tokens === limit);
+    }
+    return policy;
+  }
+
+  it.each(MODELS)("checks both sides of the $provider/$id trigger", (model) => {
+    const defaults = {
+      anthropic: 400_000,
+      openai: 231_200,
+      sakana: 340_000,
+      palsu: 340_000,
+      xai: 170_000,
+      gemini: 400_000,
+      moonshot: 400_000,
+      glm: 149_600,
+      minimax: 400_000,
+      xiaomi: 170_000,
+      deepseek: 400_000,
+      openrouter: 400_000,
+      "opencode-go": 340_000,
+      opencode: 340_000,
+      huggingface: 340_000,
+      local: 340_000,
+    };
+    const special: Record<string, number> = {
+      "claude-haiku-5-5": 85_000,
+      "gemini-3.1-pro-preview": 170_000,
+    };
+    const limit = Math.min(
+      special[model.id] ?? defaults[model.provider],
+      Math.ceil(model.contextWindow * 0.85),
+    );
+    const api = boundary(model, limit);
+    if (model.provider === "anthropic") {
+      const subscription = boundary(model, 400_000, { claudeCode: true });
+      expect(subscription.policyKey).not.toBe(api.policyKey);
+      expect(subscription.policyKey).toContain("claude_code");
+    }
+  });
+
+  it.each([
+    ["MiniMax-M3", 435_200],
+    ["MiniMax-M3.1-Flash", 800_000],
+    ["gemini-3.8-flash", 800_000],
+    ["gemini-3.1-pro-preview", 170_000],
+    ["deepseek-v4-pro", 800_000],
+    ["qwen/qwen3.8-max-0902", 800_000],
+    ["claude-haiku-5-5", 85_000],
+  ] as const)("uses only matching model caps above 400K: %s", (id, limit) => {
+    boundary(
+      MODELS.find((m) => m.id === id)!,
+      limit,
+      { compactAtTokens: 800_000 },
+    );
+  });
+
+  it("scopes direct prices and Qwen evidence to the matching routes", () => {
+    expect(resolveLatencyWindowCap("anthropic", "claude-haiku-5-5")).toBe(100_000);
+    expect(resolveLatencyWindowCap("anthropic", "claude-haiku-5-5", true)).toBeUndefined();
+    expect(resolveLatencyWindowCap("openrouter", "gemini-3.1-pro-preview")).toBe(400_000);
+    expect(resolveLatencyWindowCap("openrouter", "qwen/qwen3.8-max-0902")).toBeUndefined();
+    const haiku = MODELS.find((m) => m.id === "claude-haiku-5-5")!;
+    boundary(haiku, 50_000, { threshold: 0.5 });
+    boundary(haiku, 40_000, { claudeCode: true, compactAtTokens: 40_000 });
+  });
+
+  it("uses synced gateway windows without inheriting unrelated direct routes", () => {
+    for (const provider of ["openrouter", "opencode", "opencode-go"] as const) {
+      const before = getProviderCatalog(provider);
+      const rows = [1_000_000, 8_192];
+      const { models } =
+        provider === "openrouter"
+          ? parseOpenRouterCatalog({
+              data: rows.map((context_length, i) => ({
+                id: ["other/large", "qwen/qwen3.8-max-0902"][i],
+                context_length,
+                supported_parameters: ["tools"],
+              })),
+            })
+          : parseOpenCodeCatalog(provider, {
+              data: rows.map((context, i) => ({
+                id: ["glm-5.3", "tiny"][i],
+                type: "chat",
+                api: { "chat-completions": true },
+                capabilities: { tools: { supported: true } },
+                limit: { context },
+              })),
+            });
+      try {
+        expect(setProviderCatalog(provider, models)).toHaveLength(2);
+        boundary(models[0]!, 340_000);
+        boundary(models[1]!, 6_964);
+      } finally {
+        setProviderCatalog(provider, before);
       }
+    }
+  });
+
+  it.each([
+    [4_096, 3_482],
+    [8_192, 6_964],
+    [1_000_000, 340_000],
+  ])("uses the served local window %i", (contextWindow, limit) => {
+    const endpoint = DEFAULT_LOCAL_ENDPOINTS[0]!;
+    const model = toModelInfo(
+      {
+        endpointId: endpoint.id,
+        rawId: "policy-test",
+        contextWindow,
+        contextWindowKnown: true,
+        supportsTools: true,
+        supportsImages: false,
+        supportsThinking: false,
+      },
+      endpoint,
+    );
+    registerRuntimeModels([model]);
+    try {
+      boundary(model, limit);
+      boundary(model, 2_000, { compactAtTokens: 2_000 });
+      expect(outputCapForRequest({ provider: "local", model: model.id, maxTokens: 16_384 })).toBe(
+        Math.min(contextWindow - limit, model.maxOutputTokens, 16_384),
+      );
+    } finally {
+      clearRuntimeModels((m) => m.id === model.id);
     }
   });
 });

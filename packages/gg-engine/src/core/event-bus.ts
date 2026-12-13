@@ -91,6 +91,7 @@ export interface BusEventMap {
 
   // Session lifecycle
   session_start: { sessionId: string };
+  session_continued: { from: string; to: string };
   model_change: { provider: string; model: string; supportsVideo?: boolean };
   compaction_start: { messageCount: number };
   compaction_end: {
@@ -147,6 +148,7 @@ function emptyListenerSets(): ListenerSets {
     subagent_state: new Set(),
     queue_drained: new Set(),
     session_start: new Set(),
+    session_continued: new Set(),
     model_change: new Set(),
     compaction_start: new Set(),
     compaction_end: new Set(),

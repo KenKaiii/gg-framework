@@ -161,7 +161,7 @@ export function EffectsSection(): React.ReactElement {
           }}
         />
       </SetRow>
-      <SetRow name="Home animation" desc="The dissolving title on the home screen">
+      <SetRow name="Home animation" desc="Animate Yaa and the ASCII headings on start pages">
         <Switch
           label="Home animation"
           checked={homeAnimation}

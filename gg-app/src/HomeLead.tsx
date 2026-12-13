@@ -2,10 +2,6 @@ import { useAppVersion } from "./useAppVersion";
 import { openWhatsNewWindow } from "./agent";
 import type { UpdateInfo } from "./update";
 
-/**
- * Home's quiet line over the suggestions: the running version, what's new in
- * it, and the update key while one is out.
- */
 export function HomeLead({ appUpdate }: { readonly appUpdate: UpdateInfo }): React.ReactElement {
   const version = useAppVersion();
   const updating = appUpdate.phase === "installing";

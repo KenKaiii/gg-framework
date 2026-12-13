@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  clearRuntimeModels,
+  DEFAULT_LOCAL_ENDPOINTS,
+  registerRuntimeModels,
+  toModelInfo,
+} from "@kenkaiiii/gg-core";
+import {
   resolveSessionToolResultCharLimit,
   resolveSessionTurnToolResultCharLimit,
 } from "./agent-session.js";
@@ -23,13 +29,37 @@ describe("AgentSession per-turn tool-result budget", () => {
     expect(
       resolveSessionTurnToolResultCharLimit("claude-sonnet-5-5", "anthropic", "acct_123"),
     ).toBe(240_000);
-    // OpenAI public API gpt-6.2-sol: 15% of ctx*3.5, within floor/ceiling.
+    // OpenAI public API gpt-6.2-sol: 15% of ctx*3.5, within ceiling.
     const publicApi = resolveSessionTurnToolResultCharLimit("gpt-6.2-sol", "openai");
     expect(publicApi).toBeGreaterThanOrEqual(100_000);
     expect(publicApi).toBeLessThanOrEqual(240_000);
   });
 
-  it("floors at 100KB so small windows still allow two full-size reads", () => {
+  it.each([4096, 8192])("bounds a whole turn on a %i-token local model", (contextWindow) => {
+    const endpoint = DEFAULT_LOCAL_ENDPOINTS[0]!;
+    const model = toModelInfo(
+      {
+        rawId: "small-tools",
+        endpointId: endpoint.id,
+        contextWindow,
+        contextWindowKnown: true,
+        supportsTools: true,
+        supportsImages: false,
+        supportsThinking: false,
+      },
+      endpoint,
+    );
+    registerRuntimeModels([model]);
+    try {
+      expect(resolveSessionTurnToolResultCharLimit(model.id, "local")).toBe(
+        Math.floor(contextWindow * 3.5 * 0.15),
+      );
+    } finally {
+      clearRuntimeModels((entry) => entry.id === model.id);
+    }
+  });
+
+  it("still allows two full-size reads on the fallback window", () => {
     expect(
       resolveSessionTurnToolResultCharLimit("unknown-model", "openai", "acct_123"),
     ).toBeGreaterThanOrEqual(100_000);

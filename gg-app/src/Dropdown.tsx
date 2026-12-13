@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { SolarIcon } from "./SolarIcon";
 import { FloatingSurface } from "./FloatingSurface";
 import { useScrollEdges } from "./popover";
@@ -81,7 +81,7 @@ export function Dropdown({
   function closeList(returnFocus = true): void {
     // The list folds back up into the trigger (see "Exits" in App.css).
     setOpen(false);
-    if (returnFocus) triggerRef.current?.focus();
+    if (returnFocus) triggerRef.current?.focus({ preventScroll: true });
   }
 
   function commit(index: number): void {
@@ -120,20 +120,52 @@ export function Dropdown({
       () => document.addEventListener("mousedown", closeOnOutsidePress),
       0,
     );
-    requestAnimationFrame(() => listRef.current?.focus());
     return () => {
       window.clearTimeout(listenerId);
       document.removeEventListener("mousedown", closeOnOutsidePress);
     };
   }, [open]);
 
-  // Keep the active option in view when arrowing through a long list.
-  useEffect(() => {
-    if (!open) return;
-    // Rows are the list's direct children, in option order.
-    const row = listRef.current?.children[activeIndex];
-    if (row instanceof HTMLElement) row.scrollIntoView({ block: "nearest" });
-  });
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    const list = listRef.current;
+    const menu = list?.parentElement;
+    if (!open || !trigger || !list || !menu) return;
+    const fit = () => {
+      const rect = trigger.getBoundingClientRect();
+      // An in-tree menu is clipped by the scrollport as well as the window.
+      let top = 0;
+      let bottom = window.innerHeight;
+      for (let el = trigger.parentElement; el; el = el.parentElement) {
+        if (!el.clientHeight || getComputedStyle(el).overflowY === "visible") continue;
+        const bounds = el.getBoundingClientRect();
+        top = Math.max(top, bounds.top);
+        bottom = Math.min(bottom, bounds.bottom);
+      }
+      const above = rect.top - top;
+      const below = bottom - rect.bottom;
+      // Prefer below if four rows fit. Reserve the trigger gap and edge margin.
+      const up = below < Math.min(150, list.scrollHeight) + 16 && above > below;
+      const room = Math.max(0, Math.floor((up ? above : below) - 16));
+      menu.setAttribute("data-side", up ? "above" : "below");
+      menu.style.setProperty("--pop-room", `${room}px`);
+    };
+    fit();
+    list.focus({ preventScroll: true });
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [open]);
+
+  // scrollIntoView also scrolls the setup form and any enclosing dialog.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const row = list?.children[activeIndex];
+    if (!open || !list || !(row instanceof HTMLElement)) return;
+    const bottom = row.offsetTop + row.offsetHeight;
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+    else if (bottom > list.scrollTop + list.clientHeight)
+      list.scrollTop = bottom - list.clientHeight;
+  }, [open, activeIndex]);
 
   function onTriggerKeyDown(event: React.KeyboardEvent<HTMLButtonElement>): void {
     if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === " ") {

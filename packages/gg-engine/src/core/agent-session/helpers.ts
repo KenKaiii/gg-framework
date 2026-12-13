@@ -23,21 +23,14 @@ export function resolveSessionToolResultCharLimit(
   );
 }
 
-/**
- * Aggregate budget for ALL tool results produced in one assistant turn.
- * Individual results are already capped, but wide parallel fan-outs (GPT-5.6's
- * signature behavior) were observed injecting 100k+ uncached tokens in a single
- * turn. ~15% of the context window in chars (1 token ≈ 3.5 chars), floored at
- * 100KB so small windows still fit two full-size reads, ceilinged at 240KB so
- * 1M-context models don't waive the budget entirely.
- */
+// Bound parallel reads together; a fixed minimum can exceed an entire local window.
 export function resolveSessionTurnToolResultCharLimit(
   model: string,
   provider: Provider,
   accountId?: string,
 ): number {
   const contextChars = getContextWindow(model, { provider, accountId }) * 3.5;
-  return Math.max(100_000, Math.min(Math.floor(contextChars * 0.15), 240_000));
+  return Math.max(1, Math.min(Math.floor(contextChars * 0.15), 240_000));
 }
 
 /** Marker the compactor prepends to the summary message it injects. */

@@ -63,6 +63,7 @@ export interface ComposerProps {
   kenRunning: boolean;
   autopilotReviewing: boolean;
   cancelling: boolean;
+  frozenKey?: "stop" | "send";
   sendDisabled: boolean;
   input: string;
   setInput: Dispatch<SetStateAction<string>>;
@@ -119,7 +120,7 @@ export interface ComposerProps {
   kenInputParts: { lead: string; token: string; rest: string } | null;
   attachInput: (el: HTMLTextAreaElement | null) => void;
   displayPlaceholder: string;
-  /** Double-check's prompt while an empty Enter would send it: the placeholder shows it. */
+  // During a switch the prompt can stay visible without accepting Enter.
   doubleCheck?: string | null;
   lastKeystrokeAtRef: MutableRefObject<number>;
   historyIndex: number | null;
@@ -180,6 +181,7 @@ export function Composer({
   kenRunning,
   autopilotReviewing,
   cancelling,
+  frozenKey,
   sendDisabled,
   input,
   setInput,
@@ -247,7 +249,7 @@ export function Composer({
   const askEsc = ask ? escAction(ask.page, askReady || input.trim() !== "") : "none";
   // A question that takes no free text leaves the field read-only on that page.
   const askLocked = askQuestion !== null && !askAllowsText(askQuestion);
-  const stopping = keyAction !== "send";
+  const stopping = frozenKey === "stop" || keyAction !== "send";
   const [enhanceStir, setEnhanceStir] = useState(0);
   const listBase = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   // Menus hide while the message box or the window is out of focus; the typed
@@ -303,7 +305,7 @@ export function Composer({
         scheduleInvalid ? " schedule-invalid" : ""
       }${shellMode ? " shell-mode" : ""}`}
     >
-      <WorkingBeam active={running || kenRunning || autopilotReviewing} />
+      <WorkingBeam active={running || kenRunning || autopilotReviewing || frozenKey === "stop"} />
       {scheduleDraft && (
         <ScheduleHint input={input} caret={caret} onPickInterval={fillScheduleInterval} />
       )}
@@ -673,11 +675,12 @@ export function Composer({
           {!ask && (
             <button
               className={`icon-circle icon-circle-primary send-key${stopping ? " icon-circle-stop" : ""}`}
+              inert={frozenKey !== undefined}
               data-armed={(!stopping && !sendDisabled) || undefined}
               title={
                 shellMode
                   ? "Run command"
-                  : keyAction === "stop-run"
+                  : keyAction === "stop-run" || frozenKey === "stop"
                     ? "Stop the run"
                     : keyAction === "stop-ken"
                       ? "Stop Ken"
@@ -688,6 +691,7 @@ export function Composer({
               aria-label={shellMode ? "Run command" : undefined}
               disabled={shellMode ? sendDisabled : cancelling || (!stopping && sendDisabled)}
               onClick={() => {
+                if (frozenKey) return;
                 if (keyAction === "stop-run") requestCancel("button");
                 else if (keyAction === "stop-ken") void cancelKen();
                 else submit();

@@ -283,6 +283,10 @@ button.sp-row {
 .git-pane .git-st[data-st="D"] {
   color: var(--error);
 }
+.git-pane .git-pager {
+  border-top: 1px solid var(--hairline);
+  border-bottom: 0;
+}
 .git-pane .git-more {
   color: var(--text-secondary);
   text-decoration: underline;

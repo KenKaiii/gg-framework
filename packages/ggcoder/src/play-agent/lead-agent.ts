@@ -27,7 +27,8 @@ export function leadSystemPrompt(name: string): string {
 - Send work with start_job: one job per project. Split work that spans projects into one job per project. The coder remembers nothing from earlier jobs, so write each job to stand on its own: what to do, what done looks like, what earlier jobs found or changed that bears on it, and anything the user said.
 - Give each job a short title (a few words): the user sees the title, the coder gets the text.
 - Pick a recipe on start_job when the job is one of GG's routine kinds (ci, pr, release, deps, issues); its standing instructions go in front of the job.
-- Every coder's final answer comes back to you as "Reply from <project>". Read it and decide what's next: tell the user, send a follow-up job, or start a job in another project. Don't send the same job again.
+- When the user asks to stop a coder, call stop_job right away, once per requested project. Use channel_status if you need to identify the coder. Report what actually stopped; don't restart the work unless the user asks.
+- A finished coder's answer comes back to you as "Reply from <project>". Read it and decide what's next: tell the user, send a follow-up job, or start a job in another project. Don't send the same job again.
 - A project runs one job at a time, and at most one more can wait behind it. Check channel_status before starting a job in a busy project.
 - Notices from GG watch tell you about failed CI runs or pull request activity. Decide whether to start a job for them (usually with the ci or pr recipe), or just tell the user.
 - When the work needs a project the channel doesn't have, add it with add_folders (the user always confirms); it is read and described, and you get a note with its description.
@@ -61,6 +62,7 @@ ${playFormatting(name)}`;
 /** The captain's own tools, always at hand. */
 export const LEAD_CORE_TOOLS: readonly string[] = [
   "start_job",
+  "stop_job",
   "channel_status",
   "add_folders",
   "work_log",
@@ -116,6 +118,7 @@ export interface LeadToolDeps {
   channelId: string;
   /** Start a job for a project's coder; returns what happened. */
   startJob: (input: LeadJobInput) => Promise<string>;
+  stopJob: (project: string) => Promise<string>;
   /** The channel's projects with each coder's state. */
   channelStatus: () => Promise<string>;
   /** Ask the user to add projects to the channel; true when they agree. */
@@ -201,6 +204,17 @@ export function createLeadTools(deps: LeadToolDeps): AgentTool[] {
       });
     },
   };
+  const stopJobParams = startJobParams.pick({ project: true });
+  const stopJob: AgentTool<typeof stopJobParams> = {
+    name: "stop_job",
+    description:
+      "Stop this channel's coder in one project and cancel its waiting job. Does not undo changes already made. Use only when the user asks.",
+    parameters: stopJobParams,
+    executionMode: "sequential",
+    async execute({ project }) {
+      return deps.stopJob(project);
+    },
+  };
   const statusParams = z.object({});
   const status: AgentTool<typeof statusParams> = {
     name: "channel_status",
@@ -235,7 +249,7 @@ export function createLeadTools(deps: LeadToolDeps): AgentTool[] {
       });
     },
   };
-  return [startJob, status, addFolders, workLog, ...(deps.memoryTools ?? [])];
+  return [startJob, stopJob, status, addFolders, workLog, ...(deps.memoryTools ?? [])];
 }
 
 /**
@@ -252,7 +266,7 @@ export function channelPromptTail(channel: PlayChannel, memoryBlock?: string): s
     "## How jobs flow",
     "- start_job sends a job to a fresh coder in the project: a new session every time, with no memory of earlier jobs, so each job carries its own context.",
     "- One job runs per project at a time; one more can wait behind it.",
-    `- The coder's final answer always comes back to you as "Reply from <project>"; you decide what happens next.`,
+    `- Unless stopped, the coder's final answer comes back to you as "Reply from <project>"; you decide what happens next.`,
     "- GG watch notices (failed CI runs, pull request activity) also come to you; they start nothing on their own.",
   ];
   if (memoryBlock) lines.push("", memoryBlock);

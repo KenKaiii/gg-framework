@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 import type { RecentSession } from "./agent";
-import { sessionKey } from "./session-marks";
+import { moveSessionMarks, sessionKey } from "./session-marks";
 
-// A conversation that moved to a new file (an accepted plan's build) before
+// A conversation that moved to a new file (compaction or an accepted plan) before
 // the sidebar's lists have read it. Without this its old file stays listed
 // beside the window's new one until the re-read lands.
 
@@ -17,7 +17,12 @@ export function continueSession(from: string, to: string): void {
   next.set(sessionKey(from), to);
   while (next.size > MAX) next.delete(next.keys().next().value!);
   moved = next;
+  moveSessionMarks(from, to);
   listeners.forEach((l) => l());
+}
+
+export function continuesSession(from: string, to: string): boolean {
+  return sessionKey(latestFile(from, moved)) === sessionKey(to);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -37,10 +42,11 @@ export function applyContinuations(
   if (continued.size === 0) return [...rows];
   const listed = new Set(rows.map((r) => sessionKey(r.path)));
   return rows.flatMap((row) => {
-    const to = continued.get(sessionKey(row.path));
-    if (!to) return [row];
-    // The lists already have the new file: the old one is just a stale copy.
+    const to = latestFile(row.path, continued);
+    if (to === row.path) return [row];
+    // Several compactions may land before the lists refresh.
     if (listed.has(sessionKey(to))) return [];
+    listed.add(sessionKey(to));
     return [{ ...row, path: to }];
   });
 }

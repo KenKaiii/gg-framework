@@ -43,7 +43,7 @@ export function stopSource(raw: string | null): string | null {
  * Stop the run in flight. Unless `keepQueue`, the queue drains into the
  * draft once per run; a stopped run leaves a "stopped" row saying how.
  */
-async function stopActiveRun(
+export async function stopActiveRun(
   ctx: SessionRouteContext,
   source: string | null,
   opts: { keepQueue?: boolean } = {},
@@ -667,15 +667,7 @@ export function handleRunControlRoutes(
     return true;
   }
 
-  // Accept an approved plan and begin implementation in a FRESH session
-  // (mirrors the CLI's handleApprovePlan). The plan-mode conversation — all the
-  // research, file reads, and exploration done while drafting — must NOT bleed
-  // into the build, or it bloats the context and distracts the model. So:
-  //   1. newSession() wipes history + starts a new session file.
-  //   2. setApprovedPlan() bakes the plan into the fresh system prompt so the
-  //      model emits `[DONE:n]` markers the plan-progress widget reads.
-  //   3. session_reset tells the webview to clear its transcript; it then runs
-  //      the "implement it now" prompt in the clean session.
+  // Leave planning research out of the build context but keep it in the displayed conversation.
   if (method === "POST" && url === "/plan/accept") {
     void readBody(req, res).then(async (raw) => {
       if (raw === null) return;

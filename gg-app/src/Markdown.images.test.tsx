@@ -9,7 +9,10 @@ const { openUrl, openProjectPath, readChatImage } = vi.hoisted(() => ({
 }));
 vi.mock("./agent", () => ({ openProjectPath, openUrl, readChatImage, sendPrompt: vi.fn() }));
 const { openImage } = vi.hoisted(() => ({ openImage: vi.fn() }));
-vi.mock("./ImageViewer", () => ({ openImage }));
+vi.mock(import("./ImageViewer"), async (original) => ({
+  ...(await original()),
+  openImage,
+}));
 
 import { Markdown } from "./Markdown";
 

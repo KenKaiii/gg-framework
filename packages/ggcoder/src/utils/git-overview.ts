@@ -1,7 +1,13 @@
 import { execFile } from "node:child_process";
 import { z } from "zod";
 import { runBackgroundGit } from "@kenkaiiii/gg-engine/internal/utils/git.js";
-import type { GitHubItem, ChangedFile, GitOverview } from "@kenkaiiii/gg-protocol";
+import type {
+  GitHubItem,
+  GitHubListKind,
+  GitHubPage,
+  ChangedFile,
+  GitOverview,
+} from "@kenkaiiii/gg-protocol";
 export type { GitHubItem, ChangedFile, GitOverview };
 
 /**
@@ -12,8 +18,7 @@ export type { GitHubItem, ChangedFile, GitOverview };
  * rather than erroring.
  */
 
-/** How many of each to fetch; the panel shows the newest. */
-export const GITHUB_ITEM_LIMIT = 20;
+const GITHUB_PAGE_SIZE = 50;
 const CHANGE_LIMIT = 200;
 
 const ghItem = z.object({
@@ -25,14 +30,7 @@ const ghItem = z.object({
   isDraft: z.boolean().optional(),
 });
 
-/** Parse `gh … list --json` output; anything off-shape is dropped, not trusted. */
-export function parseGitHubItems(stdout: string): GitHubItem[] {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(stdout);
-  } catch {
-    return [];
-  }
+export function parseGitHubItems(raw: unknown): GitHubItem[] {
   if (!Array.isArray(raw)) return [];
   const items: GitHubItem[] = [];
   for (const entry of raw) {
@@ -64,32 +62,54 @@ function gh(args: readonly string[], signal?: AbortSignal): Promise<string> {
   });
 }
 
-async function listGitHub(
-  kind: "issue" | "pr",
+const connection = z.object({
+  totalCount: z.number().int().nonnegative(),
+  pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().min(1).nullable() }),
+  nodes: z.array(z.unknown()),
+});
+
+export async function getGitHubPage(
+  kind: GitHubListKind,
   slug: string,
+  after: string | null,
   signal?: AbortSignal,
-): Promise<GitHubItem[] | null> {
-  const fields =
-    kind === "pr"
-      ? "number,title,url,author,updatedAt,isDraft"
-      : "number,title,url,author,updatedAt";
+): Promise<GitHubPage | null> {
+  const [owner, name] = slug.split("/");
+  const field = kind === "pulls" ? "pullRequests" : "issues";
+  // Repository connections keep issues separate from PRs without GitHub Search's 1,000-result cap.
+  const query = `query($owner: String!, $name: String!, $after: String) {
+    repository(owner: $owner, name: $name) {
+      list: ${field}(states: [OPEN], first: ${GITHUB_PAGE_SIZE}, after: $after,
+        orderBy: {field: CREATED_AT, direction: DESC}) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { number title url author { login } updatedAt ${kind === "pulls" ? "isDraft" : ""} }
+      }
+    }
+  }`;
   try {
     const stdout = await gh(
       [
-        kind,
-        "list",
-        "--repo",
-        slug,
-        "--state",
-        "open",
-        "--limit",
-        String(GITHUB_ITEM_LIMIT),
-        "--json",
-        fields,
+        "api",
+        "graphql",
+        "--hostname",
+        "github.com",
+        "-f",
+        `query=${query}`,
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `name=${name}`,
+        ...(after ? ["-f", `after=${after}`] : []),
       ],
       signal,
     );
-    return parseGitHubItems(stdout);
+    const { nodes, totalCount, pageInfo } = connection.parse(
+      JSON.parse(stdout).data.repository.list,
+    );
+    const nextCursor = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+    if (pageInfo.hasNextPage && (!nextCursor || nextCursor === after)) return null;
+    return { items: parseGitHubItems(nodes), pageInfo: { totalCount, nextCursor } };
   } catch {
     return null;
   }
@@ -164,9 +184,14 @@ export async function getGitOverview(
   signal?: AbortSignal,
 ): Promise<GitOverview> {
   const [issues, pulls, changes] = await Promise.all([
-    slug ? listGitHub("issue", slug, signal) : Promise.resolve(null),
-    slug ? listGitHub("pr", slug, signal) : Promise.resolve(null),
+    slug ? getGitHubPage("issues", slug, null, signal) : null,
+    slug ? getGitHubPage("pulls", slug, null, signal) : null,
     listChanges(cwd, signal),
   ]);
-  return { issues, pulls, changes };
+  return {
+    issues: issues?.items ?? null,
+    pulls: pulls?.items ?? null,
+    pagination: { issues: issues?.pageInfo ?? null, pulls: pulls?.pageInfo ?? null },
+    changes,
+  };
 }

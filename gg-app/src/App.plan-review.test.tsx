@@ -142,7 +142,7 @@ describe("plan review accept", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Review plan" })).toBeNull());
   });
 
-  it("leads the fresh transcript with the decision when the accept resets it", async () => {
+  it("shows the decision when the build starts", async () => {
     const { emit } = harness("ok");
     render(<App />);
     await openReview(emit);

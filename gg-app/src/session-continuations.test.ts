@@ -21,6 +21,16 @@ describe("applyContinuations", () => {
     expect(out[1]?.preview).toBe("so yeah");
   });
 
+  it("follows repeated compactions even if the sidebar still lists older files", () => {
+    const moved = new Map([
+      ["/s/a", "/s/b"],
+      ["/s/b", "/s/c"],
+    ]);
+    const out = applyContinuations([row("/s/a"), row("/s/b")], moved);
+    expect(out.map((r) => r.path)).toEqual(["/s/c"]);
+    expect(applyContinuations([...out, row("/s/a")], moved)).toEqual(out);
+  });
+
   it("drops the old file once the lists have the new one", () => {
     const out = applyContinuations(
       [row("/s/build"), row("/s/plan")],

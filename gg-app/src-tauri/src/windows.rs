@@ -130,12 +130,39 @@ pub(crate) fn build_app_window_with_visibility(
     label: &str,
     visible: bool,
 ) -> Result<WebviewWindow, String> {
-    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+    build_startup_window(app, label, visible, false)
+}
+
+pub(crate) fn needs_onboarding(
+    label: &str,
+    restoring: bool,
+    configured: impl FnOnce() -> bool,
+) -> bool {
+    label == "main" && !restoring && !configured()
+}
+
+const WORKSPACE_SIZE: (f64, f64) = (1280.0, 820.0);
+
+pub(crate) fn build_startup_window(
+    app: &tauri::AppHandle,
+    label: &str,
+    visible: bool,
+    setup: bool,
+) -> Result<WebviewWindow, String> {
+    let (url, (width, height)) = if setup {
+        ("index.html?onboarding=1", (680.0, 540.0))
+    } else {
+        ("index.html", WORKSPACE_SIZE)
+    };
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
         .title("GG Coder")
-        .inner_size(1280.0, 820.0)
+        .inner_size(width, height)
         .min_inner_size(480.0, 360.0)
         .background_color(APP_BG)
         .visible(visible);
+    if setup {
+        builder = builder.center();
+    }
     // Windows needs HTML5 drop enabled for the existing browser attachment path.
     // macOS keeps Tauri's native handler so folder drops include absolute paths.
     #[cfg(target_os = "windows")]
@@ -184,16 +211,22 @@ pub(crate) fn build_app_window(
     build_app_window_with_visibility(app, label, true)
 }
 
-/// Workspace windows built hidden, waiting for their page's first frame, and
-/// whether each takes focus when it shows.
+#[derive(Debug, PartialEq, Eq)]
+enum Reveal {
+    Show {
+        focus: bool,
+    },
+    #[cfg(target_os = "macos")]
+    FadeIn,
+}
+
 #[derive(Default)]
-pub(crate) struct PendingReveals(pub(crate) Mutex<HashMap<String, bool>>);
+pub(crate) struct PendingReveals(Mutex<HashMap<String, Reveal>>);
 
 /// How long a hidden workspace window waits for its page before it shows anyway.
 const REVEAL_FALLBACK: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// Pure: take a window off the pending list; `Some(focus)` when it was waiting.
-pub(crate) fn take_pending(map: &mut HashMap<String, bool>, label: &str) -> Option<bool> {
+fn take_pending(map: &mut HashMap<String, Reveal>, label: &str) -> Option<Reveal> {
     map.remove(label)
 }
 
@@ -209,7 +242,7 @@ pub(crate) fn build_hidden_app_window(
     app.state::<PendingReveals>()
         .0
         .lock_or_recover()
-        .insert(label.to_string(), focus);
+        .insert(label.to_string(), Reveal::Show { focus });
     let win = match build_app_window_with_visibility(app, label, false) {
         Ok(win) => win,
         Err(error) => {
@@ -220,26 +253,39 @@ pub(crate) fn build_hidden_app_window(
             return Err(error);
         }
     };
-    let app2 = app.clone();
-    let label2 = label.to_string();
+    schedule_reveal_fallback(&win);
+    Ok(win)
+}
+
+fn schedule_reveal_fallback(window: &WebviewWindow) {
+    let app = window.app_handle().clone();
+    let label = window.label().to_string();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(REVEAL_FALLBACK).await;
-        show_pending(&app2, &label2);
+        show_pending(&app, &label);
     });
-    Ok(win)
 }
 
 /// Show a pending window (once), focusing it if it was opened to be used now.
 fn show_pending(app: &tauri::AppHandle, label: &str) {
-    let focus = take_pending(
+    let pending = take_pending(
         &mut app.state::<PendingReveals>().0.lock_or_recover(),
         label,
     );
-    let Some(focus) = focus else { return };
-    if let Some(win) = app.get_webview_window(label) {
-        let _ = win.show();
-        if focus {
-            let _ = win.set_focus();
+    let Some(action) = pending else { return };
+    let Some(win) = app.get_webview_window(label) else {
+        return;
+    };
+    match action {
+        Reveal::Show { focus } => {
+            let _ = win.show();
+            if focus {
+                let _ = win.set_focus();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        Reveal::FadeIn => {
+            let _ = fade_window(&win, 1.0, 0.22);
         }
     }
 }
@@ -249,6 +295,119 @@ fn show_pending(app: &tauri::AppHandle, label: &str) {
 #[tauri::command]
 pub(crate) fn reveal_window(app: tauri::AppHandle, window: tauri::WebviewWindow) {
     show_pending(&app, window.label());
+}
+
+// Fade the entire NSWindow, including the glass, shadow and traffic lights.
+#[cfg(target_os = "macos")]
+fn fade_window(
+    window: &WebviewWindow,
+    opacity: f64,
+    duration: f64,
+) -> Result<tauri::async_runtime::Receiver<()>, String> {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    let (done, rx) = tauri::async_runtime::channel(1);
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let Ok(ptr) = target.ns_window() else { return };
+            let complete = block2::RcBlock::new(move || {
+                let _ = done.try_send(());
+            });
+            // AppKit copies the completion block and runs it after the last frame.
+            unsafe {
+                let _: () = msg_send![class!(NSAnimationContext), beginGrouping];
+                let context: *mut AnyObject = msg_send![class!(NSAnimationContext), currentContext];
+                let _: () = msg_send![context, setDuration: duration];
+                let _: () = msg_send![context, setCompletionHandler: &*complete];
+                let animator: *mut AnyObject = msg_send![ptr.cast::<AnyObject>(), animator];
+                let _: () = msg_send![animator, setAlphaValue: opacity];
+                let _: () = msg_send![class!(NSAnimationContext), endGrouping];
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(rx)
+}
+
+// Keep the centre where the user put it, clamping only at the work area's edges.
+fn fit_axis(
+    origin: i32,
+    available: u32,
+    pos: i32,
+    outer: u32,
+    inner: u32,
+    desired: f64,
+) -> (i32, u32) {
+    let room = available.saturating_sub(outer.saturating_sub(inner));
+    let size = (desired.round() as u32).min(room);
+    let centered = pos + (inner as i32 - size as i32) / 2;
+    (centered.clamp(origin, origin + (room - size) as i32), size)
+}
+
+#[tauri::command]
+pub(crate) async fn finish_onboarding(
+    window: WebviewWindow,
+    reduced_motion: bool,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Only the first window can finish setup".into());
+    }
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("No display")?;
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let pos = window.outer_position().map_err(|e| e.to_string())?;
+    let outer = window.outer_size().map_err(|e| e.to_string())?;
+    let inner = window.inner_size().map_err(|e| e.to_string())?;
+    let (x, width) = fit_axis(
+        area.position.x,
+        area.size.width,
+        pos.x,
+        outer.width,
+        inner.width,
+        WORKSPACE_SIZE.0 * scale,
+    );
+    let (y, height) = fit_axis(
+        area.position.y,
+        area.size.height,
+        pos.y,
+        outer.height,
+        inner.height,
+        WORKSPACE_SIZE.1 * scale,
+    );
+    if !reduced_motion {
+        #[cfg(target_os = "macos")]
+        let reveal = {
+            let mut faded = fade_window(&window, 0.0, 0.16)?;
+            if !matches!(
+                tokio::time::timeout(REVEAL_FALLBACK, faded.recv()).await,
+                Ok(Some(()))
+            ) {
+                let _ = fade_window(&window, 1.0, 0.0);
+                return Err("Setup fade interrupted".into());
+            }
+            Reveal::FadeIn
+        };
+        #[cfg(not(target_os = "macos"))]
+        let reveal = {
+            window.hide().map_err(|e| e.to_string())?;
+            Reveal::Show { focus: true }
+        };
+        // Arm recovery before either setter can fail. Home consumes this on commit.
+        window
+            .state::<PendingReveals>()
+            .0
+            .lock_or_recover()
+            .insert(window.label().into(), reveal);
+        schedule_reveal_fallback(&window);
+    }
+    window
+        .set_size(tauri::PhysicalSize::new(width, height))
+        .map_err(|e| e.to_string())?;
+    window
+        .set_position(tauri::PhysicalPosition::new(x, y))
+        .map_err(|e| e.to_string())
 }
 
 /// Open enough new project windows to reach `count` total (each with its own
@@ -794,6 +953,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_unconfigured_fresh_main_runs_setup() {
+        assert!(needs_onboarding("main", false, || false));
+        assert!(!needs_onboarding("main", false, || true));
+        assert!(!needs_onboarding("main", true, || panic!(
+            "restore read settings"
+        )));
+        assert!(!needs_onboarding("project-2", false, || panic!(
+            "secondary read settings"
+        )));
+    }
+
+    #[test]
+    fn home_stays_anchored_to_setup_unless_clamped_by_the_display() {
+        assert_eq!(
+            fit_axis(-1800, 1800, -1230, 700, 680, 1280.0),
+            (-1530, 1280)
+        );
+        assert_eq!(fit_axis(0, 1800, 85, 680, 680, 1280.0), (0, 1280));
+        assert_eq!(fit_axis(0, 1800, 1100, 700, 680, 1280.0), (500, 1280));
+        assert_eq!(fit_axis(30, 1440, 350, 588, 540, 1640.0), (30, 1392));
+    }
+
+    #[test]
     fn transient_windows_are_not_workspace_windows() {
         assert!(is_workspace_window("main"));
         assert!(is_workspace_window("project-3"));
@@ -934,8 +1116,11 @@ mod tests {
     #[test]
     fn a_pending_window_is_revealed_once() {
         let mut map = HashMap::new();
-        map.insert("project-2".to_string(), true);
-        assert_eq!(take_pending(&mut map, "project-2"), Some(true));
+        map.insert("project-2".to_string(), Reveal::Show { focus: true });
+        assert_eq!(
+            take_pending(&mut map, "project-2"),
+            Some(Reveal::Show { focus: true })
+        );
         // The fallback timer, or a second call, finds nothing left to show.
         assert_eq!(take_pending(&mut map, "project-2"), None);
         assert_eq!(take_pending(&mut map, "main"), None);

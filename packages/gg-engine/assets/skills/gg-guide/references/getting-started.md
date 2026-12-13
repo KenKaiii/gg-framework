@@ -5,7 +5,7 @@
 - First run and setup
 - The window: rail, sidebar and title row
 - Session status marks
-- Home
+- GG Home
 - Projects
 - Windows
 - Menu-bar (tray) menu
@@ -20,13 +20,12 @@
 ## First run and setup
 
 - While the app loads, a "GG" splash forms from blue dust, in the logo's blue, then dissolves as the window appears. With reduced motion, a background window or the **Home animation** switch off (**Settings** › **General** › **Effects**), it shows a still "GG" and swaps straight to the app.
-- A new window opens on Home, with "New session" in its title row.
-- Two things must be set up before you can start a session: a workspace folder and a connected AI provider. Until then, Home shows a suggestion card for the missing step:
-  - **Choose the folder where your projects live.** opens **Settings** › **General**.
-  - **Connect an AI provider to start working.** opens **Settings** › **AI Providers**.
-- Clicking a mode on the icon rail (**Code**, **Chat**, **Goal**, **Motion**) before setup is done also sends you to the missing step:
-  - With no folder set, it says "Set a workspace folder first." and opens **General**.
-  - With a folder but no provider, it says "Connect an AI provider first." and opens **AI Providers**.
+- If there's no window to restore and you haven't set a projects folder, GG opens a small setup window. **Welcome to GG Coder** appears on a dotted background that fills the window. Yaa moves with you through four steps:
+  1. Click **Start now**. The speaker at the top right mutes the setup music and remembers your choice.
+  2. **Optional permissions** lets you allow notifications. On macOS, **Open** takes you to System Settings for Full Disk Access, Screen Recording, Accessibility or Automation. Opening a pane doesn't grant access. You can click **Continue** without granting anything. Some prompts appear only when you first use a feature.
+  3. **Choose a projects folder**: type a path or click **Browse**, then **Use this folder**. This saves the folder, so you won't need to repeat setup.
+  4. **Connect AI** with a provider or local model, or click **Skip**. Setup fades out and Home fades in at its full size. With reduced motion, the switch is instant. If you skipped, use **Connect AI** on Home when you're ready.
+- A new window without a session to restore opens on Home. After **Skip**, all five mode buttons still open their own pages. Chat and Motion use your projects folder for drafts. If you try to send a message without a connection, GG opens **Settings** › **AI Providers** and keeps your draft. Code's start page shows any missing setup step.
 - On **General**, the **Project folder** section sets where new projects are created. Click **Choose…** or type a path. It saves straight away.
 - **AI Providers** lists every supported provider. Sign in with OAuth, an API key, or both, depending on the provider.
 - Home re-checks setup whenever its window gets focus, so you don't need to restart after signing in.
@@ -37,12 +36,13 @@ Every window has the same layout: a narrow icon rail on the left, the session si
 
 The icon rail, top to bottom (point at a button for its name):
 
-- **+**: starts something new in the mode the sidebar shows. Its name follows that mode: **New session** in Code (back to Home), **New chat** in Chat (a fresh chat), **New goal** in Goal (the **New goal** page), **New video** in Motion (a fresh video session) and **New channel** in Play (the **New channel** dialog). Whenever a sidebar is beside the rail, the + moves to the top of that sidebar as a labelled row (below), so the rail's buttons never shift between screens; Settings has none (use Cmd/Ctrl+N). With the sidebar hidden, the + is back on the rail.
-- A divider, then the five modes:
+- **+**: starts something new in the mode the sidebar shows. Its name follows that mode: **New session** in Code (Code's start page), **New chat** in Chat (a fresh chat), **New goal** in Goal (the **New goal** dialog), **New video** in Motion (a fresh video session) and **New channel** in Play (the **New channel** dialog). Whenever a sidebar is beside the rail, the + moves to the top of that sidebar as a labelled row (below), so the rail's buttons never shift between screens; Settings has none (use Cmd/Ctrl+N). With the sidebar hidden, the + is back on the rail.
+- **GG Home**: the GG face takes you back to your activity, plan usage and updates without closing your session.
+- The five modes:
   - **Play**: your channels, where you talk to each channel's captain and it sends work to a coder per project. See the Play section of the Chat, Motion, Goals and Play page.
   - **Code**: its start page, with your projects in the sidebar.
   - **Chat**: a fresh chat, straight away.
-  - **Goal**: the **New goal** page.
+  - **Goal**: the Goals start page. Click **New goal** to open the form.
   - **Motion**: a fresh video session, straight away.
   - Each mode's earlier sessions are listed in the sidebar. If this window already has a session of that mode open, its own mode button goes back to it; a session you leave keeps working in the background.
 - A divider, then **Project checklist**: the open project's Checklist. It only works in a code project.
@@ -52,7 +52,7 @@ The icon rail, top to bottom (point at a button for its name):
 
 The session sidebar, top to bottom:
 
-- The mode's name sits in the title row, just right of the sidebar toggle: **GG Coder**, **GG Chat**, **GG Goals**, **GG Motion** or **GG Play**, in pixel letters, following the mode the sidebar shows. In a very narrow window it hides while the sidebar is hidden, to leave room for the session's title.
+- The mode's name sits in the title row, just right of the sidebar toggle: **GG Home**, **GG Coder**, **GG Chat**, **GG Goals**, **GG Motion** or **GG Play**. The animated GG face stays on the **GG Home** button in the rail. In a very narrow window it hides while the sidebar is hidden, to leave room for the session's title.
 - At the top, a **New** row named for the mode (**New session**, **New chat**, **New goal**, **New video** or, in Play, **New channel**) with its shortcut, Cmd/Ctrl+N, shown on the right. It does what the rail's **+** does, and is highlighted on the new-session page. With the sidebar hidden, use the **+** on the icon rail; a window too narrow for the rail has the same **+** in its title row.
 - Under it, a **Search** field (**Search sessions**; **Search channels and coders** in Play), always open, with Cmd/Ctrl+K shown on the right until you type. It filters projects and sessions by name. Cmd/Ctrl+K jumps to it from anywhere, showing the sidebar first if it's hidden. Escape clears it, and a second Escape leaves the field.
 - What follows depends on the mode picked on the icon rail, or the open session's mode:
@@ -81,7 +81,7 @@ The session sidebar, top to bottom:
 - **Rename** gives the session a title of your own, shown in the sidebar and the session lists.
 - **Pin** moves a session, chat, goal or video into **Pinned** at the top of the sidebar. Pins are remembered on this computer. Right-clicking a goal offers **Pin**, **Open**, **Copy title** and **Delete…**, which deletes the whole goal and its conversation after you confirm (your attached folders and files aren't touched, and it can't be undone). It's greyed out while the goal is open in another window or still working.
 - **Archive** hides a session from the sidebar without deleting anything. Once something is archived, the session and project menus offer **Show archived sessions** (archived rows show dimmed) and **Hide archived sessions**.
-- **Delete…** asks first, then moves the whole conversation, with its saved images, to GG Coder's trash folder (`~/.gg/trash/sessions`). To bring it back, move its files back where they were. You can delete the session open in this window: the window first moves to a fresh session in the same folder (for a goal, to the **New goal** page). It's greyed out while the session is open in another window ("Close its window first") or still working ("Stop it first").
+- **Delete…** asks first, then moves the whole conversation, with its saved images, to GG Coder's trash folder (`~/.gg/trash/sessions`). To bring it back, move its files back where they were. You can delete the session open in this window: the window first moves to a fresh session in the same folder (for a goal, to the Goals start page). It's greyed out while the session is open in another window ("Close its window first") or still working ("Stop it first").
 - Opening a session keeps its done check until it starts working again, and a session's mark fades from one state to the next.
 - While you search, every match shows, even in folded projects.
 - Each open session is listed once. Its tooltip says "Open here" or "Open in another window".
@@ -95,7 +95,7 @@ Clicking a session in the sidebar:
 
 Showing and hiding the sidebar:
 
-- The toggle at the top left reads "Hide sidebar (⌘B)" or "Show sidebar (⌘B)". The shortcut is Cmd/Ctrl+B. Your choice is remembered.
+- The toggle at the top left reads "Hide sidebar (⌘B)" or "Show sidebar (⌘B)". The shortcut is Cmd/Ctrl+B. Your choice is remembered. Messages stay blurred behind the title row as you show or hide the sidebar.
 - Under 1000px wide, the window shows just the rail. Under 640px (for example tiled windows), it shows just a title row and the chat. In both cases the toggle opens the sidebar over the chat; Escape or clicking outside it closes it again.
 - With the sidebar hidden in Code, the rail lists your projects under the modes, as critters (pinned ones first, up to 8). A critter walks while one of its sessions works and wears a dot when one needs you. Point at one (or focus it with Tab) and a panel opens beside it with the project's name, its recent sessions (mark, title and time) and **New session here**. Press Enter or the right arrow to move into it, the arrow keys to move through it, and Escape to close it.
 - Settings has its own list in place of the sidebar (beside the icon rail), so it has no toggle.
@@ -105,7 +105,7 @@ The title row:
 - From the left: the session's status mark (see below), the project folder name, then the session title (its first prompt).
 - Click the folder name to open the folder. Its tooltip shows the branch, uncommitted files and GitHub issues.
 - On the right: **Commit** in a code project with changes, and the goal's readout with pause/play in a started Goal.
-- The row is frosted, so the chat scrolls underneath it.
+- The frosted row floats over the chat, Home and the Code start page. Content scrolls underneath it.
 
 ## Session status marks
 
@@ -121,29 +121,35 @@ Each session row in the sidebar starts with a status mark. The title row and the
 
 Sessions open in any window show their live status, so you can see from one window what the others are doing.
 
-## Home
+## GG Home
 
-A fresh window shows Home, and so does an empty session before your first message.
+Click **GG Home** (the GG face) on the rail to return to the dashboard. Yaa appears above the animated WELCOME HOME heading. The two cards below use your current setup and recent work:
 
-- Top: an ASCII icosahedron turning over a dissolving phrase that cycles through LET'S HAVE SOME FUN, LET'S MAKE SOME MONEY, LET'S SHIP SOMETHING and LET'S BREAK NOTHING. Your projects' critters pace on ASCII ground below it.
-- The phrase's animation can be switched off in **Settings** › **General** › **Effects** with the **Home animation** switch. With it off, Home shows a still frame.
-- Below that, suggestion cards. They are hidden when there's nothing to suggest.
+- **Recent activity** counts recent sessions, goals and Play channels, not your entire history. Click **Active today**, **Working** or **Needs you** to filter the list below. **Needs you** includes questions, plans waiting for review and usage limits. Click **Clear filter** to hide the list.
+- **Plan usage** shows the percentage used and reset time for each window Claude or Kimi Code reports. Claude reports after a request. **Last known** means the figures may be out of date. For a ChatGPT plan, **Manage usage** opens ChatGPT settings. Without a supported plan you'll see connected providers or local models instead. If setup is missing, use **Choose folder** or **Connect AI**.
 
-On a fresh window:
+Below the cards are the installed version, **What's new** and an update button when a new version is available. Yaa changes expression on each visit and occasionally blinks, waves or nods. Choose a mode or return to a session from the sidebar.
+
+### Code's start page
+
+- Top: Yaa above a dissolving ASCII phrase that cycles through LET'S HAVE SOME FUN, LET'S MAKE SOME MONEY, LET'S SHIP SOMETHING and LET'S BREAK NOTHING. Your projects' critters pace on ASCII ground below it.
+- Yaa and the animated heading can be paused in **Settings** › **General** › **Effects** with the **Home animation** switch. With it off, Code's start page shows a still frame.
+- Below that, up to three suggestion cards. They are hidden when there's nothing to suggest.
+
+On Code's start page:
 
 - The setup cards above if setup isn't done. Once it is, up to three "Pick up where you left off in <project>." cards, one per recent project.
-- The installed version (for example "v0.122.0"), a **What's new** link and, while an update is out, an "Update to v<version>" key.
 - A start key at the bottom, **Open a project to start a session**, which asks for a project folder.
 
 In an empty code session:
 
 - Cards built from the project, for example "Fix the failing <check> check in <project>.", "Review and commit the 3 changed files." and "Triage the 5 open GitHub issues by size.". The commit card runs a commit; the others fill the message box so you can edit before sending.
-- The message box below, as usual. Home disappears as soon as you send your first message.
+- The message box below, as usual. The suggestions disappear as soon as you send your first message.
 
 ## Projects
 
 - **Code** on the icon rail shows its start page (or goes back to the open code session). Your projects are listed in the sidebar: point at one and click its + to start a session there.
-- To open a folder that isn't listed, click the + next to **Projects** in the sidebar (**Open a project**) or the start key on Home, **Open a project to start a session**. Pick any folder and a fresh session starts in it. There's no separate project list.
+- To open a folder that isn't listed, click the + next to **Projects** in the sidebar (**Open a project**) or the start key on Code's start page, **Open a project to start a session**. Pick any folder and a fresh session starts in it. There's no separate project list.
 - A project's full session list: right-click it in the sidebar and choose **All sessions**.
   - **+ New session** starts fresh, and "Search sessions…" searches its whole history.
   - Clicking an earlier session resumes it.
@@ -183,13 +189,13 @@ In an empty code session:
 
 - The app checks for updates in the background about once an hour. To check right away, click **Check for updates** in **Settings** › **General** › **Updates**.
 - When one is out, Home shows an "Update to v<version>" key next to **What's new**. In a workspace, the sidebar shows a blue "Update ready v<version>" key in place of the usage line. Clicking either installs the update and restarts the app. There's no update bar under the message box.
-- While installing, the Home key reads "Updating" with a percentage, and the sidebar key turns dark with a row of ten blue dots filling in (like the logo) and a percentage, then reads "Restarting…" and the app restarts.
+- While installing, the key on Home and Code's start page reads "Updating" with a percentage, and the sidebar key turns dark with a row of ten blue dots filling in (like the logo) and a percentage, then reads "Restarting…" and the app restarts.
 - If the install fails, the sidebar shows **Update failed** with **Retry**, and a **Download** key that opens the latest release page on GitHub.
 - The tray's "Update now" item does the same install.
 
 ## What's new
 
-- **What's new** on Home opens a separate window centred on your screen: the turning ASCII icosahedron over "What's new in GG Coder v<version>", the latest release's notes on a board (**New this time**), and an **Earlier updates** list below it.
+- **What's new** on **GG Home** opens a separate window centred on your screen: the turning ASCII icosahedron over "What's new in GG Coder v<version>", the latest release's notes on a board (**New this time**), and an **Earlier updates** list below it.
 - Close it with Escape, Enter, the × (**Close**) or the **Got it** button.
 - After an update restarts the app, the What's new window opens once by itself, headed **Fresh off the press** with a **Let's go** button. It does not open on a fresh install.
 
@@ -206,7 +212,7 @@ In an empty code session:
 All are in **Settings** › **General**.
 
 - **Window**: **Appearance** has three pictures, **Light**, **Dark** and **Auto** (follows your computer). Applies to every window at once.
-- **Effects**: the **Sound** switch turns all sound effects on or off, the **Notifications** switch turns system notifications on or off, and the **Home animation** switch turns Home's dissolving title on or off (off shows a still frame). All three are remembered on this computer.
+- **Effects**: the **Sound** switch turns all sound effects on or off, the **Notifications** switch turns system notifications on or off, and the **Home animation** switch turns Yaa and the animated headings on or off across start pages. All three are remembered on this computer.
 - Notifications (on by default) only come while GG Coder isn't the app in front. They tell you when a session needs you (a question or a plan to review), stops with an error, finishes a run that took a minute or more (not chats), or stops working in the background. They wait a few seconds first, so autopilot's next round or a quick answer cancels them, and several at once share one notification. The first one asks your computer for permission. Clicking one brings GG Coder forward.
 - **Power**: the **Keep awake** switch stops the computer sleeping while the agent works. It's on by default and takes effect immediately, even mid-run. The screen can still turn off.
 
@@ -251,7 +257,7 @@ On macOS use Cmd; on Windows and Linux use Ctrl.
 ## Common questions
 
 Q: Why can't I start a session yet?
-A: You still need a workspace folder and a connected AI provider. Home shows a card for the missing step, and clicking a mode on the icon rail opens Settings at that step.
+A: You still need a workspace folder and a connected AI provider. Code's start page shows what's missing. If you skipped connecting, click **Connect AI** on Home.
 
 Q: Where did the sidebar go?
 A: Press Cmd/Ctrl+B or click the toggle at the top left. In a narrow window it opens over the chat instead; under 1000px wide the window only has room for the rail.
@@ -290,19 +296,19 @@ Q: How do I make a new project?
 A: Click the + next to **Projects** in the sidebar, create a folder in the folder picker, and open it.
 
 Q: How do I update the app?
-A: Click the "Update to v<version>" key on Home, the "Update ready" key at the foot of the sidebar, **Update and restart** in **Settings** › **General** › **Updates**, or "Update now" in the menu-bar menu. It installs and restarts. To look for one now, click **Check for updates** there.
+A: Click the "Update to v<version>" key on Code's start page, the "Update ready" key at the foot of the sidebar, **Update and restart** in **Settings** › **General** › **Updates**, or "Update now" in the menu-bar menu. It installs and restarts. To look for one now, click **Check for updates** there.
 
 Q: The update failed. What now?
 A: Click **Retry** next to **Update failed** at the foot of the sidebar, or **Download** to get the latest release from GitHub.
 
 Q: How do I see what changed in the latest version?
-A: Click **What's new** on Home. It also opens once by itself after an update.
+A: Click **What's new** on **GG Home**. It also opens once by itself after an update.
 
 Q: How do I turn off the sounds?
 A: **Settings** › **General** › **Effects**, then turn off the **Sound** switch.
 
-Q: The moving title on Home is distracting. Can I turn it off?
-A: Yes: **Settings** › **General** › **Effects**, then turn off the **Home animation** switch. Home then shows a still frame.
+Q: The moving title on Code's start page is distracting. Can I turn it off?
+A: Yes: **Settings** › **General** › **Effects**, then turn off the **Home animation** switch. Code's start page then shows a still frame.
 
 Q: How do I switch to dark mode?
 A: **Settings** › **General**, then under **Appearance** pick **Dark** (or **Auto** to follow your computer).
@@ -320,7 +326,7 @@ Q: How do I stop the notifications?
 A: **Settings** › **General** › **Effects**, then turn off the **Notifications** switch.
 
 Q: Where can I find the version I'm running?
-A: Next to **What's new** on Home, at the bottom of the Settings list, and under **Your version** in **Settings** › **About**.
+A: Next to **What's new** on **GG Home**, at the bottom of the Settings list, and under **Your version** in **Settings** › **About**.
 
 Q: Where did Code, Chat, Goal and Motion go?
 A: They're on the icon rail on the left, after **Play**. Each opens its own list.

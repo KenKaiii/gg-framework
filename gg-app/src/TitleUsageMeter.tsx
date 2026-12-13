@@ -27,6 +27,8 @@ const lastSnapshots = new Map<string, SubscriptionUsageProviderSnapshot>();
 export function useSubscriptionUsage(nextProvider: string): {
   snapshot: SubscriptionUsageProviderSnapshot | null;
   now: number;
+  pending: boolean;
+  failed: boolean;
 } {
   // A session switch blanks the provider while the next one loads: keep the
   // last one, so the meter doesn't drop out and redraw on every switch.
@@ -36,6 +38,7 @@ export function useSubscriptionUsage(nextProvider: string): {
     () => lastSnapshots.get(currentProvider) ?? null,
   );
   const [now, setNow] = useState(() => Date.now());
+  const [read, setRead] = useState<{ provider: string; failed: boolean } | null>(null);
 
   useEffect(() => {
     setSnapshot((previous) =>
@@ -48,11 +51,14 @@ export function useSubscriptionUsage(nextProvider: string): {
   useEffect(() => {
     if (!supportedProvider(currentProvider)) return;
     let disposed = false;
+    let latest = 0;
     const refresh = async (): Promise<void> => {
+      const request = ++latest;
       try {
         const response = await getSubscriptionUsage(currentProvider);
-        if (disposed) return;
+        if (disposed || latest !== request) return;
         setNow(Date.now());
+        setRead({ provider: currentProvider, failed: !!response.error });
         // Keep the last good snapshot when a refresh comes back unusable while
         // still connected; a disconnect clears it.
         const usable = response.connected && !response.error && response.windows.length > 0;
@@ -61,7 +67,7 @@ export function useSubscriptionUsage(nextProvider: string): {
           setSnapshot(response);
         }
       } catch {
-        // Transient: keep what we had.
+        if (!disposed && latest === request) setRead({ provider: currentProvider, failed: true });
       }
     };
     void refresh();
@@ -83,7 +89,12 @@ export function useSubscriptionUsage(nextProvider: string): {
     snapshot?.provider === currentProvider &&
     snapshot.connected &&
     !snapshot.error;
-  return { snapshot: usable ? snapshot : null, now };
+  return {
+    snapshot: usable ? snapshot : null,
+    now,
+    pending: read?.provider !== currentProvider,
+    failed: read?.provider === currentProvider && read.failed,
+  };
 }
 
 export function TitleUsageMeter({ currentProvider }: { currentProvider: string }) {

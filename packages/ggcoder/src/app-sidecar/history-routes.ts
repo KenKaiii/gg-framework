@@ -352,7 +352,8 @@ export type HistorySource = Pick<
   | "getAutopilotMarkers"
   | "getAppMarkers"
   | "getMessageTime"
->;
+> &
+  Partial<Pick<AgentSession, "getDisplayHistory">>;
 
 /** The transcript rows a session reopens with, 1:1 with what the live stream showed. */
 export async function buildHistory(
@@ -361,7 +362,8 @@ export async function buildHistory(
   running = false,
 ): Promise<HistoryEntryForWire[]> {
   const commandCandidates = [...PROMPT_COMMANDS, ...(await source.loadCustomCommands())];
-  const messages = source.getMessages();
+  const transcript = (await source.getDisplayHistory?.()) ?? source;
+  const messages = transcript.getMessages();
 
   // An Ideal hook is injected immediately after the assistant's candidate
   // no-tool response. That response is review scratch, not a user-visible
@@ -423,7 +425,7 @@ export async function buildHistory(
   // vanishing).
   const kenByCount = new Map<number, KenTurnPayload[]>();
   for (const turn of normalizeKenTurnsForHistory(
-    source.getKenTurns(),
+    transcript.getKenTurns(),
     messages.filter((m) => m.role !== "system").length,
   )) {
     const list = kenByCount.get(turn.afterMessageCount) ?? [];
@@ -452,7 +454,7 @@ export async function buildHistory(
     ReturnType<typeof normalizeAutopilotMarkersForHistory>
   >();
   for (const marker of normalizeAutopilotMarkersForHistory(
-    source.getAutopilotMarkers(),
+    transcript.getAutopilotMarkers(),
     restoredMessageCount,
   )) {
     const list = autopilotByCount.get(marker.afterMessageCount) ?? [];
@@ -487,7 +489,7 @@ export async function buildHistory(
   // positions the notice.
   const compactionCounts: Array<{ originalCount: number; newCount: number }> = [];
   for (const marker of normalizeAppMarkersForHistory(
-    source.getAppMarkers(),
+    transcript.getAppMarkers(),
     restoredMessageCount,
   )) {
     if (marker.kind === "user_hint") {
@@ -608,6 +610,9 @@ export async function buildHistory(
   flushAutopilot(0);
   flushAppMarkers(0);
 
+  // A missing ancestor leaves one summary standing in for several old compactions.
+  const summaries = messages.filter((m) => getHistoryMessageVisibility(m) === "summary").length;
+  let nextCount = Math.max(0, compactionCounts.length - summaries);
   await replayMessagesInOrder(
     messages,
     async (msg, count) => {
@@ -686,18 +691,15 @@ export async function buildHistory(
           }
           history.push({
             role: "user",
-            text: command ?? text,
+            text: compacted ? "[Previous conversation summary]" : (command ?? text),
             ...(at !== undefined && !compacted ? { at } : {}),
             images: restored.images,
             ...(restored.attachments.length > 0 ? { attachments: restored.attachments } : {}),
             hook,
             command: command !== null,
             compacted,
-            // Markers accumulate across continuation files (each rewrite
-            // re-persists prior ones) but only the LATEST summary row
-            // survives compaction — so consume from the newest end.
-            ...(compacted && compactionCounts.length > 0
-              ? { compactionCounts: compactionCounts.pop() }
+            ...(compacted && nextCount < compactionCounts.length
+              ? { compactionCounts: compactionCounts[nextCount++] }
               : {}),
             ...(hint?.kenSent === true ? { kenSent: true } : {}),
             ...(Array.isArray(hint?.enhancements) ? { enhancements: hint.enhancements } : {}),

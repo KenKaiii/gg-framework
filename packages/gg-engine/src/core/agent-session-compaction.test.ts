@@ -1798,6 +1798,28 @@ describe("load-time auto-compaction deferral (deferLoadCompaction)", () => {
     await Promise.all([creator.dispose(), follower.dispose()]);
   });
 
+  it("does not spend a ChatGPT summary on resume until the first prompt", async () => {
+    const sessionPath = await persistSession();
+    shouldCompactMock.mockReturnValue(true);
+    compactMock.mockResolvedValue(compactedResult);
+    const { AgentSession } = await import("./agent-session.js");
+    const resumed = new AgentSession({
+      provider: "openai",
+      model: "gpt-6.2-sol",
+      cwd: tmpProject,
+      systemPrompt: "system prompt",
+      sessionId: sessionPath,
+    });
+    try {
+      await resumed.initialize();
+      expect(compactMock).not.toHaveBeenCalled();
+      await resumed.prompt("continue");
+      expect(compactMock).toHaveBeenCalledTimes(1);
+    } finally {
+      await resumed.dispose();
+    }
+  });
+
   it("still compacts inline during initialize() without the flag (CLI resume)", async () => {
     const sessionPath = await persistSession();
 

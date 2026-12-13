@@ -1,4 +1,5 @@
 import { memo, type ReactNode } from "react";
+import { BrandMark } from "./AppBrand";
 import { DotCritter } from "./DotCritter";
 import { SolarIcon } from "./SolarIcon";
 import type { SolarIconName } from "./solar-icons";
@@ -24,10 +25,11 @@ export const NEW_LABEL: Readonly<Record<StartMode, string>> = {
   motion: "New video",
 };
 
-export type RailPlace = "new" | StartMode | "settings" | null;
+export type RailPlace = "home" | "new" | StartMode | "settings" | null;
 
 export interface IconRailProps {
   readonly current: RailPlace;
+  readonly onHome: () => void;
   /** Starts one of the mode the sidebar shows; the narrow title row offers it too. */
   /** The click, when there is one: Play opens its New menu under it. */
   readonly onNewSession: (event?: React.MouseEvent) => void;
@@ -57,7 +59,7 @@ function RailButton({
   unread,
   unreadNote = "something finished",
 }: {
-  readonly icon: SolarIconName;
+  readonly icon?: SolarIconName;
   /** Drawn instead of the icon (Play shows the Lead's face). */
   readonly face?: React.ReactNode;
   readonly label: string;
@@ -86,7 +88,7 @@ function RailButton({
       disabled={disabled}
       onClick={onClick}
     >
-      {face ?? <SolarIcon name={icon} size={18} />}
+      {face ?? (icon && <SolarIcon name={icon} size={18} />)}
       {unread && <i className="rbtn-dot" aria-hidden="true" />}
     </button>
   );
@@ -94,13 +96,14 @@ function RailButton({
 
 /**
  * The 52px rail on the left: its 36px buttons sit centred under the traffic
- * lights. New (named for the mode; the session list's New row takes its place
+ * lights. Home, New (named for the mode; the session list's New row takes its place
  * when the list is beside it), Play, the four kinds of session, and the phone
  * app and Settings at the foot. Search lives in the sidebar's header.
  */
 /** Memoized, like the sidebar: it changes far less often than the app re-renders. */
 export const IconRail = memo(function IconRail({
   current,
+  onHome,
   onNewSession,
   newLabel = NEW_LABEL.code,
   onMode,
@@ -113,6 +116,12 @@ export const IconRail = memo(function IconRail({
 }: IconRailProps): React.ReactElement {
   return (
     <nav className="rail" aria-label="Sections">
+      <RailButton
+        label="GG Home"
+        face={<BrandMark />}
+        current={current === "home"}
+        onClick={onHome}
+      />
       {showNew && (
         <>
           <RailButton

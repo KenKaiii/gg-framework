@@ -44,24 +44,27 @@ describe("calculateActiveContextTokens", () => {
     expect(calculateActiveContextTokens([], { usage })).toBe(95);
   });
 
-  it("triggers Codex compaction at 85% from normalized usage plus pending messages", () => {
+  it("triggers Codex compaction at 90% from normalized usage plus pending messages", () => {
     const policy = resolveCompactionPolicy({
       provider: "openai",
       model: "gpt-6.2-sol",
-      contextWindow: 272_000,
+      contextWindow: 500_000,
       accountId: "chatgpt-account",
     });
     const pendingMessages: Message[] = [{ role: "user", content: "x".repeat(3_500) }];
     const usage: Usage = {
-      inputTokens: 180_000,
+      inputTokens: 399_000,
       cacheRead: 30_000,
       cacheWrite: 19_500,
       outputTokens: 1_000,
     };
     const activeTokens = calculateActiveContextTokens([], { usage, pendingMessages });
 
-    expect(policy.targetTokens).toBe(231_200);
+    expect(policy.targetTokens).toBe(450_000);
+    expect(calculateActiveContextTokens([], { usage })).toBeLessThan(policy.targetTokens);
     expect(activeTokens).toBeGreaterThanOrEqual(policy.targetTokens);
-    expect(shouldCompact([], 272_000, policy.threshold, activeTokens)).toBe(true);
+    expect(shouldCompact([], 500_000, policy.threshold, activeTokens, policy.targetTokens)).toBe(
+      true,
+    );
   });
 });

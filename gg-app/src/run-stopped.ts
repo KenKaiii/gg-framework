@@ -14,6 +14,8 @@ export function stoppedText(source: string | null | undefined): string {
       return "You stopped this run from the live preview.";
     case "phone":
       return "You stopped this run from your phone.";
+    case "captain":
+      return "The captain stopped this run.";
     case "send_now":
       return "You stopped this run to send a queued message now.";
     default:

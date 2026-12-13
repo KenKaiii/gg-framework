@@ -764,6 +764,21 @@ pub(crate) async fn agent_git_overview(
     sidecar_json(res).await
 }
 
+#[tauri::command]
+pub(crate) async fn agent_git_github_page(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    kind: String,
+    after: String,
+) -> Result<serde_json::Value, String> {
+    let path = format!(
+        "/git/github-page?kind={}&after={}",
+        urlencoding(&kind),
+        urlencoding(&after)
+    );
+    sidecar_get_json(&webview, &client, &path).await
+}
+
 /// Proxy: the Git panel's branch picker list (local branches, the current one,
 /// and whether other windows share this checkout).
 #[tauri::command]

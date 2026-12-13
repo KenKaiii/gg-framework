@@ -344,8 +344,8 @@ export const MODELS: ModelInfo[] = [
   // GPT-5.6 family (Sol/Terra/Luna; there was no GPT-6 Terra — OpenAI's Codex
   // catalog upgrades 5.6 Terra to 6 Sol). GPT-6.1 Sol (2026-09-29) then replaced
   // GPT-6 Sol, GPT-6.1 Terra (2026-10-26) sits between Sol and Luna, and
-  // GPT-6.2 Sol (2026-11) replaced GPT-6.1 Sol. Same window split as Astra: 1.05M on the public Responses API,
-  // 272K on the Codex route; 128K output, text+image input, freeform
+  // GPT-6.2 Sol (2026-11) replaced GPT-6.1 Sol. 1.05M on the public Responses API,
+  // 500K on the ChatGPT plan (codex-rs/models-manager/models.json); 128K output, text+image input, freeform
   // apply_patch, responses-lite transport. The GPT-5.6 ids, `gpt-6-sol`,
   // `gpt-6.1-sol` and `gpt-6-astra` are
   // retired — a saved session on one falls back to the provider default on
@@ -359,7 +359,7 @@ export const MODELS: ModelInfo[] = [
     name: "GPT-6.2 Sol",
     provider: "openai",
     contextWindow: 1_050_000,
-    codexContextWindow: 272_000,
+    codexContextWindow: 500_000,
     maxOutputTokens: 128_000,
     supportsThinking: true,
     defaultThinkingLevel: "low",
@@ -375,7 +375,7 @@ export const MODELS: ModelInfo[] = [
     name: "GPT-6.2 Sol Fast",
     provider: "openai",
     contextWindow: 1_050_000,
-    codexContextWindow: 272_000,
+    codexContextWindow: 500_000,
     maxOutputTokens: 128_000,
     supportsThinking: true,
     defaultThinkingLevel: "low",
@@ -387,7 +387,7 @@ export const MODELS: ModelInfo[] = [
   },
   {
     // GPT-6.1 Terra (Codex priority 7, default low, client >= 0.153.0). $1/$5
-    // MTok, cached input $0.05. Unlike Sol/Astra the Codex route gets a 500K
+    // MTok, cached input $0.05. Like Sol, the Codex route gets a 500K
     // window (catalog `context_window`). Same ladder and Ultra preset as Sol.
     id: "gpt-6.1-terra",
     name: "GPT-6.1 Terra",
@@ -1318,7 +1318,7 @@ export function usesOpenAICodexTransport(options?: ContextWindowOptions): boolea
 
 /**
  * Codex applies a 10K-token history cap to every tool/function output. GG's
- * generic 30%-of-context allowance is far larger on 272K/372K Codex windows
+ * generic 30%-of-context allowance is far larger on 272K/500K Codex windows
  * and can turn a few reads into 100K+ fresh input tokens. Four characters per
  * token matches Codex's byte approximation and keeps this provider policy in
  * the shared model registry instead of an app-specific copy.

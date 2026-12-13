@@ -16,7 +16,7 @@ import {
   stopRadio,
 } from "@kenkaiiii/gg-engine/internal/core/radio.js";
 import { getGitHubRepoSlug } from "@kenkaiiii/gg-engine/internal/utils/github.js";
-import { getGitOverview } from "../utils/git-overview.js";
+import { getGitHubPage, getGitOverview } from "../utils/git-overview.js";
 import { readBody, json } from "./http.js";
 import type { SessionRouteContext } from "./route-context.js";
 
@@ -76,6 +76,31 @@ export function handleTaskRoutes(
           json(res, 500, { error: "Could not save the project knowledge setting" });
       }
     });
+    return true;
+  }
+
+  if (method === "GET" && url.startsWith("/git/github-page?")) {
+    const params = new URL(url, "http://localhost").searchParams;
+    const kind = params.get("kind");
+    const after = params.get("after");
+    if (
+      (kind !== "issues" && kind !== "pulls") ||
+      !after ||
+      after.length > 1024 ||
+      /\s|\0/.test(after)
+    ) {
+      json(res, 400, { error: "Invalid GitHub list or cursor" });
+      return true;
+    }
+    const controller = new AbortController();
+    res.once("close", () => controller.abort());
+    void (async () => {
+      const slug = await getGitHubRepoSlug(ctx.cwd);
+      const page = slug && (await getGitHubPage(kind, slug, after, controller.signal));
+      if (res.destroyed) return;
+      if (page) json(res, 200, page);
+      else json(res, 502, { error: "Could not load this page from GitHub" });
+    })();
     return true;
   }
 

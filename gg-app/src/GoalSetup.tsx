@@ -1,43 +1,20 @@
 import { useId, useState } from "react";
-import { GOAL_WORDS, usePiece } from "./AsciiHero";
+import { Modal } from "./Modal";
+import { ModalDismissButton } from "./modal-embed";
 import { createGoal, selectProject } from "./agent";
-import { asciiFluidStyle } from "./ascii-metrics";
 import { GoalContextPicker, type ContextPick } from "./GoalContextPicker";
 import { GoalInstructionsField } from "./GoalInstructionsField";
 import { Field, FormActions, FormField, Pill, SetNote, TextArea } from "./settings-ui";
-import { useHomeBackgroundEnabled } from "./home-background";
-import { dissolve, dissolveIntro, meta as dissolveMeta } from "./vendor/ascii-rest/dissolve";
-
 /** Mirrors the sidecar's limits in ggcoder `core/goals-store.ts`. */
 const NAME_MAX = 15;
 const GOAL_MAX = 2000;
 
-const ROWS = 9;
-
-/** Columns for the longest word set on the left, with the dissolve's own margin. */
-function bannerCols(): number {
-  const used = GOAL_WORDS.map((word) =>
-    Math.max(
-      ...dissolve({ words: [word], cols: 160, rows: ROWS, align: "start" })(-0.5)
-        .split("\n")
-        .map((line) => line.trimEnd().length),
-    ),
-  );
-  return Math.max(...used) + 6;
-}
-const BANNER_COLS = bannerCols();
-
 interface Props {
-  /** Called after the goal exists and this window is pointed at it. */
-  onChosen: (cwd: string) => void;
+  readonly onClose: () => void;
+  readonly onChosen: (cwd: string) => void;
 }
 
-/**
- * The New goal form (once a modal), as a panel centred on the page: a name,
- * the objective in a sentence or two, and optional folders/files for context
- * and standing instructions. Creating it opens the goal.
- */
-export function GoalSetup({ onChosen }: Props): React.ReactElement {
+export function GoalSetup({ onClose, onChosen }: Props): React.ReactElement {
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [context, setContext] = useState<ContextPick[]>([]);
@@ -48,15 +25,6 @@ export function GoalSetup({ onChosen }: Props): React.ReactElement {
   const nameCountId = useId();
   const goalId = useId();
   const canCreate = name.trim().length > 0 && goal.trim().length > 0 && !busy;
-  const [banner] = useState(() =>
-    dissolve({ words: GOAL_WORDS, cols: BANNER_COLS, rows: ROWS, align: "start" }),
-  );
-  // NEW GOAL condenses from dust on arrival, then cycles.
-  const [intro] = useState(() =>
-    dissolveIntro({ words: GOAL_WORDS, cols: BANNER_COLS, rows: ROWS, align: "start" }),
-  );
-  // Plays like Home's hero: still with reduced motion or Settings → Effects off.
-  const bannerRef = usePiece(banner, dissolveMeta.fps, !useHomeBackgroundEnabled(), true, intro);
 
   async function create(): Promise<void> {
     if (!canCreate) return;
@@ -79,18 +47,14 @@ export function GoalSetup({ onChosen }: Props): React.ReactElement {
   }
 
   return (
-    <div className="goal-setup">
-      <div className="goal-setup-panel">
-        <h2 className="goal-setup-title">
-          <span className="sr-only">New goal</span>
-          {/* Shrinks with the panel (container units), so it fits any window. */}
-          <pre
-            ref={bannerRef}
-            className="ascii"
-            aria-hidden="true"
-            style={asciiFluidStyle(3, BANNER_COLS, 1)}
-          />
-        </h2>
+    <Modal
+      title="New goal"
+      className="goal-modal"
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <div className="goal-modal-body">
         <FormField
           label="Name"
           htmlFor={nameId}
@@ -103,7 +67,8 @@ export function GoalSetup({ onChosen }: Props): React.ReactElement {
             maxLength={NAME_MAX}
             aria-describedby={nameCountId}
             placeholder="Checkout speed"
-            autoFocus
+            disabled={busy}
+            data-modal-initial-focus=""
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") void create();
@@ -117,6 +82,7 @@ export function GoalSetup({ onChosen }: Props): React.ReactElement {
             value={goal}
             maxLength={GOAL_MAX}
             rows={3}
+            disabled={busy}
             placeholder="Get checkout loading under one second on mobile"
             onChange={(e) => setGoal(e.target.value)}
             onKeyDown={(e) => {
@@ -133,14 +99,16 @@ export function GoalSetup({ onChosen }: Props): React.ReactElement {
         />
 
         <GoalInstructionsField value={instructions} onChange={setInstructions} disabled={busy} />
-
-        {error && <SetNote tone="bad">{error}</SetNote>}
-        <FormActions>
-          <Pill primary disabled={!canCreate} onClick={() => void create()}>
-            {busy ? "Creating…" : "Create goal"}
-          </Pill>
-        </FormActions>
       </div>
-    </div>
+      {error && <SetNote tone="bad">{error}</SetNote>}
+      <FormActions>
+        <ModalDismissButton disabled={busy} onClick={onClose}>
+          Cancel
+        </ModalDismissButton>
+        <Pill primary disabled={!canCreate} onClick={() => void create()}>
+          {busy ? "Creating…" : "Create goal"}
+        </Pill>
+      </FormActions>
+    </Modal>
   );
 }

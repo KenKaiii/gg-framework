@@ -9,7 +9,16 @@ export const FACE_MASK = (() => {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 })();
 
-/** The product name in plain text, led by the splash's face with its band of light. */
+export function BrandMark(): React.ReactElement {
+  return (
+    <span
+      className="app-brand-mark"
+      aria-hidden="true"
+      style={{ "--brand-mask": FACE_MASK } as React.CSSProperties}
+    />
+  );
+}
+
 export function AppBrand({
   name,
   reserve,
@@ -20,11 +29,6 @@ export function AppBrand({
 }): React.ReactElement {
   return (
     <b className="app-brand">
-      <span
-        className="app-brand-mark"
-        aria-hidden="true"
-        style={{ "--brand-mask": FACE_MASK } as React.CSSProperties}
-      />
       <span className="app-brand-name">
         {reserve
           ?.filter((other) => other !== name)

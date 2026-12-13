@@ -57,7 +57,7 @@ function harness(
       listeners.delete(listener);
     };
   });
-  vi.spyOn(agent, "hasModelSource").mockResolvedValue(true);
+  vi.spyOn(agent, "modelSources").mockResolvedValue({ providers: [], local: true });
   const state: AgentState = {
     cwd: "/workspaces/activity",
     mode: "code",

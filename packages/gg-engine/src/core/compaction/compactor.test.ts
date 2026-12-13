@@ -251,7 +251,8 @@ describe("compaction thresholds across all models", () => {
 
   const openAITransportCases = [
     { id: "gpt-6.3-astra", publicWindow: 1_050_000, codexWindow: 272_000 },
-    { id: "gpt-6.2-sol", publicWindow: 1_050_000, codexWindow: 272_000 },
+    { id: "gpt-6.2-sol", publicWindow: 1_050_000, codexWindow: 500_000 },
+    { id: "gpt-6.1-terra", publicWindow: 1_050_000, codexWindow: 500_000 },
     { id: "gpt-6-luna", publicWindow: 1_050_000, codexWindow: 272_000 },
   ] as const;
 
@@ -737,6 +738,116 @@ describe("compact", () => {
     expect(result.messages).toHaveLength(3);
   });
 
+  it.each([4096, 8192])(
+    "compacts below %i with a long prior summary and an intact tool pair",
+    async (contextWindow) => {
+      const endpoint = DEFAULT_LOCAL_ENDPOINTS[0]!;
+      const model = toModelInfo(
+        {
+          rawId: "small-summary",
+          endpointId: endpoint.id,
+          contextWindow,
+          contextWindowKnown: true,
+          supportsTools: true,
+          supportsImages: false,
+          supportsThinking: false,
+        },
+        endpoint,
+      );
+      registerRuntimeModels([model]);
+      const tail = [
+        makeMessage("user", "Check the file"),
+        makeToolCallMessage(),
+        makeToolResultMessage(),
+        makeMessage("user", "Now fix the latest issue."),
+      ];
+      const messages = [
+        makeMessage("system", "sys"),
+        makeMessage(
+          "user",
+          `[Previous conversation summary]\n\nprior memory: ${"x".repeat(11_000)}`,
+        ),
+        makeMessage("assistant", "ack"),
+        makeMessage("user", "earlier request"),
+        makeMessage("assistant", "e".repeat(contextWindow === 4096 ? 2000 : 14_000)),
+        ...tail,
+      ];
+      const before = structuredClone(messages);
+      const requests: { messages: Message[]; maxTokens: number }[] = [];
+      try {
+        expect(estimateConversationTokens(messages)).toBeGreaterThanOrEqual(contextWindow * 0.85);
+        expect(estimateConversationTokens(messages)).toBeLessThan(8_000);
+        const out = await compact(messages, {
+          provider: "local",
+          model: model.id,
+          contextWindow,
+          approvedPlanPath: "/tmp/approved-plan.md",
+          focus: "retain the fix " + "f".repeat(1200),
+          complete: async (request) => {
+            requests.push(request);
+            if (requests.length === 1)
+              throw new Error("Your input exceeds the context window of this model");
+            return {
+              message: { role: "assistant", content: "Updated summary" },
+              stopReason: "end_turn",
+              usage: { inputTokens: 100, outputTokens: 5 },
+            };
+          },
+        });
+        expect(requests).toHaveLength(2);
+        for (const request of requests) {
+          expect(request.maxTokens).toBeGreaterThan(0);
+          expect(request.maxTokens).toBeLessThanOrEqual(model.maxOutputTokens);
+          expect(
+            estimateConversationTokens(request.messages) + request.maxTokens,
+          ).toBeLessThanOrEqual(contextWindow);
+          expect(request.messages[0].content).toContain("/tmp/approved-plan.md");
+          expect(request.messages[0].content).toContain("retain the fix");
+          expect(request.messages[1].content).toContain("<previous-summary>\nprior memory");
+          expect(request.messages[1].content).toContain("</previous-summary>");
+          expect(request.messages).toContainEqual(tail.at(-1));
+        }
+        expect(String(requests[1].messages[1].content).length).toBeLessThan(
+          String(requests[0].messages[1].content).length,
+        );
+        expect(out.result.compacted).toBe(true);
+        expect(out.result.tokensAfterEstimate).toBeLessThan(out.result.targetTokens);
+        expect(out.messages[1].content).toContain("Updated summary");
+        expect(out.messages.slice(-tail.length)).toEqual(tail);
+        expect(messages).toEqual(before);
+      } finally {
+        clearRuntimeModels((entry) => entry.id === model.id);
+      }
+    },
+  );
+
+  it("keeps the pending request when a verbose summary would crowd it out", async () => {
+    const messages = buildConversation(3);
+    messages[messages.length - 1] = makeMessage("user", "latest " + "q".repeat(1200));
+    const out = await compact(messages, {
+      ...baseOptions,
+      targetTokens: 1000,
+      complete: async () => ({
+        message: { role: "assistant", content: "verbose ".repeat(500) },
+        stopReason: "end_turn",
+        usage: { inputTokens: 1, outputTokens: 1 },
+      }),
+    });
+    expect(out.result.compacted).toBe(true);
+    expect(out.messages.at(-1)).toEqual(messages.at(-1));
+    expect(out.messages[1].content).toContain("verbose");
+    expect(out.result.tokensAfterEstimate).toBeLessThan(1000);
+  });
+
+  it("avoids a doomed request when the instructions alone exceed the window", async () => {
+    const complete = vi.fn();
+    const messages = buildConversation(5);
+    const out = await compact(messages, { ...baseOptions, complete, focus: "x".repeat(4_000_000) });
+    expect(complete).not.toHaveBeenCalled();
+    expect(out.messages[1].content).toContain("## Goal");
+    expect(out.messages.at(-1)).toEqual(messages.at(-1));
+  });
+
   it("caps local summaries at the discovered model output allowance", async () => {
     const model = toModelInfo(
       {
@@ -907,6 +1018,30 @@ describe("compact", () => {
       for (const [request] of mockStream.mock.calls) {
         expect(request.model).toBe(summaryModel);
       }
+    },
+  );
+
+  it.each(["gpt-6.2-sol", "gpt-6.1-terra-fast"])(
+    "keeps the full plan window when summarizing %s",
+    async (model) => {
+      const complete = vi.fn(async () => ({
+        message: { role: "assistant" as const, content: "Summary." },
+        stopReason: "end_turn" as const,
+        usage: { inputTokens: 100, outputTokens: 10 },
+      }));
+      const { result } = await compact(buildConversation(30), {
+        ...baseOptions,
+        provider: "openai",
+        accountId: "acct",
+        model,
+        contextWindow: 500_000,
+        complete,
+      });
+      expect(complete).toHaveBeenCalledWith(
+        expect.objectContaining({ model: model.replace(/-fast$/, "") }),
+      );
+      expect(result.targetTokens).toBe(450_000);
+      expect(result.compacted).toBe(true);
     },
   );
 

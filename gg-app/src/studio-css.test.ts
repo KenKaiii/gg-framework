@@ -56,6 +56,14 @@ describe("Studio window", () => {
     expect(previewCss.match(/^\.pv \{/gm)).toHaveLength(1);
   });
 
+  it("keeps the frosted title row out of the mount dissolve when the sidebar toggles", () => {
+    const heads = ruleBody(
+      studioCss,
+      ".studio-win[data-overlay-head] .studio-head,\n.studio-win[data-overlay-head] > .wtop",
+    );
+    expect(heads).toMatch(/animation:\s*none;/);
+  });
+
   // Regression: a narrow window's sidebar sat on the see-through glass, so the
   // chat behind it showed through.
   it("opens a narrow window's sidebar on a solid surface", () => {

@@ -6,21 +6,41 @@ import { IconRail } from "./IconRail";
 afterEach(cleanup);
 
 const noop = () => {};
-const base = { current: null, onNewSession: noop, onMode: noop, onSettings: noop };
+const base = { current: null, onHome: noop, onNewSession: noop, onMode: noop, onSettings: noop };
 
 describe("IconRail keys", () => {
-  it("offers New, Play first, the four modes and Settings, but no search or usage meter", () => {
+  it("offers Home, New, Play first, the four modes and Settings, but no search or usage meter", () => {
     render(<IconRail {...base} />);
     const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(names).toEqual(["New session", "Play", "Code", "Chat", "Goal", "Motion", "Settings"]);
+    expect(names).toEqual([
+      "GG Home",
+      "New session",
+      "Play",
+      "Code",
+      "Chat",
+      "Goal",
+      "Motion",
+      "Settings",
+    ]);
     expect(screen.queryByRole("meter")).toBeNull();
   });
 
   it("leaves New to the session list beside it", () => {
     render(<IconRail {...base} showNew={false} />);
     const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(names).toEqual(["Play", "Code", "Chat", "Goal", "Motion", "Settings"]);
+    expect(names).toEqual(["GG Home", "Play", "Code", "Chat", "Goal", "Motion", "Settings"]);
     expect(document.querySelector(".rsep")).toBeNull();
+  });
+
+  it("keeps Home distinct from New and the session modes", () => {
+    let visits = 0;
+    render(<IconRail {...base} current="home" onHome={() => visits++} />);
+    const key = screen.getByRole("button", { name: "GG Home", current: true });
+    expect(key.title).toBe("GG Home");
+    expect(key.querySelector(".app-brand-mark")).toBeTruthy();
+    expect(screen.getAllByRole("button", { current: true })).toEqual([key]);
+    key.click();
+    expect(visits).toBe(1);
   });
 
   it("marks Play as the current place while the room is open", () => {

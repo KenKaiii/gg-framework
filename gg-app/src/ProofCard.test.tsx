@@ -85,6 +85,18 @@ describe("ProofCard", () => {
 });
 
 describe("VideoCard", () => {
+  it("retries a failed media read and plays the clip without muting its sound", async () => {
+    vi.mocked(proofMediaUrl).mockRejectedValueOnce(new Error("busy"));
+    const video = { ...proof().evidence[1]!, poster: undefined };
+    const { container } = render(<VideoCard video={video} />);
+    const play = () => fireEvent.click(screen.getByRole("button", { name: /Play video/ }));
+    play();
+    expect(await screen.findByText(/Couldn't load/)).toBeTruthy();
+    play();
+    await waitFor(() => expect(container.querySelector("video")?.muted).toBe(false));
+    expect(screen.queryByText(/Couldn't load/)).toBeNull();
+  });
+
   it("holds the clip's shape, then loads and plays it on click", async () => {
     const { container } = render(<VideoCard video={proof().evidence[1]!} />);
     const fig = container.querySelector("figure")!;

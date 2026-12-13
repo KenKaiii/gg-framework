@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { theme } from "./theme";
 import { authLogout, authStatus, subscribe, type AuthProvider, type SidecarEvent } from "./agent";
+import { Dropdown } from "./Dropdown";
+import { Pill } from "./settings-ui";
 import { Badge } from "./Badge";
 import { BackButton } from "./BackButton";
 import { ProviderLoginModal } from "./ProviderLoginModal";
@@ -15,6 +17,7 @@ interface Props {
    * Settings screen's AI Providers tab, which supplies both.
    */
   onClose?: () => void;
+  setup?: { onRefresh: () => void; disabled: boolean };
 }
 
 /**
@@ -22,7 +25,7 @@ interface Props {
  * (ProvidersList). Selecting one opens a modal that adapts to OAuth, API key,
  * or both. Mirrors `ggcoder login` in the desktop app.
  */
-export function LoginScreen({ onClose }: Props): React.ReactElement {
+export function LoginScreen({ onClose, setup }: Props): React.ReactElement {
   const [providers, setProviders] = useState<AuthProvider[]>([]);
   const [loading, setLoading] = useState(true);
   // In Settings, skip the "checking providers…" frame: the read is native and fast.
@@ -37,13 +40,15 @@ export function LoginScreen({ onClose }: Props): React.ReactElement {
     setHfOpen(true);
   }, []);
 
+  const refreshSource = setup?.onRefresh;
   const refresh = useCallback(async (): Promise<void> => {
     const list = await authStatus();
+    refreshSource?.();
     setProviders(list);
     setLoading(false);
     // Keep the open modal's `connected` flag in sync after a change.
     setActive((cur) => (cur ? (list.find((p) => p.value === cur.value) ?? cur) : cur));
-  }, []);
+  }, [refreshSource]);
 
   useEffect(() => {
     let cancelled = false;
@@ -76,6 +81,9 @@ export function LoginScreen({ onClose }: Props): React.ReactElement {
     return () => unsub();
   }, [refresh]);
 
+  const [choice, setChoice] = useState("");
+  const selected =
+    providers.find((p) => p.value === choice) ?? providers.find((p) => p.connected) ?? providers[0];
   const connectedCount = providers.filter((p) => p.connected).length;
   // The provider list is static in Rust, so an empty list after loading means
   // the read failed (authStatus reports failure as []). Say so, with a retry,
@@ -129,17 +137,37 @@ export function LoginScreen({ onClose }: Props): React.ReactElement {
           </div>
         </div>
       )}
-      <ProvidersList
-        providers={providers}
-        onOpen={setActive}
-        onOpenLocal={() => setLocalOpen(true)}
-        onOpenHfPull={() => setHfOpen(true)}
-      />
+      {setup ? (
+        <div className="setup-provider">
+          <div className="setup-row">
+            <Dropdown
+              label="AI provider"
+              disabled={setup.disabled}
+              value={selected?.value ?? ""}
+              options={providers.map((p) => ({ value: p.value, label: p.label }))}
+              onChange={setChoice}
+            />
+            <Pill disabled={setup.disabled} onClick={() => selected && setActive(selected)}>
+              {selected?.connected ? "Manage" : "Connect"}
+            </Pill>
+          </div>
+          <Pill disabled={setup.disabled} onClick={() => setLocalOpen(true)}>
+            Set up local models
+          </Pill>
+        </div>
+      ) : (
+        <ProvidersList
+          providers={providers}
+          onOpen={setActive}
+          onOpenLocal={() => setLocalOpen(true)}
+          onOpenHfPull={() => setHfOpen(true)}
+        />
+      )}
     </>
   );
 
   return (
-    <div className={onClose ? "picker" : "settings-panel providers-page"}>
+    <div className={setup ? "setup-login" : onClose ? "picker" : "settings-panel providers-page"}>
       {onClose ? (
         <div className="picker-head" data-tauri-drag-region>
           <BackButton label="Back" onClick={onClose} />
@@ -159,7 +187,14 @@ export function LoginScreen({ onClose }: Props): React.ReactElement {
         />
       )}
 
-      {localOpen && <LocalModelsModal onClose={() => setLocalOpen(false)} />}
+      {localOpen && (
+        <LocalModelsModal
+          onClose={() => {
+            setLocalOpen(false);
+            refreshSource?.();
+          }}
+        />
+      )}
 
       {hfOpen && <HfPullModal onClose={() => setHfOpen(false)} />}
     </div>

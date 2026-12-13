@@ -2,15 +2,16 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { z } from "zod";
 import { getAppPaths } from "../config.js";
+import { DEFAULT_COMPACTION_THRESHOLD } from "./compaction/policy.js";
 import { atomicWrite } from "./session-storage.js";
 
 // ── Settings Schema ────────────────────────────────────────
 
 const SettingsSchema = z.object({
   autoCompact: z.boolean().default(true),
-  compactThreshold: z.number().min(0.1).max(1.0).default(0.85),
+  compactThreshold: z.number().min(0.1).max(1.0).default(DEFAULT_COMPACTION_THRESHOLD),
   /** Absolute auto-compaction trigger in tokens. The trigger is
-   *  min(compactThreshold × window, compactAtTokens). Unset = 400,000
+   *  min(compactThreshold × window, compactAtTokens). Unset = no cap on ChatGPT plans, otherwise 400,000
    *  (DEFAULT_COMPACT_AT_TOKENS: keeps time-to-first-token down on 1M-window
    *  models); set higher to compact later. */
   compactAtTokens: z.number().int().min(20_000).optional(),
@@ -169,7 +170,7 @@ export type Settings = z.infer<typeof SettingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = {
   autoCompact: true,
-  compactThreshold: 0.85,
+  compactThreshold: DEFAULT_COMPACTION_THRESHOLD,
   bashPath: "auto",
   defaultProvider: "anthropic",
   maxTokens: 16384,

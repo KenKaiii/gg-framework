@@ -38,6 +38,7 @@ describe("firstPromptTitle", () => {
       { kind: "user", id: 2, text: "next thing" },
     ] as Item[];
     expect(firstPromptTitle(items)).toBe("next thing");
+    expect(firstPromptTitle(items, "Original plan")).toBe("Original plan");
     expect(firstPromptTitle(items.slice(0, 1))).toBeNull();
   });
 });

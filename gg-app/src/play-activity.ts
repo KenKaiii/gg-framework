@@ -32,11 +32,13 @@ export function toolActivity(row: ToolRow): PlayActivity {
   const on = (verb: string, what: string | null = target): string =>
     what ? `${verb} ${what}` : verb;
   switch (row.name) {
-    case "start_job": {
+    case "start_job":
+    case "stop_job": {
       const project = typeof row.args.project === "string" ? row.args.project.trim() : "";
+      const action = row.name === "stop_job" ? "Stopping the coder" : "Starting a job";
       return {
         activity: "delegating",
-        text: project ? `Starting a job in ${baseName(project)}` : "Starting a job",
+        text: on(action, project ? `in ${baseName(project)}` : null),
       };
     }
     case "channel_status":

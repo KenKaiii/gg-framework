@@ -13,6 +13,13 @@ const transitionDescriptor = Object.getOwnPropertyDescriptor(document, "startVie
 let composerStyles: HTMLStyleElement;
 
 beforeEach(() => {
+  // The composer loads its beam after two seconds, even on an idle session.
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    matches: false,
+    media,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
   Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
   // The real composer and footer use flex. Native `hidden` alone loses to
   // author display rules; hiding the chat must not depend on checklist CSS.
@@ -24,6 +31,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   composerStyles.remove();
   clearMocks();
   localStorage.clear();

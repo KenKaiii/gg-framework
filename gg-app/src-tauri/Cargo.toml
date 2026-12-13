@@ -61,6 +61,8 @@ tauri-plugin-process = "2"
 # exceptions under tao's extern "C" sendEvent: (macos_event_guard.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "=0.6.5", features = ["exception"] }
+# Already in AppKit via tao; wait for the window fade's completion, not a timer.
+block2 = "=0.6.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

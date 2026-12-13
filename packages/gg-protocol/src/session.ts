@@ -1,5 +1,11 @@
 import type { ChatAgentId } from "./chat.js";
 
+// A compaction changes the file, not the conversation, in every window.
+export interface SessionContinuation {
+  from: string;
+  to: string;
+}
+
 export type WorkspaceMode = "code" | "chat" | "motion";
 
 /** A session still working after its window switched away (GET /sessions/background). */

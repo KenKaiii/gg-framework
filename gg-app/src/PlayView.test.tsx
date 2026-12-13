@@ -556,7 +556,11 @@ describe("PlayView", () => {
     expect(retry).toHaveBeenCalled();
     cleanup();
     const onNewChannel = vi.fn();
-    render(<PlayView error={null} onRetry={retry} onNewChannel={onNewChannel} />);
+    const { container } = render(
+      <PlayView error={null} onRetry={retry} onNewChannel={onNewChannel} />,
+    );
+    expect(container.querySelector(".hero > .yaa + .hero-text .hero-words")).toBeTruthy();
+    expect(container.querySelector(".dot-critter")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "New channel" }));
     expect(onNewChannel).toHaveBeenCalled();
   });

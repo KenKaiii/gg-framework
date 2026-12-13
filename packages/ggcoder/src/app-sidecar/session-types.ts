@@ -7,7 +7,7 @@ import type { RunOutcome } from "@kenkaiiii/gg-engine/internal/core/session-mana
 import type { HfPullState, WorkspaceMode } from "@kenkaiiii/gg-protocol";
 import type { FixAllRunner } from "./fix-all-runner.js";
 import type { AskUserBridge } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
-import type { PlayHint } from "./play-mail.js";
+import type { PlayCoderControl, PlayHint } from "./play-mail.js";
 
 export interface SseClient {
   id: number;
@@ -21,7 +21,7 @@ export function parseWorkspaceMode(value: unknown): WorkspaceMode {
   return value === "chat" || value === "motion" ? value : "code";
 }
 
-export interface SessionContext {
+export interface SessionContext extends PlayCoderControl {
   id: string;
   mode: WorkspaceMode;
   chatAgent: ChatAgentId;
@@ -65,10 +65,6 @@ export interface SessionContext {
   ggWorktreeOf?: () => string | null;
   /** Its Fix all runner (code windows on a project), or null. */
   fixAll?: () => FixAllRunner | null;
-  /** The Play channel this session belongs to (its captain, or a coder), or null. */
-  playChannelId?: string | null;
-  /** A Play coder's project, or null (the captain, or not Play). */
-  playProject?: string | null;
   /** Its open ask_user questions (Play's requests tray answers them). */
   asks?: AskUserBridge;
   /** Play sessions: run one delivered message, its bubble marked with the sender. */

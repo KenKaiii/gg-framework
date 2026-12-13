@@ -6,11 +6,12 @@ import {
   createPlayMail,
   jobOutcome,
   jobTitle,
+  type PlayCoderControl,
   type PlayHint,
   type PlayMailTarget,
 } from "./play-mail.js";
 
-interface FakeSession extends PlayMailTarget {
+interface FakeSession extends PlayMailTarget, PlayCoderControl {
   prompts: Array<{ text: string; hint: PlayHint }>;
   finish: () => void;
   busy: boolean;
@@ -75,6 +76,7 @@ function setup(channels: PlayChannel[]) {
   const finishJob = vi.fn(async () => {});
   let n = 0;
   const mail = createPlayMail({
+    sessions: () => opened,
     channels: async () => channels,
     openCoder: async (c, project) => {
       // Every job gets a fresh session: name it by channel, project and count.
@@ -82,6 +84,14 @@ function setup(channels: PlayChannel[]) {
       const count = opened.filter((s) => s.id.startsWith(`${base}#`)).length + 1;
       openedFor.push({ channelId: c.id, project });
       const s = fakeSession(`${base}#${count}`, `${base} done`);
+      s.playProject = project;
+      s.playChannelId = c.id;
+      s.release = vi.fn();
+      s.stopPlayCoder = async () => {
+        if (!s.busy) return "idle";
+        s.finish();
+        return "cancelled";
+      };
       opened.push(s);
       return s;
     },
@@ -171,6 +181,7 @@ describe("play mail", () => {
     const web = channel("web", ["/work/app"]);
     const { mail, leadOf } = setup([web]);
     const broken = createPlayMail({
+      sessions: () => [],
       channels: async () => [web],
       openCoder: async () => {
         throw new Error("no disk");
@@ -212,6 +223,91 @@ describe("play mail", () => {
     // The waiting job starts in a fresh session of its own.
     expect(opened.map((s) => s.id)).toEqual(["web-app#1", "web-site#1", "web-app#2"]);
     expect(opened[2]?.prompts.map((p) => p.text)).toEqual(["Two"]);
+  });
+
+  it("stops the coder and its waiting job without sending a partial reply or stopping another project", async () => {
+    const { mail, opened, leadOf, finishJob } = setup([
+      channel("web", ["/work/app", "/work/site"]),
+    ]);
+    await mail.startJob("web", { project: "app", text: "One" }, "K");
+    await mail.startJob("web", { project: "app", text: "Two" }, "K");
+    await mail.startJob("web", { project: "site", text: "Three" }, "K");
+    await tick();
+    expect(await mail.stopJob("web", "app")).toBe(
+      "Stopped the coder in app. Cancelled the waiting job in app.",
+    );
+    await tick();
+    expect(opened.map((s) => s.busy)).toEqual([false, true]);
+    expect(mail.coder("web", "/work/app")).toMatchObject({ running: false, queued: 0 });
+    expect(finishJob).toHaveBeenCalledWith(
+      "web",
+      "/sessions/web-app#1.jsonl",
+      "Stopped by the captain.",
+      expect.any(String),
+    );
+    expect(leadOf("web").prompts).toEqual([]);
+    expect(await mail.stopJob("web", "app")).toContain("No job");
+  });
+
+  it("stops only this channel's work in a shared checkout, whether queued or running", async () => {
+    const { mail, opened } = setup([channel("web", ["/work/app"]), channel("ops", ["/work/app"])]);
+    const input = { project: "app", text: "Check" };
+    await mail.startJob("web", input, "K");
+    await mail.startJob("ops", input, "O");
+    await tick();
+    expect(await mail.stopJob("ops", "app")).toContain("Cancelled the waiting job");
+    expect(opened[0]?.busy).toBe(true);
+    expect(mail.coder("ops", "/work/app").queued).toBe(0);
+    await mail.startJob("ops", input, "O");
+    await mail.stopJob("web", "app");
+    await tick();
+    expect(opened.map((s) => s.id)).toEqual(["web-app#1", "ops-app#1"]);
+    expect(opened[1]?.busy).toBe(true);
+    expect(await mail.stopJob("web", "app")).toContain("No job");
+    expect(opened[1]?.busy).toBe(true);
+  });
+
+  it("cancels delivery even while the coder is still opening", async () => {
+    const { mail, opened, recordJob } = setup([channel("web", ["/work/app"])]);
+    let release!: () => void;
+    recordJob.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    await mail.startJob("web", { project: "app", text: "Check" }, "K");
+    await tick();
+    expect(await mail.stopJob("web", "app")).toContain("Stopped");
+    release();
+    await tick();
+    expect(opened[0]?.prompts).toEqual([]);
+    expect(opened[0]?.release).toHaveBeenCalledOnce();
+    expect(mail.coder("web", "/work/app").running).toBe(false);
+  });
+
+  it("does not claim success or free the checkout when cancellation times out", async () => {
+    const { mail, opened, leadOf } = setup([channel("web", ["/work/app"])]);
+    await mail.startJob("web", { project: "app", text: "Check" }, "K");
+    await tick();
+    opened[0]!.stopPlayCoder = async () => "failed";
+    expect(await mail.stopJob("web", "app")).toContain("hasn't confirmed");
+    expect(mail.coder("web", "/work/app").running).toBe(true);
+    opened[0]!.finish();
+    await tick();
+    expect(leadOf("web").prompts).toEqual([]);
+  });
+
+  it("can stop a coder running again after the original job ended", async () => {
+    const { mail, opened } = setup([channel("web", ["/work/app"])]);
+    await mail.startJob("web", { project: "app", text: "Check" }, "K");
+    await tick();
+    opened[0]!.finish();
+    await tick();
+    expect(mail.coder("web", "/work/app").running).toBe(false);
+    const later = opened[0]!.prompt("More", { playMessage: { from: "K", messageId: "later" } });
+    expect(await mail.stopJob("web", "app")).toContain("Stopped");
+    await later;
   });
 
   it("keeps each channel's coders apart, and one job per checkout", async () => {
@@ -325,6 +421,7 @@ describe("play mail", () => {
     expect(leadOf("web").prompts).toHaveLength(1);
     // A job that fails after its session opened is logged as such.
     const failing = createPlayMail({
+      sessions: () => [],
       channels: async () => [web],
       openCoder: async () => ({
         ...fakeSession("x"),

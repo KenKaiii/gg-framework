@@ -7,6 +7,7 @@ import {
   processIsAlive,
   type AppMarkerPayload,
 } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { restoreDisplayHistory } from "@kenkaiiii/gg-engine/internal/core/session-transcript.js";
 import type { HistorySource } from "./history-routes.js";
 
 /** The first bytes of a file, or "" when it can't be read. */
@@ -51,7 +52,8 @@ export async function readHistorySource(
     ...manager.getAppMarkers(loaded.entries, leaf),
     ...interruptedMarkers(manager, loaded.entries, messages),
   ];
-  return {
+  const source: HistorySource = {
+    getDisplayHistory: () => restoreDisplayHistory(manager, loaded.path, loaded.header, source),
     getMessages: () => messages,
     getKenTurns: () => kenTurns,
     getAutopilotMarkers: () => autopilot,
@@ -59,6 +61,7 @@ export async function readHistorySource(
     getMessageTime: (message) => messageTime(message),
     loadCustomCommands: () => loadWorkspaceCustomCommands([cwd]),
   };
+  return source;
 }
 
 /**

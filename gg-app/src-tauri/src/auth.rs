@@ -768,6 +768,7 @@ pub(crate) fn auth_status_snapshot(creds: Option<&serde_json::Value>) -> serde_j
                     .map(|v| {
                         serde_json::json!({
                             "key": v.key,
+                            "connected": has_usable(v.key),
                             "label": v.label,
                             "kind": v.kind,
                             "billing": v.billing,
@@ -1589,6 +1590,8 @@ mod tests {
         assert_eq!(kimi["methods"], serde_json::json!(["apikey"]));
         assert_eq!(kimi["apiKeyVariants"][0]["key"], "kimi-code");
         assert_eq!(kimi["apiKeyVariants"][0]["kind"], "plan");
+        assert_eq!(kimi["apiKeyVariants"][0]["connected"], true);
+        assert_eq!(kimi["apiKeyVariants"][1]["connected"], false);
         assert_eq!(kimi["apiKeyVariants"][1]["kind"], "payg");
         assert!(kimi["priorityNote"]
             .as_str()

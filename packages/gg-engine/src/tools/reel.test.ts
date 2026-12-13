@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { statSync } from "node:fs";
@@ -18,6 +19,7 @@ import {
   toWebVtt,
 } from "./reel.js";
 import type { RecordedFrame } from "./browser-capture.js";
+import { missingSystemTools } from "../test-support/system-tools.js";
 
 const frame = (t: number, width = 1280, height = 800): RecordedFrame => ({
   file: `/x/${t}.jpg`,
@@ -132,6 +134,68 @@ describe.skipIf(!browser)("renderReel in a real browser", { timeout: 60_000 }, (
     await browser?.close();
     if (dir) await rm(dir, { recursive: true, force: true });
   });
+
+  it.skipIf(missingSystemTools("reel.test.ts", "ffmpeg"))(
+    "keeps audible source audio in the body of an annotated recording",
+    async () => {
+      const tmp = await mkdtemp(path.join(os.tmpdir(), "gg-audio-"));
+      try {
+        const clip = path.join(tmp, "clip.mp4");
+        execFileSync("ffmpeg", [
+          "-v",
+          "error",
+          "-f",
+          "lavfi",
+          "-i",
+          "testsrc2=size=320x180:rate=30",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=440",
+          "-t",
+          "1",
+          "-c:v",
+          "libx264",
+          "-c:a",
+          "aac",
+          clip,
+        ]);
+        const out = await renderReel(
+          {
+            source: { kind: "video", path: clip, durationMs: 1000, width: 320, height: 180 },
+            events: [],
+            startedAt: 0,
+            stoppedAt: 1000,
+            intro: { title: "Test" },
+          },
+          {
+            newPage: (width, height) => browser!.newPage({ viewport: { width, height } }),
+            outBase: path.join(tmp, "with-sound"),
+          },
+        );
+        const pcm = execFileSync("ffmpeg", [
+          "-v",
+          "error",
+          "-i",
+          out.path,
+          "-vn",
+          "-ac",
+          "1",
+          "-ar",
+          "8000",
+          "-f",
+          "s16le",
+          "-",
+        ]);
+        const samples = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2);
+        const audible = (value: number) => Math.abs(value) > 300;
+        expect(samples.subarray(0, 8000).some(audible)).toBe(false);
+        expect(samples.subarray(INTRO_MS * 8).some(audible)).toBe(true);
+      } finally {
+        await rm(tmp, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("encodes frames into a playable video with a poster and captions", async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "gg-reel-"));

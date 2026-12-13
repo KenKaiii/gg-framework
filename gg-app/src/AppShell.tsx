@@ -79,35 +79,25 @@ function SideToggle({
   );
 }
 
-/** The product name beside the sidebar toggle, named for the mode the sidebar shows. */
-// Every name the brand spot shows (one per mode): it holds the widest, so the Dev pill never moves.
-/** Play's name: Play has no workspace of its own, only its team list. */
-const PLAY_NAME = "GG Play";
-
-const BRAND_NAMES = [
-  workspaceProductName("code"),
-  workspaceProductName("chat"),
-  workspaceProductName("motion"),
-  workspaceProductName("code", true),
-  PLAY_NAME,
-];
+const BRAND_NAMES = {
+  home: "GG Home",
+  code: workspaceProductName("code"),
+  chat: workspaceProductName("chat"),
+  motion: workspaceProductName("motion"),
+  goal: workspaceProductName("code", true),
+  play: "GG Play",
+};
+const RESERVED_NAMES = Object.values(BRAND_NAMES);
 
 function Brand({
   view = "code",
 }: {
-  readonly view?: SessionSidebarProps["view"] | "play";
+  readonly view?: keyof typeof BRAND_NAMES;
 }): React.ReactElement {
   // One box, so the spacing around it never sits between the name and the Dev pill.
   return (
-    <span className="brand" data-tauri-drag-region>
-      <AppBrand
-        name={
-          view === "play"
-            ? PLAY_NAME
-            : workspaceProductName(view === "goal" ? "code" : view, view === "goal")
-        }
-        reserve={BRAND_NAMES}
-      />
+    <span className="brand" data-home={view === "home" || undefined} data-tauri-drag-region>
+      <AppBrand name={BRAND_NAMES[view]} reserve={RESERVED_NAMES} />
       {/* Tells a dev build apart from the installed app running beside it. */}
       {import.meta.env.DEV && (
         <span className="dev-pill" title="Development build">
@@ -209,6 +199,7 @@ export function AppShell({
       newCurrent={rail.current === "new"}
     />
   );
+  const brand = <Brand view={rail.current === "home" ? "home" : list ? "play" : sidebar.view} />;
   const left = (
     <div className="lcol">
       <div className="lstrip" data-tauri-drag-region>
@@ -216,7 +207,7 @@ export function AppShell({
         {!side && (
           <>
             <SideToggle shown onClick={onToggleSidebar} />
-            <Brand view={list ? "play" : sidebar.view} />
+            {brand}
           </>
         )}
         <span className="grow" data-tauri-drag-region />
@@ -276,7 +267,7 @@ export function AppShell({
           {!side && (
             <>
               <SideToggle shown={peek} onClick={onToggleSidebar} />
-              <Brand view={list ? "play" : sidebar.view} />
+              {brand}
             </>
           )}
           {/* The rail has its own + beside the panel; only a solo window needs one up here. */}

@@ -116,23 +116,26 @@ pub(crate) fn resolve_chat_path(cwd: &Path, path: &str) -> Result<PathBuf, Strin
     }
 
     let without_file_scheme = trimmed.strip_prefix("file://").unwrap_or(trimmed);
-    let without_anchor = without_file_scheme
-        .split_once("#L")
-        .map(|(p, _)| p)
-        .unwrap_or(without_file_scheme);
-    let without_query = without_anchor
-        .split_once('?')
-        .map(|(p, _)| p)
-        .unwrap_or(without_anchor);
-    let cleaned = strip_file_location_suffix(without_query);
-    let candidate = PathBuf::from(cleaned);
-    let resolved = if candidate.is_absolute() {
-        candidate
-    } else {
-        cwd.join(candidate)
+    let resolve = |value: &str| {
+        if let Some(relative) = value.strip_prefix("~/") {
+            paths::home_dir().join(relative)
+        } else {
+            cwd.join(value)
+        }
     };
+    // A literal # or ? in the filename wins over Markdown fragments and queries.
+    if without_file_scheme.contains(['#', '?']) {
+        if let Ok(file) = resolve(without_file_scheme).canonicalize() {
+            return Ok(strip_extended_prefix(file));
+        }
+    }
+    let bare = without_file_scheme.split(['#', '?']).next().unwrap_or("");
+    let cleaned = strip_file_location_suffix(bare);
+    if cleaned.is_empty() {
+        return Err("empty path".into());
+    }
     Ok(strip_extended_prefix(
-        resolved
+        resolve(cleaned)
             .canonicalize()
             .map_err(|_| format!("file not found: {}", cleaned))?,
     ))
@@ -427,6 +430,18 @@ mod tests {
         let want = strip_extended_prefix(file.canonicalize().unwrap());
         assert_eq!(resolve_chat_path(&dir, "shot.png").unwrap(), want);
         assert_eq!(resolve_chat_path(&dir, "shot.png:12").unwrap(), want);
+        assert_eq!(
+            resolve_chat_path(&dir, "shot.png:12:3#detail").unwrap(),
+            want
+        );
+        assert!(resolve_chat_path(&dir, "file://").is_err());
+        assert!(resolve_chat_path(&dir, "?query").is_err());
+        let hash = dir.join("shot#1.png");
+        std::fs::write(&hash, b"x").unwrap();
+        assert_eq!(
+            resolve_chat_path(&dir, "shot#1.png").unwrap(),
+            strip_extended_prefix(hash.canonicalize().unwrap())
+        );
         let url = format!("file://{}#L3", file.to_string_lossy());
         assert_eq!(resolve_chat_path(Path::new("/"), &url).unwrap(), want);
         assert!(resolve_chat_path(&dir, "https://example.com/a.png").is_err());

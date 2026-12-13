@@ -2184,7 +2184,8 @@ select {
 .floating-surface[data-exiting] > :is(.pop-panel, .dropdown-menu, .winlayout-menu) {
   view-transition-class: gg-floating gg-pop-down;
 }
-.floating-surface[data-exiting] > :is(.pop-panel[data-side="above"], .model-menu) {
+.floating-surface[data-exiting]
+  > :is(.pop-panel[data-side="above"], .dropdown-menu[data-side="above"], .model-menu) {
   view-transition-class: gg-floating gg-pop-up;
 }
 .floating-surface[data-exiting] > .slash-menu {
@@ -2311,40 +2312,6 @@ select {
 }
 .goal-modal .modal-head {
   flex: 0 0 auto;
-}
-/* The New goal page: the New goal form, as a modal-like panel centred on the page. */
-.goal-setup {
-  flex: 1 1 auto;
-  height: 100%;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  padding: var(--space-12) var(--space-8);
-}
-.goal-setup-panel {
-  /* Auto margins centre it, and still let a tall form scroll from its top. */
-  margin: auto;
-  width: min(520px, 100%);
-  /* The banner sizes itself to this width (asciiFluidStyle). */
-  container-type: inline-size;
-  color: var(--text);
-}
-.goal-setup-title {
-  /* The banner keeps a blank row above and below for falling grains. */
-  margin: 0 0 var(--space-6);
-  color: var(--bright);
-  font-size: inherit;
-  font-weight: inherit;
-}
-.goal-setup-title .ascii {
-  /* Neighbouring █ glyphs can leave hairline seams at fractional advances. */
-  text-shadow: 0.4px 0 currentColor;
-}
-@media (max-width: 640px) {
-  .goal-setup {
-    padding: var(--space-8) var(--space-6);
-  }
 }
 .goal-add {
   position: relative;
@@ -2503,14 +2470,20 @@ select {
   z-index: var(--z-dropdown);
   display: flex;
   flex-direction: column;
-  max-height: 264px;
+  max-height: min(264px, var(--pop-room, 264px));
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-card);
   background: var(--surface-3);
   box-shadow: var(--shadow-md);
 }
+.dropdown-menu[data-side="above"] {
+  top: auto;
+  bottom: calc(100% + 6px);
+  transform-origin: center bottom;
+}
 .dropdown-list {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

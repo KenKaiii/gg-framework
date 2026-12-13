@@ -135,6 +135,7 @@ describe("GET /events", () => {
       const frame = /data: (.*)\n\n/.exec(res.body)?.[1];
       const ready = JSON.parse(frame ?? "{}") as { type: string; data: Record<string, unknown> };
       expect(ready.type).toBe("ready");
+      expect(ready.data.sessionTitle).toBe("Fix the login bug");
       expect(ready.data).toMatchObject({ ...expectedResume, pendingShellRuns: ["run-1"] });
       expect(ctx.clients.size).toBe(1);
 

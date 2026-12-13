@@ -549,6 +549,11 @@ export class AuthStorage {
     return activeBaseUrlEntry(this.data, provider)?.baseUrl;
   }
 
+  // Use the same plan/key choice for the context meter without refreshing credentials.
+  getStoredAccountId(provider: string): string | undefined {
+    return activeBaseUrlEntry(this.data, provider)?.accountId;
+  }
+
   async load(): Promise<void> {
     // A reload (the file changed under us) is routine — log it once at first
     // load so ~/.gg/debug.log doesn't fill with identical lines on every read.

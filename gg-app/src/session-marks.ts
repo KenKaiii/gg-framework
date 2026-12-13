@@ -213,6 +213,25 @@ export function forgetGoal(id: string): void {
   write({ ...m, pinned: toggled(m.pinned, goalPinKey(id), false) });
 }
 
+// Preserve the user's placement and pin order when a checkpoint replaces a file.
+export function moveSessionMarks(from: string, to: string): void {
+  const before = sessionKey(from);
+  const after = sessionKey(to);
+  const m = current();
+  if (
+    before === after ||
+    (!m.pinned.has(before) && !m.archived.has(before) && !sectionOf(m, before))
+  )
+    return;
+  const move = (key: string) => (key === before ? after : key);
+  write({
+    ...m,
+    pinned: new Set(Array.from(m.pinned, move)),
+    archived: new Set(Array.from(m.archived, move)),
+    sections: m.sections.map((section) => ({ ...section, keys: section.keys.map(move) })),
+  });
+}
+
 /** A deleted session leaves no marks behind. */
 export function forgetSession(path: string): void {
   const m = current();

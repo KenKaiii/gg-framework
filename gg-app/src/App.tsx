@@ -186,7 +186,7 @@ import { ProjectPicker } from "./ProjectPicker";
 import { type DraftEnhancement, followDraftEdit, rebaseSegments } from "./PromptEnhancement";
 import { chatWorkspacePath, motionWorkspacePath } from "./motion-workspace";
 
-// The New goal page loads on demand: it is only needed once someone opens Goals.
+// Load the form only when the New goal dialog opens.
 const GoalSetup = lazy(() =>
   import("./GoalSetup").then((module) => ({ default: module.GoalSetup })),
 );
@@ -197,9 +197,10 @@ const MemoryModal = lazy(() =>
 const PlanReviewModal = lazy(() =>
   import("./PlanReviewModal").then((module) => ({ default: module.PlanReviewModal })),
 );
-import { CHAT_PHRASES, MOTION_PHRASES } from "./AsciiHero";
-import { HomeView, type HomeCard } from "./HomeView";
-import { HomeLead } from "./HomeLead";
+import { CHAT_PHRASES, MOTION_PHRASES, PLAY_PHRASES, GOAL_WORDS } from "./AsciiHero";
+import { HomeView, ModeStart, type HomeCard } from "./HomeView";
+import { Pill } from "./settings-ui";
+import { StudioHome } from "./StudioHome";
 import { SettingsModal } from "./SettingsModal";
 import { railStart, sessionModeOf, type EntryView } from "./app-entry-view";
 import { useShell } from "./useShell";
@@ -573,6 +574,8 @@ function itemsFromHistory(
           copySeed: h.autopilot.copySeed,
         };
       if (h.role !== "user") return { kind: h.role, id: nextId(), text: h.text, at: h.at };
+      if (h.text.trim() === IMPLEMENT_PLAN_PROMPT)
+        return { kind: "plan_decision", id: nextId(), decision: "accepted" };
       // App-button prompts (e.g. "Initialize Git") were shown live as a
       // friendly shimmer label, not the expanded body. The label is
       // webview-only, so recover it from the restored prompt text. Slash
@@ -604,7 +607,7 @@ function itemsFromHistory(
   return mergeModelSwitches(mergeProofRows(latestPrCards(rows)));
 }
 
-function App(): React.ReactElement {
+function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const liveRegionRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -830,7 +833,7 @@ function App(): React.ReactElement {
   // Approval-time count kept only as a compatibility fallback for an older
   // sidecar whose session_reset has no canonical live-file total.
   const pendingPlanTotalRef = useRef<number | null>(null);
-  // An Accept waiting on its session_reset, whose row then leads the fresh transcript.
+  // Append the approval only after the sidecar confirms the handoff.
   const pendingPlanDecisionRef = useRef<PlanDecision | null>(null);
   // Bumped each time this window switches conversation: work started before a
   // switch must not touch the conversation now on screen.
@@ -925,6 +928,8 @@ function App(): React.ReactElement {
     showPicker,
     setShowPicker,
   } = shell;
+  const [pickerFor, setPickerFor] = useState<SidebarView | "home" | null>(null);
+  const homeShown = needsProject ? entryView === "home" : showPicker && pickerFor === "home";
   // Each session keeps its own unsent message box text.
   useSessionDrafts(needsProject ? null : draftKey(state, windowLabel), input, setInput);
   useSessionAttachments(
@@ -932,8 +937,8 @@ function App(): React.ReactElement {
     attachments,
     setAttachments,
   );
-  // False until the boot-time workspace-restore check resolves.
-  const [restoreChecked, setRestoreChecked] = useState(false);
+  // Native setup only runs when there is no workspace to restore.
+  const [restoreChecked, setRestoreChecked] = useState(afterSetup);
   // Bumped on each workspace/session choice to force re-hydration.
   const [hydrateNonce, setHydrateNonce] = useState(0);
   const { activity, handleActivityEvent } = useTaskActivity(hydrateNonce);
@@ -962,7 +967,10 @@ function App(): React.ReactElement {
   const [hydrated, setHydrated] = useState(false);
   // While a switch loads the next session, the deck shown for the one being left
   // (see keepDeck): its rail and status line change once, when the next lands.
-  const [frozenDeck, setFrozenDeck] = useState<React.ReactElement<DeckProps> | null>(null);
+  const [frozenDeck, setFrozenDeck] = useState<{
+    deck: React.ReactElement<DeckProps>;
+    doubleCheck: string | null;
+  } | null>(null);
   const freezeSeqRef = useRef(0);
   const freezeTimerRef = useRef<number | undefined>(undefined);
   // An unmounted window must not run the deck's release timer.
@@ -1384,7 +1392,9 @@ function App(): React.ReactElement {
 
   // Keep the native window title aligned with the visible title-bar context.
   useEffect(() => {
-    const fallbackTitle = workspaceProductName(workspaceMode, Boolean(state?.goal));
+    const fallbackTitle = homeShown
+      ? "GG Home"
+      : workspaceProductName(workspaceMode, Boolean(state?.goal));
     const title =
       chatHeaderTitle !== null && !needsProject && !showPicker
         ? `${chatHeaderTitle} · ${fallbackTitle}`
@@ -1403,6 +1413,7 @@ function App(): React.ReactElement {
     setWindowTitle(title);
   }, [
     chatHeaderTitle,
+    homeShown,
     needsProject,
     showPicker,
     state?.cwd,
@@ -1589,7 +1600,7 @@ function App(): React.ReactElement {
   );
   // Play: open in this window (a channel's captain, or one of its coders).
   const [playOn, setPlayOn] = useState(false);
-  const play = usePlayState(playOn);
+  const play = usePlayState(playOn || (restoreChecked && homeShown));
   // A page over the main panel: no channels yet, or a channel before its captain starts
   // (no projects, or projects still being read).
   const [playPage, setPlayPage] = useState<
@@ -1898,6 +1909,7 @@ function App(): React.ReactElement {
   // for its lifetime. A restored app launch and a WebKit content-process reload
   // therefore both hydrate straight back into the existing daemon session.
   useEffect(() => {
+    if (afterSetup) return;
     void restoreTarget()
       .then((target) => {
         if (target) {
@@ -2666,11 +2678,11 @@ function App(): React.ReactElement {
     const it = id === null ? undefined : items.find((row) => row.id === id);
     return it?.kind === "ask" ? it : null;
   }, [items]);
-  // Double-check: an empty, idle message box in a Code session sends its prompt.
   const doubleCheckOn = useDoubleCheck();
+  // Switching clears `running` before we know whether the next session is idle.
   const doubleCheck = doubleCheckPrompt({
-    on: doubleCheckOn,
-    code: workspaceMode === "code" && !state?.goal && !playOn,
+    on: doubleCheckOn && hydrated,
+    code: workspaceMode === "code" && state !== null && !state.goal && !playOn,
     idle: !running && !sending && !kenRunning && !autopilotReviewing && openAskItem === null,
     empty:
       input === "" &&
@@ -2680,6 +2692,10 @@ function App(): React.ReactElement {
       pickedSkills.length === 0 &&
       previewPick === null,
   });
+  // Keep the empty box steady like the rail, without arming Enter or Stop.
+  const frozenKey =
+    sendDisabled && !running && !kenRunning && !autopilotReviewing ? frozenDeck : null;
+  const shownDoubleCheck = doubleCheck ?? frozenKey?.doubleCheck ?? null;
   const openAskPromptId = openAskItem?.prompt.id ?? null;
   const openAskItemId = openAskItem?.id ?? null;
   const [askFlowState, setAskFlowState] = useState<AskFlow>(() => freshAskFlow(null));
@@ -2987,6 +3003,8 @@ function App(): React.ReactElement {
       return;
     }
 
+    if (setup.checked && !setup.providerConnected && !gateSetup()) return;
+
     // `@Ken <prompt>` (case-insensitive, optional colon) routes to Ken Kai, the
     // read-only mentor agent — NOT GG Coder. Ken runs concurrently with any
     // build run; his reply streams into a magenta bubble via ken_* events.
@@ -3204,9 +3222,7 @@ function App(): React.ReactElement {
   }
 
   async function acceptPlan(): Promise<void> {
-    // Capture the approved plan's step count BEFORE the IPC — accepting starts a
-    // fresh session on the sidecar, whose session_reset broadcast nulls
-    // planReview (and clears the transcript + counters) here.
+    // Capture the step count before session_reset dismisses the review.
     const reviewed = planReview;
     const epoch = switchEpochRef.current;
     const nextPlanTotal = reviewed ? countPlanSteps(reviewed) : 0;
@@ -3214,11 +3230,7 @@ function App(): React.ReactElement {
     // live-file count directly on session_reset, which wins over this snapshot.
     pendingPlanTotalRef.current = nextPlanTotal;
     pendingPlanDecisionRef.current = "accepted";
-    // Accept the plan, then "implement it now", in ONE call pinned to this
-    // session: the sidecar wipes the planning conversation into a FRESH session
-    // (so the build doesn't carry all the plan-mode research), bakes the
-    // approved plan into its system prompt, and the build starts. A separate
-    // prompt after the await reached whichever conversation was open by then.
+    // Pin approval and implementation to the same conversation even if the window switches.
     try {
       await acceptPlanIPC(planReviewPathRef.current, { text: IMPLEMENT_PLAN_PROMPT });
     } catch (error) {
@@ -3302,7 +3314,7 @@ function App(): React.ReactElement {
     // empty rail (model "…", no branch, no context key) refilling a moment later.
     // A slow load lets go after a second rather than show the old session for long.
     const freeze = ++freezeSeqRef.current;
-    setFrozenDeck(hydrated ? lastDeck : null);
+    if (hydrated) setFrozenDeck(lastDeck ? { deck: lastDeck, doubleCheck } : null);
     window.clearTimeout(freezeTimerRef.current);
     freezeTimerRef.current = window.setTimeout(() => {
       if (freezeSeqRef.current === freeze) setFrozenDeck(null);
@@ -3372,9 +3384,8 @@ function App(): React.ReactElement {
   const sidebarData = useSidebarProjects(homeRefreshSignal, sideQuery);
   // Settings and a picker can open over a live workspace and close back to it.
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [pickerFor, setPickerFor] = useState<SidebarView | null>(null);
   const [pickerProject, setPickerProject] = useState<string | null>(null);
-  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [newDialog, setNewDialog] = useState<"project" | "channel" | "goal" | null>(null);
   // Bumped on every rail/sidebar pick, so a picker always opens at its top
   // list (it has no Back of its own).
   const [pickerNonce, setPickerNonce] = useState(0);
@@ -3387,7 +3398,9 @@ function App(): React.ReactElement {
         ? "goal"
         : null
     : showPicker
-      ? pickerFor
+      ? pickerFor === "home"
+        ? "code"
+        : pickerFor
       : null;
   const sidebarView = sidebarViewFor({
     picked: pickedMode,
@@ -3397,7 +3410,7 @@ function App(): React.ReactElement {
     goal: Boolean(state?.goal),
     mode: workspaceMode === "chat" || workspaceMode === "motion" ? workspaceMode : "code",
   });
-  const modeList = useModeList(sidebarView, sidebarData, homeRefreshSignal);
+  const modeList = useModeList(sidebarView, sidebarData, homeRefreshSignal, homeShown);
 
   // The launch splash lifts once the first real page is showing (Home, or the
   // restored session or its connect error) and the sidebar and start cards
@@ -3438,7 +3451,7 @@ function App(): React.ReactElement {
               ? "stop"
               : "ok"
             : "idle";
-  const firstPrompt = firstPromptTitle(items);
+  const firstPrompt = firstPromptTitle(items, state?.sessionTitle);
   const sessionTitle = state?.goal
     ? state.goal.name
     : workspaceMode === "chat"
@@ -3677,9 +3690,8 @@ function App(): React.ReactElement {
   };
   // A fresh chat or video in the mode's own folder, as New session does for a project.
   const openFresh = (mode: "chat" | "motion"): void => {
-    // A window the tray just built hasn't checked setup yet; the folder check
-    // below still catches a missing workspace folder.
-    if (setup.checked && !gateSetup()) return;
+    // Opening a draft needs a folder, not a model. Check the provider on send.
+    if (setup.checked && !setup.folderSet && !gateSetup()) return;
     const agent = mode === "chat" ? (state?.chatAgent ?? "general") : "general";
     void getSettings()
       .then((settings) => {
@@ -3715,7 +3727,6 @@ function App(): React.ReactElement {
     playAt?: { channelId: string; project: string | null };
   } | null>(null);
   // The + key's New channel dialog.
-  const [playNewOpen, setPlayNewOpen] = useState(false);
   // The rail's Play key lights at once while Play opens; Play itself comes in once it's ready.
   const [playOpening, setPlayOpening] = useState(false);
   const playAtSeqRef = useRef(0);
@@ -3837,7 +3848,6 @@ function App(): React.ReactElement {
   };
   /** Play's rail key: the channel you were last in, else the newest, else no channels yet. */
   const openPlay = (): void => {
-    if (setup.checked && !gateSetup()) return;
     if (!needsProject && playOn && playThread !== null) return;
     landInPlay();
   };
@@ -3864,7 +3874,7 @@ function App(): React.ReactElement {
       const startAsUsual = (): void => {
         if (start === "fresh") {
           if (mode === "chat" || mode === "motion") openFresh(mode);
-        } else if (start === "goal-setup") openGoalSetup();
+        } else if (start === "goals") showGoals();
         else if (start === "play") openPlay();
         else showCodeHome();
       };
@@ -3941,6 +3951,20 @@ function App(): React.ReactElement {
       });
     return true;
   };
+  const showHome = (): void => {
+    shell.closePeek();
+    setPlayOpening(false);
+    leavingPlayRef.current = playOn;
+    showScreen(() => {
+      setSettingsOpen(false);
+      setPickerProject(null);
+      if (needsProject) setEntryView("home");
+      else {
+        setPickerFor("home");
+        setShowPicker(true);
+      }
+    });
+  };
   // Code's start page (hero, recent projects, Open a project), with the
   // projects in the sidebar; over an open chat or goal it's an overlay.
   const showCodeHome = (): void =>
@@ -3949,15 +3973,13 @@ function App(): React.ReactElement {
       setPickerProject(null);
       if (needsProject) {
         setWorkspaceMode("code");
-        setEntryView("home");
+        setEntryView("code-home");
       } else {
         setPickerFor("code");
         setShowPicker(true);
       }
     });
-  // The New goal page, over an open session or in a fresh window.
-  const openGoalSetup = (): void => {
-    if (!gateSetup()) return;
+  const showGoals = (): void => {
     showScreen(() => {
       setPickerProject(null);
       setPickerNonce((n) => n + 1);
@@ -3973,7 +3995,7 @@ function App(): React.ReactElement {
   };
   const goNewSession = (): void => {
     if (needsProject) {
-      showScreen(() => setEntryView("home"));
+      showCodeHome();
       return;
     }
     showScreen(() => {
@@ -4363,7 +4385,11 @@ function App(): React.ReactElement {
   const playPageEl =
     playPage?.kind === "none" ? (
       <div className="play-page">
-        <PlayView error={playError} onRetry={openPlay} onNewChannel={() => setPlayNewOpen(true)} />
+        <PlayView
+          error={playError}
+          onRetry={openPlay}
+          onNewChannel={() => setNewDialog("channel")}
+        />
       </div>
     ) : pageChannel && (!pageReady || playCelebrating === pageChannel.id) ? (
       <PlayChannelEmpty
@@ -4390,7 +4416,7 @@ function App(): React.ReactElement {
       footer={sidebarFooter}
       onNewChannel={() => {
         shell.closePeek();
-        setPlayNewOpen(true);
+        setNewDialog("channel");
       }}
       current={
         playPage?.kind === "channel"
@@ -4441,20 +4467,23 @@ function App(): React.ReactElement {
       ? "settings"
       : playOn || playOpening
         ? "play"
-        : needsProject && entryView === "home"
-          ? "new"
-          : sidebarView,
+        : homeShown
+          ? "home"
+          : needsProject && entryView === "code-home"
+            ? "new"
+            : sidebarView,
+    onHome: showHome,
     newLabel: playOn ? NEW_LABEL.play : NEW_LABEL[sidebarView],
     onNewSession: () => {
       shell.closePeek();
       if (playOn) {
-        setPlayNewOpen(true);
+        setNewDialog("channel");
         return;
       }
       // The key starts one of the mode the sidebar shows, which can differ
       // from the open session's (a chat open under Code's start page).
       const own: SidebarView | null = needsProject ? null : state?.goal ? "goal" : workspaceMode;
-      if (sidebarView === "goal") openGoalSetup();
+      if (sidebarView === "goal") setNewDialog("goal");
       else if (sidebarView === own) goNewSession();
       else if (sidebarView === "code") showCodeHome();
       else openFresh(sidebarView);
@@ -4490,11 +4519,11 @@ function App(): React.ReactElement {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
       if (e.key.toLowerCase() !== "n") return;
       e.preventDefault();
-      startNew();
+      if (!newDialog) startNew();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [startNew]);
+  }, [newDialog, startNew]);
   const [sessionDialog, setSessionDialog] = useState<
     | {
         kind: "rename" | "delete" | "delete-goal";
@@ -4525,16 +4554,48 @@ function App(): React.ReactElement {
     leaveToEntry("home");
   };
   const leaveDeletedGoal = (): void => leaveToEntry("goals");
-  const newProjectEl = newProjectOpen && (
-    <NewProjectModal
-      onClose={() => setNewProjectOpen(false)}
-      onCreated={(cwd) => {
-        setNewProjectOpen(false);
-        setHomeRefreshSignal((n) => n + 1);
-        newSessionIn(cwd);
-      }}
-    />
-  );
+  // The same creation dialogs work over a fresh window, a picker or a live session.
+  const closeNewDialog = (): void => setNewDialog(null);
+  const newDialogEl =
+    newDialog === "goal" ? (
+      <Suspense fallback={null}>
+        <GoalSetup
+          onClose={closeNewDialog}
+          onChosen={() =>
+            showScreen(() => {
+              closeNewDialog();
+              setHomeRefreshSignal((n) => n + 1);
+              setWorkspaceMode("code");
+              setSettingsOpen(false);
+              setShowPicker(false);
+              setPickerFor(null);
+              resetForChosenProject();
+            })
+          }
+        />
+      </Suspense>
+    ) : newDialog === "channel" ? (
+      <PlayChannelNew
+        onPickProjects={pickPlayProjects}
+        onCancel={closeNewDialog}
+        onCreated={(channel, skipped) => {
+          closeNewDialog();
+          if (skipped.length > 0) toast(`Couldn't add ${skipped.join("; ")}`, "error");
+          play.refresh();
+          rememberPlayChannel(channel.id);
+          showPlayPage({ kind: "channel", id: channel.id });
+        }}
+      />
+    ) : newDialog === "project" ? (
+      <NewProjectModal
+        onClose={closeNewDialog}
+        onCreated={(cwd) => {
+          closeNewDialog();
+          setHomeRefreshSignal((n) => n + 1);
+          newSessionIn(cwd);
+        }}
+      />
+    ) : null;
   const sessionDialogEl =
     sessionDialog === null ? null : sessionDialog.kind === "delete-many" ? (
       <DeleteSessionsModal
@@ -4615,7 +4676,7 @@ function App(): React.ReactElement {
     },
     onNewProject: () => {
       shell.closePeek();
-      if (gateSetup()) setNewProjectOpen(true);
+      if (gateSetup()) setNewDialog("project");
     },
     onSessionNewWindow: (session, project) => {
       void openSessionWindow({
@@ -4760,7 +4821,7 @@ function App(): React.ReactElement {
   const keepDeck = (deck: React.ReactElement<DeckProps>): React.ReactElement<DeckProps> => {
     if (hydrated) lastDeck = deck;
     return !hydrated && frozenDeck && !connectError
-      ? cloneElement(frozenDeck, {
+      ? cloneElement(frozenDeck.deck, {
           composer: deck.props.composer,
           top: deck.props.top,
           panel: deck.props.panel,
@@ -4800,9 +4861,32 @@ function App(): React.ReactElement {
     </AppShell>
   );
 
-  // A fresh window's Home, and Code's start page over an open chat or goal.
+  const home = (
+    <StudioHome
+      projects={sidebarData.homeProjects}
+      modes={modeList.homeRows}
+      channels={play.state?.channels}
+      onSession={onSidebarSession}
+      onChannel={openPlayChannel}
+      appUpdate={appUpdate}
+      sources={setup.sources}
+      onProviders={() => openSettings("providers")}
+      onFolder={setup.checked && !setup.folderSet ? () => openSettings("general") : undefined}
+    />
+  );
+  const homeHead = { title: null, mainLabel: "GG Home", overlayHead: true };
+  const goalHome = (
+    <ModeStart mode="goal">
+      <p>Give your team a goal. GG Goals breaks it into tasks and coordinates the work.</p>
+      <Pill primary onClick={startNew}>
+        <SolarIcon name="plus" size={18} />
+        New goal
+      </Pill>
+    </ModeStart>
+  );
+  const codeHead = { title: <span>New session</span>, mainLabel: "New session", overlayHead: true };
   const codeHome = (
-    <HomeView critters={homeCritters} cards={startCards} lead={<HomeLead appUpdate={appUpdate} />}>
+    <HomeView critters={homeCritters} cards={startCards}>
       <button type="button" className="start-deck" onClick={openProjectFolder}>
         <span className="ph">Open a project to start a session</span>
         <span className="send" aria-hidden="true">
@@ -4836,21 +4920,26 @@ function App(): React.ReactElement {
                   className: "play",
                   title: <PlayTabTitle thread={null} />,
                   mainLabel: "Play",
+                  overlayHead: true,
                   list: playSide,
                 }
               : entryView === "home"
-                ? { title: <span>New session</span>, mainLabel: "New session" }
-                : entryView === "settings"
-                  ? { title: null, mainLabel: "Settings", bareHead: true, side: settingsSide }
-                  : {
-                      title: null,
-                      mainLabel: entryView === "goals" ? "New goal" : "Choose a session",
-                      overlayHead: true,
-                      headSlot: true,
-                    },
+                ? homeHead
+                : entryView === "code-home"
+                  ? codeHead
+                  : entryView === "settings"
+                    ? { title: null, mainLabel: "Settings", bareHead: true, side: settingsSide }
+                    : {
+                        title: null,
+                        mainLabel: entryView === "goals" ? "Goals" : "Choose a session",
+                        overlayHead: true,
+                        headSlot: true,
+                      },
             entryView === "play" ? (
               (playPageEl ?? <PlayView error={playError} onRetry={openPlay} />)
             ) : entryView === "home" ? (
+              home
+            ) : entryView === "code-home" ? (
               codeHome
             ) : entryView === "settings" ? (
               <SettingsScreen
@@ -4861,15 +4950,7 @@ function App(): React.ReactElement {
                 onClose={closeSettings}
               />
             ) : entryView === "goals" ? (
-              <Suspense fallback={null}>
-                <GoalSetup
-                  onChosen={() => {
-                    // The sidebar's goal list reloads to show the new goal.
-                    setHomeRefreshSignal((n) => n + 1);
-                    onProjectChosen();
-                  }}
-                />
-              </Suspense>
+              goalHome
             ) : (
               pickerProject && (
                 <ProjectPicker
@@ -4882,7 +4963,7 @@ function App(): React.ReactElement {
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
           {sessionDialogEl}
-          {newProjectEl}
+          {newDialogEl}
           <Toaster />
         </div>
       </>
@@ -4908,14 +4989,14 @@ function App(): React.ReactElement {
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
           {sessionDialogEl}
-          {newProjectEl}
+          {newDialogEl}
           <Toaster />
         </div>
       </>
     );
   }
 
-  // The project list or New goal page over an already-open workspace (Back,
+  // The project list or Goals start page over an already-open workspace (Back,
   // or a rail mode). Choosing a session or creating a goal resets and
   // re-hydrates this window; closing it goes back to the session.
   if (showPicker) {
@@ -4935,24 +5016,20 @@ function App(): React.ReactElement {
       <>
         <div className={`app${windowFocused ? " window-focused" : ""}`} style={glowStyle}>
           {shellView(
-            picking === "code" && !pickerProject
-              ? { title: <span>New session</span>, mainLabel: "New session" }
-              : {
-                  title: null,
-                  mainLabel: picking === "goal" ? "New goal" : "Choose a session",
-                  overlayHead: true,
-                  headSlot: true,
-                },
-            picking === "goal" ? (
-              <Suspense fallback={null}>
-                <GoalSetup
-                  onChosen={() => {
-                    // The sidebar's goal list reloads to show the new goal.
-                    setHomeRefreshSignal((n) => n + 1);
-                    pickerProps.onChosen();
-                  }}
-                />
-              </Suspense>
+            homeShown
+              ? homeHead
+              : picking === "code" && !pickerProject
+                ? codeHead
+                : {
+                    title: null,
+                    mainLabel: picking === "goal" ? "Goals" : "Choose a session",
+                    overlayHead: true,
+                    headSlot: true,
+                  },
+            homeShown ? (
+              home
+            ) : picking === "goal" ? (
+              goalHome
             ) : pickerProject ? (
               <ProjectPicker
                 key={`${pickerProject}:${pickerNonce}`}
@@ -4965,7 +5042,7 @@ function App(): React.ReactElement {
           )}
           {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
           {sessionDialogEl}
-          {newProjectEl}
+          {newDialogEl}
           {/* Tray Settings can toast a save failure over the picker. */}
           <Toaster />
         </div>
@@ -5278,11 +5355,15 @@ function App(): React.ReactElement {
                           <HomeView
                             critters={homeCritters}
                             cards={sessionCards}
-                            {...(workspaceMode === "chat"
-                              ? { phrases: CHAT_PHRASES, heading: "What's on your mind" }
-                              : workspaceMode === "motion"
-                                ? { phrases: MOTION_PHRASES, heading: "Let's make a video" }
-                                : {})}
+                            {...(playShown
+                              ? { phrases: PLAY_PHRASES, heading: "Let's play" }
+                              : state?.goal
+                                ? { phrases: GOAL_WORDS, heading: "New goal" }
+                                : workspaceMode === "chat"
+                                  ? { phrases: CHAT_PHRASES, heading: "What's on your mind" }
+                                  : workspaceMode === "motion"
+                                    ? { phrases: MOTION_PHRASES, heading: "Let's make a video" }
+                                    : {})}
                           />
                         ) : emptyTranscriptStatus(status) ? (
                           <div className="line transcript-reveal" style={{ color: theme.textDim }}>
@@ -5637,7 +5718,10 @@ function App(): React.ReactElement {
                       kenRunning={kenRunning}
                       autopilotReviewing={autopilotReviewing}
                       cancelling={cancelling}
-                      sendDisabled={sendDisabled && doubleCheck === null}
+                      frozenKey={
+                        frozenKey ? (frozenKey.deck.props.running ? "stop" : "send") : undefined
+                      }
+                      sendDisabled={sendDisabled && shownDoubleCheck === null}
                       input={input}
                       setInput={setInput}
                       caret={caret}
@@ -5698,7 +5782,7 @@ function App(): React.ReactElement {
                       kenActive={kenActive}
                       kenInputParts={kenInputParts}
                       attachInput={attachInput}
-                      doubleCheck={doubleCheck}
+                      doubleCheck={shownDoubleCheck}
                       displayPlaceholder={
                         playShown
                           ? playChannel
@@ -5764,20 +5848,6 @@ function App(): React.ReactElement {
           </>,
         )}
 
-        {playNewOpen && (
-          <PlayChannelNew
-            onPickProjects={pickPlayProjects}
-            onCancel={() => setPlayNewOpen(false)}
-            onCreated={(channel, skipped) => {
-              setPlayNewOpen(false);
-              if (skipped.length > 0) toast(`Couldn't add ${skipped.join("; ")}`, "error");
-              play.refresh();
-              rememberPlayChannel(channel.id);
-              showPlayPage({ kind: "channel", id: channel.id });
-            }}
-          />
-        )}
-
         {workspaceMode === "code" && showInitGit && (
           <InitGitModal
             defaultName={defaultRepoName}
@@ -5798,7 +5868,7 @@ function App(): React.ReactElement {
           know which of the three it is showing. */}
         {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
         {sessionDialogEl}
-        {newProjectEl}
+        {newDialogEl}
 
         {/* Workspace toasts (saved transcript, Remote on/off) need their
           own host: the one in the Home/Settings branch isn't mounted here. */}

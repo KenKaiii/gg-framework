@@ -4,6 +4,7 @@ import { useTerminalSize } from "./hooks/useTerminalSize.js";
 import { useChatLayoutMeasurements } from "./hooks/useChatLayoutMeasurements.js";
 import { useTaskPickerController } from "./hooks/useTaskPickerController.js";
 import { useModeState } from "./hooks/useModeState.js";
+import { IMPLEMENT_PLAN_PROMPT } from "@kenkaiiii/gg-engine/internal/core/plan-handoff.js";
 import { useSessionPersistence } from "./hooks/useSessionPersistence.js";
 import { useContextCompaction } from "./hooks/useContextCompaction.js";
 import { useDoublePress } from "./hooks/useDoublePress.js";
@@ -851,7 +852,7 @@ export function App(props: AppProps) {
       props.subAgentManager?.rebindParentSession(sessionId) ?? Promise.resolve(),
     [props.subAgentManager],
   );
-  const { persistCompactedSession, persistNewMessages } = useSessionPersistence({
+  const { persistCheckpoint, persistNewMessages } = useSessionPersistence({
     sessionManagerRef,
     sessionPathRef,
     sessionStatsRef,
@@ -901,11 +902,18 @@ export function App(props: AppProps) {
     }
   }, [props.settingsFile]);
 
+  const authStorage = props.authStorage;
+  const resolveClaudeCode = useCallback(
+    async () =>
+      authStorage ? resolveClaudeCodeProcess(authStorage, currentProvider, props.cwd) : null,
+    [authStorage, currentProvider, props.cwd],
+  );
   const { compactionAbortRef, compactConversation, transformContext, recordProviderUsage } =
     useContextCompaction({
       currentModel,
       currentProvider,
-      authStorage: props.authStorage,
+      authStorage,
+      resolveClaudeCode,
       contextWindowOptions,
       activeApiKey,
       activeAccountId,
@@ -914,8 +922,7 @@ export function App(props: AppProps) {
       getId,
       approvedPlanPathRef,
       settingsRef,
-      messagesRef,
-      persistCompactedSession,
+      persistCheckpoint,
     });
 
   // ── Background task bar state (external store) ──────────
@@ -941,7 +948,6 @@ export function App(props: AppProps) {
 
   // Resolve fresh OAuth credentials before each agent loop run. Only wired up
   // when authStorage exists; without it the loop uses the static apiKey props.
-  const authStorage = props.authStorage;
   const resolveCredentials = useCallback(
     async (opts?: { forceRefresh?: boolean; rejectedToken?: string }) => {
       if (!authStorage) throw new Error("resolveCredentials called without authStorage");
@@ -975,9 +981,11 @@ export function App(props: AppProps) {
       baseUrl: activeBaseUrl,
       accountId: activeAccountId,
       resolveCredentials: authStorage ? resolveCredentials : undefined,
-      resolveClaudeCode: authStorage
-        ? () => resolveClaudeCodeProcess(authStorage, currentProvider, props.cwd)
-        : undefined,
+      resolveClaudeCode,
+      getCompactionSettings: () => ({
+        threshold: settingsRef.current?.get("compactThreshold"),
+        compactAtTokens: settingsRef.current?.get("compactAtTokens"),
+      }),
       transformContext,
       getLoopBreakMessage: (stats, stage) => {
         if (!idealReviewEnabledRef.current) return null;
@@ -1005,7 +1013,12 @@ export function App(props: AppProps) {
     },
     {
       onComplete: useCallback(() => {
-        persistNewMessages();
+        void persistNewMessages().catch((err: unknown) => {
+          setLiveItems((prev) => [
+            ...prev,
+            toErrorItem(err, getId(), "Could not save conversation"),
+          ]);
+        });
         // Auto-clear plan progress and approved plan when all steps are completed
         const steps = planStepsRef.current;
         if (steps.length > 0 && steps.every((s) => s.completed)) {
@@ -2003,11 +2016,7 @@ export function App(props: AppProps) {
           compactConversation: async () => {
             const ac = new AbortController();
             compactionAbortRef.current = ac;
-            const compacted = await compactConversation(messagesRef.current, ac.signal);
-            if (!ac.signal.aborted && compacted !== messagesRef.current) {
-              messagesRef.current = compacted;
-              await persistCompactedSession(compacted);
-            }
+            messagesRef.current = await compactConversation(messagesRef.current, ac.signal);
             if (compactionAbortRef.current === ac) compactionAbortRef.current = null;
           },
           quit: showSessionSummaryAndExit,
@@ -3023,17 +3032,9 @@ export function App(props: AppProps) {
           approvedPlanPath: planPath,
         });
 
-        // Create a new session file BEFORE remount so the new tree
-        // picks it up via sessionStore.sessionPath.
-        let newSessionPath: string | undefined;
-        const sm = sessionManagerRef.current;
-        if (sm) {
-          const s = await sm.create(props.cwd, currentProvider, currentModel);
-          newSessionPath = s.path;
-          sessionStatsRef.current.sessionId = s.id;
-          if (props.sessionStore) props.sessionStore.sessionId = s.id;
-          await props.subAgentManager?.resetParentSession(s.id);
-        }
+        const messages: Message[] = [{ role: "system", content: newPrompt }];
+        const session = await persistCheckpoint({ kind: "plan", messages });
+        if (session) await props.subAgentManager?.resetParentSession(session.id);
 
         if (props.resetUI && props.sessionStore) {
           // Clear the overlay so the new mount lands on the chat,
@@ -3041,13 +3042,12 @@ export function App(props: AppProps) {
           props.sessionStore.overlay = null;
           props.sessionStore.planAutoExpand = false;
           props.resetUI({
-            wipeSession: true,
-            messages: [{ role: "system" as const, content: newPrompt }],
+            messages,
             approvedPlanPath: planPath,
             planSteps: steps,
-            sessionPath: newSessionPath,
+            sessionPath: session?.path,
             pendingAction: {
-              prompt: "The plan has been approved. Implement it now, following each step in order.",
+              prompt: IMPLEMENT_PLAN_PROMPT,
               planEvent: { event: "approved" },
             },
           });
@@ -3058,26 +3058,14 @@ export function App(props: AppProps) {
         approvedPlanPathRef.current = planPath;
         planStepsRef.current = steps;
         setPlanSteps(steps);
-        clearPendingHistory();
-        setHistory([{ kind: "banner", id: "banner" }]);
-        setLiveItems([]);
         setPlanAutoExpand(false);
         setOverlay(null);
-        messagesRef.current = [{ role: "system" as const, content: newPrompt }];
+        messagesRef.current = messages;
         agentLoop.reset();
-        persistedIndexRef.current = messagesRef.current.length;
-        if (newSessionPath) sessionPathRef.current = newSessionPath;
-        setLiveItems([
-          {
-            kind: "info",
-            text: "Plan approved — starting fresh session for implementation",
-            id: getId(),
-          },
-        ]);
+        persistedIndexRef.current = messages.length;
+        setLiveItems((prev) => [...prev, { kind: "plan_event", event: "approved", id: getId() }]);
         setDoneStatus(null);
-        await agentLoop.run(
-          "The plan has been approved. Implement it now, following each step in order.",
-        );
+        await agentLoop.run(IMPLEMENT_PLAN_PROMPT);
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
         log("ERROR", "error", errMsg);

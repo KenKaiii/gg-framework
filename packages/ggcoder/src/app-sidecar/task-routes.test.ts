@@ -14,6 +14,12 @@ import path from "node:path";
 import { configureAppDataDir } from "@kenkaiiii/gg-core";
 import { isKnowledgeOff } from "@kenkaiiii/gg-engine/internal/core/knowledge-switch.js";
 
+const getGitHubPage = vi.hoisted(() => vi.fn());
+vi.mock("../utils/git-overview.js", () => ({ getGitHubPage }));
+vi.mock("@kenkaiiii/gg-engine/internal/utils/github.js", () => ({
+  getGitHubRepoSlug: () => "me/shop",
+}));
+
 // The real store writes under the user's home directory.
 const store = vi.hoisted(() => ({ tasks: [] as TaskRecord[] }));
 vi.mock("@kenkaiiii/gg-engine/internal/core/tasks-store.js", () => ({
@@ -41,12 +47,13 @@ interface Reply {
 
 type Handler = typeof handleTaskRoutes;
 
-function post(handler: Handler, ctx: object, url: string, body: unknown): Promise<Reply> {
+function request(handler: Handler, ctx: object, url: string, body?: unknown): Promise<Reply> {
   let resolve: (reply: Reply) => void = () => {};
   const reply = new Promise<Reply>((r) => (resolve = r));
   let status = 0;
   const res = {
     headersSent: false,
+    once: vi.fn(),
     writeHead(code: number) {
       status = code;
       this.headersSent = true;
@@ -56,18 +63,41 @@ function post(handler: Handler, ctx: object, url: string, body: unknown): Promis
       resolve({ status, body: JSON.parse(payload) as unknown });
     },
   };
-  const req = Readable.from([Buffer.from(JSON.stringify(body))]);
+  const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
   const handled = handler(
     // No Fix all run holds these windows' chat unless a test says so.
     { fixAllHolds: async () => null, ...ctx } as SessionRouteContext,
     req as unknown as http.IncomingMessage,
     res as unknown as http.ServerResponse,
     url,
-    "POST",
+    body === undefined ? "GET" : "POST",
   );
   expect(handled).toBe(true);
   return reply;
 }
+
+function post(handler: Handler, ctx: object, url: string, body: unknown): Promise<Reply> {
+  return request(handler, ctx, url, body);
+}
+
+describe("GET /git/github-page", () => {
+  it("validates the list and cursor, and uses this session's origin", async () => {
+    const read = (query: string) =>
+      request(handleTaskRoutes, { cwd: "/shop" }, `/git/github-page?${query}`);
+    expect((await read("kind=changes&after=abc")).status).toBe(400);
+    expect((await read("kind=pulls")).status).toBe(400);
+    const page = { items: [], pageInfo: { totalCount: 50, nextCursor: null } };
+    getGitHubPage.mockResolvedValueOnce(page).mockResolvedValueOnce(null);
+    expect(await read("kind=issues&after=abc%2B%2F%3D")).toEqual({ status: 200, body: page });
+    expect(getGitHubPage).toHaveBeenCalledWith(
+      "issues",
+      "me/shop",
+      "abc+/=",
+      expect.any(AbortSignal),
+    );
+    expect((await read("kind=pulls&after=abc")).status).toBe(502);
+  });
+});
 
 function task(id: string, prompt: string): TaskRecord {
   return { id, title: prompt, prompt, status: "pending", createdAt: "2026-01-01T00:00:00.000Z" };

@@ -1,9 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Whether Home's ASCII hero animates (the turning icosahedron and the
- * dissolving phrase). On by default; the choice is stored per machine, like
- * the sound setting. Off shows them as one still frame.
+ * Whether Yaa and the ASCII headings animate on start pages. On by default.
  *
  * Kept as a small external store so every mounted reader updates at once,
  * including other windows (via the `storage` event).

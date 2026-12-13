@@ -111,11 +111,12 @@ describe("Deck", () => {
 });
 
 describe("Deck — background tasks", () => {
+  const now = Date.now();
   const task = (id: string, command: string, exitCode: number | null): BackgroundTask => ({
     id,
     pid: 1,
     command,
-    startedAt: Date.now() - 65_000,
+    startedAt: now - 65_000,
     exitCode,
   });
   const dev = task("dev", "npm run dev", null);
@@ -138,6 +139,7 @@ describe("Deck — background tasks", () => {
   });
 
   it("lists running tasks first, each with its tool's icon and its state", () => {
+    vi.spyOn(Date, "now").mockReturnValue(now);
     render(
       <Deck
         {...props}

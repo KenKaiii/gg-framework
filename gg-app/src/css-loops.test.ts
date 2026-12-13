@@ -161,8 +161,11 @@ describe("What's new window", () => {
   });
 
   it("draws every surface and ink from theme tokens", () => {
-    expect(rule(".whatsnew-window")).toContain("background: var(--panel-solid)");
-    expect(rule(".wn-board")).toContain("background: var(--field-solid)");
+    expect(rule(".whatsnew-window")).toContain(
+      "linear-gradient(var(--panel), var(--panel)), var(--panel-solid)",
+    );
+    expect(rule(".wn-board")).toContain("background: var(--field)");
+    expect(rule(".wn-board")).toContain("border: 1px solid var(--hairline)");
     expect(rule(".whatsnew-highlight")).toContain("color: var(--bright)");
   });
 });

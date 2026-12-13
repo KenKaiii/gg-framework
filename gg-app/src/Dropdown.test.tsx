@@ -1,14 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Dropdown } from "./Dropdown";
-
-// jsdom implements no layout, so it ships no `scrollIntoView`. Stub it here
-// rather than guarding the call site — the component should keep calling the
-// real DOM API in the browser.
-beforeAll(() => {
-  Element.prototype.scrollIntoView = vi.fn();
-});
 
 afterEach(cleanup);
 
@@ -37,6 +30,40 @@ describe("Dropdown", () => {
     fireEvent.keyDown(list, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith("synth");
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("fits the list to the window and scrolls only the list for keyboard selection", () => {
+    render(<Dropdown label="Station" options={OPTIONS} value="lofi" onChange={vi.fn()} />);
+    const host = screen.getByRole("button", { name: "Station" });
+    vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 272, 180, 32));
+    const list = open();
+    expect(list).toBe(document.activeElement);
+    expect(list.parentElement?.style.getPropertyValue("--pop-room")).toBe(`${innerHeight - 320}px`);
+    const last = screen.getByRole("option", { name: "Synthwave" });
+    Object.defineProperty(list, "clientHeight", { value: 70 });
+    Object.defineProperties(last, { offsetTop: { value: 80 }, offsetHeight: { value: 34 } });
+    fireEvent.keyDown(list, { key: "End" });
+    expect(list.scrollTop).toBe(44);
+    fireEvent.keyDown(list, { key: "Home" });
+    expect(list.scrollTop).toBe(0);
+    fireEvent.keyDown(list, { key: "Escape" });
+    expect(host).toBe(document.activeElement);
+  });
+
+  it("keeps the first option below a scrollport's header when the menu flips up", () => {
+    const { container } = render(
+      <Dropdown label="Station" options={OPTIONS} value="lofi" onChange={vi.fn()} />,
+    );
+    container.style.overflowY = "auto";
+    Object.defineProperty(container, "clientHeight", { value: 316 });
+    vi.spyOn(container, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 44, 480, 316));
+    const host = screen.getByRole("button", { name: "Station" });
+    vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(45, 210, 310, 33));
+    const list = open();
+    Object.defineProperty(list, "scrollHeight", { value: 500 });
+    fireEvent(window, new Event("resize"));
+    expect(list.parentElement?.dataset.side).toBe("above");
+    expect(list.parentElement?.style.getPropertyValue("--pop-room")).toBe("150px");
   });
 
   it("opens on the current value, then jumps with Home/End", () => {

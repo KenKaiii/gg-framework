@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { PendingAttachment } from "./attachments";
+import { continuesSession } from "./session-continuations";
 import { NEW_DRAFT_PREFIX } from "./session-drafts";
 
 // Unsent composer attachments, kept per session like the text draft, so
@@ -25,16 +26,16 @@ export function useSessionAttachments(
     else store.delete(key);
   }, [key, attachments, store]);
 
-  useEffect(() => {
+  // Restore alongside the draft, before the empty composer can paint.
+  useLayoutEffect(() => {
     if (key === null) return;
     const owner = ownerRef.current;
     if (owner === key) return;
     ownerRef.current = key;
     // The window's first session: nothing of this window's to bring back.
     if (owner === null) return;
-    if (owner.startsWith(NEW_DRAFT_PREFIX) && !key.startsWith(NEW_DRAFT_PREFIX)) {
-      // The new session saved its first message: same session, same attachments
-      // (none once that message took them).
+    const firstSave = owner.startsWith(NEW_DRAFT_PREFIX) && !key.startsWith(NEW_DRAFT_PREFIX);
+    if (firstSave || continuesSession(owner, key)) {
       store.delete(owner);
       if (attachmentsRef.current.length > 0) store.set(key, attachmentsRef.current);
       return;

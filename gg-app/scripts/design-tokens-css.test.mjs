@@ -8,6 +8,9 @@ import { describe, expect, it } from "vitest";
 const FILES = [
   "App.css",
   "Deck.css",
+  "Onboarding.css",
+  "StudioHome.css",
+  "Yaa.css",
   "ChecklistScreen.css",
   "ChatErrorNotice.css",
   "AboutPage.css",
