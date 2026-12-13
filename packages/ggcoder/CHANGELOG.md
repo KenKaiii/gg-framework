@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.1.2
+
+### Patch Changes
+
+- Updated dependencies
+  - @kenkaiiii/gg-engine@8.1.2
+  - @kenkaiiii/gg-ai@8.1.2
+  - @kenkaiiii/gg-agent@8.1.2
+  - @kenkaiiii/gg-core@8.1.2
+  - @kenkaiiii/gg-protocol@8.1.2
+
 ## 8.1.1
 
 ### Patch Changes
