@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.1.5
+
+### Patch Changes
+
+- Update the gg-guide skill for the rail's What's new key, drag-to-reorder sidebar sections and projects, Home's list staying beside opened sessions, and the tray's Quit GG Coder item.
+  - @kenkaiiii/gg-ai@8.1.5
+  - @kenkaiiii/gg-agent@8.1.5
+  - @kenkaiiii/gg-core@8.1.5
+  - @kenkaiiii/gg-engine@8.1.5
+  - @kenkaiiii/gg-protocol@8.1.5
+
 ## 8.1.4
 
 ### Patch Changes
