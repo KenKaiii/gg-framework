@@ -53,7 +53,17 @@ describe("ascii sounds", () => {
   it("keeps every cue short, so nothing rings on", async () => {
     const audio = fakeAudio();
     const { playSynth } = await import("./ascii-sounds");
-    for (const s of ["click", "hover", "done", "warning", "error", "updateReady"] as const) {
+    for (const s of [
+      "click",
+      "hover",
+      "done",
+      "warning",
+      "error",
+      "updateReady",
+      "lift",
+      "slot",
+      "drop",
+    ] as const) {
       playSynth(s, 0.3);
     }
     expect(audio.started()).toBeGreaterThan(10);

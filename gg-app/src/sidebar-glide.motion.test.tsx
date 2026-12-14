@@ -113,6 +113,28 @@ describe("sidebar glide with draggable items", () => {
     );
   }
 
+  // Sections are the scroll box's own children, so the box itself carries the drag's marks.
+  function Sections({ rows, box }: { rows: string[]; box?: string }): React.ReactElement {
+    const ref = useRef<HTMLDivElement>(null);
+    useSidebarGlide(ref, true);
+    return (
+      <div ref={ref} {...(box ? { [box]: "" } : {})}>
+        {rows.map((r) => (
+          <div key={r} data-glide={r} data-pin-key={r} data-pin-group="sections" />
+        ))}
+      </div>
+    );
+  }
+
+  // Regression: a dropped section glided again from where it was picked up.
+  it("leaves a dragged section and its drop alone", () => {
+    const { rerender } = render(<Sections rows={["a", "b", "c"]} />);
+    rerender(<Sections rows={["a", "b", "c"]} box="data-pin-sorting" />);
+    rerender(<Sections rows={["b", "a", "c"]} box="data-pin-instant" />);
+    rerender(<Sections rows={["b", "a", "c"]} />);
+    expect(made).toEqual([]);
+  });
+
   it("glides them when the list moves, but leaves a drag and its drop alone", () => {
     const { rerender } = render(<Pins rows={["a", "b", "c"]} />);
     rerender(<Pins rows={["new", "a", "b", "c"]} />);

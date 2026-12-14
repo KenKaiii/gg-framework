@@ -166,6 +166,10 @@ function measure(
   return { nodes, next, shown };
 }
 
+// The box itself too: dragged sections are its own children, so it carries their drag's marks.
+const holds = (box: HTMLElement, selector: string): boolean =>
+  box.matches(selector) || box.querySelector(selector) !== null;
+
 /**
  * Glides the sidebar's items (`data-glide="<key>"`) to their new places when
  * the list reorders, and dissolves new ones in. Positions are read inside the
@@ -192,7 +196,7 @@ export function useSidebarGlide(
     const box = root.current;
     if (!box) return;
     // Mid-drag the items sit under the drag's own transforms: keep the layout from before it.
-    if (box.querySelector("[data-pin-sorting]")) return;
+    if (holds(box, "[data-pin-sorting]")) return;
     const { nodes, next, shown } = measure(box, flights.current);
     const listChanged = !Object.is(lastList.current, list);
     lastList.current = list;
@@ -203,7 +207,7 @@ export function useSidebarGlide(
     for (const key of flights.current.keys()) if (!nodes.has(key)) flights.current.delete(key);
     if (!enabled || prefersReducedMotion()) return;
     // A fold moves its own rows (and the ones under it), as a drop does: only take the new layout.
-    if (box.querySelector("[data-folding], [data-pin-instant]")) return;
+    if (holds(box, "[data-folding], [data-pin-instant]")) return;
     if (listChanged) {
       // Another mode's list: it fades in whole, quickly, instead of swapping in one frame.
       if (typeof box.animate === "function")

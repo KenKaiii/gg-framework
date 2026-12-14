@@ -47,7 +47,7 @@ General opens first. It has no Save button: every change saves as soon as you ma
 
 ### Effects
 
-- **Sound**: a switch for all of the app's sound effects, including a low, soft click for buttons and sessions and a warm chord when GG finishes a turn. It is on by default. Turning it back on plays a click to confirm.
+- **Sound**: a switch for all of the app's sound effects, including a low, soft click for buttons and sessions, a warm chord when GG finishes a turn, and a pick-up, a light tick for each place passed and a soft set-down when you drag a section, project, pinned row or Play channel into a new place. It is on by default. Turning it back on plays a click to confirm.
 - **Home animation**: turns Yaa’s gestures and the dissolving headings on or off across start pages. It is on by default.
 - Both choices are kept on this computer and last after a restart.
 

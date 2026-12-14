@@ -1,7 +1,8 @@
 import { restAfter, soundContext } from "./sound-context";
 import { velvetBuffer } from "./velvet";
 
-export type SynthSound = "click" | "hover" | "done" | "warning" | "error" | "updateReady";
+export type SynthSound =
+  "click" | "hover" | "done" | "warning" | "error" | "updateReady" | "lift" | "slot" | "drop";
 
 let noise: AudioBuffer | null = null;
 /** When the last source scheduled stops, in context seconds. */
@@ -61,20 +62,45 @@ function note(
   lastStop = Math.max(lastStop, at + length + 0.02);
 }
 
+/** A sine that bends from `from` to `to` Hz over its first `bend` seconds: the body of a pick-up or a set-down. */
+function glide(
+  ac: AudioContext,
+  out: AudioNode,
+  at: number,
+  from: number,
+  to: number,
+  length: number,
+  gain: number,
+  bend = length * 0.5,
+): void {
+  const osc = ac.createOscillator();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(from, at);
+  osc.frequency.exponentialRampToValueAtTime(to, at + bend);
+  const env = ac.createGain();
+  env.gain.setValueAtTime(0, at);
+  env.gain.linearRampToValueAtTime(gain, at + 0.004);
+  env.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  osc.connect(env).connect(out);
+  osc.start(at);
+  osc.stop(at + length + 0.02);
+  lastStop = Math.max(lastStop, at + length + 0.02);
+}
+
 const C5 = 523.25;
 const E5 = 659.25;
 const G5 = 783.99;
 const E3 = 164.81;
 const A3 = 220;
 
-/** Play one cue at `volume` (0–1). Silent where Web Audio isn't available. */
-export function playSynth(sound: SynthSound, volume: number): void {
+/** Play one cue at `volume` (0–1), `delay` seconds from now. Silent where Web Audio isn't available. */
+export function playSynth(sound: SynthSound, volume: number, delay = 0): void {
   const ac = soundContext();
   if (!ac) return;
   const out = ac.createGain();
   out.gain.value = volume;
   out.connect(ac.destination);
-  const t = ac.currentTime + 0.01;
+  const t = ac.currentTime + 0.01 + delay;
   switch (sound) {
     case "hover":
       tick(ac, out, t, 5200, 0.35);
@@ -102,6 +128,24 @@ export function playSynth(sound: SynthSound, volume: number): void {
       note(ac, out, t + 0.04, C5, 0.12, 0.2, "triangle", 2400);
       note(ac, out, t + 0.12, E5, 0.12, 0.2, "triangle", 2400);
       note(ac, out, t + 0.2, G5, 0.3, 0.22, "triangle", 2400);
+      break;
+    // Drag to reorder: picked up, passing each neighbour, then set down in its slot.
+    case "lift":
+      tick(ac, out, t, 4600, 0.22);
+      glide(ac, out, t, 280, 470, 0.075, 0.42);
+      glide(ac, out, t, 560, 940, 0.05, 0.1);
+      break;
+    case "slot":
+      tick(ac, out, t, 3000, 0.32);
+      note(ac, out, t, 1320, 0.025, 0.07, "triangle", 4000);
+      break;
+    case "drop":
+      // A soft wooden thock, then the click of it seating.
+      tick(ac, out, t, 1500, 0.55);
+      glide(ac, out, t, 200, 112, 0.12, 0.75, 0.04);
+      glide(ac, out, t, 400, 230, 0.06, 0.18, 0.04);
+      note(ac, out, t + 0.004, 760, 0.045, 0.1, "triangle", 3200);
+      tick(ac, out, t + 0.05, 2600, 0.22);
       break;
   }
   restAfter(ac, lastStop);
