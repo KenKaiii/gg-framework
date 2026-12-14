@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.155.2",
+    date: "2026-12-14",
+    items: [
+      "Your menu bar menu now jumps straight into any mode. Pick `Open Play`, `New code session`, `New chat`, `New goal` or `New Motion video` and you land right there, and `Settings` opens the full Settings page instead of a cramped little dialog.",
+      "Big, long-running sessions are rock solid again. I fixed a bug that cut off the newest part of a huge chat when it reloaded, which could crash the window the moment you opened its tool calls. Every step now comes back whole, even past `900` tool calls.",
+    ],
+  },
+  {
     version: "0.155.1",
     date: "2026-12-14",
     items: [
