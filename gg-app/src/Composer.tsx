@@ -35,7 +35,7 @@ import { WorkingBeam } from "./WorkingBeam";
 import { sendKeyAction } from "./send-key";
 import { SendGlyph } from "./SendGlyph";
 import { DecodeText } from "./AsciiDecode";
-import { AskPanel, useAskPresence } from "./AskPanel";
+import { AskPanel } from "./AskPanel";
 import { askAllowsText, askPlaceholder, askValueOf, canAnswer, escAction } from "./ask-flow";
 import type { AskUserPrompt } from "./ask-user";
 
@@ -242,7 +242,6 @@ export function Composer({
   ask = null,
 }: ComposerProps): React.ReactElement {
   const keyAction = sendKeyAction({ shellMode, running, kenRunning, autopilotReviewing });
-  const askPresence = useAskPresence(ask);
   const askQuestion = ask ? (ask.prompt.questions[ask.page] ?? null) : null;
   const askReady = askQuestion !== null && ask !== null && canAnswer(askQuestion, ask.picks, input);
   const askLast = ask !== null && ask.page >= ask.prompt.questions.length - 1;
@@ -360,17 +359,18 @@ export function Composer({
           />
         ) : null}
       </FloatingSurface>
-      {askPresence.shown && (
+      {/* Gone in the same commit as the answer: a panel kept for an exit fade
+          held the box tall, so the chat rose for the answer and then dropped. */}
+      {ask && (
         <AskPanel
-          prompt={askPresence.shown.prompt}
-          page={askPresence.shown.page}
-          picks={askPresence.shown.picks}
-          deferred={askPresence.shown.deferred}
-          kenLeft={askPresence.shown.kenLeft}
-          onPick={askPresence.shown.onPick}
-          onClose={askPresence.shown.onClose}
+          prompt={ask.prompt}
+          page={ask.page}
+          picks={ask.picks}
+          deferred={ask.deferred}
+          kenLeft={ask.kenLeft}
+          onPick={ask.onPick}
+          onClose={ask.onClose}
           closesOnEsc={askEsc === "close"}
-          leaving={askPresence.leaving}
         />
       )}
       {/* An answer carries no attachments, files, skills or picked element. */}

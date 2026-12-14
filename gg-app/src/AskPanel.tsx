@@ -1,11 +1,7 @@
-import { useEffect, useState } from "react";
 import { Badge } from "./Badge";
 import { SolarIcon } from "./SolarIcon";
 import { askValueOf } from "./ask-flow";
 import type { AskUserPrompt } from "./ask-user";
-
-/** `.ask-panel.leaving`'s fade: equal to `--dur-exit` in App.css; scripts/motion-tokens.test.mjs enforces it. */
-const EXIT_MS = 120;
 
 export interface AskPanelProps {
   prompt: AskUserPrompt;
@@ -20,23 +16,6 @@ export interface AskPanelProps {
   closesOnEsc: boolean;
 }
 
-/**
- * Keeps the last open question on screen for its exit fade after it closes.
- * `T` is whatever the panel needs to draw that question.
- */
-export function useAskPresence<T>(ask: T | null): { shown: T | null; leaving: boolean } {
-  const [last, setLast] = useState<T | null>(ask);
-  if (ask !== null && ask !== last) setLast(ask);
-  const open = ask !== null;
-  useEffect(() => {
-    if (open) return;
-    const timer = setTimeout(() => setLast(null), EXIT_MS);
-    return () => clearTimeout(timer);
-  }, [open]);
-  if (ask !== null) return { shown: ask, leaving: false };
-  return { shown: last, leaving: last !== null };
-}
-
 /** The open `ask_user` question, drawn at the top of the message box. */
 export function AskPanel({
   prompt,
@@ -47,8 +26,7 @@ export function AskPanel({
   onPick,
   onClose,
   closesOnEsc,
-  leaving = false,
-}: AskPanelProps & { leaving?: boolean }): React.ReactElement | null {
+}: AskPanelProps): React.ReactElement | null {
   const total = prompt.questions.length;
   const question = prompt.questions[Math.min(page, total - 1)];
   if (!question) return null;
@@ -56,11 +34,10 @@ export function AskPanel({
   const options = question.options ?? [];
   return (
     <div
-      className={`ask-panel${leaving ? " leaving" : ""}`}
+      className="ask-panel"
       role="group"
       aria-label="GG Coder needs your answer"
       data-ask-prompt={prompt.id}
-      inert={leaving}
     >
       <div className="ask-panel-head">
         <span className="ask-panel-label">Question</span>

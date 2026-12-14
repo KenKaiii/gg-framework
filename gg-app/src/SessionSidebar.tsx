@@ -39,6 +39,8 @@ import { useSidebarFrost } from "./sidebar-frost";
 import { SolarIcon } from "./SolarIcon";
 import { SideTop } from "./SideTop";
 import type { ModeRow, SidebarProject, SidebarSession, SidebarView } from "./useWindowSessions";
+import type { PlayChannelState, PlayCritter } from "./agent";
+import type { HomeGroup } from "./home-recents";
 import { RowsSkeleton } from "./Skeleton";
 import { usePinDrag, type PinHandleProps, type PinItemProps } from "./usePinDrag";
 import { useSidebarGlide } from "./sidebar-glide";
@@ -76,6 +78,10 @@ export interface SessionSidebarProps {
     readonly error: string | null;
   };
   readonly onSession: (session: SidebarSession, project: SidebarProject) => void;
+  /** Home: each mode's latest work, listed in place of the view's own list. */
+  readonly home?: readonly HomeGroup[];
+  /** Home's Play rows: continue that channel. */
+  readonly onChannel?: (channel: PlayChannelState) => void;
   /** The pointer came to rest on (or focus moved to) a session: it may be opened next. */
   readonly onSessionIntent?: (session: SidebarSession, project: SidebarProject) => void;
   /** Start a new session in this project (its +, its menu, a project with none yet). */
@@ -124,6 +130,7 @@ const SHOWN_WORD: ReadonlySet<SidebarSession["status"]> = new Set([
 function SessionRow({
   session,
   lead,
+  face,
   pin,
   marked: selected = false,
   onClick,
@@ -134,6 +141,8 @@ function SessionRow({
   readonly session: SidebarSession;
   /** Its project, for a row listed away from it (Pinned, Now): the critter leads the row. */
   readonly lead?: SidebarProject;
+  /** Leads the row in place of the project's critter (a Play channel's captain). */
+  readonly face?: PlayCritter;
   /** Listed in Pinned: it can be dragged (or Alt+Up/Down) into a new place. */
   readonly pin?: { readonly item: PinItemProps; readonly handle: PinHandleProps };
   /** Selected with ⌘/Ctrl- or Shift-click, for an action on several at once. */
@@ -196,9 +205,9 @@ function SessionRow({
         if (!event.defaultPrevented) pin?.handle.onKeyDown(event);
       }}
     >
-      {lead && (
+      {(face || lead) && (
         <span className="srow-lead" aria-hidden="true">
-          <DotCritter critter={dotLookFor(lead.path)} size={14} seed={lead.path} />
+          <DotCritter critter={face ?? dotLookFor(lead!.path)} size={14} seed={lead?.path} />
         </span>
       )}
       <FadeSwap swapKey={session.title} className="t trunc">
@@ -420,6 +429,8 @@ export const SessionSidebar = memo(function SessionSidebar({
   projects,
   loading,
   onSession,
+  home,
+  onChannel,
   onSessionIntent,
   onProject,
   onAllSessions,
@@ -448,8 +459,8 @@ export const SessionSidebar = memo(function SessionSidebar({
   // Rows glide to their new places instead of jumping; a search just filters.
   // A list's first rows landing (in place of its loading skeleton) fade in as
   // one, like another mode's list: never row by row.
-  const listLoading = view === "code" ? loading : !modeList || modeList.loading;
-  const listKey = `${view}:${listLoading ? "loading" : "ready"}`;
+  const listLoading = home || view === "code" ? loading : !modeList || modeList.loading;
+  const listKey = `${home ? "home" : view}:${listLoading ? "loading" : "ready"}`;
   useSidebarGlide(scrollRef, query.trim() === "", listKey);
   const { folded, toggle } = useFolded(FOLDED_KEY);
   const depths = useSidebarDepths();
@@ -1360,7 +1371,52 @@ export const SessionSidebar = memo(function SessionSidebar({
         }}
       />
       <div className="side-scroll" ref={scrollRef}>
-        {view !== "code" ? (
+        {home ? (
+          loading && home.length === 0 ? (
+            <RowsSkeleton className="side-skeleton" rows={4} label="Loading sessions…" />
+          ) : home.length === 0 ? (
+            <p className="side-note">{query ? "Nothing matches." : "No sessions yet."}</p>
+          ) : (
+            home.map(({ mode, label, rows }) => {
+              const id = `side-home-${mode}`;
+              return (
+                <Fragment key={mode}>
+                  <SectionLabel
+                    label={label}
+                    glide={`home:${mode}`}
+                    open={sectionOpen(`home:${mode}`)}
+                    controls={id}
+                    onToggle={() => sections.toggle(`home:${mode}`)}
+                  />
+                  <FoldGroup
+                    open={sectionOpen(`home:${mode}`)}
+                    id={id}
+                    data-glide-scope={`home:${mode}`}
+                    role="group"
+                    aria-label={label}
+                  >
+                    {rows.map(({ session, project, channel }) => (
+                      <SessionRow
+                        key={session.key}
+                        session={session}
+                        lead={mode === "code" ? project : undefined}
+                        face={channel?.lead.critter}
+                        onClick={() =>
+                          channel ? onChannel?.(channel) : onSession(session, project)
+                        }
+                        onIntent={
+                          channel || !onSessionIntent
+                            ? undefined
+                            : () => onSessionIntent(session, project)
+                        }
+                      />
+                    ))}
+                  </FoldGroup>
+                </Fragment>
+              );
+            })
+          )
+        ) : view !== "code" ? (
           <>
             {pinnedSection(modePinned)}
             {customSections(modeSections)}

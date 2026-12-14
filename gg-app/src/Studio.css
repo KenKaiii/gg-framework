@@ -2110,6 +2110,11 @@ html.pin-grabbing * {
 :root.platform-macos[data-theme="light"] {
   --glass: color-mix(in srgb, #eef1f4 35%, transparent);
 }
+/* The panel as it reads on that glass over a dark desktop: lighter than on the
+   opaque glass, so dialogs and other solid panels match the see-through ones. */
+:root.platform-macos:not([data-theme="light"]) {
+  --panel-solid: #2d2d2f;
+}
 :root.platform-macos,
 :root.platform-macos body,
 :root.platform-macos #root {
@@ -3930,9 +3935,6 @@ textarea.modal-input {
   padding: var(--space-2) var(--space-2) var(--space-5);
   border-bottom: 1px solid rgb(var(--ink-rgb) / 0.08);
   animation: fade-in var(--dur-row) var(--ease-out) both;
-}
-.ask-panel.leaving {
-  animation: fade-out var(--dur-exit) var(--ease-in) both;
 }
 .ask-panel-head {
   display: flex;

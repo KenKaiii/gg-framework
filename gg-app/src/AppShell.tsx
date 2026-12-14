@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ShellHeadContext } from "./shell-head";
-import { IconRail, NEW_LABEL, type IconRailProps } from "./IconRail";
+import { IconRail, NEW_LABEL, type IconRailProps, type RailPlace } from "./IconRail";
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
+import type { SidebarView } from "./useWindowSessions";
 import { SolarIcon } from "./SolarIcon";
 import { AppBrand } from "./AppBrand";
 import { workspaceProductName } from "./agent";
@@ -88,6 +89,27 @@ const BRAND_NAMES = {
   play: "GG Play",
 };
 const RESERVED_NAMES = Object.values(BRAND_NAMES);
+
+// The lit rail key names the logo: the sidebar lags a switch (Home's list read GG Coder on the way to Play).
+export function brandView(
+  current: RailPlace,
+  view: SidebarView = "code",
+  list = false,
+): keyof typeof BRAND_NAMES {
+  switch (current) {
+    case "home":
+    case "play":
+    case "code":
+    case "chat":
+    case "goal":
+    case "motion":
+      return current;
+    case "new":
+      return "code";
+    default:
+      return list ? "play" : view;
+  }
+}
 
 function Brand({
   view = "code",
@@ -199,7 +221,7 @@ export function AppShell({
       newCurrent={rail.current === "new"}
     />
   );
-  const brand = <Brand view={rail.current === "home" ? "home" : list ? "play" : sidebar.view} />;
+  const brand = <Brand view={brandView(rail.current, sidebar.view, Boolean(list))} />;
   const left = (
     <div className="lcol">
       <div className="lstrip" data-tauri-drag-region>

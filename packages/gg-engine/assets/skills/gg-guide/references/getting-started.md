@@ -38,7 +38,7 @@ Every window has the same layout: a narrow icon rail on the left, the session si
 The icon rail, top to bottom (point at a button for its name):
 
 - **+**: starts something new in the mode the sidebar shows. Its name follows that mode: **New session** in Code (Code's start page), **New chat** in Chat (a fresh chat), **New goal** in Goal (the **New goal** dialog), **New video** in Motion (a fresh video session) and **New channel** in Play (the **New channel** dialog). Whenever a sidebar is beside the rail, the + moves to the top of that sidebar as a labelled row (below), so the rail's buttons never shift between screens; Settings has none (use Cmd/Ctrl+N). With the sidebar hidden, the + is back on the rail.
-- **GG Home**: the GG face takes you back to your activity, plan usage and updates without closing your session.
+- **GG Home**: the GG face takes you back to your latest work in every mode, and to updates, without closing your session.
 - The five modes:
   - **Play**: your channels, where you talk to each channel's captain and it sends work to a coder per project. See the Play section of the Chat, Motion, Goals and Play page.
   - **Code**: its start page, with your projects in the sidebar.
@@ -82,7 +82,7 @@ The session sidebar, top to bottom:
 - **Rename** gives the session a title of your own, shown in the sidebar and the session lists.
 - **Pin** moves a session, chat, goal or video into **Pinned** at the top of the sidebar. Pins are remembered on this computer. Right-clicking a goal offers **Pin**, **Open**, **Copy title** and **Delete…**, which deletes the whole goal and its conversation after you confirm (your attached folders and files aren't touched, and it can't be undone). It's greyed out while the goal is open in another window or still working.
 - **Archive** hides a session from the sidebar without deleting anything. Once something is archived, the session and project menus offer **Show archived sessions** (archived rows show dimmed) and **Hide archived sessions**.
-- **Delete…** asks first, then moves the whole conversation, with its saved images, to GG Coder's trash folder (`~/.gg/trash/sessions`). To bring it back, move its files back where they were. You can delete the session open in this window: the window first moves to a fresh session in the same folder (for a goal, to the Goals start page). It's greyed out while the session is open in another window ("Close its window first") or still working ("Stop it first").
+- **Delete…** asks first, then moves the whole conversation, with its saved images, to GG Coder's trash folder (`~/.gg/trash/sessions`). The row leaves the sidebar as soon as you confirm; if the delete fails, it comes back and a message says why. To bring a deleted session back, move its files back where they were. You can delete the session open in this window: the window goes on to the most recent other session in the same project (or chat or video list), or a new session there if there isn't one (for a goal, to the Goals start page). It's greyed out while the session is open in another window ("Close its window first") or still working ("Stop it first").
 - Opening a session keeps its done check until it starts working again, and a session's mark fades from one state to the next.
 - While you search, every match shows, even in folded projects.
 - Each open session is listed once. Its tooltip says "Open here" or "Open in another window".
@@ -124,12 +124,11 @@ Sessions open in any window show their live status, so you can see from one wind
 
 ## GG Home
 
-Click **GG Home** (the GG face) on the rail to return to the dashboard. Yaa appears above the animated WELCOME HOME heading. The two cards below use your current setup and recent work:
+Click **GG Home** (the GG face) on the rail to return to the dashboard. Yaa appears above the animated WELCOME HOME heading.
 
-- **Recent activity** counts recent sessions, goals and Play channels, not your entire history. Click **Active today**, **Working** or **Needs you** to filter the list below. **Needs you** includes questions, plans waiting for review and usage limits. Click **Clear filter** to hide the list.
-- **Plan usage** shows the percentage used and reset time for each window Claude or Kimi Code reports. Claude reports after a request. **Last known** means the figures may be out of date. For a ChatGPT plan, **Manage usage** opens ChatGPT settings. Without a supported plan you'll see connected providers or local models instead. If setup is missing, use **Choose folder** or **Connect AI**.
+On GG Home the sidebar lists the 3 most recent conversations in each mode, in the rail's order: **Play**, **Code**, **Chat**, **Goals** and **Motion**. A mode with nothing to continue isn't listed. Click a row to pick up where you left off; a session open in another window switches to that window. Click a heading to fold it away. Search in the sidebar lists every match, still grouped by mode. Plan usage is in the ring under the message box in a session.
 
-Below the cards are the installed version, **What's new** and an update button when a new version is available. Yaa changes expression on each visit and occasionally blinks, waves or nods. Choose a mode or return to a session from the sidebar.
+If setup is missing, a card offers **Choose folder** or **Connect AI**. Below it are the installed version, **What's new** and an update button when a new version is available. Yaa changes expression on each visit and occasionally blinks, waves or nods.
 
 ### Code's start page
 

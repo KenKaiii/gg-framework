@@ -160,4 +160,13 @@ describe("Composer with an open question", () => {
     expect(a.onBack).toHaveBeenCalledTimes(2);
     expect(a.onClose).not.toHaveBeenCalled();
   });
+
+  // Regression: the panel stayed for an exit fade, holding the box tall, so the
+  // chat rose for the answer and dropped once the panel left.
+  it("drops the question panel in the same render the answer is sent", () => {
+    const { rerender } = render(<Composer {...props({ ask: ask() })} />);
+    expect(screen.getByRole("group", { name: "GG Coder needs your answer" })).toBeTruthy();
+    rerender(<Composer {...props({ ask: null })} />);
+    expect(screen.queryByRole("group", { name: "GG Coder needs your answer" })).toBeNull();
+  });
 });

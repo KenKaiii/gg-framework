@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { PlayChannelState } from "./agent";
-import { homeWork, homeActivity } from "./home-recents";
+import { agoLabel, homeGroups, homeWork } from "./home-recents";
 import type { ModeRow, SidebarProject, SidebarSession } from "./useWindowSessions";
 
 const project: SidebarProject = { path: "/p", name: "P", sessions: [], busy: false };
@@ -76,18 +76,34 @@ it("uses creation when activity is missing and drops blank, archived and parked 
   expect(homeWork([], rows, [channel]).map((r) => r.title)).toEqual(["New", "Studio", "Old"]);
 });
 
-it("counts distinct recent work across the local day boundary", () => {
-  const today = new Date(2026, 2, 8).getTime();
-  const rows = [
-    row("Plan", today - 1, { status: "plan" }),
-    row("Run", today, { status: "run" }),
-    row("Limit", today + 1, { status: "limited" }),
-  ];
-  const groups = homeActivity(
-    homeWork([], [...rows, ...rows], [{ ...channel, status: "asking" }]),
-    today + 10,
+it("lists each mode's latest three in the rail's order, leaving empty modes out", () => {
+  const work = homeWork(
+    [],
+    [
+      ...[1, 2, 3, 4].map((n) => row(`Chat ${n}`, n)),
+      row("Goal", 5, { goal: true, mode: "code", path: null }),
+      row("Code", 6, { mode: "code" }),
+    ],
+    [{ ...channel, lastActiveMs: 7, status: "asking" }],
   );
-  expect(groups["Active today"].map((r) => r.title)).toEqual(["Limit", "Run"]);
-  expect(groups.Working.map((r) => r.title)).toEqual(["Run"]);
-  expect(groups["Needs you"].map((r) => r.title)).toEqual(["Limit", "Plan", "Studio"]);
+  const groups = homeGroups(work, "", 7 + 5 * 60_000);
+  expect(groups.map((g) => g.label)).toEqual(["Play", "Code", "Chat", "Goals"]);
+  expect(groups[2]!.rows.map((r) => r.session.title)).toEqual(["Chat 4", "Chat 3", "Chat 2"]);
+  expect(groups[0]!.rows[0]).toMatchObject({
+    channel: { id: "studio" },
+    session: { title: "#Studio", status: "ask", when: "5m ago", path: null },
+  });
+  // A search lists every match, still grouped by mode.
+  const found = homeGroups(work, "chat", 0);
+  expect(found.map((g) => g.label)).toEqual(["Chat"]);
+  expect(found[0]!.rows).toHaveLength(4);
+});
+
+it("words a channel's last activity as the sidecar words a session's", () => {
+  const now = 10 * 86_400_000;
+  expect(agoLabel(0, now)).toBe("");
+  expect(agoLabel(now - 30_000, now)).toBe("just now");
+  expect(agoLabel(now - 3 * 3_600_000, now)).toBe("3h ago");
+  expect(agoLabel(now - 86_400_000, now)).toBe("yesterday");
+  expect(agoLabel(now - 3 * 86_400_000, now)).toBe("3d ago");
 });

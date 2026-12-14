@@ -16,6 +16,8 @@ export function autosizeComposer(
   el: HTMLTextAreaElement | null,
   transcript: HTMLElement | null,
   pinned = false,
+  /** Land at the size with no motion: a box just mounted around a kept draft. */
+  instant = false,
 ): void {
   if (!el) return;
   // An emptied draft (every send clears it) snaps back to one line in the same
@@ -24,7 +26,7 @@ export function autosizeComposer(
   // transcript viewport grew under the new bubble, so it appeared above where
   // it rests and slid down while its own rise played, overshooting and
   // settling ("pushes up, then corrects").
-  const snap = el.value === "";
+  const snap = el.value === "" || instant;
   // That same `height: auto` collapse hands the composer's pixels back to the
   // transcript for one layout pass. If the transcript's content fits in the
   // briefly-taller viewport, the browser clamps its scrollTop toward 0; the

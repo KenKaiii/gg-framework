@@ -110,7 +110,6 @@ const MIRRORS = [
   ["TooltipLayer.tsx", "EXIT_MS", "--dur-exit", "equal"],
   ["EnhanceDissolve.tsx", "DISSOLVE_MS", "--dur-enhance-dissolve", "equal"],
   ["PlanReviewModal.tsx", "EXIT_FALLBACK_MS", "--dur-plan-out", "greater"],
-  ["AskPanel.tsx", "EXIT_MS", "--dur-exit", "equal"],
   ["animated-height.ts", "DURATION_MS", "--dur-row", "equal"],
   ["animated-height.ts", "EASING", "--ease-out", "equal"],
   ["chat-layout-motion.ts", "DURATION_MS", "--dur-row", "equal"],

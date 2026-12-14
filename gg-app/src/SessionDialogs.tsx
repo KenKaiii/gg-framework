@@ -75,52 +75,33 @@ export function RenameSessionModal({
 }
 
 /**
- * Delete a saved session: its whole conversation goes to `~/.gg/trash`, so it
- * can be brought back by moving the files out again.
+ * Confirm deleting one session. Delete closes the dialog at once: the caller
+ * hides the row and trashes it in the background (trashSessions).
  */
 export function DeleteSessionModal({
-  path,
   title,
   onClose,
-  onDone,
-  beforeDelete,
+  onConfirm,
 }: {
-  readonly path: string;
   readonly title: string;
   readonly onClose: () => void;
-  readonly onDone: () => void;
-  /** It's open here: move the window off it first, so nothing writes it again. */
-  readonly beforeDelete?: () => Promise<void>;
+  readonly onConfirm: () => void;
 }): React.ReactElement {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const remove = (): void => {
-    setBusy(true);
-    setError(null);
-    (beforeDelete?.() ?? Promise.resolve())
-      .then(() => trashSession(path))
-      .then(() => {
-        forgetSession(path);
-        markRead(path);
-        toast("Session deleted.", "success");
-        onDone();
-        onClose();
-      })
-      .catch((e: unknown) => {
-        setError(`Couldn't delete it: ${reason(e)}`);
-        setBusy(false);
-      });
-  };
   return (
     <Modal title="Delete session?" onClose={onClose}>
       <SetNote>
         {`“${title}” and its saved images leave your session lists. The files move to GG Coder's trash folder (~/.gg/trash), so you can still restore them by hand.`}
       </SetNote>
-      {error && <SetNote tone="bad">{error}</SetNote>}
       <FormActions>
         <ModalDismissButton onClick={onClose}>Cancel</ModalDismissButton>
-        <Pill primary disabled={busy} onClick={remove}>
-          {busy ? "Deleting…" : "Delete"}
+        <Pill
+          primary
+          onClick={() => {
+            onConfirm();
+            onClose();
+          }}
+        >
+          Delete
         </Pill>
       </FormActions>
     </Modal>
@@ -181,72 +162,70 @@ export interface DeleteTarget {
   readonly blocked: string | null;
 }
 
+/** What a delete did: the files trashed, and the sessions that stayed. */
+export interface TrashResult {
+  readonly deleted: readonly string[];
+  readonly failed: readonly DeleteTarget[];
+}
+
 /**
- * Delete several saved sessions: each goes to `~/.gg/trash` in turn. Ones that
- * can't go now are left and said so; if any fail, the rest still go and the
- * dialog stays open on the ones that failed.
+ * Trash sessions once their dialog has closed: the one open here is left
+ * first, then each goes in turn. A toast says how it went; it never names a
+ * session, whose title can be a whole first prompt.
  */
+export async function trashSessions(
+  targets: readonly DeleteTarget[],
+  leaveHere?: () => Promise<void>,
+): Promise<TrashResult> {
+  try {
+    if (targets.some((s) => s.here)) await leaveHere?.();
+  } catch (e: unknown) {
+    toast(`Couldn't leave the open session: ${reason(e)}`, "error");
+    return { deleted: [], failed: targets };
+  }
+  const deleted: string[] = [];
+  const failed: DeleteTarget[] = [];
+  let firstReason = "";
+  for (const s of targets) {
+    try {
+      await trashSession(s.path);
+      forgetSession(s.path);
+      markRead(s.path);
+      deleted.push(s.path);
+    } catch (e: unknown) {
+      failed.push(s);
+      firstReason ||= reason(e);
+    }
+  }
+  if (failed.length === 0)
+    toast(
+      deleted.length === 1 ? "Session deleted." : `${deleted.length} sessions deleted.`,
+      "success",
+    );
+  else
+    toast(
+      targets.length === 1
+        ? `Couldn't delete it: ${firstReason}`
+        : `Deleted ${deleted.length} of ${targets.length}. Couldn't delete the rest: ${firstReason}`,
+      "error",
+    );
+  return { deleted, failed };
+}
+
+/** Confirm deleting several sessions; blocked ones are named and left alone. */
 export function DeleteSessionsModal({
   sessions,
   onClose,
-  onDone,
-  beforeDeleteHere,
+  onConfirm,
 }: {
   readonly sessions: readonly DeleteTarget[];
   readonly onClose: () => void;
-  /** Some were deleted: refresh the lists, with their paths. */
-  readonly onDone: (deleted: readonly string[]) => void;
-  /** One of them is open here: move the window off it first. */
-  readonly beforeDeleteHere?: () => Promise<void>;
+  /** The ones that can go; the caller hides and trashes them (trashSessions). */
+  readonly onConfirm: (targets: readonly DeleteTarget[]) => void;
 }): React.ReactElement {
   const skipped = sessions.filter((s) => s.blocked !== null);
-  const [left, setLeft] = useState<readonly DeleteTarget[]>(() =>
-    sessions.filter((s) => s.blocked === null),
-  );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const left = sessions.filter((s) => s.blocked === null);
   const n = left.length;
-  const remove = async (): Promise<void> => {
-    setBusy(true);
-    setError(null);
-    const failed: DeleteTarget[] = [];
-    const deleted: string[] = [];
-    let firstReason = "";
-    try {
-      if (left.some((s) => s.here)) await beforeDeleteHere?.();
-    } catch (e: unknown) {
-      setError(`Couldn't leave the open session: ${reason(e)}`);
-      setBusy(false);
-      return;
-    }
-    for (const s of left) {
-      try {
-        await trashSession(s.path);
-        forgetSession(s.path);
-        markRead(s.path);
-        deleted.push(s.path);
-      } catch (e: unknown) {
-        failed.push(s);
-        firstReason ||= reason(e);
-      }
-    }
-    if (deleted.length > 0) onDone(deleted);
-    if (failed.length === 0) {
-      toast(
-        deleted.length === 1 ? "Session deleted." : `${deleted.length} sessions deleted.`,
-        "success",
-      );
-      onClose();
-      return;
-    }
-    setLeft(failed);
-    setError(
-      `Deleted ${deleted.length} of ${deleted.length + failed.length}. Couldn't delete ${failed
-        .map((s) => `“${s.title}”`)
-        .join(", ")}: ${firstReason}`,
-    );
-    setBusy(false);
-  };
   const named = n === 1 ? `“${left[0]!.title}”` : `These ${n} sessions`;
   return (
     <Modal title={n === 1 ? "Delete session?" : `Delete ${n} sessions?`} onClose={onClose}>
@@ -264,11 +243,17 @@ export function DeleteSessionsModal({
             .join(", ")}.`}
         </SetNote>
       )}
-      {error && <SetNote tone="bad">{error}</SetNote>}
       <FormActions>
         <ModalDismissButton onClick={onClose}>Cancel</ModalDismissButton>
-        <Pill primary disabled={busy || n === 0} onClick={() => void remove()}>
-          {busy ? "Deleting…" : error ? "Try again" : n === 1 ? "Delete" : `Delete ${n}`}
+        <Pill
+          primary
+          disabled={n === 0}
+          onClick={() => {
+            onConfirm(left);
+            onClose();
+          }}
+        >
+          {n === 1 ? "Delete" : `Delete ${n}`}
         </Pill>
       </FormActions>
     </Modal>

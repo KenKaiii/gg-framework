@@ -28,11 +28,6 @@
   letter-spacing: -0.02em;
   color: var(--bright);
 }
-.home-cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-6);
-}
 .home-card {
   display: flex;
   flex-direction: column;
@@ -43,103 +38,8 @@
   color: var(--text-muted);
   padding: var(--space-8) var(--space-10) var(--space-10);
 }
-.home-activity {
-  overflow: hidden;
-}
-.home-totals {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-1);
-  margin-inline: calc(-1 * var(--space-5));
-  margin-block: auto;
-}
-.studio-home :is(.home-card, .home-results) button:where(:not(.cs-pill)) {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  border-radius: var(--radius-button);
-  font: inherit;
-  cursor: pointer;
-}
-.studio-home button:disabled {
-  cursor: default;
-}
-.home-totals button {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-1);
-  padding: var(--space-3) 0;
-}
-.home-totals b {
-  font-size: var(--fs-pixel);
-  font-weight: 500;
-  letter-spacing: -0.04em;
-  line-height: 1.2;
-  color: var(--bright);
-}
 .home-usage > .cs-pill {
   align-self: flex-start;
-}
-.studio-home header button {
-  display: flex;
-  align-items: center;
-  padding: var(--space-3);
-}
-.home-provider {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  font-weight: 500;
-  color: var(--text);
-}
-.home-provider > :last-child:not(.pmark) {
-  margin-left: auto;
-}
-.home-provider > span:last-child:not(.pmark) {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  font-weight: 400;
-}
-.home-plan {
-  display: grid;
-  gap: var(--space-6);
-}
-.home-limit {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: baseline;
-  font-size: var(--fs-sm);
-}
-.home-limit b {
-  color: var(--text);
-  font-weight: 500;
-}
-.home-reset {
-  margin-left: auto;
-}
-.home-gauge {
-  width: 100%;
-  height: var(--space-4);
-  background: var(--wash-strong);
-  color: var(--bright);
-  mask-image: repeating-linear-gradient(
-    to right,
-    currentColor 0 calc(2.5% - 2px),
-    transparent 0 2.5%
-  );
-}
-.home-gauge i {
-  display: block;
-  height: 100%;
-  background: currentColor;
-  color: var(--bright);
-}
-.home-gauge [data-tone="warn"] {
-  color: var(--warning);
-}
-.home-gauge [data-tone="full"] {
-  color: var(--error);
 }
 .home-updates {
   display: flex;
@@ -156,63 +56,8 @@
 .home-updates .ghost-link:hover {
   text-decoration: underline;
 }
-.home-results {
-  margin-top: calc(var(--space-12) + var(--space-4));
-}
-.home-results header {
-  margin-bottom: var(--space-4);
-}
-.home-results > button {
-  display: grid;
-  grid-template-columns: auto minmax(0, 16%) minmax(0, 1fr) auto;
-  gap: var(--space-5);
-  align-items: center;
-  text-align: left;
-  width: calc(100% + var(--space-12));
-  margin-inline: calc(-1 * var(--space-6));
-  padding: var(--space-5) var(--space-6);
-  font-size: var(--fs-sm);
-}
-.home-context,
-.home-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.home-title {
-  color: var(--text);
-  font-size: var(--fs-md);
-}
-.home-when {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-}
-.studio-home
-  :is(.home-card, .home-results)
-  button:not(.cs-pill, :disabled):is(:hover, :focus-visible, [aria-pressed="true"]) {
-  background: var(--wash-strong);
-  color: var(--bright);
-}
-.studio-home button:focus-visible {
-  outline: 2px solid var(--bright);
-  outline-offset: 1px;
-}
 @container (max-width:640px) {
-  .home-cards {
-    grid-template-columns: 1fr;
-  }
   .home-content {
     max-width: 460px;
-  }
-  .home-results > button {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    row-gap: var(--space-1);
-  }
-  .home-results > button > :first-child {
-    grid-row: span 2;
-  }
-  .home-title {
-    grid-area: 1 / 2 / 2 / 4;
   }
 }

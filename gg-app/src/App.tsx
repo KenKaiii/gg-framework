@@ -201,6 +201,7 @@ import { CHAT_PHRASES, MOTION_PHRASES, PLAY_PHRASES, GOAL_WORDS } from "./AsciiH
 import { HomeView, ModeStart, type HomeCard } from "./HomeView";
 import { Pill } from "./settings-ui";
 import { StudioHome } from "./StudioHome";
+import { homeGroups, homeWork } from "./home-recents";
 import { SettingsModal } from "./SettingsModal";
 import { railStart, sessionModeOf, type EntryView } from "./app-entry-view";
 import { useShell } from "./useShell";
@@ -234,6 +235,7 @@ import {
   type ParkedSession,
   withPendingOpenRows,
   type PendingOpen,
+  type ModeRow,
   type SidebarProject,
   type SidebarSession,
   type SidebarView,
@@ -270,8 +272,17 @@ import {
   DeleteSessionModal,
   DeleteSessionsModal,
   RenameSessionModal,
+  trashSessions,
   type DeleteTarget,
 } from "./SessionDialogs";
+import {
+  hideRows,
+  hideSessions,
+  markHidden,
+  nextAfterDelete,
+  pruneHidden,
+  type HiddenSessions,
+} from "./session-deletes";
 import { recoverPromptLabel } from "./prompt-labels";
 import { playSound } from "./sounds";
 import { countPlanSteps } from "./plan-steps";
@@ -1428,11 +1439,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // Auto-grow the chat textarea, keeping the transcript's scroll position
   // intact across the measurement (see composer-autosize.ts for why both
   // halves matter).
-  const autosizeInput = useCallback(() => {
-    chatLayout.still(() =>
-      autosizeComposer(inputRef.current, scrollRef.current, stickToBottomRef.current),
-    );
-  }, [chatLayout, stickToBottomRef]);
+  const autosizeInput = useCallback(
+    (instant = false) => {
+      chatLayout.still(() =>
+        autosizeComposer(inputRef.current, scrollRef.current, stickToBottomRef.current, instant),
+      );
+    },
+    [chatLayout, stickToBottomRef],
+  );
 
   // useLayoutEffect (not useEffect) so the height is recomputed BEFORE the
   // browser paints. This matters most when the enhance animation tears down and
@@ -1495,6 +1509,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       // default and the configuration switch is unreliable, so use the HTML
       // attribute (WebKit 18+). Not in React's DOM types, hence setAttribute.
       el?.setAttribute("writingsuggestions", "false");
+      // A box mounted around a kept draft (back from Home, a picker or another
+      // session) starts one line tall: `input` didn't change, so the effect
+      // above won't size it. Size it now, before the dock is measured.
+      if (el?.value && el.clientWidth > 0) autosizeInput(true);
       inputRoRef.current?.observer.disconnect();
       inputRoRef.current?.cancel();
       inputRoRef.current = null;
@@ -3707,6 +3725,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           setPickerFor(null);
           setSettingsOpen(false);
           resetForChosenProject();
+          // Its own list (and rail key and name) while it loads, not the one it left.
+          setLoadingView(mode);
         }),
       )
       .catch((e: unknown) => {
@@ -4152,6 +4172,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           setShowPicker(false);
           setSettingsOpen(false);
           resetForChosenProject();
+          setLoadingView("code");
         }),
       )
       .catch((e: unknown) => {
@@ -4248,13 +4269,30 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       setPendingOpen(null);
   }, [pendingOpen, sidebarData.projects, modeList.rows]);
   const marks = useSessionMarks();
+  // Deleted here: hidden from every list at once, not when the lists next load.
+  const [hiddenSessions, setHiddenSessions] = useState<HiddenSessions>(() => new Map());
+  useEffect(() => {
+    setHiddenSessions((hidden) =>
+      pruneHidden(hidden, {
+        projects: [sidebarData.projects, sidebarData.homeProjects],
+        rows: [modeList.rows, modeList.homeRows],
+      }),
+    );
+  }, [sidebarData.projects, sidebarData.homeProjects, modeList.rows, modeList.homeRows]);
   const sideProjects = useMemo(
-    () => withPendingOpen(withParkedNew(sidebarData.projects, parkedNew, marks), pendingOpen),
-    [sidebarData.projects, parkedNew, pendingOpen, marks],
+    () =>
+      hideSessions(
+        withPendingOpen(withParkedNew(sidebarData.projects, parkedNew, marks), pendingOpen),
+        hiddenSessions,
+      ),
+    [sidebarData.projects, parkedNew, pendingOpen, marks, hiddenSessions],
   );
   const sideModeList = useMemo(
-    () => ({ ...modeList, rows: withPendingOpenRows(modeList.rows, pendingOpen) }),
-    [modeList, pendingOpen],
+    () => ({
+      ...modeList,
+      rows: hideRows(withPendingOpenRows(modeList.rows, pendingOpen), hiddenSessions),
+    }),
+    [modeList, pendingOpen, hiddenSessions],
   );
   const unreadSnapshot = useUnreadSnapshot();
   const unreadViews = useMemo(
@@ -4548,12 +4586,63 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     });
   // Deleting this window's own session: release its file, then go Home. The
   // empty session that takes its place stays unlisted, so nothing replaces it.
-  const leaveSession = async (): Promise<void> => {
+  // On screen, the window goes on to the newest other session in the same
+  // project (or chat or video list), else a new one there. Under Home or a
+  // picker it stays put, with no session open.
+  const leaveSession = async (deleting: ReadonlySet<string>): Promise<void> => {
     if (!state?.cwd) return;
-    await selectWorkspace(workspaceMode, state.cwd, undefined, state.chatAgent ?? "general");
+    const cwd = state.cwd;
+    const view = sessionModeOf({ goal: stateGoal, play: statePlay, mode: state.mode });
+    const onScreen = !needsProject && !showPicker && !settingsOpen;
+    if (onScreen && (view === "code" || view === "chat" || view === "motion")) {
+      const rows: ModeRow[] =
+        view === "code"
+          ? sidebarData.projects.flatMap((project) =>
+              project.sessions.map((session) => ({ session, project })),
+            )
+          : modeList.rows;
+      const next = nextAfterDelete(rows, cwd, deleting);
+      if (next) {
+        await openHere(next.session, next.project);
+        return;
+      }
+      await selectWorkspace(workspaceMode, cwd, undefined, state.chatAgent ?? "general");
+      showScreen(() => {
+        setShowPicker(false);
+        setSettingsOpen(false);
+        resetForChosenProject();
+      });
+      return;
+    }
+    await selectWorkspace(workspaceMode, cwd, undefined, state.chatAgent ?? "general");
+    // Neither the deleted session nor the blank one in its place is the mode's to go back to.
+    delete lastSessions.current[view];
     leaveToEntry("home");
   };
   const leaveDeletedGoal = (): void => leaveToEntry("goals");
+  // Delete closes its dialog at once: the rows leave now, the files go after.
+  // A delete that fails brings its rows back, and its toast says why.
+  const deleteSessions = (targets: readonly DeleteTarget[]): void => {
+    const keys = targets.map((t) => sessionKey(t.path));
+    // A mode's key must not reopen a deleted session: it came back blank.
+    for (const [mode, last] of Object.entries(lastSessions.current))
+      if (last && keys.includes(sessionKey(last.sessionPath)))
+        delete lastSessions.current[mode as StartMode];
+    setHiddenSessions((hidden) => markHidden(hidden, keys, false));
+    void trashSessions(targets, () => leaveSession(new Set(keys))).then(({ deleted, failed }) => {
+      setHiddenSessions((hidden) =>
+        markHidden(
+          markHidden(hidden, deleted.map(sessionKey), true),
+          failed.map((t) => sessionKey(t.path)),
+          null,
+        ),
+      );
+      if (deleted.length === 0) return;
+      // Leaving one parked it as an unsent row; the file is gone now, so is the row.
+      setParkedNew((p) => deleted.reduce(withoutParked, p));
+      setHomeRefreshSignal((n) => n + 1);
+    });
+  };
   // The same creation dialogs work over a fresh window, a picker or a live session.
   const closeNewDialog = (): void => setNewDialog(null);
   const newDialogEl =
@@ -4570,6 +4659,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               setShowPicker(false);
               setPickerFor(null);
               resetForChosenProject();
+              setLoadingView("goal");
             })
           }
         />
@@ -4601,11 +4691,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       <DeleteSessionsModal
         sessions={sessionDialog.sessions}
         onClose={() => setSessionDialog(null)}
-        onDone={(deleted) => {
-          setParkedNew((p) => deleted.reduce(withoutParked, p));
-          setHomeRefreshSignal((n) => n + 1);
-        }}
-        beforeDeleteHere={leaveSession}
+        onConfirm={deleteSessions}
       />
     ) : sessionDialog.kind === "delete-goal" ? (
       <DeleteGoalModal
@@ -4626,23 +4712,52 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       />
     ) : (
       <DeleteSessionModal
-        path={sessionDialog.path}
         title={sessionDialog.title}
         onClose={() => setSessionDialog(null)}
-        onDone={() => {
-          // Leaving it parked it as an unsent row; the file is gone now, so is the row.
-          setParkedNew((p) => withoutParked(p, sessionDialog.path));
-          setHomeRefreshSignal((n) => n + 1);
-        }}
-        beforeDelete={sessionDialog.here ? leaveSession : undefined}
+        onConfirm={() =>
+          deleteSessions([
+            {
+              path: sessionDialog.path,
+              title: sessionDialog.title,
+              here: sessionDialog.here === true,
+              blocked: null,
+            },
+          ])
+        }
       />
     );
+  // Home's sidebar: each mode's latest work, to continue from one place.
+  const homeChannels = play.state?.channels;
+  const homeSide = useMemo(
+    () =>
+      homeShown
+        ? homeGroups(
+            homeWork(
+              hideSessions(sidebarData.homeProjects, hiddenSessions),
+              hideRows(modeList.homeRows, hiddenSessions),
+              homeChannels ?? [],
+            ),
+            sideQuery,
+            Date.now(),
+          )
+        : undefined,
+    [
+      homeShown,
+      sidebarData.homeProjects,
+      modeList.homeRows,
+      hiddenSessions,
+      homeChannels,
+      sideQuery,
+    ],
+  );
   const sidebarProps = useStableProps<SessionSidebarProps>({
     view: sidebarView,
     modeList: sideModeList,
     projects: sideProjects,
     loading: sidebarData.loading,
     onSession: onSidebarSession,
+    home: homeSide,
+    onChannel: openPlayChannel,
     onSessionIntent: (session, project) => {
       const intent = ++warmIntent.current;
       if (!session.path || session.here || session.windowLabel || session.goal) return;
@@ -4863,11 +4978,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
 
   const home = (
     <StudioHome
-      projects={sidebarData.homeProjects}
-      modes={modeList.homeRows}
-      channels={play.state?.channels}
-      onSession={onSidebarSession}
-      onChannel={openPlayChannel}
       appUpdate={appUpdate}
       sources={setup.sources}
       onProviders={() => openSettings("providers")}

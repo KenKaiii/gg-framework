@@ -1,8 +1,8 @@
 import type { PlayChannelState, SessionStatus } from "./agent";
-import { needsYou } from "./session-status";
+import type { StartMode } from "./IconRail";
 import { sessionKey } from "./session-marks";
 import { sessionView } from "./sidebar-routing";
-import type { ModeRow, SidebarProject, SidebarView } from "./useWindowSessions";
+import type { ModeRow, SidebarProject, SidebarSession, SidebarView } from "./useWindowSessions";
 
 type Recent = {
   key: string;
@@ -56,11 +56,69 @@ export function homeWork(
   return [...items.values()].sort((a, b) => b.at - a.at);
 }
 
-export function homeActivity(work: readonly Recent[], now: number) {
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
-  return {
-    "Active today": work.filter((item) => item.at >= midnight && item.at <= now),
-    Working: work.filter((item) => item.status === "run"),
-    "Needs you": work.filter((item) => needsYou(item.status) || item.status === "limited"),
-  };
+/** The order Home's sidebar lists the modes in: the rail's. */
+const HOME_MODES: readonly (readonly [StartMode, string])[] = [
+  ["play", "Play"],
+  ["code", "Code"],
+  ["chat", "Chat"],
+  ["goal", "Goals"],
+  ["motion", "Motion"],
+];
+/** How many of each mode's latest Home lists. */
+const HOME_PER_MODE = 3;
+
+/** One row in Home's sidebar: a session (or goal) to continue, or a Play channel. */
+export interface HomeRow {
+  readonly session: SidebarSession;
+  readonly project: SidebarProject;
+  readonly channel: PlayChannelState | null;
+}
+export interface HomeGroup {
+  readonly mode: StartMode;
+  readonly label: string;
+  readonly rows: readonly HomeRow[];
+}
+
+/** Pure: "5m ago", as the sidecar words a session's last activity. */
+export function agoLabel(at: number, now: number): string {
+  if (!at) return "";
+  const mins = Math.floor((now - at) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "yesterday" : `${days}d ago`;
+}
+
+/**
+ * Pure: Home's sidebar, each mode's latest work in the rail's order. A mode
+ * with nothing to continue is left out; a search lists every match.
+ */
+export function homeGroups(work: readonly Recent[], query: string, now: number): HomeGroup[] {
+  const q = query.trim().toLowerCase();
+  return HOME_MODES.flatMap(([mode, label]) => {
+    const found = work.filter(
+      (item) => item.mode === mode && (!q || item.title.toLowerCase().includes(q)),
+    );
+    const rows = (q ? found : found.slice(0, HOME_PER_MODE)).map((item): HomeRow => {
+      if (item.mode !== "play") return { ...item.row, channel: null };
+      const { channel } = item;
+      return {
+        channel,
+        project: { name: channel.name, path: channel.dir, sessions: [], busy: false },
+        session: {
+          key: item.key,
+          title: `#${channel.name}`,
+          path: null,
+          status: item.status,
+          windowLabel: null,
+          here: false,
+          mode: "code",
+          when: agoLabel(item.at, now),
+        },
+      };
+    });
+    return rows.length ? [{ mode, label, rows }] : [];
+  });
 }
