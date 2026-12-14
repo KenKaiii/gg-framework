@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.1.7
+
+### Patch Changes
+
+- Fix long sessions' `/history` reply being cut into `[TRUNCATED]` rows, which crashed the desktop app's tool blocks; update the gg-guide for the tray's new mode items and the removed Remote toggle
+  - @kenkaiiii/gg-ai@8.1.7
+  - @kenkaiiii/gg-agent@8.1.7
+  - @kenkaiiii/gg-core@8.1.7
+  - @kenkaiiii/gg-engine@8.1.7
+  - @kenkaiiii/gg-protocol@8.1.7
+
 ## 8.1.6
 
 ### Patch Changes
