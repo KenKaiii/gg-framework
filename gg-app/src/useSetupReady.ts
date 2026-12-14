@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { error as logError } from "@tauri-apps/plugin-log";
-import { getServeStatus, getSettings, modelSources, setRemoteActive, waitForReady } from "./agent";
+import { getSettings, modelSources } from "./agent";
 
 // A failed setup check is retried on the next focus.
 function logSetupCheckFailure(e: unknown): Promise<void> {
@@ -31,11 +31,6 @@ export function useSetupReady(refreshSignal = 0): {
     // an older sidecar.
     setFolderSet(settings?.configured ?? Boolean(settings?.projectsRoot));
     setSources(connected);
-    // Keep the tray's Remote label in step with the sidecar. Best-effort.
-    void waitForReady()
-      .then(() => getServeStatus())
-      .then((serve) => void setRemoteActive(serve.running))
-      .catch(() => {});
   }, []);
 
   useEffect(() => {

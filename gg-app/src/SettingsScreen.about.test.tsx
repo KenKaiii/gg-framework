@@ -18,7 +18,6 @@ vi.mock("./agent", () => ({
   getServeStatus: vi.fn(() => Promise.resolve({ running: false, configured: false })),
   startServe: vi.fn(),
   stopServe: vi.fn(),
-  setRemoteActive: vi.fn(),
   getPhoneStatus: () => Promise.resolve({ relay: null, online: false, phones: [], pairing: null }),
 }));
 

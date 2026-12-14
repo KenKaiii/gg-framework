@@ -182,12 +182,14 @@ In an empty code session:
 - While sessions are live, the menu starts with up to eight of them: "Needs you · <title>" for ones waiting on you, then "Running · <title>" for ones working. Click one to bring its window forward, or to open a session working in the background in a new window. On macOS the number of live sessions shows next to the icon.
 - The menu items, top to bottom:
   - "Update now → v<version>" (only when an update is available; installs it and restarts)
-  - "New chat session" (opens a fresh chat)
+  - "Open Play" (opens Play, in the channel you were last in)
   - "New code session" (opens Code's start page)
-  - "Remote" (turns Remote, the Telegram connection, on; reads "Remote · Turn off" while it's running, and then turns it off)
-  - "Settings" (opens Settings)
+  - "New chat" (opens a fresh chat)
+  - "New goal" (opens the goals list with the New goal dialog)
+  - "New Motion video" (opens a fresh Motion session)
+  - "Settings" (opens the Settings page)
   - "Quit GG Coder" (quits the app; asks first if an agent is still working)
-- With exactly one window open, the new-session items use it. With several open, they open a new window so no one's work is replaced. If no window is open, one is opened.
+- With exactly one window open, the Play and new items use it. With several open, they open a new window so no one's work is replaced. If no window is open, one is opened.
 
 ## Updates
 
@@ -324,7 +326,7 @@ Q: The text is too small. How do I zoom?
 A: Press Cmd/Ctrl + = to zoom in, Cmd/Ctrl + - to zoom out and Cmd/Ctrl + 0 to reset. Every window uses the same zoom.
 
 Q: What's in the menu-bar icon?
-A: Your live sessions first ("Needs you" or "Running", click one to open it), then "New chat session", "New code session", "Remote" (on/off), "Settings", "Quit GG Coder", and "Update now" when an update is out. There is no tray icon on Linux.
+A: Your live sessions first ("Needs you" or "Running", click one to open it), then "Open Play", "New code session", "New chat", "New goal", "New Motion video", "Settings", "Quit GG Coder", and "Update now" when an update is out. There is no tray icon on Linux.
 
 Q: How do I stop the notifications?
 A: **Settings** › **General** › **Effects**, then turn off the **Notifications** switch.

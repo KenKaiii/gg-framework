@@ -2625,7 +2625,8 @@ export async function runningAgentCount(): Promise<number> {
 // ── macOS menu-bar tray ────────────────────────────────────────────────────
 
 /** An action picked from the macOS menu-bar menu. */
-export type TrayIntent = "update" | "new-chat" | "new-code" | "remote" | "settings";
+export type TrayIntent =
+  "update" | "settings" | "play" | "new-code" | "new-chat" | "new-goal" | "new-motion";
 
 /**
  * Subscribe THIS window to tray actions routed to it. Returns an unlisten fn.
@@ -2667,18 +2668,6 @@ export async function setTrayBackground(sessions: readonly BackgroundSession[]):
     await invoke("set_tray_background", { sessions });
   } catch (e) {
     await logError(`set_tray_background failed: ${String(e)}`);
-  }
-}
-
-/**
- * Tell the tray whether Remote (the Telegram serve loop) is running, so its menu
- * item reads "Remote" or "Remote · Turn off".
- */
-export async function setRemoteActive(active: boolean): Promise<void> {
-  try {
-    await invoke("set_remote_active", { active });
-  } catch (e) {
-    await logError(`set_remote_active failed: ${String(e)}`);
   }
 }
 

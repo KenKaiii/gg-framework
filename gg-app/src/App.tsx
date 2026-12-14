@@ -203,7 +203,6 @@ import { HomeView, ModeStart, type HomeCard } from "./HomeView";
 import { Pill } from "./settings-ui";
 import { StudioHome } from "./StudioHome";
 import { homeGroups, homeWork } from "./home-recents";
-import { SettingsModal } from "./SettingsModal";
 import { railStart, sessionModeOf, type EntryView } from "./app-entry-view";
 import { useShell } from "./useShell";
 import { AppShell } from "./AppShell";
@@ -964,16 +963,28 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [removingFolder, setRemovingFolder] = useState<string | null>(null);
   const [newSessionBusy, setNewSessionBusy] = useState(false);
   const { exporting, exportTranscript } = useTranscriptExport();
-  const {
-    appUpdate,
-    showTraySettings,
-    homeRefreshSignal,
-    setHomeRefreshSignal,
-    closeTraySettings,
-  } = useTrayIntents({
+  const { appUpdate, homeRefreshSignal, setHomeRefreshSignal } = useTrayIntents({
     // Called only after mount, once these (below) exist.
-    onNewChat: () => openFresh("chat"),
-    onNewCode: () => showCodeHome(),
+    onStart: (mode) => {
+      shell.closePeek();
+      setHomeBrowsing(false);
+      if (mode === "play") {
+        openPlay();
+        return;
+      }
+      setPlayOpening(false);
+      leavingPlayRef.current = playOn;
+      if (mode === "code") showCodeHome();
+      else if (mode === "goal") {
+        // The goals list behind the New goal dialog, as the rail's Goal key shows it.
+        showGoals();
+        setNewDialog("goal");
+      } else openFresh(mode);
+    },
+    onSettings: () => {
+      shell.closePeek();
+      if (!settingsShown) openSettings();
+    },
   });
   // Initialize-git modal (shown via the top-right button when not yet a repo).
   const [showInitGit, setShowInitGit] = useState(false);
@@ -5102,7 +5113,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               )
             ),
           )}
-          {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
           {sessionDialogEl}
           {newDialogEl}
           <Toaster />
@@ -5128,7 +5138,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               onClose={closeSettings}
             />,
           )}
-          {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
           {sessionDialogEl}
           {newDialogEl}
           <Toaster />
@@ -5181,7 +5190,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               codeHome
             ),
           )}
-          {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
           {sessionDialogEl}
           {newDialogEl}
           {/* Tray Settings can toast a save failure over the picker. */}
@@ -6007,7 +6015,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         {/* Settings reached from the menu-bar tray. Rendered in every view branch
           (Home, picker, workspace) because the tray targets a WINDOW and can't
           know which of the three it is showing. */}
-        {showTraySettings && <SettingsModal onClose={closeTraySettings} />}
         {sessionDialogEl}
         {newDialogEl}
 

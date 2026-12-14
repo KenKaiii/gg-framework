@@ -340,7 +340,6 @@ pub fn run() {
             close_guard::quit_app,
             close_guard::running_agent_count,
             tray::set_update_available,
-            tray::set_remote_active,
             tray::set_tray_background
         ])
         .setup(|app| {

@@ -249,7 +249,6 @@ const COVERAGE: Record<string, string> = {
   "thinking-display": "models-and-sign-in.md",
   // settings.md
   SettingsScreen: "settings.md",
-  SettingsModal: "settings.md",
   SettingsTabBar: "settings.md",
   GeneralPage: "settings.md",
   RemotePage: "settings.md",

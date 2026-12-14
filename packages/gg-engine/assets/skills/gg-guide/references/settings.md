@@ -3,7 +3,6 @@
 ## Contents
 
 - Opening Settings
-- The tray Settings dialog
 - General
 - AI Providers
 - Phone
@@ -16,7 +15,7 @@ Settings is where you set up GG Coder: how it looks, sounds and behaves, your pr
 
 ## Opening Settings
 
-- Click **Settings** at the bottom of the icon rail on the left of any window. On macOS and Windows the tray menu also has a **Settings** item.
+- Click **Settings** at the bottom of the icon rail on the left of any window. On macOS and Windows the tray menu also has a **Settings** item, which opens the same page.
 - Settings fills the window. The icon rail stays on the left, and beside it the Settings list takes the place of the session sidebar: **Settings** at the top, a **Search** field (**Search settings**) that filters the list, then the pages in groups:
   - **App**: **General**, **Phone**
   - **Agent**: **AI Providers**, **MCP**
@@ -28,12 +27,6 @@ Settings is where you set up GG Coder: how it looks, sounds and behaves, your pr
 - Click **Back** (the arrow at the top of the list) to return to where you were, or use any button on the icon rail. Home then re-checks your folder and providers.
 - Settings has no sidebar toggle; its list always shows.
 - GG Coder opens Settings for you when something is missing. Starting a session without a project folder shows "Set a workspace folder first." and opens General. With no AI provider connected it shows "Connect an AI provider first." and opens AI Providers.
-
-## The tray Settings dialog
-
-- On macOS and Windows, the menu-bar (tray) menu has a **Settings** item. It opens a smaller dialog titled **Settings** over the current window.
-- It has the same settings as the General page, in the same rows: **Full Disk Access** (**Grant access…** until it's granted), **Appearance** (Light, Dark or Auto), the **Sound**, **Home animation** and **Keep awake** switches, and **Project folder** with **Choose…**. Appearance, Effects and Power apply as soon as you change them.
-- In this dialog the project folder is only saved when you click **Save**. **Cancel** closes it without saving the folder.
 
 ## General
 
@@ -105,7 +98,7 @@ Phone pairs GG Coder on your phone with this computer, so you can drive its sess
 
 ### Telegram
 
-- The Telegram bot is no longer set up in Settings. Run `ggcoder telegram` in a terminal to set it up. On macOS and Windows the tray menu's **Remote** item still turns it on and off, and reads "Remote · Turn off" while it's running.
+- The Telegram bot is no longer set up in Settings. Run `ggcoder telegram` in a terminal to set it up and run it. The app doesn't turn it on or off.
 
 ## MCP
 
@@ -149,7 +142,7 @@ Q: Where is Settings?
 A: Click **Settings** at the bottom of the icon rail on the left of any window. On macOS and Windows the tray menu also has a **Settings** item.
 
 Q: Do I need to press Save?
-A: Not on the Settings screen; every change saves as you make it. Only the tray Settings dialog has a **Save** button, and it only saves the project folder.
+A: No. Every change saves as you make it.
 
 Q: How do I switch to light mode?
 A: In **General**, under **Appearance**, click **Light**, or **Auto** to follow your computer. It applies to every window at once.
@@ -193,5 +186,5 @@ A: Type in the **Search** field at the top of the Settings list. It filters the 
 Q: How do I see what changed in each release?
 A: Open **About**, point at a day in the release calendar, or click **Read every release**.
 
-Q: Is the Telegram bot running?
-A: On macOS and Windows, the tray menu's item reads "Remote · Turn off" while it's running and "Remote" while it's off; click it to switch.
+Q: How do I turn the Telegram bot on or off?
+A: Run `ggcoder telegram` in a terminal; stop it there. The app no longer has a switch for it.

@@ -21,21 +21,35 @@ use crate::*;
 //
 // The menu has no per-item visibility API in muda, so "Update now" is added and
 // removed by REBUILDING the menu whenever the webview reports a change
-// (`set_update_available` / `set_remote_active`).
+// (`set_update_available`).
 
 /// Tray menu item ids. Kept as one list so the builder and the click handler
 /// can never drift apart.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, test))]
+// Linux compiles it only for the TRAY_MODES test, which leaves the other ids unused.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub(crate) mod tray_id {
     pub const UPDATE: &str = "tray:update";
-    pub const NEW_CHAT: &str = "tray:new-chat";
+    pub const PLAY: &str = "tray:play";
     pub const NEW_CODE: &str = "tray:new-code";
-    pub const REMOTE: &str = "tray:remote";
+    pub const NEW_CHAT: &str = "tray:new-chat";
+    pub const NEW_GOAL: &str = "tray:new-goal";
+    pub const NEW_MOTION: &str = "tray:new-motion";
     pub const SETTINGS: &str = "tray:settings";
     pub const QUIT: &str = "tray:quit";
     /// Followed by the row's index in `tray_sessions`.
     pub const SESSION_PREFIX: &str = "tray:session:";
 }
+
+/// One item per mode, in the icon rail's order: (menu id, label, webview intent).
+#[cfg(any(target_os = "macos", windows, test))]
+pub(crate) const TRAY_MODES: [(&str, &str, &str); 5] = [
+    (tray_id::PLAY, "Open Play", "play"),
+    (tray_id::NEW_CODE, "New code session", "new-code"),
+    (tray_id::NEW_CHAT, "New chat", "new-chat"),
+    (tray_id::NEW_GOAL, "New goal", "new-goal"),
+    (tray_id::NEW_MOTION, "New Motion video", "new-motion"),
+];
 
 #[cfg(any(target_os = "macos", windows, test))]
 /// How many live sessions the tray menu lists.
@@ -183,17 +197,13 @@ pub(crate) fn tray_tooltip(live: usize) -> String {
     }
 }
 
-/// Everything the tray menu's labels depend on. The update and remote fields are
-/// pushed down by the webview (Rust owns neither the updater nor the Telegram
-/// serve loop), and any change rebuilds the menu.
+/// Everything the tray menu's labels depend on. The update field is pushed down
+/// by the webview (Rust doesn't own the updater), and any change rebuilds the menu.
 #[derive(Default, Clone, PartialEq, Eq)]
 pub(crate) struct TrayStatus {
     /// Pending update version, or `None` when up to date. Drives whether the
     /// "Update now" item exists at all.
     pub(crate) update_version: Option<String>,
-    /// True while the Telegram serve loop is running. Flips the Remote item
-    /// between "Remote" and "Remote · Turn off".
-    pub(crate) remote_active: bool,
     /// Every window's entry (from `WindowSessions`).
     pub(crate) windows: Vec<WinEntry>,
     /// Sessions working with no window, pushed by the webview.
@@ -277,32 +287,10 @@ pub(crate) fn build_tray_menu(
         )?)?;
         menu.append(&PredefinedMenuItem::separator(app)?)?;
     }
-    menu.append(&MenuItem::with_id(
-        app,
-        tray_id::NEW_CHAT,
-        "New chat session",
-        true,
-        None::<&str>,
-    )?)?;
-    menu.append(&MenuItem::with_id(
-        app,
-        tray_id::NEW_CODE,
-        "New code session",
-        true,
-        None::<&str>,
-    )?)?;
+    for (id, label, _) in TRAY_MODES {
+        menu.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
+    }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(
-        app,
-        tray_id::REMOTE,
-        if status.remote_active {
-            "Remote \u{b7} Turn off"
-        } else {
-            "Remote"
-        },
-        true,
-        None::<&str>,
-    )?)?;
     menu.append(&MenuItem::with_id(
         app,
         tray_id::SETTINGS,
@@ -369,13 +357,14 @@ pub(crate) fn init_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 crate::close_guard::request_quit(app);
                 return;
             }
-            let action = match event.id().as_ref() {
+            let id = event.id().as_ref();
+            let action = match id {
                 tray_id::UPDATE => "update",
-                tray_id::NEW_CHAT => "new-chat",
-                tray_id::NEW_CODE => "new-code",
-                tray_id::REMOTE => "remote",
                 tray_id::SETTINGS => "settings",
-                _ => return,
+                _ => match TRAY_MODES.iter().find(|(m, _, _)| *m == id) {
+                    Some((_, _, intent)) => intent,
+                    None => return,
+                },
             };
             dispatch_tray_action(app.clone(), action);
         })
@@ -385,17 +374,18 @@ pub(crate) fn init_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 /// Route a tray action to a window and tell that window's webview what to do.
 ///
-/// `new-chat` / `new-code` reuse the single open window when there is exactly
-/// one; with several windows open there is no unambiguous "current" one, so a
-/// NEW window is opened for the session instead of hijacking someone's work.
-/// `remote` / `settings` always act on the existing target window (they're
-/// app-wide, not per-session) and only open a window when none exists.
+/// The mode items reuse the single open window when there is exactly one; with
+/// several windows open there is no unambiguous "current" one, so a NEW window
+/// is opened instead of hijacking someone's work. `update` / `settings` always
+/// act on the existing target window (they're app-wide, not per-session) and
+/// only open a window when none exists.
 #[cfg(any(target_os = "macos", windows))]
 pub(crate) fn dispatch_tray_action(app: tauri::AppHandle, action: &'static str) {
     let labels = app_window_labels(&app);
-    let wants_new_window = match action {
-        "new-chat" | "new-code" => labels.len() != 1,
-        _ => labels.is_empty(),
+    let wants_new_window = if TRAY_MODES.iter().any(|(_, _, intent)| *intent == action) {
+        labels.len() != 1
+    } else {
+        labels.is_empty()
     };
 
     if !wants_new_window {
@@ -530,13 +520,6 @@ pub(crate) fn set_update_available(app: tauri::AppHandle, version: Option<String
     update_tray_status(&app, |s| s.update_version = version);
 }
 
-/// Report whether the Telegram serve loop is running, so the tray's Remote item
-/// reads "Remote" or "Remote · Turn off".
-#[tauri::command]
-pub(crate) fn set_remote_active(app: tauri::AppHandle, active: bool) {
-    update_tray_status(&app, |s| s.remote_active = active);
-}
-
 /// Every window pushes the background list it sees (the same daemon broadcast),
 /// so duplicate pushes are dropped by the no-change guard.
 #[tauri::command]
@@ -659,6 +642,15 @@ mod tests {
         assert!(tray_sessions(&windows, &[]).is_empty());
         assert_eq!(tray_tooltip(0), "GG Coder");
         assert_eq!(tray_tooltip(3), "GG Coder \u{b7} 3 sessions live");
+    }
+
+    #[test]
+    fn the_menu_starts_every_mode_in_rail_order() {
+        let intents: Vec<&str> = TRAY_MODES.iter().map(|m| m.2).collect();
+        assert_eq!(
+            intents,
+            ["play", "new-code", "new-chat", "new-goal", "new-motion"]
+        );
     }
 
     #[test]
