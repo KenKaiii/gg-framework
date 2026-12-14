@@ -30,7 +30,13 @@ export function readBody(
 }
 
 export function json(res: http.ServerResponse, status: number, body: unknown): void {
-  const payload = JSON.stringify(redactValue(body, { secrets: environmentSecrets(process.env) }));
+  // Uncapped: the default entry cap cut a long session's /history tail into "[TRUNCATED]" rows.
+  const payload = JSON.stringify(
+    redactValue(body, {
+      secrets: environmentSecrets(process.env),
+      maxEntries: Number.POSITIVE_INFINITY,
+    }),
+  );
   res.writeHead(status, {
     "content-type": "application/json",
   });
