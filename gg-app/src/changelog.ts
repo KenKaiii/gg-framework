@@ -22,11 +22,11 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "0.155.0",
+    version: "0.155.1",
     date: "2026-12-14",
     items: [
       "GG Coder got a whole new wardrobe. Every icon in the app is now a crisp, iOS-style `Framework7` glyph, and on Mac the menu bar shows Yaa's own face instead of a plain G. Same app you love, just sharper everywhere you look.",
-      "Your sidebar, your order. Drag any section heading, like `Pinned`, your own sections or `Projects`, to wherever you want it, or drag a project to move it within its list. Keyboard fans get `Alt+Up/Down` too, and every list remembers your order on this computer.",
+      "Your sidebar, your order. Drag any section heading, like `Pinned`, your own sections or `Projects`, to wherever you want it, or drag a project to move it within its list. Every pick-up, pass and set-down plays its own satisfying little click, keyboard fans get `Alt+Up/Down` too, and every list remembers your order on this computer.",
       "`GG Home` now stays with you. Open any session from Home's list and it lands right in the main panel with Home's list still beside it, so you can hop between Code, Chat, Play and the rest from one spot. Drag Home's modes into your own order, and click a mode on the rail whenever you want its own list back.",
       "Quitting is safe now. The menu bar icon has a new `Quit GG Coder` item that checks with you first if an agent is still working, so you never cut off a job by accident.",
       "`What's new` has its own gift key on the rail, just above Settings, so the latest goodies are always one click away.",
