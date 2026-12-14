@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.154.0",
+    date: "2026-12-14",
+    items: [
+      "`GG Home` is now your one-stop launchpad. Its sidebar lists your latest `3` sessions from every mode in the rail's order, Play, Code, Chat, Goals and Motion, so you can jump back into anything without opening each mode. Modes with nothing to continue stay out of the way, and I cleared out the old activity and usage cards so Home stays calm.",
+      "Deleting a session is instant now. Hit `Delete` and the dialog closes, the row vanishes, and you land straight on your newest other session in that project, or a fresh one if there isn't any. If a delete ever fails, the row comes right back and tells you why.",
+      "The message box holds perfectly still. Answering one of GG's questions no longer bounces your chat up and down, and a long draft keeps its full size when you hop to another mode and come back.",
+      "Switching modes looks clean. The logo goes straight from `GG Home` to `GG Play` with no stray names flashing in between, and on Mac every dialog now matches the app's own grey.",
+    ],
+  },
+  {
     version: "0.153.3",
     date: "2026-12-14",
     items: [
