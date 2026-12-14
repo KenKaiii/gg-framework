@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.1.6
+
+### Patch Changes
+
+- Update the gg-guide skill's Sound setting for the new drag-to-reorder sounds.
+  - @kenkaiiii/gg-ai@8.1.6
+  - @kenkaiiii/gg-agent@8.1.6
+  - @kenkaiiii/gg-core@8.1.6
+  - @kenkaiiii/gg-engine@8.1.6
+  - @kenkaiiii/gg-protocol@8.1.6
+
 ## 8.1.5
 
 ### Patch Changes

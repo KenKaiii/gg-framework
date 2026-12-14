@@ -1,5 +1,11 @@
 # @kenkaiiii/gg-agent
 
+## 8.1.6
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.1.6
+
 ## 8.1.5
 
 ### Patch Changes
