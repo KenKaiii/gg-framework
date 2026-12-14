@@ -1,7 +1,7 @@
 import { openProjectPath, type Proof, type ProofStage, type VisualMedia } from "./agent";
 import { useProofMedia } from "./useProofMedia";
 import { ImageCard } from "./ImageCard";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
 import { VideoCard } from "./VideoCard";
 import { proofState } from "./proof-items";
@@ -70,7 +70,7 @@ export function ProofCard({
       aria-label={`Proof: ${proof.title}, ${word}`}
     >
       <div className="chat-card-head">
-        <SolarIcon name={target.icon} />
+        <Icon name={target.icon} />
         <span className="chat-card-ref">Proof</span>
         <span className="chat-card-sub">{target.label}</span>
         {report && (

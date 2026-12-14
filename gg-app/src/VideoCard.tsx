@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { VisualMedia } from "./agent";
 import { useProofMedia } from "./useProofMedia";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { clipLength } from "./proof-items";
 
 const basename = (p: string): string => p.split(/[/\\]/).pop() ?? p;
@@ -66,7 +66,7 @@ export function VideoCard({
             <span className="video-poster video-poster-blank" aria-hidden="true" />
           )}
           <span className="video-play" aria-hidden="true">
-            <SolarIcon name={loading ? "reload" : "play"} />
+            <Icon name={loading ? "reload" : "play"} />
           </span>
           {length && <span className="video-length">{length}</span>}
         </button>

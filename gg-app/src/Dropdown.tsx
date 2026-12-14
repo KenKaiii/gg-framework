@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { FloatingSurface } from "./FloatingSurface";
 import { appZoom, useScrollEdges } from "./popover";
 
@@ -223,7 +223,7 @@ export function Dropdown({
         onKeyDown={onTriggerKeyDown}
       >
         <span className="dropdown-value">{selected?.label ?? placeholder}</span>
-        <SolarIcon name="chev" className="dropdown-chevron" />
+        <Icon name="chev" className="dropdown-chevron" />
       </button>
       <FloatingSurface>
         {open && !unavailable && (
@@ -257,7 +257,7 @@ export function Dropdown({
                     )}
                   </span>
                   {option.value === value && (
-                    <SolarIcon name="check" className="dropdown-option-check" />
+                    <Icon name="check" className="dropdown-option-check" />
                   )}
                 </div>
               ))}

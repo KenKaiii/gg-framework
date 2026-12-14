@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PlayChannelState } from "./agent";
 import { folderName } from "./PlaySidebar";
 import { doneBar, projectBar, readBar, type BarRun } from "./read-bar";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { studioMotionAllowed, subscribeTick } from "./studio-ticker";
 
 /** Cells across the 420px column at the bar's 11.6px mono (0.6em a cell). */
@@ -79,7 +79,7 @@ export function PlayReadProgress({
         <p role="status">
           {finished ? (
             <>
-              <SolarIcon name="check" />
+              <Icon name="check" />
               {`All ${total} ${total === 1 ? "project" : "projects"} read`}
             </>
           ) : (

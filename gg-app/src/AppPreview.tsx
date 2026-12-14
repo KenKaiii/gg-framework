@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { createPortal } from "react-dom";
 import { parseEmbedMessage, type AppToPage, type PickedElement } from "../live-preview/protocol";
 import { openUrl, type LivePreviewActivity, type LivePreviewPage } from "./agent";
@@ -71,7 +71,7 @@ export function PreviewActivity({
             title="Dismiss"
             onClick={() => setHidden(at)}
           >
-            <SolarIcon name="close" />
+            <Icon name="close" />
           </button>
         </div>
         {activity.message && <pre className="pv-act-msg">{activity.message}</pre>}
@@ -113,7 +113,7 @@ function repaintFrame(frame: HTMLIFrameElement | null): void {
 const THUMB_SETTLE_MS = 220;
 const SPLIT_STEP = 24;
 
-const VIEWPORT_KEYS: ReadonlyArray<[Viewport, SolarIconName, string]> = [
+const VIEWPORT_KEYS: ReadonlyArray<[Viewport, IconName, string]> = [
   ["desktop", "monitor", "Desktop width"],
   ["tablet", "tablet", "Tablet width"],
   ["phone", "phone", "Phone width"],
@@ -556,7 +556,7 @@ function LiveView({
         title={`Reload ${route}`}
         onClick={() => go(route)}
       >
-        <SolarIcon name="reload" />
+        <Icon name="reload" />
       </button>
       <div className="seg vp" role="group" aria-label="Page width">
         {VIEWPORT_KEYS.map(([key, icon, label]) => (
@@ -572,7 +572,7 @@ function LiveView({
               setZoom(null);
             }}
           >
-            <SolarIcon name={icon} />
+            <Icon name={icon} />
           </button>
         ))}
       </div>
@@ -585,7 +585,7 @@ function LiveView({
           disabled={scale <= ZOOM_MIN + 0.0005}
           onClick={() => zoomStep(-1)}
         >
-          <SolarIcon name="minus" />
+          <Icon name="minus" />
         </button>
         <button
           type="button"
@@ -606,7 +606,7 @@ function LiveView({
           disabled={scale >= ZOOM_MAX - 0.0005}
           onClick={() => zoomStep(1)}
         >
-          <SolarIcon name="add" />
+          <Icon name="add" />
         </button>
       </div>
       <button
@@ -617,7 +617,7 @@ function LiveView({
         title="Pick an element to ask about"
         onClick={togglePick}
       >
-        <SolarIcon name="cursor" />
+        <Icon name="cursor" />
       </button>
       {pages.length > 1 && (
         <button
@@ -629,7 +629,7 @@ function LiveView({
           title="Page strip"
           onClick={() => setStrip((s) => !s)}
         >
-          <SolarIcon name="file" />
+          <Icon name="file" />
         </button>
       )}
       <button
@@ -639,7 +639,7 @@ function LiveView({
         title="Open in browser"
         onClick={() => void openUrl(shownUrl)}
       >
-        <SolarIcon name="globe" />
+        <Icon name="globe" />
       </button>
       <button
         type="button"
@@ -648,7 +648,7 @@ function LiveView({
         title="Disconnect and hide the preview. Your dev server keeps running."
         onClick={preview.disconnect}
       >
-        <SolarIcon name="unlink" />
+        <Icon name="unlink" />
       </button>
     </>
   );

@@ -526,8 +526,8 @@
   cursor: default;
 }
 /* Icons never give up width to a long name or description. */
-.pp-hit > .solar,
-.play-new-row > .solar,
+.pp-hit > .ui-icon,
+.play-new-row > .ui-icon,
 .pp-icon > svg {
   flex: none;
 }
@@ -696,7 +696,7 @@
   padding: var(--space-5) var(--space-4) var(--space-5) var(--space-7);
   color: var(--text-muted);
 }
-.pp-lead > .solar {
+.pp-lead > .ui-icon {
   flex: none;
 }
 /* The Memory tab: a group's name and count over its list, lined up with the rows' text. */
@@ -867,7 +867,7 @@
   color: var(--text);
   animation: play-done-in var(--dur-pop-in) var(--ease-out) backwards;
 }
-.play-read[data-done] .play-read-head p .solar {
+.play-read[data-done] .play-read-head p .ui-icon {
   color: var(--read-ink, var(--bright));
 }
 .play-read[data-done] .play-read-n {

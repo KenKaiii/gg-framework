@@ -3,7 +3,7 @@ import { contentKey, useRememberedToggle } from "./remembered-toggle";
 import { useAnimatedHeight } from "./animated-height";
 import { CODE_MOUNT_LINES } from "./collapse";
 import { codeLanguage, codeNodeText } from "./markdown-prompt";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { toast } from "./toast";
 
 const LANGUAGE_NAMES: Readonly<Record<string, string>> = {
@@ -245,7 +245,7 @@ export function CodeBlock({
               aria-pressed={wrapped}
               onClick={() => setWrapped(!wrapped)}
             >
-              <SolarIcon name="enter" />
+              <Icon name="enter" />
             </button>
           )}
           <button
@@ -255,7 +255,7 @@ export function CodeBlock({
             aria-label={copied ? "Copied" : "Copy code"}
             onClick={copy}
           >
-            <SolarIcon name={copied ? "check" : "copy"} />
+            <Icon name={copied ? "check" : "copy"} />
             {copied ? "Copied" : "Copy"}
           </button>
           {trailing}

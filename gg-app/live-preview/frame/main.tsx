@@ -32,7 +32,7 @@ import { INITIAL_ACTIVITY, reduceTaskActivity, type TaskActivity } from "../../s
 import { usePromptEnhance } from "../../src/usePromptEnhance";
 import { glowPlacement, glowStateFor, glowVars } from "../../src/window-glow";
 import { StatusGlyph } from "../../src/StatusGlyph";
-import { SolarIcon } from "../../src/SolarIcon";
+import { Icon } from "../../src/Icon";
 import { formatWorkspaceTitle } from "../../src/workspace-title";
 import {
   cancel,
@@ -532,7 +532,7 @@ function LiveApp() {
           {running ? (
             <span className="pill-live" aria-hidden />
           ) : (
-            <SolarIcon name="chat-dots" size={16} />
+            <Icon name="chat-dots" size={16} />
           )}
           <span>{running ? "GG Coder is working" : "Ask GG Coder"}</span>
         </button>
@@ -576,7 +576,7 @@ function LiveApp() {
               setOpen(false);
             }}
           >
-            <SolarIcon name="minus" size={16} />
+            <Icon name="minus" size={16} />
           </button>
         </div>
         {/* Always there, so the window keeps its size from the first message on. */}
@@ -692,7 +692,7 @@ function LiveApp() {
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={togglePicking}
                   >
-                    <SolarIcon name="cursor" size={15} />
+                    <Icon name="cursor" size={15} />
                   </button>
                 }
               />

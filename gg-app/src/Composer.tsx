@@ -1,5 +1,5 @@
 import type { StopSource } from "./run-stopped";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import {
   useEffect,
   useId,
@@ -418,7 +418,7 @@ export function Composer({
             aria-label="Attach files"
             onClick={() => fileInputRef.current?.click()}
           >
-            <SolarIcon name="add" size={16} />
+            <Icon name="add" size={16} />
           </button>
         )}
         {!ask && leadAction}

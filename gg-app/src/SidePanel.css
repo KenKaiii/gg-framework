@@ -100,7 +100,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sp-meta .solar {
+.sp-meta .ui-icon {
   vertical-align: -2px;
   margin-right: var(--space-2);
 }

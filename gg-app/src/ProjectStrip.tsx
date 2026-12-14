@@ -5,7 +5,7 @@ import { DotCritter } from "./DotCritter";
 import { useSessionMarks } from "./session-marks";
 import { tileStatus } from "./session-status";
 import { shortWhen } from "./SessionSidebar";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { StatusGlyph, STATUS_LONG, STATUS_WORD } from "./StatusGlyph";
 import type { SidebarProject, SidebarSession } from "./useWindowSessions";
 
@@ -250,7 +250,7 @@ export function ProjectStrip({
                 onProject(project);
               }}
             >
-              <SolarIcon name="add" size={12} />
+              <Icon name="add" size={12} />
               <span className="trunc">New session here</span>
             </button>
           </div>,

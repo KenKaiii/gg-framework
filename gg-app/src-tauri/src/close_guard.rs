@@ -401,8 +401,8 @@ fn focused_window(app: &tauri::AppHandle) -> Option<tauri::Window> {
         .map(|w| w.as_ref().window())
 }
 
-/// ⌘Q: quit at once when nothing is working, otherwise ask first.
-#[cfg(target_os = "macos")]
+/// ⌘Q or the tray's Quit: quit at once when nothing is working, otherwise ask first.
+#[cfg(any(target_os = "macos", windows))]
 pub(crate) fn request_quit(app: &tauri::AppHandle) {
     let titles = {
         let state = app.state::<TrayState>();

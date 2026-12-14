@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pill } from "./settings-ui";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { getPlayState, type PlayChannelState, type PlayCoderState, type PlayState } from "./agent";
 import { DotCritter, moodFor } from "./DotCritter";
 import { coderCritter } from "./play-faces";
@@ -168,7 +168,7 @@ export function PlayView({
             No channels yet. Each channel gets a captain that sends work to a coder per project.
           </p>
           <Pill primary onClick={onNewChannel}>
-            <SolarIcon name="plus" size={18} />
+            <Icon name="plus" size={18} />
             New channel
           </Pill>
         </>
@@ -232,7 +232,7 @@ export function PlayChannelEmpty({
           </p>
           <p>Add the projects this channel works in. Each one gets a coder.</p>
           <Pill primary onClick={onAddProjects}>
-            <SolarIcon name="add" />
+            <Icon name="add" />
             Add projects
           </Pill>
         </ModeStart>

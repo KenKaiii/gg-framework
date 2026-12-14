@@ -267,7 +267,7 @@ const COVERAGE: Record<string, string> = {
   main: "internal",
   AppBrand: "internal",
   ProviderMark: "internal",
-  SolarIcon: "internal",
+  Icon: "internal",
   SendGlyph: "internal",
   "shell-head": "internal",
   Badge: "internal",

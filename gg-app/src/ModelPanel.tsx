@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useAnimatedHeight } from "./animated-height";
 import { useScrollEdges } from "./popover";
 import { ReasoningSlider } from "./ReasoningSlider";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { ProviderMark } from "./ProviderMark";
 import { toggleModelFavorite, useModelFavorites } from "./model-favorites";
 import { authStatus, openUrl, setThinkingLevel, type AgentState, type ModelOption } from "./agent";
@@ -412,7 +412,7 @@ export function ModelPanel({
               : modelShortName(models, currentId) || "Choose a model"}
           </span>
           <span className="opt-end">{contextLabel(currentModel?.contextWindow)}</span>
-          <SolarIcon name="chev" size={14} />
+          <Icon name="chev" size={14} />
         </button>
       )}
       {pendingPaid && (
@@ -465,7 +465,7 @@ export function ModelPanel({
               title="Favourites"
               onClick={() => pickTab(FAVORITES_TAB)}
             >
-              <SolarIcon name="star" size={16} />
+              <Icon name="star" size={16} />
             </button>
           )}
           {tabs.map((group) => (
@@ -494,7 +494,7 @@ export function ModelPanel({
       )}
       {expanded && (
         <label className="deck-field model-search" hidden={pendingPaid !== null}>
-          <SolarIcon name="search" size={15} />
+          <Icon name="search" size={15} />
           <input
             ref={inputRef}
             type="text"
@@ -591,7 +591,7 @@ export function ModelPanel({
                         }}
                       >
                         {option.id !== FOLLOW_ID && (
-                          <SolarIcon name={starredRow ? "star-filled" : "star"} size={14} />
+                          <Icon name={starredRow ? "star-filled" : "star"} size={14} />
                         )}
                       </span>
                       {starredRow && <span className="sr-only">, starred</span>}

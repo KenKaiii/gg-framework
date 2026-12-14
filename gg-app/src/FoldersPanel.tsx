@@ -1,4 +1,4 @@
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import "./SidePanel.css";
 
 /**
@@ -27,7 +27,7 @@ export function FoldersPanel({
           <li key={root}>
             <div className="sp-row" data-dust="" title={root}>
               <span className="sp-row-icon" aria-hidden="true">
-                <SolarIcon name="folder" size={14} />
+                <Icon name="folder" size={14} />
               </span>
               <span className="sp-row-text">
                 <span className="sp-row-name">{name}</span>
@@ -42,7 +42,7 @@ export function FoldersPanel({
                   disabled={busy !== null}
                   onClick={() => onRemove(root)}
                 >
-                  <SolarIcon name="trash" size={14} />
+                  <Icon name="trash" size={14} />
                 </button>
               </span>
             </div>

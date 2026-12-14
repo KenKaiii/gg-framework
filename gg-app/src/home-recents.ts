@@ -64,6 +64,8 @@ const HOME_MODES: readonly (readonly [StartMode, string])[] = [
   ["goal", "Goals"],
   ["motion", "Motion"],
 ];
+/** Home's sections in their usual order, as list-order.ts keys them. */
+export const HOME_MODE_KEYS: readonly string[] = HOME_MODES.map(([mode]) => mode);
 /** How many of each mode's latest Home lists. */
 const HOME_PER_MODE = 3;
 
@@ -95,7 +97,13 @@ export function agoLabel(at: number, now: number): string {
  * Pure: Home's sidebar, each mode's latest work in the rail's order. A mode
  * with nothing to continue is left out; a search lists every match.
  */
-export function homeGroups(work: readonly Recent[], query: string, now: number): HomeGroup[] {
+export function homeGroups(
+  work: readonly Recent[],
+  query: string,
+  now: number,
+  /** The Play channel this window shows, lit like an open session. */
+  hereChannel: string | null = null,
+): HomeGroup[] {
   const q = query.trim().toLowerCase();
   return HOME_MODES.flatMap(([mode, label]) => {
     const found = work.filter(
@@ -113,7 +121,7 @@ export function homeGroups(work: readonly Recent[], query: string, now: number):
           path: null,
           status: item.status,
           windowLabel: null,
-          here: false,
+          here: channel.id === hereChannel,
           mode: "code",
           when: agoLabel(item.at, now),
         },

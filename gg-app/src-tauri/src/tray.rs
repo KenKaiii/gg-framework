@@ -8,7 +8,7 @@ use crate::*;
 // a fullscreen editor.
 //
 // The icon is platform-split, and the split is NOT cosmetic:
-//   macOS   — a black-on-transparent "G" flagged as a TEMPLATE image, which the
+//   macOS   — a black-on-transparent Yaa face flagged as a TEMPLATE image, which the
 //             system re-tints for light/dark menu bars. Feeding the rounded app
 //             tile here would render as a solid blob.
 //   Windows — the full-colour app icon. Windows has no template concept, so a
@@ -32,6 +32,7 @@ pub(crate) mod tray_id {
     pub const NEW_CODE: &str = "tray:new-code";
     pub const REMOTE: &str = "tray:remote";
     pub const SETTINGS: &str = "tray:settings";
+    pub const QUIT: &str = "tray:quit";
     /// Followed by the row's index in `tray_sessions`.
     pub const SESSION_PREFIX: &str = "tray:session:";
 }
@@ -309,6 +310,15 @@ pub(crate) fn build_tray_menu(
         true,
         None::<&str>,
     )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    // Not the predefined Quit: that exits without asking about running agents.
+    menu.append(&MenuItem::with_id(
+        app,
+        tray_id::QUIT,
+        "Quit GG Coder",
+        true,
+        None::<&str>,
+    )?)?;
     Ok(menu)
 }
 
@@ -353,6 +363,10 @@ pub(crate) fn init_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 .and_then(|n| n.parse::<usize>().ok())
             {
                 open_tray_session(app.clone(), n);
+                return;
+            }
+            if event.id().as_ref() == tray_id::QUIT {
+                crate::close_guard::request_quit(app);
                 return;
             }
             let action = match event.id().as_ref() {

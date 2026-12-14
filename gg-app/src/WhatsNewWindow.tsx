@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { error as logError } from "@tauri-apps/plugin-log";
@@ -104,7 +104,7 @@ export function WhatsNewWindow({
         title="Close"
         onClick={close}
       >
-        <SolarIcon name="close" />
+        <Icon name="close" />
       </button>
     </div>
   );

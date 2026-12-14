@@ -1,5 +1,5 @@
 import { Badge } from "./Badge";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { askValueOf } from "./ask-flow";
 import type { AskUserPrompt } from "./ask-user";
 
@@ -55,7 +55,7 @@ export function AskPanel({
           onMouseDown={(e) => e.preventDefault()}
           onClick={onClose}
         >
-          <SolarIcon name="close" size={14} />
+          <Icon name="close" size={14} />
         </button>
       </div>
       {/* Keyed per page, so each question fades in on its own. */}
@@ -105,7 +105,7 @@ export function AskPanel({
                     <Badge className="ask-panel-recommended">Recommended</Badge>
                   )}
                   <span className="ask-panel-check" aria-hidden="true">
-                    {on && <SolarIcon name="check" size={14} />}
+                    {on && <Icon name="check" size={14} />}
                   </span>
                 </button>
               );

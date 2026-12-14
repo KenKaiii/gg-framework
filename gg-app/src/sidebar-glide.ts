@@ -96,6 +96,11 @@ function fadeOut(box: HTMLElement, node: HTMLElement, spot: GlideSpot): void {
   const ghost = node.cloneNode(true) as HTMLElement;
   for (const el of [ghost, ...ghost.querySelectorAll<HTMLElement>("[data-glide]")])
     el.removeAttribute("data-glide");
+  // Not a drag peer of the list it fades over (usePinDrag reads its box's children).
+  for (const el of [ghost, ...ghost.querySelectorAll<HTMLElement>("[data-pin-key]")]) {
+    el.removeAttribute("data-pin-key");
+    el.removeAttribute("data-pin-group");
+  }
   ghost.setAttribute("data-ghost", node.dataset.glide ?? "");
   ghost.setAttribute("aria-hidden", "true");
   ghost.inert = true;
@@ -138,7 +143,7 @@ function measure(
   const boxTop = box.getBoundingClientRect().top - box.scrollTop;
   for (const node of box.querySelectorAll<HTMLElement>("[data-glide]")) {
     const key = node.dataset.glide!;
-    if (node.hasAttribute("data-pin-key") || nodes.has(key)) continue;
+    if (nodes.has(key)) continue;
     if (node.closest("[data-folding]")) continue;
     const scope = node.parentElement?.closest<HTMLElement>("[data-glide-scope]") ?? box;
     const parent = node.parentElement?.closest<HTMLElement>("[data-glide]")?.dataset.glide;
@@ -165,8 +170,9 @@ function measure(
  * Glides the sidebar's items (`data-glide="<key>"`) to their new places when
  * the list reorders, and dissolves new ones in. Positions are read inside the
  * nearest `data-glide-scope`, so a row moves with its project and only glides
- * on its own when it moves within it. Pinned items dragged into place
- * (`data-pin-key`) are left to the drag, and a group folding
+ * on its own when it moves within it. While an item is dragged
+ * (`data-pin-sorting`, usePinDrag.ts) the layout from before it is kept, and
+ * the drop (`data-pin-instant`) is only measured: the drag moved it. A group folding
  * (`data-folding`, sidebar-fold.ts) moves its own rows: while one folds the
  * list is only measured, and again once it ends (`gg-fold-end`). A row that
  * leaves fades first, and the rows under it close the gap after.
@@ -185,6 +191,8 @@ export function useSidebarGlide(
   useLayoutEffect(() => {
     const box = root.current;
     if (!box) return;
+    // Mid-drag the items sit under the drag's own transforms: keep the layout from before it.
+    if (box.querySelector("[data-pin-sorting]")) return;
     const { nodes, next, shown } = measure(box, flights.current);
     const listChanged = !Object.is(lastList.current, list);
     lastList.current = list;
@@ -194,8 +202,8 @@ export function useSidebarGlide(
     lastNodes.current = nodes;
     for (const key of flights.current.keys()) if (!nodes.has(key)) flights.current.delete(key);
     if (!enabled || prefersReducedMotion()) return;
-    // A fold moves its own rows (and the ones under it): only take the new layout.
-    if (box.querySelector("[data-folding]")) return;
+    // A fold moves its own rows (and the ones under it), as a drop does: only take the new layout.
+    if (box.querySelector("[data-folding], [data-pin-instant]")) return;
     if (listChanged) {
       // Another mode's list: it fades in whole, quickly, instead of swapping in one frame.
       if (typeof box.animate === "function")

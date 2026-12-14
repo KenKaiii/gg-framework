@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { hotInk, useThemeName } from "./studio-ink";
 import { subscribeTick } from "./studio-ticker";
 import type { SessionStatus } from "./agent";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 
 export type { SessionStatus };
 
@@ -124,13 +124,13 @@ export function StatusGlyph({
     s === "run" ? (
       <Ring size={size} />
     ) : s === "ok" ? (
-      <SolarIcon name="check" size={size} />
+      <Icon name="check" size={size} />
     ) : s === "bad" || s === "stop" ? (
-      <SolarIcon name="cross" size={size} />
+      <Icon name="cross" size={size} />
     ) : s === "plan" ? (
-      <SolarIcon name="list" size={size} />
+      <Icon name="list" size={size} />
     ) : s === "limited" ? (
-      <SolarIcon name="warn" size={size} />
+      <Icon name="warn" size={size} />
     ) : (
       CHAR[s]
     );

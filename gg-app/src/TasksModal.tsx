@@ -1,4 +1,4 @@
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import type { ProjectTask } from "./agent";
 import { FormActions, Pill, SetNote, SetRow, Val } from "./settings-ui";
@@ -74,7 +74,7 @@ export function TasksModal({
                   title="Delete task"
                   onClick={() => onDelete(task.id)}
                 >
-                  <SolarIcon name="close" />
+                  <Icon name="close" />
                 </Pill>
               </SetRow>
             );

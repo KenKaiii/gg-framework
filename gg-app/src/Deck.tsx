@@ -6,7 +6,7 @@ import { RunningSchedulesButton } from "./RunningSchedulesButton";
 import { PanelHead } from "./DeckPanelHead";
 import { useDeckEscape } from "./deck-escape";
 import { EmbeddedModal } from "./modal-embed";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { ProviderMark } from "./ProviderMark";
 import { modelDisplayName, modelShortName } from "./model-name";
 import { ModelPanel, type SecondAgent } from "./ModelPanel";
@@ -377,7 +377,7 @@ function Rail({
           )}
           {...key("bg")}
         >
-          <SolarIcon name="tasks" size={16} />
+          <Icon name="tasks" size={16} />
           <span className="well">{runningTasks}</span>
         </button>
       )}
@@ -421,7 +421,7 @@ function Rail({
           aria-label="More"
           {...key("more")}
         >
-          <SolarIcon name="more" size={16} />
+          <Icon name="more" size={16} />
         </button>
       )}
       <span className="deck-spacer" />
@@ -679,7 +679,7 @@ function TasksPanel({
           return (
             <li key={task.id} className="deck-row" data-state={state}>
               <span className="row-icon" aria-hidden="true">
-                {file ? <FileIcon name={file} /> : <SolarIcon name="term" size={14} />}
+                {file ? <FileIcon name={file} /> : <Icon name="term" size={14} />}
               </span>
               <span className="row-main" title={task.command}>
                 {first}
@@ -757,7 +757,7 @@ function RadioPanel({ radio, onClose }: { radio: Radio; onClose: () => void }): 
           aria-label={current === null ? "Play" : "Pause"}
           onClick={radio.togglePlayback}
         >
-          <SolarIcon name={current === null ? "play" : "pause"} />
+          <Icon name={current === null ? "play" : "pause"} />
         </button>
         <div className="now">
           <b className="trunc">{point?.name ?? "Radio"}</b>
@@ -769,7 +769,7 @@ function RadioPanel({ radio, onClose }: { radio: Radio; onClose: () => void }): 
           aria-label="Previous station"
           onClick={() => step(-1)}
         >
-          <SolarIcon name="prev" />
+          <Icon name="prev" />
         </button>
         <button
           type="button"
@@ -777,10 +777,10 @@ function RadioPanel({ radio, onClose }: { radio: Radio; onClose: () => void }): 
           aria-label="Next station"
           onClick={() => step(1)}
         >
-          <SolarIcon name="next" />
+          <Icon name="next" />
         </button>
         <label className="vol">
-          <SolarIcon name={volume === 0 ? "mute" : "sound"} />
+          <Icon name={volume === 0 ? "mute" : "sound"} />
           <input
             type="range"
             min={0}

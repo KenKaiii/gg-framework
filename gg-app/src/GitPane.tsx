@@ -16,7 +16,7 @@ import { CIIndicator } from "./CIIndicator";
 import { FileIcon } from "./FileIcon";
 import { SidePanelTabs, type SidePanelTabItem } from "./SidePanelTabs";
 import { RowsSkeleton } from "./Skeleton";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { pluralize } from "./workspace-title";
 import "./AppPreview.css";
 import "./SidePanel.css";
@@ -201,7 +201,7 @@ export function GitPane({
         label="Git"
         meta={
           <>
-            <SolarIcon name="branch" size={12} />
+            <Icon name="branch" size={12} />
             {branch ?? "Git"} ·{" "}
             {dirty > 0 ? pluralize(dirty, "uncommitted file", "uncommitted files") : "Clean"}
           </>
@@ -216,7 +216,7 @@ export function GitPane({
             title="Open on GitHub"
             onClick={() => void openUrl(repo)}
           >
-            <SolarIcon name="globe" />
+            <Icon name="globe" />
           </button>
         )}
       </PaneHead>
@@ -280,7 +280,7 @@ export function GitPane({
             disabled={list.loading || !list.previous}
             onClick={list.previous ?? undefined}
           >
-            <SolarIcon name="back" size={14} />
+            <Icon name="back" size={14} />
           </button>
           <button
             type="button"
@@ -290,7 +290,7 @@ export function GitPane({
             disabled={list.loading || !list.next}
             onClick={list.next ?? undefined}
           >
-            <SolarIcon name="chevr" size={14} />
+            <Icon name="chevr" size={14} />
           </button>
         </div>
       )}

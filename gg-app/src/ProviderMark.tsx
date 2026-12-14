@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { PROVIDER_MARKS, type ProviderMarkName } from "./provider-marks";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 
 const BY_PROVIDER: Readonly<Record<string, ProviderMarkName>> = {
   anthropic: "claude",
@@ -47,7 +47,7 @@ export function ProviderMark({
   // Gradient ids must be unique per copy, or a hidden copy blanks the others.
   const uid = useId().replace(/[^\w-]/g, "");
   const name = markFor(provider, endpoint);
-  if (!name) return <SolarIcon name="server" size={size} className="pmark" />;
+  if (!name) return <Icon name="server" size={size} className="pmark" />;
   const mark: { plain: string; color?: string } = PROVIDER_MARKS[name];
   const colored = tone === "color" && mark.color !== undefined;
   return (

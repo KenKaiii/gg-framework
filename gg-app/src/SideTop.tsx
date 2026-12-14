@@ -1,5 +1,5 @@
 import type { KeyboardEvent, MouseEvent, Ref } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 
 /** The shortcut modifier as drawn on a key hint, and as aria-keyshortcuts names it. */
 export function modKey(): { glyph: string; aria: string } {
@@ -44,13 +44,13 @@ export function SideTop({
           aria-keyshortcuts={`${mod.aria}+N`}
           onClick={onNew}
         >
-          <SolarIcon name="add" />
+          <Icon name="add" />
           <span className="trunc">{newLabel}</span>
           <kbd className="side-key" aria-hidden="true">{`${mod.glyph}N`}</kbd>
         </button>
       )}
       <label className="side-search">
-        <SolarIcon name="find" />
+        <Icon name="find" />
         <span className="sr-only">{searchLabel}</span>
         <input
           ref={searchRef}

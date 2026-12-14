@@ -105,16 +105,16 @@ describe("StatusGlyph", () => {
     expect(ticks.subscribe).not.toHaveBeenCalled();
   });
 
-  it("draws done as the Solar check, not the tall ✓ glyph", () => {
+  it("draws done as the set's check, not the tall ✓ glyph", () => {
     const { container } = render(<StatusGlyph status="ok" />);
-    expect(container.querySelector('.g svg.solar[data-icon="check"]')).not.toBeNull();
+    expect(container.querySelector('.g svg.ui-icon[data-icon="check"]')).not.toBeNull();
     expect(container.querySelector(".g")?.textContent).toBe("");
   });
 
   // Regression: × was a text glyph, off the check's line and size.
   it.each(["bad", "stop"] as const)("draws %s as a × the size of the check", (status) => {
     const { container } = render(<StatusGlyph status={status} size={10} />);
-    const cross = container.querySelector('.g svg.solar[data-icon="cross"]');
+    const cross = container.querySelector('.g svg.ui-icon[data-icon="cross"]');
     expect(cross?.getAttribute("height")).toBe(
       render(<StatusGlyph status="ok" size={10} />)
         .container.querySelector('svg[data-icon="check"]')
@@ -127,9 +127,9 @@ describe("StatusGlyph", () => {
   it.each([
     ["plan", "list"],
     ["limited", "warn"],
-  ] as const)("draws %s as the Solar %s icon", (status, icon) => {
+  ] as const)("draws %s as the %s icon", (status, icon) => {
     const { container } = render(<StatusGlyph status={status} />);
-    expect(container.querySelector(`.g svg.solar[data-icon="${icon}"]`)).not.toBeNull();
+    expect(container.querySelector(`.g svg.ui-icon[data-icon="${icon}"]`)).not.toBeNull();
   });
 
   it("turns a dashed ring while working", () => {

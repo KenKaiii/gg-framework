@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { openUrl } from "./agent";
 import { CodeBlock, languageLabel } from "./CodeBlock";
 import { Modal } from "./Modal";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 
 /**
  * What an HTML preview may load: nothing but inline styles and data: media.
@@ -198,7 +198,7 @@ export function CodePreview({
             title="Expand"
             onClick={() => setExpanded(true)}
           >
-            <SolarIcon name="window" />
+            <Icon name="window" />
           </button>
         }
         body={(code) =>

@@ -5,7 +5,7 @@ import type {
   TextareaHTMLAttributes,
 } from "react";
 import { openUrl } from "./agent";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 
 /*
  * The parts every Settings page is built from, as in the Studio mockup's
@@ -159,7 +159,7 @@ export function Val({
     <span className="cs-val" data-tone={tone}>
       {glyph && (
         <span className="g" aria-hidden="true">
-          {glyph === "✓" ? <SolarIcon name="check" /> : glyph}
+          {glyph === "✓" ? <Icon name="check" /> : glyph}
         </span>
       )}
       {children}

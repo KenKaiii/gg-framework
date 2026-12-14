@@ -3,11 +3,11 @@ import type { SlashCommand } from "./agent";
 import { FadeText } from "./FadeText";
 import { emptyMenuText, keepInputFocus, MenuEmptyRow, menuOptionId } from "./menu-rows";
 import { useScrollEdges } from "./popover";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 
 /** A row of the `/` menu: an agent command, or one the app runs itself. */
-export type MenuCommand = SlashCommand & { icon?: SolarIconName };
+export type MenuCommand = SlashCommand & { icon?: IconName };
 
 interface Props {
   commands: readonly MenuCommand[];
@@ -74,7 +74,7 @@ export function SlashMenu({
               onClick={() => onSelect(cmd)}
             >
               <span className="menu-lead">
-                <SolarIcon name={cmd.icon ?? "prompt"} size={16} />
+                <Icon name={cmd.icon ?? "prompt"} size={16} />
               </span>
               <FadeText className="slash-name">{`/${cmd.name}`}</FadeText>
               <FadeText className="slash-desc">{cmd.description}</FadeText>

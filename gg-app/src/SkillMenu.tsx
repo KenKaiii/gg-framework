@@ -3,7 +3,7 @@ import type { SkillInfo } from "./agent";
 import { FadeText } from "./FadeText";
 import { emptyMenuText, keepInputFocus, MenuEmptyRow, menuOptionId } from "./menu-rows";
 import { useScrollEdges } from "./popover";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 
 interface Props {
   skills: readonly SkillInfo[];
@@ -73,7 +73,7 @@ export function SkillMenu({
               onClick={() => onSelect(skill)}
             >
               <span className="menu-lead">
-                <SolarIcon name="skill" size={16} />
+                <Icon name="skill" size={16} />
               </span>
               <FadeText className="slash-name">{skill.name}</FadeText>
               <FadeText className="slash-desc">{skill.description}</FadeText>

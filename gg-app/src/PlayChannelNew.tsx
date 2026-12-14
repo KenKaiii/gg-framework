@@ -12,7 +12,7 @@ import { allWatch, projectWatchOf } from "./play-watch";
 import { PlayWatchToggles } from "./PlayWatchToggles";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { CHANNEL_PROJECTS_MAX, folderName } from "./PlayDialogs";
 import { FormActions, Pill, SetNote } from "./settings-ui";
 
@@ -193,7 +193,7 @@ export function PlayChannelNew({
             <div className="play-new-drop">
               <p>Add a project folder on this computer</p>
               <Pill disabled={busy} onClick={pick}>
-                <SolarIcon name="add" />
+                <Icon name="add" />
                 Add
               </Pill>
             </div>
@@ -211,7 +211,7 @@ export function PlayChannelNew({
                       if (e.target === e.currentTarget && leaving.has(path)) gone(path);
                     }}
                   >
-                    <SolarIcon name="folder" />
+                    <Icon name="folder" />
                     <span className="trunc" title={path}>
                       {folderName(path)}
                     </span>
@@ -229,7 +229,7 @@ export function PlayChannelNew({
                       disabled={busy || leaving.has(path)}
                       onClick={() => drop(path)}
                     >
-                      <SolarIcon name="close" />
+                      <Icon name="close" />
                     </button>
                   </li>
                 ))}
@@ -240,7 +240,7 @@ export function PlayChannelNew({
                 disabled={busy || kept.length >= CHANNEL_PROJECTS_MAX}
                 onClick={pick}
               >
-                <SolarIcon name="add" />
+                <Icon name="add" />
                 <span>Add project</span>
               </button>
             </div>

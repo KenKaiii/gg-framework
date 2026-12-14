@@ -49,13 +49,6 @@
   gap: var(--space-6);
   margin-top: var(--space-10);
 }
-.home-updates .ghost-link {
-  color: inherit;
-  min-height: var(--space-12);
-}
-.home-updates .ghost-link:hover {
-  text-decoration: underline;
-}
 @container (max-width:640px) {
   .home-content {
     max-width: 460px;

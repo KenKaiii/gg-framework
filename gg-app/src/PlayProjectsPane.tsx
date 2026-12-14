@@ -6,7 +6,7 @@ import { PlayApprovalToggles } from "./PlayApprovalToggles";
 import { PaneHead, PreviewDivider, type HeadTarget } from "./AppPreview";
 import { SidePanelTabs } from "./SidePanelTabs";
 import { pluralize } from "./workspace-title";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { CHANNEL_PROJECTS_MAX, folderName } from "./PlayDialogs";
 import { TextArea } from "./settings-ui";
 import { PlayMemorySection } from "./PlayMemorySection";
@@ -33,7 +33,7 @@ export function PlayProjectsKey({
       title={action}
       onClick={onToggle}
     >
-      <SolarIcon name="panel" />
+      <Icon name="panel" />
       Space
     </button>
   );
@@ -107,7 +107,7 @@ function PaneRow({
             onToggle();
           }}
         >
-          <SolarIcon name="folder" />
+          <Icon name="folder" />
           <span className="pp-text">
             <b className="trunc">{name}</b>
             <span className="trunc" data-reading={reading || undefined}>
@@ -125,7 +125,7 @@ function PaneRow({
             disabled={busy || reading || about === undefined}
             onClick={onRefresh}
           >
-            <SolarIcon name="reload" />
+            <Icon name="reload" />
           </button>
           <button
             type="button"
@@ -136,7 +136,7 @@ function PaneRow({
             disabled={busy}
             onClick={onRemove}
           >
-            <SolarIcon name="close" size={14} />
+            <Icon name="close" size={14} />
           </button>
         </span>
         {/* Watchers sit on the row's right edge; its hover keys come in before them. */}
@@ -338,7 +338,7 @@ export function PlayProjectsPane({
             title={full ? `A channel holds up to ${CHANNEL_PROJECTS_MAX} projects` : undefined}
             onClick={() => quiet(onAdd)}
           >
-            <SolarIcon name="add" />
+            <Icon name="add" />
             Add
           </button>
         )}
@@ -360,7 +360,7 @@ export function PlayProjectsPane({
                   disabled={busy}
                   onClick={() => quiet(onAdd)}
                 >
-                  <SolarIcon name="add" />
+                  <Icon name="add" />
                   Add projects
                 </button>
               </div>

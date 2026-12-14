@@ -96,3 +96,32 @@ describe("sidebar glide with folds and exits", () => {
     expect(glided().map((a) => a.options.delay)).toEqual([undefined, undefined]);
   });
 });
+
+// Regression: draggable items (every project, once projects could be reordered) never glided.
+describe("sidebar glide with draggable items", () => {
+  function Pins({ rows, box }: { rows: string[]; box?: string }): React.ReactElement {
+    const ref = useRef<HTMLDivElement>(null);
+    useSidebarGlide(ref, true);
+    return (
+      <div ref={ref}>
+        <div {...(box ? { [box]: "" } : {})}>
+          {rows.map((r) => (
+            <div key={r} data-glide={r} data-pin-key={r} data-pin-group="g" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  it("glides them when the list moves, but leaves a drag and its drop alone", () => {
+    const { rerender } = render(<Pins rows={["a", "b", "c"]} />);
+    rerender(<Pins rows={["new", "a", "b", "c"]} />);
+    expect(glided().map((a) => a.el.dataset.glide)).toEqual(["a", "b", "c", "new"]);
+    made = [];
+    // Mid-drag and on the drop, the drag moves them; nothing glides or fades.
+    rerender(<Pins rows={["new", "b", "a", "c"]} box="data-pin-sorting" />);
+    rerender(<Pins rows={["new", "b", "a", "c"]} box="data-pin-instant" />);
+    rerender(<Pins rows={["new", "b", "a", "c"]} />);
+    expect(made).toEqual([]);
+  });
+});

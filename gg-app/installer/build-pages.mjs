@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { SOLAR_ICONS } from "../src/solar-icons.ts";
+import { ICON_GRID, ICONS } from "../src/icons.ts";
 import { BG as sky } from "../scripts/build-icons.mjs";
 import { installerImages, studioPalette } from "./studio-art.mjs";
 
@@ -57,12 +57,14 @@ const style = `<style>
   @media (width: 150px) { .header .yaa { right: 48px; } }
 </style>`;
 
-// Extend the Solar arrow's shaft into a perch, clear of both 128pt Finder icons.
+// Extend the arrow's shaft into a perch, clear of both 128pt Finder icons.
+// The arrow fills the 60px height; its shaft is 4.172 units thick on the icon grid.
+const arrowScale = 60 / ICON_GRID;
 const dmg = `<div class="dmg"><div class="direction">
   <div class="yaa"></div>
   <svg width="116" height="60" viewBox="0 0 116 60">
-    <path d="M6 30H72" stroke="currentColor" stroke-width="3.75" stroke-linecap="round"/>
-    <g transform="translate(60 0) scale(2.5)">${SOLAR_ICONS.right}</g>
+    <path d="M6 30H72" stroke="currentColor" stroke-width="${(4.172 * arrowScale).toFixed(2)}" stroke-linecap="round"/>
+    <g transform="translate(60 0) scale(${arrowScale})">${ICONS.right}</g>
   </svg>
 </div></div>`;
 const sidebar = '<div class="sidebar"></div>';

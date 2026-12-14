@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import "./SidePanel.css";
 
 /** A panel's header: its name and status, then a quiet close key (Escape closes it too). */
@@ -28,7 +28,7 @@ export function PanelHead({
         title="Close (Esc)"
         onClick={onClose}
       >
-        <SolarIcon name="close" size={14} />
+        <Icon name="close" size={14} />
       </button>
     </div>
   );

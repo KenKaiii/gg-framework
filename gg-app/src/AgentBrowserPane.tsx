@@ -8,7 +8,7 @@ import {
   type AgentStreamOwner,
 } from "./agent";
 import { PaneHead, type HeadTarget } from "./AppPreview";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { toast } from "./toast";
 import "./AppPreview.css";
 
@@ -156,7 +156,7 @@ export function AgentBrowserPane({
             title={human ? "Hand the page back to GG" : "Take the page over; GG waits"}
             onClick={() => void send({ type: human ? "give" : "take" })}
           >
-            <SolarIcon name="cursor" />
+            <Icon name="cursor" />
             {human ? "Give back" : "Take over"}
           </button>
         )}

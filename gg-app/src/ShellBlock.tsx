@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useRememberedToggle } from "./remembered-toggle";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { formatElapsed } from "./activity-format";
 import {
   SHELL_PREVIEW_LINES,
@@ -193,7 +193,7 @@ function ShellRun({
               onClick={copy}
               aria-label={copied ? "Copied" : "Copy output"}
             >
-              {copied ? <SolarIcon name="check" /> : <SolarIcon name="copy" />}
+              {copied ? <Icon name="check" /> : <Icon name="copy" />}
               {copied ? "Copied" : "Copy"}
             </button>
           )

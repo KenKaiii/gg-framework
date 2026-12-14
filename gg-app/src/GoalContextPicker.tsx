@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { FileIcon } from "./FileIcon";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FormField, Pill } from "./settings-ui";
 
@@ -123,7 +123,7 @@ export function GoalContextPicker({
             aria-controls={menuOpen ? menuId : undefined}
             onClick={() => setMenuOpen((v) => !v)}
           >
-            <SolarIcon name="add" />
+            <Icon name="add" />
             Add
           </Pill>
           {menuOpen && (
@@ -140,7 +140,7 @@ export function GoalContextPicker({
                 className="winlayout-item"
                 onClick={() => void add("folder")}
               >
-                <SolarIcon name="folder" />
+                <Icon name="folder" />
                 Add folders
               </button>
               <button
@@ -149,7 +149,7 @@ export function GoalContextPicker({
                 className="winlayout-item"
                 onClick={() => void add("file")}
               >
-                <SolarIcon name="file" />
+                <Icon name="file" />
                 Add files
               </button>
             </div>
@@ -178,7 +178,7 @@ export function GoalContextPicker({
                   disabled={disabled}
                   onClick={() => onChange(value.filter((c) => c.path !== item.path))}
                 >
-                  <SolarIcon name="close" />
+                  <Icon name="close" />
                 </button>
               </li>
             ))}

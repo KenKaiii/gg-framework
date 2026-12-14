@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { setupWindows, arrangeAllWindows } from "./agent";
 import { supportsNativeSelectPopup } from "./platform";
 import { playSound } from "./sounds";
@@ -88,7 +88,7 @@ export function WindowLayoutButton({
     return (
       <span className="winlayout">
         <span className="winlayout-icon-btn btn btn-ghost btn-sm btn-nav-icon" aria-hidden="true">
-          <SolarIcon name="window" />
+          <Icon name="window" />
           {label && <span className="winlayout-label">{label}</span>}
         </span>
         <select
@@ -126,7 +126,7 @@ export function WindowLayoutButton({
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((current) => !current)}
       >
-        <SolarIcon name="window" />
+        <Icon name="window" />
         {label && <span className="winlayout-label">{label}</span>}
       </button>
       {open && (

@@ -639,6 +639,11 @@ describe("the rail's Play key", () => {
       "/home/me/.gg/play/channels/older",
       "/s/older.jsonl",
     );
+    // Still in Home: its list stays beside the channel instead of Play's own.
+    await waitFor(() => expect(screen.queryByRole("region", { name: "GG Home" })).toBeNull(), slow);
+    expect(rail("GG Home").getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByRole("navigation", { name: "Play" })).toBeNull();
+    expect(side.getByRole("button", { name: /^#older/ }).getAttribute("aria-current")).toBe("true");
   });
 
   it("opens the channel you were last in, and leaves it for another mode", async () => {
@@ -1088,8 +1093,10 @@ describe("Home", () => {
     expect(panel.closest("[data-overlay-head]")).not.toBeNull();
     expect(within(panel).getByRole("heading", { name: "Welcome home" })).toBeTruthy();
     expect(panel.querySelector(".hero .yaa + .hero-text .hero-words")).toBeTruthy();
+    // What's new lives on the rail, above Settings, not on Home.
+    expect(within(panel).queryByRole("button", { name: "What's new" })).toBeNull();
     const notes = vi.spyOn(agent, "openWhatsNewWindow").mockResolvedValue(undefined);
-    fireEvent.click(within(panel).getByRole("button", { name: "What's new" }));
+    fireEvent.click(rail("What's new"));
     expect(notes).toHaveBeenCalledWith("calm");
     expect(within(panel).queryByRole("group", { name: "Start" })).toBeNull();
     expect(within(panel).queryByRole("region", { name: "Continue" })).toBeNull();
@@ -1184,6 +1191,106 @@ describe("Home", () => {
     await vi.waitFor(() =>
       expect(select).toHaveBeenCalledWith("chat", expect.any(String), "/s/chat.jsonl", "general"),
     );
+  });
+
+  // Regression: a row on Home's list switched the window to that mode's own list.
+  it("opens a session from Home's list while staying in Home, until a rail mode leaves", async () => {
+    const state = openCodeSession();
+    vi.spyOn(agent, "restoreTarget").mockResolvedValue(null);
+    vi.spyOn(agent, "listProjects").mockResolvedValue([]);
+    vi.spyOn(agent, "listSessions").mockImplementation(async (_, agentId) =>
+      agentId === "all"
+        ? [
+            {
+              id: "chat",
+              path: "/s/chat.jsonl",
+              preview: "Saved chat",
+              lastActiveMs: Date.now(),
+              lastActiveDisplay: "1h",
+              messageCount: 2,
+            },
+          ]
+        : [],
+    );
+    vi.spyOn(agent, "selectWorkspace").mockImplementation(async (mode, cwd) => {
+      state.mode = mode;
+      state.cwd = cwd;
+    });
+    render(<App />);
+    await home();
+    const chat = within(await side().findByRole("group", { name: "Chat" }));
+    fireEvent.click(chat.getByRole("button", { name: /^Saved chat/ }));
+    await sessionLoaded();
+    expect(screen.queryByRole("region", { name: "GG Home" })).toBeNull();
+    expect(rail("GG Home").getAttribute("aria-current")).toBe("true");
+    expect(side().getByRole("group", { name: "Chat" })).toBeTruthy();
+    expect(side().queryByRole("group", { name: "Chats" })).toBeNull();
+    fireEvent.click(rail("Chat"));
+    await side().findByRole("group", { name: "Chats" });
+    expect(side().queryByRole("group", { name: "Chat" })).toBeNull();
+    expect(rail("Chat").getAttribute("aria-current")).toBe("true");
+    expect(rail("GG Home").getAttribute("aria-current")).toBeNull();
+  });
+
+  // Regression: a chat opened from Home's list over a Play channel kept Play's look.
+  it("leaves Play's look when Home's list opens a session over a channel", async () => {
+    const state = openCodeSession();
+    vi.spyOn(agent, "restoreTarget").mockResolvedValue(null);
+    vi.spyOn(agent, "getPlayState").mockResolvedValue({
+      channels: [
+        {
+          id: "room",
+          name: "room",
+          lead: {
+            name: "Kapitan",
+            critter: { body: "round", ears: "cat", eyes: "big", tint: "sky" },
+          },
+          folders: ["/work/app"],
+          about: { "/work/app": "An app." },
+          coders: [],
+          watch: { ci: true, pr: true },
+          projectWatch: {},
+          allowSteps: [],
+          createdAt: "2026-01-01",
+          dir: "/home/me/.gg/play/channels/room",
+          leadSessionPath: "/s/room.jsonl",
+          status: "idle",
+          reading: [],
+        },
+      ],
+      requests: [],
+    });
+    vi.spyOn(agent, "listProjects").mockResolvedValue([]);
+    vi.spyOn(agent, "listSessions").mockImplementation(async (_, agentId) =>
+      agentId === "all"
+        ? [
+            {
+              id: "chat",
+              path: "/s/chat.jsonl",
+              preview: "Saved chat",
+              lastActiveMs: Date.now(),
+              lastActiveDisplay: "1h",
+              messageCount: 2,
+            },
+          ]
+        : [],
+    );
+    vi.spyOn(agent, "selectWorkspace").mockImplementation(async (mode, cwd) => {
+      state.mode = mode;
+      state.cwd = cwd;
+    });
+    render(<App />);
+    await home();
+    fireEvent.click(await side().findByRole("button", { name: /^#room/ }));
+    await waitFor(() => expect(document.querySelector(".studio-win.play")).not.toBeNull(), slow);
+    // Under a loaded machine Chat's rows can land after the channel opens.
+    const chats = await side().findByRole("group", { name: "Chat" }, slow);
+    fireEvent.click(within(chats).getByRole("button"));
+    await waitFor(() => expect(state.mode).toBe("chat"), slow);
+    // The channel's own session already shows a loaded box, so wait for the swap itself.
+    await waitFor(() => expect(document.querySelector(".studio-win.play")).toBeNull(), slow);
+    await sessionLoaded();
+    expect(rail("GG Home").getAttribute("aria-current")).toBe("true");
   });
 
   // Regression: the box came back one line tall around a long kept draft.

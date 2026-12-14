@@ -12,7 +12,7 @@ import { BackButton } from "./BackButton";
 import { markAppReady } from "./boot";
 import { LoginScreen } from "./LoginScreen";
 import { musicMuted, rememberMute, startMusic } from "./onboarding-music";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { fadeSetupPage } from "./setup-fade";
 import { isSoundEnabled } from "./sounds";
 import { Field, Pill, SetRow } from "./settings-ui";
@@ -190,7 +190,7 @@ export function Onboarding({ onFinish }: { onFinish: () => void }): React.ReactE
             else if (started.current) music.current ??= startMusic();
           }}
         >
-          <SolarIcon name={muted || !isSoundEnabled() ? "mute" : "sound"} size={16} />
+          <Icon name={muted || !isSoundEnabled() ? "mute" : "sound"} size={16} />
         </button>
       </header>
       <div className="setup-body" data-step={step}>

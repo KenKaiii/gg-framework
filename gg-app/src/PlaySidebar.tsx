@@ -10,7 +10,7 @@ import { allWatch } from "./play-watch";
 import { Pill } from "./settings-ui";
 import { useContextMenu, type MenuEntry } from "./ContextMenu";
 import { DotCritter, moodFor } from "./DotCritter";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { SideTop } from "./SideTop";
 import { NEW_LABEL } from "./IconRail";
 import { StatusGlyph } from "./StatusGlyph";
@@ -182,7 +182,7 @@ export function PlaySidebar({
       if (onOpenProjects) {
         entries.push({
           label: "Space",
-          icon: <SolarIcon name="panel" />,
+          icon: <Icon name="panel" />,
           keyHint: "S",
           onSelect: () => onOpenProjects(channel),
         });
@@ -195,19 +195,19 @@ export function PlaySidebar({
         entries.push(
           {
             label: "Rename…",
-            icon: <SolarIcon name="pen" />,
+            icon: <Icon name="pen" />,
             keyHint: "R",
             onSelect: () => setDialog({ kind: "rename", channel }),
           },
           "sep",
           {
             label: ci ? "Stop watching CI" : "Watch CI",
-            icon: <SolarIcon name={ci ? "close" : "eye"} />,
+            icon: <Icon name={ci ? "close" : "eye"} />,
             onSelect: () => void onUpdateChannel(channel.id, { watch: { ci: !ci } }),
           },
           {
             label: pr ? "Stop watching PRs" : "Watch PRs",
-            icon: <SolarIcon name={pr ? "close" : "eye"} />,
+            icon: <Icon name={pr ? "close" : "eye"} />,
             onSelect: () => void onUpdateChannel(channel.id, { watch: { pr: !pr } }),
           },
         );
@@ -216,7 +216,7 @@ export function PlaySidebar({
         if (entries.length > 0) entries.push("sep");
         entries.push({
           label: "Remove",
-          icon: <SolarIcon name="trash" />,
+          icon: <Icon name="trash" />,
           keyHint: "D",
           onSelect: () => setDialog({ kind: "remove", channel }),
         });
@@ -273,7 +273,7 @@ export function PlaySidebar({
                   >
                     <span className="trunc">#{c.name}</span>
                     <span className="side-fold-chev" aria-hidden="true">
-                      <SolarIcon name="chev" size={12} />
+                      <Icon name="chev" size={12} />
                     </span>
                   </button>
                 </div>

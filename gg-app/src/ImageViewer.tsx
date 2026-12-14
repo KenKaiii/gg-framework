@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { createPortal } from "react-dom";
 import { readChatImage } from "./agent";
 import { prefersReducedMotion } from "./transcript-motion";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { useDialogFocus } from "./dialog-focus";
 import { fitBox, useImageZoom, type ImageBox } from "./useImageZoom";
 
@@ -332,7 +332,7 @@ function ImageViewer({
               disabled={!zoomed}
               onClick={() => zoom(1 / 1.5)}
             >
-              <SolarIcon name="minus" />
+              <Icon name="minus" />
             </button>
             <button
               type="button"
@@ -350,7 +350,7 @@ function ImageViewer({
               disabled={atMax}
               onClick={() => zoom(1.5)}
             >
-              <SolarIcon name="add" />
+              <Icon name="add" />
             </button>
           </div>
         )}
@@ -362,7 +362,7 @@ function ImageViewer({
           title="Close (Esc)"
           onClick={close}
         >
-          <SolarIcon name="close" />
+          <Icon name="close" />
         </button>
       </div>
     </div>,

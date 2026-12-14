@@ -1,5 +1,5 @@
 import { stoppedText, type StopSource } from "./run-stopped";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import {
   Suspense,
   cloneElement,
@@ -104,6 +104,7 @@ import {
   openUrl,
   type PrAnswer,
   type PrRef,
+  openWhatsNewWindow,
 } from "./agent";
 import { isWorking } from "./session-status";
 import { changesReply, latestPrCards, prCardItem, shipReply } from "./pr-card";
@@ -941,6 +942,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   } = shell;
   const [pickerFor, setPickerFor] = useState<SidebarView | "home" | null>(null);
   const homeShown = needsProject ? entryView === "home" : showPicker && pickerFor === "home";
+  // A session opened from Home's list keeps that list and Home's rail key while it
+  // shows, so every mode's work stays one click away; a rail mode leaves Home.
+  const [homeBrowsing, setHomeBrowsing] = useState(false);
+  const homeKept = homeBrowsing && (needsProject ? entryView === "play" : !showPicker);
+  const homeList = homeShown || homeKept;
   // Each session keeps its own unsent message box text.
   useSessionDrafts(needsProject ? null : draftKey(state, windowLabel), input, setInput);
   useSessionAttachments(
@@ -1618,7 +1624,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   );
   // Play: open in this window (a channel's captain, or one of its coders).
   const [playOn, setPlayOn] = useState(false);
-  const play = usePlayState(playOn || (restoreChecked && homeShown));
+  const play = usePlayState(playOn || (restoreChecked && homeList));
   // A page over the main panel: no channels yet, or a channel before its captain starts
   // (no projects, or projects still being read).
   const [playPage, setPlayPage] = useState<
@@ -3428,7 +3434,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     goal: Boolean(state?.goal),
     mode: workspaceMode === "chat" || workspaceMode === "motion" ? workspaceMode : "code",
   });
-  const modeList = useModeList(sidebarView, sidebarData, homeRefreshSignal, homeShown);
+  const modeList = useModeList(sidebarView, sidebarData, homeRefreshSignal, homeList);
 
   // The launch splash lifts once the first real page is showing (Home, or the
   // restored session or its connect error) and the sidebar and start cards
@@ -3886,6 +3892,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       .catch(enterPlay);
   };
   const startMode = (mode: StartMode, project: string | null = null): void => {
+    setHomeBrowsing(false);
     // A project's own list (sidebar "All sessions") always opens it.
     if (project === null) {
       // A Play session is Play's, so Code's key never "returns" to it.
@@ -3989,6 +3996,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // projects in the sidebar; over an open chat or goal it's an overlay.
   const showCodeHome = (): void =>
     showScreen(() => {
+      setHomeBrowsing(false);
       setSettingsOpen(false);
       setPickerProject(null);
       if (needsProject) {
@@ -4001,6 +4009,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     });
   const showGoals = (): void => {
     showScreen(() => {
+      setHomeBrowsing(false);
       setPickerProject(null);
       setPickerNonce((n) => n + 1);
       setSettingsOpen(false);
@@ -4249,6 +4258,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         setSettingsOpen(false);
       });
     } else {
+      // Opened over a Play channel (from Home's list): Play goes in the same
+      // update the session lands in, so it never shows in Play's look.
+      leavingPlayRef.current = playOn;
       // The row lights up now, not when the agent has the session ready.
       const pending: PendingOpen = { session, projectPath: project.path };
       const settle = (): void => setPendingOpen((p) => (p === pending ? null : p));
@@ -4259,6 +4271,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         () => window.setTimeout(settle, PENDING_OPEN_GRACE_MS),
         (e: unknown) => {
           settle();
+          if (!isSupersededSelection(e)) leavingPlayRef.current = false;
           fail("open that session")(e);
         },
       );
@@ -4503,13 +4516,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     // The mode whose list the sidebar shows stays lit, an open session's too.
     current: settingsShown
       ? "settings"
-      : playOn || playOpening
-        ? "play"
-        : homeShown
-          ? "home"
-          : needsProject && entryView === "code-home"
-            ? "new"
-            : sidebarView,
+      : homeKept
+        ? "home"
+        : playOn || playOpening
+          ? "play"
+          : homeShown
+            ? "home"
+            : needsProject && entryView === "code-home"
+              ? "new"
+              : sidebarView,
     onHome: showHome,
     newLabel: playOn ? NEW_LABEL.play : NEW_LABEL[sidebarView],
     onNewSession: () => {
@@ -4528,6 +4543,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     },
     onMode: (mode) => {
       shell.closePeek();
+      setHomeBrowsing(false);
       if (mode === "play") {
         openPlay();
         return;
@@ -4535,6 +4551,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       setPlayOpening(false);
       leavingPlayRef.current = playOn;
       startMode(mode);
+    },
+    onWhatsNew: () => {
+      shell.closePeek();
+      void openWhatsNewWindow("calm").catch(() => {});
     },
     onSettings: () => {
       shell.closePeek();
@@ -4728,26 +4748,31 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     );
   // Home's sidebar: each mode's latest work, to continue from one place.
   const homeChannels = play.state?.channels;
+  const homeChannelHere =
+    playShown && playThread?.kind === "channel" ? playThread.channel.id : null;
   const homeSide = useMemo(
     () =>
-      homeShown
+      homeList
         ? homeGroups(
             homeWork(
-              hideSessions(sidebarData.homeProjects, hiddenSessions),
-              hideRows(modeList.homeRows, hiddenSessions),
+              hideSessions(withPendingOpen(sidebarData.homeProjects, pendingOpen), hiddenSessions),
+              hideRows(withPendingOpenRows(modeList.homeRows, pendingOpen), hiddenSessions),
               homeChannels ?? [],
             ),
             sideQuery,
             Date.now(),
+            homeChannelHere,
           )
         : undefined,
     [
-      homeShown,
+      homeList,
       sidebarData.homeProjects,
       modeList.homeRows,
+      pendingOpen,
       hiddenSessions,
       homeChannels,
       sideQuery,
+      homeChannelHere,
     ],
   );
   const sidebarProps = useStableProps<SessionSidebarProps>({
@@ -4755,9 +4780,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     modeList: sideModeList,
     projects: sideProjects,
     loading: sidebarData.loading,
-    onSession: onSidebarSession,
+    onSession: (session, project) => {
+      if (homeList) setHomeBrowsing(true);
+      onSidebarSession(session, project);
+    },
     home: homeSide,
-    onChannel: openPlayChannel,
+    onChannel: (channel) => {
+      if (homeList) setHomeBrowsing(true);
+      openPlayChannel(channel);
+    },
     onSessionIntent: (session, project) => {
       const intent = ++warmIntent.current;
       if (!session.path || session.here || session.windowLabel || session.goal) return;
@@ -4989,7 +5020,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     <ModeStart mode="goal">
       <p>Give your team a goal. GG Goals breaks it into tasks and coordinates the work.</p>
       <Pill primary onClick={startNew}>
-        <SolarIcon name="plus" size={18} />
+        <Icon name="plus" size={18} />
         New goal
       </Pill>
     </ModeStart>
@@ -5000,7 +5031,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       <button type="button" className="start-deck" onClick={openProjectFolder}>
         <span className="ph">Open a project to start a session</span>
         <span className="send" aria-hidden="true">
-          <SolarIcon name="send" />
+          <Icon name="send" />
         </span>
       </button>
     </HomeView>
@@ -5031,7 +5062,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                   title: <PlayTabTitle thread={null} />,
                   mainLabel: "Play",
                   overlayHead: true,
-                  list: playSide,
+                  list: homeKept ? undefined : playSide,
                 }
               : entryView === "home"
                 ? homeHead
@@ -5264,7 +5295,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             ...(playShown
               ? {
                   className: "play",
-                  list: playSide,
+                  list: homeKept ? undefined : playSide,
                   title: <PlayTabTitle thread={playThread} channels={playChannels} />,
                 }
               : { title: workspaceTitle }),

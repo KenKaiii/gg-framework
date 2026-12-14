@@ -4,7 +4,7 @@ import { PopCritter, critterById } from "./PopCritter";
 import { WindowLayoutButton } from "./WindowLayoutButton";
 import { describeTally, tallyParts, type GoalRunState, type GoalTally } from "./goal-progress";
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import "./AppPreview.css";
 import "./FeatureMap.css";
 
@@ -43,11 +43,7 @@ export function LiveKey({
       title={action}
       onClick={onToggle}
     >
-      {state === "none" ? (
-        <SolarIcon name="panel" />
-      ) : (
-        <span className="lk-dot" aria-hidden="true" />
-      )}
+      {state === "none" ? <Icon name="panel" /> : <span className="lk-dot" aria-hidden="true" />}
       <span className="lk-label">{label}</span>
     </button>
   );
@@ -208,7 +204,7 @@ function GoalReadout({
           aria-label={GOAL_STATE_LABEL[state]}
           onClick={() => onPauseChange(state === "running")}
         >
-          <SolarIcon name={state === "running" ? "pause" : "play"} />
+          <Icon name={state === "running" ? "pause" : "play"} />
         </button>
       )}
     </div>

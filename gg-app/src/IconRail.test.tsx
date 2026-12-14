@@ -43,6 +43,15 @@ describe("IconRail keys", () => {
     expect(visits).toBe(1);
   });
 
+  it("puts What's new just above Settings", () => {
+    let opened = 0;
+    render(<IconRail {...base} onPhoneApp={noop} onWhatsNew={() => opened++} />);
+    const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(names.slice(-3)).toEqual(["GG Coder for iPhone", "What's new", "Settings"]);
+    screen.getByRole("button", { name: "What's new" }).click();
+    expect(opened).toBe(1);
+  });
+
   it("marks Play as the current place while the room is open", () => {
     render(<IconRail {...base} current="play" newLabel="Hire a teammate" />);
     expect(screen.getByRole("button", { name: "Play" }).getAttribute("aria-current")).toBe("true");

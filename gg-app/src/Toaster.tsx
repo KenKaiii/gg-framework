@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { theme } from "./theme";
 import {
   subscribeToasts,
@@ -22,7 +22,7 @@ const TONE_COLOR: Record<ToastTone, string> = {
   error: theme.text,
 };
 
-const TONE_ICON: Record<ToastTone, SolarIconName> = {
+const TONE_ICON: Record<ToastTone, IconName> = {
   info: "info",
   success: "check",
   warning: "warn",
@@ -123,7 +123,7 @@ export function Toaster(): React.ReactElement {
                 display: "inline-flex",
               }}
             >
-              <SolarIcon name={TONE_ICON[t.tone]} />
+              <Icon name={TONE_ICON[t.tone]} />
             </span>
             <span className="toast-msg">{t.message}</span>
             {t.action && (
@@ -139,7 +139,7 @@ export function Toaster(): React.ReactElement {
               </button>
             )}
             <button className="toast-close" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
-              <SolarIcon name="close" />
+              <Icon name="close" />
             </button>
           </div>
         );

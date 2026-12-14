@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { reservedImageProps } from "./image-size";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { saveChatImage } from "./agent";
 import { useProofMedia } from "./useProofMedia";
 import { toast } from "./toast";
@@ -66,7 +66,7 @@ function SaveImageButton({
         void saveImage();
       }}
     >
-      <SolarIcon name="download" />
+      <Icon name="download" />
     </button>
   );
 }

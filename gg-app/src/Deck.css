@@ -666,7 +666,7 @@
   }
 }
 
-/* ── The send key's face (SendGlyph): Solar's arrow ──
+/* ── The send key's face (SendGlyph): the icon set's arrow ──
    Empty: a faint arrow. A draft: it brightens. Send: a copy flies out the top
    in coral and the next one rises in. Running: the stop square fades in. */
 .sk-clip {

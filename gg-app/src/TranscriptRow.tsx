@@ -3,7 +3,7 @@ import { ModelNamesContext } from "./model-switch";
 import { modelShortName } from "./model-name";
 import { reservedImageProps } from "./image-size";
 import { FileIcon } from "./FileIcon";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { theme } from "./theme";
 import { ChatErrorNotice } from "./ChatErrorNotice";
 import { openImage } from "./ImageViewer";
@@ -113,7 +113,7 @@ function AssistantReply({
   const stepRow = (stepNum: number, i: number, enter: boolean): React.ReactElement => (
     <div key={i} className={`plan-step-done${enter ? " dissolve-in" : ""}`}>
       <span className="g plan-step-check" aria-hidden="true">
-        <SolarIcon name="check" />
+        <Icon name="check" />
       </span>
       <span className="plan-step-label">{`Step ${stepNum} completed`}</span>
     </div>
@@ -220,7 +220,7 @@ function PlayFromMark({
         {at !== undefined && <MessageTime at={at} />}
         {onOpenWork && (
           <button type="button" className="play-work-link" data-dust="" onClick={onOpenWork}>
-            <SolarIcon name="window" size={14} />
+            <Icon name="window" size={14} />
             Open work
           </button>
         )}
@@ -514,7 +514,7 @@ function userBubble(
                 aria-label="Cancel queued message"
                 onClick={() => actions.cancel(queueId)}
               >
-                <SolarIcon name="close" />
+                <Icon name="close" />
               </button>
             </>
           )}
@@ -543,7 +543,7 @@ function userBubble(
           ))}
           {item.skills?.map((name) => (
             <span key={`skill-${name}`} className="user-file-chip" title={`Skill: ${name}`}>
-              <SolarIcon name="skill" />
+              <Icon name="skill" />
               <span>{name}</span>
             </span>
           ))}

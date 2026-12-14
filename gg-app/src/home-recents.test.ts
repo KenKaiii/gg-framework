@@ -99,6 +99,12 @@ it("lists each mode's latest three in the rail's order, leaving empty modes out"
   expect(found[0]!.rows).toHaveLength(4);
 });
 
+it("lights the Play channel this window shows, like an open session", () => {
+  const work = homeWork([], [], [channel]);
+  expect(homeGroups(work, "", 0)[0]!.rows[0]!.session.here).toBe(false);
+  expect(homeGroups(work, "", 0, "studio")[0]!.rows[0]!.session.here).toBe(true);
+});
+
 it("words a channel's last activity as the sidecar words a session's", () => {
   const now = 10 * 86_400_000;
   expect(agoLabel(0, now)).toBe("");

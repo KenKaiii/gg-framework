@@ -45,7 +45,7 @@ import { CodePreview, HtmlPreviewFrame } from "./CodePreview";
 import { isChartFence } from "./chart-fence";
 import { isFenceClosed } from "./mermaid-ascii";
 import "highlight.js/styles/github-dark.css";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 
 interface Props {
   children: string;
@@ -270,7 +270,7 @@ function ScrollTable({
   if (top === undefined || comparison || !node) return frame;
   const button = (format: "markdown" | "csv", label: string): React.ReactElement => (
     <button type="button" className="code-btn" data-dust="" onClick={() => copy(format)}>
-      <SolarIcon name={copied === format ? "check" : "copy"} />
+      <Icon name={copied === format ? "check" : "copy"} />
       {copied === format ? "Copied" : label}
     </button>
   );
@@ -366,7 +366,7 @@ function PromptBlock({ body }: { body: string }): React.ReactElement {
   return (
     <div className="chat-card ken-prompt" role="group" aria-label="Prompt for GG Coder">
       <div className="chat-card-head">
-        <SolarIcon name="enter" />
+        <Icon name="enter" />
         <span>Prompt for GG Coder</span>
       </div>
       <div className="chat-card-text">{body.replace(/\n$/, "")}</div>
@@ -374,7 +374,7 @@ function PromptBlock({ body }: { body: string }): React.ReactElement {
         <div className="chat-card-foot">
           {sent ? (
             <span className="chat-card-state" role="status">
-              <SolarIcon name="check" /> <b>Sent to GG Coder</b>
+              <Icon name="check" /> <b>Sent to GG Coder</b>
             </span>
           ) : (
             <>

@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { stepTab, type SidePanelTab } from "./side-panel";
 import type { LiveKeyState } from "./WorkspaceHeaderActions";
 import { pluralize } from "./workspace-title";
@@ -109,7 +109,7 @@ export function SidePanelTabs<T extends string>({
           title="Close"
           onClick={onClose}
         >
-          <SolarIcon name="close" size={14} />
+          <Icon name="close" size={14} />
         </button>
       )}
     </div>

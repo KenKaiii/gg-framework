@@ -3,7 +3,7 @@ import { ShellHeadContext } from "./shell-head";
 import { IconRail, NEW_LABEL, type IconRailProps, type RailPlace } from "./IconRail";
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
 import type { SidebarView } from "./useWindowSessions";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { AppBrand } from "./AppBrand";
 import { workspaceProductName } from "./agent";
 import { usePeekOpen, type ShellLayout } from "./useShell";
@@ -75,7 +75,7 @@ function SideToggle({
   const label = `${shown ? "Hide" : "Show"} sidebar (⌘B)`;
   return (
     <button type="button" className="ghost" aria-label={label} title={label} onClick={onClick}>
-      <SolarIcon name="side" />
+      <Icon name="side" />
     </button>
   );
 }
@@ -301,7 +301,7 @@ export function AppShell({
               title={rail.newLabel ?? NEW_LABEL.code}
               onClick={rail.onNewSession}
             >
-              <SolarIcon name="add" />
+              <Icon name="add" />
             </button>
           )}
           <div className="wtitle" data-tauri-drag-region ref={headSlot ? setTitleSlot : undefined}>

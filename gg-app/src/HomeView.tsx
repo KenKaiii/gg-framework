@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { AsciiHero, GOAL_WORDS, PLAY_PHRASES } from "./AsciiHero";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 
 export function ModeStart({
   mode,
@@ -24,7 +24,7 @@ export function ModeStart({
 /** A suggestion card: built from what the app already knows (checks, git, setup). */
 export interface HomeCard {
   readonly id: string;
-  readonly icon: SolarIconName;
+  readonly icon: IconName;
   readonly text: string;
   /** A line more on what the card does, on hover. */
   readonly title?: string;
@@ -61,7 +61,7 @@ export function HomeView({
             {cards.slice(0, 3).map((card) => (
               <div key={card.id} role="listitem" className="sugg-item">
                 <button type="button" className="card" title={card.title} onClick={card.onPick}>
-                  <SolarIcon name={card.icon} size={24} />
+                  <Icon name={card.icon} size={24} />
                   <span>{card.text}</span>
                 </button>
               </div>

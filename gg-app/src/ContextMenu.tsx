@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 
 export interface MenuItem {
   readonly label: string;
@@ -207,9 +207,7 @@ function ContextMenu({
             onClick={() => pick(entry)}
           >
             <span className="ctx-icon" aria-hidden="true">
-              {entry.checked === undefined
-                ? entry.icon
-                : entry.checked && <SolarIcon name="check" />}
+              {entry.checked === undefined ? entry.icon : entry.checked && <Icon name="check" />}
             </span>
             <span className="ctx-label">{entry.label}</span>
             {entry.keyHint && (

@@ -1,6 +1,6 @@
 import { createContext, useContext, useId, useRef, useState } from "react";
 import { useAnimatedHeight } from "./animated-height";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { StatusGlyph } from "./StatusGlyph";
 import { MessageTime } from "./TimeMarker";
 import type { ToolRow, ToolsItem } from "./transcript-item";
@@ -21,9 +21,7 @@ export function latestToolsId(items: readonly { kind: string; id: number }[]): n
 }
 
 function Chevron({ open }: { open: boolean }): React.ReactElement {
-  return (
-    <SolarIcon name="chevr" size={12} className={open ? "tool-chevron is-open" : "tool-chevron"} />
-  );
+  return <Icon name="chevr" size={12} className={open ? "tool-chevron is-open" : "tool-chevron"} />;
 }
 
 /**

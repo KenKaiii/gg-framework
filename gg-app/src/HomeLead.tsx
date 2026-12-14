@@ -1,5 +1,4 @@
 import { useAppVersion } from "./useAppVersion";
-import { openWhatsNewWindow } from "./agent";
 import type { UpdateInfo } from "./update";
 
 export function HomeLead({ appUpdate }: { readonly appUpdate: UpdateInfo }): React.ReactElement {
@@ -8,13 +7,6 @@ export function HomeLead({ appUpdate }: { readonly appUpdate: UpdateInfo }): Rea
   return (
     <>
       {version && <span className="home-version">{`v${version}`}</span>}
-      <button
-        type="button"
-        className="ghost-link"
-        onClick={() => void openWhatsNewWindow("calm").catch(() => {})}
-      >
-        What&apos;s new
-      </button>
       {appUpdate.version && (appUpdate.phase === "available" || updating) && (
         <button
           type="button"

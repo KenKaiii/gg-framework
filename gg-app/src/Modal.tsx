@@ -1,5 +1,5 @@
 import { useId, useRef } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "./dialog-focus";
 import { withViewTransition } from "./view-transition";
@@ -96,7 +96,7 @@ function ModalDialog({
             title="Close"
             onClick={dismiss}
           >
-            <SolarIcon name="close" />
+            <Icon name="close" />
           </button>
         </div>
         {/* A dialog's own contents are never embedded, even when a page

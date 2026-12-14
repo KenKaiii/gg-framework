@@ -730,9 +730,9 @@
   color: var(--text);
 }
 /* Rows straight under a section label (Now, pinned sessions, a Chat, Goals or
-   Motion list) start where the label and the project tiles do, not indented
+   Motion list, Home's modes) start where the label and the project tiles do, not indented
    like a project's own rows. */
-:is(#side-now, #side-pinned, #side-sessions, .side-sec, .mode-rows) > .srow {
+:is(#side-now, #side-pinned, #side-sessions, .side-sec, .mode-rows, .home-rows) > .srow {
   padding-left: var(--space-5);
 }
 .srow .t {
@@ -758,8 +758,10 @@
   position: relative;
   border-radius: var(--radius-button);
 }
-:is(.slist, .play-list) [data-pin-key] :is(.srow, .proj-row),
+:is(.slist, .play-list) [data-pin-key]:not(.side-block, .proj) :is(.srow, .proj-row),
+.slist .proj[data-pin-key] > .proj-head > .proj-row,
 .slist .srow[data-pin-key],
+.slist .side-block[data-pin-key] > .side-label .side-fold,
 .play-list [data-pin-key] :is(.side-fold, .play-row) {
   cursor: grab;
 }
@@ -851,7 +853,7 @@ html.pin-grabbing * {
   height: 11px;
   font-size: var(--fs-xs);
 }
-.srow-end .g .solar {
+.srow-end .g .ui-icon {
   width: 11px;
   height: 11px;
 }
@@ -932,7 +934,7 @@ html.pin-grabbing * {
   gap: var(--space-1);
   min-width: 0;
 }
-.srow-branch .solar {
+.srow-branch .ui-icon {
   flex: none;
 }
 /* Done is the one quiet colour at rest besides the project tiles. */
@@ -1192,10 +1194,6 @@ html.pin-grabbing * {
 }
 .g canvas.ring {
   display: block;
-}
-/* The done check is smaller than the circled ×; a heavier stroke keeps it as legible. */
-.g svg[data-icon="check"] path {
-  stroke-width: 2.25;
 }
 /* Marks share one cell, so a change crossfades in place. */
 .g-mark {
@@ -1935,24 +1933,6 @@ html.pin-grabbing * {
 .home-version {
   font-variant-numeric: tabular-nums;
 }
-.ghost-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--fs-base);
-  line-height: 1.3;
-  cursor: pointer;
-}
-.ghost-link:hover {
-  color: var(--text);
-}
-.ghost-link:focus-visible {
-  outline: 2px solid var(--bright);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
-}
 .sugg {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1986,10 +1966,10 @@ html.pin-grabbing * {
   outline: 2px solid var(--bright);
   outline-offset: 2px;
 }
-.card .solar {
+.card .ui-icon {
   color: var(--text-secondary);
 }
-.card:hover .solar {
+.card:hover .ui-icon {
   color: var(--bright);
 }
 @media (max-width: 760px) {
@@ -2760,7 +2740,7 @@ html.pin-grabbing * {
 .cs-val:is([data-tone="ask"], [data-tone="bad"]) .g {
   color: var(--bright);
 }
-.cs-val .g .solar {
+.cs-val .g .ui-icon {
   display: block;
 }
 .cs-note {
@@ -4074,9 +4054,6 @@ textarea.modal-input {
   width: 16px;
   height: 20px;
   color: var(--bright);
-}
-.ask-panel-check path {
-  stroke-width: 2.5;
 }
 .inputactions-trailing > .ask-back,
 .inputactions-trailing > .ask-next {

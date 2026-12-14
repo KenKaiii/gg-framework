@@ -5,7 +5,7 @@
 //
 // Writes, under gg-app/:
 //   src-tauri/icons/*.png, icon.icns, icon.ico   desktop app + Windows tiles
-//   src-tauri/icons/tray-mac.png                 macOS menu-bar template (black on clear)
+//   src-tauri/icons/tray-mac.png                 macOS menu-bar template (Yaa silhouette, black on clear)
 //   src-tauri/icons/ios/*, android/*             mobile sets
 //   installer/logo.png                           NSIS installer art (copy of 256px)
 //   public/favicon.png                           browser-tab icon for index.html
@@ -28,20 +28,6 @@ const sharp = require("sharp");
 const ART = readFileSync(join(app, "icon-art.png"));
 export const BG = "#59a6f9"; // the art's background, for opaque and adaptive fills
 
-// The monochrome menu bar keeps the bead face: "o" dot, "." empty, "p" pupil.
-export const FACE = [
-  "oooooooooo",
-  "oooooooooo",
-  "oooooooooo",
-  "oop.oop.oo",
-  "oo..oo..oo",
-  "oooooooooo",
-  "oooooooooo",
-  "oooooooooo",
-  "oooooooooo",
-  "oooooooooo",
-];
-
 /** Continuous-corner rounded square ("squircle") at x,y with side s. */
 function squircle(x, y, s) {
   const r = s * 0.225;
@@ -54,18 +40,39 @@ function squircle(x, y, s) {
   );
 }
 
-/** Black dots on clear, for the macOS menu-bar template. */
-export function traySvg(size) {
-  const cell = size / FACE[0].length;
-  let dots = "";
-  FACE.forEach((row, y) =>
-    [...row].forEach((c, x) => {
-      if (c === ".") return;
-      const r = cell * (c === "p" ? 0.26 : 0.42);
-      dots += `<circle cx="${(x + 0.5) * cell}" cy="${(y + 0.5) * cell}" r="${r}"/>`;
-    }),
-  );
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}"><g fill="#000">${dots}</g></svg>`;
+/**
+ * The macOS menu-bar template: Yaa's tile as a black silhouette with the eyes
+ * and cheeks cut out. Every pixel far from the face blue becomes a hole.
+ */
+async function trayPng(size, inset = 0.9) {
+  const { data, info } = await sharp(ART).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const [br, bg, bb] = [1, 3, 5].map((i) => parseInt(BG.slice(i, i + 2), 16));
+  const n = info.width * info.height;
+  const out = Buffer.alloc(n * 4); // black RGB; only alpha varies
+  for (let i = 0; i < n; i++) {
+    const d = Math.hypot(data[i * 3] - br, data[i * 3 + 1] - bg, data[i * 3 + 2] - bb);
+    out[i * 4 + 3] = Math.round(255 * Math.min(1, Math.max(0, (120 - d) / 80)));
+  }
+  const s = info.width;
+  const t = Math.round(size * inset);
+  const o = Math.round((size - t) / 2);
+  const glyph = await sharp(out, { raw: { width: s, height: s, channels: 4 } })
+    .composite([
+      {
+        input: Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}"><path d="${squircle(0, 0, s)}"/></svg>`,
+        ),
+        blend: "dest-in",
+      },
+    ])
+    .png()
+    .toBuffer();
+  const small = await sharp(glyph).resize(t, t, { kernel: "lanczos3" }).png().toBuffer();
+  return sharp({
+    create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite([{ input: small, left: o, top: o }])
+    .png();
 }
 
 /**
@@ -113,7 +120,7 @@ const ANDROID_FG = { shape: "squircle", inset: 0.6 }; // inside the 66dp safe zo
 const TRAY = { tray: true };
 
 async function png(size, variant, { opaque = false } = {}) {
-  let img = variant.tray ? sharp(Buffer.from(traySvg(size))).png() : await tile(size, variant);
+  let img = variant.tray ? await trayPng(size) : await tile(size, variant);
   if (opaque)
     img = sharp(await img.toBuffer())
       .flatten({ background: BG })

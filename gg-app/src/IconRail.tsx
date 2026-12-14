@@ -1,14 +1,14 @@
 import { memo, type ReactNode } from "react";
 import { BrandMark } from "./AppBrand";
 import { DotCritter } from "./DotCritter";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { LEAD_CRITTER } from "./play-skin";
 
 /** The kinds of session; each opens its own picker. */
 export type StartMode = "play" | "code" | "chat" | "goal" | "motion";
 
-const MODES: readonly (readonly [StartMode, SolarIconName, string])[] = [
+const MODES: readonly (readonly [StartMode, IconName, string])[] = [
   ["play", "room", "Play"],
   ["code", "term", "Code"],
   ["chat", "comment", "Chat"],
@@ -37,6 +37,8 @@ export interface IconRailProps {
   readonly newLabel?: string;
   readonly onMode: (mode: StartMode) => void;
   readonly onSettings: () => void;
+  /** The What's new key just above Settings; absent hides it. */
+  readonly onWhatsNew?: () => void;
   /** Modes with a session that finished while nobody was looking: each gets a dot. */
   readonly unread?: ReadonlySet<StartMode>;
   /** The phone app key above Settings; absent hides it. */
@@ -59,7 +61,7 @@ function RailButton({
   unread,
   unreadNote = "something finished",
 }: {
-  readonly icon?: SolarIconName;
+  readonly icon?: IconName;
   /** Drawn instead of the icon (Play shows the Lead's face). */
   readonly face?: React.ReactNode;
   readonly label: string;
@@ -88,7 +90,7 @@ function RailButton({
       disabled={disabled}
       onClick={onClick}
     >
-      {face ?? (icon && <SolarIcon name={icon} size={18} />)}
+      {face ?? (icon && <Icon name={icon} size={18} />)}
       {unread && <i className="rbtn-dot" aria-hidden="true" />}
     </button>
   );
@@ -98,7 +100,7 @@ function RailButton({
  * The 52px rail on the left: its 36px buttons sit centred under the traffic
  * lights. Home, New (named for the mode; the session list's New row takes its place
  * when the list is beside it), Play, the four kinds of session, and the phone
- * app and Settings at the foot. Search lives in the sidebar's header.
+ * app, What's new and Settings at the foot. Search lives in the sidebar's header.
  */
 /** Memoized, like the sidebar: it changes far less often than the app re-renders. */
 export const IconRail = memo(function IconRail({
@@ -108,6 +110,7 @@ export const IconRail = memo(function IconRail({
   newLabel = NEW_LABEL.code,
   onMode,
   onSettings,
+  onWhatsNew,
   unread,
   onPhoneApp,
   phoneAppNew = false,
@@ -160,6 +163,7 @@ export const IconRail = memo(function IconRail({
           onClick={onPhoneApp}
         />
       )}
+      {onWhatsNew && <RailButton icon="gift" label="What's new" onClick={onWhatsNew} />}
       <RailButton
         icon="gear"
         label="Settings"

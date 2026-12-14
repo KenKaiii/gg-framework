@@ -11,7 +11,7 @@ import {
 } from "./agent";
 import { FloatingSurface } from "./FloatingSurface";
 import { Modal } from "./Modal";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { ModalDismissButton } from "./modal-embed";
 import { useAnchoredPopover, useScrollEdges } from "./popover";
 import { FormActions, Pill, SetNote, TextArea } from "./settings-ui";
@@ -585,7 +585,7 @@ export function ShipButton({
     if (wide) return null;
     return (
       <span className="clean-mark" title={action.reason ?? undefined}>
-        <SolarIcon name="check" />
+        <Icon name="check" />
         <span>Clean</span>
       </span>
     );

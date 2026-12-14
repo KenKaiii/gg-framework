@@ -9,7 +9,7 @@ import {
 import { DotCritter } from "./DotCritter";
 import { folderName } from "./PlaySidebar";
 import { coderCritter } from "./play-faces";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { LEAD_CRITTER } from "./play-skin";
 
 const YES = "Yes";
@@ -95,7 +95,7 @@ export function PlayRequestsTray({
         <span className="play-tray-cnt">
           {requests.length} request{requests.length === 1 ? "" : "s"}
         </span>
-        <SolarIcon name="chev" className="play-tray-chev" />
+        <Icon name="chev" className="play-tray-chev" />
       </button>
       {open && (
         <div className="play-tray-b">

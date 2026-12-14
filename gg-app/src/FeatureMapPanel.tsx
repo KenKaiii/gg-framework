@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { createPortal } from "react-dom";
 import type { FeatureMapAction, FeatureMapFeature } from "./agent";
 import { PaneHead, PreviewDivider, type HeadTarget } from "./AppPreview";
@@ -443,7 +443,7 @@ function MapView({
             title="Zoom out (−)"
             onClick={() => zoomBy(1 / ZOOM_STEP)}
           >
-            <SolarIcon name="minus" />
+            <Icon name="minus" />
           </button>
           <button
             ref={zoomRef}
@@ -461,7 +461,7 @@ function MapView({
             title="Zoom in (+)"
             onClick={() => zoomBy(ZOOM_STEP)}
           >
-            <SolarIcon name="add" />
+            <Icon name="add" />
           </button>
         </div>
         <button

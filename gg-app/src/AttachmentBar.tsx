@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { FileIcon } from "./FileIcon";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import type { PendingAttachment } from "./attachments";
 import { pinSize, usePresenceList } from "./usePresenceList";
 
@@ -70,7 +70,7 @@ export function AttachmentBar({
             aria-label={`Remove ${a.name}`}
             onClick={() => onRemove(a.id)}
           >
-            <SolarIcon name="close" size={14} />
+            <Icon name="close" size={14} />
           </button>
         </div>
       ))}
@@ -126,7 +126,7 @@ export function PickedElementBar({
           inert={leaving}
         >
           <span className="attach-icon">
-            <SolarIcon name="cursor" size={16} />
+            <Icon name="cursor" size={16} />
           </span>
           <span className="attach-name">{p.label}</span>
           <button
@@ -135,7 +135,7 @@ export function PickedElementBar({
             aria-label={`Remove ${p.label}`}
             onClick={onRemove}
           >
-            <SolarIcon name="close" size={14} />
+            <Icon name="close" size={14} />
           </button>
         </div>
       ))}

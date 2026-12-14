@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ChecklistEntry, ChecklistSnapshot } from "./agent";
 import { SettingsTabBar, type SettingsTab } from "./SettingsTabBar";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { Pill } from "./settings-ui";
 import { StatusGlyph } from "./StatusGlyph";
 import "./ChecklistScreen.css";
@@ -178,7 +178,7 @@ export function ChecklistScreen({
                                 {state === "checking" ? (
                                   <StatusGlyph status="run" />
                                 ) : state === "passed" ? (
-                                  <SolarIcon name="check" />
+                                  <Icon name="check" />
                                 ) : (
                                   STATUS_MARK[state]
                                 )}

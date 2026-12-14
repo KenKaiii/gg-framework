@@ -38,7 +38,7 @@ describe("SlashMenu", () => {
       <SlashMenu commands={COMMANDS} activeIndex={0} onSelect={vi.fn()} onHover={vi.fn()} />,
     );
     expect(screen.getByText("/schedule")).toBeTruthy();
-    expect(container.querySelectorAll(".slash-item .menu-lead svg.solar")).toHaveLength(2);
+    expect(container.querySelectorAll(".slash-item .menu-lead svg.ui-icon")).toHaveLength(2);
     expect(screen.getByText("Run a prompt on a repeating schedule")).toBeTruthy();
   });
 

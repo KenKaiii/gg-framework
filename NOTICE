@@ -58,11 +58,30 @@ The desktop app's Home hero and What's new window run the dissolve and
 icosahedron pieces of ascii.rest 0.4.0, Copyright (c) 2026 bas3line, under the MIT License
 (gg-app/src/vendor/ascii-rest/LICENSE).
 
-The desktop app's icons (gg-app/src/solar-icons.ts)
-are from Solar Icons by 480 Design (https://github.com/480-Design/Solar-Icon-Set),
-via @iconify-json/solar 1.2.18, under the Creative Commons Attribution 4.0
-International License (https://creativecommons.org/licenses/by/4.0/).
-"Solar Icons by 480 Design."
+The desktop app's icons (gg-app/src/icons.ts) are from Framework7 Icons
+by Vladimir Kharlampidi (https://github.com/framework7io/framework7-icons),
+via @iconify-json/f7 1.2.2, under the MIT License:
+
+  The MIT License (MIT)
+
+  Copyright (c) 2016 Vladimir Kharlampidi
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of
+  this software and associated documentation files (the "Software"), to deal in
+  the Software without restriction, including without limitation the rights to
+  use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+  the Software, and to permit persons to whom the Software is furnished to do so,
+  subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+  FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+  IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 The desktop app's file-type icons (gg-app/src/file-icons-data.ts) are from
 Symbols by Miguel Solorio (https://github.com/miguelsolorio/vscode-symbols),

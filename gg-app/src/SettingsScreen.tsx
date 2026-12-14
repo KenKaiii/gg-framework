@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useLayoutEffect, useEffect, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { GeneralPage, type GeneralUpdates } from "./GeneralPage";
@@ -39,7 +39,7 @@ interface Props {
 interface SettingsTabDef {
   readonly id: SettingsTabId;
   readonly label: string;
-  readonly icon: SolarIconName;
+  readonly icon: IconName;
   /** What the page is for, under its title. */
   readonly sub: string;
   /** Extra words the search matches. */
@@ -134,13 +134,13 @@ function SettingsNav({
     <nav className="side cs-side" aria-label="Settings">
       <div className="cs-top">
         <button type="button" className="ghost" aria-label="Back" title="Back" onClick={onBack}>
-          <SolarIcon name="back" />
+          <Icon name="back" />
         </button>
       </div>
       <div className="side-scroll">
         <h2 className="cs-title">Settings</h2>
         <label className="cs-search">
-          <SolarIcon name="find" />
+          <Icon name="find" />
           <input
             type="search"
             placeholder="Search"
@@ -189,7 +189,7 @@ function SettingsNav({
                       document.getElementById(`settings-tab-${next.id}`)?.focus();
                     }}
                   >
-                    <SolarIcon name={t.icon} />
+                    <Icon name={t.icon} />
                     <span>{t.label}</span>
                   </button>
                 ))}

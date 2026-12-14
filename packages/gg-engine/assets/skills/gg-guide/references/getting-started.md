@@ -48,7 +48,8 @@ The icon rail, top to bottom (point at a button for its name):
   - Each mode's earlier sessions are listed in the sidebar. If this window already has a session of that mode open, its own mode button goes back to it; a session you leave keeps working in the background.
 - A divider, then **Project checklist**: the open project's Checklist. It only works in a code project.
 - The rail looks the same on every screen while a sidebar is beside it; with the sidebar hidden it adds the **+** at the top. In a narrow window, the sidebar key slides the session sidebar out from the rail, over the chat; click outside it or press Esc to close it.
-- **GG Coder for iPhone**, the phone key just above Settings. It has a coral dot until you first open it, and opens **Settings** › **Phone**, where you can get the iPhone app.
+- **GG Coder for iPhone**, the phone key above **What's new**. It has a coral dot until you first open it, and opens **Settings** › **Phone**, where you can get the iPhone app.
+- **What's new**, the gift key just above Settings: opens the release notes window (below).
 - **Settings**, at the bottom. Pressing it again while in Settings goes back to the page you were on.
 
 The session sidebar, top to bottom:
@@ -67,6 +68,8 @@ The session sidebar, top to bottom:
 - A session sits in one place only: in **Now** while it's live or worked in during the last 2 hours, else in **Pinned** if pinned, else in the section you moved it to, else under its project. A session goes back to its project 2 hours after you last sent it something or it last ran, even if you've read it (a pinned session goes back to **Pinned** as soon as it's done). Opening a session doesn't move it; sending it a message moves it to **Now** straight away.
 - **Projects**, with **New** (**Create a new project folder**: name it, and it's made in your project folder and a session starts there) and a + button (**Open a project**) that asks for a project folder and starts a session in it. Under it, each project shows its critter mark and its sessions from the last two days, up to three. Older ones wait behind "N older". A project with sessions in **Now** shows how many need you (?) and how many are working beside its name. A project's critter walks while one of its sessions is working.
 - **Quiet** (folded at first) holds projects with nothing live and nothing from the last two days. Click it to open it.
+- Drag a section's heading up or down to move the whole section: **Now**, **Pinned**, your own sections, **Projects** (or **Sessions**) and **Quiet** in Code, and **Pinned**, your sections and the mode's list in Chat, Goal and Motion. With a heading focused, Alt+Up/Down moves it too. Each list keeps its own order on this computer, shared by its windows. Sections don't move while you search.
+- Drag a project's row to move it within **Projects** or **Quiet** (or Alt+Up/Down with it focused, or **Move up** / **Move down** in its menu). Your order is kept on this computer; a project you've never moved, like one you just opened, keeps its usual place next to its neighbours. Pinned projects keep their own order in **Pinned**.
 - Click the **Projects** heading to fold the whole list away, and click it again to bring it back. The sidebar remembers this. Every heading and project folds the same way: its rows fade out, then the space closes; opening, the space opens, then the rows fade in. With reduced motion turned on in your system settings, it folds at once.
 - **View** (the list key on the sidebar's first heading) changes how the list is laid out. In Code: **Group by project** (the usual) or **One list**, which swaps **Projects** and **Quiet** for one **Sessions** list across every project, newest first, each row led by its project's critter (20 at first; **Show more** adds 20). In every mode: **Sort by last activity** (the usual) or **Sort by created** (when each session was started; a continued conversation counts from its latest checkpoint). **New section…** makes a section of your own. Your choices are remembered on this computer and shared by its windows.
 - Your own sections show under **Pinned**, each with its own heading, in every mode. Move a session there from its right-click menu (**Move to** and the section's name, or **New section…** to make one with it in), and take it out with **Remove from** and the section's name. A section's … key (or right-clicking its heading) has **Rename…** and **Delete section**; deleting a section sends its sessions back to their projects. A new section shows everywhere until something is moved into it; after that it shows in the lists that have its sessions.
@@ -126,9 +129,9 @@ Sessions open in any window show their live status, so you can see from one wind
 
 Click **GG Home** (the GG face) on the rail to return to the dashboard. Yaa appears above the animated WELCOME HOME heading.
 
-On GG Home the sidebar lists the 3 most recent conversations in each mode, in the rail's order: **Play**, **Code**, **Chat**, **Goals** and **Motion**. A mode with nothing to continue isn't listed. Click a row to pick up where you left off; a session open in another window switches to that window. Click a heading to fold it away. Search in the sidebar lists every match, still grouped by mode. Plan usage is in the ring under the message box in a session.
+On GG Home the sidebar lists the 3 most recent conversations in each mode, in the rail's order: **Play**, **Code**, **Chat**, **Goals** and **Motion**. A mode with nothing to continue isn't listed. Click a row to pick up where you left off: it opens in the main panel while you stay in GG Home, with Home's list beside it and **GG Home** still lit on the rail, so you can jump between every mode's work from one list. Click a mode on the rail to leave Home for that mode's own list. A session open in another window switches to that window. Click a heading to fold it away, or drag it (or press Alt+Up/Down on it) to put the modes in your own order. Search in the sidebar lists every match, still grouped by mode. Plan usage is in the ring under the message box in a session.
 
-If setup is missing, a card offers **Choose folder** or **Connect AI**. Below it are the installed version, **What's new** and an update button when a new version is available. Yaa changes expression on each visit and occasionally blinks, waves or nods.
+If setup is missing, a card offers **Choose folder** or **Connect AI**. Below it are the installed version and an update button when a new version is available. Yaa changes expression on each visit and occasionally blinks, waves or nods.
 
 ### Code's start page
 
@@ -175,7 +178,7 @@ In an empty code session:
 
 ## Menu-bar (tray) menu
 
-- On macOS the app puts a "G" icon in the menu bar; on Windows it's in the notification area. Linux has no tray icon.
+- On macOS the app puts Yaa's face (the app icon, in black and white) in the menu bar; on Windows it's in the notification area. Linux has no tray icon.
 - While sessions are live, the menu starts with up to eight of them: "Needs you · <title>" for ones waiting on you, then "Running · <title>" for ones working. Click one to bring its window forward, or to open a session working in the background in a new window. On macOS the number of live sessions shows next to the icon.
 - The menu items, top to bottom:
   - "Update now → v<version>" (only when an update is available; installs it and restarts)
@@ -183,19 +186,20 @@ In an empty code session:
   - "New code session" (opens Code's start page)
   - "Remote" (turns Remote, the Telegram connection, on; reads "Remote · Turn off" while it's running, and then turns it off)
   - "Settings" (opens Settings)
+  - "Quit GG Coder" (quits the app; asks first if an agent is still working)
 - With exactly one window open, the new-session items use it. With several open, they open a new window so no one's work is replaced. If no window is open, one is opened.
 
 ## Updates
 
 - The app checks for updates in the background about once an hour. To check right away, click **Check for updates** in **Settings** › **General** › **Updates**.
-- When one is out, Home shows an "Update to v<version>" key next to **What's new**. In a workspace, the sidebar shows a blue "Update ready v<version>" key in place of the usage line. Clicking either installs the update and restarts the app. There's no update bar under the message box.
+- When one is out, Home shows an "Update to v<version>" key next to the version. In a workspace, the sidebar shows a blue "Update ready v<version>" key in place of the usage line. Clicking either installs the update and restarts the app. There's no update bar under the message box.
 - While installing, the key on Home and Code's start page reads "Updating" with a percentage, and the sidebar key turns dark with a row of ten blue dots filling in and a percentage, then reads "Restarting…" and the app restarts.
 - If the install fails, the sidebar shows **Update failed** with **Retry**, and a **Download** key that opens the latest release page on GitHub.
 - The tray's "Update now" item does the same install.
 
 ## What's new
 
-- **What's new** on **GG Home** opens a separate window centred on your screen: the turning ASCII icosahedron over "What's new in GG Coder v<version>", the latest release's notes on a board (**New this time**), and an **Earlier updates** list below it.
+- **What's new** on the icon rail (the gift key above Settings) opens a separate window centred on your screen: the turning ASCII icosahedron over "What's new in GG Coder v<version>", the latest release's notes on a board (**New this time**), and an **Earlier updates** list below it.
 - Close it with Escape, Enter, the × (**Close**) or the **Got it** button.
 - After an update restarts the app, the What's new window opens once by itself, headed **Fresh off the press** with a **Let's go** button. It does not open on a fresh install.
 
@@ -302,7 +306,7 @@ Q: The update failed. What now?
 A: Click **Retry** next to **Update failed** at the foot of the sidebar, or **Download** to get the latest release from GitHub.
 
 Q: How do I see what changed in the latest version?
-A: Click **What's new** on **GG Home**. It also opens once by itself after an update.
+A: Click **What's new** (the gift key above Settings on the icon rail). It also opens once by itself after an update.
 
 Q: How do I turn off the sounds?
 A: **Settings** › **General** › **Effects**, then turn off the **Sound** switch.
@@ -320,13 +324,13 @@ Q: The text is too small. How do I zoom?
 A: Press Cmd/Ctrl + = to zoom in, Cmd/Ctrl + - to zoom out and Cmd/Ctrl + 0 to reset. Every window uses the same zoom.
 
 Q: What's in the menu-bar icon?
-A: Your live sessions first ("Needs you" or "Running", click one to open it), then "New chat session", "New code session", "Remote" (on/off), "Settings", and "Update now" when an update is out. There is no tray icon on Linux.
+A: Your live sessions first ("Needs you" or "Running", click one to open it), then "New chat session", "New code session", "Remote" (on/off), "Settings", "Quit GG Coder", and "Update now" when an update is out. There is no tray icon on Linux.
 
 Q: How do I stop the notifications?
 A: **Settings** › **General** › **Effects**, then turn off the **Notifications** switch.
 
 Q: Where can I find the version I'm running?
-A: Next to **What's new** on **GG Home**, at the bottom of the Settings list, and under **Your version** in **Settings** › **About**.
+A: On **GG Home** under the welcome heading, at the bottom of the Settings list, and under **Your version** in **Settings** › **About**.
 
 Q: Where did Code, Chat, Goal and Motion go?
 A: They're on the icon rail on the left, after **Play**. Each opens its own list.

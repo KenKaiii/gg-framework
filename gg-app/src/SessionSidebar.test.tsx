@@ -573,3 +573,72 @@ describe("SessionSidebar multi-select", () => {
     expect((p.onDeleteSessions as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toHaveLength(2);
   });
 });
+
+describe("SessionSidebar section order", () => {
+  const headings = (): string[] =>
+    [...document.querySelectorAll<HTMLElement>(".side-scroll > .side-block .side-fold")].map(
+      (b) => b.firstElementChild!.textContent!,
+    );
+  const base = {
+    loading: false,
+    onSession: vi.fn(),
+    onProject: vi.fn(),
+    onAddProject: vi.fn(),
+    onQuery: vi.fn(),
+  };
+
+  it("moves Code's sections by their headings, and keeps the order", () => {
+    const { unmount } = render(<SessionSidebar {...base} projects={projects} query="" />);
+    expect(headings()).toEqual(["Now", "Projects"]);
+    const now = screen.getByRole("button", { name: /^Now/ });
+    expect(now.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown");
+    fireEvent.keyDown(now, { key: "ArrowDown", altKey: true });
+    expect(headings()).toEqual(["Projects", "Now"]);
+    // The View key rides on whichever heading is now first.
+    expect(document.querySelector(".side-block:first-child .side-view-key")).toBeTruthy();
+    unmount();
+    render(<SessionSidebar {...base} projects={projects} query="" />);
+    expect(headings()).toEqual(["Projects", "Now"]);
+  });
+
+  it("moves a project within Projects, and keeps your order", () => {
+    const listed = (): string[] =>
+      [...document.querySelectorAll<HTMLElement>("#side-projects > .proj")].map((p) =>
+        p.getAttribute("aria-label")!,
+      );
+    const { unmount } = render(<SessionSidebar {...base} projects={projects} query="" />);
+    expect(listed()).toEqual(["alpha", "beta"]);
+    const alpha = screen.getByRole("button", { name: /^alpha/ });
+    expect(alpha.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown");
+    fireEvent.keyDown(alpha, { key: "ArrowDown", altKey: true });
+    expect(listed()).toEqual(["beta", "alpha"]);
+    unmount();
+    render(<SessionSidebar {...base} projects={projects} query="" />);
+    expect(listed()).toEqual(["beta", "alpha"]);
+    // Its menu moves it too.
+    fireEvent.contextMenu(screen.getByRole("button", { name: /^alpha/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Move up/ }));
+    expect(listed()).toEqual(["alpha", "beta"]);
+  });
+
+  it("moves Home's modes, flat like Now's rows, but not while searching", () => {
+    const group = (mode: "play" | "chat", label: string, title: string) => ({
+      mode,
+      label,
+      rows: [{ session: row(title), project: projects[0]!, channel: null }],
+    });
+    const home = [group("play", "Play", "Room"), group("chat", "Chat", "Talk")];
+    const { rerender } = render(<SessionSidebar {...base} projects={[]} home={home} query="" />);
+    expect(screen.getByRole("group", { name: "Chat" }).classList.contains("home-rows")).toBe(true);
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Play/ }), {
+      key: "ArrowDown",
+      altKey: true,
+    });
+    expect(headings()).toEqual(["Chat", "Play"]);
+    rerender(<SessionSidebar {...base} projects={[]} home={home} query="ta" />);
+    const chat = screen.getByRole("button", { name: /^Chat/ });
+    expect(chat.hasAttribute("aria-keyshortcuts")).toBe(false);
+    fireEvent.keyDown(chat, { key: "ArrowDown", altKey: true });
+    expect(headings()).toEqual(["Chat", "Play"]);
+  });
+});

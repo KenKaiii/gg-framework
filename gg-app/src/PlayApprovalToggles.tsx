@@ -1,6 +1,6 @@
 import type { PlayRiskyKind } from "./agent";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 
 /** Each kind of risky step a coder stops for, in the sidecar's order. */
 export const APPROVALS: readonly {
@@ -8,7 +8,7 @@ export const APPROVALS: readonly {
   label: string;
   what: string;
   detail: string;
-  icon: SolarIconName;
+  icon: IconName;
 }[] = [
   { kind: "push", label: "Pushes", what: "pushes", detail: "git push to any remote", icon: "send" },
   {
@@ -74,7 +74,7 @@ export function PlayApprovalToggles({
             <li key={kind} className="pp-row">
               <div className="pp-main">
                 <span className="pp-lead">
-                  <SolarIcon name={icon} />
+                  <Icon name={icon} />
                   <span className="pp-text">
                     <b className="trunc">{label}</b>
                     <span className="trunc">{detail}</span>
