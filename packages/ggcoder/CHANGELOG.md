@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.1.4
+
+### Patch Changes
+
+- Update the gg-guide skill for GG Home's per-mode sidebar and instant session deletes
+  - @kenkaiiii/gg-ai@8.1.4
+  - @kenkaiiii/gg-agent@8.1.4
+  - @kenkaiiii/gg-core@8.1.4
+  - @kenkaiiii/gg-engine@8.1.4
+  - @kenkaiiii/gg-protocol@8.1.4
+
 ## 8.1.3
 
 ### Patch Changes
