@@ -3827,7 +3827,8 @@ select {
 /* ── Code cards (openbot's message-code-block and code-preview.css) ──
    A header with the language tag and actions over the code or what it draws:
    34px tall, 4/6/4/10 padding, a 16px-line tag pill, 26px quiet buttons. */
-.markdown .code-block {
+.markdown .code-block,
+.markdown [data-footnote] {
   margin: 0.6em 0;
   min-width: 0;
   border: 1px solid var(--hairline);
@@ -3904,11 +3905,14 @@ select {
   user-select: none;
   -webkit-user-select: none;
 }
-.code-head {
+.code-head,
+.code-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
+}
+.code-head {
   min-height: 34px;
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
   border-bottom: 1px solid var(--hairline);
@@ -3942,10 +3946,7 @@ select {
 }
 .code-seg {
   display: inline-flex;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border-radius: var(--radius-button);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  align-items: center;
 }
 .code-seg button,
 .code-btn {
@@ -3961,10 +3962,6 @@ select {
   line-height: 16px;
   cursor: pointer;
 }
-.code-seg button {
-  height: 22px;
-  padding: 0 var(--space-4);
-}
 .code-btn {
   height: 26px;
   padding: 0 var(--space-3);
@@ -3973,7 +3970,6 @@ select {
   width: 12px;
   height: 12px;
 }
-.code-seg button[aria-selected="true"],
 .code-btn[aria-pressed="true"] {
   background: var(--wash-strong);
   color: var(--text);
@@ -3993,19 +3989,61 @@ select {
 .code-preview-body {
   background: var(--wash);
 }
-.code-preview-body[data-kind="chart"] {
+.code-preview-body:is([data-kind="chart"], [data-kind="mermaid"]) {
   padding: var(--space-8);
 }
 .code-preview-body.fill[data-kind="chart"] {
   padding: var(--space-12);
 }
-/* The page's own height, 160px to 420px; past that it scrolls inside. */
+/* Rendered previews share a frame and a quiet row of controls underneath. */
+.markdown [data-footnote] {
+  margin-block: var(--space-6);
+  border-radius: var(--radius-card);
+}
+.code-foot {
+  padding: var(--space-2) var(--space-4);
+}
+.code-foot .code-actions {
+  margin-left: auto;
+}
+.code-foot .code-seg::before {
+  content: "";
+  order: 1;
+  height: var(--space-6);
+  border-left: 1px solid var(--text-muted);
+  opacity: 0.5;
+}
+.code-foot .code-seg button:last-child {
+  order: 2;
+}
+.code-foot button {
+  height: 32px;
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-button);
+}
+.code-foot .code-seg button[aria-selected="true"] {
+  background: transparent;
+  color: var(--bright);
+  font-weight: 600;
+}
+.code-foot .code-btn {
+  min-width: 32px;
+  justify-content: center;
+}
+.code-foot .code-btn svg {
+  width: 14px;
+  height: 14px;
+}
+/* Fit short previews to their page and let taller ones use the available window. */
 .code-preview-frame {
   display: block;
   width: 100%;
-  height: min(max(var(--code-preview-height, 160px), 160px), 420px);
+  height: min(var(--code-preview-height, 160px), clamp(160px, 66vh, 720px));
   border: 0;
-  background: var(--field-solid);
+  /* Keep the fallback here so the page's own background reaches every edge. */
+  color-scheme: light;
+  background: Canvas;
+  color: CanvasText;
 }
 .code-preview-body.fill .code-preview-frame {
   height: min(70vh, 720px);
@@ -4386,18 +4424,22 @@ ul.chart-pie-legend {
    one letter wide ("R/i/s/k" stacked down a cell). Cells here wrap only
    between words, so a column is never narrower than its longest word; the
    frame scrolls when those widths add up to more than the chat. */
-.markdown .md-table {
-  margin: 0.6em 0;
-}
 .markdown .md-table > .md-table-scroll {
   margin: 0;
+  background: var(--wash);
+  color: var(--text);
 }
-/* Copy Markdown / Copy CSV under a reply's table (openbot's data-table actions). */
-.md-table-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
+.md-table > .md-table-scroll:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.markdown .md-table :is(th, td) {
+  border-inline: 0;
+  border-top: 0;
+  padding-block: var(--space-4);
+}
+.markdown .md-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 /* A comparison table: ✓ in the success ink, — quiet. */
 .markdown [data-comparison] td.md-yes {

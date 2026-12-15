@@ -1,9 +1,10 @@
 // A ```mermaid fence drawn as ASCII box art right on the reply (mermaid-ascii.ts lays it out).
-// No box around it: the drawing takes as much of the panel as it needs, centred on the
-// column, with "source · copy" set in a rule beneath. Kinds it doesn't draw stay code blocks.
+// Wide drawings can reach past the column. Unsupported kinds stay code blocks.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAnimatedHeight } from "./animated-height";
 import { paintLevels } from "./ascii-heat";
+import { PreviewTabs } from "./CodePreview";
+import { Icon } from "./Icon";
 import {
   DRAW_CLASSES,
   KIND,
@@ -25,8 +26,6 @@ const MAX_PX = 13;
 const MIN_PX = 11;
 /** Rows a hair shorter than the line glyphs (1.18em), so verticals join unbroken. */
 const ROW = 1.16;
-/** Narrow drawings still get a rule long enough to read as one. */
-const MIN_RULE_PX = 320;
 const FALLBACK_RAIL_PX = 16;
 const FRAME_MS = 50;
 const RUN_CLASS: readonly string[] = DRAW_CLASSES.slice(0, 6);
@@ -112,49 +111,57 @@ function useCopy(source: string): { copied: boolean; copy: () => void } {
   return { copied, copy };
 }
 
-/* ui-design: keep middot-join — "source · copy" is the user's pick from the Ruled design lab (taste.md 2026-12-06) */
-function MermaidRule({
-  copied,
-  onCopy,
-  showSource,
-  onToggleSource,
+function DiagramFootnote({
+  source,
+  showSource = true,
+  onChange,
 }: {
-  copied: boolean;
-  onCopy: () => void;
+  source: string;
   showSource?: boolean;
-  onToggleSource?: () => void;
+  onChange?: (source: boolean) => void;
 }): React.ReactElement {
+  const { copied, copy } = useCopy(source);
+  const label = copied ? "Copied" : "Copy source";
   return (
-    <div className="mermaid-rule">
-      {onToggleSource && (
-        <>
-          <button type="button" className="mermaid-act" onClick={onToggleSource}>
-            {showSource ? "diagram" : "source"}
-          </button>
-          <span className="mermaid-dot" aria-hidden="true">
-            ·
-          </span>
-        </>
+    <div className="code-foot">
+      {onChange && (
+        <PreviewTabs
+          previewLabel="Diagram"
+          sourceLabel="Source"
+          showSource={showSource}
+          onChange={onChange}
+        />
       )}
-      <button type="button" className="mermaid-act" onClick={onCopy} aria-live="polite">
-        {copied ? "copied" : "copy"}
-      </button>
+      <div className="code-actions">
+        <button
+          type="button"
+          className="code-btn"
+          data-dust=""
+          title={label}
+          aria-label={label}
+          aria-live="polite"
+          onClick={copy}
+        >
+          <Icon name={copied ? "check" : "copy"} />
+        </button>
+      </div>
     </div>
   );
 }
 
 function MermaidFailed({ source, error }: { source: string; error: string }): React.ReactElement {
-  const { copied, copy } = useCopy(source);
   return (
-    <figure className="mermaid">
-      <p className="mermaid-note">
-        <span className="mermaid-x" aria-hidden="true">
-          ×
-        </span>
-        {`couldn't draw this · ${error}`}
-      </p>
-      <pre className="mermaid-src">{source.trim()}</pre>
-      <MermaidRule copied={copied} onCopy={copy} />
+    <figure className="mermaid" data-footnote="">
+      <div className="code-preview-body" data-kind="mermaid">
+        <p className="mermaid-note" role="note">
+          <span className="mermaid-x" aria-hidden="true">
+            ×
+          </span>
+          {`Couldn't draw this diagram: ${error}`}
+        </p>
+        <pre className="mermaid-src">{source.trim()}</pre>
+      </div>
+      <DiagramFootnote source={source} />
     </figure>
   );
 }
@@ -169,7 +176,6 @@ function MermaidFigure({
   live: boolean;
 }): React.ReactElement {
   const [showSource, setShowSource] = useRememberedToggle(contentKey("mermaid", source), false);
-  const { copied, copy } = useCopy(source);
   const [playFrom] = useState(() => drawStartFor(source, live));
   const [playing, setPlaying] = useState(playFrom !== null);
   const blockRef = useRef<HTMLElement>(null);
@@ -186,27 +192,27 @@ function MermaidFigure({
     const grid = gridRef.current;
     const scroll = scrollRef.current;
     const column = block?.parentElement;
-    if (!block || !grid || !scroll || !column) return;
+    if (!block || !scroll || !column) return;
     const transcript = block.closest<HTMLElement>(".transcript");
     const rail = transcript
       ? parseFloat(getComputedStyle(transcript).getPropertyValue("--rail")) || FALLBACK_RAIL_PX
       : 0;
     const fit = (): void => {
       const col = column.clientWidth;
-      if (showSource) {
-        block.style.width = "";
-        block.style.marginLeft = "";
-        return;
-      }
-      const room = transcript ? Math.max(col, transcript.clientWidth - 2 * rail) : col;
+      const available = transcript ? Math.max(col, transcript.clientWidth - 2 * rail) : col;
+      // Allow for the preview's border and padding before sizing the ASCII grid.
+      const inset = block.offsetWidth - scroll.clientWidth;
+      const room = Math.max(0, available - inset);
       const perPx = d.cols * ADVANCE;
       const px = Math.max(MIN_PX, Math.min(MAX_PX, room / perPx));
-      const width = Math.min(room, Math.max(Math.ceil(perPx * px), Math.min(col, MIN_RULE_PX)));
-      grid.style.fontSize = `${px}px`;
-      grid.style.setProperty("--mm-row", `${Math.floor(px * ROW)}px`);
+      const width = Math.max(col, Math.min(available, Math.ceil(perPx * px) + inset));
+      if (grid) {
+        grid.style.fontSize = `${px}px`;
+        grid.style.setProperty("--mm-row", `${Math.floor(px * ROW)}px`);
+      }
       block.style.width = `${width}px`;
       block.style.marginLeft = `${(col - width) / 2}px`;
-      scroll.classList.toggle("clipped", perPx * px > room + 1);
+      scroll.classList.toggle("clipped", !showSource && perPx * px > room + 1);
     };
     fit();
     if (typeof ResizeObserver === "undefined") return;
@@ -298,46 +304,47 @@ function MermaidFigure({
         ? "message"
         : "messages";
   return (
-    <figure ref={blockRef} className="mermaid">
-      {showSource ? (
-        <pre className="mermaid-src">{source.trim()}</pre>
-      ) : (
+    <figure ref={blockRef} className="mermaid" data-footnote="">
+      <div className="code-preview-body" data-kind="mermaid">
         <div ref={scrollRef} className="mermaid-scroll">
-          <div
-            ref={gridRef}
-            className="mermaid-grid"
-            role="img"
-            aria-label={`${name}, ${d.count} ${unit}`}
-            onPointerMove={onPointerMove}
-            onPointerLeave={() => light(null)}
-          >
-            <pre
-              ref={finalRef}
-              className={`ascii mermaid-ink${playing ? " drawing" : ""}`}
-              aria-hidden="true"
+          {showSource ? (
+            <pre className="mermaid-src">{source.trim()}</pre>
+          ) : (
+            <div
+              ref={gridRef}
+              className="mermaid-grid"
+              role="img"
+              aria-label={`${name}, ${d.count} ${unit}`}
+              onPointerMove={onPointerMove}
+              onPointerLeave={() => light(null)}
             >
-              {runs.map((row, y) => (
-                <Row key={y} runs={row} last={y === runs.length - 1} />
-              ))}
-            </pre>
-            {playing && <pre ref={drawRef} className="ascii mermaid-draw" aria-hidden="true" />}
-          </div>
+              <pre
+                ref={finalRef}
+                className={`ascii mermaid-ink${playing ? " drawing" : ""}`}
+                aria-hidden="true"
+              >
+                {runs.map((row, y) => (
+                  <Row key={y} runs={row} last={y === runs.length - 1} />
+                ))}
+              </pre>
+              {playing && <pre ref={drawRef} className="ascii mermaid-draw" aria-hidden="true" />}
+            </div>
+          )}
         </div>
-      )}
-      {!showSource && d.loops.length > 0 && (
-        <ul className="mermaid-loops">
-          {d.loops.map((loop) => (
-            <li key={loop}>{`↺ ${loop}`}</li>
-          ))}
-        </ul>
-      )}
-      <MermaidRule
-        copied={copied}
-        onCopy={copy}
+        {!showSource && d.loops.length > 0 && (
+          <ul className="mermaid-loops">
+            {d.loops.map((loop) => (
+              <li key={loop}>{`↺ ${loop}`}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <DiagramFootnote
+        source={source}
         showSource={showSource}
-        onToggleSource={() => {
+        onChange={(next) => {
           captureHeight();
-          setShowSource((v) => !v);
+          setShowSource(next);
         }}
       />
     </figure>

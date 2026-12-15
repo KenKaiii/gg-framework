@@ -26,7 +26,7 @@ export function htmlPreviewDocument(html: string): string {
     `<meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_POLICY}">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     // ui-design: keep default-font — a neutral page for the reply's own HTML, as openbot's preview
-    "<style>html{color-scheme:light;background:Canvas;color:CanvasText}body{margin:0;padding:12px;font-family:system-ui,sans-serif}</style>",
+    "<style>html{color-scheme:light;color:CanvasText}body{margin:0;padding:12px;font-family:system-ui,sans-serif}</style>",
     "</head><body>",
     html,
     "</body></html>",
@@ -58,10 +58,6 @@ export function applyPageStyles(page: Document): void {
 /** Links a preview may open: web and mail only, in the OS browser. */
 const OPENABLE_LINK = /^(https?:|mailto:)/i;
 
-/**
- * A reply's HTML in a sandboxed frame. In the chat its height follows the page
- * (160px to 420px, then it scrolls); expanded, it fills the dialog.
- */
 // Last measured height per page, so a chat opened again paints its frames at
 // their real height instead of 160px and then growing (pushing the reply down).
 const measuredHeights = new Map<string, number>();
@@ -88,10 +84,19 @@ export function HtmlPreviewFrame({
   const measure = useCallback(() => {
     const page = frameRef.current?.contentDocument;
     // Before this page loads the frame holds a blank document; keep the remembered height.
-    if (!page || loadedSource.current !== source) return;
-    const next = Math.ceil(page.documentElement.getBoundingClientRect().height);
+    if (fill || !page || loadedSource.current !== source) return;
+    const root = page.documentElement;
+    // WebKit's initial scrollbar can shrink a responsive drawing enough to keep itself visible.
+    let bounds = root.getBoundingClientRect();
+    if (bounds.width > 0 && bounds.width < (page.defaultView?.innerWidth ?? 0)) {
+      const overflow = root.style.overflowY;
+      root.style.overflowY = "hidden";
+      bounds = root.getBoundingClientRect();
+      root.style.overflowY = overflow;
+    }
+    const next = Math.ceil(bounds.height);
     if (next === 0) return;
-    if (!fill) rememberHeight(source, next);
+    rememberHeight(source, next);
     setHeight(next);
   }, [fill, source]);
   useEffect(() => {
@@ -140,10 +145,46 @@ export function HtmlPreviewFrame({
 
 export type CodePreviewKind = "html" | "chart";
 
-/**
- * A fence that draws as something (an html page, a chart): openbot's code card
- * with Preview and Code tabs and Expand to a large view, beside Copy.
- */
+export function PreviewTabs({
+  showSource,
+  onChange,
+  previewLabel = "Preview",
+  sourceLabel = "Code",
+}: {
+  showSource: boolean;
+  onChange: (source: boolean) => void;
+  previewLabel?: string;
+  sourceLabel?: string;
+}): React.ReactElement {
+  return (
+    <div className="code-seg" role="tablist" aria-label="Show">
+      {[previewLabel, sourceLabel].map((label, index) => {
+        const source = index === 1;
+        const selected = source === showSource;
+        return (
+          <button
+            key={label}
+            type="button"
+            role="tab"
+            tabIndex={selected ? 0 : -1}
+            aria-selected={selected}
+            onClick={() => !selected && onChange(source)}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              const tabs = event.currentTarget.parentElement?.querySelectorAll("button");
+              tabs?.[1 - index]?.focus();
+              onChange(!source);
+            }}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function CodePreview({
   kind,
   language,
@@ -152,7 +193,7 @@ export function CodePreview({
   children,
 }: {
   readonly kind: CodePreviewKind;
-  /** The tag in the header ("html", "chart"). */
+  /** The language names the region even when the tag is hidden. */
   readonly language: string;
   /** The expanded view's title. */
   readonly title: string;
@@ -161,34 +202,16 @@ export function CodePreview({
   /** The fence's highlighted `<code>` element, for the Code tab and Copy. */
   readonly children?: React.ReactNode;
 }): React.ReactElement {
-  const [view, setView] = useState<"preview" | "code">("preview");
+  const [showSource, setShowSource] = useState(false);
   const [expanded, setExpanded] = useState(false);
   return (
     <>
       <CodeBlock
         className="code-preview"
         label={languageLabel(language)}
-        canWrap={view === "code"}
-        actions={
-          <div className="code-seg" role="tablist" aria-label="Show">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "preview"}
-              onClick={() => setView("preview")}
-            >
-              Preview
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "code"}
-              onClick={() => setView("code")}
-            >
-              Code
-            </button>
-          </div>
-        }
+        canWrap={showSource}
+        footnote
+        actions={<PreviewTabs showSource={showSource} onChange={setShowSource} />}
         trailing={
           <button
             type="button"
@@ -202,7 +225,7 @@ export function CodePreview({
           </button>
         }
         body={(code) =>
-          view === "preview" ? (
+          !showSource ? (
             <div className="code-preview-body" data-kind={kind}>
               {preview(false)}
             </div>

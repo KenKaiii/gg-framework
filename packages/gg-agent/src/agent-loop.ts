@@ -2945,7 +2945,7 @@ function normalizeToolResult(raw: ToolExecuteResult): StructuredToolResult {
 function toolResultPreview(content: ToolResultContent): string {
   if (typeof content === "string") return content;
   return content
-    .map((block) => (block.type === "text" ? block.text : `[image ${block.mediaType}]`))
+    .map((block) => (block.type === "text" ? block.text : `[${block.type} ${block.mediaType}]`))
     .join("\n");
 }
 

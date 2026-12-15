@@ -132,8 +132,15 @@ describe("chart fences in Markdown", () => {
   it("preview a drawn chart with Preview and Code tabs", async () => {
     const { container } = render(<Markdown>{"```chart\n" + BARS + "\n```"}</Markdown>);
     await vi.waitFor(() => expect(container.querySelector(".code-preview .chart")).toBeTruthy());
-    fireEvent.click(screen.getByRole("tab", { name: "Code" }));
+    const footer = container.querySelector(".code-preview > .code-foot:last-child");
+    const preview = screen.getByRole("tab", { name: "Preview", selected: true });
+    expect(footer?.contains(preview)).toBe(true);
+    expect(container.querySelector(".code-head")).toBeNull();
+    fireEvent.keyDown(preview, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Code", selected: true }));
     expect(container.querySelector(".code-preview pre")?.textContent).toContain("Jan,120,80");
+    fireEvent.click(preview);
+    expect(container.querySelector(".code-preview .chart")).toBeTruthy();
   });
 
   it("take the type from a fence named after one", async () => {

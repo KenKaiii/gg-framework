@@ -15,6 +15,8 @@ export interface DiscoveredProject {
 export interface RecentSession {
   /** Session id. */
   id: string;
+  /** Stable across checkpoints. Absent from older sidecars and foreign stores: use the path. */
+  conversationId?: string;
   /** Absolute resumable path to a plain or gzip GG Coder session. */
   path: string;
   /** Legacy saved label, falling back to the first real user prompt. */

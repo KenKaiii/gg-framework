@@ -1,3 +1,4 @@
+import { queueIdsForBubbles } from "./queued-bubble";
 import { proofFromDetails, upsertProof, videosFromDetails } from "./proof-items";
 import { stoppedText } from "./run-stopped";
 import { useCallback, useEffect, useRef } from "react";
@@ -910,6 +911,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             id: nextId(),
             text,
             at: Date.now(),
+            ...(d.queued === true && e.type === "phone_prompt" ? { queued: true } : {}),
             ...(images.length > 0 ? { images } : {}),
             ...(chips.length > 0 ? { attachments: chips } : {}),
           });
@@ -1647,6 +1649,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           const list = Array.isArray(d.messages) ? (d.messages as QueuedMessage[]) : [];
           setQueuedMessages(list);
           const previousQueue = queueSnapshotRef.current;
+          const returned = new Set(Array.isArray(d.returnedIds) ? d.returnedIds : []);
           const cancelled = previousQueue.find((m) => m.id === d.cancelledId);
           const cancelledIndex = cancelled
             ? previousQueue
@@ -1678,6 +1681,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           }
 
           setItems((prev) => {
+            if (returned.size > 0) {
+              const ids = queueIdsForBubbles(prev, previousQueue);
+              prev = prev.filter((it) => !returned.has(ids.get(it.id)?.id));
+            }
             // Remove only a server-confirmed cancellation, before counting drains.
             // Match its ordinal in the previous queue so duplicate text is safe.
             if (cancelled && cancelledIndex >= 0) {
@@ -1880,7 +1887,11 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             const lastPath = stateRef.current?.sessionPath;
             if (typeof d.planTotal === "number" && lastPath && nextPath && lastPath !== nextPath)
               continueSession(lastPath, nextPath);
-            setState((s) => (s ? { ...s, sessionTitle: keptTitle, sessionPath: nextPath } : s));
+            const conversationId =
+              typeof d.conversationId === "string" ? d.conversationId : undefined;
+            setState((s) =>
+              s ? { ...s, sessionTitle: keptTitle, sessionPath: nextPath, conversationId } : s,
+            );
           }
           endStreamingText();
           subagentGroupIdRef.current = null;

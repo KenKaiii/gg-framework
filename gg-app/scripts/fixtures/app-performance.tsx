@@ -87,7 +87,7 @@ bridge.override = (command, payload) => {
       return windows();
     case "select_project": {
       const { mode, cwd, sessionPath } = payload as typeof target;
-      active = mode === "chat" ? "Chat" : sessionPath === session("Beta").path ? "Beta" : "Alpha";
+      active = mode === "chat" ? "Chat" : (sessionPath?.split("/").pop()?.split(".")[0] ?? "Alpha");
       target = { mode, cwd, sessionPath: sessionPath ?? session(active).path };
       return emit("window-sessions", windows());
     }

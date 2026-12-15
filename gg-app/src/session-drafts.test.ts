@@ -15,8 +15,8 @@ import {
 function useComposer(initialKey: string | null) {
   const [key, setKey] = useState(initialKey);
   const [input, setInput] = useState("");
-  useSessionDrafts(key, input, setInput, localStorage);
-  return { input, setInput, setKey };
+  const restore = useSessionDrafts(key, input, setInput, localStorage);
+  return { input, setInput, setKey, restore };
 }
 
 afterEach(() => localStorage.clear());
@@ -35,6 +35,17 @@ describe("useSessionDrafts", () => {
     expect(result.current.input).toBe("draft for A");
     act(() => result.current.setKey("/s/b.jsonl"));
     expect(result.current.input).toBe("draft for B");
+  });
+
+  it("puts a stopped queue back alongside the original draft after a switch", () => {
+    const { result } = renderHook(() => useComposer("/s/one.jsonl"));
+    const restore = result.current.restore;
+    act(() => result.current.setInput("draft"));
+    act(() => result.current.setKey("/s/two.jsonl"));
+    act(() => restore("queued"));
+    expect(result.current.input).toBe("");
+    act(() => result.current.setKey("/s/one.jsonl"));
+    expect(result.current.input).toBe("draft\n\nqueued");
   });
 
   it("keeps the text when a new session gets its file on its first message", () => {

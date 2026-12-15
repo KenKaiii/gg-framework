@@ -1,5 +1,6 @@
 // Core entry point
 export { stream, localWireModelId, usesOpenAIResponses } from "./stream.js";
+export { acceptsOpenAIMedia } from "./providers/openai-media.js";
 export { LOCAL_NO_API_KEY, localBearerKey } from "./local-api-key.js";
 export {
   FAST_MODE_SUFFIX,
@@ -48,6 +49,7 @@ export type {
   TextContent,
   ThinkingContent,
   ImageContent,
+  AudioContent,
   VideoContent,
   ToolCall,
   ToolResult,

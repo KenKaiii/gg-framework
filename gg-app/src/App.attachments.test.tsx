@@ -179,6 +179,35 @@ describe("composer attachments", () => {
     expect(screen.getByRole("button", { name: "Remove screenshot.png" })).toBeTruthy();
   });
 
+  it("restores a stopped queued screenshot alongside the draft typed during the run", async () => {
+    const { input, emit } = await setup(true);
+    const { kind, name, mediaType, data } = image;
+    const cancel = vi.spyOn(agent, "cancel").mockResolvedValue({
+      cancelled: true,
+      runState: "idle",
+      drained: "check image",
+      draft: {
+        ids: ["q1"],
+        attachments: [{ kind, name, mediaType, chunks: [data.slice(0, 4), data.slice(4)] }],
+      },
+    });
+    paste(input);
+    await screen.findByRole("button", { name: "Remove screenshot.png" });
+    fireEvent.change(input, { target: { value: "check image" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByLabelText("Open attached image");
+    act(() =>
+      emit({ type: "queued", data: { count: 1, messages: [{ id: "q1", text: "check image" }] } }),
+    );
+    fireEvent.change(input, { target: { value: "still typing" } });
+    fireEvent.click(screen.getByTitle("Stop the run"));
+    expect(cancel).toHaveBeenCalledOnce();
+    act(() => emit({ type: "queued", data: { count: 0, messages: [], returnedIds: ["q1"] } }));
+    await waitFor(() => expect(input.value).toBe("still typing\n\ncheck image"));
+    expect(document.querySelector(".attach-thumb")?.getAttribute("src")).toBe(image.previewUrl);
+    expect(screen.queryByLabelText("Open attached image")).toBeNull();
+  });
+
   it("reads and sends a pasted screenshot on the first click", async () => {
     const { input, sends } = await setup();
     paste(input);

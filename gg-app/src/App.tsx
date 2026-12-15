@@ -38,6 +38,9 @@ import {
   sendKenPrompt,
   setAutopilot,
   setTldr,
+  AgentCancelError,
+  type CancelFailure,
+  type CancelResult,
   cancel,
   newSession,
   selectProject,
@@ -115,6 +118,7 @@ import {
   closeAsks,
   dropSupersededAsks,
   firstOpenAskId,
+  isAskUserPrompt,
   parseOpenAskPrompts,
   withOpenAsks,
 } from "./ask-user";
@@ -136,6 +140,7 @@ import {
 } from "./transcript-motion";
 import { TranscriptJumpControls } from "./TranscriptJumpControls";
 import { createLiveTextStore, LiveTextContext } from "./live-text";
+import { resumedQueue, withQueuedRows } from "./queued-bubble";
 import { keepShownRows, withLiveRows } from "./live-rows";
 import { mergeProofRows } from "./proof-items";
 import { LatestToolsContext, latestToolsId } from "./ToolActivity";
@@ -146,6 +151,7 @@ import { useAutopilot } from "./useAutopilot";
 import { parseQueued, useAgentEvents } from "./useAgentEvents";
 import { collectFloorAgents, type CritterGroup } from "./floor-agents";
 import { AsciiLane } from "./AsciiLane";
+import { DigitalSand } from "./DigitalSand";
 import {
   COORDINATOR_KEY,
   EMPTY_TALLY,
@@ -291,6 +297,7 @@ import { takeNewBlockedSkillMessages } from "./blocked-skills";
 import { collapseSecurityRows, takeNewSecurityNotices } from "./security-notices";
 import {
   MAX_ATTACHMENT_BYTES,
+  stoppedAttachments,
   attachmentBytes,
   attachmentChips,
   toWire,
@@ -340,7 +347,7 @@ import { railUnread, usePlayUnreadTracking, useUnreadSnapshot } from "./session-
 import { draftKey, useSessionDrafts } from "./session-drafts";
 import { useSessionAttachments } from "./session-attachments";
 import { dockGlides, nextDockHeight } from "./dock-height";
-import { captureAnchor, restoreAnchor } from "./scroll-anchor";
+import { captureAnchor, restoreAnchor, type ScrollAnchor } from "./scroll-anchor";
 import { Deck, type DeckPanelId, type DeckProps } from "./Deck";
 import { doubleCheckPrompt, setDoubleCheck, useDoubleCheck } from "./double-check";
 import { useChecklist } from "./useChecklist";
@@ -420,6 +427,7 @@ export type { Item, TranscriptImage } from "./transcript-item";
 /** A session's title for the sidebar and title row: its first prompt, one line. */
 /** What the title row shows of a clicked session before its state loads. */
 interface OpeningHead {
+  conversationId?: string;
   cwd: string;
   sessionPath: string | null;
   title: string | null;
@@ -431,6 +439,7 @@ function openingHeadOf(session: SidebarSession, project: SidebarProject): Openin
   if (session.goal) return undefined;
   return {
     cwd: project.path,
+    conversationId: session.conversationId,
     sessionPath: session.path,
     title: session.title || null,
     chatAgent: session.chatAgent,
@@ -452,6 +461,7 @@ function folderNameOf(cwd: string | undefined): string {
 
 /** A mode's last session in a window: where its rail key goes back to. */
 interface LastModeSession {
+  conversationId?: string;
   mode: WorkspaceMode;
   cwd: string;
   sessionPath: string;
@@ -520,6 +530,14 @@ function itemsFromHistory(
             tokenUsage: { input: 0, output: 0 },
           })),
         };
+      if (
+        h.ask &&
+        isAskUserPrompt(h.ask.prompt) &&
+        h.ask.prompt.questions.every((q) => typeof h.ask?.answers?.[q.id] === "string")
+      ) {
+        const { prompt, answers, answeredBy } = h.ask;
+        return { kind: "ask", id: nextId(), prompt, answers, answeredBy, sent: true };
+      }
       if (h.hook) return { kind: "hook", id: nextId(), hook: h.hook };
       // A resumed compacted session shows the quiet compaction notice in
       // place of the raw summary body (counts aren't persisted).
@@ -602,7 +620,7 @@ function itemsFromHistory(
         id: nextId(),
         text: parsed ? parsed.text : h.text,
         ...(h.at !== undefined ? { at: h.at } : {}),
-        command: h.command || label !== null,
+        command: !h.attachments?.length && (h.command || label !== null),
         ...(label !== null ? { label } : {}),
         images: h.images && h.images.length > 0 ? h.images : undefined,
         ...(h.attachments && h.attachments.length > 0 ? { attachments: h.attachments } : {}),
@@ -719,6 +737,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [queuedCount, setQueuedCount] = useState(0);
   // Pending queued messages, so each can be cancelled individually. Kept
   // alongside the count because the sidecar is the source of truth for both.
+  const queueUpdateRef = useRef<ReturnType<typeof parseQueued>>(null);
   const [queuedMessages, updateQueuedMessages] = useState<QueuedMessage[]>([]);
   const [state, setState] = useState<AgentState | null>(null);
   // The clicked session's folder and title, for the title row while its state loads.
@@ -792,21 +811,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     setHasFinishedRun(true);
   }, [running]);
   const cancelling = state?.runState === "cancelling";
-  const requestCancel = useCallback(
-    (source: StopSource) => {
-      if (cancelling) return;
-      void cancel(source).catch(() => {
-        // Native/sidecar transport failures may prevent the SSE cancel_failed
-        // frame; restore the owned-running affordance so retry remains possible.
-        setState((previous) =>
-          previous ? { ...previous, running: true, runState: "running" } : previous,
-        );
-        setRunning(true);
-        setStatus("cancellation failed; agent still running");
-      });
-    },
-    [cancelling],
-  );
   const [status, setStatus] = useState("connecting to agent\u2026");
   const [liveToolFeed, updateLiveToolFeed] = useState<LiveToolEntry[]>([]);
   const setLiveToolFeed = useCallback(
@@ -947,11 +951,35 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const homeKept = homeBrowsing && (needsProject ? entryView === "play" : !showPicker);
   const homeList = homeShown || homeKept;
   // Each session keeps its own unsent message box text.
-  useSessionDrafts(needsProject ? null : draftKey(state, windowLabel), input, setInput);
-  useSessionAttachments(
-    needsProject ? null : draftKey(state, windowLabel),
-    attachments,
-    setAttachments,
+  const owner = needsProject ? null : draftKey(state, windowLabel);
+  const restoreStoppedText = useSessionDrafts(owner, input, setInput);
+  const restoreStoppedFiles = useSessionAttachments(owner, attachments, setAttachments);
+  const lastDrain = useRef<string | null>(null);
+  const requestCancel = useCallback(
+    (source: StopSource) => {
+      if (cancelling) return;
+      const generation = hydrateGenerationRef.current;
+      const restore = ({ drained, draft }: CancelResult | CancelFailure) => {
+        const id = draft?.ids?.[0];
+        if (id) {
+          const key = `${owner}:${id}`;
+          if (lastDrain.current === key) return;
+          lastDrain.current = key;
+        }
+        if (typeof drained === "string") restoreStoppedText(drained);
+        if (draft) restoreStoppedFiles(stoppedAttachments(draft));
+      };
+      void cancel(source).then(restore, (error: unknown) => {
+        if (error instanceof AgentCancelError) restore(error.failure);
+        if (generation !== hydrateGenerationRef.current) return;
+        setState((previous) =>
+          previous ? { ...previous, running: true, runState: "running" } : previous,
+        );
+        setRunning(true);
+        setStatus("cancellation failed; agent still running");
+      });
+    },
+    [cancelling, owner, restoreStoppedText, restoreStoppedFiles],
   );
   // Native setup only runs when there is no workspace to restore.
   const [restoreChecked, setRestoreChecked] = useState(afterSetup);
@@ -1008,10 +1036,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [openingEmpty, setOpeningEmpty] = useState(false);
   // The restored session's chat is on screen from its preview (the splash can lift).
   const [bootShown, setBootShown] = useState(false);
-  const hydratedRef = useRef(false);
-  useLayoutEffect(() => {
-    hydratedRef.current = hydrated;
-  }, [hydrated]);
+  const bootPreviewPending = useRef(false);
   // This window's code session while nothing's been sent in it: its file has no
   // messages yet, so no sidebar list has it once the window leaves.
   const unsentSession: ParkedSession | null =
@@ -1024,7 +1049,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     !state.play &&
     state.sessionPath &&
     items.length === 0
-      ? { cwd: state.cwd, sessionPath: state.sessionPath }
+      ? { cwd: state.cwd, sessionPath: state.sessionPath, conversationId: state.conversationId }
       : null;
   // Those this window left, still listed in the sidebar; opened again here, one
   // is this window's own row once more.
@@ -1105,10 +1130,22 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const el = scrollRef.current;
     return !el || el.clientHeight === 0 || el.scrollHeight >= el.clientHeight * 1.5;
   }, [scrollRef]);
+  const readerAnchorRef = useRef<ScrollAnchor | null>(null);
+  const holdReader = useCallback(
+    (el: HTMLElement) => {
+      if (!stickToBottomRef.current && restoreAnchor(el, readerAnchorRef.current))
+        lastScrollTopRef.current = el.scrollTop;
+    },
+    [lastScrollTopRef, stickToBottomRef],
+  );
   const mountedItems = useTailFirst(
     visibleItems,
     transcriptEpoch,
-    maybeScrollToBottom,
+    () => {
+      // A reader can scroll up before the older rows have finished mounting.
+      if (stickToBottomRef.current) scrollToBottom();
+      else if (scrollRef.current) holdReader(scrollRef.current);
+    },
     transcriptFilled,
   );
   const finalReplyTimes = useFinalReplies(items, running);
@@ -1203,17 +1240,16 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       transcriptRoRef.current = null;
       transcriptAnchorOffRef.current?.();
       transcriptAnchorOffRef.current = null;
+      readerAnchorRef.current = null;
       if (!el || typeof ResizeObserver === "undefined") return;
-      // Where the reader is, so a resize that reflows the text keeps it there
-      // (WebKit has no CSS scroll anchoring).
-      let anchor = captureAnchor(el);
+      // WebKit has no CSS scroll anchoring for reflows or prepends.
       const remember = (): void => {
-        anchor = captureAnchor(el);
+        readerAnchorRef.current = captureAnchor(el);
       };
+      remember();
       el.addEventListener("scroll", remember, { passive: true });
       const ro = new ResizeObserver(() => {
-        if (!stickToBottomRef.current && restoreAnchor(el, anchor))
-          lastScrollTopRef.current = el.scrollTop;
+        holdReader(el);
         // Record the new size here too: a resize with no scroll event would
         // otherwise make the reader's next scroll read as layout.
         noteTranscriptViewport(el);
@@ -1240,7 +1276,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         added.disconnect();
       };
     },
-    [maybeScrollToBottom, chatLayout, lastScrollTopRef, noteTranscriptViewport, stickToBottomRef],
+    [maybeScrollToBottom, chatLayout, lastScrollTopRef, noteTranscriptViewport, holdReader],
   );
 
   // The dock floats over the conversation's bottom edge, so the transcript
@@ -1705,6 +1741,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // models, and commands. Re-invoked after a project switch respawns the
   // sidecar (its port changes, so we re-wait for readiness).
   const hydrate = useCallback(async (): Promise<void> => {
+    const liveAfter = lastIssuedId();
+    const queueAtStart = queueUpdateRef.current;
     const generation = ++hydrateGenerationRef.current;
     readyRef.current = false;
     setHydrated(false);
@@ -1744,6 +1782,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       // Everything the session brought, applied as one transition with the
       // reveal in `finally`: one commit (rows, state and chrome together, so
       // nothing paints half-loaded), its render split across frames.
+      const queue = resumedQueue(parseQueued(st?.queued), queueAtStart, queueUpdateRef.current);
       startTransition(() => {
         if (st) {
           setState(st);
@@ -1759,7 +1798,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           // window's view, so this answer is applied the same way: run progress,
           // plan steps, plan review, Ken, background processes.
           if (hydrateGenerationRef.current === generation) {
-            handleEventRef.current({ type: "ready", data: { ...st, fromState: true } });
+            handleEventRef.current({
+              type: "ready",
+              data: { ...st, queued: queue, fromState: true },
+            });
           }
         } else {
           setConnectError("Couldn't read this session from the agent.");
@@ -1772,8 +1814,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         const pendingShellRuns = Array.isArray(st?.pendingShellRuns) ? st.pendingShellRuns : [];
         void refreshShellTrust();
         if (history.length > 0) {
-          // A freshly hydrated session lands at the bottom (newest message).
-          stickToBottomRef.current = true;
+          // A reader may already have scrolled up in the preview.
+          if (!cachedViewRef.current) stickToBottomRef.current = true;
           // Seed ↑/↓ recall from the resumed prompts (chronological), so history
           // works after reopening a session — not just within the live one. App-
           // button prompts (shimmer labels) weren't typed by the user, so skip
@@ -1804,33 +1846,22 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             // header's tally starts again from it (see tallySource).
             if (!reuses) setTranscriptEpoch((epoch) => epoch + 1);
             setItems((prev) => {
-              const next = withLiveRows(loaded, prev, liveText);
+              const next = withLiveRows(loaded, prev, liveText, liveAfter);
               return keepView ? keepShownRows(next, prev) : next;
             });
           }
         } else if (cachedViewRef.current) {
-          setItems([]);
+          setItems((prev) => withLiveRows([], prev, liveText, liveAfter));
         }
-        // History keeps a question's tool call but not its card: put back the
-        // ones the agent is still waiting on.
+        // History rebuilds answered questions; only open ones need the live state.
         const openAsks = parseOpenAskPrompts(st?.openAskPrompts);
         if (openAsks.length > 0 && hydrateGenerationRef.current === generation) {
           setItems((prev) => withOpenAsks(prev, openAsks, (ask) => askItemFor(ask, nextId())));
         }
         // Messages still queued for the agent aren't in history yet: show them
         // as queued bubbles again, as they were before the window switched away.
-        const queue = parseQueued(st?.queued);
         if (queue && queue.messages.length > 0 && hydrateGenerationRef.current === generation) {
-          setItems((prev) => [
-            ...prev,
-            ...queue.messages.map((m): Item => ({
-              kind: "user",
-              id: nextId(),
-              text: m.text,
-              command: false,
-              queued: true,
-            })),
-          ]);
+          setItems((prev) => withQueuedRows(prev, queue.messages, nextId));
         }
         // A goal's coordinator speaks first: the sidecar starts its reply once,
         // the first time the new goal is opened, and streams it like any turn.
@@ -1865,13 +1896,16 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       // session is in hand — one fade-in, no staggered reflow. A transition:
       // its render (the whole chrome) is split across frames instead of
       // freezing one, so nothing on screen stutters as a session finishes opening.
-      if (hydrateGenerationRef.current === generation)
+      if (hydrateGenerationRef.current === generation) {
+        // A late preview must not interrupt the pending history commit.
+        bootPreviewPending.current = false;
         startTransition(() => {
           setLiveFromId(lastIssuedId() + 1);
           setOpeningEmpty(false);
           setHydrated(true);
           setFrozenDeck(null);
         });
+      }
     }
   }, [stickToBottomRef, refreshShellTrust, setItems, liveText]);
 
@@ -1888,32 +1922,62 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   );
   // The preview history on screen while its session opens, to compare with what loads.
   const shownHistoryRef = useRef<readonly HistoryEntry[] | null>(null);
+  function showPreview(history: readonly HistoryEntry[]): void {
+    // React can replay an updater while opening. Allocate the row keys only once.
+    const preview = itemsFromHistory(history, []);
+    cachedViewRef.current = true;
+    shownHistoryRef.current = history;
+    setTranscriptEpoch((epoch) => epoch + 1);
+    setItems((prev) => (prev.length === 0 ? preview : prev));
+  }
+
   // The event stream dropped and came back: what happened meanwhile (tool rows,
   // finished tools, text) never arrived, so the transcript is read again, keeping
   // what is still streaming.
-  const resyncTranscript = useCallback(async (): Promise<void> => {
-    const generation = hydrateGenerationRef.current;
-    const [st, history] = await Promise.all([getState().catch(() => null), listHistory()]);
-    if (hydrateGenerationRef.current !== generation || !st || history.length === 0) return;
-    const pendingShellRuns = Array.isArray(st.pendingShellRuns) ? st.pendingShellRuns : [];
-    const openAsks = parseOpenAskPrompts(st.openAskPrompts);
-    setTranscriptEpoch((epoch) => epoch + 1);
-    setItems((prev) => {
-      const loaded = withLiveRows(itemsFromHistory(history, pendingShellRuns), prev, liveText);
-      // Queued messages aren't in history until the agent takes them.
-      const queued = prev.filter((it) => it.kind === "user" && it.queued);
-      return withOpenAsks([...loaded, ...queued], openAsks, (ask) => askItemFor(ask, nextId()));
-    });
-  }, [liveText, setItems]);
-  const streamLostRef = useRef(false);
+  const streamLostRef = useRef<number | null>(null);
+  const resyncSeq = useRef(0);
+  const resyncTranscript = useCallback(
+    async (liveAfter: number): Promise<void> => {
+      const generation = hydrateGenerationRef.current;
+      const seq = ++resyncSeq.current;
+      const queueAtStart = queueUpdateRef.current;
+      // A queued row can be promoted while the read is pending, before history includes it.
+      const queuedIds = new Set(
+        shownItemsRef.current
+          .filter((item) => item.kind === "user" && item.queued)
+          .map((item) => item.id),
+      );
+      const [st, history] = await Promise.all([getState().catch(() => null), listHistory()]);
+      if (seq !== resyncSeq.current || hydrateGenerationRef.current !== generation) return;
+      streamLostRef.current = null;
+      if (!st) return;
+      const pendingShellRuns = Array.isArray(st.pendingShellRuns) ? st.pendingShellRuns : [];
+      const openAsks = parseOpenAskPrompts(st.openAskPrompts);
+      // A queue update (including Stop or cancellation) supersedes the state read.
+      const queue = resumedQueue(parseQueued(st.queued), queueAtStart, queueUpdateRef.current);
+      const restored = history.length > 0 ? itemsFromHistory(history, pendingShellRuns) : null;
+      if (restored) setTranscriptEpoch((epoch) => epoch + 1);
+      setItems((prev) => {
+        const loaded = restored
+          ? withLiveRows(restored, prev, liveText, liveAfter, queuedIds)
+          : prev;
+        const rows = queue ? withQueuedRows(loaded, queue.messages, nextId) : loaded;
+        return withOpenAsks(rows, openAsks, (ask) => askItemFor(ask, nextId()));
+      });
+    },
+    [liveText, setItems],
+  );
   useEffect(() => {
     const unsub = subscribe((event) => {
       if (switchingRef.current !== null) return;
-      if (event.type === "connection_lost") streamLostRef.current = true;
+      if (event.type === "queued") queueUpdateRef.current = parseQueued(event.data);
+      if (event.type === "connection_lost") {
+        resyncSeq.current++;
+        streamLostRef.current ??= lastIssuedId();
+      }
       handleEvent(event);
-      if (event.type === "ready" && streamLostRef.current) {
-        streamLostRef.current = false;
-        void resyncTranscript();
+      if (event.type === "ready" && streamLostRef.current !== null) {
+        void resyncTranscript(streamLostRef.current);
       }
     });
     return () => unsub();
@@ -1954,15 +2018,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           // Its chat shows as soon as the daemon can read it, before the
           // window's own session has started.
           const restored = target.sessionPath;
-          if (restored)
+          if (restored) {
+            bootPreviewPending.current = true;
             void prefetchPreview(restored, target.cwd, false).then((history) => {
-              if (!history || history.length === 0 || hydratedRef.current) return;
-              cachedViewRef.current = true;
-              shownHistoryRef.current = history;
-              setTranscriptEpoch((epoch) => epoch + 1);
-              setItems((prev) => (prev.length === 0 ? itemsFromHistory(history, []) : prev));
+              if (!history?.length || !bootPreviewPending.current) return;
+              showPreview(history);
               setBootShown(true);
             });
+          }
         }
       })
       .finally(() => setRestoreChecked(true));
@@ -2887,6 +2950,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     tally: EMPTY_TALLY,
   });
   useEffect(() => {
+    if (!activeGoalId) return;
     setTallyState((prev) => {
       const base = prev.source === tallySource ? prev.tally : EMPTY_TALLY;
       const tally = tallyGoal(base, tallyInput);
@@ -2894,7 +2958,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         ? prev
         : { source: tallySource, tally };
     });
-  }, [tallySource, tallyInput]);
+  }, [activeGoalId, tallySource, tallyInput]);
   const goalTally = useMemo(
     () =>
       !activeGoalId
@@ -3114,7 +3178,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     // that starts the message, so it goes first on the wire. The bubble keeps
     // the words as typed.
     const wireText = hoistCommand(trimmed, commandNames);
-    const isCommand = isWorkflowCommand(wireText);
+    const isCommand = attachments.length === 0 && isWorkflowCommand(wireText);
     // Referenced files and picked skills are appended to the prompt as small
     // blocks so the agent knows what to read and load; the bubble shows chips.
     const prompt = appendSkills(
@@ -3343,7 +3407,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     opts: { preview?: readonly Item[]; deferLoad?: boolean; head?: OpeningHead } = {},
   ): void {
     // A load still under way belongs to the session being left: drop its answer.
+    streamLostRef.current = null;
+    queueUpdateRef.current = null;
     hydrateGenerationRef.current++;
+    bootPreviewPending.current = false;
     setOpeningHead(opts.head ?? null);
     // Keep the loaded deck on screen until the next session lands, instead of an
     // empty rail (model "…", no branch, no context key) refilling a moment later.
@@ -3546,6 +3613,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         mode: state.mode,
         cwd: state.cwd,
         sessionPath: state.sessionPath,
+        conversationId: state.conversationId,
         chatAgent: state.chatAgent,
       };
     // A fresh, empty one: going back means a fresh one again.
@@ -3557,6 +3625,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     state?.cwd,
     state?.mode,
     state?.sessionPath,
+    state?.conversationId,
     state?.chatAgent,
   ]);
 
@@ -3957,6 +4026,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     ].find((s) => s.path !== null && sessionKey(s.path) === key);
     const session: SidebarSession = {
       key: listed?.key ?? last.sessionPath,
+      conversationId: listed?.conversationId ?? last.conversationId,
       title: listed?.title ?? "",
       path: last.sessionPath,
       status: listed?.status ?? "ok",
@@ -4149,10 +4219,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             setOpeningEmpty(true);
             return;
           }
-          cachedViewRef.current = true;
-          shownHistoryRef.current = history;
-          setTranscriptEpoch((epoch) => epoch + 1);
-          setItems((prev) => (prev.length === 0 ? itemsFromHistory(history, []) : prev));
+          showPreview(history);
         });
       }
     }
@@ -4233,6 +4300,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         onSidebarSession(
           listed ?? {
             key: latest.path,
+            conversationId: latest.conversationId,
             title: latest.preview,
             path: latest.path,
             status: "ok",
@@ -5201,6 +5269,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
 
   // The title row: this window's status glyph, the session, and where it lives.
   // While a switch lands, the clicked session's folder: the row never empties.
+  // Paint with the sidebar highlight, before the preview or the session state arrives.
+  const selected = pendingOpen?.session;
+  const sandPath = selected?.path ?? (state ? openSessionPath : openingHead?.sessionPath);
+  const sandIdentity =
+    (selected ?? state ?? openingHead)?.conversationId || (sandPath && sessionKey(sandPath));
   const headCwd = state ? state.cwd : openingHead?.cwd;
   const headChatAgent = state ? state.chatAgent : openingHead?.chatAgent;
   const folderName = headCwd?.split(/[\\/]/).filter(Boolean).pop() ?? null;
@@ -5608,6 +5681,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               onAttach={attachSelection}
             />
             <div ref={dockRef} className="dock">
+              {sandIdentity && <DigitalSand identity={sandIdentity} />}
               {/* Sub-agents walk on top of the pinned region as critters; the lane
           opens (pushing the chat up) only while one is out. */}
               <AsciiLane groups={critterGroups} />

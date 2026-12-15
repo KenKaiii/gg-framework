@@ -24,12 +24,18 @@ describe("mermaid fences", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     const { container } = render(<Markdown>{FENCE}</Markdown>);
-    fireEvent.click(screen.getByRole("button", { name: "source" }));
+    const footer = container.querySelector(".mermaid > .code-foot")!;
+    const source = screen.getByRole("tab", { name: "Source", selected: false });
+    expect(footer.contains(source)).toBe(true);
+    fireEvent.click(source);
+    expect(source.getAttribute("aria-selected")).toBe("true");
     expect(container.querySelector(".mermaid-src")?.textContent).toBe(SOURCE);
-    fireEvent.click(screen.getByRole("button", { name: "diagram" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Diagram" }));
     expect(screen.getByRole("img")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "copy" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "copied" })).toBeTruthy());
+    const copy = screen.getByRole("button", { name: "Copy source" });
+    expect(footer.contains(copy)).toBe(true);
+    fireEvent.click(copy);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy());
     expect(writeText).toHaveBeenCalledWith(SOURCE);
   });
 
@@ -56,6 +62,8 @@ describe("mermaid fences", () => {
     );
     expect(container.querySelector(".mermaid-note")?.textContent).toContain("line 2: missing ]");
     expect(container.querySelector(".mermaid-src")?.textContent).toContain("A[Open --> B");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy source" })).toBeTruthy();
   });
 
   it("leaves kinds it doesn't draw as a code block", () => {

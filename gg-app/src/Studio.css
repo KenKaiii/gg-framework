@@ -4096,13 +4096,9 @@ textarea.modal-input {
   font-family: var(--ascii);
   font-size: 0.86em;
 }
-/* ── Mermaid diagrams (MermaidBlock.tsx): ASCII box art straight on the reply, no
-   container. The drawing takes the panel's width it needs, centred on the column, over a
-   rule that holds "source · copy". Inks are solid mixes toward the panel: translucent
-   glyphs overlap at their edges and leave seams in the box lines. ── */
+/* Mermaid's solid ink keeps the ASCII box lines continuous at their joins. */
 .mermaid {
   --mm-ink: color-mix(in srgb, var(--text) 66%, var(--panel-solid));
-  margin: 0;
   max-width: none;
 }
 .mermaid-scroll {
@@ -4179,41 +4175,8 @@ textarea.modal-input {
   color: var(--text-dim);
   text-align: center;
 }
-/* The time marker's rule, closed by the block's own actions. */
-.mermaid-rule {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  margin-top: var(--space-5);
-  font: var(--fs-sm) / 1.45 var(--ascii);
-  color: var(--text-dim);
-}
-.mermaid-rule::before,
-.mermaid-rule::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: color-mix(in srgb, var(--text) 22%, var(--panel-solid));
-}
-.mermaid-act {
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  cursor: pointer;
-  transition: color var(--t-fast);
-}
-.mermaid-act:hover,
-.mermaid-act:focus-visible {
-  color: var(--bright);
-}
-.mermaid-act:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 1px var(--bright);
-}
 .markdown .mermaid .mermaid-src {
+  width: 100%;
   margin: 0;
   color: var(--text-muted);
   font: var(--fs-base) / 1.6 var(--ascii);
@@ -4239,8 +4202,7 @@ textarea.modal-input {
   color: color-mix(in srgb, var(--text) 45%, var(--panel-solid));
 }
 @media (prefers-reduced-motion: reduce) {
-  .mermaid-ink span,
-  .mermaid-act {
+  .mermaid-ink span {
     transition: none;
   }
 }

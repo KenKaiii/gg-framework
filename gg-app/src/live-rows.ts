@@ -13,14 +13,30 @@ export function withLiveRows(
   loaded: Item[],
   shown: readonly Item[],
   store: Pick<LiveTextStore, "get">,
+  liveAfter = Number.POSITIVE_INFINITY,
+  queuedAtStart?: ReadonlySet<number>,
 ): Item[] {
   const saved = new Set<string>();
-  for (const item of loaded)
+  const savedPrompts = new Map<string, number>();
+  for (const item of loaded) {
     if (item.kind === "tools") for (const tool of item.tools) saved.add(tool.toolCallId);
+    if (item.kind === "user" || item.kind === "ask") {
+      const key = promptKey(item);
+      savedPrompts.set(key, (savedPrompts.get(key) ?? 0) + 1);
+    }
+  }
   const last = loaded[loaded.length - 1];
   const kept: Item[] = [];
   for (const item of shown) {
-    if (item.kind === "tools") {
+    if (item.kind === "user" || item.kind === "ask") {
+      // A prompt sent during the read may already be in its reply. Count repeated sends separately.
+      const key = promptKey(item);
+      const count = savedPrompts.get(key) ?? 0;
+      if (count > 0) savedPrompts.set(key, count - 1);
+      else if (item.kind === "user" && (item.id > liveAfter || queuedAtStart?.has(item.id)))
+        kept.push(item);
+      else if (item.kind === "ask" && item.sent && item.id > liveAfter) kept.push(item);
+    } else if (item.kind === "tools") {
       if (item.endedAt !== undefined) continue;
       const tools = item.tools.filter((tool) => !saved.has(tool.toolCallId));
       if (tools.length > 0)
@@ -36,6 +52,17 @@ export function withLiveRows(
     }
   }
   return kept.length > 0 ? [...loaded, ...kept] : loaded;
+}
+
+function promptKey(item: Extract<Item, { kind: "user" | "ask" }>): string {
+  if (item.kind === "user")
+    return `user:${item.ken ? 1 : 0}:${item.images?.length ?? 0}:${item.text}`;
+  return JSON.stringify(
+    item.prompt.questions.map((q) => {
+      const answer = item.answers?.[q.id];
+      return [q.question, Array.isArray(answer) ? answer.join(", ") : answer];
+    }),
+  );
 }
 
 // What a row shows, apart from its id: a reloaded transcript gives every row a new one.

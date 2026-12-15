@@ -35,6 +35,8 @@
 
 Every window has the same layout: a narrow icon rail on the left, the session sidebar beside it, and the main panel with a title row on top. On macOS the window buttons sit on the title row's line; drag the title row (or the strip above the sidebar) to move the window, and double-click it to zoom. Settings keeps the icon rail too, with its own list in place of the session sidebar. On macOS the window is frosted glass. A new window opens at 1280×820.
 
+Digital Sand is the faint ASCII pattern in the bottom-right corner of a conversation. Each new session gets its own dunes, ripples or eddies. The same pattern returns when you reopen the conversation. It rests in background windows and stays still with reduced motion.
+
 The icon rail, top to bottom (point at a button for its name):
 
 - **+**: starts something new in the mode the sidebar shows. Its name follows that mode: **New session** in Code (Code's start page), **New chat** in Chat (a fresh chat), **New goal** in Goal (the **New goal** dialog), **New video** in Motion (a fresh video session) and **New channel** in Play (the **New channel** dialog). Whenever a sidebar is beside the rail, the + moves to the top of that sidebar as a labelled row (below), so the rail's buttons never shift between screens; Settings has none (use Cmd/Ctrl+N). With the sidebar hidden, the + is back on the rail.
@@ -63,6 +65,7 @@ The session sidebar, top to bottom:
   - **Motion**: **Videos**, your video sessions.
   - **Code** (and Home or Settings): **Now**, **Pinned**, your own sections, **Projects** and **Quiet**, below.
     Each row opens like a session row. A window that has one open shows its live state on that row.
+- A session opens at the newest message. If you scroll up while its history is still loading, the chat keeps your place instead of jumping back to the bottom.
 - Each session row is one line: its title, then one slot on the right. The slot shows the status mark while it matters (working, needs you, plan ready, hit a limit, or done or failed while you weren't looking), with a word for working and waiting ones; otherwise how long ago, short ("5m", "now"). When a title or that slot changes, the old one fades out as the new one fades in, so the row never jumps.
 - **Now** (Code only) shows at the top when something is live or recent in any project: sessions working, waiting on you, finished while you weren't looking (bright until you open them), new sessions not saved yet, and any session worked in during the last 2 hours. Needs you comes first, then working, then the most recently worked in. Each row starts with its project's critter (point at the row to see the project's name). The count beside **Now** turns coral when something needs you. It shows 8 at first; **Show more** lists the rest. When nothing is live, **Now** isn't shown.
 - A session sits in one place only: in **Now** while it's live or worked in during the last 2 hours, else in **Pinned** if pinned, else in the section you moved it to, else under its project. A session goes back to its project 2 hours after you last sent it something or it last ran, even if you've read it (a pinned session goes back to **Pinned** as soon as it's done). Opening a session doesn't move it; sending it a message moves it to **Now** straight away.

@@ -40,7 +40,13 @@ function fakeContext(preview = "Fix the login bug") {
       getPendingUserShellRunIds: () => ["run-1"],
       getContextUsage: () => ({ used: 42_000 }),
       getQueuedCount: () => 1,
-      listQueuedMessages: () => [{ text: "and the tests" }],
+      listQueuedMessages: (media?: boolean) => [
+        {
+          id: "q1",
+          text: "and the tests",
+          ...(media ? { images: ["data:image/png;base64,AAAA"] } : {}),
+        },
+      ],
       getThinkingLevel: () => "medium",
     },
   };
@@ -83,7 +89,10 @@ function getState(ctx: SessionRouteContext): Record<string, unknown> {
 const expectedResume = {
   contextTokens: 42_000,
   planProgress: { done: 1, total: 3 },
-  queued: { count: 1, messages: [{ text: "and the tests" }] },
+  queued: {
+    count: 1,
+    messages: [{ id: "q1", text: "and the tests", images: ["data:image/png;base64,AAAA"] }],
+  },
   // The run in progress: its real start and tokens, not "just started".
   runProgress: { startedAt: 1_000, outputTokens: 2_300, step: { kind: "thinking" } },
   // What history can't rebuild: the unsaved reply, armed hooks, compaction.

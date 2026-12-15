@@ -12,8 +12,8 @@ function setup(store: Map<string, PendingAttachment[]>) {
   return renderHook(
     ({ sessionKey }: { sessionKey: string | null }) => {
       const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
-      useSessionAttachments(sessionKey, attachments, setAttachments, store);
-      return { attachments, setAttachments };
+      const restore = useSessionAttachments(sessionKey, attachments, setAttachments, store);
+      return { attachments, setAttachments, restore };
     },
     { initialProps: { sessionKey: "a" as string | null } },
   );
@@ -34,6 +34,17 @@ describe("useSessionAttachments", () => {
     expect(hook.result.current.attachments).toEqual([]);
     act(() => hook.result.current.setAttachments([]));
     hook.rerender({ sessionKey: null });
+    hook.rerender({ sessionKey: "a" });
+    expect(hook.result.current.attachments).toEqual([shot]);
+  });
+
+  it("returns a late Stop response only to the originating session", () => {
+    const hook = setup(new Map());
+    const restore = hook.result.current.restore;
+    hook.rerender({ sessionKey: null });
+    act(() => restore([shot]));
+    hook.rerender({ sessionKey: "b" });
+    expect(hook.result.current.attachments).toEqual([]);
     hook.rerender({ sessionKey: "a" });
     expect(hook.result.current.attachments).toEqual([shot]);
   });

@@ -226,7 +226,7 @@ While it works:
 
 HTML in replies:
 
-- In Play, an HTML block in a reply shows as a live preview. Switch between **Preview** and **Code**, **Copy** it, or **Expand preview** for a large view. The preview runs no scripts and loads nothing from the internet.
+- In Play, an HTML block in a reply shows as a live preview. Below it, switch between **Preview** and **Code**, copy the HTML, or click **Expand preview** for a large view. The preview runs no scripts and loads nothing from the internet.
 
 Where does Play's data live?
 

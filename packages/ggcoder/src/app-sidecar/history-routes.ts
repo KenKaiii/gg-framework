@@ -4,6 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ToolResultContent } from "@kenkaiiii/gg-ai";
 import type { PlayBubble } from "@kenkaiiii/gg-protocol";
+import { restoredAskAnswer } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
 import { restoreAppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import type {
   KenTurnPayload,
@@ -383,11 +384,14 @@ export async function buildHistory(
   const toolResultMap = new Map<string, { content: ToolResultContent; isError: boolean }>();
   // Tool name per call, so restore only trusts generate_image's own text
   // when it reads extra images from disk (an MCP server could fake it).
+  const questionsById = new Map<string, unknown>();
   const toolNameById = new Map<string, string>();
   for (const msg of messages) {
     if (msg.role === "assistant" && typeof msg.content !== "string") {
       for (const c of msg.content) {
-        if (c.type === "tool_call") toolNameById.set(c.id, c.name);
+        if (c.type !== "tool_call") continue;
+        toolNameById.set(c.id, c.name);
+        if (c.name === "ask_user") questionsById.set(c.id, c.args?.questions);
       }
     }
     if (msg.role !== "tool") continue;
@@ -635,6 +639,14 @@ export async function buildHistory(
             });
           }
           const toolName = toolNameById.get(tr.toolCallId);
+          if (toolName === "ask_user" && !tr.isError) {
+            const ask = restoredAskAnswer(
+              tr.toolCallId,
+              questionsById.get(tr.toolCallId),
+              resultTexts(tr.content).join("\n"),
+            );
+            if (ask) history.push({ role: "assistant", text: "", ask });
+          }
           const toolVideos = await toolResultVideos(tr.content, toolName);
           if (toolVideos.length > 0) history.push({ role: "assistant", text: "", toolVideos });
           const proof = await toolResultProof(tr.content, toolName);

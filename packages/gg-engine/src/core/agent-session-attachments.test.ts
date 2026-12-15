@@ -60,7 +60,7 @@ const image = {
   path: "/tmp/ggcoder-img-123.png",
 };
 
-async function createSession(provider: "anthropic" | "glm", model: string) {
+async function createSession(provider: "anthropic" | "glm" | "openai", model: string) {
   const { AgentSession } = await import("./agent-session.js");
   const session = new AgentSession({
     provider,
@@ -87,6 +87,75 @@ function lastUserParts(session: { getMessages: () => { role: string; content: un
 }
 
 describe("AgentSession attachment routing (app/sidecar path)", () => {
+  it("keeps Astra media off custom endpoints, including after switching from Kimi K3", async () => {
+    await fs.writeFile(
+      path.join(tempHome, ".gg", "auth.json"),
+      JSON.stringify({ openai: { accessToken: "test-key", baseUrl: "https://proxy.example/v1" } }),
+    );
+    const session = await createSession("openai", "gpt-6.3-astra");
+    const readDescription = () =>
+      (session as unknown as { tools: { name: string; description: string }[] }).tools.find(
+        (tool) => tool.name === "read",
+      )!.description;
+    try {
+      expect(session.getState().supportsVideo).toBe(false);
+      expect(readDescription()).not.toMatch(/audio|video/);
+      await session.switchModel("moonshot", "kimi-k3");
+      expect(readDescription()).toContain("video");
+      await session.switchModel("openai", "gpt-6.3-astra");
+      expect(readDescription()).not.toMatch(/audio|video/);
+      expect(session.getState().supportsVideo).toBe(false);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it.each([false, true])(
+    "routes Astra media through read only with an API key (plan=%s)",
+    async (plan) => {
+      await fs.writeFile(
+        path.join(tempHome, ".gg", "auth.json"),
+        JSON.stringify(
+          plan
+            ? {
+                "openai-chatgpt": {
+                  accessToken: "test-plan",
+                  accountId: "test-account",
+                  refreshToken: "test-refresh",
+                  expiresAt: Date.now() + 3600000,
+                },
+              }
+            : { openai: { accessToken: "test-key" } },
+        ),
+      );
+      const session = await createSession("openai", "gpt-6.3-astra");
+      try {
+        const parts = session.askReplyAttachmentParts([
+          {
+            kind: "file",
+            name: "song.mp3",
+            path: "/p/song.mp3",
+            mediaType: "application/octet-stream",
+            data: "",
+          },
+          {
+            kind: "video",
+            name: "demo.mp4",
+            path: "/p/demo.mp4",
+            mediaType: "video/mp4",
+            data: "",
+          },
+        ]);
+        const text = parts.map((p) => (p.type === "text" ? p.text : "")).join(" ");
+        expect(text).toContain(plan ? "cannot listen" : "read tool on the attached audio");
+        expect(text).toContain(plan ? "cannot watch video" : "You CAN watch it");
+      } finally {
+        await session.dispose();
+      }
+    },
+    20_000,
+  );
+
   it("routes GLM image attachments to the zai vision MCP tool, not inline pixels", async () => {
     const session = await createSession("glm", "glm-5.3");
     try {

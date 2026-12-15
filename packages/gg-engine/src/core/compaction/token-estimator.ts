@@ -86,7 +86,7 @@ export function measureConversationChars(messages: Message[]): {
     }
     if (!Array.isArray(msg.content)) continue;
     for (const part of msg.content as (ContentPart | ToolResult)[]) {
-      if (part.type === "image" || part.type === "video") {
+      if (part.type === "image" || part.type === "video" || part.type === "audio") {
         hasMedia = true;
       } else if (part.type === "tool_call") {
         const serializedArgs = JSON.stringify(part.args);

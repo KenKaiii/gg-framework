@@ -78,6 +78,49 @@ async function makeSession() {
 }
 
 describe("AgentSession queue — takeNextQueuedMessage", () => {
+  it("carries media through queue and delivery snapshots, without sending bytes on every update", async () => {
+    const session = await makeSession();
+    const image = {
+      kind: "image" as const,
+      name: "x.png",
+      mediaType: "image/png",
+      data: "AAAA",
+      path: "/x.png",
+    };
+    const file = {
+      kind: "file" as const,
+      name: "notes.txt",
+      mediaType: "text/plain",
+      data: "YQ==",
+      path: "/notes.txt",
+    };
+    agentLoopMock.mockImplementation(async function* (
+      messages: unknown[],
+      opts: { getSteeringMessages: () => Array<{ content: unknown }> | null },
+    ) {
+      session.queueMessage("reference", [image, file]);
+      const [entry] = session.listQueuedMessages();
+      expect(entry).toEqual({ id: expect.any(String), text: "reference" });
+      const row = {
+        ...entry,
+        images: ["data:image/png;base64,AAAA"],
+        attachments: [{ kind: "file", name: "notes.txt" }],
+      };
+      expect(session.listQueuedMessages(true)).toEqual([row]);
+      const [taken] = opts.getSteeringMessages()!;
+      expect(session.listQueuedMessages(true)).toEqual([{ ...row, delivering: true }]);
+      messages.push(taken);
+      yield { type: "steering_message", content: taken!.content };
+      expect(session.listQueuedMessages(true)).toEqual([]);
+      yield { type: "agent_done" };
+    });
+    try {
+      await session.prompt("start");
+    } finally {
+      await session.dispose();
+    }
+  });
+
   it("returns queued messages FIFO with attachments preserved, then null", async () => {
     const session = await makeSession();
     try {
@@ -96,7 +139,6 @@ describe("AgentSession queue — takeNextQueuedMessage", () => {
       expect(a).toEqual({ text: "first", attachments: [] });
       const b = session.takeNextQueuedMessage();
       expect(b?.text).toBe("second");
-      // Attachments survive the take — drainQueue would have dropped them.
       expect(b?.attachments).toEqual([att]);
 
       expect(session.getQueuedCount()).toBe(0);
@@ -114,6 +156,30 @@ describe("AgentSession queue — takeNextQueuedMessage", () => {
       // Already taken — a subsequent cancel-path drain finds nothing.
       expect(session.drainQueue()).toBe("");
       expect(session.getQueuedCount()).toBe(0);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it("hands Stop the attachments and ids of both held and image-only messages once", async () => {
+    const session = await makeSession();
+    const image = {
+      kind: "image" as const,
+      name: "look.png",
+      mediaType: "image/png",
+      data: "AAAA",
+    };
+    try {
+      session.queueMessage("later", [image], { next: true });
+      session.queueMessage("", [image]);
+      const [a, b] = session.listQueuedMessages();
+      const collect = vi.fn();
+      expect(session.drainQueue(collect)).toBe("later");
+      expect(session.drainQueue(collect)).toBe("");
+      expect(collect.mock.calls).toEqual([
+        [a!.id, [image]],
+        [b!.id, [image]],
+      ]);
     } finally {
       await session.dispose();
     }

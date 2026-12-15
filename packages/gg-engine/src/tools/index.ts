@@ -12,7 +12,7 @@ import { TestImpactIndex } from "../core/test-impact.js";
 import { createDebugTool, DebugManager } from "./debug.js";
 import type { EditSource } from "../core/lsp/edit-telemetry.js";
 import { createReadTool } from "./read.js";
-import { getVideoByteLimit } from "@kenkaiiii/gg-core";
+import { getModelMedia } from "@kenkaiiii/gg-core";
 import { createWriteTool } from "./write.js";
 import { UiRegistry } from "../core/ui-registry.js";
 import { adoptionOperations } from "../core/ui-adoption.js";
@@ -128,7 +128,11 @@ export interface CreateToolsOptions {
    * agent generate/edit images via OpenAI's Image API regardless of the active
    * chat provider. Omitted by callers that don't want image generation.
    */
-  authStorage?: GenerateImageAuth & { hasProviderAuth(provider: string): Promise<boolean> };
+  authStorage?: GenerateImageAuth & {
+    hasProviderAuth(provider: string): Promise<boolean>;
+    getStoredAccountId?(provider: string): string | undefined;
+    getStoredBaseUrl?(provider: string): string | undefined;
+  };
   /**
    * Lazily read the workspace write-guard settings (allowOutsideWorkspaceWrites).
    * When omitted, writes are allowed under cwd, the OS tmpdir, and ~/.gg only.
@@ -253,13 +257,17 @@ export async function createTools(
       }
     : opts?.onPreFileMutation;
 
-  // Enable native video returns from the read tool for any video-capable model
-  // (Kimi/Moonshot, Gemini, MiniMax), each with its own per-model byte cap that
-  // drives auto-compression. Non-video models get `undefined` — video falls back
-  // to the plain binary-file notice, never offered to models that can't watch it.
-  const videoByteLimit = opts?.model ? getVideoByteLimit(opts.model) : undefined;
+  // Recheck the active credential on read: a ChatGPT plan can switch to/from a key mid-run.
+  const rebuildReadTool = (model: string): AgentTool =>
+    createReadTool(cwd, readFiles, ops, opts?.onFileRead, () =>
+      getModelMedia(
+        model,
+        opts?.authStorage?.getStoredAccountId?.("openai"),
+        opts?.getBaseUrl?.() ?? opts?.authStorage?.getStoredBaseUrl?.("openai"),
+      ),
+    );
   const tools: AgentTool[] = [
-    createReadTool(cwd, readFiles, ops, opts?.onFileRead, videoByteLimit),
+    rebuildReadTool(opts?.model ?? ""),
     createWriteTool(
       cwd,
       readFiles,
@@ -412,9 +420,6 @@ export async function createTools(
       ),
     );
   }
-
-  const rebuildReadTool = (model: string): AgentTool =>
-    createReadTool(cwd, readFiles, ops, opts?.onFileRead, getVideoByteLimit(model));
 
   const clearReadTracker = (): void => readFiles.clear();
   const recordStepBashReads = async (

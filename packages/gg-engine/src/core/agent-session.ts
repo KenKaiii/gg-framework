@@ -1,3 +1,4 @@
+import type { QueuedMessage } from "@kenkaiiii/gg-protocol";
 import {
   agentLoop,
   isAbortError,
@@ -25,6 +26,7 @@ import {
   type ToolResult,
   preconnectProvider,
 } from "@kenkaiiii/gg-ai";
+import { AUDIO_MEDIA_TYPES } from "../utils/image.js";
 import { EventBus } from "./event-bus.js";
 import { flagUntrustedToolResult } from "./injection-detect.js";
 import {
@@ -64,6 +66,7 @@ import {
   usesOpenAICodexTransport,
   getListedModels,
   getModel,
+  getModelMedia,
   log,
   clampThinkingForPlanMode,
 } from "@kenkaiiii/gg-core";
@@ -594,9 +597,11 @@ export interface AgentSessionState {
   model: string;
   cwd: string;
   sessionId: string;
+  conversationId: string;
   sessionPath: string;
   messageCount: number;
   planMode: boolean;
+  supportsVideo: boolean;
   /** accountId from the most recently resolved credentials, if any — lets
    *  callers compute the transport-specific context window (e.g. OpenAI Codex
    *  OAuth) without re-resolving credentials. */
@@ -853,7 +858,12 @@ export class AgentSession {
   private askAnswerSteering = new WeakSet<Message>();
   // Taken into the run but not yet in the transcript. Claude Code takes queued
   // messages at once but reads them at its next turn, so they still show as queued.
-  private deliveringQueue: Array<{ id: string; text: string; content: unknown }> = [];
+  private deliveringQueue: Array<{
+    id: string;
+    text: string;
+    content: unknown;
+    attachments: SessionAttachment[];
+  }> = [];
   private queueSeq = 0;
   /** Monotonic count of human-originated prompts; idle-wake budgets reset on it. */
   private humanPromptSeq = 0;
@@ -957,14 +967,7 @@ export class AgentSession {
   private sessionPath = "";
   private sessionHeader?: SessionHeader;
   private lastPersistedIndex = 0;
-  /**
-   * The array `agentLoop` is currently mutating, while a run is in flight.
-   *
-   * Normally identical to `this.messages`, but a mid-loop compaction rebinds
-   * `this.messages` to the compacted result while the loop keeps appending to
-   * its own array. Step-boundary flushes must follow the loop's array or they
-   * would silently persist nothing for the rest of the run.
-   */
+  // Step-boundary flushes follow the loop's array even when compact() temporarily rebinds this.messages.
   private activeLoopMessages: Message[] | null = null;
 
   /**
@@ -1034,6 +1037,14 @@ export class AgentSession {
       threshold: this.settingsManager.get("compactThreshold"),
       compactAtTokens: this.settingsManager.get("compactAtTokens"),
     };
+  }
+
+  private currentMedia() {
+    return getModelMedia(
+      this.model,
+      this.lastAccountId,
+      this.baseUrl ?? this.authStorage?.getStoredBaseUrl(this.provider),
+    );
   }
 
   private compactionPolicy(accountId?: string, claudeCode = false) {
@@ -2262,7 +2273,7 @@ export class AgentSession {
     const parts: Array<TextContent | ImageContent | VideoContent> = [];
     const fileNotes: string[] = [];
     const modelInfo = getModel(this.model);
-    const modelSupportsVideo = modelInfo?.supportsVideo ?? false;
+    const media = this.currentMedia();
     // GLM only: GLM models have no native image input, but the GLM session is
     // the only one with the zai_vision MCP server connected (core/mcp/defaults.ts).
     // Point at the real tool instead of an inline image the provider layer would
@@ -2291,7 +2302,7 @@ export class AgentSession {
         // model's byte cap and delivers it in the provider's required shape.
         // Non-video models get a plain note so they know to use ffmpeg. The file
         // was already saved to disk by prepareAttachments in the sidecar.
-        if (modelSupportsVideo && a.path) {
+        if (media.supportsVideo && a.path) {
           parts.push({
             type: "text",
             text:
@@ -2332,8 +2343,17 @@ export class AgentSession {
       )
         ? "\nThe read tool opens PDF and EPUB files as text."
         : "";
+      const hasAudio = attachments.some(
+        (a) => a.kind === "file" && a.path && AUDIO_MEDIA_TYPES[path.extname(a.path).toLowerCase()],
+      );
+      const audioHint =
+        hasAudio && media.supportsAudio
+          ? "\nUse the read tool on the attached audio to listen to it directly."
+          : hasAudio && modelInfo?.supportsAudio
+            ? "\nThis connection cannot listen to audio directly. Use local tools if available."
+            : "";
       textParts.push(
-        `Attached files (inspect with your tools):\n${fileNotes.join("\n")}${docHint}`,
+        `Attached files (inspect with your tools):\n${fileNotes.join("\n")}${docHint}${audioHint}`,
       );
     }
     if (textParts.length > 0) parts.unshift({ type: "text", text: textParts.join("\n\n") });
@@ -2496,7 +2516,7 @@ export class AgentSession {
     const target = messages.length;
     try {
       for (let i = this.lastPersistedIndex; i < target; i++) {
-        await this.persistMessage(messages[i]);
+        await this.persistMessage(messages[i], { strict: true });
         this.lastPersistedIndex = i + 1;
       }
     } catch (err) {
@@ -2603,9 +2623,9 @@ export class AgentSession {
         return { role: "user", content: parts, provenance };
       });
       const delivery = steeringMessages.flatMap((message, index) => {
-        const { id, text, answeredAsk, fromPhone } = queued[index]!;
+        const { id, text, attachments, answeredAsk, fromPhone } = queued[index]!;
         if (answeredAsk) this.askAnswerSteering.add(message);
-        this.deliveringQueue.push({ id, text, content: message.content });
+        this.deliveringQueue.push({ id, text, content: message.content, attachments });
         return fromPhone ? [message, buildPhonePromptNote()] : [message];
       });
       const userShell = this.takeUserShellContext();
@@ -3216,7 +3236,7 @@ export class AgentSession {
           }
         },
         supportsImages: modelInfo?.supportsImages,
-        supportsVideo: modelInfo?.supportsVideo,
+        supportsVideo: getModelMedia(this.model, accountId, effectiveBaseUrl).supportsVideo,
         // Codex caps each tool output at 10K tokens. Other transports retain the
         // generic 30%-of-context allowance used before this provider policy.
         maxToolResultChars: resolveSessionToolResultCharLimit(this.model, this.provider, accountId),
@@ -3334,6 +3354,10 @@ export class AgentSession {
           // so the current tool results are included in the summary.
           this.messages = messages;
           try {
+            // Steering lands after the step checkpoint. Save it before a summary can replace it.
+            await this.flushPendingMessages();
+            if (this.lastPersistedIndex < messages.length)
+              throw new Error("Could not save the pending messages before compaction.");
             await this.compact(
               {
                 accessToken: creds.accessToken,
@@ -3364,7 +3388,10 @@ export class AgentSession {
 
           this.compactionRetryAfter = 0;
           this.markCompacted();
-          return this.messages;
+          // The loop copies the result into its own array. Keep live history on that array.
+          const compacted = this.messages;
+          this.messages = messages;
+          return compacted;
         },
       });
 
@@ -3377,11 +3404,7 @@ export class AgentSession {
       } finally {
         this.activeLoopMessages = null;
         this.settleDeliveredMessages(() => true);
-        // An in-flight compaction rebinds `this.messages` to the compacted array
-        // while the loop keeps appending to `loopMessages`. Resync on every exit
-        // — a failed or aborted run included — or the session silently drops
-        // this run's post-compaction messages (they are still on disk) and the
-        // next prompt replays a history the provider may reject.
+        // Keep the loop's final history even on failure or abort.
         this.messages = loopMessages;
       }
     };
@@ -3555,7 +3578,7 @@ export class AgentSession {
     this.eventBus.emit("model_change", {
       provider: this.provider,
       model: this.model,
-      supportsVideo: getModel(this.model)?.supportsVideo ?? false,
+      supportsVideo: this.currentMedia().supportsVideo,
     });
 
     // Rebuild the read tool for the new model's video byte cap. The tool's
@@ -4455,9 +4478,11 @@ export class AgentSession {
       model: this.model,
       cwd: this.cwd,
       sessionId: this.sessionId,
+      conversationId: this.conversationId,
       sessionPath: this.sessionPath,
       messageCount: this.messages.length,
       planMode: this.planModeRef.current,
+      supportsVideo: this.currentMedia().supportsVideo,
       accountId: this.lastAccountId,
     };
   }
@@ -4616,16 +4641,24 @@ export class AgentSession {
     await this.persistMessage(message);
   }
 
-  /** Pending queued messages (id + text), oldest first, for client display.
-   *  `delivering` ones are already with the agent and can no longer be cancelled. */
-  listQueuedMessages(): Array<{ id: string; text: string; delivering?: true; next?: true }> {
+  listQueuedMessages(includeMedia = false): QueuedMessage[] {
+    const bubble = ({
+      id,
+      text,
+      attachments,
+    }: Pick<(typeof this.userQueue)[number], "id" | "text" | "attachments">): QueuedMessage => {
+      const row: QueuedMessage = { id, text };
+      if (includeMedia) {
+        for (const a of attachments) {
+          if (a.kind === "image") (row.images ??= []).push(`data:${a.mediaType};base64,${a.data}`);
+          else (row.attachments ??= []).push({ kind: a.kind, name: a.name });
+        }
+      }
+      return row;
+    };
     return [
-      ...this.deliveringQueue.map((m) => ({ id: m.id, text: m.text, delivering: true as const })),
-      ...this.userQueue.map((m) => ({
-        id: m.id,
-        text: m.text,
-        ...(m.next ? { next: true as const } : {}),
-      })),
+      ...this.deliveringQueue.map((m) => ({ ...bubble(m), delivering: true as const })),
+      ...this.userQueue.map((m) => ({ ...bubble(m), ...(m.next ? { next: true as const } : {}) })),
     ];
   }
 
@@ -4666,12 +4699,12 @@ export class AgentSession {
     };
   }
 
-  /** Clear the queue, returning the combined text (to restore to the composer).
-   *  Queued attachments are dropped on cancel — the composer only restores text. */
-  drainQueue(): string {
-    return this.userQueue
-      .splice(0)
+  drainQueue(collect?: (id: string, attachments: SessionAttachment[]) => void): string {
+    const pending = this.userQueue.splice(0);
+    for (const entry of pending) collect?.(entry.id, entry.attachments);
+    return pending
       .map((m) => m.text)
+      .filter(Boolean)
       .join("\n\n");
   }
 
@@ -5933,7 +5966,8 @@ export class AgentSession {
         cacheRetention,
         promptCacheKey: this.getPromptCacheKey(),
         supportsImages: modelInfo?.supportsImages,
-        supportsVideo: modelInfo?.supportsVideo,
+        supportsVideo: getModelMedia(this.model, creds.accountId, this.baseUrl ?? creds.baseUrl)
+          .supportsVideo,
         prewarm: true,
         signal: controller.signal,
       });
@@ -6282,7 +6316,7 @@ export class AgentSession {
     return this.messages;
   }
 
-  private async persistMessage(message: Message): Promise<void> {
+  private async persistMessage(message: Message, options?: { strict: boolean }): Promise<void> {
     if (
       !this.sessionPreview &&
       message.role === "user" &&
@@ -6303,7 +6337,7 @@ export class AgentSession {
       timestamp: new Date(stampMessage(message, Date.now())).toISOString(),
       message: stored as Message,
     };
-    await this.sessionManager.appendEntry(this.sessionPath, entry);
+    await this.sessionManager.appendEntry(this.sessionPath, entry, options);
     this.currentLeafId = entryId;
     await this.sessionManager.updateLeaf(this.sessionPath, entryId);
   }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import type { PendingAttachment } from "./attachments";
 import { continuesSession } from "./session-continuations";
 import { NEW_DRAFT_PREFIX } from "./session-drafts";
@@ -12,29 +12,39 @@ const kept = new Map<string, PendingAttachment[]>();
 export function useSessionAttachments(
   key: string | null,
   attachments: PendingAttachment[],
-  setAttachments: (next: PendingAttachment[]) => void,
+  setAttachments: React.Dispatch<React.SetStateAction<PendingAttachment[]>>,
   store: Map<string, PendingAttachment[]> = kept,
-): void {
+): (files: PendingAttachment[]) => void {
   const ownerRef = useRef<string | null>(null);
+  const switchingRef = useRef(false);
   const attachmentsRef = useRef(attachments);
   // Saved as they change, only while the composer shows the owner's session:
   // a switch clears them in the same render that drops the key.
   useLayoutEffect(() => {
     attachmentsRef.current = attachments;
-    if (key === null || key !== ownerRef.current) return;
+    if (key === null || switchingRef.current || key !== ownerRef.current) return;
     if (attachments.length > 0) store.set(key, attachments);
     else store.delete(key);
   }, [key, attachments, store]);
 
   // Restore alongside the draft, before the empty composer can paint.
   useLayoutEffect(() => {
-    if (key === null) return;
+    if (key === null) {
+      switchingRef.current = true;
+      return;
+    }
+    const switching = switchingRef.current;
+    switchingRef.current = false;
     const owner = ownerRef.current;
-    if (owner === key) return;
+    if (owner === key) {
+      if (switching) setAttachments(store.get(key) ?? []);
+      return;
+    }
     ownerRef.current = key;
     // The window's first session: nothing of this window's to bring back.
     if (owner === null) return;
-    const firstSave = owner.startsWith(NEW_DRAFT_PREFIX) && !key.startsWith(NEW_DRAFT_PREFIX);
+    const firstSave =
+      !switching && owner.startsWith(NEW_DRAFT_PREFIX) && !key.startsWith(NEW_DRAFT_PREFIX);
     if (firstSave || continuesSession(owner, key)) {
       store.delete(owner);
       if (attachmentsRef.current.length > 0) store.set(key, attachmentsRef.current);
@@ -44,4 +54,14 @@ export function useSessionAttachments(
     if (saved) setAttachments(saved);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+
+  return useCallback(
+    (files: PendingAttachment[]) => {
+      if (!key || !files.length) return;
+      if (!switchingRef.current && ownerRef.current && continuesSession(key, ownerRef.current))
+        setAttachments((prev) => [...prev, ...files]);
+      else store.set(key, [...(store.get(key) ?? []), ...files]);
+    },
+    [key, setAttachments, store],
+  );
 }

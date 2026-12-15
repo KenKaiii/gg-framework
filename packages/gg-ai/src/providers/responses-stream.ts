@@ -1,6 +1,8 @@
 import type {
   ContentPart,
+  AudioContent,
   ImageContent,
+  VideoContent,
   Message,
   RawContent,
   StopReason,
@@ -334,6 +336,10 @@ export async function* consumeResponsesEvents(
           });
         }
       }
+      // Hosted video reads stay server-side; don't replay reasoning orphaned by their omission.
+      if (item?.type === "video_read_call" || item?.type === "video_metadata_call") {
+        while (orderedItems.at(-1)?.kind === "reasoning") orderedItems.pop();
+      }
       if (item?.type === "function_call") {
         const callId = item.call_id as string;
         const itemId = item.id as string;
@@ -571,6 +577,7 @@ export function toResponsesInput(
   messages: Message[],
   options: {
     supportsImages?: boolean;
+    encodeMedia?: (part: AudioContent | VideoContent) => unknown;
     /** Rewrite a tool-call id into the server's id grammar; identity by default. */
     mapId?: (id: string) => string;
     /** Whether a captured encrypted reasoning part may be replayed to this server. */
@@ -593,6 +600,16 @@ export function toResponsesInput(
     toolNamespace?: string;
   },
 ): { system: string | undefined; input: unknown[] } {
+  const mediaInput = (part: ImageContent | AudioContent | VideoContent) => {
+    if (part.type === "image") {
+      return {
+        type: "input_image",
+        detail: "auto",
+        image_url: `data:${part.mediaType};base64,${part.data}`,
+      };
+    }
+    return options.encodeMedia?.(part) ?? { type: "input_text", text: `(${part.type} omitted)` };
+  };
   const mapId = options.mapId ?? ((id: string) => id);
   const assistantText = (text: string): unknown =>
     options.minimalAssistantItems
@@ -620,11 +637,7 @@ export function toResponsesInput(
           ? [{ type: "input_text", text: msg.content }]
           : msg.content.map((part) => {
               if (part.type === "text") return { type: "input_text", text: part.text };
-              return {
-                type: "input_image",
-                detail: "auto",
-                image_url: `data:${part.mediaType};base64,${part.data}`,
-              };
+              return mediaInput(part);
             });
       input.push({ role: "user", content });
       continue;
@@ -668,7 +681,7 @@ export function toResponsesInput(
     }
 
     if (msg.role === "tool") {
-      const toolImages: ImageContent[] = [];
+      const media: (ImageContent | AudioContent | VideoContent)[] = [];
       for (const result of msg.content) {
         const [callId] = result.toolCallId.includes("|")
           ? result.toolCallId.split("|", 2)
@@ -704,24 +717,22 @@ export function toResponsesInput(
             },
           );
         }
-        if (options.supportsImages !== false && Array.isArray(result.content)) {
+        if (Array.isArray(result.content)) {
           for (const block of result.content) {
-            if (block.type === "image") toolImages.push(block);
+            if (block.type === "text") continue;
+            if (block.type === "image" ? options.supportsImages !== false : options.encodeMedia)
+              media.push(block);
           }
         }
       }
-      if (toolImages.length > 0) {
+      if (media.length > 0) {
+        const text = media.every((block) => block.type === "image")
+          ? "Attached image(s) from tool result:"
+          : "Attached media from tool result:";
         input.push({
           type: "message",
           role: "user",
-          content: [
-            { type: "input_text", text: "Attached image(s) from tool result:" },
-            ...toolImages.map((img) => ({
-              type: "input_image",
-              detail: "auto",
-              image_url: `data:${img.mediaType};base64,${img.data}`,
-            })),
-          ],
+          content: [{ type: "input_text", text }, ...media.map(mediaInput)],
         });
       }
     }

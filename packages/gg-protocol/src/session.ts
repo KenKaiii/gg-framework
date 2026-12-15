@@ -1,5 +1,38 @@
 import type { ChatAgentId } from "./chat.js";
 
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  delivering?: boolean;
+  next?: boolean;
+  // Resume snapshots include the bubble media; ordinary queue updates stay small.
+  images?: string[];
+  attachments?: Array<{ kind: "file" | "video"; name: string }>;
+}
+
+export interface StoppedDraft {
+  ids: string[];
+  attachments: Array<{
+    kind: "image" | "file" | "video";
+    name: string;
+    mediaType: string;
+    chunks: string[];
+  }>;
+}
+
+export interface AnsweredQuestion {
+  prompt: {
+    id: string;
+    questions: Array<{
+      id: string;
+      question: string;
+      kind: "text" | "confirm" | "choice" | "multi";
+    }>;
+  };
+  answers: Record<string, string>;
+  answeredBy?: "ken";
+}
+
 // A compaction changes the file, not the conversation, in every window.
 export interface SessionContinuation {
   from: string;

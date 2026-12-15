@@ -1,3 +1,4 @@
+import type { StoppedDraft } from "@kenkaiiii/gg-protocol";
 import type http from "node:http";
 import { resolveFastModeModel, type Provider, type ThinkingLevel } from "@kenkaiiii/gg-ai";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@kenkaiiii/gg-core";
 import { openCodeCatalogs } from "@kenkaiiii/gg-engine/internal/core/opencode-catalog-store.js";
 import { setGoalStopped } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
+import { draftAttachment } from "./attachments.js";
 import { readBody, json } from "./http.js";
 import {
   ALL_PROVIDERS,
@@ -50,6 +52,7 @@ export async function stopActiveRun(
 ): Promise<{
   result: Awaited<ReturnType<SessionRouteContext["runLifecycle"]["cancel"]>>;
   drained: string;
+  draft?: StoppedDraft;
 }> {
   log("INFO", "run-control", "stop requested", {
     source: source ?? "unknown",
@@ -68,18 +71,37 @@ export async function stopActiveRun(
   if (!opts.keepQueue) {
     const generation = ctx.runLifecycle.generation;
     if (!ctx.pendingCancelDrain || ctx.pendingCancelDrain.generation !== generation) {
-      ctx.pendingCancelDrain = { generation, text: ctx.session.drainQueue() };
-      ctx.broadcast("queued", { count: 0, messages: [] });
+      const draft: StoppedDraft = { ids: [], attachments: [] };
+      const text = ctx.session.drainQueue((id, attachments) => {
+        draft.ids.push(id);
+        for (const attachment of attachments) {
+          const { kind, name, mediaType, data } = draftAttachment(attachment);
+          // The redactor caps individual strings at 1M; only return bytes to the stopping client.
+          const chunks: string[] = [];
+          for (let i = 0; i < data.length; i += 524288) chunks.push(data.slice(i, i + 524288));
+          draft.attachments.push({ kind, name, mediaType, chunks });
+        }
+      });
+      ctx.pendingCancelDrain = { generation, text, ...(draft.ids.length ? { draft } : {}) };
+      ctx.broadcast("queued", {
+        count: 0,
+        messages: [],
+        ...(draft.ids.length ? { returnedIds: draft.ids } : {}),
+      });
     }
   }
+  const pending = opts.keepQueue ? null : ctx.pendingCancelDrain;
   const result = await ctx.runLifecycle.cancel(ctx.CANCEL_TIMEOUT_MS);
-  const drained = opts.keepQueue ? "" : (ctx.pendingCancelDrain?.text ?? "");
   if (result.status === "cancelled") {
     // The transcript says the run was stopped, and how, now and on reopen.
     void ctx.session.persistAppMarker("run_stopped", { source }).catch(() => {});
     ctx.broadcast("run_stopped", { source });
   }
-  return { result, drained };
+  return {
+    result,
+    drained: pending?.text ?? "",
+    ...(pending?.draft ? { draft: pending.draft } : {}),
+  };
 }
 
 function readQueuedId(raw: string, res: http.ServerResponse): Record<string, unknown> | null {
@@ -594,7 +616,7 @@ export function handleRunControlRoutes(
       const raw = await readBody(req, res);
       if (raw === null) return;
       const source = stopSource(raw);
-      const { result, drained } = await stopActiveRun(ctx, source);
+      const { result, drained, draft } = await stopActiveRun(ctx, source);
       if (result.status === "failed") {
         ctx.broadcast("cancel_failed", {
           error: "cancel_failed",
@@ -606,6 +628,7 @@ export function handleRunControlRoutes(
           reason: result.reason,
           runState: ctx.runLifecycle.state,
           drained,
+          draft,
         });
         return;
       }
@@ -613,6 +636,7 @@ export function handleRunControlRoutes(
         cancelled: result.status === "cancelled",
         runState: ctx.runLifecycle.state,
         drained,
+        draft,
       });
       // A goal the user stopped stays stopped: reopening it mustn't rerun
       // the turn they cancelled as if the app had crashed mid-work.

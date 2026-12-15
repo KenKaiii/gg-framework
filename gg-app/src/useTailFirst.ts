@@ -16,7 +16,7 @@ export const TAIL_STEP_ROWS = 8;
  * bumps on each load): over {@link TAIL_FIRST_MIN} rows, only the newest
  * {@link TAIL_FIRST_ROWS} at first, so the view the reader lands on paints
  * without waiting on every older row; the rest mount {@link TAIL_STEP_ROWS} a
- * frame after that, and `onExpand` re-pins the view to the bottom each time.
+ * frame after that, and `onExpand` holds the reader's position each time.
  * Rows arriving live (no reload) are never held back. `fills` says whether the
  * rows mounted so far fill the view; while they don't, more mount at once.
  */
@@ -58,7 +58,7 @@ export function useTailFirst<T>(
     });
   }, [partial, shown, epoch, fills, items.length]);
 
-  // Older rows just mounted above the tail: back to the bottom.
+  // Older rows just mounted above the tail: restore the view before paint.
   useLayoutEffect(() => {
     if (shown.epoch === epoch && shown.count !== TAIL_FIRST_ROWS) onExpand();
     // Only a step of the expansion should re-pin.

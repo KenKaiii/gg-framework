@@ -437,6 +437,49 @@ describe("parsePlayBubble", () => {
 });
 
 describe("/history tool blocks", () => {
+  it("restores only answered ask_user cards from the matching saved tool results", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const { formatAskResult } = await import("@kenkaiiii/gg-engine/internal/core/ask-user.js");
+    const questions = [
+      { id: "which", kind: "multi" as const, question: "Which ones?" },
+      { id: "why", kind: "text" as const, question: "Why?" },
+    ];
+    const answer = { action: "answer" as const, answers: { which: ["a", "b"], why: "one\n\ntwo" } };
+    const messages = [
+      {
+        role: "assistant",
+        content: ["human", "ken", "skipped", "other"].map((id) => ({
+          type: "tool_call",
+          id,
+          name: id === "other" ? "read" : "ask_user",
+          args: { questions },
+        })),
+      },
+      {
+        role: "tool",
+        content: [
+          { toolCallId: "human", content: formatAskResult(questions, answer) },
+          { toolCallId: "ken", content: formatAskResult(questions, { ...answer, by: "ken" }) },
+          { toolCallId: "skipped", content: formatAskResult(questions, { action: "cancel" }) },
+          { toolCallId: "other", content: formatAskResult(questions, answer) },
+        ],
+      },
+    ];
+    const history = await buildHistory({
+      getMessages: () => messages,
+      getMessageTime: () => undefined,
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0]);
+    const answers = { which: "a, b", why: "one\n\ntwo" };
+    expect(history.flatMap((row) => row.ask ?? [])).toEqual([
+      { prompt: { id: "human", questions }, answers },
+      { prompt: { id: "ken", questions }, answers, answeredBy: "ken" },
+    ]);
+  });
+
   it("groups each run of tool calls between text, with results and the turn's time", async () => {
     const { buildHistory } = await import("./history-routes.js");
     const messages = [

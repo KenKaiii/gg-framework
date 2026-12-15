@@ -412,6 +412,7 @@ export interface SessionInfo {
  */
 export interface SessionSummary {
   id: string;
+  conversationId: string;
   path: string;
   timestamp: string;
   /** File mtime — the last append, i.e. the last activity. */
@@ -1141,14 +1142,10 @@ export class SessionManager {
    * A conversation can span several files (compaction forks a fresh one), so
    * without this collapse a resumed thread appears once per checkpoint.
    */
-  private static dedupeByConversation<
-    T extends {
-      path: string;
-      lastActivity: string;
-      timestamp: string;
-    },
-  >(summaries: ((T & { conversationId: string; generation: number }) | null)[]): T[] {
-    const byConversation = new Map<string, T & { conversationId: string; generation: number }>();
+  private static dedupeByConversation<T extends IndexedSessionSummary | IndexedSessionInfo>(
+    summaries: (T | null)[],
+  ): Omit<T, "generation">[] {
+    const byConversation = new Map<string, T>();
     const seenResolvedPaths = new Set<string>();
     for (const summary of summaries) {
       if (!summary || seenResolvedPaths.has(summary.path)) continue;
@@ -1165,10 +1162,7 @@ export class SessionManager {
           b.timestamp.localeCompare(a.timestamp) ||
           b.path.localeCompare(a.path),
       )
-      .map(
-        ({ conversationId: _conversationId, generation: _generation, ...info }) =>
-          info as unknown as T,
-      );
+      .map(({ generation: _generation, ...info }) => info);
   }
 
   private static compareCheckpoints(
@@ -1231,7 +1225,9 @@ export class SessionManager {
     const summaries = await index.summaries(await this.sessionCandidates(resolved), (candidate) =>
       this.readSessionInfo(candidate),
     );
-    return SessionManager.dedupeByConversation(summaries);
+    return SessionManager.dedupeByConversation(summaries).map(
+      ({ conversationId: _conversationId, ...info }) => info,
+    );
   }
 
   async getMostRecent(cwd: string): Promise<string | null> {

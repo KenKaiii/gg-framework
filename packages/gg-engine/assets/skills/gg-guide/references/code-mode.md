@@ -58,6 +58,7 @@ A Code-mode window is one session on one project folder. You type in the compose
 - Attachments show above the input: images as square previews, other files as a named pill. Each has an x in its corner to remove it. Click an image to see it full size inside the app.
 - Images and videos are recognised by type. Anything else, such as a PDF or a text file, is sent as a file.
 - All attachments in one message can add up to 100 MB. Above that you get "Attachments are too big to send" and nothing is sent.
+- GPT-6.3 Astra and Astra Fast can listen to WAV, MP3, M4A, OGG and WEBA recordings and inspect video when using an OpenAI API key. Attach the file and ask about it. Keep audio clips under 36 MB and 20 minutes. GG sends audio inline and uploads video to OpenAI with a one-hour expiry. **Continue with ChatGPT** does not support these inputs, even on Astra. Attaching media does not switch billing to an API key.
 - If the current model can't watch video, the transcript notes that GG can still pull frames or audio out of it, and suggests switching to a video-capable model.
 - Send stays disabled while attachments are loading. Its tooltip reads **Loading attachments…**.
 
@@ -70,7 +71,7 @@ A Code-mode window is one session on one project folder. You type in the compose
   - **Send now** stops the run and sends this message straight away as a new turn. The chat notes that you stopped the run to send it.
   - **Send next** holds it until GG finishes, then sends it as its own turn instead of steering the current one. Its label changes to **next turn**. **Steer** switches it back.
   - **Edit** takes it off the queue and puts its text back in the message box. It isn't offered for a message with attachments.
-- If you press Stop, every queued message, including held ones, goes back into the message box.
+- If you press Stop, queued messages and their attachments, including held ones, go back into the message box alongside your draft. Messages already being delivered stay in the chat.
 
 ## Quoting or attaching text from the chat
 
@@ -294,9 +295,9 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 ## Notices in the transcript
 
 - Tool calls in a reply are grouped in a block with a one-line summary. Each row opens to the call and its output (long output shows its first lines, then "Show all N lines"). The block stays open while the run is live and folds when it ends, unless you opened or folded it yourself.
-- A `mermaid` diagram in a reply is drawn as box art, with its source and a copy key underneath. Kinds it can't draw stay as code.
+- A `mermaid` diagram in a reply is drawn as box art. Below it, switch between **Diagram** and **Source** or copy the source. Unsupported kinds stay as code.
 
-- Compaction: when the context is compacted, a line led by a critter silhouette shows it working and then done.
+- Compaction: when the context is compacted, a line led by a critter silhouette shows it working and then done. If you switch away and back while GG is working, the chat still shows queued images, answered questions and messages you sent after compaction.
 - Hooks: when a project hook steps in, a shimmering line led by a critter says what it's doing, for example "A critter is running the project's checks…". Others cover reviewing the work, re-checking new edits, checking that tests weren't weakened, breaking out of a loop, or re-reading the request after compaction. They are informational; no action is needed.
 
 ## Model switches in the chat

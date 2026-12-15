@@ -17,6 +17,13 @@ export interface PreparedAttachment extends AppAttachment {
   path?: string;
 }
 
+// Keep the original only as long as the prepared image lives, without trusting a mutable upload path.
+const originals = new WeakMap<PreparedAttachment, AppAttachment>();
+
+export function draftAttachment(prepared: PreparedAttachment): AppAttachment {
+  return originals.get(prepared) ?? prepared;
+}
+
 export async function prepareAttachments(
   cwd: string,
   attachments: AppAttachment[],
@@ -54,10 +61,12 @@ export async function prepareAttachments(
     }
     try {
       await fs.writeFile(filePath, buf);
-      out.push({ ...prepared, path: filePath });
+      prepared.path = filePath;
     } catch {
-      out.push({ ...prepared });
+      delete prepared.path;
     }
+    if (prepared.kind === "image" && prepared.data !== a.data) originals.set(prepared, a);
+    out.push(prepared);
   }
   return out;
 }

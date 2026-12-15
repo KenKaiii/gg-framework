@@ -1,0 +1,59 @@
+/* Above the dock's frost, under the field and its controls, outside the scrolling rows. */
+.studio-main > .dock > .digital-sand {
+  position: absolute;
+  z-index: 0;
+  bottom: 0;
+  right: 0;
+  width: max-content;
+  pointer-events: none;
+  user-select: none;
+  color: var(--text);
+  font: var(--fs-xs) / 1 var(--ascii);
+  white-space: pre;
+  opacity: 0.28;
+  mask-image: radial-gradient(ellipse 100% 100% at bottom right, black 15%, transparent 100%);
+}
+
+/* One fixed field; only the opacity of three soft patches changes, four steps a second. */
+.digital-sand::before {
+  content: attr(data-grains);
+  opacity: 0.55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .digital-sand::after,
+  .digital-sand > span::before,
+  .digital-sand > span::after {
+    content: attr(data-grains);
+    position: absolute;
+    inset: 0;
+    mask-image: radial-gradient(ellipse 34% 32% at var(--pocket), black, transparent);
+    animation: sand-breathe var(--cycle) steps(var(--ticks)) var(--offset) infinite alternate;
+    animation-play-state: var(--loop-play-state, running);
+  }
+  .digital-sand::after {
+    --pocket: 89% 39%;
+    --cycle: 6s;
+    --ticks: 24;
+    --offset: -2s;
+  }
+  .digital-sand > span::before {
+    --pocket: 55% 83%;
+    --cycle: 7s;
+    --ticks: 28;
+    --offset: -8s;
+  }
+  .digital-sand > span::after {
+    --pocket: 97% 91%;
+    --cycle: 5s;
+    --ticks: 20;
+    --offset: -1s;
+  }
+}
+@keyframes sand-breathe {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.85;
+  }
+}

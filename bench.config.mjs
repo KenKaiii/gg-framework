@@ -49,9 +49,12 @@ function scenario(kind, size) {
   let start;
   return {
     name: `${kind}-${size}`,
-    cold,
-    // Count background-session reads across the whole flow, including restore.
-    budget: { background_reads: kind === "switch" ? 4 : 2 },
+    // A real saved draft survives a reload; give each typing sample a clean window.
+    cold: cold || kind === "type",
+    budget: {
+      background_reads: kind === "switch" ? 4 : 2,
+      ...(kind === "idle" ? { replaced_rows: 0 } : {}),
+    },
     check: (result) => result,
     browser: {
       viewport,
@@ -103,7 +106,13 @@ function scenario(kind, size) {
           await p.waitFor(bottom);
           id = "Chat";
         } else if (kind === "idle") {
-          await p.wait(1000);
+          const replaced = await p.eval(async () => {
+            const rows = [...document.querySelectorAll(".transcript .user-msg")];
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            return rows.filter((row) => !row.isConnected).length;
+          });
+          ctx.metric("replaced_rows", replaced);
+          if (replaced) throw new Error(`Idle session replaced ${replaced} rows`);
         } else {
           if (kind === "scroll") {
             await p.scroll(".transcript", -350);

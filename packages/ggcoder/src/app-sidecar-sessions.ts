@@ -194,6 +194,7 @@ async function searchProjectSessions(
     .sort((a, b) => Date.parse(b.lastActivity) - Date.parse(a.lastActivity))
     .map((s) => ({
       id: s.id,
+      conversationId: s.conversationId,
       path: s.path,
       preview: s.preview ?? "",
       lastActiveDisplay: formatRelativeTime(Date.parse(s.lastActivity) || 0),

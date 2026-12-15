@@ -29,6 +29,34 @@ describe("withLiveRows", () => {
     ]);
   });
 
+  it("keeps repeated live prompts but does not duplicate a queued image delivered offline", () => {
+    const image = {
+      kind: "user" as const,
+      id: 1,
+      text: "look",
+      images: ["data:image/png;base64,AAAA"],
+    };
+    const waiting = { ...image, id: 2, queued: true };
+    const latest = { ...image, id: 3 };
+    const saved = [
+      { ...image, id: 4 },
+      { ...image, id: 5 },
+    ];
+    const queued = new Set([waiting.id]);
+    expect(withLiveRows(saved, [image, waiting, latest], createLiveTextStore(), 2, queued)).toEqual(
+      [...saved, latest],
+    );
+    expect(withLiveRows([image], [image, waiting], createLiveTextStore(), 2, queued)).toEqual([
+      image,
+      waiting,
+    ]);
+    const delivered = { ...waiting, queued: false };
+    expect(withLiveRows([image], [image, delivered], createLiveTextStore(), 2, queued)).toEqual([
+      image,
+      delivered,
+    ]);
+  });
+
   it("doesn't bring back finished runs' tool blocks that a compaction left out", () => {
     // After a compaction the loaded transcript starts at the summary, so old blocks aren't in it.
     const loaded: Item[] = [{ kind: "compaction", id: 1, status: "done" }];

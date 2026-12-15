@@ -254,6 +254,39 @@ describe("ClaudeCodeLiveSession", () => {
 });
 
 describe("ClaudeCodeLiveSession steering", () => {
+  it("keeps a follow-up handed off before an SDK error in the history the session flushes", async () => {
+    const messages = [user("start")];
+    const followUp = user("also check the screenshot");
+    let wake!: () => void;
+    const { query } = fakeQuery(async function* (ctx) {
+      yield init;
+      await ctx.nextInput();
+      wake();
+      const sent = await ctx.nextInput();
+      expect(textOf(sent)).toContain("also check the screenshot");
+      yield result({
+        subtype: "error_during_execution",
+        is_error: true,
+        errors: ["lost connection"],
+      });
+    });
+    const live = new ClaudeCodeLiveSession();
+    await expect(
+      drain(
+        live,
+        messages,
+        options(query, {
+          onSteeringAvailable: (listener) => {
+            wake = listener;
+            return () => {};
+          },
+          getSteeringMessages: () => [followUp],
+        }),
+      ),
+    ).rejects.toThrow("lost connection");
+    expect(messages).toEqual([user("start"), followUp]);
+  });
+
   it("stays for the turn Claude Code queued behind a result", async () => {
     // Regression: steering that missed the running turn got its own turn after
     // the result; the run ended at the first result, so that reply went nowhere

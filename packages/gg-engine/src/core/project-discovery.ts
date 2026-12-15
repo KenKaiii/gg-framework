@@ -837,7 +837,7 @@ export async function listRecentSessions(
   return kept
     .sort((x, y) => y.lastActiveMs - x.lastActiveMs)
     .slice(0, limit)
-    .map(({ conversationId: _conversationId, ...session }) => ({
+    .map((session) => ({
       ...session,
       lastActiveDisplay: formatRelativeTime(session.lastActiveMs),
     }));

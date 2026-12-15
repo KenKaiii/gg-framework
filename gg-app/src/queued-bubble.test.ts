@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { queueIdsForBubbles } from "./queued-bubble";
+import { queueIdsForBubbles, resumedQueue, withQueuedRows } from "./queued-bubble";
 import type { Item } from "./transcript-item";
 
 const bubble = (id: number, text: string, queued = true): Item => ({
@@ -7,6 +7,28 @@ const bubble = (id: number, text: string, queued = true): Item => ({
   id,
   text,
   ...(queued ? { queued: true } : {}),
+});
+
+describe("queue resume", () => {
+  it("uses the latest queue membership with the matching snapshots' images, even for identical captions", () => {
+    const a = { id: "a", text: "", images: ["data:image/png;base64,AAAA"] };
+    const b = { id: "b", text: "", images: ["data:image/png;base64,BBBB"] };
+    const c = { id: "c", text: "", images: ["data:image/png;base64,CCCC"] };
+    const queue = resumedQueue({ count: 3, messages: [a, b, c] }, null, {
+      count: 2,
+      messages: [
+        { id: "b", text: "", next: true },
+        { id: "c", text: "" },
+      ],
+    });
+    expect(queue?.messages[0]?.next).toBe(true);
+    const rows = withQueuedRows([bubble(1, "")], queue!.messages, () => 2);
+    expect(rows).toMatchObject([
+      { id: 1, images: b.images },
+      { id: 2, images: c.images },
+    ]);
+    expect(withQueuedRows(rows, queue!.messages, () => 3)).toEqual(rows);
+  });
 });
 
 describe("queueIdsForBubbles", () => {

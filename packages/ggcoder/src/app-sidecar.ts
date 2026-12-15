@@ -1814,6 +1814,9 @@ async function createSession(
     onEvent: (type, data) => runProgress.note(type, data),
   });
   function broadcast(type: string, data: unknown): void {
+    if (type === "session_reset" && data && typeof data === "object") {
+      data = { ...data, conversationId: session.getState().conversationId };
+    }
     sendEvent(type, data);
     if (type === "session_reset" && playChannel) {
       refreshCaptainTail?.();
@@ -2942,7 +2945,7 @@ async function createSession(
     },
   );
   const cancelledRunEndGenerations = new Set<number>();
-  let pendingCancelDrain: { generation: number; text: string } | null = null;
+  let pendingCancelDrain: SessionRouteContext["pendingCancelDrain"] = null;
   // Wakes an idle session for its own failed background work; set up once the
   // run machinery below exists. Null outside the coding agent.
   let idleWake: IdleWakeController | null = null;

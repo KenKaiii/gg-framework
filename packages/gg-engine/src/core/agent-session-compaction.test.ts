@@ -287,11 +287,13 @@ describe("AgentSession compaction persistence", () => {
     });
     await session.initialize();
     await session.prompt("Do the task.");
-    const preCompactPath = session.getState().sessionPath;
+    const { sessionPath: preCompactPath, conversationId } = session.getState();
+    expect(conversationId).toBeTruthy();
 
     await session.compact();
     expect(compactMock).toHaveBeenCalledTimes(1);
     const postCompactPath = session.getState().sessionPath;
+    expect(session.getState().conversationId).toBe(conversationId);
     await session.dispose();
 
     // The compacted branch is a NEW session file...
@@ -877,6 +879,148 @@ describe("AgentSession mid-turn compaction", () => {
       160_000, // policy.targetTokens: 0.8 × 200K window (anthropic carries no latency cap)
     );
     expect(compactMock.mock.calls.at(-1)?.[0]).toContainEqual(pendingMessage);
+  });
+
+  it("does not compact over a failed steering write and retries it once at run end", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system prompt",
+    });
+    shouldCompactMock.mockReturnValue(false);
+    agentLoopMock.mockImplementation(async function* (
+      messages: Message[],
+      opts: {
+        transformContext: (m: Message[], o: TransformContextOptions) => Promise<Message[]>;
+      },
+    ) {
+      messages.push({ role: "user", content: "retry this follow-up" });
+      shouldCompactMock.mockReturnValueOnce(true);
+      const write = vi.spyOn(fs, "appendFile").mockRejectedValueOnce(new Error("disk full"));
+      try {
+        expect(await opts.transformContext(messages, { pendingMessages: [] })).toBe(messages);
+        expect(write).toHaveBeenCalledOnce();
+        expect(compactMock).not.toHaveBeenCalled();
+      } finally {
+        write.mockRestore();
+      }
+      yield { type: "agent_done" };
+    });
+    await session.initialize();
+    try {
+      await session.prompt("start");
+      const saved = await fs.readFile(session.getState().sessionPath, "utf8");
+      expect(saved.match(/retry this follow-up/g)).toHaveLength(1);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it("keeps queued steering omitted by a summary, both live and after reopening", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    const config = {
+      provider: "anthropic" as const,
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system prompt",
+    };
+    const session = new AgentSession(config);
+    const text = "Use these notes: " + "long follow-up ".repeat(2000);
+    const summary: Message = { role: "user", content: "[Previous conversation summary] earlier" };
+    shouldCompactMock.mockReturnValue(false);
+    compactMock.mockImplementation(async (messages: Message[]) => {
+      const output = compactionResult([messages[0]!, summary]);
+      output.result.originalCount = messages.length;
+      return output;
+    });
+    agentLoopMock.mockImplementation(async function* (
+      messages: Message[],
+      opts: {
+        getSteeringMessages: () => Message[] | null;
+        transformContext: (m: Message[], o: TransformContextOptions) => Promise<Message[]>;
+      },
+    ) {
+      session.queueMessage(text);
+      const [steering] = opts.getSteeringMessages()!;
+      messages.push(steering!);
+      yield { type: "steering_message", content: steering!.content };
+      shouldCompactMock.mockReturnValueOnce(true);
+      const compacted = await opts.transformContext(messages, { pendingMessages: [] });
+      messages.splice(0, messages.length, ...compacted);
+      expect(messages).toEqual([expect.objectContaining({ role: "system" }), summary]);
+      const display = await session.getDisplayHistory();
+      expect(display.getMessages().filter((m) => String(m.content).includes(text))).toHaveLength(1);
+      yield { type: "agent_done" };
+    });
+    await session.initialize();
+    let sessionId: string;
+    try {
+      await session.prompt("start");
+      sessionId = session.getState().sessionPath;
+      expect(sessionId).toBeTruthy();
+    } finally {
+      await session.dispose();
+    }
+    const resumed = new AgentSession({ ...config, sessionId });
+    await resumed.initialize();
+    try {
+      const display = await resumed.getDisplayHistory();
+      expect(display.getMessages().filter((m) => String(m.content).includes(text))).toHaveLength(1);
+    } finally {
+      await resumed.dispose();
+    }
+  });
+
+  it("shows image follow-ups when switching back to a still-running compacted session", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system prompt",
+    });
+    const summary: Message = { role: "user", content: "[Previous conversation summary] earlier" };
+    const followUp: Message = {
+      role: "user",
+      provenance: { source: "human", kind: "steering", visibility: "transcript" },
+      content: [
+        { type: "text", text: "Use this reference" },
+        { type: "image", mediaType: "image/png", data: "aW1hZ2U=" },
+      ],
+    };
+    shouldCompactMock.mockReturnValue(false);
+    compactMock.mockImplementation(async (messages: Message[]) => {
+      const output = compactionResult([messages[0]!, summary]);
+      output.result.originalCount = messages.length;
+      return output;
+    });
+    agentLoopMock.mockImplementation(async function* (
+      messages: Message[],
+      options: {
+        transformContext: (m: Message[], o: TransformContextOptions) => Promise<Message[]>;
+      },
+    ) {
+      shouldCompactMock.mockReturnValueOnce(true);
+      const transformed = await options.transformContext(messages, { pendingMessages: [] });
+      messages.length = 0;
+      messages.push(...transformed, followUp);
+      yield { type: "steering_message", content: followUp.content };
+      const live = await session.getDisplayHistory();
+      expect(live.getMessages()).toEqual([
+        expect.objectContaining({ content: "start" }),
+        summary,
+        followUp,
+      ]);
+      yield { type: "agent_done" };
+    });
+    await session.initialize();
+    try {
+      await session.prompt("start");
+    } finally {
+      await session.dispose();
+    }
   });
 
   it("keeps the run's post-compaction messages when the run then fails", async () => {

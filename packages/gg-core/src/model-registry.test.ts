@@ -7,6 +7,7 @@ import {
   clearRuntimeModels,
   getAllModels,
   getModel,
+  getModelMedia,
   registerRuntimeModels,
   getAuthStorageKey,
   getAuthStorageKeys,
@@ -330,6 +331,34 @@ describe("GPT-6.2 Sol", () => {
 });
 
 describe("GPT-6.3 Astra", () => {
+  it.each(["gpt-6.3-astra", "gpt-6.3-astra-fast"])(
+    "enables native media only on API keys for %s",
+    (model) => {
+      expect(getModelMedia(model)).toEqual({
+        supportsAudio: true,
+        supportsVideo: true,
+        videoByteLimit: 100 * 1024 * 1024,
+      });
+      expect(getModelMedia(model, "plan")).toEqual({
+        supportsAudio: false,
+        supportsVideo: false,
+        videoByteLimit: undefined,
+      });
+      expect(getModelMedia(model, undefined, "https://api.openai.com/v1/")).toEqual(
+        getModelMedia(model),
+      );
+      expect(getModelMedia(model, undefined, "https://proxy.example/v1")).toEqual({
+        supportsAudio: false,
+        supportsVideo: false,
+        videoByteLimit: undefined,
+      });
+      expect(getModelMedia("gpt-6.2-sol")).toMatchObject({
+        supportsAudio: false,
+        supportsVideo: false,
+      });
+    },
+  );
+
   it("replaces GPT-6.2 Astra and keeps the older Astra and 6.1 Sol ids retired", () => {
     expect(getModel("gpt-6.3-astra")?.name).toBe("GPT-6.3 Astra");
     expect(getModel("gpt-6.3-astra-fast")?.billing).toBeDefined();

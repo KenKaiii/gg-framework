@@ -139,6 +139,7 @@ describe("gg-app sidecar session listings", () => {
 
     const first = await pageProjectSessions(cwd, coderSessionsDir, { limit: 3 }, home);
     expect(first.sessions.map((s) => s.id)).toEqual(["coding-30", "coding-29", "coding-28"]);
+    expect(first.sessions[0]?.conversationId).toBe("coding-30");
     expect(first.hasMore).toBe(true);
 
     const deep = await pageProjectSessions(cwd, coderSessionsDir, { limit: 13 }, home);
@@ -188,6 +189,7 @@ describe("gg-app sidecar session listings", () => {
       ["coding-2", ...Array.from({ length: 10 }, (_, i) => `coding-2${i}`)].sort(),
     );
     expect(found.sessions[0]?.id).toBe("coding-29");
+    expect(found.sessions[0]?.conversationId).toBe("coding-29");
     expect(found.sessions.every((s) => (s.createdMs ?? 0) > 0)).toBe(true);
     expect(found.hasMore).toBe(false);
   });

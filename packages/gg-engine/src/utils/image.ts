@@ -252,6 +252,14 @@ export const IMAGE_MEDIA_TYPES: Record<string, string> = {
   ".bmp": "image/bmp",
 };
 
+export const AUDIO_MEDIA_TYPES: Record<string, string> = {
+  ".wav": "audio/wav",
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+  ".weba": "audio/webm",
+};
+
 export const VIDEO_MEDIA_TYPES: Record<string, string> = {
   ".mp4": "video/mp4",
   ".mov": "video/quicktime",

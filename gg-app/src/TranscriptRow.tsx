@@ -621,7 +621,7 @@ function TranscriptRowBody({
           />
         );
       }
-      const images = !item.kenSent && !item.command && item.images?.length ? item.images : null;
+      const images = !item.kenSent && item.images?.length ? item.images : null;
       // Sent images sit above the bubble, on their own, like the composer's tiles.
       const hasBody =
         !images ||

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { CODE_MOUNT_LINES } from "./collapse";
+import { CODE_MOUNT_LINES, ROW_COLLAPSE_CHARS } from "./collapse";
 
 vi.mock("./agent", () => ({
   openProjectPath: vi.fn(),
@@ -65,6 +65,35 @@ describe("oversized output folding", () => {
     expect(text).toContain("Paragraph 0");
     expect(text).not.toContain("Paragraph 399");
     expect(screen.getByRole("button", { name: /Show full output/ })).toBeTruthy();
+  });
+
+  it("shows a large HTML preview inline as soon as its fence closes and keeps it mounted", () => {
+    const source = `<p>${"x".repeat(ROW_COLLAPSE_CHARS)}</p>`;
+    const reply = ["Here it is.", "", "```html", source, "```"].join("\n");
+    const { rerender } = render(<Markdown animate>{reply}</Markdown>);
+    const frame = screen.getByTitle("HTML preview");
+    expect(frame.getAttribute("srcdoc")).toContain(source);
+    rerender(<Markdown>{`${reply}\n\nAfter the preview.`}</Markdown>);
+    expect(screen.getByTitle("HTML preview")).toBe(frame);
+    expect(screen.getByText("After the preview.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show full output/ })).toBeNull();
+  });
+
+  it("keeps every HTML preview visible even after unrelated folded output", () => {
+    const reply = [
+      "Intro",
+      "hidden dump " + "x".repeat(ROW_COLLAPSE_CHARS),
+      "```html page.html\n<p>One</p>\n```",
+      "~~~htm\n<p>Two</p>\n~~~",
+    ].join("\n\n");
+    render(<Markdown>{reply}</Markdown>);
+    const previews = screen.getAllByTitle("HTML preview");
+    expect(previews).toHaveLength(2);
+    expect(document.body.textContent).not.toContain("hidden dump");
+    fireEvent.click(screen.getByRole("button", { name: /Show full output/ }));
+    expect(document.body.textContent).toContain("hidden dump");
+    expect(screen.getAllByTitle("HTML preview")[0]).toBe(previews[0]);
+    expect(screen.getAllByTitle("HTML preview")[1]).toBe(previews[1]);
   });
 
   it("leaves an ordinary reply completely untouched", () => {

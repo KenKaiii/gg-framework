@@ -1,6 +1,64 @@
 import type { QueuedMessage } from "./agent";
 import type { Item } from "./transcript-item";
 
+type QueueSnapshot = { count: number; messages: QueuedMessage[] } | null;
+
+// A newer queue event owns membership, but only the resume snapshot carries media.
+export function resumedQueue(
+  snapshot: QueueSnapshot,
+  before: QueueSnapshot,
+  latest: QueueSnapshot,
+): QueueSnapshot {
+  if (before === latest || !latest) return snapshot;
+  const media = new Map(snapshot?.messages.map((m) => [m.id, m]));
+  return {
+    count: latest.count,
+    messages: latest.messages.map((m) => {
+      const saved = media.get(m.id);
+      if (!saved || saved.text !== m.text) return m;
+      return { ...m, images: saved.images, attachments: saved.attachments };
+    }),
+  };
+}
+
+export function withQueuedRows(
+  items: Item[],
+  queue: readonly QueuedMessage[],
+  nextId: () => number,
+): Item[] {
+  if (!queue.length) return items;
+  const waiting = new Map<string, number[]>();
+  items.forEach((it, index) => {
+    if (it.kind !== "user" || !it.queued) return;
+    const same = waiting.get(it.text);
+    if (same) same.push(index);
+    else waiting.set(it.text, [index]);
+  });
+  const rows = [...items];
+  for (const m of queue) {
+    const index = waiting.get(m.text)?.shift() ?? rows.length;
+    const current = rows[index];
+    const row =
+      current?.kind === "user"
+        ? current
+        : { kind: "user" as const, id: nextId(), text: m.text, command: false, queued: true };
+    const images = Array.isArray(m.images)
+      ? m.images.filter((src) => typeof src === "string" && src.startsWith("data:image/"))
+      : [];
+    const attachments = Array.isArray(m.attachments)
+      ? m.attachments.filter(
+          (a) => typeof a?.name === "string" && (a.kind === "file" || a.kind === "video"),
+        )
+      : [];
+    rows[index] = {
+      ...row,
+      ...(images.length && !row.images?.length ? { images } : {}),
+      ...(attachments.length && !row.attachments?.length ? { attachments } : {}),
+    };
+  }
+  return rows;
+}
+
 /** A queued bubble's sidecar entry: its id and whether it waits for the next turn. */
 export interface QueuedBubble {
   id: string;

@@ -1,4 +1,9 @@
-import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
+import {
+  acceptsOpenAIMedia,
+  resolveFastModeModel,
+  type Provider,
+  type ThinkingLevel,
+} from "@kenkaiiii/gg-ai";
 import { isKimiCodingEndpoint } from "./kimi-region.js";
 import {
   GEMINI_API_KEY,
@@ -32,6 +37,7 @@ export interface ModelInfo {
    */
   defaultThinkingLevel?: ThinkingLevel;
   supportsImages: boolean;
+  supportsAudio?: boolean;
   supportsVideo: boolean;
   /**
    * Max video payload (bytes) this model's transport accepts, used to decide
@@ -302,8 +308,8 @@ export const MODELS: ModelInfo[] = [
     // projects." Replaced GPT-6.2 Astra (which replaced GPT-6 Astra). $8/$40
     // MTok, cached input $0.40; >272K input doubles input, output x1.5.
     // 1.05M on the public Responses API (922K max input); 272K on the ChatGPT
-    // plan route, carried over from GPT-6.2 Astra. API also takes audio input
-    // (no registry field for it). Reasoning ladder low → medium
+    // plan route, carried over from GPT-6.2 Astra. Audio and video_read
+    // require an API key. Reasoning ladder low → medium
     // → high → xhigh → max → ultra; `ultra` is the Codex orchestration preset
     // (multi_agent v2) and is Codex-only — the public API tops out at `max`.
     // OpenAI requires the Responses API for tool calling on Astra, so both
@@ -317,7 +323,9 @@ export const MODELS: ModelInfo[] = [
     supportsThinking: true,
     defaultThinkingLevel: "low",
     supportsImages: true,
-    supportsVideo: false,
+    supportsAudio: true,
+    supportsVideo: true,
+    maxVideoBytes: 100 * 1024 * 1024,
     costTier: "high",
     maxThinkingLevel: "ultra",
   },
@@ -335,7 +343,9 @@ export const MODELS: ModelInfo[] = [
     supportsThinking: true,
     defaultThinkingLevel: "low",
     supportsImages: true,
-    supportsVideo: false,
+    supportsAudio: true,
+    supportsVideo: true,
+    maxVideoBytes: 100 * 1024 * 1024,
     costTier: "high",
     maxThinkingLevel: "ultra",
     billing: CODEX_FAST_BILLING,
@@ -1251,6 +1261,24 @@ export function getVideoByteLimit(modelId: string): number | undefined {
   const model = getModel(modelId);
   if (!model?.supportsVideo) return undefined;
   return model.maxVideoBytes ?? DEFAULT_MAX_VIDEO_BYTES;
+}
+
+export function getModelMedia(modelId: string, accountId?: string, baseUrl?: string) {
+  const model = getModel(modelId);
+  const enabled =
+    model?.provider !== "openai" ||
+    acceptsOpenAIMedia({
+      provider: model.provider,
+      model: resolveFastModeModel(model.provider, modelId).model,
+      accountId,
+      baseUrl,
+    });
+  const videoByteLimit = enabled ? getVideoByteLimit(modelId) : undefined;
+  return {
+    supportsVideo: videoByteLimit !== undefined,
+    videoByteLimit,
+    supportsAudio: enabled && model?.supportsAudio === true,
+  };
 }
 
 /** Default model per hosted provider. Providers not listed default to Anthropic's. */

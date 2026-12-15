@@ -3,6 +3,7 @@
  * plain interactive run). Past it the tool stops blocking: the agent proceeds
  * on its best guess while the question stays answerable in the app.
  */
+import type { AnsweredQuestion } from "@kenkaiiii/gg-protocol";
 import type { ImageContent, TextContent, ToolResultContent, VideoContent } from "@kenkaiiii/gg-ai";
 
 export const ASK_USER_INTERACTIVE_DEADLINE_MS = 5 * 60_000;
@@ -272,16 +273,57 @@ export function formatAskResult(questions: AskQuestion[], result: AskUserResult)
     return `${q.question}\n→ ${text?.trim() ? text.trim() : "(no answer)"}`;
   });
   if (result.by === "ken") {
-    return `Autopilot Ken answered for the user:\n\n${lines.join("\n\n")}\n\n${KEN_ANSWER_SAFETY}`;
+    return `${KEN_ANSWER}${lines.join("\n\n")}\n\n${KEN_ANSWER_SAFETY}`;
   }
-  return `The user answered:\n\n${lines.join("\n\n")}`;
+  return `${USER_ANSWER}${lines.join("\n\n")}`;
 }
+
+const KEN_ANSWER = "Autopilot Ken answered for the user:\n\n";
+const USER_ANSWER = "The user answered:\n\n";
 
 /** Ken is not the user: his pick never licenses an action that can't be undone. */
 const KEN_ANSWER_SAFETY =
   "This is Ken's call, not the user's. On it alone do NOT delete data, push, publish, deploy, " +
   "pay, send messages or take any other destructive, costly or externally visible action — " +
   "leave those for the user.";
+
+// Recover the settled card from the saved tool result, never from a deferred or skipped question.
+export function restoredAskAnswer(
+  id: string,
+  raw: unknown,
+  result: string,
+): AnsweredQuestion | null {
+  const byKen = result.startsWith(KEN_ANSWER);
+  if (!byKen && !result.startsWith(USER_ANSWER)) return null;
+  if (!Array.isArray(raw) || !raw.length) return null;
+  const questions: AnsweredQuestion["prompt"]["questions"] = [];
+  for (const q of raw) {
+    if (
+      typeof q?.id !== "string" ||
+      typeof q.question !== "string" ||
+      !["text", "confirm", "choice", "multi"].includes(q.kind)
+    )
+      return null;
+    questions.push({ id: q.id, question: q.question, kind: q.kind });
+  }
+  let body = result.slice(byKen ? KEN_ANSWER.length : USER_ANSWER.length);
+  if (byKen) body = body.split(`\n\n${KEN_ANSWER_SAFETY}`)[0]!;
+  const pairs: [string, string][] = [];
+  for (const [i, q] of questions.entries()) {
+    const prefix = `${q.question}\n→ `;
+    if (!body.startsWith(prefix)) return null;
+    const next = questions[i + 1];
+    const end = next ? body.indexOf(`\n\n${next.question}\n→ `, prefix.length) : body.length;
+    if (end < 0) return null;
+    pairs.push([q.id, body.slice(prefix.length, end)]);
+    body = body.slice(end + 2);
+  }
+  return {
+    prompt: { id, questions },
+    answers: Object.fromEntries(pairs),
+    ...(byKen ? { answeredBy: "ken" as const } : {}),
+  };
+}
 
 /** The tool result: {@link formatAskResult}'s text, plus a reply's attachments. */
 export function askResultContent(

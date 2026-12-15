@@ -59,6 +59,22 @@ describe("CodePreview", () => {
     expect(frame.getAttribute("src")).toBeNull();
   });
 
+  it("keeps the HTML view switch and icon actions below both views", () => {
+    render(htmlCard());
+    const card = screen.getByRole("region", { name: "HTML code" });
+    const foot = card.lastElementChild!;
+    expect(card.querySelector(".code-lang")).toBeNull();
+    expect(card.firstElementChild?.contains(screen.getByTitle("HTML preview"))).toBe(true);
+    expect(foot.contains(screen.getByRole("tab", { name: "Preview" }))).toBe(true);
+    const copy = screen.getByRole("button", { name: "Copy code" });
+    expect(foot.contains(copy)).toBe(true);
+    expect(copy.textContent).toBe("");
+    expect(foot.contains(screen.getByRole("button", { name: "Expand preview" }))).toBe(true);
+    fireEvent.click(screen.getByRole("tab", { name: "Code" }));
+    expect(card.lastElementChild).toBe(foot);
+    expect(foot.contains(screen.getByRole("button", { name: "Wrap lines" }))).toBe(true);
+  });
+
   it("switches to the code, and expands to a large view", () => {
     const { container } = render(htmlCard());
     expect(screen.queryByRole("button", { name: "Wrap lines" })).toBeNull();
@@ -79,6 +95,22 @@ describe("CodePreview", () => {
     vi.spyOn(root!, "getBoundingClientRect").mockReturnValue({ height: 287.4 } as DOMRect);
     fireEvent.load(frame);
     expect(frame.style.getPropertyValue("--code-preview-height")).toBe("288px");
+  });
+
+  it("measures responsive artwork without a temporary scrollbar and restores scrolling", () => {
+    render(<HtmlPreviewFrame source="<svg />" />);
+    const frame = screen.getByTitle("HTML preview") as HTMLIFrameElement;
+    const root = frame.contentDocument!.documentElement;
+    root.style.overflowY = "auto";
+    const width = frame.contentWindow!.innerWidth;
+    vi.spyOn(root, "getBoundingClientRect").mockImplementation(() =>
+      root.style.overflowY === "hidden"
+        ? new DOMRect(0, 0, width, 288)
+        : new DOMRect(0, 0, width - 8, 285),
+    );
+    fireEvent.load(frame);
+    expect(frame.style.getPropertyValue("--code-preview-height")).toBe("288px");
+    expect(root.style.overflowY).toBe("auto");
   });
 
   it("opens again at the height it measured, without growing from 160px", () => {

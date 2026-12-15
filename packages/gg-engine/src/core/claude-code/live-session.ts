@@ -264,7 +264,7 @@ export class ClaudeCodeLiveSession {
     });
 
     // Steering not yet placed in our transcript, and how many of those went to Claude Code.
-    let unplaced: Message[] = [];
+    const unplaced: Message[] = [];
     let unplacedSent = 0;
     // Sends Claude Code hasn't answered yet: each result lists the uuids it consumed.
     // A send that misses the running turn gets a turn (and result) of its own.
@@ -278,11 +278,11 @@ export class ClaudeCodeLiveSession {
       push(toSdkUserMessage(toSdkUserContent(message.content as UserMessage["content"])));
     };
     const placeSteering = function* (): Generator<AgentEvent> {
-      for (const message of unplaced) {
+      while (unplaced.length > 0) {
+        const message = unplaced.shift()!;
         messages.push(message);
         yield { type: "steering_message", content: message.content };
       }
-      unplaced = [];
       unplacedSent = 0;
     };
     /** Takes queued steering; returns how many messages went to Claude Code. */
@@ -481,12 +481,11 @@ export class ClaudeCodeLiveSession {
         // Output that raced the run's end (an exit right after `result`) is judged as idle output.
         for (const item of channel.takeRest()) if (item.kind !== "event") this.deliver(item);
       }
+      // The session flushes this array even when the SDK failed before its next checkpoint.
+      if (aborted || unplaced.length > 0) mapper.pairDanglingToolCalls(INTERRUPTED_NOTE);
+      messages.push(...unplaced);
     }
 
-    if (aborted) {
-      mapper.pairDanglingToolCalls(INTERRUPTED_NOTE);
-      unplaced.forEach((m) => messages.push(m));
-    }
     if (hitMaxTurns) {
       yield { type: "max_turns", totalTurns: mapper.turn, maxTurns: options.maxTurns ?? 0 };
     }

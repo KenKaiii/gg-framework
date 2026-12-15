@@ -130,6 +130,7 @@ const COVERAGE: Record<string, string> = {
   HomeView: "getting-started.md",
   HomeLead: "getting-started.md",
   AsciiHero: "getting-started.md",
+  DigitalSand: "getting-started.md",
   SidebarUpdate: "getting-started.md",
   UpdateDots: "getting-started.md",
   WhatsNewLounge: "getting-started.md",

@@ -85,6 +85,7 @@ const placedOut = (path: string, marks: SessionMarks): boolean =>
 export interface SidebarSession {
   /** Stable row key. */
   key: string;
+  conversationId?: string;
   title: string;
   /** The session file; null for a window that hasn't saved one yet. */
   path: string | null;
@@ -210,6 +211,7 @@ export function pendingOpenLanded(
 
 /** A new session this window left before sending anything: its file has no messages, so no list has it. */
 export interface ParkedSession {
+  conversationId?: string;
   cwd: string;
   sessionPath: string;
 }
@@ -236,7 +238,7 @@ export function withParkedNew(
   marks: SessionMarks = NO_MARKS,
 ): SidebarProject[] {
   let out = projects;
-  for (const { cwd, sessionPath } of parked) {
+  for (const { cwd, sessionPath, conversationId } of parked) {
     const dir = norm(cwd);
     const key = sessionKey(sessionPath);
     if (out.some((p) => p.sessions.some((s) => s.path !== null && sessionKey(s.path) === key)))
@@ -245,6 +247,7 @@ export function withParkedNew(
     const row: SidebarSession = {
       ...markFlags(sessionPath, marks),
       key: sessionPath,
+      conversationId,
       title: "New session",
       path: sessionPath,
       status: "idle",
@@ -409,6 +412,7 @@ export function mergeSidebar(
       project.sessions.push({
         ...markFlags(s.path, marks),
         key: s.path,
+        conversationId: s.conversationId,
         title: rowTitle(s),
         path: s.path,
         status: savedStatus(s),
@@ -1203,6 +1207,7 @@ export function mergeModeSessions(
     project.sessions.push({
       ...markFlags(s.path, marks),
       key: s.path,
+      conversationId: s.conversationId,
       title: rowTitle(s),
       path: s.path,
       status: savedStatus(s),

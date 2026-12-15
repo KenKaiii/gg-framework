@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import sharp from "sharp";
+import { prepareAttachments } from "./attachments.js";
 import { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
 import { createGoal, readGoal } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import type { SessionRouteContext } from "./route-context.js";
@@ -125,6 +127,76 @@ describe("POST /cancel", () => {
 });
 
 describe("stopping a run", () => {
+  it("returns the original queued image rather than the resized model input", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "gg-stop-image-"));
+    try {
+      const original = await sharp({
+        create: { width: 3200, height: 20, channels: 3, background: "blue" },
+      })
+        .png()
+        .toBuffer();
+      const data = original.toString("base64");
+      const prepared = await prepareAttachments(cwd, [
+        { kind: "image", name: "wide.png", mediaType: "image/png", data },
+      ]);
+      expect(prepared[0]?.data).not.toBe(data);
+      await fs.writeFile(prepared[0]!.path!, "changed after upload");
+      const ctx = {
+        session: {
+          drainQueue: (collect: (id: string, files: unknown[]) => void) => {
+            collect("q1", prepared);
+            return "";
+          },
+          persistAppMarker: vi.fn(async () => {}),
+        },
+        runLifecycle: {
+          running: true,
+          generation: 1,
+          cancel: async () => ({ status: "cancelled" }),
+        },
+        stopFixAll: vi.fn(),
+        broadcast: vi.fn(),
+      };
+      const { draft } = await stopActiveRun(ctx as unknown as SessionRouteContext, "button");
+      expect(draft?.attachments[0]?.chunks.join("")).toBe(data);
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("returns queued files to the stopping caller even when run teardown clears the pending drain", async () => {
+    const data = "YWJj".repeat(260000);
+    const ctx = {
+      session: {
+        drainQueue: (collect: (id: string, files: unknown[]) => void) => {
+          collect("q1", [{ kind: "file", name: "notes.txt", mediaType: "text/plain", data }]);
+          return "notes";
+        },
+        persistAppMarker: vi.fn(async () => {}),
+      },
+      runLifecycle: {
+        running: true,
+        generation: 1,
+        cancel: async () => {
+          ctx.pendingCancelDrain = null;
+          return { status: "cancelled" };
+        },
+      },
+      pendingCancelDrain: null,
+      stopFixAll: vi.fn(),
+      broadcast: vi.fn(),
+    };
+    const { drained, draft } = await stopActiveRun(ctx as unknown as SessionRouteContext, "button");
+    expect(drained).toBe("notes");
+    expect(draft?.ids).toEqual(["q1"]);
+    expect(draft?.attachments[0]?.chunks.join("")).toBe(data);
+    expect(ctx.broadcast).toHaveBeenCalledWith("queued", {
+      count: 0,
+      messages: [],
+      returnedIds: ["q1"],
+    });
+  });
+
   it("can stop a Play job without taking the user's pending turn", async () => {
     const session = {
       drainQueue: vi.fn(() => "follow up"),

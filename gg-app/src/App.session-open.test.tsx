@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AgentState, HistoryEntry } from "./agent";
+import { digitalSand } from "./digital-sand";
 import { DOUBLE_CHECK_PROMPT, setDoubleCheck } from "./double-check";
 import { TAIL_FIRST_ROWS } from "./useTailFirst";
 
@@ -95,6 +96,71 @@ function stubMotionQuery(): void {
 }
 
 describe("opening a session", () => {
+  it("changes the corner sand for a new session, not a new checkpoint", async () => {
+    openSession((command) =>
+      command === "agent_state"
+        ? { ...state, sessionPath: "/s/first.jsonl", conversationId: "first" }
+        : undefined,
+    );
+    const listeners = new Set<Parameters<typeof agent.subscribe>[0]>();
+    vi.mocked(agent.subscribe).mockImplementation((listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    });
+    const { container } = render(<App />);
+    const sand = () =>
+      container.querySelector<HTMLElement>(".dock > .digital-sand")?.dataset.grains;
+    await waitFor(() => expect(sand()).toBeTruthy());
+    const first = sand();
+    act(() => {
+      for (const listener of listeners)
+        listener({
+          type: "session_continued",
+          data: { from: "/s/first.jsonl", to: "/s/next.jsonl" },
+        });
+    });
+    expect(sand()).toBe(first);
+    act(() => {
+      for (const listener of listeners)
+        listener({
+          type: "session_reset",
+          data: { conversationId: "second", sessionPath: "/s/second.jsonl" },
+        });
+    });
+    expect(sand()).toBe(digitalSand("second"));
+    expect(sand()).not.toBe(first);
+  });
+
+  it("keeps preview rows and the reader's scroll when the full session arrives", async () => {
+    const history = [row("Read here"), row("Original reply", "assistant")];
+    const sessionPath = "/s/preview.jsonl";
+    let finish!: () => void;
+    const full = new Promise((resolve) => {
+      finish = () => resolve({ history: [...history, row("New question")] });
+    });
+    openSession((command) => {
+      if (command === "window_restore_target" || command === "agent_state")
+        return { ...state, sessionPath };
+      if (command === "agent_history_preview") return { history };
+      if (command === "agent_history") return full;
+      return undefined;
+    });
+    render(<App />);
+    const original = await screen.findByText("Read here", { selector: ".user-msg" });
+    const chat = document.querySelector<HTMLElement>(".transcript")!;
+    Object.defineProperties(chat, { scrollHeight: { value: 2000 }, clientHeight: { value: 500 } });
+    chat.scrollTop = 1150;
+    fireEvent.wheel(chat, { deltaY: -350 });
+    fireEvent.scroll(chat);
+    const scroll = vi.mocked(chat.scrollTo);
+    scroll.mockClear();
+    await act(async () => finish());
+    await screen.findByText("New question", { selector: ".user-msg" });
+    expect(screen.getByText("Read here", { selector: ".user-msg" })).toBe(original);
+    expect(scroll).not.toHaveBeenCalled();
+    expect(chat.scrollTop).toBe(1150);
+  });
+
   it("asks for the state, commands, tasks and history at once", async () => {
     // Regression: each waited for the one before, so the transcript landed
     // after four round trips instead of one.
@@ -262,7 +328,18 @@ describe("switching back to a session", () => {
 });
 
 describe("reopening a long conversation", () => {
-  it("paints the newest rows first, then every row", async () => {
+  it("paints newest rows first and holds the reader's place as older rows mount", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     let frames: FrameRequestCallback[] = [];
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
     vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
@@ -288,17 +365,32 @@ describe("reopening a long conversation", () => {
         .filter((h) => h.role === "user")
         .map((h) => h.text),
     );
+    // Scroll up during the first frame. Each row prepended above adds 100px.
+    const chat = document.querySelector<HTMLElement>(".transcript")!;
+    const reading = chat.firstElementChild!;
+    Object.defineProperties(chat, {
+      scrollHeight: { get: () => chat.children.length * 100 },
+      clientHeight: { value: 400 },
+    });
+    vi.spyOn(reading, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, [...chat.children].indexOf(reading) * 100 - chat.scrollTop, 600, 100),
+    );
+    chat.scrollTop = 55;
+    fireEvent.wheel(chat, { deltaY: -350 });
+    fireEvent.scroll(chat);
     // Then a few older rows a frame, never all in one. Each frame is asked for after a paint.
     await waitFor(() => {
       flushFrame();
       expect(questions().length).toBeGreaterThan(1);
     });
     expect(questions().length).toBeLessThan(20);
+    expect(reading.getBoundingClientRect().top).toBe(-55);
     await waitFor(() => {
       flushFrame();
       expect(questions()).toHaveLength(20);
     });
     expect(questions()[0]).toBe("question 0");
+    expect(reading.getBoundingClientRect().top).toBe(-55);
   });
 });
 
@@ -487,6 +579,7 @@ describe("while a session switch lands", () => {
           return {
             sessions: sessionsOf[(args as { cwd: string }).cwd]!.map((s) => ({
               id: s.id,
+              conversationId: `root-${s.id}`,
               path: `/s/${s.id}.jsonl`,
               preview: s.preview,
               lastActiveDisplay: "now",
@@ -580,6 +673,43 @@ describe("while a session switch lands", () => {
     expect(document.querySelectorAll('.srow[title^="Alpha one"]')).toHaveLength(1);
     expect(head().title).toBe("Alpha one");
     expect(bubble.isConnected).toBe(true);
+  });
+
+  it("paints the chosen sand on click and keeps it mounted through the session load", async () => {
+    let selected = false;
+    let finish!: () => void;
+    twoProjects((command) => {
+      if (command === "select_project") {
+        selected = true;
+        return null;
+      }
+      if (command !== "agent_state") return undefined;
+      if (!selected)
+        return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl", conversationId: "root-a1" };
+      return new Promise((resolve) => {
+        finish = () =>
+          resolve({
+            ...state,
+            cwd: "/p/beta",
+            sessionPath: "/s/b1.jsonl",
+            conversationId: "root-b1",
+          });
+      });
+    });
+    const { container } = render(<App />);
+    const sand = () => container.querySelector<HTMLElement>(".digital-sand");
+    await waitFor(() => expect(sand()?.dataset.grains).toBe(digitalSand("root-a1")));
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    const field = sand();
+    fireEvent.click(sidebarRow("Beta work"));
+    const beta = digitalSand("root-b1");
+    expect(sand()?.dataset.grains).toBe(beta);
+    await waitFor(() => expect(finish).toBeDefined());
+    expect(sand()).toBe(field);
+    expect(sand()?.dataset.grains).toBe(beta);
+    await act(async () => finish());
+    expect(sand()).toBe(field);
+    expect(sand()?.dataset.grains).toBe(beta);
   });
 
   it("shows the clicked session's folder and title before its state loads", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { continuesSession } from "./session-continuations";
 import { sessionKey } from "./session-marks";
 
@@ -71,9 +71,9 @@ function saveDraft(storage: Storage, key: string, text: string, previous?: strin
 export function useSessionDrafts(
   key: string | null,
   input: string,
-  setInput: (text: string) => void,
+  setInput: React.Dispatch<React.SetStateAction<string>>,
   storage: Storage = localStorage,
-): void {
+): (text: string) => void {
   const ownerRef = useRef<string | null>(null);
   // Set while the window is between sessions (state cleared for a switch).
   const switchingRef = useRef(false);
@@ -135,4 +135,15 @@ export function useSessionDrafts(
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // A Stop response may arrive after this window has switched sessions.
+  return useCallback(
+    (text: string) => {
+      if (!key || !text) return;
+      const append = (prev: string) => (prev.trim() ? `${prev}\n\n${text}` : text);
+      if (ownerRef.current && continuesSession(key, ownerRef.current)) setInput(append);
+      else saveDraft(storage, key, append(readDrafts(storage)[key] ?? ""));
+    },
+    [key, setInput, storage],
+  );
 }
