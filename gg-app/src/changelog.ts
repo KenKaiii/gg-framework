@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.157.0",
+    date: "2026-12-15",
+    items: [
+      "Drop in a screen recording and ask where the glitch starts, or send a voice note and ask for the highlights. I gave `GPT-6.3 Astra` and `Astra Fast` eyes and ears for clips when you use an `OpenAI API key`.",
+      "Hit `Stop` without losing a single screenshot. I put your queued messages and their original attachments right back beside the draft you're typing.",
+      "I got you back into long chats faster. GG Coder gets out of the launch animation as soon as it's ready, opens at your `newest message` and keeps your place if you scroll up while the rest loads.",
+      "I put the controls right where you finish reading. Switch from a preview to its source underneath it, or copy a whole data table as `CSV` or `Markdown` in one click.",
+      "I tucked a little `Digital Sand` into the corner of every conversation. Each chat gets its own dunes, ripples or swirls, and the same pattern greets you when you come back.",
+    ],
+  },
+  {
     version: "0.156.0",
     date: "2026-12-15",
     items: [
