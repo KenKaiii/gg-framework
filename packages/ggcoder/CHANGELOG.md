@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.3.1
+
+### Patch Changes
+
+- Prevent duplicate imports by showing only saved GG Coder conversations in project history, search and resume suggestions. Previously imported Claude Code and Codex conversations remain available.
+  - @kenkaiiii/gg-ai@8.3.1
+  - @kenkaiiii/gg-agent@8.3.1
+  - @kenkaiiii/gg-core@8.3.1
+  - @kenkaiiii/gg-engine@8.3.1
+  - @kenkaiiii/gg-protocol@8.3.1
+
 ## 8.3.0
 
 ### Minor Changes
