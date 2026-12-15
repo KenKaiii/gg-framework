@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 8.3.0
+
+### Minor Changes
+
+- Add audio and video analysis for GPT-6.3 Astra and Astra Fast with an OpenAI API key, restore original queued attachments on Stop, and preserve conversation history across reconnects and compaction.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.3.0
+- @kenkaiiii/gg-agent@8.3.0
+- @kenkaiiii/gg-core@8.3.0
+- @kenkaiiii/gg-engine@8.3.0
+- @kenkaiiii/gg-protocol@8.3.0
+
 ## 8.2.0
 
 ### Minor Changes
