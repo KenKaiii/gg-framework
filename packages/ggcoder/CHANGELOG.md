@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 8.2.0
+
+### Minor Changes
+
+- Keep OpenAI GPT chats in the prompt cache for their whole length, so long sessions cost less and reply faster; show a warning in the chat when a provider's prompt cache keeps missing; add provider cache contracts and `pnpm cache:check`, a live prompt-cache check per signed-in provider
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.2.0
+- @kenkaiiii/gg-agent@8.2.0
+- @kenkaiiii/gg-core@8.2.0
+- @kenkaiiii/gg-engine@8.2.0
+- @kenkaiiii/gg-protocol@8.2.0
+
 ## 8.1.7
 
 ### Patch Changes

@@ -1,5 +1,7 @@
 # @kenkaiiii/gg-protocol
 
+## 8.2.0
+
 ## 8.1.7
 
 ## 8.1.6
