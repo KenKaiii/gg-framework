@@ -47,9 +47,8 @@ A session is one conversation with GG in one window. This page covers starting, 
 
 ## Claude Code and Codex conversations
 
-- Projects and sessions from Claude Code and Codex show up in the same lists, with a **Claude Code** or **Codex** badge.
-- Hovering over one of these sessions says it opens as a GG Coder session.
-- Clicking it imports the conversation and opens it as a normal GG Coder session.
+- GG Coder can find projects you've worked on in Claude Code or Codex. Their original conversations don't appear in the sidebar, **All sessions** or search.
+- Copies you already imported are saved GG Coder sessions. Click one to resume it without importing another copy.
 
 ## Hiding and deleting
 
@@ -181,7 +180,7 @@ Q: What happens to a working session when I open another one?
 A: It keeps working in the background, with a turning ring on its row. Click the row to go back to it. If it was already open in another window, that window comes to the front instead.
 
 Q: Can I continue a Claude Code or Codex conversation in GG Coder?
-A: Yes. Those sessions appear in the project's list with a **Claude Code** or **Codex** badge; clicking one imports it and opens it as a GG Coder session.
+A: If you already imported it, open the saved copy under **All sessions**. Otherwise, open the original in Claude Code or Codex, or start a new GG Coder session in the same project.
 
 Q: How do I delete a session?
 A: There's no delete button in the app. Saved sessions are files in `~/.gg/sessions`; delete them there with GG Coder closed.

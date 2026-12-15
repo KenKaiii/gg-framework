@@ -195,42 +195,44 @@ describe("switching modes over an open session", () => {
   });
 
   // Regression: these cards opened the project's session list.
-  it("picks up a project's newest session from its card", async () => {
+  it("skips projects with no saved GG sessions before picking the three resume cards", async () => {
     openCodeSession("chat");
-    vi.spyOn(agent, "listProjects").mockResolvedValue([
-      {
-        name: "other",
-        path: "/workspaces/other",
+    const sources = ["claude-code", "codex", "folder", "ggcoder"] as const;
+    vi.spyOn(agent, "listProjects").mockResolvedValue(
+      sources.map((source) => ({
+        name: source,
+        path: `/workspaces/${source}`,
         lastActiveMs: Date.now(),
         lastActiveDisplay: "1h",
-        sources: ["ggcoder"],
-      },
-    ]);
+        sources: [source],
+      })),
+    );
     vi.spyOn(agent, "listSessions").mockResolvedValue([]);
-    vi.spyOn(agent, "listSessionPage").mockResolvedValue({
-      sessions: [
-        {
-          id: "latest",
-          path: "/s/latest.jsonl",
-          preview: "Latest work",
-          lastActiveDisplay: "1h",
-          messageCount: 3,
-        },
-      ],
+    const latest = {
+      id: "latest",
+      path: "/s/latest.jsonl",
+      preview: "Latest work",
+      lastActiveDisplay: "1h",
+      messageCount: 3,
+    };
+    vi.spyOn(agent, "listSessionPage").mockImplementation(async (cwd) => ({
+      sessions: cwd === "/workspaces/ggcoder" ? [latest] : [],
       hasMore: false,
-    });
+    }));
     const select = vi.spyOn(agent, "selectWorkspace").mockResolvedValue(undefined);
     render(<App />);
     await screen.findByRole("button", { name: "More" });
     fireEvent.click(rail("Code"));
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Pick up where you left off in other." }),
-    );
+    const card = await screen.findByRole("button", {
+      name: "Pick up where you left off in ggcoder.",
+    });
+    expect(screen.getAllByRole("button", { name: /Pick up where you left off/ })).toHaveLength(1);
+    fireEvent.click(card);
     await vi.waitFor(() =>
       expect(select).toHaveBeenCalledWith(
         "code",
-        "/workspaces/other",
+        "/workspaces/ggcoder",
         "/s/latest.jsonl",
         "general",
       ),

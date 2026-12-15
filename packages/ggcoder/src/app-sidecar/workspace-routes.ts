@@ -263,7 +263,6 @@ export function handleWorkspaceRoutes(
             target,
             ctx.paths.sessionsDir,
             { limit: Number(limit) || 20, query: query ?? undefined, hidden: skip },
-            undefined,
             cwds,
           ),
         )
@@ -273,7 +272,7 @@ export function handleWorkspaceRoutes(
     }
     void Promise.all([worktrees, hidden])
       .then(([cwds, skip]) =>
-        listSidecarSessions(target, requestedAgent, ctx.paths.sessionsDir, undefined, cwds, skip),
+        listSidecarSessions(target, requestedAgent, ctx.paths.sessionsDir, cwds, skip),
       )
       .then(async (sessions) => json(res, 200, { sessions: await tagged(sessions) }))
       .catch(() => json(res, 200, { sessions: [] }));

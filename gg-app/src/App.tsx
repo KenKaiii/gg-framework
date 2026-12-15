@@ -4288,12 +4288,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       );
   };
   // "Pick up where you left off": the project's newest session, opened as a
-  // sidebar click would (its own window if it's open in one); none yet, a fresh one.
+  // sidebar click would (its own window if it's open in one).
   const resumeLatest = (project: SidebarProject): void => {
     void listSessionPage(project.path, { limit: 1 })
       .then(({ sessions: [latest] }) => {
         if (!latest) {
-          newSessionIn(project.path);
+          sidebarData.reload();
+          toast(`No saved sessions to resume in ${project.name}.`);
           return;
         }
         const listed = project.sessions.find((s) => s.path === latest.path);
@@ -4983,12 +4984,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               onPick: () => openSettings("providers"),
             },
           ]
-        : sidebarData.projects.slice(0, 3).map((p): HomeCard => ({
-            id: p.path,
-            icon: "folder",
-            text: `Pick up where you left off in ${p.name}.`,
-            onPick: () => resumeLatest(p),
-          }));
+        : sidebarData.homeProjects
+            .filter((p) => p.sessions.some((s) => s.path && (!s.source || s.source === "ggcoder")))
+            .slice(0, 3)
+            .map((p): HomeCard => ({
+              id: p.path,
+              icon: "folder",
+              text: `Pick up where you left off in ${p.name}.`,
+              onPick: () => resumeLatest(p),
+            }));
   const sessionCards: HomeCard[] = [];
   if (workspaceMode === "code" && !state?.goal) {
     const failing =

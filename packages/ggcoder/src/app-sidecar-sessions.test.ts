@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CHAT_FOLDER_NAME, chatAgentSessionsDir } from "./chat-agents/index.js";
 import { listSidecarSessions, pageProjectSessions } from "./app-sidecar-sessions.js";
@@ -11,8 +11,6 @@ import {
   archiveColdSession,
   archiveSessionPath,
 } from "@kenkaiiii/gg-engine/internal/core/session-storage.js";
-import { importForeignSession } from "@kenkaiiii/gg-engine/internal/core/foreign-session-import.js";
-import { SessionManager } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 
 /**
  * Write a Claude Code transcript into a fixture `~/.claude/projects` dir.
@@ -58,6 +56,25 @@ async function writeClaudeTranscript(
   ];
   await fs.writeFile(file, records.map((record) => JSON.stringify(record)).join("\n") + "\n");
   return file;
+}
+
+/** Write a Codex rollout into a fixture `~/.codex/sessions` dir. */
+async function writeCodexTranscript(homeDir: string, cwd: string, prompt: string): Promise<void> {
+  const dir = path.join(homeDir, ".codex", "sessions", "2026", "12", "15");
+  await fs.mkdir(dir, { recursive: true });
+  const stamp = new Date().toISOString();
+  const records = [
+    { timestamp: stamp, type: "session_meta", payload: { id: "cx-1", timestamp: stamp, cwd } },
+    {
+      timestamp: stamp,
+      type: "response_item",
+      payload: { type: "message", role: "user", content: [{ type: "input_text", text: prompt }] },
+    },
+  ];
+  await fs.writeFile(
+    path.join(dir, "rollout-2026-12-15T00-00-00-cx-1.jsonl"),
+    records.map((record) => JSON.stringify(record)).join("\n") + "\n",
+  );
 }
 
 async function writeSessions(
@@ -109,6 +126,7 @@ describe("gg-app sidecar session listings", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await fs.rm(tmp, { recursive: true, force: true });
   });
 
@@ -135,26 +153,24 @@ describe("gg-app sidecar session listings", () => {
   // Regression: only a project's 5 newest sessions could ever be reached from the app.
   it("pages a project's sessions and says when older ones exist", async () => {
     await writeSessions(coderSessionsDir, cwd, "coding", 31);
-    const home = path.join(tmp, "home");
 
-    const first = await pageProjectSessions(cwd, coderSessionsDir, { limit: 3 }, home);
+    const first = await pageProjectSessions(cwd, coderSessionsDir, { limit: 3 });
     expect(first.sessions.map((s) => s.id)).toEqual(["coding-30", "coding-29", "coding-28"]);
     expect(first.sessions[0]?.conversationId).toBe("coding-30");
     expect(first.hasMore).toBe(true);
 
-    const deep = await pageProjectSessions(cwd, coderSessionsDir, { limit: 13 }, home);
+    const deep = await pageProjectSessions(cwd, coderSessionsDir, { limit: 13 });
     expect(deep.sessions).toHaveLength(13);
-    const all = await pageProjectSessions(cwd, coderSessionsDir, { limit: 40 }, home);
+    const all = await pageProjectSessions(cwd, coderSessionsDir, { limit: 40 });
     expect(all.sessions).toHaveLength(31);
     expect(all.hasMore).toBe(false);
   });
 
   it("leaves Play's teammate jobs out of a project's lists", async () => {
     await writeSessions(coderSessionsDir, cwd, "coding", 8);
-    const home = path.join(tmp, "home");
     const dir = path.join(coderSessionsDir, encodeCwd(cwd));
     const hidden = new Set(["coding-7", "coding-6"].map((id) => path.join(dir, `${id}.jsonl`)));
-    const listed = await listSidecarSessions(cwd, null, coderSessionsDir, home, [], hidden);
+    const listed = await listSidecarSessions(cwd, null, coderSessionsDir, [], hidden);
     expect(listed.map((s) => s.id)).toEqual([
       "coding-5",
       "coding-4",
@@ -162,28 +178,24 @@ describe("gg-app sidecar session listings", () => {
       "coding-2",
       "coding-1",
     ]);
-    const page = await pageProjectSessions(cwd, coderSessionsDir, { limit: 3, hidden }, home);
+    const page = await pageProjectSessions(cwd, coderSessionsDir, { limit: 3, hidden });
     expect(page.sessions.map((s) => s.id)).toEqual(["coding-5", "coding-4", "coding-3"]);
     expect(page.hasMore).toBe(true);
-    const found = await pageProjectSessions(
-      cwd,
-      coderSessionsDir,
-      { limit: 20, query: "session 7", hidden },
-      home,
-    );
+    const found = await pageProjectSessions(cwd, coderSessionsDir, {
+      limit: 20,
+      query: "session 7",
+      hidden,
+    });
     expect(found.sessions).toEqual([]);
   });
 
   it("searches a project's whole history, not just its newest sessions", async () => {
     await writeSessions(coderSessionsDir, cwd, "coding", 31);
-    const home = path.join(tmp, "home");
 
-    const found = await pageProjectSessions(
-      cwd,
-      coderSessionsDir,
-      { limit: 20, query: "session 2" },
-      home,
-    );
+    const found = await pageProjectSessions(cwd, coderSessionsDir, {
+      limit: 20,
+      query: "session 2",
+    });
     // "Session 2" and "Session 20".."Session 29": the oldest is far past any page.
     expect(found.sessions.map((s) => s.id).sort()).toEqual(
       ["coding-2", ...Array.from({ length: 10 }, (_, i) => `coding-2${i}`)].sort(),
@@ -194,66 +206,24 @@ describe("gg-app sidecar session listings", () => {
     expect(found.hasMore).toBe(false);
   });
 
-  it("surfaces a Claude Code session for the project and opens it as a resumable GG Coder session", async () => {
+  it("leaves Claude Code and Codex transcripts out of a project's lists", async () => {
     const home = path.join(tmp, "home");
-    const transcript = await writeClaudeTranscript(
-      home,
-      cwd,
-      "cc-session-1",
-      "Add a retry to the fetch helper.",
-    );
-
-    // 1. It shows up in the session list, tagged with where it came from.
-    const sessions = await listSidecarSessions(cwd, null, coderSessionsDir, home);
-    const foreign = sessions.find((session) => session.source === "claude-code");
-    expect(foreign).toBeDefined();
-    expect(foreign?.path).toBe(transcript);
-    expect(foreign?.preview).toBe("Add a retry to the fetch helper.");
-    expect(foreign?.messageCount).toBe(2);
-
-    // 2. Clicking it (import-then-open) yields a real, loadable GG Coder session.
-    const sessionManager = new SessionManager(coderSessionsDir);
-    const imported = await importForeignSession({
-      filePath: foreign!.path,
-      sessionManager,
-      provider: "anthropic",
-      model: "claude-sonnet-5",
-      cwd,
-    });
-    const loaded = await sessionManager.load(imported.sessionPath);
-    expect(loaded).not.toBeNull();
-    expect(loaded!.header.cwd).toBe(cwd);
-    expect(
-      sessionManager.getMessages(loaded!.entries, loaded!.header.leafId).map((m) => m.role),
-    ).toEqual(["user", "assistant"]);
-
-    // 3. It now also appears as a NATIVE row, so the next open skips the import.
-    const after = await listSidecarSessions(cwd, null, coderSessionsDir, home);
-    const native = after.find((session) => session.path === imported.sessionPath);
-    expect(native).toBeDefined();
-    expect(native?.source).toBeUndefined();
-  });
-
-  it("keeps native sessions listed ahead of foreign ones", async () => {
-    const home = path.join(tmp, "home");
-    await writeClaudeTranscript(home, cwd, "cc-session-2", "Foreign prompt.");
+    await writeClaudeTranscript(home, cwd, "cc-session-1", "Foreign prompt.");
+    await writeCodexTranscript(home, cwd, "Codex prompt.");
     await writeSessions(coderSessionsDir, cwd, "coding", 2);
+    vi.spyOn(os, "homedir").mockReturnValue(home);
 
-    const sessions = await listSidecarSessions(cwd, null, coderSessionsDir, home);
-    const firstForeignIndex = sessions.findIndex((session) => session.source === "claude-code");
-    const lastNativeIndex = sessions.map((session) => session.source).lastIndexOf(undefined);
-    expect(firstForeignIndex).toBeGreaterThan(-1);
-    expect(firstForeignIndex).toBeGreaterThan(lastNativeIndex);
-  });
+    const listed = await listSidecarSessions(cwd, null, coderSessionsDir);
+    const page = await pageProjectSessions(cwd, coderSessionsDir, { limit: 20 });
+    const found = await pageProjectSessions(cwd, coderSessionsDir, { limit: 20, query: "prompt" });
 
-  it("ignores a Claude Code session recorded against a different project", async () => {
-    const home = path.join(tmp, "home");
-    const otherCwd = path.join(tmp, "other-project");
-    await fs.mkdir(otherCwd, { recursive: true });
-    await writeClaudeTranscript(home, otherCwd, "cc-elsewhere", "Not this project.");
-
-    const sessions = await listSidecarSessions(cwd, null, coderSessionsDir, home);
-    expect(sessions.some((session) => session.source === "claude-code")).toBe(false);
+    for (const sessions of [listed, page.sessions, found.sessions]) {
+      expect(sessions.every((session) => session.source === undefined)).toBe(true);
+    }
+    expect(listed.map((s) => s.id)).toEqual(["coding-1", "coding-0"]);
+    expect(page.sessions.map((s) => s.id)).toEqual(["coding-1", "coding-0"]);
+    expect(page.hasMore).toBe(false);
+    expect(found).toEqual({ sessions: [], hasMore: false });
   });
 
   it("lists only Motion's own sessions for the motion query", async () => {
@@ -285,14 +255,6 @@ describe("gg-app sidecar session listings", () => {
     expect(all.map((session) => session.id).sort()).toEqual(["current-0", "legacy-0"]);
     expect(general.map((session) => session.id).sort()).toEqual(["current-0", "legacy-0"]);
     expect(legacyRoot.map((session) => session.id)).toEqual(["legacy-0"]);
-  });
-
-  it("does not mix foreign sessions into a chat-agent listing", async () => {
-    const home = path.join(tmp, "home");
-    await writeClaudeTranscript(home, cwd, "cc-session-3", "Foreign prompt.");
-
-    const chatSessions = await listSidecarSessions(cwd, "general", coderSessionsDir, home);
-    expect(chatSessions.some((session) => session.source === "claude-code")).toBe(false);
   });
 
   it("lists archived coding and chat sessions once despite their redirect counterparts", async () => {

@@ -9,7 +9,6 @@ import {
 } from "./chat-agents/index.js";
 import {
   formatRelativeTime,
-  listForeignSessions,
   listRecentSessions,
   type RecentSession,
 } from "@kenkaiiii/gg-engine/internal/core/project-discovery.js";
@@ -19,8 +18,6 @@ import { MOTION_SESSIONS_QUERY, motionSessionsDir } from "./motion-agent/motion-
 const CODING_SESSION_LIMIT = 5;
 const CHAT_SESSION_LIMIT = 30;
 const MOTION_SESSION_LIMIT = 30;
-/** Foreign rows are additive, so keep them a short tail under the native list. */
-const FOREIGN_SESSION_LIMIT = 5;
 
 export type SidecarSession = RecentSession;
 
@@ -45,17 +42,11 @@ async function listChatSessions(cwd: string, sessionsDir: string): Promise<Recen
   return groups.flat();
 }
 
-/**
- * List coding or chat sessions using the caps exposed by the gg-app sidecar.
- *
- * `homeDir` only exists so tests can point the Claude Code / Codex lookup at a
- * fixture home; production always uses the real one.
- */
+/** List coding or chat sessions using the caps exposed by the gg-app sidecar. */
 export async function listSidecarSessions(
   cwd: string,
   requestedAgent: string | null,
   coderSessionsDir: string,
-  homeDir?: string,
   /** The project's GG-made worktrees: their conversations are listed with it. */
   worktreeCwds: readonly string[] = [],
   hidden?: HiddenSessions,
@@ -64,8 +55,6 @@ export async function listSidecarSessions(
     return listRecentSessions(cwd, MOTION_SESSION_LIMIT, motionSessionsDir(coderSessionsDir));
   }
   if (requestedAgent !== "all") {
-    // Chat agents have their own private stores; only the coding list (no
-    // requested agent) shares a cwd with Claude Code and Codex.
     if (requestedAgent) {
       const sessions = await listChatSessions(
         cwd,
@@ -73,7 +62,7 @@ export async function listSidecarSessions(
       );
       return sessions.slice(0, CHAT_SESSION_LIMIT);
     }
-    return listCodingSessions(cwd, coderSessionsDir, homeDir, worktreeCwds, hidden);
+    return listCodingSessions(cwd, coderSessionsDir, worktreeCwds, hidden);
   }
 
   const groups = await Promise.all(
@@ -98,35 +87,22 @@ export async function listSidecarSessions(
 }
 
 /**
- * GG Coder's own sessions for this project plus any Claude Code / Codex
- * transcripts recorded against the same cwd.
- *
- * The project picker already surfaces those stores, so a project can appear
- * *because* it has Claude Code history and then show an empty session list.
- * Foreign rows close that gap; the app imports one on click and opens it.
- *
- * A foreign store being slow or unreadable must never empty the native list,
- * so its failure degrades to "no foreign rows".
+ * GG Coder's own sessions for this project. Claude Code / Codex transcripts are
+ * left out: listing them made each click import a fresh duplicate copy.
  */
 async function listCodingSessions(
   cwd: string,
   coderSessionsDir: string,
-  homeDir?: string,
   worktreeCwds: readonly string[] = [],
   hidden?: HiddenSessions,
 ): Promise<SidecarSession[]> {
-  const [native, foreign] = await Promise.all([
-    listRecentSessions(
-      cwd,
-      CODING_SESSION_LIMIT + (hidden?.size ?? 0),
-      coderSessionsDir,
-      worktreeCwds,
-    ),
-    listForeignSessions(cwd, FOREIGN_SESSION_LIMIT, homeDir).catch(() => []),
-  ]);
-  // Native first: a session already resumable here beats one that needs an
-  // import, even when the foreign transcript is a little newer.
-  return [...visible(native, hidden).slice(0, CODING_SESSION_LIMIT), ...foreign];
+  const native = await listRecentSessions(
+    cwd,
+    CODING_SESSION_LIMIT + (hidden?.size ?? 0),
+    coderSessionsDir,
+    worktreeCwds,
+  );
+  return visible(native, hidden).slice(0, CODING_SESSION_LIMIT);
 }
 
 /** The most one page of a project's sessions may hold ("Show more" steps up to it). */
@@ -139,36 +115,29 @@ export interface SessionPage {
 }
 
 /**
- * A project's newest `limit` coding sessions (native first, then Claude Code /
- * Codex), or with `query`, every saved one whose title matches it. Search reads
+ * A project's newest `limit` coding sessions, or with `query`, every saved one
+ * whose title matches it. Search reads
  * the per-folder summary index, so it covers the whole history cheaply.
  */
 export async function pageProjectSessions(
   cwd: string,
   coderSessionsDir: string,
   options: { limit: number; query?: string; hidden?: HiddenSessions },
-  homeDir?: string,
   worktreeCwds: readonly string[] = [],
 ): Promise<SessionPage> {
   const limit = Math.min(MAX_SESSION_PAGE, Math.max(1, Math.floor(options.limit) || 1));
   const query = options.query?.trim().toLowerCase();
   const hidden = options.hidden;
   if (query)
-    return searchProjectSessions(
-      cwd,
-      coderSessionsDir,
-      query,
-      limit,
-      homeDir,
-      worktreeCwds,
-      hidden,
-    );
+    return searchProjectSessions(cwd, coderSessionsDir, query, limit, worktreeCwds, hidden);
   // One past the page tells whether there's more.
-  const [native, foreign] = await Promise.all([
-    listRecentSessions(cwd, limit + 1 + (hidden?.size ?? 0), coderSessionsDir, worktreeCwds),
-    listForeignSessions(cwd, limit + 1, homeDir).catch(() => []),
-  ]);
-  const all = [...visible(native, hidden).slice(0, limit + 1), ...foreign];
+  const native = await listRecentSessions(
+    cwd,
+    limit + 1 + (hidden?.size ?? 0),
+    coderSessionsDir,
+    worktreeCwds,
+  );
+  const all = visible(native, hidden).slice(0, limit + 1);
   return { sessions: all.slice(0, limit), hasMore: all.length > limit };
 }
 
@@ -177,15 +146,13 @@ async function searchProjectSessions(
   coderSessionsDir: string,
   query: string,
   limit: number,
-  homeDir: string | undefined,
   worktreeCwds: readonly string[],
   hidden?: HiddenSessions,
 ): Promise<SessionPage> {
   const manager = new SessionManager(coderSessionsDir);
-  const [groups, foreign] = await Promise.all([
-    Promise.all([cwd, ...worktreeCwds].map((dir) => manager.listSummaries(dir).catch(() => []))),
-    listForeignSessions(cwd, MAX_SESSION_PAGE, homeDir).catch(() => []),
-  ]);
+  const groups = await Promise.all(
+    [cwd, ...worktreeCwds].map((dir) => manager.listSummaries(dir).catch(() => [])),
+  );
   const matches = (title: string | undefined): boolean =>
     (title ?? "").toLowerCase().includes(query);
   const native: SidecarSession[] = groups
@@ -203,6 +170,6 @@ async function searchProjectSessions(
       // The summary read stops early, so it has no exact count.
       messageCount: 0,
     }));
-  const all = [...visible(native, hidden), ...foreign.filter((s) => matches(s.preview))];
+  const all = visible(native, hidden);
   return { sessions: all.slice(0, limit), hasMore: all.length > limit };
 }

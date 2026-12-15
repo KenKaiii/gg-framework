@@ -144,7 +144,7 @@ If setup is missing, a card offers **Choose folder** or **Connect AI**. Below it
 
 On Code's start page:
 
-- The setup cards above if setup isn't done. Once it is, up to three "Pick up where you left off in <project>." cards, one per recent project.
+- The setup cards above if setup isn't done. Once it is, up to three "Pick up where you left off in <project>." cards, one per recent project with a saved GG Coder session.
 - A start key at the bottom, **Open a project to start a session**, which asks for a project folder.
 
 In an empty code session:
@@ -159,7 +159,7 @@ In an empty code session:
 - A project's full session list: right-click it in the sidebar and choose **All sessions**.
   - **+ New session** starts fresh, and "Search sessions…" searches its whole history.
   - Clicking an earlier session resumes it.
-  - A Claude Code or Codex conversation is quietly imported and opens as a GG Coder session.
+  - The list and search show GG Coder sessions, including any copies you already imported from Claude Code or Codex.
 - To make a new project, create its folder in the folder picker (or in Finder or Explorer), then open it.
 - Each project also appears in the sidebar under **Projects** with its own critter mark and recent sessions. The critter is picked from the project's folder, so it stays the same in every window. Click the project's row to fold or show its sessions, or the + that appears when you point at it to open its session list.
 
