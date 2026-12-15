@@ -457,11 +457,12 @@ describe("streamOpenAIResponses", () => {
     ]) {
       expect(headers, codexHeader).not.toHaveProperty(codexHeader);
     }
+    // Plan requests only reuse the prompt cache with a stable session header.
+    expect(headers["session-id"]).toBe("transport 1");
     expect(body).toMatchObject({
       model: "gpt-5.5",
       store: false,
       stream: true,
-      instructions: "You are GG Coder.",
       include: ["reasoning.encrypted_content"],
       prompt_cache_key: "cache family 1",
       parallel_tool_calls: true,
@@ -492,6 +493,12 @@ describe("streamOpenAIResponses", () => {
       namespace: "gg",
     });
     expect(input.some((item) => item.role === "system")).toBe(false);
+    // The system prompt leads the input as a developer message so it is cached.
+    expect(body).not.toHaveProperty("instructions");
+    expect(input[0]).toEqual({
+      role: "developer",
+      content: [{ type: "input_text", text: "You are GG Coder." }],
+    });
   });
 
   it("sends an API-key request with top-level tools and the caller's temperature", async () => {
