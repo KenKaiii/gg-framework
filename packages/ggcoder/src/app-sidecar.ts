@@ -2865,6 +2865,7 @@ async function createSession(
   session.eventBus.on("security_notice", (d) => broadcast("security_notice", d));
   session.eventBus.on("security_block", (d) => broadcast("security_block", d));
   session.eventBus.on("checkout_notice", (d) => broadcast("checkout_notice", d));
+  session.eventBus.on("cache_warning", (d) => broadcast("cache_warning", d));
   // Fires BEFORE the candidate final answer streams. The webview holds assistant
   // text back while armed, so an injected follow-up supersedes a draft that was never
   // painted instead of deleting one the user already started reading.

@@ -207,3 +207,22 @@ export interface RunProgress {
     | { kind: "writing" }
     | null;
 }
+
+/**
+ * A chat's prompt cache keeps missing for no reason GG Coder knows about: the
+ * `cache_warning` event, sent at most once per chat per model.
+ */
+export interface CacheWarning {
+  /** Provider id of the model whose cache is missing. */
+  provider: string;
+  /** Model id. */
+  model: string;
+  /** The model's display name, for the warning text. */
+  modelName: string;
+  /** Share of the last `turns` requests' prompt tokens read from cache, 0-100 (rounded). */
+  reusePercent: number;
+  /** How many requests in a row missed. */
+  turns: number;
+  /** Prompt size of the latest request, in tokens. */
+  promptTokens: number;
+}

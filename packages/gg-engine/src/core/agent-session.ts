@@ -171,7 +171,8 @@ import {
   isInternalDiagnosticsEnabled,
   SessionDiagnosticsRecorder,
 } from "./internal-diagnostics.js";
-import { CacheDiagnostics } from "./cache-diagnostics.js";
+import { CacheDiagnostics, type CacheUsageReport } from "./cache-diagnostics.js";
+import { CacheWatch } from "./cache-watch.js";
 import {
   assessCacheExpiry,
   CLAUDE_CODE_CACHE_TTL,
@@ -716,6 +717,9 @@ export class AgentSession {
     () => this.sessionPath,
   );
   private readonly cacheDiagnostics = new CacheDiagnostics();
+  private readonly cacheWatch = new CacheWatch();
+  /** Claude Code is sending this run's requests (no cache diagnostics report). */
+  private claudeCodeRunActive = false;
   /** Internal-only (GG_INTERNAL): live per-session cost/reliability recorder.
    * Absent entirely in public builds — see core/internal-diagnostics.ts. */
   private diagnosticsRecorder?: SessionDiagnosticsRecorder;
@@ -1911,6 +1915,7 @@ export class AgentSession {
     });
 
     this.activeLoopMessages = loopMessages;
+    this.claudeCodeRunActive = true;
     try {
       for await (const event of generator) {
         await this.trackHookEvent(event);
@@ -1955,6 +1960,7 @@ export class AgentSession {
         this.eventBus.forwardAgentEvent(event);
       }
     } finally {
+      this.claudeCodeRunActive = false;
       // The SDK counts maxTurns per process, so a capped session runs one process per run.
       if (live !== this.claudeCodeLive?.session) live.close("one-shot");
       this.activeLoopMessages = null;
@@ -4122,6 +4128,7 @@ export class AgentSession {
 
     if (this.lastCompactionCompacted) {
       this.cacheDiagnostics.noteEdit("compaction");
+      this.cacheWatch.noteCompaction();
       this.recordPlanStepCompaction(contextTokensBefore);
     }
     this.eventBus.emit("compaction_end", {
@@ -4151,6 +4158,8 @@ export class AgentSession {
     await this.settlePostTurnCompaction();
     this.closeClaudeCodeLive("new session");
     this.cacheDiagnostics.reset();
+    if (preserveConversation) this.cacheWatch.reset();
+    else this.cacheWatch.newChat();
     // Approved-plan execution is a clean checkpoint of the same conversation;
     // explicit new sessions reset the conversation identity.
     if (!preserveConversation) {
@@ -4205,6 +4214,7 @@ export class AgentSession {
     this.closeClaudeCodeLive("session loaded");
     await this.loadExistingSession(sessionPath);
     this.cacheDiagnostics.reset();
+    this.cacheWatch.newChat();
     if (this.sessionId) await this.subAgentManager?.hydrate(this.sessionId);
     this.eventBus.emit("session_start", { sessionId: this.sessionId });
   }
@@ -4240,6 +4250,7 @@ export class AgentSession {
     const systemMsg = this.messages[0];
     this.messages = [systemMsg, ...branchMessages];
     this.cacheDiagnostics.reset();
+    this.cacheWatch.reset();
     this.lastPersistedIndex = this.messages.length;
     // Reads made in the dropped messages are no longer in the model's context.
     this.clearReadTracker?.();
@@ -5310,6 +5321,7 @@ export class AgentSession {
         data: JSON.stringify(cache),
       });
     }
+    if (event.stopReason !== "error") this.watchCache(event, cache);
     const payload: TurnMetricPayload = {
       version: 1,
       turn: event.turn,
@@ -5328,6 +5340,29 @@ export class AgentSession {
     // one source of truth, and the record flushes to disk every turn.
     this.diagnosticsRecorder?.recordTurnMetric(payload);
     await this.markers.persistTurnMetric(payload);
+  }
+
+  /** Warn the chat (once per model) when the prompt cache keeps missing for no known reason. */
+  private watchCache(event: AgentTurnEndEvent, report: CacheUsageReport | undefined): void {
+    const warning = this.cacheWatch.observe({
+      provider: this.provider,
+      model: this.model,
+      modelName: getModel(this.model)?.name,
+      at: Date.now(),
+      usage: event.usage,
+      route: this.claudeCodeRunActive ? "claude_code" : "api",
+      ...(report ? { report } : {}),
+    });
+    if (!warning) return;
+    log("WARN", "cache", "Prompt cache keeps missing", {
+      sessionId: this.sessionId || this.transportSessionId,
+      provider: warning.provider,
+      model: warning.model,
+      reusePercent: warning.reusePercent,
+      turns: warning.turns,
+      promptTokens: warning.promptTokens,
+    });
+    this.eventBus.emit("cache_warning", warning);
   }
 
   /** Ken Kai (mentor) turns recorded against this session, in record order. Used

@@ -30,6 +30,8 @@ export type {
 
 // Provider registry
 export { providerRegistry } from "./provider-registry.js";
+export { PROVIDER_CACHE_CONTRACTS, providerCacheContract } from "./providers/cache-contract.js";
+export type { ProviderCacheContract, ProviderCaching } from "./providers/cache-contract.js";
 export {
   preconnectProvider,
   preconnectOrigin,

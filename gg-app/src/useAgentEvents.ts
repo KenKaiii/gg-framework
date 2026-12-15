@@ -6,6 +6,7 @@ import { isHookKind, type HookKind } from "./HookNotice";
 import { continueSession } from "./session-continuations";
 import {
   getState,
+  isCacheWarningEvent,
   isSessionContinuation,
   listCommands,
   listModels,
@@ -23,6 +24,7 @@ import {
   type PlayState,
 } from "./agent";
 import { prCardItem, withPrCards } from "./pr-card";
+import { cacheWarningText } from "./cache-warning";
 import {
   askItemFor,
   closeAsks,
@@ -1723,6 +1725,14 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           endStreamingText();
           const item = prCardItem(card, nextId());
           setItems((prev) => withPrCards(prev, [item]));
+          break;
+        }
+        case "cache_warning": {
+          // The prompt cache keeps missing, so every step costs full price.
+          if (isCacheWarningEvent(e)) {
+            endStreamingText();
+            pushItem({ kind: "info", id: nextId(), text: cacheWarningText(e.data) });
+          }
           break;
         }
         case "checkout_notice": {

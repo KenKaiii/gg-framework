@@ -21,6 +21,7 @@ import { isGitHubPage, isGitOverview } from "./git-overview";
 import { parsePlayMemorySnapshot } from "./play-memory";
 import type {
   BackgroundSession,
+  CacheWarning,
   BackgroundSessionEnd,
   SessionContinuation,
   LivePreviewActivity,
@@ -277,6 +278,29 @@ export function isMemoryChangeEvent(event: SidecarEvent): event is MemoryChangeE
     typeof event.data === "object" &&
     event.data !== null &&
     typeof (event.data as { count?: unknown }).count === "number"
+  );
+}
+
+export type { CacheWarning } from "@kenkaiiii/gg-protocol";
+
+export interface CacheWarningEvent extends SidecarEvent {
+  type: "cache_warning";
+  data: CacheWarning;
+}
+
+/** A `cache_warning` event carrying every field the chat row needs. */
+export function isCacheWarningEvent(event: SidecarEvent): event is CacheWarningEvent {
+  if (event.type !== "cache_warning" || typeof event.data !== "object" || !event.data) {
+    return false;
+  }
+  const data = event.data as Record<string, unknown>;
+  return (
+    typeof data.provider === "string" &&
+    typeof data.model === "string" &&
+    typeof data.modelName === "string" &&
+    Number.isFinite(data.reusePercent) &&
+    Number.isFinite(data.turns) &&
+    Number.isFinite(data.promptTokens)
   );
 }
 

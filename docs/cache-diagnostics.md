@@ -47,6 +47,26 @@ State lasts for the live session, including consecutive user requests. Loading,
 branching or starting a conversation resets it. A resumed session starts with no
 historical cache baseline rather than guessing from old log timestamps.
 
+## Catching a broken cache
+
+- **In the app:** when three comparable requests in a row (prompt of 20K+ tokens,
+  no compaction, history or settings edit, expired TTL, model switch or unreported
+  cache) each read under half their prompt from cache, the chat gets one
+  "Prompt caching isn't working" row and the log gets a WARN `Prompt cache keeps
+  missing` line (`cache-watch.ts`). Once per chat per model; never for providers
+  whose contract says `caching: "none"`. The Claude Code route has no report, so
+  it counts misses between turns of the same model under an hour apart with no
+  compaction.
+- **Contracts:** `PROVIDER_CACHE_CONTRACTS` (gg-ai `providers/cache-contract.ts`)
+  declares how each registered provider caches. `cache-contract.test.ts` fails when
+  a provider has no entry, when a tool loop's requests stop being append-only, or
+  when a transport drops a cache-critical field.
+- **Live:** `pnpm cache:check` runs a short tool loop through a real session on
+  every provider this machine is signed into and skips the rest. A model passes
+  when requests after the first read on average at least half their prompt from
+  cache. `--model <id>` (repeatable) adds models; `--all` checks every model. It
+  runs before each release (`.gg/commands/release.md`), never in CI.
+
 ## Claude compatibility
 
 `thinkingPrefixRiskBlocks` and a warning flag signed reasoning after a known earlier

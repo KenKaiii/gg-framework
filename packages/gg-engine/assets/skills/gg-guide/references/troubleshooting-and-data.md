@@ -147,6 +147,9 @@ A: The desktop app's agent log is `~/.gg/gg-app-sidecar.log`. It starts fresh ea
 Q: GG says I'm out of usage, what now?
 A: Wait for the reset time shown under **Details**, or pick another provider or model from the picker next to the notice. If you also saved an API key for that provider, GG uses the key until the subscription resets.
 
+Q: A chat says "Prompt caching isn't working". What does that mean?
+A: The provider stopped reusing its cached copy of the conversation: three requests in a row read almost nothing from cache, with no model switch, compaction or long break to explain it. Each step then re-sends the whole conversation at full price, so the chat uses up your plan or credits much faster. GG Coder says this once per chat per model. Switch to another model or start a new chat if it keeps happening, and report it with the `cache` lines from `~/.gg/gg-app-sidecar.log`.
+
 Q: Where does GG Coder keep my data?
 A: In `~/.gg/` in your home folder, shared by the app and the CLI. Each project can also have its own `.gg/` folder for MCP servers, skills and commands.
 
