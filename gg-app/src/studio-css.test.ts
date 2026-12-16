@@ -44,6 +44,12 @@ describe("Studio window", () => {
     expect(bar).toMatch(/--bar-pad-y:\s*calc\(var\(--space-6\) \+ 3px\)/);
   });
 
+  it("keeps a full lane between time markers and images, queued or sent", () => {
+    expect(ruleBody(studioCss, ".user-turn:has(.user-img-row) > .time-mark")).toMatch(
+      /margin-bottom:\s*var\(--turn-lane\)/,
+    );
+  });
+
   // Regression: images side by side stretched to the tallest, so a short
   // picture sat in an outline as tall as its neighbour's.
   it("sizes each image card to its own picture", () => {

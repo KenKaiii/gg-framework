@@ -65,7 +65,7 @@ A Code-mode window is one session on one project folder. You type in the compose
 ## Sending while GG is busy
 
 - You can keep typing during a run. Enter queues the message instead of interrupting.
-- A queued message goes to GG at the next turn boundary, not after the whole run ends. It shows in the chat dimmed, with a **queued** label above it.
+- A queued message goes to GG at the next turn boundary, not after the whole run ends. It shows in the chat dimmed, with a **queued** label above it. For images, the label and controls sit above the previews, even without a caption.
 - To cancel a queued message, click the x next to its label (**Cancel this queued message**). Each queued message has its own x. A message that is already being delivered can't be cancelled.
 - Point at a queued message to see its buttons (on a touch screen they always show):
   - **Send now** stops the run and sends this message straight away as a new turn. The chat notes that you stopped the run to send it.

@@ -3500,7 +3500,7 @@ select {
    snap at exactly the moment this animation exists to smooth. A static 0.5 hands
    the promote a continuous start, and composites a 14px label instead of the
    whole bubble on every frame for as long as the message sits in the queue. ── */
-.user-msg.queued {
+:is(.user-msg, .user-img-row).queued {
   opacity: 0.5;
   border-color: var(--border);
 }
@@ -3511,7 +3511,7 @@ select {
    into the thread. `border-style` stays dashed for the whole beat while the
    color fades out under it, so the discrete style flip lands on an already
    invisible border. */
-.user-msg.promoted {
+:is(.user-msg, .user-img-row).promoted {
   animation: ggqueuedpromote 300ms var(--ease-out);
 }
 /* The dissolve language of the rest of the transcript: the dimmed draft comes
@@ -3528,12 +3528,8 @@ select {
     border-color: transparent;
   }
 }
-/* The label and its cancel sit in the turn gap just above the bubble, out of
-   flow, so the queued look adds no height. In flow it did: the agent taking the
-   message collapsed it, shrank the bubble and dragged the pinned chat back down
-   right after the send had pushed it up. Now promotion only fades it. */
-.user-msg.queued,
-.user-msg.promoted {
+/* Keep controls in the turn gap above the images or bubble so promotion never changes height. */
+:is(.user-msg, .user-img-row):is(.queued, .promoted) {
   position: relative;
 }
 .queued-tag {
@@ -3558,6 +3554,7 @@ select {
   transition: opacity var(--t-fast);
 }
 .user-msg.queued:hover .queued-actions,
+.user-turn:hover .user-img-row.queued .queued-actions,
 .queued-tag:focus-within .queued-actions {
   opacity: 1;
 }
@@ -3598,7 +3595,7 @@ select {
   animation: ggqueuedpulse 2s ease-in-out infinite;
   animation-play-state: var(--loop-play-state, running);
 }
-.user-msg.promoted .queued-tag {
+:is(.user-msg, .user-img-row).promoted .queued-tag {
   animation: ggqueuedtagout 300ms var(--ease-out) forwards;
 }
 @keyframes ggqueuedtagout {
@@ -6671,14 +6668,14 @@ img.user-img[data-sized] {
 @media (prefers-reduced-motion: reduce) {
   .queued-bar,
   .queued-bar.leaving,
-  .user-msg.promoted,
+  :is(.user-msg, .user-img-row).promoted,
   .queued-pill,
   .queued-tag {
     animation: none;
   }
   /* No animation means no `forwards` fill, so hide the tag outright —
      otherwise a promoted bubble keeps its "queued" label forever. */
-  .user-msg.promoted .queued-tag {
+  :is(.user-msg, .user-img-row).promoted .queued-tag {
     animation: none;
     display: none;
   }

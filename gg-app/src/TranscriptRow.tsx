@@ -403,12 +403,18 @@ export interface QueueActions {
   edit: (id: string, text: string) => void;
 }
 
-/** The user's bubble: a command chip, Ken's "Sent to GG Coder", or the message. */
-function userBubble(
-  item: Extract<Item, { kind: "user" }>,
+type UserItem = Extract<Item, { kind: "user" }>;
+
+function queueClass(item: UserItem): string {
+  return item.queued ? " queued" : item.promoted ? " promoted" : "";
+}
+
+function queueTag(
+  item: UserItem,
   queue: { id: string | undefined; next: boolean; actions: QueueActions | undefined },
-  skin: PlaySkin | null = null,
-): React.ReactElement {
+): React.ReactElement | null {
+  // Keep the tag mounted through promotion so it can fade out.
+  if (!item.queued && !item.promoted) return null;
   const queueId = queue.id;
   const actions = item.queued && queueId !== undefined ? queue.actions : undefined;
   // The draft holds text only, so a message with files can't go back into it.
@@ -417,6 +423,80 @@ function userBubble(
     !item.attachments?.length &&
     !item.files?.length &&
     !item.skills?.length;
+  return (
+    <span className="queued-tag" aria-hidden={item.promoted}>
+      <span
+        className="queued-pill"
+        title={
+          queue.next
+            ? "Sends as its own turn once the agent finishes"
+            : "Goes to the agent at its next step"
+        }
+      >
+        {queue.next ? "next turn" : "queued"}
+      </span>
+      {actions && queueId !== undefined && (
+        <>
+          <span className="queued-actions">
+            <button
+              type="button"
+              className="queued-action"
+              title="Stop the agent and send this now"
+              onClick={() => actions.sendNow(queueId)}
+            >
+              Send now
+            </button>
+            {queue.next ? (
+              <button
+                type="button"
+                className="queued-action"
+                title="Give this to the agent at its next step"
+                onClick={() => actions.setMode(queueId, "steer")}
+              >
+                Steer
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="queued-action"
+                title="Hold this until the agent finishes, then send it as its own turn"
+                onClick={() => actions.setMode(queueId, "next")}
+              >
+                Send next
+              </button>
+            )}
+            {editable && (
+              <button
+                type="button"
+                className="queued-action"
+                title="Take this off the queue and put it back in the message box"
+                onClick={() => actions.edit(queueId, item.text)}
+              >
+                Edit
+              </button>
+            )}
+          </span>
+          <button
+            type="button"
+            className="queued-cancel"
+            title="Cancel this queued message"
+            aria-label="Cancel queued message"
+            onClick={() => actions.cancel(queueId)}
+          >
+            <Icon name="close" />
+          </button>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** The user's bubble: a command chip, Ken's "Sent to GG Coder", or the message. */
+function userBubble(
+  item: UserItem,
+  tag: React.ReactNode,
+  skin: PlaySkin | null = null,
+): React.ReactElement {
   if (item.kenSent) {
     // Sent from a Ken "Send to GG Coder" button: show a shimmering "Sent to GG
     // Coder" in Ken's color (like a slash command shows `/name`), not the
@@ -443,83 +523,13 @@ function userBubble(
   }
   return (
     <div
-      className={`user-msg${item.queued ? " queued" : ""}${
-        item.promoted ? " promoted" : ""
-      }${item.ken ? " user-ken" : ""}${skin ? " play-bubble" : ""}`}
+      className={`user-msg${queueClass(item)}${item.ken ? " user-ken" : ""}${skin ? " play-bubble" : ""}`}
       // In Play your bubble takes the tint of the agent you're talking to.
       style={
         skin ? ({ "--play-tint": `var(--play-${skin.tint})` } as React.CSSProperties) : undefined
       }
     >
-      {/* Kept mounted through the promotion beat so it can fade out. Hidden
-          from screen readers as soon as the message stops actually being
-          queued, since the remaining frames are decoration. */}
-      {(item.queued || item.promoted) && (
-        <span className="queued-tag" aria-hidden={item.promoted}>
-          <span
-            className="queued-pill"
-            title={
-              queue.next
-                ? "Sends as its own turn once the agent finishes"
-                : "Goes to the agent at its next step"
-            }
-          >
-            {queue.next ? "next turn" : "queued"}
-          </span>
-          {actions && queueId !== undefined && (
-            <>
-              <span className="queued-actions">
-                <button
-                  type="button"
-                  className="queued-action"
-                  title="Stop the agent and send this now"
-                  onClick={() => actions.sendNow(queueId)}
-                >
-                  Send now
-                </button>
-                {queue.next ? (
-                  <button
-                    type="button"
-                    className="queued-action"
-                    title="Give this to the agent at its next step"
-                    onClick={() => actions.setMode(queueId, "steer")}
-                  >
-                    Steer
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="queued-action"
-                    title="Hold this until the agent finishes, then send it as its own turn"
-                    onClick={() => actions.setMode(queueId, "next")}
-                  >
-                    Send next
-                  </button>
-                )}
-                {editable && (
-                  <button
-                    type="button"
-                    className="queued-action"
-                    title="Take this off the queue and put it back in the message box"
-                    onClick={() => actions.edit(queueId, item.text)}
-                  >
-                    Edit
-                  </button>
-                )}
-              </span>
-              <button
-                type="button"
-                className="queued-cancel"
-                title="Cancel this queued message"
-                aria-label="Cancel queued message"
-                onClick={() => actions.cancel(queueId)}
-              >
-                <Icon name="close" />
-              </button>
-            </>
-          )}
-        </span>
-      )}
+      {tag}
       {item.enhancements && item.enhancements.some((s) => s.kind === "term") ? (
         <EnhancedSegments segments={item.enhancements} />
       ) : (
@@ -626,53 +636,51 @@ function TranscriptRowBody({
       const hasBody =
         !images ||
         item.text.trim() !== "" ||
-        item.queued ||
-        item.promoted ||
         (item.attachments?.length ?? 0) > 0 ||
         (item.files?.length ?? 0) > 0 ||
         (item.skills?.length ?? 0) > 0;
-      const bubble = userBubble(
-        item,
-        { id: queueId, next: queueNext, actions: queueActions },
-        skin,
-      );
+      // Anchor the controls above the first visible content, never between a photo and its caption.
+      const tag = queueTag(item, { id: queueId, next: queueNext, actions: queueActions });
+      const bubble = hasBody ? userBubble(item, images ? null : tag, skin) : null;
       if (!images && item.at === undefined && !timeMarker) return bubble;
+      const previews = images && (
+        <div className={`user-img-row${queueClass(item)}`}>
+          {tag}
+          {images.map((src, i) => (
+            <button
+              key={i}
+              type="button"
+              className="user-img-open"
+              aria-label="Open attached image"
+              title="Open image"
+              onClick={(e) => openImage(src, e.currentTarget)}
+            >
+              <img
+                className="user-img"
+                src={src}
+                alt=""
+                onLoad={onContentGrow}
+                {...reservedImageProps(src)}
+              />
+            </button>
+          ))}
+        </div>
+      );
+      const last = bubble ?? previews;
       return (
         <div className="user-turn">
           {timeMarker && (
             <TimeMarker long={timeMarker.long} short={timeMarker.short} animateIn={animateIn} />
           )}
-          {images && (
-            <div className="user-img-row">
-              {images.map((src, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className="user-img-open"
-                  aria-label="Open attached image"
-                  title="Open image"
-                  onClick={(e) => openImage(src, e.currentTarget)}
-                >
-                  <img
-                    className="user-img"
-                    src={src}
-                    alt=""
-                    onLoad={onContentGrow}
-                    {...reservedImageProps(src)}
-                  />
-                </button>
-              ))}
+          {bubble && previews}
+          {item.at !== undefined ? (
+            <div className="user-line">
+              <MessageTime at={item.at} />
+              {last}
             </div>
+          ) : (
+            last
           )}
-          {hasBody &&
-            (item.at !== undefined ? (
-              <div className="user-line">
-                <MessageTime at={item.at} />
-                {bubble}
-              </div>
-            ) : (
-              bubble
-            ))}
         </div>
       );
     }

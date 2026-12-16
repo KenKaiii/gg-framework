@@ -59,6 +59,44 @@ describe("queued message buttons", () => {
     expect(a.setMode).toHaveBeenCalledWith("q1", "steer");
   });
 
+  it("keeps queue controls on the images without adding an empty bubble during delivery", () => {
+    const a = actions();
+    const item = { text: "", at: 1000, images: ["data:image/png;base64,iVBORw0KGgo="] };
+    const { container, rerender } = render(
+      <TranscriptRow {...queuedRow(item, { queueId: "photo", queueActions: a })} />,
+    );
+    const image = screen.getByRole("button", { name: "Open attached image" });
+    expect(screen.getByText("queued").closest(".user-img-row.queued")).toContain(image);
+    expect(container.querySelector(".user-msg")).toBeNull();
+    const time = container.querySelector(".user-line > time.msg-time");
+    expect(time?.getAttribute("datetime")).toBe(new Date(item.at).toISOString());
+    expect(time?.nextElementSibling).toContain(image);
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel queued message" }));
+    expect(a.cancel).toHaveBeenCalledWith("photo");
+
+    rerender(<TranscriptRow {...queuedRow({ ...item, queued: false, promoted: true }, {})} />);
+    expect(container.querySelector(".user-img-row.promoted")).toContain(image);
+    expect(container.querySelector(".queued-tag")?.getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector(".user-msg, .queued-cancel")).toBeNull();
+    expect(container.querySelector(".user-line > time.msg-time")).toBe(time);
+    expect(time?.nextElementSibling).toContain(image);
+
+    rerender(<TranscriptRow {...queuedRow({ ...item, queued: false }, {})} />);
+    expect(container.querySelector(".user-msg, .queued-tag")).toBeNull();
+    expect(container.querySelector(".user-line > time.msg-time")).toBe(time);
+    expect(time?.nextElementSibling).toContain(image);
+  });
+
+  it("puts one set of controls above the images, not over a caption", () => {
+    const item = { images: ["data:image/png;base64,iVBORw0KGgo="] };
+    const { container } = render(
+      <TranscriptRow {...queuedRow(item, { queueId: "photo", queueActions: actions() })} />,
+    );
+    expect(screen.getByText("queued").closest(".user-img-row")).toBeTruthy();
+    expect(container.querySelector(".user-msg.queued")?.textContent).toBe("check the logs");
+  });
+
   it("hides Edit when the message carries files the draft can't hold", () => {
     render(
       <TranscriptRow

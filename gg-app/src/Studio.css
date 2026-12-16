@@ -3354,6 +3354,10 @@ textarea.modal-input {
   align-self: stretch;
   margin-bottom: var(--space-8);
 }
+/* Leave room for the queue controls even in Play, without moving the images on delivery. */
+.user-turn:has(.user-img-row) > .time-mark {
+  margin-bottom: var(--turn-lane);
+}
 .time-marker {
   display: flex;
   justify-content: center;
