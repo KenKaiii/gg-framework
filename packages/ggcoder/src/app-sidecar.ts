@@ -41,6 +41,7 @@ import {
   loadBundledSkill,
 } from "@kenkaiiii/gg-engine/internal/core/skills.js";
 import {
+  chatSessionOwner,
   chatWorkspaceDir,
   createChatAgent,
   parseChatAgentId,
@@ -158,7 +159,7 @@ import { ASK_USER_TIMEOUT_MS } from "@kenkaiiii/gg-engine/internal/core/ask-user
 import { createUsageService } from "./app-sidecar/usage.js";
 import { daemonReadBody, daemonJson, json } from "./app-sidecar/http.js";
 import { runJsonModeIfRequested } from "./app-sidecar/json-mode.js";
-import { createDetachedSessions, reattachConversation } from "./app-sidecar/detached-sessions.js";
+import { createDetachedSessions } from "./app-sidecar/detached-sessions.js";
 import {
   type SseClient,
   type WorkspaceMode,
@@ -1110,12 +1111,10 @@ async function main(): Promise<void> {
       })),
     headless: headlessPlay,
     channelIdOfDir: (cwd) => channelIdOfDir(paths.agentDir, cwd),
-    reattach: (sessionPath, mode, chatAgent, cwd) =>
-      reattachConversation(detached, sessionPath, mode, chatAgent, (stale) =>
-        new SessionManager(paths.sessionsDir).resolveCanonicalSession(stale, cwd),
-      ),
-    findHeld: (sessionPath, mode, chatAgent, opts) =>
-      holds.findHeld(sessionPath, mode, chatAgent, opts),
+    newestCheckpoint: (file, cwd) =>
+      new SessionManager(paths.sessionsDir).resolveCanonicalSession(file, cwd),
+    reattach: detached.reattach,
+    findHeld: holds.findHeld,
   });
   /** Open a conversation for a window or phone: hand back a live one, else create it. */
   const openClientSession = async (
@@ -1130,7 +1129,7 @@ async function main(): Promise<void> {
         : (process.env.GG_APP_CWD ?? process.cwd());
     const sessionPath =
       typeof body.sessionPath === "string" && body.sessionPath ? body.sessionPath : undefined;
-    const liveId = await liveSessionFor(mode, chatAgent, requestedCwd, sessionPath, client);
+    const liveId = await liveSessionFor(mode, requestedCwd, sessionPath, client);
     const live = liveId ? sessions.get(liveId) : undefined;
     if (live) {
       // A client has it now: it lets go like any other, never as a headless Play session.
@@ -2154,6 +2153,10 @@ async function createSession(
       return { skills: guide ? [...found.skills, guide] : found.skills, blocked: found.blocked };
     };
     const chatSkills = await loadChatSkills();
+    // Start with the folder's agent; a saved handoff takes over once the transcript loads.
+    if (resumeSessionPath) {
+      chatAgent = chatSessionOwner(paths.sessionsDir, resumeSessionPath) ?? chatAgent;
+    }
     session = createChatAgent(chatAgent, {
       ...baseSessionOptions,
       sessionsDir: paths.sessionsDir,

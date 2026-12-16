@@ -9,6 +9,11 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { bundleFromSource } from "./test-support/source-bundle.js";
 import { realpathNative } from "@kenkaiiii/gg-engine/internal/utils/git.js";
+import {
+  APP_MARKER_CUSTOM_KIND,
+  SessionManager,
+} from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { chatAgentSessionsDir, chatWorkspaceDir } from "./chat-agents/shared.js";
 
 /**
  * Boots the REAL app sidecar daemon and drives it over HTTP, because the bug
@@ -535,6 +540,76 @@ describe("two windows on one checkout", () => {
     expect(here.json).toMatchObject({ kind: "switched", branch: "feature/x" });
     expect(g("branch", "--show-current").trim()).toBe("feature/x");
   }, 40_000);
+});
+
+describe("returning to Chat from Code", () => {
+  beforeEach(async () => {
+    const code = await createSession();
+    const connected = await request("POST", "/auth/apikey", {
+      session: code,
+      body: { provider: "anthropic", key: "sk-test-key" },
+    });
+    expect(connected.status).toBe(200);
+  });
+
+  it("restores a specialist without a handoff when the client omits the agent", async () => {
+    const cwd = chatWorkspaceDir(tmpProject);
+    const root = chatAgentSessionsDir(path.join(tmpHome, ".gg", "sessions"), "research");
+    const saved = await new SessionManager(root).create(cwd, "anthropic", "claude-sonnet-5");
+    const opened = await request("POST", "/session", {
+      body: { mode: "chat", cwd, sessionPath: saved.path },
+    });
+    expect(opened.status).toBe(200);
+    expect(opened.json.sessionPath).toBe(saved.path);
+    const session = opened.json.sessionId as string;
+    expect((await request("GET", "/state", { session })).json.chatAgent).toBe("research");
+  });
+
+  it("reopens General's transcript with the agent it was handed to", async () => {
+    const cwd = chatWorkspaceDir(tmpProject);
+    const root = chatAgentSessionsDir(path.join(tmpHome, ".gg", "sessions"), "general");
+    const timestamp = new Date().toISOString();
+    const saved = await new SessionManager(root).create(cwd, "anthropic", "claude-sonnet-5", {
+      initialEntries: [
+        {
+          type: "message",
+          id: "m1",
+          parentId: null,
+          timestamp,
+          message: { role: "user", content: "Remember my morning walk" },
+        },
+        {
+          type: "custom",
+          id: "handoff",
+          parentId: null,
+          timestamp,
+          kind: APP_MARKER_CUSTOM_KIND,
+          data: {
+            version: 1,
+            kind: "agent_handoff",
+            afterMessageCount: 1,
+            data: { chatAgent: "therapist" },
+          },
+        },
+      ],
+    });
+
+    // The sidebar names the folder's agent; the rail remembers the active one.
+    for (const chatAgent of ["general", "therapist"]) {
+      const opened = await request("POST", "/session", {
+        body: { mode: "chat", cwd, sessionPath: saved.path, chatAgent },
+      });
+      expect(opened.status).toBe(200);
+      expect(opened.json.sessionPath).toBe(saved.path);
+      const session = opened.json.sessionId as string;
+      expect((await request("GET", "/state", { session })).json.chatAgent).toBe("therapist");
+      const history = await request("GET", "/history", { session });
+      expect(history.json.history).toContainEqual(
+        expect.objectContaining({ role: "user", text: "Remember my morning walk" }),
+      );
+      await request("DELETE", `/session/${session}?detach=1`);
+    }
+  });
 });
 
 describe("a window whose saved conversation is gone", () => {

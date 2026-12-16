@@ -6,7 +6,6 @@ import type { WorkspaceMode } from "@kenkaiiii/gg-protocol";
 
 export interface HoldableSession {
   mode: WorkspaceMode;
-  chatAgent: string;
   sessionPath: () => string | undefined;
 }
 
@@ -56,7 +55,6 @@ export function createSessionHolds(deps: {
     findHeld(
       sessionPath: string,
       mode: WorkspaceMode,
-      chatAgent: string,
       { windows: includeWindows }: { windows: boolean },
     ): string | null {
       const want = path.resolve(sessionPath);
@@ -64,8 +62,7 @@ export function createSessionHolds(deps: {
       for (const id of ids) {
         const s = deps.get(id);
         const own = s?.sessionPath();
-        if (!s || !own || path.resolve(own) !== want) continue;
-        if (s.mode !== mode || (mode === "chat" && s.chatAgent !== chatAgent)) continue;
+        if (!s || s.mode !== mode || !own || path.resolve(own) !== want) continue;
         return id;
       }
       return null;

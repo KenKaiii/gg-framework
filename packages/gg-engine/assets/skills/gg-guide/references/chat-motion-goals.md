@@ -16,7 +16,8 @@ Chat is for talking things through. You don't need a project.
 
 How do I open Chat?
 
-- Click **Chat** on the icon rail, or **New chat** at the top of the sidebar (Cmd/Ctrl+N). A fresh chat opens straight away. If this window already has a chat open, the button goes back to it; use **New chat** in the **More** panel to start another.
+- Click **Chat** on the icon rail. After switching to **Code**, click **Chat** again to return to this window's last conversation, even if it changed agents. If there's no chat to return to, a fresh one opens.
+- To start another conversation, click **New chat** at the top of the Chat sidebar (Cmd/Ctrl+N).
 - Earlier chats are listed in the sidebar while Chat is picked. Click one to pick it up again.
 - If no projects folder is set, you're taken to **Settings** to choose one first.
 

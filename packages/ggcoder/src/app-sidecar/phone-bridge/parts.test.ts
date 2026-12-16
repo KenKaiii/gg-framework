@@ -100,10 +100,7 @@ describe("route allowlist", () => {
 describe("session holds", () => {
   const make = () => {
     const sessions = new Map([
-      [
-        "s1",
-        { mode: "code" as const, chatAgent: "general", sessionPath: () => "/sessions/a.jsonl" },
-      ],
+      ["s1", { mode: "code" as const, sessionPath: () => "/sessions/a.jsonl" }],
     ]);
     const letGo: string[] = [];
     return {
@@ -134,11 +131,11 @@ describe("session holds", () => {
   it("finds the live session a window or phone already has open", () => {
     const { holds } = make();
     holds.windowOpened("s1");
-    expect(holds.findHeld("/sessions/a.jsonl", "code", "general", { windows: false })).toBeNull();
-    expect(holds.findHeld("/sessions/a.jsonl", "code", "general", { windows: true })).toBe("s1");
-    expect(holds.findHeld("/sessions/a.jsonl", "chat", "general", { windows: true })).toBeNull();
+    expect(holds.findHeld("/sessions/a.jsonl", "code", { windows: false })).toBeNull();
+    expect(holds.findHeld("/sessions/a.jsonl", "code", { windows: true })).toBe("s1");
+    expect(holds.findHeld("/sessions/a.jsonl", "chat", { windows: true })).toBeNull();
     holds.phoneHold("s1", "p1");
-    expect(holds.findHeld("/sessions/a.jsonl", "code", "general", { windows: false })).toBe("s1");
+    expect(holds.findHeld("/sessions/a.jsonl", "code", { windows: false })).toBe("s1");
     expect(holds.heldBy("p1")).toEqual(["s1"]);
     holds.forget("s1");
     expect(holds.heldBy("p1")).toEqual([]);

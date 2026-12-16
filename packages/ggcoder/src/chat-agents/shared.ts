@@ -3,7 +3,7 @@ import {
   AgentSession,
   type AgentSessionOptions,
 } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
-import type { ChatAgentId } from "./types.js";
+import { CHAT_AGENT_IDS, type ChatAgentId } from "./types.js";
 
 export type ChatAgentOptions = Omit<
   AgentSessionOptions,
@@ -33,6 +33,16 @@ export function chatWorkspaceDir(cwd: string): string {
 
 export function chatAgentSessionsDir(coderSessionsDir: string, agentId: ChatAgentId): string {
   return path.resolve(coderSessionsDir, "..", "chat-sessions", agentId);
+}
+
+export function chatSessionOwner(
+  sessionsDir: string,
+  sessionPath: string,
+): ChatAgentId | undefined {
+  const file = path.resolve(sessionPath);
+  return CHAT_AGENT_IDS.find((id) =>
+    file.startsWith(`${chatAgentSessionsDir(sessionsDir, id)}${path.sep}`),
+  );
 }
 
 const MEMORY_CURATION_INSTRUCTIONS = `
