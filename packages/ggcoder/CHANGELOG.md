@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.3.2
+
+### Patch Changes
+
+- Fix resuming the same Chat conversation after an agent handoff or compaction, including when switching between desktop and phone.
+  - @kenkaiiii/gg-ai@8.3.2
+  - @kenkaiiii/gg-agent@8.3.2
+  - @kenkaiiii/gg-core@8.3.2
+  - @kenkaiiii/gg-engine@8.3.2
+  - @kenkaiiii/gg-protocol@8.3.2
+
 ## 8.3.1
 
 ### Patch Changes
