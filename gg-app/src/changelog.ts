@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.158.1",
+    date: "2026-12-17",
+    items: [
+      "You can read the whole equation right in chat. I put the power back in `x²`, lined up fractions and brought back the arrows over vectors.",
+      "Spot your files at a glance again. I restored the missing colors and shapes on icons for `Docker Compose`, `VS Code`, `Godot` and more.",
+    ],
+  },
+  {
     version: "0.158.0",
     date: "2026-12-17",
     items: [
