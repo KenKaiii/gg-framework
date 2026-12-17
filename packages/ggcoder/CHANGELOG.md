@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.4.1
+
+### Patch Changes
+
+- Update the bundled guide to explain how chat displays equations, invalid TeX and file type icons.
+  - @kenkaiiii/gg-ai@8.4.1
+  - @kenkaiiii/gg-agent@8.4.1
+  - @kenkaiiii/gg-core@8.4.1
+  - @kenkaiiii/gg-engine@8.4.1
+  - @kenkaiiii/gg-protocol@8.4.1
+
 ## 8.4.0
 
 ### Minor Changes
