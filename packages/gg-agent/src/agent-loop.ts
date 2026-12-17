@@ -4,6 +4,7 @@ import {
   usesOpenAIResponses,
   EventStream,
   GGAIError,
+  ProviderError,
   ResponseStalledError,
   type Message,
   type ToolCall,
@@ -1829,7 +1830,8 @@ export async function* agentLoop(
         contentArr.some(
           (p) => p.type === "text" || p.type === "tool_call" || p.type === "server_tool_call",
         );
-      if (!hasActionableContent) {
+      // A completed hosted search is billable even when the answer is missing. Don't replay it.
+      if (!hasActionableContent && !response.usage.serverToolUse?.webSearchRequests) {
         if (emptyResponseRetries < MAX_EMPTY_RESPONSE_RETRIES) {
           emptyResponseRetries++;
           diag("retry", {
@@ -1875,6 +1877,14 @@ export async function* agentLoop(
       }
       if (response.usage.cacheWrite) {
         totalUsage.cacheWrite = (totalUsage.cacheWrite ?? 0) + response.usage.cacheWrite;
+      }
+
+      if (response.usage.serverToolUse) {
+        const totals = (totalUsage.serverToolUse ??= {});
+        for (const key of ["webSearchRequests", "webFetchRequests"] as const) {
+          const count = response.usage.serverToolUse[key];
+          if (count !== undefined) totals[key] = (totals[key] ?? 0) + count;
+        }
       }
 
       // Per-turn prompt-cache health. This is the evidence that decides
@@ -2086,6 +2096,7 @@ export async function* agentLoop(
       const preempt = new AbortController();
       const unsubscribeSteering = options.onSteeringAvailable?.(() => preempt.abort());
       const executionOptions: ToolBatchExecutionOptions = {
+        transportSessionId: options.transportSessionId,
         signal: options.signal,
         preemptSignal: options.onSteeringAvailable ? preempt.signal : undefined,
         maxToolResultChars: options.maxToolResultChars,
@@ -2122,6 +2133,16 @@ export async function* agentLoop(
       // abort. Persist paired results first, then leave approval to the host.
       if (executionResult.endRun) break;
       const toolsAborted = executionResult.aborted;
+      // Hand plan failures back to session recovery only after every tool call has a result.
+      const searchError = executionOptions.searchError;
+      if (
+        !toolsAborted &&
+        !executionResult.preempted &&
+        liveAccountId &&
+        searchError?.provider === options.provider
+      ) {
+        throw searchError;
+      }
 
       if (fatalToolArgumentError) {
         if (fatalToolArgumentRecoverable && !toolArgumentAutoContinueUsed) {
@@ -2284,6 +2305,8 @@ export interface ToolExecutionRecord {
 }
 
 interface ToolBatchExecutionOptions {
+  searchError?: ProviderError;
+  transportSessionId?: string;
   signal?: AbortSignal;
   /** Fires when a steering message preempts this batch (not the Stop button). */
   preemptSignal?: AbortSignal;
@@ -2422,6 +2445,7 @@ async function executeSingleToolCall(
         (s): s is AbortSignal => s !== undefined,
       );
       const ctx: ToolContext = {
+        transportSessionId: options.transportSessionId,
         signal: toolSignals.length === 1 ? toolTimeout : AbortSignal.any(toolSignals),
         toolCallId: toolCall.id,
         onUpdate: (update: unknown) => {
@@ -2499,6 +2523,14 @@ async function executeSingleToolCall(
             toolCall.name,
           );
         }
+      } else if (
+        toolCall.name === "web_search" &&
+        err instanceof ProviderError &&
+        err.provider === "openai"
+      ) {
+        options.searchError ??= err;
+        resultContent =
+          "Web search interrupted by a provider error. Retry the search after reconnecting.";
       } else {
         resultContent = redactValue(
           err instanceof Error ? err.message : String(err),

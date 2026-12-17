@@ -30,7 +30,7 @@ import {
   extractMediaPaths,
   type ImageAttachment,
 } from "@kenkaiiii/gg-engine/internal/utils/image.js";
-import type { AgentTool, AgentTurnTiming } from "@kenkaiiii/gg-agent";
+import type { AgentOptions, AgentTool, AgentTurnTiming } from "@kenkaiiii/gg-agent";
 import {
   buildSubAgentCompletionFollowUp,
   type SubAgentManager,
@@ -235,7 +235,7 @@ export interface AppProps {
   provider: Provider;
   model: string;
   tools: AgentTool[];
-  webSearch?: boolean;
+  webSearch?: AgentOptions["webSearch"];
   messages: Message[];
   maxTokens: number;
   thinking?: ThinkingLevel;
@@ -973,6 +973,7 @@ export function App(props: AppProps) {
       model: currentModel,
       tools: currentTools,
       webSearch: props.webSearch,
+      getTransportSessionId: () => sessionStatsRef.current.sessionId,
       maxTokens: props.maxTokens,
       supportsImages: getModel(currentModel)?.supportsImages ?? true,
       supportsVideo: getModelMedia(currentModel, activeAccountId, activeBaseUrl).supportsVideo,
@@ -2307,7 +2308,8 @@ export function App(props: AppProps) {
               next = prev.filter((t) => t.name !== "web_search");
             } else if (newProvider !== "anthropic" && !hasWebSearch) {
               // Switching FROM anthropic — add client-side web_search
-              next = [...prev, createWebSearchTool()];
+              const search = props.tools.find((tool) => tool.name === "web_search");
+              next = [...prev, search ?? createWebSearchTool()];
             }
             rebuildPromptWithTools(next);
             return next;
@@ -2419,6 +2421,7 @@ export function App(props: AppProps) {
       props.credentialsByProvider,
       props.authStorage,
       props.rebuildReadTool,
+      props.tools,
       replaceSystemPrompt,
     ],
   );

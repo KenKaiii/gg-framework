@@ -76,6 +76,7 @@ import {
   pruneClaudeCodeTranscriptsDaily,
 } from "./claude-code/transcripts.js";
 import {
+  runChatGPTWebSearch,
   runSideWebSearch,
   runSideWebSearchViaClaudeCode,
   SIDE_SEARCH_MODEL,
@@ -131,7 +132,6 @@ import {
 import {
   createSkillTool,
   createTools,
-  createWebSearchTool,
   type LspManager,
   type ProcessManager,
 } from "../tools/index.js";
@@ -610,7 +610,6 @@ export interface AgentSessionState {
 
 // ── Agent Session ──────────────────────────────────────────
 
-/** A prompt that asks for the live web (see AgentSession.attachWebSearchIfAsked). */
 /** True when the transcript holds a native (server-side) `web_search` call. */
 export function historyUsesNativeWebSearch(messages: readonly Message[]): boolean {
   for (const message of messages) {
@@ -963,7 +962,7 @@ export class AgentSession {
   private sessionPreview = "";
   /** Runtime conversation identity for provider transport headers. Transient
    *  children need one even though they intentionally have no persisted session. */
-  private readonly transportSessionId = crypto.randomUUID();
+  private transportSessionId = crypto.randomUUID();
   private sessionPath = "";
   private sessionHeader?: SessionHeader;
   private lastPersistedIndex = 0;
@@ -1717,18 +1716,15 @@ export class AgentSession {
     );
   }
 
-  /**
-   * Whether provider-native web search rides along with this request.
-   *
-   * Anthropic's `web_search_20250305` server tool costs ~2.5k prefix tokens on
-   * every request (count_tokens: 6,628 vs 4,098 for the GG prefix without it),
-   * yet web search is reached in ~6% of sessions — the reason the client tool
-   * is deferred everywhere else. So on a tiered Anthropic session it is only
-   * attached once the model has promoted `web_search` (tool_search or a direct
-   * call). The server tool is appended last, so the tool block stays
-   * append-only. Untiered sessions and other providers keep it always on.
-   */
   private nativeWebSearchOn(): boolean {
+    if (this.provider === "openai") {
+      return (
+        !!this.lastAccountId &&
+        this.settingsManager.get("networkMode") === "off" &&
+        !this.opts.withoutTools?.includes("web_search") &&
+        this.tools.some((t) => t.name === "web_search")
+      );
+    }
     if (this.provider !== "anthropic") return true;
     // Anthropic search runs inside the client web_search tool as a side
     // request (runSideWebSearch): its result pages cost 11–20k cache-write
@@ -1740,16 +1736,11 @@ export class AgentSession {
     return historyUsesNativeWebSearch(this.messages);
   }
 
-  /**
-   * A human prompt that plainly asks for the web gets native web search from
-   * its first request. Without this, an on-demand web_search costs an extra
-   * round trip (tool_search or a client search) before the native tool is
-   * attached — slower than the always-on tool it replaced for exactly the
-   * sessions that need it. Conservative on purpose: a miss only costs that
-   * one discovery turn, a false hit only the ~2.5k-token schema.
-   */
+  // Skip a discovery turn on explicit requests, without growing the prefix for ordinary chats.
   private attachWebSearchIfAsked(content: unknown): void {
-    if (this.provider !== "anthropic" || this.tools.some((t) => t.name === "web_search")) return;
+    if (this.provider !== "anthropic" && !(this.provider === "openai" && this.lastAccountId))
+      return;
+    if (this.tools.some((t) => t.name === "web_search")) return;
     const text =
       typeof content === "string"
         ? content
@@ -1760,10 +1751,14 @@ export class AgentSession {
               )
               .join(" ")
           : "";
-    if (WEB_INTENT.test(text)) this.promoteDeferredBuiltin("web_search");
+    if (WEB_INTENT.test(text) || /\bweb_search\b/i.test(text))
+      this.promoteDeferredBuiltin("web_search");
   }
 
   private async runSideWebSearch(request: SideSearchRequest): Promise<SideSearchResult | null> {
+    if (this.provider === "openai") {
+      return runChatGPTWebSearch(request, this.model, this.authStorage, this.baseUrl);
+    }
     if (this.provider !== "anthropic") return null;
     const claudeCode = await this.claudeCodeProcess();
     if (claudeCode) return await runSideWebSearchViaClaudeCode(request, claudeCode);
@@ -2217,7 +2212,8 @@ export class AgentSession {
     this.messages.push(userMessage);
     await this.persistMessage(userMessage);
     this.lastPersistedIndex = this.messages.length;
-    if (provenance.source === "human") this.attachWebSearchIfAsked(content);
+    if (provenance.source === "human" && !options.disableTools)
+      this.attachWebSearchIfAsked(content);
 
     await this.runLoop(options);
   }
@@ -2240,7 +2236,7 @@ export class AgentSession {
     await this.adoptDeferredCheckpointBeforePrompt();
     const parts = this.buildAttachmentParts(text, attachments);
     if (parts.length === 0) return;
-    this.attachWebSearchIfAsked(text);
+    if (!options.disableTools) this.attachWebSearchIfAsked(text);
     const userMessage: Message = {
       role: "user",
       content: parts,
@@ -3614,25 +3610,6 @@ export class AgentSession {
       this.appendModelSwitchNote(prevModel, prevProvider);
     }
 
-    // Update provider-specific tools when provider changes
-    if (provider && provider !== prevProvider) {
-      // The client web_search tool serves every provider (on Anthropic it
-      // runs the native search as a side request), so a switch only adds it
-      // when an untiered session lacks it.
-      const hasWebSearch = this.tools.some((t) => t.name === "web_search");
-      if (!this.deferredBuiltinToolNames.includes("web_search") && !hasWebSearch) {
-        this.tools.push(
-          createWebSearchTool(
-            () => ({
-              mode: this.settingsManager.get("networkMode"),
-              allow: this.settingsManager.get("networkAllow"),
-            }),
-            (request) => this.runSideWebSearch(request),
-          ),
-        );
-      }
-    }
-
     // Reconnect MCP servers ONLY when the Z.AI server set flips on or off
     // (GLM-5.3 ↔ anything else) — every other switch keeps the identical set.
     // Skipping the dispose/reconnect there avoids tearing down a live stdio
@@ -4215,6 +4192,7 @@ export class AgentSession {
     // cycle — the stream of 3-line "## Who you are … Ken Kai" sessions that
     // polluted the project's session list.
     if (this.opts.transient) {
+      this.transportSessionId = crypto.randomUUID();
       this.sessionId = "";
       this.conversationId = "";
       this.checkpointGeneration = 0;

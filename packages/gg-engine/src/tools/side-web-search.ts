@@ -1,16 +1,23 @@
 import { stream, type ServerToolDefinition, type Usage } from "@kenkaiiii/gg-ai";
+import { getAuthStorageKeys, type AuthStorage } from "@kenkaiiii/gg-core";
 import { claudeCodeComplete, type ClaudeCodeProcess } from "../core/claude-code/complete.js";
+import { assistantText } from "../core/claude-code/events.js";
+import { checkUrlPolicy, withNetworkPolicy, type GetNetworkPolicy } from "../core/network-guard.js";
+import { awaitWithSignal, passesDomainFilters } from "./web-search.js";
 
 export interface SideSearchRequest {
+  transportSessionId?: string;
   query: string;
   maxResults: number;
   includeDomains: string[];
   excludeDomains: string[];
   timeRange?: "day" | "week" | "month" | "year";
   signal: AbortSignal;
+  getNetworkPolicy?: GetNetworkPolicy;
 }
 
 export interface SideSearchResult {
+  engine?: "anthropic" | "openai";
   text: string;
   usage: Usage;
   model: string;
@@ -61,6 +68,7 @@ export function formatSideSearch(
   hits: WebSearchHit[],
   summary: string,
   maxResults: number,
+  provider: "Anthropic" | "OpenAI" = "Anthropic",
 ): string {
   const shown = hits.slice(0, maxResults);
   let out = `Web search results for: "${query}"\n\n`;
@@ -73,8 +81,153 @@ export function formatSideSearch(
       trimmed.length > SUMMARY_MAX_CHARS ? `${trimmed.slice(0, SUMMARY_MAX_CHARS)}…` : trimmed;
     out += `\nSummary of the results:\n${capped}\n`;
   }
-  out += `\n(${shown.length} results via Anthropic web search; open a page with web_fetch for details)`;
+  out += `\n(${shown.length} results via ${provider} web search; open a page with web_fetch for details)`;
   return out;
+}
+
+const endpoint = "https://api.openai.com/v1/responses";
+const MAX_NATIVE_LOOKUPS = 100;
+interface NativeLookup {
+  result: Promise<SideSearchResult | null>;
+  controller: AbortController;
+  waiters: number;
+  charged: boolean;
+  expiresAt: number;
+}
+const lookups = new Map<string, NativeLookup>();
+
+async function sharedLookup(
+  request: SideSearchRequest,
+  key: string,
+  run: (signal: AbortSignal) => Promise<SideSearchResult | null>,
+) {
+  const now = Date.now();
+  for (const [id, lookup] of lookups) {
+    if (lookup.expiresAt <= now) lookups.delete(id);
+  }
+  let lookup = lookups.get(key);
+  if (!lookup) {
+    if (lookups.size >= MAX_NATIVE_LOOKUPS) {
+      const oldest = [...lookups].find(([, entry]) => entry.waiters === 0);
+      if (!oldest) return run(request.signal);
+      lookups.delete(oldest[0]);
+    }
+    const controller = new AbortController();
+    lookup = {
+      controller,
+      waiters: 0,
+      charged: false,
+      expiresAt: Infinity,
+      result: run(controller.signal),
+    };
+    lookups.set(key, lookup);
+  }
+  lookup.waiters++;
+  try {
+    const value = await awaitWithSignal(lookup.result, request.signal);
+    request.signal.throwIfAborted();
+    if (!value || checkUrlPolicy(endpoint, request.getNetworkPolicy)) return null;
+    // A shared response represents one provider charge, even for concurrent callers.
+    if (lookup.charged) return { ...value, usage: { inputTokens: 0, outputTokens: 0 } };
+    lookup.charged = true;
+    lookup.expiresAt = Date.now() + 60_000;
+    return value;
+  } finally {
+    if (--lookup.waiters === 0 && !lookup.charged) {
+      lookup.controller.abort();
+      lookups.delete(key);
+    }
+  }
+}
+
+export async function runChatGPTWebSearch(
+  request: SideSearchRequest,
+  model: string,
+  auth: Pick<AuthStorage, "resolveCredentials">,
+  baseUrl?: string,
+): Promise<SideSearchResult | null> {
+  request.signal.throwIfAborted();
+  if (checkUrlPolicy(endpoint, request.getNetworkPolicy)) return null;
+  // Resolve on each search: the plan can run out and switch to a metered key mid-session.
+  const creds = await auth.resolveCredentials("openai", {
+    storageKeys: getAuthStorageKeys("openai", model),
+  });
+  const base = baseUrl ?? creds.baseUrl;
+  if (!creds.accountId || (base && `${base.replace(/\/+$/, "")}/responses` !== endpoint))
+    return null;
+
+  request.signal.throwIfAborted();
+  if (checkUrlPolicy(endpoint, request.getNetworkPolicy)) return null;
+  const accountId = creds.accountId;
+  const run = (signal: AbortSignal) =>
+    fetchChatGPTSearch({ ...request, signal }, model, accountId, creds.accessToken);
+  if (!request.transportSessionId) return run(request.signal);
+  const key = JSON.stringify([
+    request.transportSessionId,
+    accountId,
+    model,
+    request.query,
+    request.includeDomains,
+    request.excludeDomains,
+    request.timeRange,
+    request.maxResults,
+    request.getNetworkPolicy?.(),
+  ]);
+  return sharedLookup(request, key, run);
+}
+
+async function fetchChatGPTSearch(
+  request: SideSearchRequest,
+  model: string,
+  accountId: string,
+  apiKey: string,
+): Promise<SideSearchResult | null> {
+  const { includeDomains, excludeDomains, timeRange, maxResults } = request;
+  const filters = includeDomains.length
+    ? { allowed_domains: includeDomains }
+    : excludeDomains.length
+      ? { blocked_domains: excludeDomains }
+      : undefined;
+  const recency = timeRange ? ` Prefer results from the past ${timeRange}.` : "";
+  const response = await withNetworkPolicy(
+    endpoint,
+    request.getNetworkPolicy,
+    AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
+    async (signal) =>
+      stream({
+        provider: "openai",
+        model,
+        apiKey,
+        accountId,
+        transportSessionId: request.transportSessionId,
+        messages: [
+          {
+            role: "user",
+            content:
+              `Search the web once for: ${request.query}${recency}\n\n` +
+              `Summarize the relevant facts in at most 150 words. Cite up to ${maxResults} sources inline with Markdown links.`,
+          },
+        ],
+        thinking: "low",
+        serverTools: [{ type: "web_search", name: "web_search", filters }],
+        toolChoice: "required",
+        signal,
+      }).response,
+  );
+  if (response.stopReason !== "end_turn" || !response.webSearchSources?.length) return null;
+  const hits = response.webSearchSources.filter(
+    (hit) =>
+      /^https?:\/\//i.test(hit.url) && URL.canParse(hit.url) && passesDomainFilters(hit, request),
+  );
+  if (!hits.length) return null;
+  // A generated summary can link to pages missing from the provider's source list.
+  const summary = filters ? "" : assistantText(response.message.content);
+  return {
+    engine: "openai",
+    text: formatSideSearch(request.query, hits, summary, maxResults, "OpenAI"),
+    usage: response.usage,
+    model,
+  };
 }
 
 export async function runSideWebSearch(

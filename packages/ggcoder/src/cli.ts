@@ -98,6 +98,7 @@ import {
   loadSavedSettings,
   projectScopeAllowed,
 } from "@kenkaiiii/gg-engine/internal/config.js";
+import { SettingsManager } from "@kenkaiiii/gg-engine/internal/core/settings-manager.js";
 import { initLogger } from "@kenkaiiii/gg-engine/internal/core/logger.js";
 import { liveGoalDirs } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import { trashFor } from "@kenkaiiii/gg-engine/internal/core/trash.js";
@@ -108,6 +109,7 @@ import { buildSystemPrompt } from "@kenkaiiii/gg-engine/internal/system-prompt.j
 import { PROMPT_COMMANDS } from "@kenkaiiii/gg-engine/internal/core/prompt-commands.js";
 import { matchPromptCommand } from "@kenkaiiii/gg-engine/internal/core/prompt-command-expansion.js";
 import { createTools } from "@kenkaiiii/gg-engine/internal/tools/index.js";
+import { runChatGPTWebSearch } from "@kenkaiiii/gg-engine/internal/tools/side-web-search.js";
 import { cleanupToolOutputs } from "@kenkaiiii/gg-engine/internal/tools/overflow.js";
 import { pruneDiagnosticsRecords } from "@kenkaiiii/gg-engine/internal/core/internal-diagnostics.js";
 import {
@@ -671,6 +673,8 @@ async function runInkTUI(opts: {
   const checkpointRef: { current: CheckpointStore | null } = { current: null };
   const onPreFileMutation = (filePath: string): Promise<void> =>
     checkpointRef.current?.recordPreMutation(filePath) ?? Promise.resolve();
+  const settings = new SettingsManager(paths.settingsFile);
+  await settings.load();
   let activeProvider = provider;
   let activeModel = model;
   let activeThinkingLevel = opts.thinkingLevel;
@@ -697,6 +701,12 @@ async function runInkTUI(opts: {
       allowOutsideWorkspaceWrites: opts.allowOutsideWorkspaceWrites ?? false,
     }),
     authStorage,
+    getNetworkPolicy: () => ({
+      mode: settings.get("networkMode"),
+      allow: settings.get("networkAllow"),
+    }),
+    sideWebSearch: async (request) =>
+      activeProvider === "openai" ? runChatGPTWebSearch(request, activeModel, authStorage) : null,
     onEnterPlan: (reason) => planToolCallbacks.onEnterPlan?.(reason),
     onExitPlan: (planPath) =>
       planToolCallbacks.onExitPlan?.(planPath) ?? Promise.resolve("Plan review is unavailable."),
@@ -1029,7 +1039,7 @@ async function runInkTUI(opts: {
     provider,
     model,
     tools,
-    webSearch: true,
+    webSearch: () => activeProvider !== "openai" || settings.get("networkMode") === "off",
     messages,
     version: CLI_VERSION,
     maxTokens: 16384,

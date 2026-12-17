@@ -394,6 +394,72 @@ describe("streamOpenAIResponses", () => {
     },
   );
 
+  it("keeps hosted search outside the plan namespace and ranks citations ahead of other sources", async () => {
+    const filters = { allowed_domains: ["example.com"] };
+    const search = {
+      type: "web_search_call",
+      id: "ws_1",
+      status: "completed",
+      action: {
+        type: "search",
+        sources: [{ url: "https://example.com/extra" }, { url: "https://example.com/docs" }],
+      },
+    };
+    const message = {
+      type: "message",
+      id: "msg_1",
+      content: [
+        {
+          type: "output_text",
+          annotations: [{ type: "url_citation", url: "https://example.com/docs", title: "Docs" }],
+        },
+      ],
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      createSseResponse([
+        { type: "response.output_item.done", item: search },
+        { type: "response.completed", response: { output: [search, message] } },
+      ]),
+    );
+    const response = await streamOpenAIResponses({
+      provider: "openai",
+      model: "gpt-6.3-astra",
+      apiKey: "token",
+      accountId: "acct",
+      messages: [{ role: "user", content: "find the docs" }],
+      serverTools: [{ type: "web_search", name: "web_search", filters }],
+      toolChoice: "required",
+      fetch,
+    }).response;
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+    expect(body.tools).toEqual([{ type: "web_search", filters }]);
+    expect(body.tool_choice).toBe("required");
+    expect(body.include).toContain("web_search_call.action.sources");
+    expect(response.webSearchSources).toEqual([
+      { title: "Docs", url: "https://example.com/docs" },
+      { title: "https://example.com/extra", url: "https://example.com/extra" },
+    ]);
+    expect(response.usage.serverToolUse).toEqual({ webSearchRequests: 1 });
+  });
+
+  it.each(["plan", "key"])("does not attach hosted search to ordinary %s turns", async (route) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      createSseResponse([{ type: "response.completed", response: {} }]),
+    );
+    await streamOpenAIResponses({
+      provider: "openai",
+      model: "gpt-6.3-astra",
+      apiKey: "token",
+      accountId: route === "plan" ? "acct" : undefined,
+      messages: [{ role: "user", content: "hello" }],
+      webSearch: true,
+      fetch,
+    }).response;
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+    expect(body.tools).toBeUndefined();
+    expect(body.include).not.toContain("web_search_call.action.sources");
+  });
+
   it("sends the ChatGPT plan request to the public Responses API with GG Coder's own identity", async () => {
     vi.stubGlobal(
       "fetch",
@@ -1993,4 +2059,391 @@ describe("ChatGPT plan: what the plan doesn't include", () => {
     });
     await expect(result.response).rejects.toMatchObject({ message: "Nope." });
   });
+});
+
+describe("inline ChatGPT web search", () => {
+  const tools = ["read", "web_search", "edit"].map((name) => ({
+    name,
+    description: name,
+    parameters: z.object({}),
+  }));
+  const options = {
+    provider: "openai" as const,
+    model: "gpt-6.2-sol",
+    apiKey: "test",
+    accountId: "plan",
+    tools,
+    webSearch: true,
+    messages: [],
+  };
+
+  it("replaces only the live search schema and re-evaluates the route on each request", async () => {
+    const fetch = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+      createSseResponse([{ type: "response.completed", response: {} }]),
+    );
+    for (const change of [
+      {},
+      { accountId: undefined },
+      { baseUrl: "https://gateway.example/v1" },
+      { prewarm: true },
+      { webSearch: false },
+      { toolChoice: "none" as const },
+      { tools: [tools[0]!], deferredTools: tools },
+    ]) {
+      await streamOpenAIResponses({ ...options, ...change, fetch }).response;
+    }
+    const [plan, ...others] = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(plan.tool_choice).toBe("auto");
+    expect(plan.tools).toMatchObject([
+      { type: "namespace", name: "gg", tools: [{ name: "read" }, { name: "edit" }] },
+      { type: "web_search" },
+    ]);
+    expect(plan.include).toContain("web_search_call.action.sources");
+    for (const body of others)
+      expect(body.tools).not.toContainEqual(expect.objectContaining({ type: "web_search" }));
+    expect(others[0].tools.map((t: { name: string }) => t.name)).toEqual([
+      "read",
+      "web_search",
+      "edit",
+    ]);
+    expect(tools.map((t) => t.name)).toEqual(["read", "web_search", "edit"]);
+  });
+});
+
+describe("hosted search stream", () => {
+  const plan = {
+    provider: "openai" as const,
+    model: "gpt-6.2-sol",
+    apiKey: "test",
+    accountId: "acct",
+    messages: [],
+    webSearch: true,
+    tools: [{ name: "web_search", description: "Search", parameters: z.object({}) }],
+  };
+  const ref = { type: "url_citation", title: "Node docs", url: "https://nodejs.org/en/docs" };
+  const action = {
+    type: "web_search_call",
+    id: "ws_1",
+    status: "completed",
+    action: { type: "search", queries: ["node docs"] },
+  };
+  const done = (item: unknown) => ({ type: "response.output_item.done", item });
+  const completed = (...output: unknown[]) => ({
+    type: "response.completed",
+    response: { output },
+  });
+  const reasoning = (id: string) => ({
+    type: "reasoning",
+    id,
+    encrypted_content: "encrypted",
+    summary: [],
+  });
+
+  it("keeps streamed citations with empty terminal output, without replaying orphan reasoning", async () => {
+    const message = {
+      type: "message",
+      id: "m",
+      content: [{ type: "output_text", text: "Answer.", annotations: [ref] }],
+    };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        createSseResponse([
+          done(reasoning("rs_search")),
+          done(action),
+          done(reasoning("rs_answer")),
+          { type: "response.output_item.added", item: { type: "message", id: "m" } },
+          { type: "response.output_text.delta", item_id: "m", delta: "Answer" },
+          { type: "response.output_text.annotation.added", item_id: "m", annotation: ref },
+          done(message),
+          completed(),
+        ]),
+      )
+      .mockResolvedValueOnce(createSseResponse([completed()]));
+    const stream = streamOpenAIResponses({ ...plan, fetch });
+    const events = [];
+    for await (const event of stream) events.push(event);
+    const response = await stream.response;
+    const text = `Answer. [Node docs](${ref.url})`;
+    expect(
+      events
+        .filter((e) => e.type === "text_delta")
+        .map((e) => e.text)
+        .join(""),
+    ).toBe(text);
+    expect(events.filter((e) => e.type === "server_toolcall")).toEqual([
+      { type: "server_toolcall", name: "web_search", id: "ws_1", input: { query: "node docs" } },
+    ]);
+    expect(response.message.content).toEqual([
+      { type: "raw", data: reasoning("rs_answer") },
+      { type: "text", text },
+    ]);
+    expect(response.stopReason).toBe("end_turn");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await streamOpenAIResponses({
+      ...plan,
+      fetch,
+      messages: [response.message, { role: "user", content: "more" }],
+    }).response;
+    expect(JSON.parse(fetch.mock.calls[1][1].body).input).toEqual([
+      reasoning("rs_answer"),
+      expect.objectContaining({
+        type: "message",
+        content: [{ type: "output_text", text, annotations: [] }],
+      }),
+      expect.objectContaining({ role: "user" }),
+    ]);
+  });
+
+  it("keeps citations on the right message across reasoning, searches and a client call", async () => {
+    const first = {
+      type: "message",
+      id: "m1",
+      content: [{ type: "output_text", text: "First.", annotations: [ref] }],
+    };
+    const other = { ...ref, title: "More", url: "https://example.org/more" };
+    const second = {
+      type: "message",
+      id: "m2",
+      content: [{ type: "output_text", text: "Second." }],
+    };
+    const call = { type: "function_call", id: "fc", call_id: "c", name: "read", arguments: "{}" };
+    const items = [
+      action,
+      first,
+      reasoning("rs_search"),
+      { ...action, id: "ws_2" },
+      second,
+      reasoning("rs_read"),
+      call,
+    ];
+    const stream = streamOpenAIResponses({
+      ...plan,
+      fetch: async () =>
+        createSseResponse([
+          { type: "response.output_text.annotation.added", item_id: "m2", annotation: other },
+          ...items.map(done),
+          completed(...items),
+        ]),
+    });
+    let streamed = "";
+    for await (const event of stream) if (event.type === "text_delta") streamed += event.text;
+    const a = `First. [Node docs](${ref.url})`;
+    const b = `Second. [More](${other.url})`;
+    expect(streamed).toBe(a + b);
+    expect((await stream.response).message.content).toEqual([
+      { type: "text", text: a },
+      { type: "text", text: b },
+      { type: "raw", data: reasoning("rs_read") },
+      expect.objectContaining({ type: "tool_call", name: "read" }),
+    ]);
+  });
+
+  it.each(["message", "function_call"])(
+    "pairs terminal-only search reasoning before a %s",
+    async (type) => {
+      const before = reasoning("rs_search");
+      const after = reasoning("rs_next");
+      const next =
+        type === "message"
+          ? { type, id: "m", content: [{ type: "output_text", text: "Answer" }] }
+          : { type, id: "fc", call_id: "c", name: "read", arguments: "{}" };
+      const response = await streamOpenAIResponses({
+        ...plan,
+        fetch: async () =>
+          createSseResponse([
+            done(before),
+            done(after),
+            done(next),
+            completed(before, action, after, next),
+          ]),
+      }).response;
+      expect(response.message.content).toEqual([
+        { type: "raw", data: after },
+        expect.objectContaining({ type: type === "message" ? "text" : "tool_call" }),
+      ]);
+    },
+  );
+
+  it("merges final-only text, opened pages, actions and safe annotations without duplicate links", async () => {
+    const text = `See [Node docs](${ref.url})`;
+    const opened = {
+      ...action,
+      id: "ws_2",
+      action: { type: "open_page", url: "https://example.org/path" },
+    };
+    const bad = [
+      "data:text/plain,bad",
+      "https://user:pass@example.org/",
+      "javascript:bad",
+      "https://",
+      "https://bad.example/\nx",
+    ];
+    const message = {
+      id: "m",
+      type: "message",
+      content: [
+        {
+          type: "output_text",
+          text,
+          annotations: [
+            ref,
+            { ...ref, url: `${ref.url}?utm_source=chatgpt.com` },
+            ...bad.map((url) => ({ ...ref, url })),
+          ],
+        },
+      ],
+    };
+    const stream = streamOpenAIResponses({
+      ...plan,
+      fetch: async () =>
+        createSseResponse([
+          done(action),
+          done(opened),
+          completed(
+            {
+              ...action,
+              action: {
+                type: "search",
+                sources: [{ url: ref.url }, { url: "javascript:alert(1)" }],
+              },
+            },
+            opened,
+            message,
+          ),
+        ]),
+    });
+    const events = [];
+    for await (const e of stream) events.push(e);
+    const response = await stream.response;
+    expect(response.webSearchSources).toEqual([
+      { title: "Node docs", url: ref.url },
+      { title: opened.action.url, url: opened.action.url },
+    ]);
+    expect(events.filter((e) => e.type === "server_toolcall")).toHaveLength(2);
+    expect(response.usage.serverToolUse).toEqual({ webSearchRequests: 2 });
+    expect(response.message.content).toEqual([{ type: "text", text }]);
+  });
+
+  it("links annotation-only streams without inventing a billed search", async () => {
+    const response = await streamOpenAIResponses({
+      ...plan,
+      fetch: async () =>
+        createSseResponse([
+          { type: "response.output_text.annotation.added", item_id: "m", annotation: ref },
+          done({ type: "message", id: "m", content: [{ type: "output_text", text: "Answer" }] }),
+          completed(),
+        ]),
+    }).response;
+    expect(response.webSearchSources).toEqual([{ title: "Node docs", url: ref.url }]);
+    expect(response.usage.serverToolUse).toBeUndefined();
+    expect(response.message.content).toEqual([
+      { type: "text", text: `Answer [Node docs](${ref.url})` },
+    ]);
+  });
+});
+
+describe("hosted search rejection", () => {
+  const rejected = {
+    code: "subscription_sharing_unsupported_capability",
+    param: "web_search",
+    message: "web_search is not supported",
+  };
+  const options = {
+    provider: "openai" as const,
+    model: "gpt-6.2-sol",
+    apiKey: "test",
+    accountId: "acct",
+    messages: [],
+    webSearch: true,
+    tools: [{ name: "web_search", description: "Search", parameters: z.object({}) }],
+  };
+  it.each(["http", "failed", "chunk"])(
+    "recovers once before output (%s) and remembers only this route",
+    async (mode) => {
+      const transportSessionId = `rejected-${mode}`;
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          mode === "http"
+            ? new Response(JSON.stringify({ error: rejected }), { status: 400 })
+            : createSseResponse([
+                { type: "response.created" },
+                mode === "failed"
+                  ? { type: "response.failed", response: { error: rejected } }
+                  : { type: "error", ...rejected },
+              ]),
+        )
+        .mockImplementation(async () =>
+          createSseResponse([{ type: "response.completed", response: {} }]),
+        );
+      const opts = { ...options, transportSessionId, fetch };
+      for (const changes of [
+        {},
+        {},
+        { accountId: "other" },
+        { model: "gpt-6.3-astra" },
+        { transportSessionId: transportSessionId + "2" },
+      ]) {
+        await streamOpenAIResponses({ ...opts, ...changes }).response;
+      }
+      expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body).tools[0].type)).toEqual([
+        "web_search",
+        "namespace",
+        "namespace",
+        "web_search",
+        "web_search",
+        "web_search",
+      ]);
+      const fallback = JSON.parse(fetch.mock.calls[1][1].body);
+      expect(fallback.tools).toMatchObject([{ name: "gg", tools: [{ name: "web_search" }] }]);
+      expect(fallback.include).toEqual(["reasoning.encrypted_content"]);
+      await expect(
+        streamOpenAIResponses({
+          ...opts,
+          tools: [],
+          serverTools: [{ name: "web_search", type: "web_search" }],
+          toolChoice: "required",
+        }).response,
+      ).rejects.toThrow(/unavailable/);
+      expect(fetch).toHaveBeenCalledTimes(6);
+    },
+  );
+  it.each([401, 403, 429, 500, 400])(
+    "doesn't retry access, quota, server or unrelated failures (%i)",
+    async (status) => {
+      const error =
+        status === 400
+          ? { code: "subscription_sharing_unsupported_capability", param: "service_tier" }
+          : rejected;
+      const fetch = vi.fn(async () => new Response(JSON.stringify({ error }), { status }));
+      await expect(streamOpenAIResponses({ ...options, fetch }).response).rejects.toThrow();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+  it.each(["partial", "aborted", "quota", "second rejection"])(
+    "doesn't replay %s",
+    async (reason) => {
+      const ac = new AbortController();
+      const fetch = vi.fn(async () => {
+        if (reason === "aborted") ac.abort();
+        return createSseResponse([
+          ...(reason === "partial"
+            ? [{ type: "response.output_text.delta", item_id: "m", delta: "partial" }]
+            : []),
+          {
+            type: "error",
+            error:
+              reason === "quota"
+                ? { ...rejected, code: "subscription_sharing_usage_limit_exceeded" }
+                : rejected,
+          },
+        ]);
+      });
+      await expect(
+        streamOpenAIResponses({ ...options, signal: ac.signal, fetch }).response,
+      ).rejects.toThrow();
+      expect(fetch).toHaveBeenCalledTimes(reason === "second rejection" ? 2 : 1);
+    },
+  );
 });

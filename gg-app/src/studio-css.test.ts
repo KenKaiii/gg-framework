@@ -72,6 +72,13 @@ describe("Studio window", () => {
     expect(previewCss.match(/^\.pv \{/gm)).toHaveLength(1);
   });
 
+  it("keeps sidebar rows the same width across modes without disabling scrolling", () => {
+    const list = ":is(.slist, .play-side) > .side-scroll";
+    expect(ruleBody(studioCss, ".side-scroll")).toMatch(/overflow-y:\s*auto/);
+    expect(ruleBody(studioCss, list)).toMatch(/scrollbar-width:\s*none/);
+    expect(ruleBody(studioCss, `${list}::-webkit-scrollbar`)).toMatch(/display:\s*none/);
+  });
+
   it("keeps the frosted title row out of the mount dissolve when the sidebar toggles", () => {
     const heads = ruleBody(
       studioCss,

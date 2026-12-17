@@ -59,6 +59,7 @@ The session sidebar, top to bottom:
 - The mode's name sits in the title row, just right of the sidebar toggle: **GG Home**, **GG Coder**, **GG Chat**, **GG Goals**, **GG Motion** or **GG Play**. The animated GG face stays on the **GG Home** button in the rail. In a very narrow window it hides while the sidebar is hidden, to leave room for the session's title.
 - At the top, a **New** row named for the mode (**New session**, **New chat**, **New goal**, **New video** or, in Play, **New channel**) with its shortcut, Cmd/Ctrl+N, shown on the right. It does what the rail's **+** does, and is highlighted on the new-session page. With the sidebar hidden, use the **+** on the icon rail; a window too narrow for the rail has the same **+** in its title row.
 - Under it, a **Search** field (**Search sessions**; **Search channels and coders** in Play), always open, with Cmd/Ctrl+K shown on the right until you type. It filters projects and sessions by name. Cmd/Ctrl+K jumps to it from anywhere, showing the sidebar first if it's hidden. Escape clears it, and a second Escape leaves the field.
+- Scroll the list with a mouse wheel or trackpad. The scrollbar stays hidden so the rows keep the same width when you switch modes.
 - What follows depends on the mode picked on the icon rail, or the open session's mode:
   - **Chat**: **Chats**, your chats newest first.
   - **Goal**: **Goals**, by name, each with its state (working, needs you, done).

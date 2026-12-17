@@ -309,6 +309,7 @@ export interface StreamResponse {
   message: AssistantMessage;
   stopReason: StopReason;
   usage: Usage;
+  webSearchSources?: { title: string; url: string }[];
 }
 
 export interface Usage {
@@ -385,7 +386,7 @@ export interface StreamOptions {
    *  - Anthropic: server tool `web_search_20250305`
    *  - Moonshot: `builtin_function` `$web_search`
    *  - GLM: web search via MCP servers (not inline — this flag is a no-op)
-   *  - OpenAI/Codex: not supported (Chat Completions / Codex APIs lack web search) */
+   *  - OpenAI: replace a live web_search function on the first-party ChatGPT plan */
   webSearch?: boolean;
   /** Enable server-side compaction (Anthropic only, beta). Automatically
    *  summarizes earlier context when approaching the context window limit. */

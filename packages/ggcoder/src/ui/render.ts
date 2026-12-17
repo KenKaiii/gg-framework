@@ -3,7 +3,7 @@ import wrapAnsi from "wrap-ansi";
 import { log } from "@kenkaiiii/gg-core";
 import { render, type Instance as InkInstance } from "ink";
 import type { Message, Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
-import type { AgentTool } from "@kenkaiiii/gg-agent";
+import type { AgentOptions, AgentTool } from "@kenkaiiii/gg-agent";
 import type { ProcessManager } from "@kenkaiiii/gg-engine/internal/core/process-manager.js";
 import type { SubAgentManager } from "@kenkaiiii/gg-engine/internal/core/subagent-manager.js";
 import type { MCPClientManager } from "@kenkaiiii/gg-engine/internal/core/mcp/index.js";
@@ -41,7 +41,7 @@ export interface RenderAppConfig {
   provider: Provider;
   model: string;
   tools: AgentTool[];
-  webSearch?: boolean;
+  webSearch?: AgentOptions["webSearch"];
   messages: Message[];
   maxTokens: number;
   thinking?: ThinkingLevel;

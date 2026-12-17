@@ -32,6 +32,7 @@ export type ToolExecuteResult = string | StructuredToolResult;
 // ── Tool Context ────────────────────────────────────────────
 
 export interface ToolContext {
+  transportSessionId?: string;
   signal: AbortSignal;
   toolCallId: string;
   onUpdate?: (update: unknown) => void;

@@ -75,6 +75,8 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 - Click **Connect** on the OpenAI row, then Connect on the **Continue with ChatGPT** card and click **Continue with ChatGPT**.
 - After your first sign-in on this computer, a window titled "You're using your ChatGPT plan" appears, with **Manage usage** (opens ChatGPT's usage settings, where you can set a limit for GG Coder) and **Got it**.
 - While an OpenAI model is in use on the plan, the Model panel shows "Using ChatGPT plan · **Manage usage**".
+- On a ChatGPT plan, ask to search the web and your selected model can search and answer in one streamed request, with clickable sources. If the model rejects native search, GG Coder uses its built-in search instead. OpenAI API keys use the built-in search directly.
+- A filtered search can still run separately. GG Coder can reuse an identical separate lookup for up to 60 seconds in the same session. It doesn't cache searches the model runs inside an answer.
 
 ## When plan usage runs out
 

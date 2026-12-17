@@ -3524,3 +3524,127 @@ describe("null arguments from strict sampling", () => {
     expect(received).toEqual([{ cursor: null }]);
   });
 });
+
+it("counts hosted search usage without dispatching the matching local tool", async () => {
+  const execute = vi.fn(() => "local");
+  const real = await vi.importActual<{ stream: typeof stream }>("@kenkaiiii/gg-ai");
+  mockStream.mockReset().mockImplementationOnce(real.stream);
+  const item = {
+    type: "web_search_call",
+    id: "ws",
+    status: "completed",
+    action: { type: "search", query: "node" },
+  };
+  const chunks = [
+    { type: "response.output_item.done", item },
+    {
+      type: "response.output_item.done",
+      item: {
+        type: "message",
+        id: "m",
+        content: [
+          {
+            type: "output_text",
+            text: "Docs",
+            annotations: [{ type: "url_citation", url: "https://nodejs.org/docs", title: "Node" }],
+          },
+        ],
+      },
+    },
+    {
+      type: "response.completed",
+      response: { output: [item], usage: { input_tokens: 4, output_tokens: 2 } },
+    },
+  ];
+  const fetch = vi.fn<typeof globalThis.fetch>(
+    async () =>
+      new Response(chunks.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""), {
+        headers: { "content-type": "text/event-stream" },
+      }),
+  );
+  const { result, events } = await collectLoop([{ role: "user", content: "Search the web" }], {
+    provider: "openai",
+    model: "gpt-6.2-sol",
+    accountId: "acct",
+    apiKey: "mock",
+    fetch,
+    webSearch: true,
+    tools: [{ name: "web_search", description: "search", parameters: emptyParams, execute }],
+  });
+  expect(events).toContainEqual({
+    type: "server_tool_call",
+    id: "ws",
+    name: "web_search",
+    input: { query: "node" },
+  });
+  expect(result.totalUsage.serverToolUse).toEqual({ webSearchRequests: 1 });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).tools).toEqual([
+    { type: "web_search" },
+  ]);
+  expect(result.message.content).toEqual([
+    { type: "text", text: "Docs [Node](https://nodejs.org/docs)" },
+  ]);
+  expect(mockStream).toHaveBeenCalledTimes(1);
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("accounts for a completed hosted search without replaying a missing answer", async () => {
+  const usage = { inputTokens: 8, outputTokens: 2, serverToolUse: { webSearchRequests: 1 } };
+  mockStream.mockReset().mockReturnValueOnce({
+    ...mockOkResult(""),
+    response: Promise.resolve(makeResponse("", "end_turn", usage)),
+  } as unknown as ReturnType<typeof stream>);
+  const messages: Message[] = [{ role: "user", content: "search" }];
+  const { events, result } = await collectLoop(messages, {
+    provider: "openai",
+    model: "gpt-6.2-sol",
+    tools: [],
+    apiKey: "mock",
+  });
+  expect(mockStream).toHaveBeenCalledOnce();
+  expect(result.totalUsage).toMatchObject(usage);
+  expect(events).toContainEqual({ type: "truncated", reason: "empty_response", continued: false });
+  expect(messages).toHaveLength(1);
+});
+
+it.each([401, 429])(
+  "preserves search result pairing before propagating a plan failure (%i)",
+  async (statusCode) => {
+    const error = new ProviderError(
+      "openai",
+      statusCode === 401 ? "Invalid sign-in" : "ChatGPT usage limit reached",
+      { statusCode },
+    );
+    mockStream.mockReset().mockReturnValueOnce(
+      mockToolCallResult("web_search", {
+        inputTokens: 1,
+        outputTokens: 1,
+      }) as unknown as ReturnType<typeof stream>,
+    );
+    const messages: Message[] = [{ role: "user", content: "search" }];
+    await expect(
+      collectLoop(messages, {
+        provider: "openai",
+        model: "gpt-6.2-sol",
+        apiKey: "mock",
+        accountId: "plan",
+        tools: [
+          {
+            name: "web_search",
+            description: "search",
+            parameters: emptyParams,
+            execute: () => {
+              throw error;
+            },
+          },
+        ],
+      }),
+    ).rejects.toBe(error);
+    expect(mockStream).toHaveBeenCalledOnce();
+    expect(messages.at(-1)).toMatchObject({
+      role: "tool",
+      content: [{ toolCallId: "t1", isError: true }],
+    });
+  },
+);

@@ -1,5 +1,6 @@
 import type {
   Message,
+  ServerToolCallEvent,
   StreamEvent,
   StreamOptions,
   StreamResponse,
@@ -63,7 +64,7 @@ export function isChatGPTPlanRoute(options: { accountId?: string }): boolean {
   return Boolean(options.accountId);
 }
 
-function toResponsesToolChoice(choice: ToolChoice | undefined, tools: Tool[] | undefined): string {
+function toResponsesToolChoice(choice: ToolChoice | undefined, hasTools: boolean): string {
   const resolved = choice ?? "auto";
   if (typeof resolved === "object") {
     throw new GGAIError(
@@ -71,7 +72,7 @@ function toResponsesToolChoice(choice: ToolChoice | undefined, tools: Tool[] | u
       { source: "capability" },
     );
   }
-  if (resolved === "required" && !tools?.length) {
+  if (resolved === "required" && !hasTools) {
     throw new GGAIError("OpenAI cannot require a tool call when no tools are configured.", {
       source: "capability",
     });
@@ -81,6 +82,34 @@ function toResponsesToolChoice(choice: ToolChoice | undefined, tools: Tool[] | u
 
 export function streamOpenAIResponses(options: StreamOptions): StreamResult {
   return new StreamResult(runStream(options), options.signal);
+}
+
+// Session identity, not promptCacheKey: unrelated chats can share a prompt prefix.
+const rejectedSearchRoutes = new Set<string>();
+
+function rejectsHostedSearch(
+  error: Record<string, unknown> | undefined,
+  message: string,
+  toolIndex: number,
+): boolean {
+  const code = String(error?.code ?? error?.type ?? "");
+  const param = String(error?.param ?? "");
+  const detail = `${code} ${message}`;
+  if (
+    /auth|quota|billing|usage|rate[_ -]?limit|invalid_user|not_eligible|model_not_found|service_tier|forbidden|permission|insufficient|cancel/i.test(
+      `${detail} ${param}`,
+    )
+  )
+    return false;
+  const search =
+    /\bweb[_ -]search\b|web_search_call\.action\.sources/i.test(`${detail} ${param}`) ||
+    ["include[1]", `tools[${toolIndex}]`, `tools[${toolIndex}].type`].includes(param);
+  return (
+    search &&
+    /unsupported|not (?:supported|available|allowed|enabled|permitted)|does(?:n't| not) support|unknown (?:tool|parameter)|invalid (?:tool|value)|unrecognized/i.test(
+      detail,
+    )
+  );
 }
 
 async function* runStream(
@@ -110,7 +139,45 @@ async function* runStream(
         }),
       )
     : undefined;
-  const liveTools = deferredPlan?.live ?? options.tools;
+  const eligible = plan && baseUrl === DEFAULT_BASE_URL && !options.prewarm;
+  const explicitSearch =
+    eligible && options.serverTools?.find((tool) => tool.type === "web_search");
+  const route =
+    eligible && options.transportSessionId
+      ? JSON.stringify([
+          options.transportSessionId,
+          options.accountId,
+          options.model,
+          options.speed,
+        ])
+      : undefined;
+  const rejected = route && rejectedSearchRoutes.has(route);
+  if (explicitSearch && rejected) {
+    throw new GGAIError("Hosted web search is unavailable for this model in this session.", {
+      source: "capability",
+    });
+  }
+  const inlineSearch =
+    eligible &&
+    !rejected &&
+    !explicitSearch &&
+    options.webSearch &&
+    (options.toolChoice ?? "auto") === "auto" &&
+    options.tools?.some((tool) => tool.name === "web_search");
+  const search = explicitSearch || inlineSearch;
+  // Only change the wire view: the live list is append-only and still handles client calls.
+  const liveTools = search
+    ? options.tools?.filter((tool) => tool.name !== "web_search")
+    : (deferredPlan?.live ?? options.tools);
+  const retryWithClient = () => {
+    options.signal?.throwIfAborted();
+    if (route) {
+      if (rejectedSearchRoutes.size >= 256)
+        rejectedSearchRoutes.delete(rejectedSearchRoutes.values().next().value!);
+      rejectedSearchRoutes.add(route);
+    }
+    return runStream({ ...options, webSearch: false }, retriedWithoutReasoning);
+  };
   const media = openAIMedia(options);
   const { system, input } = toResponsesInput(downgraded, {
     encodeMedia: media.encode,
@@ -133,9 +200,9 @@ async function* runStream(
     input: system
       ? [{ role: "developer", content: [{ type: "input_text", text: system }] }, ...input]
       : input,
-    tool_choice: toResponsesToolChoice(options.toolChoice, liveTools),
+    tool_choice: toResponsesToolChoice(options.toolChoice, !!liveTools?.length || !!search),
     parallel_tool_calls: true,
-    include: ["reasoning.encrypted_content"],
+    include: ["reasoning.encrypted_content", ...(search ? ["web_search_call.action.sources"] : [])],
   };
 
   if (liveTools?.length) {
@@ -150,6 +217,12 @@ async function* runStream(
           },
         ]
       : wire;
+  }
+  if (search) {
+    body.tools = [
+      ...((body.tools ?? []) as unknown[]),
+      { type: "web_search", filters: explicitSearch ? explicitSearch.filters : undefined },
+    ];
   }
   // A prompt_cache_key routes requests with the same prefix to the same cache
   // shard, so shared system+tool prefixes across sub-agents hit reliably.
@@ -213,6 +286,14 @@ async function* runStream(
       parsed.requestId ??
       readHeader(response.headers, "x-request-id", "openai-request-id", "x-oai-request-id");
 
+    if (
+      inlineSearch &&
+      (response.status === 400 || response.status === 422) &&
+      rejectsHostedSearch(parsed.errorObj, message, liveTools?.length ? 1 : 0)
+    ) {
+      return yield* retryWithClient();
+    }
+
     // A rejected encrypted replay item poisons every ordinary retry. Retry once
     // with visible conversation/tool history only, before any output is emitted.
     // Never alter saved messages or bypass server verification of an opaque blob.
@@ -274,26 +355,162 @@ async function* runStream(
     throw new ProviderError("openai", "No response body from OpenAI");
   }
 
-  return yield* consumeResponsesEvents(parseSSE(response.body), {
-    provider: "openai",
-    label: "OpenAI",
-    diagPrefix: "openai_responses",
-    thinking: !!options.thinking,
-    errorChunk: (errorObj, requestId) =>
-      plan ? chatGPTPlanError(errorObj, undefined, requestId, undefined, options.model) : null,
+  const results = search ? new WebSearchResults() : undefined;
+  let outputStarted = false;
+  let retrySearch = false;
+  const events = parseSSE(response.body, () => {
+    outputStarted = true;
   });
+  let result: StreamResponse;
+  try {
+    result = yield* consumeResponsesEvents(events, {
+      provider: "openai",
+      onOutputItem: results?.collect,
+      onAnnotation: results?.annotate,
+      citationSuffix: inlineSearch ? results?.citationSuffix : undefined,
+      label: "OpenAI",
+      diagPrefix: "openai_responses",
+      thinking: !!options.thinking,
+      errorChunk: (errorObj, requestId) => {
+        if (!plan) return null;
+        const message = typeof errorObj.message === "string" ? errorObj.message : "";
+        if (inlineSearch && rejectsHostedSearch(errorObj, message, liveTools?.length ? 1 : 0)) {
+          retrySearch = !outputStarted;
+          return new ProviderError("openai", message || "Hosted web search rejected", {
+            statusCode: 400,
+            requestId,
+          });
+        }
+        return chatGPTPlanError(errorObj, undefined, requestId, undefined, options.model);
+      },
+    });
+  } catch (error) {
+    if (retrySearch) return yield* retryWithClient();
+    throw error;
+  }
+  if (results) {
+    const sources = results.sources();
+    if (sources.length) result.webSearchSources = sources;
+    if (results.calls.size) result.usage.serverToolUse = { webSearchRequests: results.calls.size };
+  }
+  return result;
+}
+
+function searchUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^https?:\/\//i.test(value) || /[\s\\]/.test(value)) return;
+  const url = URL.parse(value);
+  if (!url || url.username || url.password) return;
+  // ChatGPT can tag an annotation but leave the same inline Markdown URL untagged.
+  if (url.searchParams.get("utm_source") === "chatgpt.com") url.searchParams.delete("utm_source");
+  return url.href;
+}
+
+// The same items can arrive both individually and in the terminal response.
+class WebSearchResults {
+  readonly calls = new Set<string>();
+  private readonly urls = new Set<string>();
+  private readonly citations = new Map<string, string>();
+
+  private readonly pending = new Map<string, string | undefined>();
+
+  annotate = (raw: unknown, itemId?: string): void => {
+    const ref = raw as { type?: string; title?: string; url?: string } | null;
+    if (ref?.type !== "url_citation") return;
+    const url = searchUrl(ref.url);
+    if (!url) return;
+    const title = typeof ref.title === "string" ? ref.title.replace(/\s+/g, " ").trim() : "";
+    if (!this.citations.has(url)) this.pending.set(url, itemId);
+    this.citations.set(url, title || this.citations.get(url) || url);
+  };
+
+  collect = (raw: unknown): ServerToolCallEvent | undefined => {
+    const item = raw as {
+      type?: string;
+      id?: string;
+      status?: string;
+      action?: {
+        type?: string;
+        query?: string;
+        queries?: string[];
+        url?: string;
+        sources?: { url?: string }[];
+      };
+      content?: { type: string; annotations?: unknown[] }[];
+    } | null;
+    if (item?.type === "message" && Array.isArray(item.content)) {
+      for (const part of item.content) {
+        if (part?.type === "output_text" && Array.isArray(part.annotations))
+          part.annotations.forEach((ref) => this.annotate(ref, item.id));
+      }
+    }
+    if (item?.type !== "web_search_call" || item.status !== "completed") return;
+    const action = item.action;
+    const opened = searchUrl(action?.url);
+    if (opened) this.urls.add(opened);
+    if (Array.isArray(action?.sources)) {
+      for (const source of action.sources) {
+        const url = searchUrl(source?.url);
+        if (url) this.urls.add(url);
+      }
+    }
+    if (!item.id || this.calls.has(item.id)) return;
+    this.calls.add(item.id);
+    const query = action?.query ?? action?.queries?.[0] ?? opened ?? "";
+    return { type: "server_toolcall", name: "web_search", id: item.id, input: { query } };
+  };
+
+  sources() {
+    const urls = new Set([...this.citations.keys(), ...this.urls]);
+    return Array.from(urls, (url) => ({ url, title: this.citations.get(url) ?? url }));
+  }
+
+  // Deltas can't be rewritten when annotations arrive late. Keep existing Markdown intact.
+  citationSuffix = (text: string, itemId?: string): string => {
+    if (!text || !this.pending.size) return "";
+    const linked = new Set(
+      Array.from(text.matchAll(/\]\((https?:\/\/[^\s]+?)\)(?=[\s).,;:!?]|$)/gi), (m) =>
+        searchUrl(m[1]),
+      ),
+    );
+    const links: string[] = [];
+    for (const [url, owner] of this.pending) {
+      if (itemId && owner && owner !== itemId) continue;
+      this.pending.delete(url);
+      const title = this.citations.get(url) ?? url;
+      if (linked.has(url) || text.includes(`](${url})`)) continue;
+      const label = title.replace(/[\\[\]<>`*_]/g, "\\$&");
+      const href = url.replaceAll("(", "%28").replaceAll(")", "%29");
+      links.push(`[${label}](${href})`);
+    }
+    return links.length ? ` ${links.join(" ")}` : "";
+  };
 }
 
 // ── SSE Parser ─────────────────────────────────────────────
 
 async function* parseSSE(
   body: ReadableStream<Uint8Array>,
+  onOutput: () => void,
 ): AsyncGenerator<Record<string, unknown>> {
   for await (const event of readSseStream(body)) {
     const data = event.data.trim();
     if (!data || data === "[DONE]") continue;
     try {
-      yield JSON.parse(data) as Record<string, unknown>;
+      const chunk = JSON.parse(data) as Record<string, unknown>;
+      // Even buffered text, hidden reasoning and a started hosted action preclude replay.
+      const response = chunk.response as { output?: unknown[] } | undefined;
+      if (
+        response?.output?.length ||
+        ![
+          "response.created",
+          "response.queued",
+          "response.in_progress",
+          "error",
+          "response.failed",
+        ].includes(String(chunk.type))
+      )
+        onOutput();
+      yield chunk;
     } catch {
       // skip malformed JSON
     }

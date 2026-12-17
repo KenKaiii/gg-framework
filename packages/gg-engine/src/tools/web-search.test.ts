@@ -452,6 +452,48 @@ describe("createWebSearchTool", () => {
     expect(result).toContain("from Bing");
   });
 
+  it("skips a throttled engine across queries, then restores its priority after five minutes", async () => {
+    let now = 1_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const html = '<a class="result__a" href="https://example.com/docs">Example Docs</a>';
+    globalThis.fetch = vi
+      .fn(async () => new Response(html))
+      .mockResolvedValueOnce(new Response("", { status: 429 })) as typeof fetch;
+    const search = (query: string) => createWebSearchTool().execute({ query }, context());
+
+    expect(await search("example docs one")).toContain("from DuckDuckGoLite");
+    now += 299_999;
+    expect(await search("example docs two")).toContain("from DuckDuckGoLite");
+    now += 1;
+    expect(await search("example docs three")).toContain("from DuckDuckGo)");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("only backs off after repeated 202 challenges, not a single challenge or empty page", async () => {
+    let challenges = true;
+    const hosts: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const host = new URL(String(input)).hostname;
+      hosts.push(host);
+      if (host === "html.duckduckgo.com") {
+        return challenges
+          ? new Response("challenge-form", { status: 202 })
+          : new Response("<html></html>");
+      }
+      return new Response('<a class="result__a" href="https://example.com/docs">Example Docs</a>');
+    }) as typeof fetch;
+    const tool = createWebSearchTool();
+    for (let i = 0; i < 6; i++) {
+      challenges = i !== 1;
+      const result = await tool.execute({ query: `example docs ${i}` }, context());
+      expect(result).toContain("from DuckDuckGoLite");
+    }
+    expect(hosts.filter((host) => host === "html.duckduckgo.com")).toHaveLength(5);
+    resetWebSearchCache();
+    await tool.execute({ query: "example docs again" }, context());
+    expect(hosts.at(-2)).toBe("html.duckduckgo.com");
+  });
+
   it("coalesces identical in-flight requests and caches successful results", async () => {
     let resolveResponse!: (response: Response) => void;
     const responsePromise = new Promise<Response>((resolve) => {
@@ -501,6 +543,22 @@ describe("createWebSearchTool", () => {
     now += 60_001;
     await tool.execute({ query: "example docs", max_results: 5 }, context());
     expect(globalThis.fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not reuse a fallback lookup across sessions or network policies", async () => {
+    let allow = ["html.duckduckgo.com"];
+    const tool = createWebSearchTool(() => ({ mode: "allowlist", allow }));
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response('<a class="result__a" href="https://example.com/docs">Example Docs</a>'),
+    );
+    const search = (transportSessionId: string) =>
+      tool.execute({ query: "example docs" }, { ...context(), transportSessionId });
+    expect(await search("one")).toContain("Example Docs");
+    expect(await search("two")).toContain("Example Docs");
+    allow = [];
+    expect(await search("one")).not.toContain("Example Docs");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
   });
 
   it("bounds failed engine retries before falling back", async () => {

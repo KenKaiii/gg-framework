@@ -7,7 +7,8 @@ vi.mock("@kenkaiiii/gg-ai", async (importOriginal) => ({
   stream: (...args: unknown[]) => streamMock(...args),
 }));
 
-const { runSideWebSearch, SIDE_SEARCH_MODEL } = await import("./side-web-search.js");
+const { runChatGPTWebSearch, runSideWebSearch, SIDE_SEARCH_MODEL } =
+  await import("./side-web-search.js");
 const { createWebSearchTool } = await import("./web-search.js");
 
 const usage = {
@@ -40,7 +41,10 @@ const request = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-afterEach(() => streamMock.mockReset());
+afterEach(() => {
+  streamMock.mockReset();
+  vi.unstubAllGlobals();
+});
 
 describe("runSideWebSearch", () => {
   it("returns titles, URLs and a short summary, never the result pages", async () => {
@@ -113,6 +117,104 @@ describe("runSideWebSearch", () => {
   });
 });
 
+describe("ChatGPT web search", () => {
+  const model = "gpt-6.3-astra";
+  const auth = () => ({
+    resolveCredentials: vi.fn().mockResolvedValue({ accountId: "account", accessToken: "plan" }),
+  });
+
+  it("never submits search to an API key, a custom endpoint or a disallowed host", async () => {
+    const storage = auth();
+    storage.resolveCredentials.mockResolvedValueOnce({ accessToken: "key" });
+    expect(await runChatGPTWebSearch(request(), model, storage)).toBeNull();
+    expect(
+      await runChatGPTWebSearch(request(), model, storage, "https://other.example"),
+    ).toBeNull();
+    const restricted = request({ getNetworkPolicy: () => ({ mode: "allowlist", allow: [] }) });
+    expect(await runChatGPTWebSearch(restricted, model, storage)).toBeNull();
+    expect(streamMock).not.toHaveBeenCalled();
+  });
+
+  it("enforces excluded domains on sources and drops a summary with excluded citations", async () => {
+    streamMock.mockReturnValue({
+      response: Promise.resolve({
+        message: { content: "Summary from excluded.example" },
+        stopReason: "end_turn",
+        usage,
+        webSearchSources: [
+          { title: "Other", url: "https://a.excluded.example/docs" },
+          { title: "Docs", url: "https://example.com/docs" },
+        ],
+      }),
+    });
+    const result = await runChatGPTWebSearch(
+      request({ excludeDomains: ["excluded.example"] }),
+      model,
+      auth(),
+    );
+    expect(streamMock.mock.calls[0]?.[0].serverTools[0].filters).toEqual({
+      blocked_domains: ["excluded.example"],
+    });
+    expect(result?.text).toContain("[Docs](https://example.com/docs)");
+    expect(result?.text).not.toContain("excluded.example");
+  });
+
+  it.each([{ includeDomains: ["example.com"] }, { excludeDomains: ["excluded.example"] }])(
+    "never includes unlisted summary links in a scoped search (%o)",
+    async (filters) => {
+      streamMock.mockReturnValue({
+        response: Promise.resolve({
+          message: { content: "See [unlisted](https://excluded.example/docs)" },
+          stopReason: "end_turn",
+          usage,
+          webSearchSources: [{ title: "Docs", url: "https://example.com/docs" }],
+        }),
+      });
+      const result = await runChatGPTWebSearch(request(filters), model, auth());
+      expect(result?.text).toContain("[Docs](https://example.com/docs)");
+      expect(result?.text).not.toContain("excluded.example");
+    },
+  );
+
+  it.each(["unsupported", "no sources"])("uses the built-in fallback on %s", async (reason) => {
+    if (reason === "unsupported")
+      streamMock.mockImplementation(() => {
+        throw new Error("unsupported tool");
+      });
+    else respond([{ type: "text", text: "Unsupported claim" }]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response('<a class="result__a" href="https://example.com/docs">Example Docs</a>'),
+      ),
+    );
+    const tool = createWebSearchTool(undefined, (req) => runChatGPTWebSearch(req, model, auth()));
+    const result = await tool.execute(
+      { query: `example docs ${reason}` },
+      { signal: request().signal, toolCallId: "t" },
+    );
+    expect(result).toContain("from DuckDuckGo");
+    expect(result).not.toContain("Unsupported claim");
+    expect(streamMock).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("does not start fallback traffic on cancellation", async () => {
+    const controller = new AbortController();
+    vi.stubGlobal("fetch", vi.fn());
+    streamMock.mockImplementation(() => {
+      controller.abort();
+      throw new Error("cancelled");
+    });
+    const tool = createWebSearchTool(undefined, (req) => runChatGPTWebSearch(req, model, auth()));
+    await expect(
+      tool.execute({ query: "cancel me" }, { signal: controller.signal, toolCallId: "t" }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("web_search tool with a side search", () => {
   const context = () => ({ signal: new AbortController().signal, toolCallId: "t" });
 
@@ -136,9 +238,10 @@ describe("web_search tool with a side search", () => {
     const side = vi.fn(async () => {
       throw new Error("web search failed: unavailable");
     });
-    globalThis.fetch = vi.fn(
-      async () => new Response("<html></html>", { status: 200 }),
-    ) as typeof fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<html></html>")),
+    );
 
     const result = await createWebSearchTool(undefined, side).execute(
       { query: "zzqv nothing" },
@@ -147,5 +250,87 @@ describe("web_search tool with a side search", () => {
 
     expect(side).toHaveBeenCalledTimes(1);
     expect(String(result)).toContain("No search results found");
+  });
+});
+
+describe("session-local ChatGPT side lookups", () => {
+  const model = "gpt-6.2-sol";
+  const storage = { resolveCredentials: vi.fn() };
+  const success = {
+    message: { content: "Summary" },
+    stopReason: "end_turn",
+    usage,
+    webSearchSources: [{ title: "Result", url: "https://example.com/docs" }],
+  };
+  const lookup = (
+    transportSessionId: string,
+    opts: Record<string, unknown> = {},
+    selected = model,
+  ) => runChatGPTWebSearch(request({ ...opts, transportSessionId }), selected, storage);
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  it("re-resolves credentials, rechecks policy and separates sessions, accounts, models and search inputs", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    storage.resolveCredentials.mockResolvedValue({ accountId: "one", accessToken: "mock" });
+    streamMock.mockImplementation(() => ({ response: Promise.resolve(success) }));
+    expect((await lookup("a"))?.usage).toEqual(usage);
+    expect((await lookup("a"))?.usage).toEqual({ inputTokens: 0, outputTokens: 0 });
+    storage.resolveCredentials.mockResolvedValueOnce({ accessToken: "key" });
+    expect(await lookup("a")).toBeNull();
+    expect(
+      await lookup("a", { getNetworkPolicy: () => ({ mode: "allowlist", allow: [] }) }),
+    ).toBeNull();
+    expect(streamMock).toHaveBeenCalledTimes(1);
+    await lookup("b");
+    await lookup("a", {}, "gpt-6.3-astra");
+    for (const opts of [
+      { query: "other" },
+      { includeDomains: ["example.com"] },
+      { excludeDomains: ["other.example"] },
+      { timeRange: "week" },
+      { maxResults: 5 },
+    ])
+      await lookup("a", opts);
+    storage.resolveCredentials.mockResolvedValueOnce({ accountId: "two", accessToken: "mock" });
+    await lookup("a");
+    expect(streamMock).toHaveBeenCalledTimes(9);
+    now.mockReturnValue(61_000);
+    await lookup("a");
+    expect(streamMock).toHaveBeenCalledTimes(10);
+  });
+  it("shares in flight and isolates aborts without caching abandoned or empty results", async () => {
+    storage.resolveCredentials.mockResolvedValue({ accountId: "one", accessToken: "mock" });
+    let finish!: (value: typeof success) => void;
+    const response = new Promise<typeof success>((resolve) => {
+      finish = resolve;
+    });
+    streamMock.mockReturnValueOnce({ response });
+    const caller = new AbortController();
+    const first = lookup("abort", { signal: caller.signal });
+    const other = lookup("abort");
+    await vi.waitFor(() => expect(streamMock).toHaveBeenCalledTimes(1));
+    caller.abort();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    expect(streamMock.mock.calls[0]?.[0].signal.aborted).toBe(false);
+    finish(success);
+    expect((await other)?.usage).toEqual(usage);
+    const last = new AbortController();
+    streamMock.mockReturnValueOnce({ response: new Promise(() => {}) });
+    const abandoned = lookup("last", { signal: last.signal });
+    await vi.waitFor(() => expect(streamMock).toHaveBeenCalledTimes(2));
+    last.abort();
+    await expect(abandoned).rejects.toMatchObject({ name: "AbortError" });
+    expect(streamMock.mock.calls[1]?.[0].signal.aborted).toBe(true);
+    streamMock
+      .mockReturnValueOnce({ response: Promise.resolve({ ...success, webSearchSources: [] }) })
+      .mockImplementationOnce(() => {
+        throw new Error("unavailable");
+      })
+      .mockReturnValueOnce({ response: Promise.resolve(success) });
+    expect(await lookup("last")).toBeNull();
+    await expect(lookup("last")).rejects.toThrow("unavailable");
+    expect((await lookup("last"))?.text).toContain("Result");
+    expect(streamMock).toHaveBeenCalledTimes(5);
   });
 });

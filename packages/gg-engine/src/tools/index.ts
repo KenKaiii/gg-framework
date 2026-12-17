@@ -156,7 +156,7 @@ export interface CreateToolsOptions {
    * (grepUseRipgrep). Defaults to enabled when omitted.
    */
   getUseExternalGrep?: () => boolean;
-  /** Runs web_search as a separate provider request (Anthropic); see side-web-search.ts. */
+  /** Runs web_search as a separate provider request; see side-web-search.ts. */
   sideWebSearch?: SideWebSearch;
   /**
    * Push queue for out-of-band notifications (child completions, background
@@ -323,8 +323,7 @@ export async function createTools(
       : []),
   ];
 
-  // Client web search. On Anthropic it runs the native search in a side
-  // request (sideWebSearch), so result pages stay out of the main context.
+  // The provider can substitute hosted search on the wire; keep the client fallback live.
   if (opts?.provider) {
     tools.push(createWebSearchTool(opts?.getNetworkPolicy, opts?.sideWebSearch));
   }

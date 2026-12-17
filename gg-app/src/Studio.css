@@ -514,6 +514,13 @@
   overflow-y: auto;
   padding: 0 var(--space-4) var(--space-4);
 }
+/* Switching modes must not change row widths when the list starts scrolling. */
+:is(.slist, .play-side) > .side-scroll {
+  scrollbar-width: none;
+}
+:is(.slist, .play-side) > .side-scroll::-webkit-scrollbar {
+  display: none;
+}
 .side-row,
 .proj-row,
 .srow {

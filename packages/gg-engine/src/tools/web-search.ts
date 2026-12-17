@@ -1,3 +1,4 @@
+import { ProviderError, isHardBillingMessage } from "@kenkaiiii/gg-ai";
 import { parseHTML } from "linkedom";
 import { z } from "zod";
 import type { AgentTool } from "@kenkaiiii/gg-agent";
@@ -32,6 +33,8 @@ const ENGINES: SearchEngine[] = ["DuckDuckGo", "DuckDuckGoLite", "Brave", "Bing"
 
 type TimeRange = "day" | "week" | "month" | "year";
 const ENGINE_ATTEMPT_TIMEOUT_MS = 8_000;
+const ENGINE_COOLDOWN_MS = 5 * 60_000;
+const CHALLENGE_LIMIT = 3;
 const SEARCH_CACHE_TTL_MS = 60_000;
 const SEARCH_CACHE_MAX_ENTRIES = 100;
 
@@ -333,7 +336,7 @@ export function isSearchResultRelevant(result: SearchResult, query: string): boo
   return matches >= requiredMatches;
 }
 
-function passesDomainFilters(result: SearchResult, filters: SearchFilters): boolean {
+export function passesDomainFilters(result: { url: string }, filters: SearchFilters): boolean {
   const host = resultHost(result.url);
   if (filters.includeDomains.length > 0) {
     if (!host) return false;
@@ -515,8 +518,12 @@ function abortableDelay(milliseconds: number, signal: AbortSignal): Promise<void
   });
 }
 
-function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
+export function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    // A synchronous abort during startup still leaves a producer whose rejection needs observing.
+    void promise.catch(() => {});
+    return Promise.reject(signal.reason);
+  }
   return new Promise((resolve, reject) => {
     const onAbort = (): void => {
       reject(signal.reason);
@@ -829,6 +836,7 @@ interface CachedSearch {
   value: SearchResponse;
 }
 
+const engineLimits = new Map<SearchEngine, { strikes: number; expiresAt: number }>();
 const searchCache = new Map<string, CachedSearch>();
 const searchesInFlight = new Map<string, Promise<SearchResponse>>();
 
@@ -854,6 +862,7 @@ function pruneSearchCache(now: number): void {
 }
 
 export function resetWebSearchCache(): void {
+  engineLimits.clear();
   searchCache.clear();
   searchesInFlight.clear();
 }
@@ -869,6 +878,12 @@ async function performSearch(
 
   for (const engine of ENGINES) {
     const startedAt = Date.now();
+    const limit = engineLimits.get(engine);
+    if (limit && limit.expiresAt <= startedAt) engineLimits.delete(engine);
+    else if (limit && limit.strikes >= CHALLENGE_LIMIT) {
+      unavailableEngines.push(engine);
+      continue;
+    }
     try {
       const { url, headers, method, body } = buildRequest(engine, query, filters);
       // Enforce the egress allowlist per engine — a blocked engine is simply
@@ -891,6 +906,12 @@ async function performSearch(
       );
 
       if (isRateLimited(statusCode, html)) {
+        // A 429 is explicit; 202 challenges can be intermittent and 200s can just mention a block.
+        if (statusCode === 429 || statusCode === 202) {
+          const strikes =
+            statusCode === 429 ? CHALLENGE_LIMIT : (engineLimits.get(engine)?.strikes ?? 0) + 1;
+          engineLimits.set(engine, { strikes, expiresAt: Date.now() + ENGINE_COOLDOWN_MS });
+        }
         unavailableEngines.push(engine);
         // A blocked fallback is expected on public search pages. Keep each
         // attempt in DEBUG and emit one actionable WARN only when every engine
@@ -904,6 +925,8 @@ async function performSearch(
         continue;
       }
 
+      // Don't clear a newer limit reported by a concurrent search.
+      if (limit && engineLimits.get(engine) === limit) engineLimits.delete(engine);
       const results = parseSearchResults(engine, html);
       const filteredResults = filterSearchResults(results, maxResults, filters, query);
       log("INFO", "web-search", "Search engine attempt completed", {
@@ -936,13 +959,18 @@ async function performSearch(
 }
 
 async function cachedSearch(
+  sessionId: string,
   query: string,
   maxResults: number,
   filters: SearchFilters,
   callerSignal: AbortSignal,
   getNetworkPolicy?: GetNetworkPolicy,
 ): Promise<SearchResponse> {
-  const key = searchCacheKey(query, maxResults, filters);
+  const key = JSON.stringify([
+    sessionId,
+    getNetworkPolicy?.(),
+    searchCacheKey(query, maxResults, filters),
+  ]);
   const now = Date.now();
   pruneSearchCache(now);
   const cached = searchCache.get(key);
@@ -1021,6 +1049,7 @@ export function createWebSearchTool(
   getNetworkPolicy?: GetNetworkPolicy,
   sideSearch?: SideWebSearch,
 ): AgentTool<typeof parameters> {
+  const toolSessionId = crypto.randomUUID();
   return {
     name: "web_search",
     description:
@@ -1029,6 +1058,8 @@ export function createWebSearchTool(
       "exclusive) and a time_range recency filter (day|week|month|year).",
     parameters,
     async execute(args, context) {
+      context.signal.throwIfAborted();
+      const transportSessionId = context.transportSessionId ?? toolSessionId;
       const maxResults = Math.min(args.max_results ?? 5, 20);
 
       const filters: SearchFilters = {
@@ -1040,6 +1071,8 @@ export function createWebSearchTool(
       if (sideSearch) {
         try {
           const side = await sideSearch({
+            transportSessionId,
+            getNetworkPolicy,
             query: args.query,
             maxResults,
             includeDomains: filters.includeDomains,
@@ -1047,14 +1080,23 @@ export function createWebSearchTool(
             ...(filters.timeRange ? { timeRange: filters.timeRange } : {}),
             signal: context.signal,
           });
+          context.signal.throwIfAborted();
           if (side) {
             return {
               content: side.text,
-              details: { engine: "anthropic", model: side.model, usage: side.usage },
+              details: { engine: side.engine ?? "anthropic", model: side.model, usage: side.usage },
             };
           }
         } catch (error) {
           context.signal.throwIfAborted();
+          if (
+            error instanceof ProviderError &&
+            error.provider === "openai" &&
+            ([401, 402, 403, 429].includes(error.statusCode ?? 0) ||
+              isHardBillingMessage(error.message) ||
+              /usage limit reached/i.test(error.message))
+          )
+            throw error;
           log("WARN", "web-search", "Side search failed; using the engine search", {
             error: error instanceof Error ? error.message : String(error),
           });
@@ -1062,6 +1104,7 @@ export function createWebSearchTool(
       }
 
       const { results, engine, stats } = await cachedSearch(
+        transportSessionId,
         args.query,
         maxResults,
         filters,
