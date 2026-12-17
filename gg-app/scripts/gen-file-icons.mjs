@@ -271,9 +271,15 @@ function inlineStyles(key, body) {
 
 /** Rounds long decimals in geometry: invisible at icon size, a large share of the bytes. */
 const roundNumbers = (v) =>
-  v.replace(/-?\d*\.\d{3,}(e-?\d+)?/gi, (n, exp) =>
-    exp ? n : String(Math.round(Number(n) * 100) / 100),
-  );
+  v
+    // Separate packed coordinates like 3.011.711 before rounding .711 to 0.71.
+    .replace(/(\.\d+)(?=\.)/g, "$1 ")
+    .replace(/-?\d*\.\d{3,}(e-?\d+)?/gi, (n, exp) => {
+      if (exp) return n;
+      const rounded = Math.round(Number(n) * 100) / 100;
+      // The minus sign can be the only separator between two coordinates.
+      return Object.is(rounded, -0) ? "-0" : String(rounded);
+    });
 
 const HEX = /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})(?![\w-])/gi;
 const NAMED = /\b(fill|stroke|stop-color|flood-color|color)(="|\s*:\s*)([a-z]+)\b(?!\()/gi;

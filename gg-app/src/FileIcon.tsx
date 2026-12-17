@@ -1,5 +1,6 @@
 import { useId, useSyncExternalStore } from "react";
 import type * as FileIconsData from "./file-icons-data";
+import { useTrustedMarkup } from "./useTrustedMarkup";
 import "./FileIcon.css";
 
 export type FileIconData = typeof FileIconsData;
@@ -68,6 +69,7 @@ export function FileIcon({
   const uid = `fi${useId().replace(/[^\w-]/g, "")}-`;
   const key = d ? fileIconKey(name, dir, d) : null;
   const body = d && key ? (d.ICONS[key] ?? "") : "";
+  const markup = useTrustedMarkup(body.split("fiid-").join(uid));
   return (
     <svg
       className={`file-icon${className ? ` ${className}` : ""}`}
@@ -78,8 +80,7 @@ export function FileIcon({
       fill="none"
       aria-hidden="true"
       focusable="false"
-      // Vendored constant markup (file-icons-data.ts), never user input.
-      dangerouslySetInnerHTML={{ __html: body.split("fiid-").join(uid) }}
+      {...markup}
     />
   );
 }

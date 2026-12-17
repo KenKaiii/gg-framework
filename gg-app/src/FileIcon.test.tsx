@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FileIcon, fileIconKey, loadFileIcons } from "./FileIcon";
 import * as data from "./file-icons-data";
 import css from "./FileIcon.css?raw";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("fileIconKey", () => {
   it.each([
@@ -90,6 +93,17 @@ describe("FileIcon", () => {
     expect(rs?.getAttribute("viewBox")).toBe(data.VIEWBOXES.rust);
     expect(folder?.getAttribute("data-file-icon")).toBe("folder-orange-code");
     expect(folder?.getAttribute("viewBox")).toBe("0 0 24 24");
+  });
+
+  it("applies SVG paint without inline styles in the parsed markup, including on reuse", async () => {
+    await loadFileIcons();
+    const parsed = vi.spyOn(Element.prototype, "innerHTML", "set");
+    const { container, rerender } = render(<FileIcon name="docker-compose.yml" />);
+    const paint = () => container.querySelector<SVGPathElement>("path[style]")?.style.fill;
+    expect(paint()).toBe("var(--fi-pink-400)");
+    rerender(<FileIcon name="docker-healthcheck" />);
+    expect(paint()).toBe("var(--fi-green-500)");
+    expect(parsed).not.toHaveBeenCalledWith(expect.stringMatching(/\sstyle=/));
   });
 
   it("gives each drawing of an icon its own gradient and mask ids", async () => {

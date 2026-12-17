@@ -115,8 +115,8 @@ In a Code window, the **Tools** key beside the ⋯ key opens the **Tools** popov
 - A ` ```chart ` block (or one named `line`, `area`, `bar` or `pie`) is drawn as a chart once it finishes. Below it, switch between **Preview** and **Code**, copy the source, or click **Expand preview** for a large view. A chart that can't be drawn says why above its code.
 - An ` ```html ` block opens inline as soon as it finishes, even in a long reply. Below the preview, switch between **Preview** and **Code**, copy the HTML, or click **Expand preview** for a large view. The preview runs no scripts and loads nothing from the internet.
 - Below a data table, **Markdown** and **CSV** each copy the table in that format. Comparison tables and tables in lists or quotes have no copy controls.
-- Math in a reply (`$…$`, `$$…$$`, `\(…\)`, `\[…\]` or a ` ```math ` block) is shown as a typeset formula.
-- Files you referenced with `@` are listed with the message they were sent with.
+- Math in a reply (`$…$`, `$$…$$`, `\(…\)`, `\[…\]` or a ` ```math ` block) is shown as a typeset formula, including fractions, vector arrows, superscripts and subscripts. Invalid TeX is shown as code.
+- Files you referenced with `@` appear with their file type icons alongside the message they were sent with.
 - Images you attached appear above your message, on the right. GG's and tools' images show on their own, rounded, with the file name as a tooltip; hover one for its save button. Click any image in the chat (yours, GG's or a tool's), or a link GG gives to a picture file, to see it full size inside the app over a dimmed, blurred window; it grows out of its spot. Screen captures load at full quality in the chat when the original is available. Images open fitted to the window, no larger than their original size. Click outside it, press Escape or click the x (**Close image**) to shrink it back.
 - Tool calls appear as compact rows as GG works. The status line in the deck says what GG is doing while a run is going.
 - Hook and review lines from Ken and Autopilot appear as short notes, such as "Plan looks solid. Approved it — implementation is underway."
