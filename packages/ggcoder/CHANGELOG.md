@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 8.4.0
+
+### Minor Changes
+
+- Add native web search with clickable citations on ChatGPT plans, fall back to built-in search when unavailable, and reuse identical lookups within a session.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.4.0
+- @kenkaiiii/gg-agent@8.4.0
+- @kenkaiiii/gg-core@8.4.0
+- @kenkaiiii/gg-engine@8.4.0
+- @kenkaiiii/gg-protocol@8.4.0
+
 ## 8.3.2
 
 ### Patch Changes
