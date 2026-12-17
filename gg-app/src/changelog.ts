@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.158.0",
+    date: "2026-12-17",
+    items: [
+      "Ask for the latest docs and jump straight to the source. I wired web search into your `ChatGPT` plan so your model can look things up and link the sources right in its answer.",
+      "Switch from `Code` to `Chat` or `Play` and watch the sidebar stay put. I stopped the rows from shifting sideways when a long list starts to scroll.",
+    ],
+  },
+  {
     version: "0.157.2",
     date: "2026-12-16",
     items: [
