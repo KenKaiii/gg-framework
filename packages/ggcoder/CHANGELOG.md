@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.4.2
+
+### Patch Changes
+
+- Restore MCP tools in open sessions when a server reconnects, clarify connection errors, and improve follow-through on unfinished tasks.
+  - @kenkaiiii/gg-ai@8.4.2
+  - @kenkaiiii/gg-agent@8.4.2
+  - @kenkaiiii/gg-core@8.4.2
+  - @kenkaiiii/gg-engine@8.4.2
+  - @kenkaiiii/gg-protocol@8.4.2
+
 ## 8.4.1
 
 ### Patch Changes
