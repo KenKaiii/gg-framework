@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.159.0",
+    date: "2026-12-19",
+    items: [
+      "Jump straight from your running app to the files you changed. I put `App`, `Changes` and `Branches` on one row, and the side panel remembers your last tab when you reopen it.",
+      "Keep your chat, get your tools back. I made GG retry your `MCP` connection on your next message. Hit `Refresh` in Settings to reconnect right away or see what's still in the way.",
+      "I kept `Search` and the `New session` pencil right at your fingertips, even with the sidebar tucked away. You can find an old conversation or start fresh from the same spot in every mode.",
+      "Go ahead, write the long version. I made the project suggestions in `Code` fade out when your draft needs the room and pop back in when you trim it.",
+      "Ask about a step GG missed and it can pick up where it left off. I taught GG to check the work first and stick to a report if you say `just check`.",
+    ],
+  },
+  {
     version: "0.158.1",
     date: "2026-12-17",
     items: [
