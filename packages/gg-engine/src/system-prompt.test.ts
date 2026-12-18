@@ -148,8 +148,10 @@ describe("buildSystemPrompt", () => {
     // a `>` in a reply always means "the agent is waiting on you". The rule must
     // not manufacture questions either, so "no question" stays a valid ending.
     expect(prompt).toContain("No question? Just end.");
-    expect(prompt).toContain('Any question — a blocker or an optional "want me to also…?"');
-    expect(prompt).toContain("is the last line: `> **<question>?** <your next step>`");
+    expect(prompt).toContain(
+      "A blocking question is the last line: `> **<question>?** <your next step>`",
+    );
+    expect(prompt).not.toContain("an optional");
     expect(prompt).not.toContain(
       "Do not default to generic tests, scripts, screenshots, benchmarks, or simulations",
     );
@@ -231,8 +233,8 @@ describe("buildSystemPrompt", () => {
   });
 
   it.each([
-    [[], "6d6afd179a5aa52c7b06f957c2eb580eed552e35ad7205f97a965a67543c4ab3"],
-    [["ask_user"], "891143b675b29d92d8d6125b0dac2aa8295ca51768ccc994bfeed896e5e70110"],
+    [[], "5d857af6614cf211c7d60c3fd9c89702ec3294e08591258f8baef233f486115e"],
+    [["ask_user"], "60ec1b5e7ea10b005c35bb8feaa5535893aea476035c92db55dd92e829459243"],
   ] as const)(
     "preserves the message-aware takeaway policy with tools %j",
     async (toolNames, hash) => {
@@ -299,7 +301,7 @@ describe("buildSystemPrompt", () => {
     // Optional offers on cards turned every discussion reply into a question
     // and a plan before the user had finished talking it through.
     expect(prompt).toContain(
-      'While the user is asking or discussing, answer and stop: no question card, no "want me to…?" offer and no plan',
+      'For discussion alone, answer directly: no question card, no "want me to…?" offer and no unsolicited plan.',
     );
     expect(prompt).not.toContain("an optional");
     expect(prompt).toContain("(work they asked for is blocked on a decision only they can make)");
@@ -399,6 +401,29 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("completing tasks end-to-end");
   });
 
+  it.each([true, false])(
+    "distinguishes follow-through from new work (ask_user: %s)",
+    async (withCard) => {
+      const tools = ["read", "edit", "bash"];
+      if (withCard) tools.push("ask_user");
+      const prompt = await buildSystemPrompt(
+        await makeProject(),
+        undefined,
+        false,
+        undefined,
+        tools,
+      );
+      expect(prompt).toContain("Verify what the user will actually test");
+      expect(prompt).toContain(
+        "On follow-up questions, check and finish missed steps in the agreed task",
+      );
+      expect(prompt).toContain("say what was missing and what you did");
+      expect(prompt).toContain("Honor read-only requests");
+      expect(prompt).toContain("Questions alone don't authorize new work");
+      expect(prompt).not.toContain("answer and stop");
+    },
+  );
+
   it("preserves critical operating rules concisely", async () => {
     const cwd = await makeProject({ "AGENTS.md": "Project rules win." });
     const prompt = await buildSystemPrompt(cwd, undefined, true, undefined, [
@@ -419,7 +444,7 @@ describe("buildSystemPrompt", () => {
       "Plain words",
       "Mention commits only if you made one or were asked",
       "Take safe, reversible steps without asking",
-      "Do the requested task fully, nothing adjacent",
+      "Infer the goal from context",
       "Read before editing; follow existing conventions",
       // Replay-tested on gpt-6-astra against the pi agent: batching moved a
       // 7-file refactor from one edit per turn to all 7 in one response.
@@ -436,7 +461,7 @@ describe("buildSystemPrompt", () => {
       "Research only what's unresolved: local/installed source first",
       "web_search` then `web_fetch",
       "say when one couldn't run",
-      "A question about code is not permission to edit it",
+      "Questions alone don't authorize new work",
       "Never install packages, delete data, commit/push, publish, or touch git config unless asked",
       // Codex head-to-head: fix + regression test together when the cause is
       // clear (7/8 in replay) instead of write → run → fix → re-run.

@@ -96,6 +96,43 @@ function stubMotionQuery(): void {
 }
 
 describe("opening a session", () => {
+  it("restores suggestions when a taller window fits the draft without rewrapping", async () => {
+    let resizeViewport!: () => void;
+    vi.stubGlobal("innerHeight", 700);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private resize: () => void) {}
+        observe(el: Element) {
+          if (el === document.documentElement) resizeViewport = this.resize;
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    openSession((command) =>
+      command === "agent_state" ? { ...state, gitDirtyFileCount: 3 } : undefined,
+    );
+    render(<App />);
+    const card = await screen.findByText("Review and commit the 3 changed files.");
+    const row = card.closest(".bottom")!;
+    const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+    Object.defineProperty(input, "scrollHeight", { value: 320 });
+    input.style.maxHeight = "280px";
+    fireEvent.change(input, { target: { value: "line\n".repeat(15) } });
+    expect(row.hasAttribute("inert")).toBe(true);
+    expect(input.style.height).toBe("280px");
+
+    vi.stubGlobal("innerHeight", 900);
+    input.style.maxHeight = "360px";
+    resizeViewport();
+    await waitFor(() => expect(row.hasAttribute("inert")).toBe(false));
+    expect(input.style.height).toBe("320px");
+  });
+
   it("changes the corner sand for a new session, not a new checkpoint", async () => {
     openSession((command) =>
       command === "agent_state"

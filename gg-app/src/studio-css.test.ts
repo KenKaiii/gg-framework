@@ -45,6 +45,16 @@ describe("Studio window", () => {
     expect(bar).toMatch(/--bar-pad-y:\s*calc\(var\(--space-6\) \+ 3px\)/);
   });
 
+  it("bounds the new session to the viewport even when its dock grows", () => {
+    const page = ruleBody(studioCss, ".transcript > .home2");
+    expect(page).toMatch(/^\s*height:\s*100%/m);
+    expect(page).toMatch(/overflow:\s*clip/);
+    expect(page).toContain("padding-bottom: var(--dock-h, 0px)");
+    expect(ruleBody(studioCss, ".studio-main .transcript:has(> .home2)")).toContain(
+      "padding-bottom: 0",
+    );
+  });
+
   it("keeps a full lane between time markers and images, queued or sent", () => {
     expect(ruleBody(studioCss, ".user-turn:has(.user-img-row) > .time-mark")).toMatch(
       /margin-bottom:\s*var\(--turn-lane\)/,

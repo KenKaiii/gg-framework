@@ -1845,11 +1845,56 @@ html.pin-grabbing * {
   flex: 1;
   min-height: 0;
 }
-.transcript > .home2 {
-  min-height: 100%;
-}
+/* Keep the dock reservation inside the page: the chat's bottom pin must
+   never scroll the hero to make room for a growing draft. */
 .studio-main .transcript:has(> .home2) {
+  padding-bottom: 0;
+}
+.transcript > .home2 {
+  height: 100%;
+  overflow: clip;
   padding-bottom: var(--dock-h, 0px);
+}
+.transcript > .home2 > .hero {
+  padding-bottom: var(--space-6);
+}
+.transcript > .home2 .bottom {
+  margin-top: var(--sugg-gap, auto);
+}
+.home2[data-crowded] .yaa,
+.home2[data-tight] .hero-text,
+.home2 .bottom[inert] .sugg-item {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .transcript > .home2 .bottom {
+    transition: margin-top var(--t-composer);
+  }
+  .transcript > .home2 :is(.hero-text, .yaa),
+  .home2 .sugg-item {
+    transition: opacity var(--dur-row) var(--ease-out);
+  }
+  .home2 .sugg-item {
+    transition-property: opacity, translate;
+    transition-delay: 40ms;
+  }
+  .home2 .sugg-item:nth-child(2) {
+    transition-delay: 70ms;
+  }
+  .home2 .sugg-item:nth-child(3) {
+    transition-delay: 100ms;
+  }
+  .home2 .bottom[inert] .sugg-item {
+    translate: 0 var(--space-3);
+    transition-duration: var(--dur-exit);
+    transition-delay: 0s;
+  }
+  @starting-style {
+    .home2 .sugg-item {
+      opacity: 0;
+      translate: 0 var(--space-3);
+    }
+  }
 }
 /* The empty turn lane under it would make the page scroll, and WebKit's scroll
    anchoring then bounced the hero whenever the dock changed height. */

@@ -41,6 +41,7 @@ A Code-mode window is one session on one project folder. You type in the compose
 ## The composer
 
 - Enter sends. Shift+Enter adds a new line.
+- In a new session, the project suggestions above the message box fade out when a long draft needs the space. Shorten or clear the draft to bring them back.
 - The placeholder reads **Ask anything, @ to mention, / for commands**. Start a message with `!` to run a command yourself, or with `@Ken` for a second opinion.
 - Up and Down in an empty composer bring back prompts you sent earlier. In a multi-line draft they move the cursor as usual.
 - Esc stops the current run (or Ken) when no menu is open. With the slash menu open, Esc clears the input.
@@ -313,6 +314,8 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 ## Common questions
 
+Q: If I ask whether GG finished a step, will it just tell me?
+A: If the step was part of the task, GG should check, finish any safe work it missed and tell you what changed. Say “just check, don't change anything” for a status report only.
 Q: How do I enhance my prompt?
 A: Type a draft, then click **Enhance** next to the send button. GG rewrites it with clearer wording using the current model, and you can edit it before pressing Enter.
 Q: Can I undo an enhancement?

@@ -2,6 +2,7 @@ import { viewportScale } from "./motion-geometry";
 
 // Auto-grow the chat textarea to fit its content, up to a CSS max-height after
 // which it scrolls — without disturbing the transcript scrolling above it.
+// Return whether the draft reaches that cap, before the box starts growing.
 //
 // Lives outside App.tsx so the scroll-preservation contract below is testable
 // (`composer-autosize.test.ts` models the browser's clamp; jsdom has no layout).
@@ -18,8 +19,8 @@ export function autosizeComposer(
   pinned = false,
   /** Land at the size with no motion: a box just mounted around a kept draft. */
   instant = false,
-): void {
-  if (!el) return;
+): boolean {
+  if (!el) return false;
   // An emptied draft (every send clears it) snaps back to one line in the same
   // frame, with no height transition and no FLIP. The sent message is added in
   // that same frame: while the field eased down from N lines over 160ms, the
@@ -174,7 +175,7 @@ export function autosizeComposer(
       }
     }
   }
-  if (!transcript || savedTop === undefined) return;
+  if (!transcript || savedTop === undefined) return content >= max;
   // Where the transcript belongs now that the composer has its final height.
   // While pinned that is the true bottom, NOT the snapshot: a grown composer
   // eats pixels off the bottom of the viewport, so restoring the old offset
@@ -183,4 +184,5 @@ export function autosizeComposer(
   // wraps. Landing at the bottom in the same task makes the growth one motion.
   const target = pinned ? transcript.scrollHeight : savedTop;
   if (transcript.scrollTop !== target) transcript.scrollTop = target;
+  return content >= max;
 }

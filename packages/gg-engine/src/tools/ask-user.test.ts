@@ -35,7 +35,7 @@ describe("ask_user", () => {
     expect(description).toContain("if they asked something, answer it in full first");
     expect(description).not.toContain("one to three");
     const prompt = await buildSystemPrompt(os.tmpdir(), undefined, false, undefined, ["ask_user"]);
-    expect(prompt).toContain("While the user is asking or discussing, answer and stop");
+    expect(prompt).toContain("For discussion alone, answer directly: no question card");
     expect(prompt).toContain("is an `ask_user` call");
     // …and never manufactures a question when none exists.
     expect(prompt).toContain("No question? Just end.");

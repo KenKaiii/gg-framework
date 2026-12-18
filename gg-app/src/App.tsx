@@ -704,6 +704,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // shared setItems/nextId pattern as useKenMentor.
   const { autopilotReviewing, handleAutopilotEvent } = useAutopilot({ setItems, nextId });
   const [input, setInput] = useState("");
+  const [composerFull, setComposerFull] = useState(false);
   // An element picked in the preview panel: a chip in the composer until the next send.
   const [previewPick, setPreviewPick] = useState<PickedOnPage | null>(null);
   const [shellSuggestions, setShellSuggestions] = useState<ShellSuggestion[]>([]);
@@ -1516,9 +1517,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // halves matter).
   const autosizeInput = useCallback(
     (instant = false) => {
-      chatLayout.still(() =>
-        autosizeComposer(inputRef.current, scrollRef.current, stickToBottomRef.current, instant),
-      );
+      chatLayout.still(() => {
+        const full = autosizeComposer(
+          inputRef.current,
+          scrollRef.current,
+          stickToBottomRef.current,
+          instant,
+        );
+        setComposerFull(full);
+      });
     },
     [chatLayout, stickToBottomRef],
   );
@@ -1561,8 +1568,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   //
   // Width is the recurring one: Cmd +/- zoom, a window resize, a sibling bar
   // appearing. Stale is worse than a jump here — overflow is pinned hidden below
-  // the cap, so re-wrapped lines are clipped rather than scrollable. Only width
-  // is acted on; reacting to height would feed our own resize back in as a loop.
+  // the cap, so re-wrapped lines are clipped rather than scrollable.
+  // Watch the viewport for the 40vh cap, not the input's own height (a loop).
   // Attached via a callback ref because the composer unmounts whenever a
   // picker/home view takes over the window.
   //
@@ -1593,11 +1600,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       inputRoRef.current = null;
       if (!el || typeof ResizeObserver === "undefined") return;
       let lastWidth = el.clientWidth;
+      let lastViewportHeight = window.innerHeight;
       let frame = 0;
       const ro = new ResizeObserver(() => {
         const width = el.clientWidth;
-        if (width === lastWidth) return;
+        const viewportHeight = window.innerHeight;
+        if (width === lastWidth && viewportHeight === lastViewportHeight) return;
         lastWidth = width;
+        lastViewportHeight = viewportHeight;
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(() => {
           frame = 0;
@@ -1605,6 +1615,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         });
       });
       ro.observe(el);
+      ro.observe(document.documentElement);
       inputRoRef.current = { observer: ro, cancel: () => cancelAnimationFrame(frame) };
     },
     [autosizeInput],
@@ -5657,6 +5668,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                           <HomeView
                             critters={homeCritters}
                             cards={sessionCards}
+                            composerFull={composerFull}
                             {...(playShown
                               ? { phrases: PLAY_PHRASES, heading: "Let's play" }
                               : state?.goal

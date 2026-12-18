@@ -125,6 +125,16 @@ describe("autosizeComposer", () => {
     expect(el.style.overflowY).toBe("hidden");
   });
 
+  it("reports a full draft on paste and releases it on clear", () => {
+    const shell = makeShell();
+    let rows = 30;
+    const el = makeComposer(shell, () => rows);
+    el.style.maxHeight = "300px";
+    expect(autosizeComposer(el, shell.transcript)).toBe(true);
+    rows = 1;
+    expect(autosizeComposer(el, shell.transcript)).toBe(false);
+  });
+
   it("keeps the transcript pinned through the first breaks", () => {
     const { pinned, shell } = typeLineBreaks(3);
     expect(pinned).toBe(true);
