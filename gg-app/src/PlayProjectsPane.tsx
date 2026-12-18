@@ -4,7 +4,7 @@ import { allWatch, applyWatch, projectWatchOf } from "./play-watch";
 import { PlayWatchToggles } from "./PlayWatchToggles";
 import { PlayApprovalToggles } from "./PlayApprovalToggles";
 import { PaneHead, PreviewDivider, type HeadTarget } from "./AppPreview";
-import { SidePanelTabs } from "./SidePanelTabs";
+import { OpenPanelTabs } from "./SidePanelTabs";
 import { pluralize } from "./workspace-title";
 import { Icon } from "./Icon";
 import { CHANNEL_PROJECTS_MAX, folderName } from "./PlayDialogs";
@@ -41,12 +41,6 @@ export function PlayProjectsKey({
 
 /** The Space pane's tabs. */
 export type PlaySpaceTab = "projects" | "memory" | "approvals";
-const SPACE_TABS: ReadonlyArray<{ id: PlaySpaceTab; label: string; title: string }> = [
-  { id: "projects", label: "Projects", title: "The projects the captain sends work to" },
-  { id: "memory", label: "Memory", title: "What the captain remembers" },
-  { id: "approvals", label: "Approvals", title: "Which risky steps ask you first" },
-];
-
 /** One project: its name over the first line of its description; it opens in place to edit that. */
 function PaneRow({
   path,
@@ -193,6 +187,8 @@ export function PlayProjectsPane({
   channel,
   open,
   overlay,
+  expanded = false,
+  onExpand,
   toolsHost = null,
   onAdd,
   onRemove,
@@ -217,6 +213,8 @@ export function PlayProjectsPane({
   readonly open: boolean;
   /** Narrow window: the pane lies over the chat (Esc goes back to it). */
   readonly overlay: boolean;
+  readonly expanded?: boolean;
+  readonly onExpand?: () => void;
   /** The window's title row when it runs across the window: the pane's tools go there, as Map's do. */
   readonly toolsHost?: HTMLElement | null;
   /** Picks folders and adds them; resolves once they're added or the pick was cancelled. */
@@ -305,129 +303,148 @@ export function PlayProjectsPane({
   const { folders } = channel;
   const full = folders.length >= CHANNEL_PROJECTS_MAX;
   return (
-    <section
-      className="pv play-pane"
-      aria-label={`#${channel.name}'s space`}
-      data-tools-in-title={toolsHost ? "" : undefined}
-    >
-      {!overlay && <PreviewDivider label="Resize the projects" />}
-      <SidePanelTabs
+    <>
+      <OpenPanelTabs<PlaySpaceTab>
         label="Space"
-        tabs={SPACE_TABS.map((t) =>
-          t.id === "projects"
-            ? {
-                ...t,
-                count: folders.length,
-                countLabel: pluralize(folders.length, "project", "projects"),
-              }
-            : t,
-        )}
+        pinned={[
+          {
+            id: "projects",
+            label: "Projects",
+            title: "The projects the captain sends work to",
+            lead: <Icon name="folder" size={15} />,
+            count: folders.length,
+            countLabel: pluralize(folders.length, "project", "projects"),
+          },
+          {
+            id: "memory",
+            label: "Memory",
+            title: "What the captain remembers",
+            lead: <Icon name="history" size={15} />,
+          },
+        ]}
+        more={[
+          {
+            id: "approvals",
+            label: "Approvals",
+            title: "Which risky steps ask you first",
+            lead: <Icon name="shield" size={15} />,
+          },
+        ]}
         selected={tab}
         idPrefix={tabsId}
         panelId={`${tabsId}-panel`}
         closeLabel="Close the space"
+        expanded={expanded}
+        onExpand={onExpand}
         onSelect={setTab}
         onClose={onClose}
       />
-      <PaneHead target={target} label="Space" meta={`#${channel.name}`}>
-        {tab === "projects" && (
-          <button
-            type="button"
-            className="key key-sm"
-            disabled={busy || full}
-            title={full ? `A channel holds up to ${CHANNEL_PROJECTS_MAX} projects` : undefined}
-            onClick={() => quiet(onAdd)}
+      <section
+        className="pv play-pane"
+        aria-label={`#${channel.name}'s space`}
+        data-tools-in-title={toolsHost ? "" : undefined}
+      >
+        {!overlay && <PreviewDivider label="Resize the projects" />}
+        <PaneHead target={target} label="Space" meta={`#${channel.name}`}>
+          {tab === "projects" && (
+            <button
+              type="button"
+              className="key key-sm"
+              disabled={busy || full}
+              title={full ? `A channel holds up to ${CHANNEL_PROJECTS_MAX} projects` : undefined}
+              onClick={() => quiet(onAdd)}
+            >
+              <Icon name="add" />
+              Add
+            </button>
+          )}
+        </PaneHead>
+        <div className="play-pane-body">
+          <div
+            className="ps-panel"
+            id={`${tabsId}-panel`}
+            role="tabpanel"
+            aria-labelledby={`${tabsId}-${tab}`}
           >
-            <Icon name="add" />
-            Add
-          </button>
-        )}
-      </PaneHead>
-      <div className="play-pane-body">
-        <div
-          className="ps-panel"
-          id={`${tabsId}-panel`}
-          role="tabpanel"
-          aria-labelledby={`${tabsId}-${tab}`}
-        >
-          {tab === "projects" &&
-            (folders.length === 0 ? (
-              <div className="play-pane-empty">
-                <p>No projects yet</p>
-                <button
-                  type="button"
-                  className="key primary"
-                  disabled={busy}
-                  onClick={() => quiet(onAdd)}
-                >
-                  <Icon name="add" />
-                  Add projects
-                </button>
-              </div>
-            ) : (
-              <div className="pp-block">
-                {folders.length > 1 && (
-                  <div className="pp-all">
-                    <span>All projects</span>
-                    <PlayWatchToggles
-                      name="all projects"
-                      watch={allWatch(watched)}
-                      onChange={(w) => setWatch(null, w)}
-                    />
-                  </div>
-                )}
-                <ul className="pp-list" aria-label="Projects">
-                  {folders.map((path) => (
-                    <PaneRow
-                      key={path}
-                      path={path}
-                      about={channel.about[path]}
-                      reading={channel.reading.includes(path)}
-                      watch={projectWatchOf(watched, path)}
-                      open={editing === path}
-                      busy={busy}
-                      fresh={!seen.has(path)}
-                      onWatch={(w) => setWatch(path, w)}
-                      onToggle={() => setEditing((e) => (e === path ? null : path))}
-                      onSave={(text) => run(() => onSetAbout(path, text))}
-                      onRefresh={() => quiet(() => onRefresh(path))}
-                      onRemove={() => quiet(() => onRemove(path))}
-                    />
-                  ))}
-                </ul>
-              </div>
-            ))}
-          {tab === "projects" && folders.length > 0 && (
-            <p className="play-pane-note">
-              {channel.lead.name} sends each job to the project whose description fits it.
-            </p>
-          )}
-          {tab === "memory" && (
-            <PlayMemorySection
-              channelId={channel.id}
-              channelName={channel.name}
-              leadName={channel.lead.name}
-            />
-          )}
-          {tab === "approvals" && (
-            <div className="pa-block">
-              <PlayApprovalToggles
-                channelName={channel.name}
-                allowed={allowed}
-                onChange={setApprovals}
-              />
+            {tab === "projects" &&
+              (folders.length === 0 ? (
+                <div className="play-pane-empty">
+                  <p>No projects yet</p>
+                  <button
+                    type="button"
+                    className="key primary"
+                    disabled={busy}
+                    onClick={() => quiet(onAdd)}
+                  >
+                    <Icon name="add" />
+                    Add projects
+                  </button>
+                </div>
+              ) : (
+                <div className="pp-block">
+                  {folders.length > 1 && (
+                    <div className="pp-all">
+                      <span>All projects</span>
+                      <PlayWatchToggles
+                        name="all projects"
+                        watch={allWatch(watched)}
+                        onChange={(w) => setWatch(null, w)}
+                      />
+                    </div>
+                  )}
+                  <ul className="pp-list" aria-label="Projects">
+                    {folders.map((path) => (
+                      <PaneRow
+                        key={path}
+                        path={path}
+                        about={channel.about[path]}
+                        reading={channel.reading.includes(path)}
+                        watch={projectWatchOf(watched, path)}
+                        open={editing === path}
+                        busy={busy}
+                        fresh={!seen.has(path)}
+                        onWatch={(w) => setWatch(path, w)}
+                        onToggle={() => setEditing((e) => (e === path ? null : path))}
+                        onSave={(text) => run(() => onSetAbout(path, text))}
+                        onRefresh={() => quiet(() => onRefresh(path))}
+                        onRemove={() => quiet(() => onRemove(path))}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            {tab === "projects" && folders.length > 0 && (
               <p className="play-pane-note">
-                Lit: coders ask you first. Off: they go ahead without asking in #{channel.name}.
+                {channel.lead.name} sends each job to the project whose description fits it.
               </p>
-            </div>
-          )}
-          {error && (
-            <p className="play-pane-error" role="alert">
-              {error}
-            </p>
-          )}
+            )}
+            {tab === "memory" && (
+              <PlayMemorySection
+                channelId={channel.id}
+                channelName={channel.name}
+                leadName={channel.lead.name}
+              />
+            )}
+            {tab === "approvals" && (
+              <div className="pa-block">
+                <PlayApprovalToggles
+                  channelName={channel.name}
+                  allowed={allowed}
+                  onChange={setApprovals}
+                />
+                <p className="play-pane-note">
+                  Lit: coders ask you first. Off: they go ahead without asking in #{channel.name}.
+                </p>
+              </div>
+            )}
+            {error && (
+              <p className="play-pane-error" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </>
   );
 }

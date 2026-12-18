@@ -46,8 +46,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("SessionSidebar Now", () => {
-  it("lists a session that needs you in Now, and a read done one under its project", () => {
+describe("SessionSidebar Recents", () => {
+  it("lists a session that needs you in Recents, and a read done one under its project", () => {
     render(
       <SessionSidebar
         projects={projects}
@@ -215,8 +215,8 @@ describe("SessionSidebar row end", () => {
   });
 });
 
-describe("SessionSidebar empty Now", () => {
-  it("leaves Now out when nothing is live", () => {
+describe("SessionSidebar empty Recents", () => {
+  it("leaves Recents out when nothing is live", () => {
     render(
       <SessionSidebar
         projects={[projects[0]!]}
@@ -228,7 +228,7 @@ describe("SessionSidebar empty Now", () => {
         onQuery={vi.fn()}
       />,
     );
-    expect(document.querySelector('[data-glide="label:Now"]')).toBeNull();
+    expect(document.querySelector('[data-glide="label:Recents"]')).toBeNull();
     expect(document.getElementById("side-now")).toBeNull();
   });
 });
@@ -589,16 +589,16 @@ describe("SessionSidebar section order", () => {
 
   it("moves Code's sections by their headings, and keeps the order", () => {
     const { unmount } = render(<SessionSidebar {...base} projects={projects} query="" />);
-    expect(headings()).toEqual(["Now", "Projects"]);
-    const now = screen.getByRole("button", { name: /^Now/ });
+    expect(headings()).toEqual(["Recents", "Projects"]);
+    const now = screen.getByRole("button", { name: /^Recents/ });
     expect(now.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown");
     fireEvent.keyDown(now, { key: "ArrowDown", altKey: true });
-    expect(headings()).toEqual(["Projects", "Now"]);
+    expect(headings()).toEqual(["Projects", "Recents"]);
     // The View key rides on whichever heading is now first.
     expect(document.querySelector(".side-block:first-child .side-view-key")).toBeTruthy();
     unmount();
     render(<SessionSidebar {...base} projects={projects} query="" />);
-    expect(headings()).toEqual(["Projects", "Now"]);
+    expect(headings()).toEqual(["Projects", "Recents"]);
   });
 
   it("moves a project within Projects, and keeps your order", () => {
@@ -621,7 +621,7 @@ describe("SessionSidebar section order", () => {
     expect(listed()).toEqual(["alpha", "beta"]);
   });
 
-  it("moves Home's modes, flat like Now's rows, but not while searching", () => {
+  it("moves Home's modes, flat like Recents's rows, but not while searching", () => {
     const group = (mode: "play" | "chat", label: string, title: string) => ({
       mode,
       label,

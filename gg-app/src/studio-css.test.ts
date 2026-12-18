@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import studioCss from "./Studio.css?raw";
+import sidePanelCss from "./SidePanel.css?raw";
 import previewCss from "./AppPreview.css?raw";
 import appCss from "./App.css?raw";
 import playCss from "./Play.css?raw";
@@ -72,11 +73,48 @@ describe("Studio window", () => {
     expect(previewCss.match(/^\.pv \{/gm)).toHaveLength(1);
   });
 
+  it("insets Search from the rail and keeps the focus edge inside the field", () => {
+    const selector = ".studio-win[data-workspace] .side-search";
+    const field = ruleBody(studioCss, selector);
+    expect(field).toContain("margin-inline: var(--space-4)");
+    expect(field).toContain("border-radius: var(--radius-pill)");
+    const focus = ruleBody(studioCss, `${selector}:focus-within`);
+    expect(focus).toContain("outline: 1px solid var(--border-strong)");
+    expect(focus).toContain("outline-offset: -1px");
+  });
+
   it("keeps sidebar rows the same width across modes without disabling scrolling", () => {
     const list = ":is(.slist, .play-side) > .side-scroll";
     expect(ruleBody(studioCss, ".side-scroll")).toMatch(/overflow-y:\s*auto/);
     expect(ruleBody(studioCss, list)).toMatch(/scrollbar-width:\s*none/);
     expect(ruleBody(studioCss, `${list}::-webkit-scrollbar`)).toMatch(/display:\s*none/);
+  });
+
+  it("keeps the changed-file count visible on Commit in the header and Git pane", () => {
+    expect(ruleBody(sidePanelCss, ".studio-win[data-workspace] .git-ship .well")).toContain(
+      "color: inherit",
+    );
+    expect(sidePanelCss).not.toMatch(/\.git-ship \.well\s*\{[^}]*display:\s*none/);
+  });
+
+  it("reserves the same Git slot while the folder's action loads", () => {
+    expect(
+      ruleBody(
+        studioCss,
+        ".studio-win[data-workspace] :is(.head-trail, .wtrail) > :is(.git-ship, .git-open)",
+      ),
+    ).toContain("min-width: calc(3 * var(--head-key-size))");
+  });
+
+  it("shares one control size and spacing across the inset and full-width title rows", () => {
+    expect(ruleBody(studioCss, ".studio-win[data-workspace]")).toContain("--head-key-size: 32px");
+    expect(studioCss.match(/--head-key-size:/g)).toHaveLength(1);
+    expect(
+      ruleBody(studioCss, ".studio-win[data-workspace] :is(.lstrip, .wtop, .studio-head)"),
+    ).toContain("gap: var(--space-4)");
+    expect(
+      ruleBody(studioCss, ".studio-win[data-workspace] :is(.lstrip, .wtop) > .ghost"),
+    ).toContain("width: var(--head-key-size)");
   });
 
   it("keeps the frosted title row out of the mount dissolve when the sidebar toggles", () => {

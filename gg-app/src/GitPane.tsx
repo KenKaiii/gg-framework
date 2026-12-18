@@ -21,7 +21,7 @@ import { pluralize } from "./workspace-title";
 import "./AppPreview.css";
 import "./SidePanel.css";
 
-type GitSection = "changes" | "branches" | GitHubListKind;
+export type GitSection = "changes" | "branches" | GitHubListKind;
 
 const FIRST = { index: 0, pages: [] as GitHubPage[], loading: false, failed: false };
 
@@ -83,6 +83,17 @@ const STATUS_WORD: Readonly<Record<ChangedFile["status"], string>> = {
   R: "Renamed",
 };
 
+export type GitPaneState = Pick<
+  AgentState,
+  | "isGitRepo"
+  | "gitBranch"
+  | "gitDirtyFileCount"
+  | "gitHubRepoUrl"
+  | "gitHubPRs"
+  | "gitHubIssues"
+  | "gitHubCI"
+>;
+
 /**
  * The side panel's Git tab: the branch, the ship key full width on top, then
  * sub-tabs for the changed files, branches, pull requests and issues.
@@ -91,16 +102,19 @@ const STATUS_WORD: Readonly<Record<ChangedFile["status"], string>> = {
  */
 export function GitPane({
   state,
+  pending = false,
   running,
   open,
   overlay,
   toolsHost = null,
   tabs = null,
+  view,
   ship = null,
   onMoveToWorktree,
   onClose,
 }: {
-  state: AgentState | null;
+  state: GitPaneState | null;
+  pending?: boolean;
   running: boolean;
   open: boolean;
   /** Narrow window: the panel lies over the chat (Esc goes back to it). */
@@ -109,7 +123,8 @@ export function GitPane({
   toolsHost?: HTMLElement | null;
   /** The side panel's tab row, over everything else. */
   tabs?: React.ReactNode;
-  /** The ship key, drawn as the full-width main action. */
+  /** The section selected in the shared workspace tab row. */
+  view?: GitSection;
   ship?: React.ReactNode;
   /** Re-open this window in a branch's own worktree; undefined where a window can't move. */
   onMoveToWorktree?: (path: string, sessionPath: string | null) => Promise<void>;
@@ -129,6 +144,7 @@ export function GitPane({
   };
 
   useEffect(() => {
+    if (pending) return;
     let cancelled = false;
     getGitOverview()
       .then((overview) => {
@@ -144,7 +160,7 @@ export function GitPane({
       cancelled = true;
     };
     // Re-read when the repo moves (a commit from the ship key).
-  }, [branch, dirty, repo]);
+  }, [branch, dirty, repo, pending]);
 
   useEffect(() => {
     if (!open || !overlay) return;
@@ -189,7 +205,8 @@ export function GitPane({
       },
     );
   // Pull requests and Issues go when the project has no GitHub repo.
-  const section = sections.some((s) => s.id === picked) ? picked : "changes";
+  const wanted = view ?? picked;
+  const section = sections.some((s) => s.id === wanted) ? wanted : "changes";
   const list = section === "issues" ? issuePages : section === "pulls" ? pullPages : null;
   const kind = section === "issues" ? "issues" : "pull requests";
   return (
@@ -219,23 +236,26 @@ export function GitPane({
             <Icon name="globe" />
           </button>
         )}
+        {view && ship}
       </PaneHead>
-      {ship}
-      <SidePanelTabs
-        label="Git"
-        className="sp-subtabs"
-        tabs={sections}
-        selected={section}
-        idPrefix="git-sec"
-        panelId="git-sec-panel"
-        onSelect={pick}
-      />
+      {!view && ship}
+      {!view && (
+        <SidePanelTabs
+          label="Git"
+          className="sp-subtabs"
+          tabs={sections}
+          selected={section}
+          idPrefix="git-sec"
+          panelId="git-sec-panel"
+          onSelect={pick}
+        />
+      )}
       <div
         key={`${section}-${list?.index ?? 0}`}
         className="sp-body git-pane-body"
         id="git-sec-panel"
         role="tabpanel"
-        aria-labelledby={`git-sec-${section}`}
+        aria-labelledby={view ? `side-panel-${section}` : `git-sec-${section}`}
       >
         {section === "changes" &&
           (failed ? (

@@ -25,9 +25,9 @@ A session is one conversation with GG in one window. This page covers starting, 
 ## Starting a new session
 
 - Click a mode on the icon rail (**Code**, **Chat**, **Goal** or **Motion**). For Code, click the + next to a project in the sidebar, or open a new folder with **Open a project**. **Chat** and **Motion** open a fresh session straight away, and **Goal** opens the **New goal** page.
-- The **+** at the top of the icon rail (**New session**) goes back to Home, where you can start fresh. While Chat is picked it reads **New chat** and opens a fresh chat; while Goal is picked it reads **New goal** and opens the **New goal** page; while Motion is picked it reads **New video**.
+- The pencil at the top left stays there with the sidebar hidden. Its name follows the mode: **New session**, **New chat**, **New goal**, **New video** or **New channel**.
 - In the sidebar, point at a project and click its + (**New session here**) to start a fresh session in it right away.
-- Inside a window, the **New** row at the top of the sidebar (or Cmd/Ctrl+N) starts a fresh session in the same window and project. If GG is still working, that run carries on in the background.
+- Inside a window, the pencil (or Cmd/Ctrl+N) starts a fresh session in the same window and project. If GG is still working, that run carries on in the background.
 - A new session starts with an empty context. Skills and MCP tools added since the last session are picked up.
 
 ## Resuming an earlier session
@@ -42,7 +42,7 @@ A session is one conversation with GG in one window. This page covers starting, 
 - Each row shows a preview of the conversation, when it was last active, and how many messages it has (for example "42 msgs").
 - Click a row to reopen it. If the session is already open in another window, that window comes to the front instead. Otherwise it opens here, even while this window is working: the session you leave keeps working in the background, with a turning ring on its row, and clicking it again picks it back up. The transcript comes back as the real back-and-forth, including files you referenced.
 - If the project has none yet, the list says **No previous sessions yet.** If the list fails to load, click **Try again**.
-- To search, type part of a session title or project name in the **Search** field at the top of the sidebar.
+- Click the magnifying glass or press Cmd/Ctrl+K, then type part of a session title or project name in the **Search** field at the top of the sidebar.
 - To go back to the project's sessions from an open code window, right-click the project in the sidebar and choose **All sessions**. Chats, videos and goals are listed in the sidebar.
 
 ## Claude Code and Codex conversations
@@ -72,12 +72,12 @@ A session is one conversation with GG in one window. This page covers starting, 
 
 ## The title row
 
-The row at the top of every window's main panel. It is frosted, so the chat scrolls underneath it.
+The row at the top of the window names the project and session.
 
 - Left: the session's status mark (a turning ring while working, a small check when done, ? needs you, × failed; nothing before anything has run).
 - Then where the session lives: in a code project, the folder name. Hover it for the full context: folder, branch, uncommitted files, GitHub issues and pull requests, extra folders. Click it to open the folder. Chat windows show the agent's name (General, Research or Therapist), Motion and Goal windows say so.
-- Then the session's title, which is its first prompt.
-- Right, in Code windows: **Commit** with the number of uncommitted files, **Clean** when there is nothing to commit, or **Initialize Git** when the folder isn't a git repository yet.
+- Then the session's title. Code, Chat and Motion show up to 60 characters of the first prompt, or fewer if the window is narrow.
+- Right, in Code windows: the map, app preview, Git and a side panel toggle. **Initialize Git** sets up a new repository. In a repository the same key shows **Commit** with a file count, **Push**, **Pull** or the code brackets when clean. Click it to open **Changes**.
 - Right, in a started Goal: one readout with a status mark, the working/done/failed counts that aren't zero, and the pause/play button.
 - There's no back button in the title row. Use the sidebar or the rail.
 
@@ -168,13 +168,13 @@ When GG needs a decision, a question card appears at the bottom of the transcrip
 ## Common questions
 
 Q: How do I start a new session?
-A: Click the **New** row at the top of the sidebar, or press Cmd/Ctrl+N. With the sidebar hidden, use the **+** on the icon rail.
+A: Click the pencil at the top left or press Cmd/Ctrl+N, even with the sidebar hidden.
 
 Q: Can I go back to an old conversation?
 A: Yes. Click it in the sidebar under its project, or click the + that appears when you point at the project to see all its sessions. It reopens with the full transcript.
 
 Q: How do I find an old session?
-A: Type part of its title or the project name in the **Search** field at the top of the sidebar.
+A: Press Cmd/Ctrl+K and type part of its title or the project name in the **Search** field at the top of the sidebar.
 
 Q: What happens to a working session when I open another one?
 A: It keeps working in the background, with a turning ring on its row. Click the row to go back to it. If it was already open in another window, that window comes to the front instead.

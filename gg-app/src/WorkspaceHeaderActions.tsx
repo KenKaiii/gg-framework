@@ -43,7 +43,11 @@ export function LiveKey({
       title={action}
       onClick={onToggle}
     >
-      {state === "none" ? <Icon name="panel" /> : <span className="lk-dot" aria-hidden="true" />}
+      {state === "none" || state === "off" ? (
+        <Icon name="window" size={16} />
+      ) : (
+        <span className="lk-dot" aria-hidden="true" />
+      )}
       <span className="lk-label">{label}</span>
     </button>
   );
@@ -68,6 +72,7 @@ export function MapKey({
       title={action}
       onClick={onToggle}
     >
+      <Icon name="goal" size={16} />
       <span className="mk-label">Map</span>
     </button>
   );
@@ -81,10 +86,7 @@ const GOAL_STATE_LABEL: Readonly<Record<"running" | "paused" | "stopped", string
 };
 
 /**
- * The right end of the one-row title bar: what has to stay visible in every
- * window, however small. In a project that's the ship key (Commit & push…,
- * with the count of uncommitted files in it, or "Clean"); in a started Goal, also one readout
- * of its workers' tasks with its pause key.
+ * The window's actions when the panel is open or closed, plus a running goal's readout.
  */
 export function TitleBarActions({
   workspaceMode,
@@ -98,7 +100,9 @@ export function TitleBarActions({
   shipKey,
   liveKey,
   mapKey,
+  onShowPanel,
 }: {
+  onShowPanel?: () => void;
   workspaceMode: WorkspaceMode;
   isGoal?: boolean;
   /** A started goal's workers: how many are working, and the tasks done and failed so far. Null before it starts. */
@@ -109,7 +113,7 @@ export function TitleBarActions({
   needsGitInit: boolean;
   onInitGit: () => void;
   /** The ship key (commit, push, PR, pull), shown once the folder is a git repo. */
-  shipKey: React.ReactNode;
+  shipKey: React.ReactElement | null;
   /** Code windows: the preview panel's key, left of the ship key, and where its page tools go. */
   liveKey?: React.ComponentProps<typeof LiveKey> & {
     /** The panel shows, and its head carries the key: none here. */
@@ -120,10 +124,47 @@ export function TitleBarActions({
     /** The panel shows, and its head carries the key: none here. */
     inPanel?: boolean;
   };
-}): React.ReactElement {
+}): React.ReactElement | null {
   const showGit = workspaceMode === "code" || isGoal;
+  const gitKey =
+    needsGitInit && !isGoal ? (
+      <button
+        type="button"
+        className="key key-sm git-ship primary"
+        disabled={running}
+        title="Initialize Git + create a GitHub repository"
+        onClick={onInitGit}
+      >
+        <span className="lb">Initialize Git</span>
+      </button>
+    ) : (
+      shipKey
+    );
   const { inPanel = false, ...liveKeyProps } = liveKey ?? {};
   const { inPanel: mapInPanel = false, ...mapKeyProps } = mapKey ?? {};
+  if (onShowPanel && !isGoal && liveKey && mapKey) {
+    if (inPanel) return gitKey;
+    return (
+      <>
+        <div className="head-keys">
+          <MapKey open={mapKey.open} onToggle={mapKey.onToggle} />
+          <LiveKey state={liveKey.state} open={liveKey.open} onToggle={liveKey.onToggle} />
+        </div>
+        {gitKey}
+        <div className="head-keys">
+          <button
+            type="button"
+            className="ghost"
+            aria-label="Show side panel"
+            title="Show side panel"
+            onClick={onShowPanel}
+          >
+            <Icon name="panel" size={16} />
+          </button>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       {isGoal && goalTally && (
@@ -135,20 +176,7 @@ export function TitleBarActions({
       {liveKey && !isGoal && !inPanel && (
         <LiveKey {...(liveKeyProps as React.ComponentProps<typeof LiveKey>)} />
       )}
-      {showGit &&
-        (needsGitInit && !isGoal ? (
-          <button
-            type="button"
-            className="key key-sm"
-            disabled={running}
-            title="Initialize Git + create a GitHub repository"
-            onClick={onInitGit}
-          >
-            Initialize Git
-          </button>
-        ) : (
-          shipKey
-        ))}
+      {showGit && gitKey}
     </>
   );
 }

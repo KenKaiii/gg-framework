@@ -19,7 +19,7 @@ How the GG Coder desktop app works, for answering the user's questions about it.
 
 ## Quick answers
 
-- New session: the **New** row at the top of the sidebar (Cmd/Ctrl+N), the **+** on the icon rail, or **New session here** on a project in the sidebar. See `references/sessions-and-history.md`.
+- New session: the pencil at the top left (Cmd/Ctrl+N) or **New session here** on a project in the sidebar. See `references/sessions-and-history.md`.
 - Play, Code, Chat, Goal and Motion: the five mode buttons on the icon rail (left of every window, Settings too). They are not in the sidebar. See `references/getting-started.md`.
 - Play (channels, captains, coders, jobs, watching, requests): see `references/chat-motion-goals.md`.
 - Change model or thinking: click the model readout in a session to open the **Model** panel. See `references/models-and-sign-in.md`.

@@ -106,6 +106,15 @@ function useWidthBand(): WidthBand {
   return band;
 }
 
+export function focusSidebarSearch(hidden: boolean, toggleSidebar: () => void): void {
+  const focus = (): void =>
+    document.querySelector<HTMLInputElement>("nav.side .side-search input")?.focus();
+  if (!hidden) return focus();
+  toggleSidebar();
+  // Wait for the sidebar to lose its inert attribute.
+  requestAnimationFrame(focus);
+}
+
 /**
  * The window shell's state: which screen the main panel shows before a
  * session is chosen (Home, a picker, Settings), the reopened picker, the
@@ -163,11 +172,7 @@ export function useShell() {
       const key = e.key.toLowerCase();
       if (key === "k") {
         e.preventDefault();
-        if (layout !== "open" && !readPeek()) toggleSidebar();
-        // After the commit that lifts the hidden sidebar's `inert`.
-        requestAnimationFrame(() =>
-          document.querySelector<HTMLInputElement>("nav.side .side-search input")?.focus(),
-        );
+        focusSidebarSearch(layout !== "open" && !readPeek(), toggleSidebar);
         return;
       }
       if (key !== "b") return;

@@ -194,11 +194,11 @@
   align-items: center;
   gap: var(--space-1);
   height: var(--title-row);
-  padding: 0 var(--space-4) 0 var(--space-6);
+  padding: 0 var(--space-4) 0 var(--head-start, var(--space-6));
 }
 /* macOS draws its traffic lights over the strip's left end. */
-.platform-macos :is(.lstrip, .wtop) {
-  padding-left: 92px;
+.platform-macos .studio-win {
+  --head-start: 92px;
 }
 .lbody {
   flex: 1 1 auto;
@@ -1255,6 +1255,10 @@ html.pin-grabbing * {
   overflow: hidden;
 }
 
+.studio-main[hidden] {
+  display: none;
+}
+
 /* The chat's and Home's ground: a faint dot grid that shows only in soft, uneven patches
    (a stitched noise tile as its mask), over a dim glow from the top. Static
    paint behind the rows; `isolation` keeps the z-index -1 layers above the
@@ -1681,10 +1685,6 @@ html.pin-grabbing * {
 @container studio-head (max-width: 560px) {
   :is(.head-title, .wtitle) > .badge,
   :is(.head-trail, .wtrail) .head-long {
-    display: none;
-  }
-  /* The session's title needs the room more, until the sidebar comes out. */
-  .studio-win:not([data-peek]) > .wtop > .brand:not([data-home]) {
     display: none;
   }
 }
@@ -5095,6 +5095,15 @@ textarea.modal-input {
   border-radius: 12px;
   background: var(--panel);
 }
+.studio-win[data-layout="open"] .studio-aside-panel > .open-tabs {
+  height: 36px;
+  padding-bottom: var(--space-1);
+  border-radius: 12px 12px 0 0;
+  background: var(--panel);
+}
+.studio-win[data-layout="open"] .studio-aside-panel > .open-tabs + .pv {
+  border-radius: 0 0 12px 12px;
+}
 /* Sidebar hidden: one surface, split by the divider's hairline, under the floating title row. */
 /* Sliding over the chat, the panel starts under the title row; beside it, the
    panel runs to the top and its tabs sit level with the title row. */
@@ -5105,7 +5114,8 @@ textarea.modal-input {
 }
 .studio-win[data-overlay-head]:is([data-layout="rail"], [data-layout="solo"])
   .studio-aside:not([data-overlay])
-  .sp-tabs:not(.sp-subtabs) {
+  .pv
+  > .sp-tabs:not(.sp-subtabs) {
   height: var(--title-row);
 }
 /* Sidebar hidden, chat and panel share one surface: a hairline on the panel's
@@ -5602,4 +5612,214 @@ textarea.modal-input {
   .side-split[data-drag]::after {
     background: CanvasText;
   }
+}
+
+/* Keep one set of controls on the traffic-light line, inside or outside the inset. */
+.studio-win[data-workspace] {
+  --head-key-size: 32px;
+}
+.studio-win[data-workspace] :is(.lstrip, .wtop, .studio-head) {
+  gap: var(--space-4);
+}
+.studio-win[data-workspace] .wtitle {
+  margin-left: var(--space-4);
+}
+.studio-win[data-workspace] > .wtop,
+.studio-win[data-workspace]:not([data-layout="open"]) .open-tabs {
+  padding-right: var(--space-8);
+}
+/* Reserve the same slot while a folder's Git action settles. */
+.studio-win[data-workspace] :is(.head-trail, .wtrail) > :is(.git-ship, .git-open) {
+  flex: none;
+  justify-content: center;
+  min-width: calc(3 * var(--head-key-size));
+}
+@container studio-head (max-width: 560px) {
+  .studio-win[data-workspace] :is(.head-trail, .wtrail) > :is(.git-ship, .git-open) {
+    min-width: var(--head-key-size);
+  }
+}
+.studio-win[data-workspace]
+  :is(#play-projects-key, .head-trail .git-ship, .wtrail .git-ship, .git-open) {
+  height: var(--head-key-size);
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-6);
+}
+.studio-win[data-workspace] #play-projects-key {
+  background: var(--head-key);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+}
+.studio-win[data-workspace] #play-projects-key:hover {
+  background: var(--head-selected);
+  color: var(--bright);
+}
+.studio-win[data-workspace] .studio-head {
+  padding-right: var(--space-4);
+}
+.studio-win[data-workspace] :is(.head-trail, .wtrail) {
+  gap: var(--space-4);
+}
+.studio-win[data-workspace] :is(.head-trail, .wtrail):has(.head-keys, .git-open) {
+  flex: none;
+  padding-left: 0;
+}
+@media (max-width: 500px) {
+  .studio-win[data-workspace] > .wtop:has(.wtrail .git-ship) {
+    gap: var(--space-2);
+    padding-right: var(--space-2);
+  }
+  .studio-win[data-workspace] .wtrail:has(.git-ship) {
+    gap: var(--space-2);
+  }
+  .studio-win[data-workspace] .wtrail #changes-key.git-ship {
+    gap: var(--space-1);
+    padding-inline: var(--space-3);
+  }
+}
+@container studio-head (max-width: 340px) {
+  .wtitle:has(+ .wtrail .git-ship) {
+    display: none;
+  }
+}
+@media (max-width: 340px) {
+  .studio-win[data-workspace] .wtop:has(.wtrail .head-keys) .wtitle {
+    display: none;
+  }
+}
+.studio-win[data-workspace] .head-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 40%;
+  height: var(--head-key-size);
+  font-size: var(--fs-base);
+  color: var(--text-secondary);
+}
+.studio-win[data-workspace] .head-link:hover {
+  color: var(--bright);
+}
+.head-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.head-link > :is(.dot-critter, .ui-icon) {
+  flex: none;
+}
+@container studio-head (max-width: 460px) {
+  .studio-win[data-workspace] .head-link :is(.head-folder, .ui-icon) {
+    display: none;
+  }
+}
+@container studio-head (max-width: 300px) {
+  .studio-win[data-workspace] .head-link {
+    display: none;
+  }
+}
+.studio-win[data-workspace] .lstrip {
+  padding-right: var(--space-2);
+}
+.studio-win[data-workspace] :is(.lstrip, .wtop) > .ghost,
+.head-keys {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1);
+  height: var(--head-key-size);
+  border-radius: var(--radius-pill);
+  background: var(--head-key);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.studio-win[data-workspace] :is(.lstrip, .wtop) > .ghost {
+  width: var(--head-key-size);
+}
+.studio-win[data-workspace] :is(.lstrip, .wtop) > .ghost .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+.studio .head-keys :is(.key, .ghost) {
+  justify-content: center;
+  height: calc(var(--head-key-size) - var(--space-2));
+  width: calc(var(--head-key-size) - var(--space-2));
+  padding: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text);
+}
+.head-keys :is(.lk-label, .mk-label) {
+  display: none;
+}
+.studio-win[data-workspace] :is(.lstrip, .wtop) > .ghost:hover,
+.studio .head-keys :is(.key, .ghost):is(:hover, [aria-pressed="true"], [aria-current="true"]) {
+  background: var(--head-selected);
+  color: var(--bright);
+}
+.studio .head-keys .key:focus-visible,
+.studio-win[data-workspace] .head-link:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+/* An empty field stays focusable by Cmd/Ctrl+K; its results use the existing list. */
+.studio-win[data-workspace] .lcol .side-top:not(:focus-within):has(input:placeholder-shown) {
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+.studio-win[data-workspace]
+  .lcol
+  .side-top:not(:focus-within):has(input:placeholder-shown)
+  + .side-scroll {
+  --side-top: 0px;
+}
+.studio-win[data-workspace] .side-search {
+  margin-inline: var(--space-4);
+  padding-inline: var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--wash);
+}
+.studio-win[data-workspace] .side-search:focus-within {
+  background: var(--head-key);
+  color: var(--bright);
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
+}
+.studio-win[data-workspace] .side-search input::placeholder,
+.studio-win[data-workspace] .side-search .side-key {
+  color: var(--text-muted);
+}
+.studio-win[data-workspace] .studio-aside-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.studio-win[data-workspace] .studio-aside-panel > .pv {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+.studio-win[data-workspace][data-expanded] .studio-aside,
+.studio-win[data-workspace][data-expanded] .studio-aside-panel {
+  width: 100%;
+  flex: 1 1 auto;
+  transition: none;
+}
+.studio-win[data-workspace][data-expanded] .studio-aside-panel {
+  padding-left: 0;
+}
+.studio-win[data-workspace][data-expanded] .pv-split,
+.studio-win[data-workspace][data-expanded] .wtop :is(.wtitle, .wtrail) {
+  display: none;
+}
+.studio-win[data-workspace][data-expanded] > .wtop {
+  width: max-content;
+  right: auto;
+}
+.studio-win[data-workspace][data-expanded][data-layout="rail"] .open-tabs {
+  /* Clear the toggle and two grouped buttons, less the rail already beside the panel. */
+  margin-left: calc(
+    var(--head-start, var(--space-6)) + 3 * var(--head-key-size) + var(--space-2) - var(--icon-rail)
+  );
 }

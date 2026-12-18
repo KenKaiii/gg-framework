@@ -188,7 +188,8 @@ describe("switching modes over an open session", () => {
     await screen.findByRole("region", { name: "New session" });
 
     const list = screen.getByRole("navigation", { name: "Sessions" });
-    fireEvent.click(within(list).getByRole("button", { name: "New session" }));
+    expect(within(list).queryByRole("button", { name: "New session" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "New session" }));
     expect(await screen.findByRole("region", { name: "New session" })).toBeTruthy();
     expect(select).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
@@ -316,6 +317,48 @@ describe("the sidebar's background feed", () => {
 });
 
 describe("going back to a mode", () => {
+  it("paints the returning Code header in one pass before its session answers", async () => {
+    const code: AgentState = {
+      ...openCodeSession("code", "/s/code.jsonl"),
+      isGitRepo: true,
+      gitBranch: "main",
+      sessionTitle: "Release build",
+    };
+    const chat: AgentState = {
+      ...code,
+      mode: "chat",
+      cwd: "/workspaces/GG Chat",
+      sessionPath: "/s/chat.jsonl",
+      sessionTitle: "Review the release notes before publishing",
+    };
+    let current = code;
+    vi.spyOn(agent, "selectWorkspace").mockImplementation(async (mode) => {
+      current = mode === "code" ? code : chat;
+    });
+    const read = vi.spyOn(agent, "getState").mockImplementation(async () => current);
+    render(<App />);
+    await sessionLoaded();
+    fireEvent.click(rail("Chat"));
+    await screen.findByText(chat.sessionTitle!, { selector: ".head-title .trunc" }, slow);
+    await sessionLoaded();
+    let finish!: () => void;
+    read.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(code);
+        }),
+    );
+    fireEvent.click(rail("Code"));
+    await waitFor(() => expect(finish).toBeTypeOf("function"), slow);
+    expect(document.querySelector(".head-title")?.textContent).toContain("Release build");
+    const keys = [...document.querySelectorAll(".head-trail button")];
+    expect(keys.map((b) => b.id)).toEqual(["map-key", "live-key", "changes-key", ""]);
+    expect(document.querySelector(".head-trail .git-ship")).toBeNull();
+    await act(async () => finish());
+    await sessionLoaded();
+    expect(keys.every((b) => b.isConnected)).toBe(true);
+  });
+
   // Regression: Chat on the rail started a new chat instead of the one left for Code.
   it("reopens the chat this window was last in, not a new one", async () => {
     const state = openCodeSession("chat", "/s/chat.jsonl");
@@ -407,7 +450,7 @@ describe("Cmd/Ctrl+N", () => {
   });
 });
 
-describe("the list's New goal row", () => {
+describe("the header's New goal key", () => {
   it("opens New goal as a dialog instead of starting a session", async () => {
     openCodeSession();
     const select = vi.spyOn(agent, "selectWorkspace").mockResolvedValue(undefined);
@@ -418,7 +461,9 @@ describe("the list's New goal row", () => {
 
     const list = screen.getByRole("navigation", { name: "Sessions" });
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
-    fireEvent.click(await within(list).findByRole("button", { name: "New goal" }));
+    expect(within(list).queryByRole("button", { name: "New goal" })).toBeNull();
+    const strip = within(document.querySelector<HTMLElement>(".lstrip")!);
+    fireEvent.click(await strip.findByRole("button", { name: "New goal" }));
     expect(await screen.findByRole("dialog", { name: "New goal" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -776,9 +821,15 @@ describe("the rail's Play key", () => {
     fireEvent.click(rail("Play"));
     expect(await screen.findByText(/No channels yet\. Each channel gets a captain/)).toBeTruthy();
     expect(select).not.toHaveBeenCalled();
-    // Only the rail's + starts channels: the list has no second one, and it opens no menu.
-    const plus = screen.getAllByRole("button", { name: "New channel" });
-    fireEvent.click(plus.find((b) => !b.classList.contains("btn")) ?? plus[0]!);
+    const strip = within(document.querySelector<HTMLElement>(".lstrip")!);
+    const list = within(screen.getByRole("navigation", { name: "Play" }));
+    expect(list.queryByRole("button", { name: "New channel" })).toBeNull();
+    fireEvent.click(strip.getByRole("button", { name: "Search channels and coders" }));
+    const search = list.getByRole("searchbox");
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(document.activeElement).not.toBe(search);
+    fireEvent.click(strip.getByRole("button", { name: "New channel" }));
     expect(await screen.findByRole("form", { name: "New channel" })).toBeTruthy();
     expect(screen.queryByRole("menuitem")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

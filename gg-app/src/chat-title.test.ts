@@ -1,19 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { IMPLEMENT_PLAN_PROMPT, chatTitle, firstPromptTitle, firstUserPrompt } from "./chat-title";
+import {
+  IMPLEMENT_PLAN_PROMPT,
+  firstPromptTitle,
+  firstUserPrompt,
+  sessionTitleOf,
+} from "./chat-title";
 import type { Item } from "./transcript-item";
 
-describe("chatTitle", () => {
-  it("cuts the first prompt to 10 characters", () => {
-    expect(chatTitle("Plan my trip to Bali")).toBe("Plan my tr\u2026");
-    expect(chatTitle("  Hi   there ")).toBe("Hi there");
-    expect(chatTitle("0123456789")).toBe("0123456789");
-    expect(chatTitle("Plan my  \n  trip")).toBe("Plan my tr\u2026");
+describe("sessionTitleOf", () => {
+  it("gives Chat the same 60 characters as Code and Motion", () => {
+    const title = "0123456789".repeat(6);
+    for (const fallback of ["New chat", "New session"]) {
+      expect(sessionTitleOf("  Plan my  \n  trip to Bali ", fallback)).toBe("Plan my trip to Bali");
+      expect(sessionTitleOf(title, fallback)).toBe(title);
+      expect(sessionTitleOf(`${title} more`, fallback)).toBe(`${title}\u2026`);
+    }
   });
 
-  it("never splits an emoji and names an empty chat", () => {
-    expect(chatTitle("\u{1F600}".repeat(12))).toBe(`${"\u{1F600}".repeat(10)}\u2026`);
-    expect(chatTitle("")).toBe("New chat");
-    expect(chatTitle(undefined)).toBe("New chat");
+  it("never splits an emoji and keeps each mode's empty title", () => {
+    const title = "\u{1F600}".repeat(60);
+    expect(sessionTitleOf(`${title}!`)).toBe(`${title}\u2026`);
+    expect(sessionTitleOf("", "New chat")).toBe("New chat");
+    expect(sessionTitleOf(undefined, "New chat")).toBe("New chat");
+    expect(sessionTitleOf(undefined)).toBe("New session");
   });
 });
 

@@ -314,3 +314,134 @@ button.sp-row {
 .folders-list .sp-row {
   padding: 0 var(--space-4) 0 var(--space-6);
 }
+
+/* The + shares the track, not the tab order or arrow-key navigation. */
+.open-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--title-row);
+  padding-inline: var(--space-4);
+  min-width: 0;
+  container: open-tabs / inline-size;
+}
+.open-track {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--head-key-size);
+  padding: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--head-track);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.studio-win[data-workspace] .open-track .sp-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+}
+.open-track .sp-tablist {
+  padding: 0;
+  gap: var(--space-1);
+  background: transparent;
+  color: var(--text);
+}
+.open-track .sp-tabs .key.sp-tab,
+.studio .open-track > .ghost {
+  height: calc(var(--head-key-size) - var(--space-2));
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: var(--fs-base);
+}
+.open-track .sp-tabs .key.sp-tab[aria-selected="true"] {
+  background: var(--head-selected);
+  color: var(--bright);
+  font-weight: 500;
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 2px var(--well);
+}
+.open-track .sp-tablist:has(:nth-child(3)) .sp-tab {
+  flex-basis: auto;
+  padding-inline: var(--space-2);
+}
+.open-track .sp-tab .ui-icon {
+  flex: none;
+}
+/* Preserve one-click access to every view as the split narrows. */
+@container open-tabs (max-width: 740px) {
+  .sp-tablist:has(:nth-child(6)) .sp-tab .ui-icon {
+    display: none;
+  }
+}
+@container open-tabs (max-width: 560px) {
+  .open-track .sp-tablist:has(:nth-child(5)) .key.sp-tab {
+    padding-inline: var(--space-1);
+    font-size: var(--fs-sm);
+    gap: var(--space-1);
+  }
+  .sp-tablist:has(:nth-child(5)) .sp-tab .ui-icon,
+  .sp-tab[data-compact-label] .sp-tab-label {
+    display: none;
+  }
+  .sp-tab[data-compact-label]::before {
+    content: attr(data-compact-label);
+  }
+}
+@container open-tabs (max-width: 460px) {
+  .sp-tablist:has(:nth-child(3)) .sp-tab .ui-icon {
+    display: none;
+  }
+}
+@container open-tabs (max-width: 380px) {
+  .open-track .sp-tabs .key.sp-tab {
+    font-size: var(--fs-sm);
+    gap: var(--space-1);
+  }
+}
+.expand-mark {
+  display: inline-flex;
+  transform: rotate(-45deg);
+}
+.expand-mark .ui-icon + .ui-icon {
+  margin-left: -3px;
+}
+.expand-mark:not([data-restore]) .ui-icon:first-child,
+.expand-mark[data-restore] .ui-icon:last-child {
+  transform: rotate(180deg);
+}
+.studio-win[data-workspace] .git-pane > .sp-tools:not(.git-pager) {
+  height: 48px;
+  padding-inline: var(--space-6);
+}
+.studio-win[data-workspace] .git-pane .pv-tools {
+  gap: var(--space-4);
+}
+.studio-win[data-workspace] .git-pane .git-ship {
+  height: 30px;
+  padding-inline: var(--space-7);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.studio-win[data-workspace] .git-pane .git-ship.primary:focus-visible {
+  outline: 2px solid var(--on-bright);
+  outline-offset: -4px;
+}
+.studio-win[data-workspace] .git-ship .well {
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+  font-weight: 600;
+}
+.studio-win[data-workspace] .git-pane .sp-row {
+  height: 30px;
+  gap: var(--space-4);
+  padding-inline: var(--space-7);
+}

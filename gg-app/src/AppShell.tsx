@@ -4,9 +4,10 @@ import { IconRail, NEW_LABEL, type IconRailProps, type RailPlace } from "./IconR
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
 import type { SidebarView } from "./useWindowSessions";
 import { Icon } from "./Icon";
+import { modKey } from "./SideTop";
 import { AppBrand } from "./AppBrand";
 import { workspaceProductName } from "./agent";
-import { usePeekOpen, type ShellLayout } from "./useShell";
+import { focusSidebarSearch, usePeekOpen, type ShellLayout } from "./useShell";
 import { SidebarDivider } from "./SidebarDivider";
 import { ProjectStrip } from "./ProjectStrip";
 import { useSidebarWidth } from "./sidebar-width";
@@ -28,6 +29,7 @@ export interface AppShellProps {
   readonly title: ReactNode;
   /** The panel's actions, right of the title. */
   readonly trail?: ReactNode;
+  readonly controlsPending?: boolean;
   /** No title row inside the panel: the screen draws its own heading. */
   readonly bareHead?: boolean;
   /** The title row floats, frosted, over a scrolling conversation. */
@@ -39,6 +41,8 @@ export interface AppShellProps {
   readonly children: ReactNode;
   /** A panel beside the main one (the app preview). Stays mounted while closed, so it animates. */
   readonly aside?: ReactNode;
+  readonly openTabs?: ReactNode;
+  readonly asideExpanded?: boolean;
   readonly asideOpen?: boolean;
   /** Narrow window: the aside lies over the main panel instead of beside it. */
   readonly asideOverlay?: boolean;
@@ -118,7 +122,7 @@ function Brand({
 }): React.ReactElement {
   // One box, so the spacing around it never sits between the name and the Dev pill.
   return (
-    <span className="brand" data-home={view === "home" || undefined} data-tauri-drag-region>
+    <span className="brand sr-only">
       <AppBrand name={BRAND_NAMES[view]} reserve={RESERVED_NAMES} />
       {/* Tells a dev build apart from the installed app running beside it. */}
       {import.meta.env.DEV && (
@@ -147,6 +151,7 @@ export function AppShell({
   list,
   title,
   trail,
+  controlsPending = false,
   bareHead = false,
   overlayHead = false,
   headSlot = false,
@@ -154,6 +159,8 @@ export function AppShell({
   className,
   children,
   aside,
+  openTabs,
+  asideExpanded = false,
   asideOpen = false,
   asideOverlay = false,
   asideWidth = null,
@@ -166,6 +173,10 @@ export function AppShell({
   const bodyRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLDivElement>(null);
   const hasAside = aside !== undefined;
+  const workspace = !side && !bareHead;
+  const searchLabel = list ? "Search channels and coders" : "Search sessions";
+  const expanded = asideOpen && asideExpanded && !asideOverlay;
+  const mod = modKey();
 
   // Sized here rather than in a render: a window resize only sets the numbers.
   useLayoutEffect(() => {
@@ -211,28 +222,44 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKey);
   }, [peek, onClosePeek]);
 
-  // Beside a list the rail drops its + on every screen, so its keys never shift:
-  // the session and Play lists open with New, Settings has ⌘N.
-  const sessionList = (
-    <SessionSidebar
-      {...sidebar}
-      onNew={rail.onNewSession}
-      newLabel={rail.newLabel ?? NEW_LABEL.code}
-      newCurrent={rail.current === "new"}
-    />
+  const sessionList = <SessionSidebar {...sidebar} />;
+  const open = layout === "open";
+  const newLabel = rail.newLabel ?? NEW_LABEL.code;
+  const sidebarKeys = !side && (
+    <>
+      <SideToggle shown={open || peek} onClick={onToggleSidebar} />
+      <Brand view={brandView(rail.current, sidebar.view, Boolean(list))} />
+      {workspace && (
+        <div className="head-keys">
+          <button
+            type="button"
+            className="ghost"
+            aria-label={searchLabel}
+            title={`${searchLabel} (${mod.glyph}K)`}
+            aria-keyshortcuts={`${mod.aria}+K`}
+            onClick={() => focusSidebarSearch(!open && !peek, onToggleSidebar)}
+          >
+            <Icon name="find" size={16} />
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            aria-label={newLabel}
+            title={`${newLabel} (${mod.glyph}N)`}
+            aria-keyshortcuts={`${mod.aria}+N`}
+            aria-current={rail.current === "new" || undefined}
+            onClick={rail.onNewSession}
+          >
+            <Icon name="pen" size={16} />
+          </button>
+        </div>
+      )}
+    </>
   );
-  const brand = <Brand view={brandView(rail.current, sidebar.view, Boolean(list))} />;
   const left = (
     <div className="lcol">
       <div className="lstrip" data-tauri-drag-region>
-        {/* A screen's own list (Settings) stays put: nothing to fold away. */}
-        {!side && (
-          <>
-            <SideToggle shown onClick={onToggleSidebar} />
-            {brand}
-          </>
-        )}
-        <span className="grow" data-tauri-drag-region />
+        {sidebarKeys}
       </div>
       <div className="lbody">
         {/* The rail stays in every screen, so there's always a way back. */}
@@ -251,6 +278,7 @@ export function AppShell({
       {(trail || headSlot) && (
         <div
           className="head-trail"
+          inert={controlsPending}
           data-tauri-drag-region
           ref={headSlot ? setTrailSlot : undefined}
         >
@@ -260,7 +288,6 @@ export function AppShell({
     </div>
   );
 
-  const open = layout === "open";
   const stripShown = layout === "rail" && !side && !list && (sidebar.view ?? "code") === "code";
   const { projects: sideProjects, onSession, onProject } = sidebar;
   // The hidden Code list's projects stay a pointer away; memoized so the rail's own memo holds.
@@ -278,6 +305,8 @@ export function AppShell({
     <div
       className={`studio studio-win${className ? ` ${className}` : ""}`}
       data-layout={layout}
+      data-workspace={workspace || undefined}
+      data-expanded={expanded || undefined}
       data-peek={peek || undefined}
       data-overlay-head={overlayHead || undefined}
       data-aside={(asideOpen && !asideOverlay) || undefined}
@@ -286,24 +315,7 @@ export function AppShell({
       {open ? left : null}
       {!open ? (
         <div className="wtop" data-tauri-drag-region>
-          {!side && (
-            <>
-              <SideToggle shown={peek} onClick={onToggleSidebar} />
-              {brand}
-            </>
-          )}
-          {/* The rail has its own + beside the panel; only a solo window needs one up here. */}
-          {layout === "solo" && (
-            <button
-              type="button"
-              className="ghost"
-              aria-label={rail.newLabel ?? NEW_LABEL.code}
-              title={rail.newLabel ?? NEW_LABEL.code}
-              onClick={rail.onNewSession}
-            >
-              <Icon name="add" />
-            </button>
-          )}
+          {sidebarKeys}
           <div className="wtitle" data-tauri-drag-region ref={headSlot ? setTitleSlot : undefined}>
             {title}
           </div>
@@ -311,6 +323,7 @@ export function AppShell({
             // It can span the panel beside the chat: its empty space still moves the window.
             <div
               className="wtrail"
+              inert={controlsPending}
               data-tauri-drag-region
               ref={headSlot ? setTrailSlot : undefined}
             >
@@ -320,8 +333,8 @@ export function AppShell({
         </div>
       ) : null}
       <div className="wbody" ref={bodyRef}>
-        {layout === "rail" ? <IconRail {...rail} strip={strip} /> : null}
-        <section className="studio-main" aria-label={mainLabel}>
+        {layout === "rail" ? <IconRail {...rail} showNew={false} strip={strip} /> : null}
+        <section className="studio-main" aria-label={mainLabel} hidden={expanded}>
           {open && !bareHead ? head : null}
           <ShellHeadContext.Provider value={slots}>{children}</ShellHeadContext.Provider>
         </section>
@@ -332,9 +345,12 @@ export function AppShell({
             className="studio-aside"
             data-open={asideOpen || undefined}
             data-overlay={asideOverlay || undefined}
-            inert={!asideOpen}
+            inert={!asideOpen || controlsPending}
           >
-            <div className="studio-aside-panel">{aside}</div>
+            <div className="studio-aside-panel">
+              {openTabs}
+              {aside}
+            </div>
           </div>
         ) : null}
       </div>

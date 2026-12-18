@@ -39,7 +39,6 @@ Digital Sand is the faint ASCII pattern in the bottom-right corner of a conversa
 
 The icon rail, top to bottom (point at a button for its name):
 
-- **+**: starts something new in the mode the sidebar shows. Its name follows that mode: **New session** in Code (Code's start page), **New chat** in Chat (a fresh chat), **New goal** in Goal (the **New goal** dialog), **New video** in Motion (a fresh video session) and **New channel** in Play (the **New channel** dialog). Whenever a sidebar is beside the rail, the + moves to the top of that sidebar as a labelled row (below), so the rail's buttons never shift between screens; Settings has none (use Cmd/Ctrl+N). With the sidebar hidden, the + is back on the rail.
 - **GG Home**: the GG face takes you back to your latest work in every mode, and to updates, without closing your session.
 - The five modes:
   - **Play**: your channels, where you talk to each channel's captain and it sends work to a coder per project. See the Play section of the Chat, Motion, Goals and Play page.
@@ -49,30 +48,30 @@ The icon rail, top to bottom (point at a button for its name):
   - **Motion**: a fresh video session, straight away.
   - Each mode's earlier sessions are listed in the sidebar. If this window already has a session of that mode open, its own mode button goes back to it; a session you leave keeps working in the background.
 - A divider, then **Project checklist**: the open project's Checklist. It only works in a code project.
-- The rail looks the same on every screen while a sidebar is beside it; with the sidebar hidden it adds the **+** at the top. In a narrow window, the sidebar key slides the session sidebar out from the rail, over the chat; click outside it or press Esc to close it.
+- Hiding the sidebar keeps the rail's mode buttons in place. In a narrow window, the sidebar key slides the session sidebar out from the rail, over the chat; click outside it or press Esc to close it.
 - **GG Coder for iPhone**, the phone key above **What's new**. It has a coral dot until you first open it, and opens **Settings** › **Phone**, where you can get the iPhone app.
 - **What's new**, the gift key just above Settings: opens the release notes window (below).
 - **Settings**, at the bottom. Pressing it again while in Settings goes back to the page you were on.
 
 The session sidebar, top to bottom:
 
-- The mode's name sits in the title row, just right of the sidebar toggle: **GG Home**, **GG Coder**, **GG Chat**, **GG Goals**, **GG Motion** or **GG Play**. The animated GG face stays on the **GG Home** button in the rail. In a very narrow window it hides while the sidebar is hidden, to leave room for the session's title.
-- At the top, a **New** row named for the mode (**New session**, **New chat**, **New goal**, **New video** or, in Play, **New channel**) with its shortcut, Cmd/Ctrl+N, shown on the right. It does what the rail's **+** does, and is highlighted on the new-session page. With the sidebar hidden, use the **+** on the icon rail; a window too narrow for the rail has the same **+** in its title row.
-- Under it, a **Search** field (**Search sessions**; **Search channels and coders** in Play), always open, with Cmd/Ctrl+K shown on the right until you type. It filters projects and sessions by name. Cmd/Ctrl+K jumps to it from anywhere, showing the sidebar first if it's hidden. Escape clears it, and a second Escape leaves the field.
+- In every mode, the top left has the sidebar toggle, a magnifying glass for **Search sessions** (**Search channels and coders** in Play) and a pencil for starting something new.
+- The pencil (Cmd/Ctrl+N) starts a **New session**, **New chat**, **New goal**, **New video** or **New channel** in the current mode. The pencil and magnifying glass stay in the title row when you hide the sidebar.
+- Click the magnifying glass or press Cmd/Ctrl+K to focus **Search**, showing the sidebar if needed. Type to filter the list. Escape clears the search, then closes the field.
 - Scroll the list with a mouse wheel or trackpad. The scrollbar stays hidden so the rows keep the same width when you switch modes.
 - What follows depends on the mode picked on the icon rail, or the open session's mode:
   - **Chat**: **Chats**, your chats newest first.
   - **Goal**: **Goals**, by name, each with its state (working, needs you, done).
   - **Motion**: **Videos**, your video sessions.
-  - **Code** (and Home or Settings): **Now**, **Pinned**, your own sections, **Projects** and **Quiet**, below.
+  - **Code** (and Home or Settings): **Recents**, **Pinned**, your own sections, **Projects** and **Quiet**, below.
     Each row opens like a session row. A window that has one open shows its live state on that row.
 - A session opens at the newest message. If you scroll up while its history is still loading, the chat keeps your place instead of jumping back to the bottom.
 - Each session row is one line: its title, then one slot on the right. The slot shows the status mark while it matters (working, needs you, plan ready, hit a limit, or done or failed while you weren't looking), with a word for working and waiting ones; otherwise how long ago, short ("5m", "now"). When a title or that slot changes, the old one fades out as the new one fades in, so the row never jumps.
-- **Now** (Code only) shows at the top when something is live or recent in any project: sessions working, waiting on you, finished while you weren't looking (bright until you open them), new sessions not saved yet, and any session worked in during the last 2 hours. Needs you comes first, then working, then the most recently worked in. Each row starts with its project's critter (point at the row to see the project's name). The count beside **Now** turns coral when something needs you. It shows 8 at first; **Show more** lists the rest. When nothing is live, **Now** isn't shown.
-- A session sits in one place only: in **Now** while it's live or worked in during the last 2 hours, else in **Pinned** if pinned, else in the section you moved it to, else under its project. A session goes back to its project 2 hours after you last sent it something or it last ran, even if you've read it (a pinned session goes back to **Pinned** as soon as it's done). Opening a session doesn't move it; sending it a message moves it to **Now** straight away.
-- **Projects**, with **New** (**Create a new project folder**: name it, and it's made in your project folder and a session starts there) and a + button (**Open a project**) that asks for a project folder and starts a session in it. Under it, each project shows its critter mark and its sessions from the last two days, up to three. Older ones wait behind "N older". A project with sessions in **Now** shows how many need you (?) and how many are working beside its name. A project's critter walks while one of its sessions is working.
+- **Recents** (Code only) shows at the top when something is live or recent in any project: sessions working, waiting on you, finished while you weren't looking (bright until you open them), new sessions not saved yet, and any session worked in during the last 2 hours. Needs you comes first, then working, then the most recently worked in. Each row starts with its project's critter (point at the row to see the project's name). The count beside **Recents** turns coral when something needs you. It shows 8 at first; **Show more** lists the rest. When nothing is live, **Recents** isn't shown.
+- A session sits in one place only: in **Recents** while it's live or worked in during the last 2 hours, else in **Pinned** if pinned, else in the section you moved it to, else under its project. A session goes back to its project 2 hours after you last sent it something or it last ran, even if you've read it (a pinned session goes back to **Pinned** as soon as it's done). Opening a session doesn't move it; sending it a message moves it to **Recents** straight away.
+- **Projects**, with **New** (**Create a new project folder**: name it, and it's made in your project folder and a session starts there) and a + button (**Open a project**) that asks for a project folder and starts a session in it. Under it, each project shows its critter mark and its sessions from the last two days, up to three. Older ones wait behind "N older". A project with sessions in **Recents** shows how many need you (?) and how many are working beside its name. A project's critter walks while one of its sessions is working.
 - **Quiet** (folded at first) holds projects with nothing live and nothing from the last two days. Click it to open it.
-- Drag a section's heading up or down to move the whole section: **Now**, **Pinned**, your own sections, **Projects** (or **Sessions**) and **Quiet** in Code, and **Pinned**, your sections and the mode's list in Chat, Goal and Motion. With a heading focused, Alt+Up/Down moves it too. Each list keeps its own order on this computer, shared by its windows. Sections don't move while you search.
+- Drag a section's heading up or down to move the whole section: **Recents**, **Pinned**, your own sections, **Projects** (or **Sessions**) and **Quiet** in Code, and **Pinned**, your sections and the mode's list in Chat, Goal and Motion. With a heading focused, Alt+Up/Down moves it too. Each list keeps its own order on this computer, shared by its windows. Sections don't move while you search.
 - Drag a project's row to move it within **Projects** or **Quiet** (or Alt+Up/Down with it focused, or **Move up** / **Move down** in its menu). Your order is kept on this computer; a project you've never moved, like one you just opened, keeps its usual place next to its neighbours. Pinned projects keep their own order in **Pinned**.
 - Click the **Projects** heading to fold the whole list away, and click it again to bring it back. The sidebar remembers this. Every heading and project folds the same way: its rows fade out, then the space closes; opening, the space opens, then the rows fade in. With reduced motion turned on in your system settings, it folds at once.
 - **View** (the list key on the sidebar's first heading) changes how the list is laid out. In Code: **Group by project** (the usual) or **One list**, which swaps **Projects** and **Quiet** for one **Sessions** list across every project, newest first, each row led by its project's critter (20 at first; **Show more** adds 20). In every mode: **Sort by last activity** (the usual) or **Sort by created** (when each session was started; a continued conversation counts from its latest checkpoint). **New section…** makes a section of your own. Your choices are remembered on this computer and shared by its windows.
@@ -112,8 +111,8 @@ The title row:
 
 - From the left: the session's status mark (see below), the project folder name, then the session title (its first prompt).
 - Click the folder name to open the folder. Its tooltip shows the branch, uncommitted files and GitHub issues.
-- On the right: **Commit** in a code project with changes, and the goal's readout with pause/play in a started Goal.
-- The frosted row floats over the chat, Home and the Code start page. Content scrolls underneath it.
+- On the right in a Code session: the map, app preview, Git and the side panel toggle. **Initialize Git** sets up a repository. Once set up, **Commit** with its file count, **Push**, **Pull** or the code brackets open **Changes**. A started Goal has its own readout with pause/play.
+- The title row floats inside the panel. Messages scroll underneath it, with a soft blur behind the title and buttons.
 
 ## Session status marks
 

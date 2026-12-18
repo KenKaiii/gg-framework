@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { DeckMenu, DeckSwitches, TitleBarActions } from "./WorkspaceHeaderActions";
 import { dotLookFor, lookKey } from "./CritterMark";
+import { ShipButton } from "./GitShipModal";
 import { EMPTY_TALLY, tallyGoal, type GoalTally } from "./goal-progress";
 import type { WorkspaceMode } from "./agent";
 
+vi.mock("./agent", () => ({ getGitShipState: vi.fn() }));
 vi.mock("./WindowLayoutButton", () => ({ WindowLayoutButton: () => <button>Arrange</button> }));
 
 function renderTitleBar(
@@ -16,6 +18,7 @@ function renderTitleBar(
     goalTally?: GoalTally | null;
     goalState?: "running" | "paused" | "stopped";
     onPause?: (paused: boolean) => void;
+    shipKey?: React.ReactElement;
     liveKey?: React.ComponentProps<typeof TitleBarActions>["liveKey"];
     mapKey?: React.ComponentProps<typeof TitleBarActions>["mapKey"];
   } = {},
@@ -32,7 +35,7 @@ function renderTitleBar(
       running={opts.running ?? false}
       needsGitInit={opts.needsGitInit ?? false}
       onInitGit={vi.fn()}
-      shipKey={<button type="button">Commit &amp; push to main</button>}
+      shipKey={opts.shipKey ?? <button type="button">Commit &amp; push to main</button>}
     />,
   );
 }
@@ -114,6 +117,25 @@ describe("TitleBarActions", () => {
   it("offers Initialize Git in a folder that isn't a repository", () => {
     renderTitleBar({ needsGitInit: true });
     expect(screen.getByRole("button", { name: "Initialize Git" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Commit/ })).toBeNull();
+  });
+
+  it("opens Changes from a Goal without needing a pending commit", () => {
+    const onChanges = vi.fn();
+    renderTitleBar({
+      isGoal: true,
+      shipKey: (
+        <ShipButton
+          running={false}
+          refreshKey=""
+          live={false}
+          onShipped={vi.fn()}
+          onOpen={onChanges}
+        />
+      ),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Changes" }));
+    expect(onChanges).toHaveBeenCalledOnce();
     expect(screen.queryByRole("button", { name: /Commit/ })).toBeNull();
   });
 

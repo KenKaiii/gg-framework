@@ -17,7 +17,7 @@ Chat is for talking things through. You don't need a project.
 How do I open Chat?
 
 - Click **Chat** on the icon rail. After switching to **Code**, click **Chat** again to return to this window's last conversation, even if it changed agents. If there's no chat to return to, a fresh one opens.
-- To start another conversation, click **New chat** at the top of the Chat sidebar (Cmd/Ctrl+N).
+- To start another conversation, click the **New chat** pencil at the top of the Chat sidebar (Cmd/Ctrl+N).
 - Earlier chats are listed in the sidebar while Chat is picked. Click one to pick it up again.
 - If no projects folder is set, you're taken to **Settings** to choose one first.
 
@@ -75,7 +75,7 @@ Motion makes short videos and animations from a request: product launches, app w
 
 How do I start a video?
 
-- Click **Motion** on the icon rail, or **New video** at the top of the sidebar (Cmd/Ctrl+N). A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
+- Click **Motion** on the icon rail, or the **New video** pencil at the top of the sidebar (Cmd/Ctrl+N). A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
 - On a fresh video's page, up to three starter cards under the animated title fill in the start of a request, and you finish the sentence before sending (point at one to see what it's for):
   - **Make a product launch**
   - **Make an app walkthrough**
@@ -142,6 +142,7 @@ Following a goal's work:
 - A goal window is its chat. Each worker GG Goals brings in shows as a critter row in the chat, and walks the lane above the message box while it works.
 - The title row has one readout for the goal. Its mark turns while the goal works, shows a check once its tasks are done, "||" while paused and "×" if a task failed. Next to the mark are the counts that aren't zero: how many workers are working, and how many tasks are done and failed. Before anything has run it reads "Ready", or "Working" while GG Goals starts.
 - The play/pause button at the end of the readout reads **Pause the goal**, **Resume the goal**, or "Not running. Carry the goal on" when the goal has stopped.
+- In a Git repository, click **Commit** with its changed-file count, **Push**, **Pull** or the code brackets when clean in the title row to open **Changes**. The same tab row shows **Branches** and, for a GitHub repository, **Pull requests** and **Issues**.
 - When a stretch of work finishes, GG Goals writes its summary in the chat.
 
 Goal settings:
@@ -175,7 +176,7 @@ Opening Play:
 
 Starting a channel:
 
-- Click **New channel** at the top of Play's sidebar (or press Cmd/Ctrl+N). Type a **Channel name**: one word of letters, digits and dashes, up to 10 characters (like `clients` or `web-app`), then click **Create**. The channel gets its own captain straight away.
+- Click the **New channel** pencil at the top of Play's sidebar (or press Cmd/Ctrl+N). Type a **Channel name**: one word of letters, digits and dashes, up to 10 characters (like `clients` or `web-app`), then click **Create**. The channel gets its own captain straight away.
 - A new channel has no projects yet. It shows its captain and **Add projects**: pick the folders it works in (up to 20). You can also ask the captain to add one; it asks you to confirm.
 - Each project is read once and described in two or three lines. While that happens the channel shows "Reading…" with the projects being read, and it opens by itself when they're done. Reading uses a small model and only looks at files.
 
@@ -207,7 +208,7 @@ Watching CI and pull requests:
 The channel's menu:
 
 - Right-click the captain's row.
-- **Space** opens the channel's Space in a pane beside the conversation (the **Space** key in the title row opens it too). It has three tabs across its top, **Projects** (with how many there are), **Memory** and **Approvals**; the arrow keys move between them, and the × at their end closes the pane. A row under the tabs names the channel.
+- **Space** opens the channel's Space in a pane beside the conversation (the **Space** key in the title row opens it too). It opens with **Projects** (with how many there are) and **Memory**. Click **+** to open **Approvals** beside them. Arrow keys move between tabs. The panel button on the right closes the pane. A row under the tabs names the channel.
 - On **Projects**, click a project to edit its description and click **Save**, click the reload key to read it again, or remove it. **Add** adds more; each new one is read before the captain hears about it. **Add** stays in the row under the tabs, whether or not the sidebar is hidden.
 - **Rename…** changes the channel's name (same rule: one word, up to 10 characters). **Remove** takes the channel and its captain off the sidebar; their conversations stay saved.
 
@@ -285,7 +286,7 @@ A: Yes. Click **Add folder** in the **More** panel (the ⋯ key on the bottom ba
 Q: What is Play?
 A: Channels on the icon rail. Each channel has a captain you talk to, and a coder for each of its projects. The captain sends the coders work and reads their answers; it never writes code itself.
 Q: How do I start a channel?
-A: Click **New channel** at the top of Play's sidebar, type a one-word **Channel name** (letters, digits and dashes, up to 10 characters) and click **Create**. Then click **Add projects**.
+A: Click the **New channel** pencil at the top of Play's sidebar, type a one-word **Channel name** (letters, digits and dashes, up to 10 characters) and click **Create**. Then click **Add projects**.
 Q: How does the captain know which project I mean?
 A: Each project in a channel has a short description, written when it was added. Check or fix them on the **Projects** tab of **Space** (right-click the captain's row, or the **Space** key in the title row).
 Q: Why is a job waiting?
@@ -293,7 +294,7 @@ A: Another job is already working in that project. The next one starts when it f
 Q: A coder wants to push. Where do I say yes?
 A: In **Requests** behind the message box: click "Allow once", "This job" (every push until the job ends) or "Reject". The push doesn't run until you allow it.
 Q: Can coders push without asking me every time?
-A: Yes. Open **Space** and, on the **Approvals** tab, turn off **Pushes**: that channel's coders then push without asking. Turn it back on to be asked again. The other kinds (merges, installs and so on) have their own switches.
+A: Yes. Open **Space**, choose **+** then **Approvals**, and turn off **Pushes**: that channel's coders then push without asking. Turn it back on to be asked again. The other kinds (merges, installs and so on) have their own switches.
 Q: How do I stop a channel watching CI?
 A: Right-click the channel's captain and click **Stop watching CI**. **Stop watching PRs** does the same for pull requests.
 Q: Where is a project's earlier work?

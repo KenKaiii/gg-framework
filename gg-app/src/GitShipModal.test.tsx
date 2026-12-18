@@ -327,6 +327,26 @@ describe("ShipButton", () => {
     expect(stateMock).not.toHaveBeenCalled();
   });
 
+  it("shows a new file count immediately while refreshing a previously clean header", async () => {
+    const clean = status({ kind: "none", label: "Up to date" });
+    clean.state.changes = 0;
+    stateMock.mockResolvedValue(clean);
+    const header = { ...props(), project: "/fresh-count", onOpen: vi.fn() };
+    const view = render(<ShipButton {...header} refreshKey="main|0" changeCount={0} />);
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Changes" })).toBeTruthy();
+    let finish!: (result: GitShipStatus) => void;
+    stateMock.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    view.rerender(<ShipButton {...header} refreshKey="main|3" changeCount={3} />);
+    expect(screen.getByRole("button", { name: "Commit 3 files" })).toBeTruthy();
+    await act(async () => finish(status({ kind: "pull", label: "Pull" })));
+    expect(screen.getByRole("button", { name: "Pull" })).toBeTruthy();
+  });
+
   it("pulls without a confirm", async () => {
     stateMock.mockResolvedValue(status({ kind: "pull", label: "Pull", canBranch: false }));
     shipMock.mockResolvedValue({ ok: true, result: { ...result, kind: "pull", pulled: true } });

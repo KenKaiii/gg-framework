@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useLayoutEffect } from "react";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -63,6 +64,18 @@ afterEach(() => {
 });
 
 describe("DotCritter", () => {
+  it("has already drawn the project icon when its parent is ready to paint", () => {
+    let painted = false;
+    function Title() {
+      useLayoutEffect(() => {
+        painted = fills.length > 0;
+      }, []);
+      return <DotCritter critter={fern} size={20} fill />;
+    }
+    render(<Title />);
+    expect(painted).toBe(true);
+  });
+
   it("paints its dots in its own tint", () => {
     const { container, rerender } = render(<DotCritter critter={fern} size={46} />);
     expect(container.querySelector(".dot-critter")?.getAttribute("data-tint")).toBe("sky");

@@ -86,38 +86,90 @@ describe("SidePanelTabs", () => {
 });
 
 describe("CodePanelTabs", () => {
-  it("shows App, GG's view, Map and Git with their status", () => {
-    render(
-      <CodePanelTabs
-        tab="git"
-        live="live"
-        mapCount={4}
-        gitCount={2}
-        showMap
-        showGit
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
-    );
+  const props = {
+    live: "live",
+    mapCount: 4,
+    gitCount: 2,
+    showGit: true,
+    github: true,
+    expanded: false,
+    onSelect: vi.fn(),
+    onClose: vi.fn(),
+  } as const;
+  it("keeps all seven views one click away without moving tabs", () => {
+    const { rerender } = render(<CodePanelTabs {...props} selected="changes" />);
     const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["App", "GG's view", "Map4", "Git2"]);
-    expect(tabs[0]?.querySelector(".lk-dot")?.getAttribute("data-pv")).toBe("live");
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      "Changes",
+      "Branches",
+      "Pull requests",
+      "Issues",
+      "App",
+      "GG's view",
+      "Map4",
+    ]);
+    expect(screen.queryByRole("button", { name: "Open another view" })).toBeNull();
     expect(
-      screen.getByRole("tab", { name: "Git, 2 uncommitted files" }).getAttribute("aria-selected"),
-    ).toBe("true");
+      screen.getByRole("tab", { name: "Changes, 2 uncommitted files", selected: true }),
+    ).toBeTruthy();
+    expect(document.querySelector(".lk-dot")?.getAttribute("data-pv")).toBe("live");
+    for (const [label, id] of [
+      ["Pull requests", "pulls"],
+      ["Issues", "issues"],
+      ["GG's view", "agent"],
+      ["Map, 4 need a look", "map"],
+    ] as const) {
+      const tab = screen.getByRole("tab", { name: label });
+      fireEvent.click(tab);
+      expect(props.onSelect).toHaveBeenLastCalledWith(id);
+      rerender(<CodePanelTabs {...props} selected={id} />);
+      expect(screen.getByRole("tab", { name: label, selected: true })).toBe(tab);
+      expect(screen.getAllByRole("tab").every((t, i) => t === tabs[i])).toBe(true);
+    }
+    fireEvent.keyDown(screen.getByRole("tab", { selected: true }), { key: "ArrowRight" });
+    expect(props.onSelect).toHaveBeenLastCalledWith("changes");
+    expect(document.activeElement?.id).toBe("side-panel-changes");
   });
 
-  it("leaves Git off outside a repo and drops zero counts", () => {
+  it("shows the Git tabs and known GitHub counts without preview tools in a Goal", () => {
     render(
       <CodePanelTabs
-        tab="app"
+        {...props}
+        selected="changes"
+        live={undefined}
+        pullCount={1}
+        issueCount={12}
+      />,
+    );
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Changes",
+      "Branches",
+      "Pull requests1",
+      "Issues12",
+    ]);
+    expect(screen.getByRole("tab", { name: "Pull requests, 1 open pull request" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Issues, 12 open issues" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Branches" }));
+    expect(props.onSelect).toHaveBeenLastCalledWith("branches");
+  });
+
+  it("offers only available views and drops zero counts", () => {
+    const { rerender } = render(<CodePanelTabs {...props} selected="app" github={false} />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Changes",
+      "Branches",
+      "App",
+      "GG's view",
+      "Map4",
+    ]);
+    rerender(
+      <CodePanelTabs
+        {...props}
+        selected="map"
         live="none"
-        mapCount={0}
-        gitCount={null}
-        showMap
         showGit={false}
-        onSelect={() => {}}
-        onClose={() => {}}
+        github={false}
+        mapCount={0}
       />,
     );
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
@@ -126,5 +178,6 @@ describe("CodePanelTabs", () => {
       "Map",
     ]);
     expect(document.querySelector(".lk-dot")).toBeNull();
+    expect(screen.queryByText("Branches")).toBeNull();
   });
 });

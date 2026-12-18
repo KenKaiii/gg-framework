@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { PlayCoderStatus, PlayCritter } from "./agent";
 import {
   REACT_S,
@@ -59,7 +59,8 @@ export function DotCritter({
   // Callers often build the look fresh each render (dotLookFor), so restart only when it really changes.
   const { body, ears, eyes, tint } = critter;
 
-  useEffect(() => {
+  // Paint with the title, before WebKit can show an empty canvas or the previous folder.
+  useLayoutEffect(() => {
     const cv = ref.current;
     const g = cv?.getContext("2d");
     if (!cv || !g) return;

@@ -1,5 +1,7 @@
 import { stoppedText, type StopSource } from "./run-stopped";
 import { Icon } from "./Icon";
+import { DotCritter } from "./DotCritter";
+import { dotLookFor } from "./CritterMark";
 import {
   Suspense,
   cloneElement,
@@ -268,7 +270,12 @@ import { showsQueuedBubble, submitDisposition } from "./submit-disposition";
 import { Toaster } from "./Toaster";
 import { useWindowFocused } from "./useWindowFocused";
 import { formatWorkspaceTitle } from "./workspace-title";
-import { IMPLEMENT_PLAN_PROMPT, chatTitle, firstPromptTitle, firstUserPrompt } from "./chat-title";
+import {
+  IMPLEMENT_PLAN_PROMPT,
+  firstPromptTitle,
+  firstUserPrompt,
+  sessionTitleOf,
+} from "./chat-title";
 import { SettingsScreen, type SettingsTabId } from "./SettingsScreen";
 import { markPhoneAppSeen, phoneAppSeen } from "./phone-app";
 import { PromptSendProvider, warmMarkdown } from "./Markdown";
@@ -329,8 +336,8 @@ import { fixAllBadge } from "./fix-all";
 import { useFixAll } from "./useFixAll";
 import { AppPreview, type PickedOnPage } from "./AppPreview";
 import { AgentBrowserPane } from "./AgentBrowserPane";
-import { GitPane } from "./GitPane";
-import { CodePanelTabs } from "./SidePanelTabs";
+import { GitPane, type GitPaneState, type GitSection } from "./GitPane";
+import { CodePanelTabs, type CodeView } from "./SidePanelTabs";
 import {
   closePanel,
   openTab,
@@ -424,7 +431,6 @@ const RENAME_COMMAND: MenuCommand = {
 
 export type { Item, TranscriptImage } from "./transcript-item";
 
-/** A session's title for the sidebar and title row: its first prompt, one line. */
 /** What the title row shows of a clicked session before its state loads. */
 interface OpeningHead {
   conversationId?: string;
@@ -432,25 +438,39 @@ interface OpeningHead {
   sessionPath: string | null;
   title: string | null;
   chatAgent?: SidebarSession["chatAgent"];
+  git?: GitPaneState;
+  workingStatus?: SessionStatus;
 }
 
-/** None for a goal: its row reads "Goal" and its own name once it loads. */
-function openingHeadOf(session: SidebarSession, project: SidebarProject): OpeningHead | undefined {
-  if (session.goal) return undefined;
+function gitHeaderOf({
+  isGitRepo,
+  gitBranch,
+  gitDirtyFileCount,
+  gitHubRepoUrl,
+  gitHubPRs,
+  gitHubIssues,
+  gitHubCI,
+}: GitPaneState): GitPaneState {
+  return {
+    isGitRepo,
+    gitBranch,
+    gitDirtyFileCount,
+    gitHubRepoUrl,
+    gitHubPRs,
+    gitHubIssues,
+    gitHubCI,
+  };
+}
+
+function openingHeadOf(session: SidebarSession, project: SidebarProject): OpeningHead {
   return {
     cwd: project.path,
     conversationId: session.conversationId,
     sessionPath: session.path,
     title: session.title || null,
+    workingStatus: isWorking(session.status) ? session.status : undefined,
     chatAgent: session.chatAgent,
   };
-}
-
-function sessionTitleOf(prompt: string | null | undefined): string {
-  const text = prompt?.replace(/\s+/g, " ").trim() ?? "";
-  if (!text) return "New session";
-  const chars = Array.from(text);
-  return chars.length <= 60 ? text : `${chars.slice(0, 60).join("").trimEnd()}\u2026`;
 }
 
 /** " in <folder>" for a suggestion's wording, or nothing. */
@@ -462,6 +482,7 @@ function folderNameOf(cwd: string | undefined): string {
 /** A mode's last session in a window: where its rail key goes back to. */
 interface LastModeSession {
   conversationId?: string;
+  title: string;
   mode: WorkspaceMode;
   cwd: string;
   sessionPath: string;
@@ -742,6 +763,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [state, setState] = useState<AgentState | null>(null);
   // The clicked session's folder and title, for the title row while its state loads.
   const [openingHead, setOpeningHead] = useState<OpeningHead | null>(null);
+  const projectHeaders = useRef(new Map<string, GitPaneState>());
   // Its row's title, the last word on what the opened session is called: some
   // (a Fix all step Ken sent) have no prompt or saved title of their own.
   const openedTitle =
@@ -1451,7 +1473,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // the transcript's covers a new chat before the next state refresh.
   const chatHeaderTitle =
     workspaceMode === "chat"
-      ? chatTitle(state?.sessionTitle ?? firstUserPrompt(items) ?? openedTitle)
+      ? sessionTitleOf(state?.sessionTitle ?? firstUserPrompt(items) ?? openedTitle, "New chat")
       : null;
 
   // Keep the native window title aligned with the visible title-bar context.
@@ -1768,11 +1790,26 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       ).then((ok) => {
         if (!ok && hydrateGenerationRef.current === generation) setModelsFailed(true);
       });
-      // None of these depend on each other: fetched together, applied in one
-      // render. The transcript is fetched explicitly when resuming a session —
-      // the webview only sees live SSE events, so past messages aren't pushed.
+      // The inert header can show this folder's Git state before a long transcript arrives.
+      const session = getState().catch(() => null);
+      void session.then((next) => {
+        if (hydrateGenerationRef.current !== generation || next?.mode !== "code" || next.play)
+          return;
+        if (next.isGitRepo === undefined && !next.gitBranch) return;
+        const git = gitHeaderOf(next);
+        setOpeningHead((head) => {
+          if (head) return head.cwd === next.cwd ? { ...head, git } : head;
+          if (next.goal) return null;
+          return {
+            cwd: next.cwd,
+            sessionPath: next.sessionPath ?? null,
+            title: next.sessionTitle ?? null,
+            git,
+          };
+        });
+      });
       const [st, cmds, projectTasks, history] = await Promise.all([
-        getState().catch(() => null),
+        session,
         listCommands(),
         // Project task list for the Tasks modal + nav button.
         listTasks(),
@@ -2314,7 +2351,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // "Initialize Git" first (modal collects visibility + repo name, then drives
   // the agent). isGitRepo can be undefined on older sidecars / before hydrate;
   // only treat an explicit `false` as "not a repo".
-  const needsGitInit = state?.isGitRepo === false;
+  const gitState = state ?? (opening ? (openingHead?.git ?? null) : null);
+  const needsGitInit = gitState?.isGitRepo === false;
   // Default repo name = the project folder name.
   const defaultRepoName = (state?.cwd ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
 
@@ -2632,6 +2670,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // the agent the same way, leaving the draft alone.
   function askAgentFromGit(prompt: string, label: string): boolean {
     if (!submitText(prompt, label, { keepInput: true })) return false;
+    setExpanded(false);
     setDeckPanel(null);
     return true;
   }
@@ -3411,7 +3450,20 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     queueUpdateRef.current = null;
     hydrateGenerationRef.current++;
     bootPreviewPending.current = false;
-    setOpeningHead(opts.head ?? null);
+    // Keep only the outgoing folder's display data, never its live session or actions.
+    const headers = projectHeaders.current;
+    const outgoing = state ?? openingHead;
+    const git = state
+      ? state.mode === "code" && !state.play
+        ? gitHeaderOf(state)
+        : undefined
+      : openingHead?.git;
+    if (outgoing && git) {
+      headers.delete(outgoing.cwd);
+      headers.set(outgoing.cwd, git);
+      if (headers.size > 12) headers.delete(headers.keys().next().value!);
+    }
+    setOpeningHead(opts.head ? { ...opts.head, git: headers.get(opts.head.cwd) } : null);
     // Keep the loaded deck on screen until the next session lands, instead of an
     // empty rail (model "…", no branch, no context key) refilling a moment later.
     // A slow load lets go after a second rather than show the old session for long.
@@ -3554,16 +3606,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               : "ok"
             : "idle";
   const firstPrompt = firstPromptTitle(items, state?.sessionTitle);
-  const sessionTitle = state?.goal
-    ? state.goal.name
+  const goalHeader = state ? Boolean(state.goal) : opening && loadingView === "goal";
+  const sessionTitle = goalHeader
+    ? (state?.goal?.name ?? openedTitle ?? "New goal")
     : workspaceMode === "chat"
       ? (chatHeaderTitle ?? "New chat")
       : // The conversation's own first prompt wins: the saved title can lag a
         // new session.
         sessionTitleOf(firstPrompt ?? state?.sessionTitle ?? openedTitle);
-  // The sidebar gets the whole title and truncates it to the row itself: the
-  // header's short forms (a chat's 10 characters) cut it off well before the
-  // row's end.
+  // The sidebar truncates the full title to its own row width.
   const reportTitle = state?.goal
     ? state.goal.name
     : (workspaceMode === "chat"
@@ -3610,6 +3661,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const view = sessionModeOf({ goal: stateGoal, play: statePlay, mode: state.mode });
     if (state.sessionPath)
       lastSessions.current[view] = {
+        title: sessionTitle,
         mode: state.mode,
         cwd: state.cwd,
         sessionPath: state.sessionPath,
@@ -3620,6 +3672,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     else delete lastSessions.current[view];
   }, [
     sessionOpen,
+    sessionTitle,
     stateGoal,
     statePlay,
     state?.cwd,
@@ -3663,27 +3716,34 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // The preview shows the user's app, or GG's own browser or device live.
   const [agentView, setAgentView] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
-  // Goals have no preview or map, but their Git still opens here.
-  const canGitPane =
-    workspaceMode === "code" && !needsProject && (canLivePreview || Boolean(state?.goal));
-  const gitTabReady = canGitPane && !needsGitInit && Boolean(state?.gitBranch);
+  const [gitSection, setGitSection] = useState<GitSection>("changes");
+  const [expanded, setExpanded] = useState(false);
+  // Paint the destination's controls immediately; preview services still wait for the session.
+  const previewTools = opening && openingHead ? !goalHeader : canLivePreview;
+  const canGitPane = workspaceMode === "code" && !needsProject && (previewTools || goalHeader);
+  const awaitingGit = previewTools && opening && openingHead !== null && !gitState;
+  const gitTabReady =
+    canGitPane && !needsGitInit && Boolean(gitState?.isGitRepo || gitState?.gitBranch);
   const sideOpen: SidePanelOpen = {
-    preview: canLivePreview && appPreview.open,
+    preview: previewTools && appPreview.open,
     agentView,
-    map: canFeatureMap && featureMap.open,
+    map: previewTools && featureMap.open,
     git: gitTabReady && gitOpen,
   };
   const sideTab = settingsOpen || showPicker ? null : shownTab(sideOpen);
   const previewShown = sideTab === "app" || sideTab === "agent";
   const mapShown = sideTab === "map";
   const gitShown = sideTab === "git";
+  if (state && (gitSection === "pulls" || gitSection === "issues") && !state.gitHubRepoUrl)
+    setGitSection("changes");
   // The preview or map opened some other way: Git steps back rather than waiting under them.
   if (gitOpen && (previewShown || mapShown)) setGitOpen(false);
   const { setAsideOpen } = shell;
   // The panel keeps the last tab it showed, so a closing map doesn't turn into the preview mid-slide.
-  const [lastTab, setLastTab] = useState<SidePanelTab>("app");
+  const [lastTab, setLastTab] = useState<SidePanelTab | null>(null);
   if (sideTab && sideTab !== lastTab) setLastTab(sideTab);
-  const asideTab: SidePanelTab = canLivePreview ? (sideTab ?? lastTab) : "git";
+  const reopenTab = lastTab === "git" && !gitTabReady ? "app" : lastTab;
+  const asideTab: SidePanelTab = previewTools ? (sideTab ?? reopenTab ?? "app") : "git";
   const liveKeyState: LiveKeyState =
     appPreview.phase === "starting"
       ? "starting"
@@ -3714,26 +3774,16 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     (tab: SidePanelTab) => applySide(openTab(sideOpenRef.current, tab)),
     [applySide],
   );
-  const togglePreview = useCallback(() => {
-    const now = sideOpenRef.current;
-    applySide(toggleTab(now, now.agentView ? "agent" : "app"));
-  }, [applySide]);
-  const openMap = useCallback(() => applySide(openTab(sideOpenRef.current, "map")), [applySide]);
-  const closeMap = useCallback(() => {
-    applySide(closePanel(sideOpenRef.current));
-    requestAnimationFrame(() => document.getElementById("map-key")?.focus({ preventScroll: true }));
-  }, [applySide]);
-  const toggleGit = useCallback(
-    () => applySide(toggleTab(sideOpenRef.current, "git")),
-    [applySide],
-  );
-  // The title row's slot for the preview's page tools (TitleBarActions).
-  const closePreview = useCallback(() => {
-    applySide(closePanel(sideOpenRef.current));
-    // The key comes back to the title row as the panel closes.
-    requestAnimationFrame(() =>
-      document.getElementById("live-key")?.focus({ preventScroll: true }),
-    );
+  const selectView = (view: CodeView): void => {
+    if (view === "agent" || view === "app" || view === "map") selectSideTab(view);
+    else {
+      setGitSection(view);
+      selectSideTab("git");
+    }
+  };
+  const toggleGit = useCallback(() => {
+    setGitSection("changes");
+    applySide(toggleTab(sideOpenRef.current, "git"));
   }, [applySide]);
   // The panel's own close key: focus goes back to the title row's key for the tab it showed.
   const closeSidePanel = useCallback(() => {
@@ -3744,7 +3794,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         was === "map"
           ? document.getElementById("map-key")
           : was === "git"
-            ? document.querySelector<HTMLElement>(".wtop .git-ship, .head-trail .git-ship")
+            ? document.querySelector<HTMLElement>(
+                "#changes-key, .wtop .git-ship, .head-trail .git-ship",
+              )
             : document.getElementById("live-key");
       if (key) key.focus({ preventScroll: true });
       else focusComposer();
@@ -3755,10 +3807,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     (picked: PickedOnPage) => {
       setPreviewPick(picked);
       // Over the chat, the panel steps back so the message box shows.
-      if (shell.asideOverlay) hidePreview();
+      if (shell.asideOverlay || expanded) hidePreview();
       requestAnimationFrame(() => focusComposer());
     },
-    [shell.asideOverlay, hidePreview, focusComposer],
+    [shell.asideOverlay, expanded, hidePreview, focusComposer],
   );
   // The page Settings opened over, so leaving it goes back there.
   const settingsReturnView = useRef<EntryView>("home");
@@ -4027,7 +4079,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const session: SidebarSession = {
       key: listed?.key ?? last.sessionPath,
       conversationId: listed?.conversationId ?? last.conversationId,
-      title: listed?.title ?? "",
+      title: listed?.title || last.title,
       path: last.sessionPath,
       status: listed?.status ?? "ok",
       windowLabel: null,
@@ -4258,7 +4310,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           setWorkspaceMode("code");
           setShowPicker(false);
           setSettingsOpen(false);
-          resetForChosenProject();
+          resetForChosenProject(undefined, { head: { cwd, sessionPath: null, title: null } });
           setLoadingView("code");
         }),
       )
@@ -4464,6 +4516,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [playPaneWidth, setPlayPaneWidth] = useState<number | null>(null);
   const paneChannel = playThreadChannel ?? pageChannel;
   const playPaneShown = playShown && playPaneOpen && paneChannel !== null && !settingsOpen;
+  if (expanded && (shell.asideOverlay || !(playShown ? playPaneShown : sideTab)))
+    setExpanded(false);
+  const onExpand = shell.asideOverlay ? undefined : () => setExpanded(!expanded);
   useEffect(
     () => setAsideOpen(previewShown || mapShown || gitShown || playPaneShown),
     [previewShown, mapShown, gitShown, playPaneShown, setAsideOpen],
@@ -4545,10 +4600,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     <PlaySidebar
       state={play.state}
       footer={sidebarFooter}
-      onNewChannel={() => {
-        shell.closePeek();
-        setNewDialog("channel");
-      }}
       current={
         playPage?.kind === "channel"
           ? { kind: "channel", id: playPage.id }
@@ -5064,6 +5115,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       className?: string;
       title: React.ReactNode;
       trail?: React.ReactNode;
+      controlsPending?: boolean;
       mainLabel: string;
       bareHead?: boolean;
       overlayHead?: boolean;
@@ -5071,6 +5123,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       side?: React.ReactNode;
       list?: React.ReactNode;
       aside?: React.ReactNode;
+      openTabs?: React.ReactNode;
+      asideExpanded?: boolean;
       asideOpen?: boolean;
       asideOverlay?: boolean;
       asideWidth?: number | null;
@@ -5278,6 +5332,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const sandPath = selected?.path ?? (state ? openSessionPath : openingHead?.sessionPath);
   const sandIdentity =
     (selected ?? state ?? openingHead)?.conversationId || (sandPath && sessionKey(sandPath));
+  const headStatus = !state && !hydrated ? (openingHead?.workingStatus ?? "idle") : selfStatus;
   const headCwd = state ? state.cwd : openingHead?.cwd;
   const headChatAgent = state ? state.chatAgent : openingHead?.chatAgent;
   const folderName = headCwd?.split(/[\\/]/).filter(Boolean).pop() ?? null;
@@ -5290,32 +5345,34 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           : "General"
       : workspaceMode === "motion"
         ? "Motion"
-        : state?.goal
+        : goalHeader
           ? "Goal"
           : folderName;
   const workspaceTitle = (
     <>
       {/* Idle says nothing worth a mark; working, needs you, failed and done do. */}
-      {selfStatus !== "idle" && <StatusGlyph status={selfStatus} label />}
+      {headStatus !== "idle" && <StatusGlyph status={headStatus} label />}
       {/* Where it lives first, then the session. */}
       {titleSub &&
-        (workspaceMode === "code" && !state?.goal && headCwd ? (
+        (workspaceMode === "code" && !goalHeader && headCwd ? (
           <button
             type="button"
             className="sub trunc head-link"
             title={formatWorkspaceTitle(
               headCwd,
-              state?.gitBranch,
+              gitState?.gitBranch,
               workspaceProductName(workspaceMode, false),
-              state?.gitDirtyFileCount ?? 0,
-              state?.gitHubIssues ?? null,
-              state?.gitHubPRs ?? null,
+              gitState?.gitDirtyFileCount ?? 0,
+              gitState?.gitHubIssues ?? null,
+              gitState?.gitHubPRs ?? null,
               state?.additionalRoots ?? [],
             )}
             aria-label={`${titleSub}. Open the folder`}
             onClick={() => void openProjectPath(headCwd)}
           >
-            {titleSub}
+            <DotCritter critter={dotLookFor(headCwd)} size={20} seed={headCwd} fill />
+            <span className="head-folder">{titleSub}</span>
+            <Icon name="chevr" size={11} />
           </button>
         ) : (
           <span className="sub trunc">{titleSub}</span>
@@ -5328,7 +5385,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // The ship key's wiring, for the title row's key and the Git tab's main action.
   const shipProps: Omit<React.ComponentProps<typeof ShipButton>, "onOpen" | "open" | "wide"> = {
     running,
-    refreshKey: `${state?.gitBranch ?? ""}|${state?.gitDirtyFileCount ?? 0}`,
+    refreshKey: `${gitState?.gitBranch ?? ""}|${gitState?.gitDirtyFileCount ?? 0}`,
     project: headCwd ?? null,
     live: state !== null,
     onShipped: (result) => {
@@ -5344,19 +5401,24 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     onAskAgent: askAgentFromGit,
   };
   const mapSnapshot = featureMap.snapshot;
-  const sideTabs = (
-    <CodePanelTabs
-      tab={asideTab}
-      live={liveKeyState}
-      mapCount={mapSnapshot?.state === "ready" ? needsALook(mapSnapshot.features) : null}
-      gitCount={state?.gitDirtyFileCount ?? null}
-      showPreview={canLivePreview}
-      showMap={canFeatureMap}
-      showGit={gitTabReady}
-      onSelect={selectSideTab}
-      onClose={closeSidePanel}
-    />
-  );
+  const openTabs =
+    previewTools || gitTabReady ? (
+      <CodePanelTabs
+        key={headCwd}
+        selected={asideTab === "git" ? gitSection : asideTab}
+        live={previewTools ? liveKeyState : undefined}
+        mapCount={mapSnapshot?.state === "ready" ? needsALook(mapSnapshot.features) : null}
+        gitCount={gitState?.gitDirtyFileCount ?? null}
+        pullCount={gitState?.gitHubPRs}
+        issueCount={gitState?.gitHubIssues}
+        showGit={gitTabReady}
+        github={Boolean(gitState?.gitHubRepoUrl)}
+        expanded={expanded}
+        onExpand={onExpand}
+        onSelect={selectView}
+        onClose={closeSidePanel}
+      />
+    ) : undefined;
   const closeDeckThen =
     (run: () => void): (() => void) =>
     () => {
@@ -5394,7 +5456,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             ) : (
               <TitleBarActions
                 workspaceMode={workspaceMode}
-                isGoal={Boolean(state?.goal)}
+                isGoal={goalHeader}
                 goalTally={goalTally}
                 goalState={
                   state?.goal?.paused
@@ -5408,27 +5470,35 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                 needsGitInit={needsGitInit}
                 onInitGit={() => setShowInitGit(true)}
                 shipKey={
-                  <ShipButton
-                    {...shipProps}
-                    onOpen={gitTabReady ? toggleGit : undefined}
-                    open={gitShown}
-                  />
+                  (gitTabReady || awaitingGit) && !gitShown ? (
+                    <ShipButton
+                      {...shipProps}
+                      pending={awaitingGit}
+                      changeCount={gitState?.gitDirtyFileCount}
+                      onOpen={() => selectView("changes")}
+                    />
+                  ) : null
+                }
+                onShowPanel={
+                  previewTools
+                    ? () => selectSideTab(reopenTab ?? (gitTabReady ? "git" : "app"))
+                    : undefined
                 }
                 mapKey={
-                  canFeatureMap
+                  previewTools
                     ? {
                         open: mapShown,
-                        onToggle: mapShown ? closeMap : openMap,
+                        onToggle: () => selectView("map"),
                         inPanel: sideShown,
                       }
                     : undefined
                 }
                 liveKey={
-                  canLivePreview
+                  previewTools
                     ? {
                         state: liveKeyState,
                         open: appPreview.open,
-                        onToggle: togglePreview,
+                        onToggle: () => selectView("app"),
                         inPanel: sideShown,
                       }
                     : undefined
@@ -5436,6 +5506,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               />
             ),
             mainLabel: sessionTitle,
+            controlsPending: !playShown && opening && openingHead !== null,
             overlayHead: true,
             ...(playShown
               ? paneChannel
@@ -5444,6 +5515,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                       <PlayProjectsPane
                         channel={paneChannel}
                         open={playPaneShown}
+                        expanded={expanded}
+                        onExpand={onExpand}
                         overlay={shell.asideOverlay}
                         onAdd={() => addPlayProjects(paneChannel.id)}
                         onRemove={async (path) => {
@@ -5472,22 +5545,25 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                       />
                     ),
                     asideOpen: playPaneShown,
+                    asideExpanded: expanded,
                     asideOverlay: shell.asideOverlay,
                     asideWidth: playPaneWidth,
                     onAsideWidth: setPlayPaneWidth,
                   }
                 : {}
-              : canLivePreview || canGitPane
+              : previewTools || canGitPane
                 ? {
                     aside:
                       asideTab === "git" ? (
                         <GitPane
-                          state={state}
+                          key={`git:${headCwd}`}
+                          state={gitState}
+                          pending={opening}
                           running={running}
                           open={gitShown}
                           overlay={shell.asideOverlay}
-                          tabs={sideTabs}
-                          ship={<ShipButton {...shipProps} wide />}
+                          view={gitSection}
+                          ship={gitShown && <ShipButton {...shipProps} />}
                           onMoveToWorktree={
                             workspaceMode === "code" && !state?.goal ? moveToWorktree : undefined
                           }
@@ -5499,23 +5575,23 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                           open={mapShown}
                           project={folderName ?? "This project"}
                           overlay={shell.asideOverlay}
-                          tabs={sideTabs}
                           running={running}
                           fixAll={canFeatureMap ? fixAll : null}
-                          onClose={closeMap}
+                          onClose={closeSidePanel}
                         />
                       ) : asideTab === "agent" ? (
-                        <AgentBrowserPane open={previewShown} tabs={sideTabs} />
+                        <AgentBrowserPane open={previewShown} />
                       ) : (
                         <AppPreview
                           preview={appPreview}
                           project={folderName ?? "This project"}
                           overlay={shell.asideOverlay}
-                          tabs={sideTabs}
-                          onClose={closePreview}
+                          onClose={closeSidePanel}
                           onPick={pickIntoComposer}
                         />
                       ),
+                    openTabs,
+                    asideExpanded: expanded,
                     asideOpen: sideShown,
                     asideOverlay: shell.asideOverlay,
                     // One width for every tab, so switching never moves the chat.

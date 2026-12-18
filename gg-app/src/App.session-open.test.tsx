@@ -554,10 +554,13 @@ describe("while a session switch lands", () => {
     ],
     "/p/beta": [{ id: "b1", preview: "Beta work" }],
   };
-  const head = () => ({
-    folder: document.querySelector(".head-title .sub")?.textContent ?? null,
-    title: document.querySelector(".head-title .trunc:not(.sub)")?.textContent ?? null,
-  });
+  const head = () => {
+    const title = document.querySelector(".head-title, .wtitle");
+    return {
+      folder: title?.querySelector(".sub")?.textContent ?? null,
+      title: title?.querySelector(".trunc:not(.sub)")?.textContent ?? null,
+    };
+  };
 
   function twoProjects(answer: (command: string, args: unknown) => unknown): void {
     openSession((command, args) => {
@@ -710,6 +713,166 @@ describe("while a session switch lands", () => {
     await act(async () => finish());
     expect(sand()).toBe(field);
     expect(sand()?.dataset.grains).toBe(beta);
+  });
+
+  it.each([
+    [false, 0, false],
+    [true, 0, false],
+    [false, 12, false],
+    [false, 12, true],
+  ] as const)(
+    "keeps the folder's Git controls mounted during a session switch (open: %s, changes: %i, history pending: %s)",
+    async (open, count, historyPending) => {
+      const current = {
+        ...state,
+        cwd: "/p/alpha",
+        sessionPath: "/s/a1.jsonl",
+        isGitRepo: true,
+        gitBranch: "main",
+        gitDirtyFileCount: count,
+        gitHubRepoUrl: "https://example.test/alpha",
+      };
+      let finish!: () => void;
+      let selected = false;
+      twoProjects((command) => {
+        if (command === "select_project") {
+          selected = true;
+          return null;
+        }
+        if (historyPending && !selected && command === "agent_history")
+          return new Promise(() => {});
+        if (command === "agent_state") {
+          if (!selected) return current;
+          return new Promise((resolve) => {
+            finish = () =>
+              resolve({ ...current, sessionPath: "/s/a2.jsonl", gitDirtyFileCount: count ? 1 : 0 });
+          });
+        }
+        if (command === "agent_git_overview") return { changes: [], pulls: [], issues: [] };
+        return undefined;
+      });
+      render(<App />);
+      const key = await screen.findByRole("button", {
+        name: count ? "Commit 12 files" : "Changes",
+      });
+      if (historyPending) expect(key.closest("[inert]")).not.toBeNull();
+      if (open) {
+        fireEvent.click(key);
+        fireEvent.click(screen.getByRole("tab", { name: "Issues" }));
+      }
+      const control = open ? screen.getByRole("tab", { name: "Issues", selected: true }) : key;
+      await waitFor(() => expect(sidebarRow("Alpha two")).not.toBeNull());
+      fireEvent.click(sidebarRow("Alpha two"));
+      await waitFor(() => expect(finish).toBeTypeOf("function"));
+      expect(head()).toEqual({ folder: "alpha", title: "Alpha two" });
+      expect(control.isConnected).toBe(true);
+      expect(control.closest("[inert]")).not.toBeNull();
+      if (count) expect(control.querySelector(".well")?.textContent).toBe("12");
+      if (open) expect(control.getAttribute("aria-selected")).toBe("true");
+      await act(async () => finish());
+      await waitFor(() => expect(control.closest("[inert]")).toBeNull());
+      expect(control.isConnected).toBe(true);
+      if (count) expect(control.getAttribute("aria-label")).toBe("Commit 1 file");
+      if (open) expect(control.getAttribute("aria-selected")).toBe("true");
+    },
+  );
+
+  it("shows a working session's status with its title, not a second paint after it loads", async () => {
+    stubMotionQuery();
+    const target = { cwd: "/p/beta", sessionPath: "/s/b1.jsonl" };
+    vi.spyOn(agent, "listBackgroundSessions").mockResolvedValue([
+      { ...target, sessionId: "b1", mode: "code", chatAgent: "general", title: "Beta work" },
+    ]);
+    let finish!: () => void;
+    let selected = false;
+    twoProjects((command) => {
+      if (command === "select_project") {
+        selected = true;
+        return null;
+      }
+      if (command !== "agent_state") return undefined;
+      if (!selected) return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+      return new Promise((resolve) => {
+        finish = () => resolve({ ...state, ...target, running: true });
+      });
+    });
+    render(<App />);
+    await waitFor(() =>
+      expect(sidebarRow("Beta work")?.querySelector('[data-status="run"]')).toBeTruthy(),
+    );
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(finish).toBeTypeOf("function"));
+    const mark = document.querySelector('.head-title [data-status="run"]');
+    expect(mark).toBeTruthy();
+    expect(head().title).toBe("Beta work");
+    await act(async () => finish());
+    await screen.findByTitle("Stop the run");
+    expect(document.querySelector('.head-title [data-status="run"]')).toBe(mark);
+  });
+
+  it.each([true, false])(
+    "shows the new folder's Git key before history loads (repo: %s)",
+    async (repo) => {
+      let selected = false;
+      let finish!: () => void;
+      twoProjects((command) => {
+        if (command === "select_project") {
+          selected = true;
+          return null;
+        }
+        if (command === "agent_state")
+          return selected
+            ? {
+                ...state,
+                cwd: "/p/beta",
+                sessionPath: "/s/b1.jsonl",
+                isGitRepo: repo,
+                gitBranch: repo ? "main" : null,
+                gitDirtyFileCount: repo ? 7 : 0,
+              }
+            : { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+        if (selected && command === "agent_history")
+          return new Promise((resolve) => {
+            finish = () => resolve({ history: [] });
+          });
+        return undefined;
+      });
+      render(<App />);
+      await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+      fireEvent.click(sidebarRow("Beta work"));
+      const key = await screen.findByRole("button", {
+        name: repo ? "Commit 7 files" : "Initialize Git",
+      });
+      expect(key.closest("[inert]")).not.toBeNull();
+      await act(async () => finish());
+      await waitFor(() => expect(key.closest("[inert]")).toBeNull());
+      expect(key.isConnected).toBe(true);
+    },
+  );
+
+  it("never borrows Git buttons from a different folder while opening", async () => {
+    twoProjects((command) => {
+      if (command === "agent_state")
+        return {
+          ...state,
+          cwd: "/p/alpha",
+          sessionPath: "/s/a1.jsonl",
+          isGitRepo: true,
+          gitBranch: "main",
+        };
+      if (command === "select_project") return new Promise(() => {});
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Changes" });
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(head().folder).toBe("beta"));
+    expect(document.getElementById("changes-key")).toBeNull();
+    expect(screen.getByRole("button", { name: "Checking Git" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    expect(document.getElementById("live-key")).toBeTruthy();
   });
 
   it("shows the clicked session's folder and title before its state loads", async () => {

@@ -233,10 +233,10 @@ export function PlaySidebar({
         query={query}
         onQuery={setQuery}
         onSearchKeyDown={(e) => {
-          if (e.key === "Escape" && query) {
-            e.stopPropagation();
-            setQuery("");
-          }
+          if (e.key !== "Escape") return;
+          e.stopPropagation();
+          if (query) setQuery("");
+          else e.currentTarget.blur();
         }}
       />
       <div className="side-scroll play-list">
@@ -248,7 +248,7 @@ export function PlaySidebar({
         ) : state === null ? (
           <p className="side-note">Loading the channels…</p>
         ) : channels.length === 0 ? (
-          <p className="side-note">No channels yet. Use + to start one.</p>
+          <p className="side-note">No channels yet. Choose New channel to start one.</p>
         ) : groups.length === 0 ? (
           <p className="side-note">No matches.</p>
         ) : (

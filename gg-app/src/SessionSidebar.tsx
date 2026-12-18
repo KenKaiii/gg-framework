@@ -131,7 +131,7 @@ function SessionRow({
   onKeys,
 }: {
   readonly session: SidebarSession;
-  /** Its project, for a row listed away from it (Pinned, Now): the critter leads the row. */
+  /** Its project, for a row listed away from it (Pinned, Recents): the critter leads the row. */
   readonly lead?: SidebarProject;
   /** Leads the row in place of the project's critter (a Play channel's captain). */
   readonly face?: PlayCritter;
@@ -246,9 +246,9 @@ function SessionRow({
   );
 }
 
-/** How long a session that just finished waits in Now for its unread mark (or its file's new time). */
+/** How long a session that just finished waits in Recents for its unread mark (or its file's new time). */
 const LINGER_MS = 1500;
-/** How many Now rows show before "Show more". */
+/** How many Recents rows show before "Show more". */
 const NOW_CAP = 8;
 /** How many rows One list shows at first, and adds per "Show more". */
 const ONE_LIST_STEP = 20;
@@ -976,7 +976,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   const searching = query.trim() !== "";
   const unreadSet = useUnreadSessions();
   const allSessions = projects.flatMap((p) => p.sessions);
-  // A session that just finished waits in Now for its unread mark (sidebar-now.ts).
+  // A session that just finished waits in Recents for its unread mark (sidebar-now.ts).
   const [finishing, setFinishing] = useState<Finishing>(() => ({
     status: new Map(),
     linger: new Set(),
@@ -998,7 +998,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   const [held, setHeld] = useState<Held>(() => new Map());
   const heldNow = nextHeld(held, allSessions, (s) => placementOf(s, unreadSet, linger, touched));
   if (heldNow !== held) setHeld(heldNow);
-  // Ticks when a session's two hours in Now run out, so it goes back to its project.
+  // Ticks when a session's two hours in Recents run out, so it goes back to its project.
   const [clock, setClock] = useState(0);
   const arranged = useMemo(
     () => arrangeSidebar({ projects, unread: unreadSet, held: heldNow, linger, touched, sort }),
@@ -1095,7 +1095,7 @@ export const SessionSidebar = memo(function SessionSidebar({
             </span>
             <span className="trunc">{p.name}</span>
             {urgent && <span className="sr-only">{`. ${STATUS_LONG[urgent]}`}</span>}
-            {/* Now already speaks these sessions; the counts are for the eye. */}
+            {/* Recents already speaks these sessions; the counts are for the eye. */}
             {counts && counts.ask > 0 && (
               <span className="proj-count" data-state="ask" aria-hidden="true">
                 <StatusGlyph status="ask" size={10} />
@@ -1247,7 +1247,7 @@ export const SessionSidebar = memo(function SessionSidebar({
     return (
       <>
         <SectionLabel
-          label="Now"
+          label="Recents"
           count={rows.length}
           hot={rows.some((r) => needsYou(r.session.status))}
           open={sectionOpen("now")}
@@ -1262,7 +1262,7 @@ export const SessionSidebar = memo(function SessionSidebar({
           id="side-now"
           data-glide-scope="now"
           role="group"
-          aria-label="Now"
+          aria-label="Recents"
         >
           {visible.map((r) => renderRow(r, r.project))}
           {rows.length > NOW_CAP && (

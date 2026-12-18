@@ -1,15 +1,20 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { useContextMenu } from "./ContextMenu";
+import type { IconName } from "./icons";
+import type { GitSection } from "./GitPane";
 import { Icon } from "./Icon";
-import { stepTab, type SidePanelTab } from "./side-panel";
-import type { LiveKeyState } from "./WorkspaceHeaderActions";
+import { stepTab } from "./side-panel";
 import { pluralize } from "./workspace-title";
+import type { LiveKeyState } from "./WorkspaceHeaderActions";
 import "./SidePanel.css";
 
 export interface SidePanelTabItem<T extends string> {
   id: T;
   label: string;
+  compactLabel?: string;
   /** The tooltip: what the tab shows. */
   title: string;
+  ariaLabel?: string;
   /** A status mark ahead of the label (the preview's live dot). */
   lead?: React.ReactNode;
   /** A count after the label; null or undefined for none. */
@@ -88,7 +93,11 @@ export function SidePanelTabs<T extends string>({
               id={`${idPrefix}-${tab.id}`}
               className="key sp-tab"
               aria-selected={on}
-              aria-label={counted ? `${tab.label}, ${tab.countLabel ?? tab.count}` : undefined}
+              data-compact-label={tab.compactLabel}
+              aria-label={
+                tab.ariaLabel ??
+                (counted ? `${tab.label}, ${tab.countLabel ?? tab.count}` : tab.label)
+              }
               aria-controls={panelId}
               tabIndex={on ? 0 : -1}
               title={tab.title}
@@ -116,71 +125,189 @@ export function SidePanelTabs<T extends string>({
   );
 }
 
-/** The code window's side panel tabs: App · GG's view · Map · Git, each with its status. */
+export type CodeView = GitSection | "app" | "agent" | "map";
+
+const VIEWS: Record<
+  CodeView,
+  { label: string; compactLabel?: string; icon: IconName; title: string }
+> = {
+  changes: { label: "Changes", icon: "term", title: "Files changed since the last commit" },
+  app: { label: "App", icon: "window", title: "Your app, live" },
+  agent: {
+    label: "GG's view",
+    compactLabel: "GG",
+    icon: "eye",
+    title: "What GG's browser or device shows",
+  },
+  map: { label: "Map", icon: "goal", title: "The feature map" },
+  branches: { label: "Branches", icon: "branch", title: "Switch or start a branch" },
+  pulls: { label: "Pull requests", compactLabel: "PRs", icon: "diff", title: "Open pull requests" },
+  issues: { label: "Issues", icon: "issue", title: "Open issues" },
+};
+
 export function CodePanelTabs({
-  tab,
+  selected,
   live,
   mapCount,
   gitCount,
-  showPreview = true,
-  showMap,
+  pullCount,
+  issueCount,
   showGit,
+  github,
+  expanded,
+  onExpand,
   onSelect,
   onClose,
 }: {
-  tab: SidePanelTab;
-  /** The preview's state, for the App tab's dot. */
-  live: LiveKeyState;
-  /** Map boxes that need a look; null before the map is read. */
+  selected: CodeView;
+  live?: LiveKeyState;
   mapCount: number | null;
-  /** Uncommitted files; null outside a git repo. */
   gitCount: number | null;
-  /** Goal windows have no preview: Git only. */
-  showPreview?: boolean;
-  showMap: boolean;
+  pullCount?: number | null;
+  issueCount?: number | null;
   showGit: boolean;
-  onSelect: (tab: SidePanelTab) => void;
+  github: boolean;
+  expanded: boolean;
+  onExpand?: () => void;
+  onSelect: (view: CodeView) => void;
   onClose: () => void;
 }): React.ReactElement {
-  const tabs: Array<SidePanelTabItem<SidePanelTab>> = [];
-  if (showPreview)
-    tabs.push(
-      {
-        id: "app",
-        label: "App",
-        title: "Your app, live",
-        lead:
-          live === "none" ? undefined : (
-            <span className="lk-dot" data-pv={live} aria-hidden="true" />
-          ),
-      },
-      { id: "agent", label: "GG's view", title: "What GG's browser or device shows" },
-    );
-  if (showMap)
-    tabs.push({
-      id: "map",
-      label: "Map",
-      title: "The feature map: what needs fixing, feature by feature",
-      count: mapCount || null,
-      countLabel: `${mapCount} need a look`,
-    });
-  if (showGit)
-    tabs.push({
-      id: "git",
-      label: "Git",
-      title: "Changes, branches, pull requests and issues",
-      count: gitCount || null,
-      countLabel: pluralize(gitCount ?? 0, "uncommitted file", "uncommitted files"),
-    });
+  const views: CodeView[] = [];
+  if (showGit) {
+    views.push("changes", "branches");
+    if (github) views.push("pulls", "issues");
+  }
+  if (live) views.push("app", "agent", "map");
+  const counts: Partial<Record<CodeView, { count: number; countLabel: string }>> = {};
+  if (pullCount)
+    counts.pulls = {
+      count: pullCount,
+      countLabel: pluralize(pullCount, "open pull request", "open pull requests"),
+    };
+  if (issueCount)
+    counts.issues = {
+      count: issueCount,
+      countLabel: pluralize(issueCount, "open issue", "open issues"),
+    };
+  if (mapCount) counts.map = { count: mapCount, countLabel: `${mapCount} need a look` };
+  const item = (id: CodeView): SidePanelTabItem<CodeView> => {
+    const { label, title, icon, compactLabel } = VIEWS[id];
+    const changed =
+      id === "changes" && gitCount
+        ? `, ${gitCount} uncommitted ${gitCount === 1 ? "file" : "files"}`
+        : "";
+    return {
+      id,
+      label,
+      compactLabel,
+      title: title + changed,
+      ariaLabel: changed ? label + changed : undefined,
+      lead:
+        id === "app" && live !== "none" && live !== "off" ? (
+          <span className="lk-dot" data-pv={live} aria-hidden="true" />
+        ) : (
+          <Icon name={icon} size={15} />
+        ),
+      ...counts[id],
+    };
+  };
   return (
-    <SidePanelTabs
+    <OpenPanelTabs
       label="Side panel"
-      tabs={tabs}
-      selected={tab}
       idPrefix="side-panel"
-      closeLabel="Close the side panel"
+      pinned={views.map(item)}
+      selected={selected}
+      expanded={expanded}
+      onExpand={onExpand}
       onSelect={onSelect}
       onClose={onClose}
     />
+  );
+}
+
+export function OpenPanelTabs<T extends string>({
+  pinned,
+  more = [],
+  expanded,
+  onExpand,
+  onClose,
+  closeLabel = "Close the side panel",
+  ...row
+}: Omit<React.ComponentProps<typeof SidePanelTabs<T>>, "tabs" | "onClose"> & {
+  pinned: readonly SidePanelTabItem<T>[];
+  more?: readonly SidePanelTabItem<T>[];
+  expanded: boolean;
+  onExpand?: () => void;
+  onClose: () => void;
+}): React.ReactElement {
+  const { open, menu } = useContextMenu();
+  const [extra, setExtra] = useState<T | null>(null);
+  const { selected, onSelect, idPrefix } = row;
+  // Keep the last optional tab when switching back to a pinned one.
+  const slot = more.find((t) => t.id === selected) ?? more.find((t) => t.id === extra);
+  if ((slot?.id ?? null) !== extra) setExtra(slot?.id ?? null);
+  const resize = expanded ? "Restore split view" : "Expand panel";
+  return (
+    <div className="open-tabs" data-tauri-drag-region>
+      <div className="open-track">
+        <SidePanelTabs {...row} tabs={slot ? [...pinned, slot] : pinned} />
+        {more.length > 0 && (
+          <button
+            type="button"
+            className="ghost"
+            title="Open another view"
+            aria-label="Open another view"
+            aria-haspopup="menu"
+            aria-expanded={Boolean(menu)}
+            onClick={(event) =>
+              open(
+                event,
+                "Open another view",
+                more.map(({ id, label, lead }) => ({
+                  label,
+                  icon: lead,
+                  checked: id === selected ? true : undefined,
+                  onSelect: () => {
+                    onSelect(id);
+                    requestAnimationFrame(() =>
+                      document.getElementById(`${idPrefix}-${id}`)?.focus({ preventScroll: true }),
+                    );
+                  },
+                })),
+                { under: true },
+              )
+            }
+          >
+            <Icon name="add" size={15} />
+          </button>
+        )}
+        {menu}
+      </div>
+      <div className="head-keys">
+        {onExpand && (
+          <button
+            type="button"
+            className="ghost"
+            title={resize}
+            aria-label={resize}
+            onClick={onExpand}
+          >
+            <span className="expand-mark" data-restore={expanded || undefined}>
+              <Icon name="right" size={11} />
+              <Icon name="right" size={11} />
+            </span>
+          </button>
+        )}
+        <button
+          type="button"
+          className="ghost"
+          title="Hide panel"
+          aria-label={closeLabel}
+          onClick={onClose}
+        >
+          <Icon name="panel" size={16} />
+        </button>
+      </div>
+    </div>
   );
 }

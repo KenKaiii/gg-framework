@@ -773,8 +773,11 @@
   color: var(--text);
 }
 /* The panel is see-through, so what's under the page hides instead of showing through. */
-.studio-main:has(> .play-page) > :not(.play-page) {
+.studio-main:has(> .play-page) > :not(.play-page, .studio-head) {
   visibility: hidden;
+}
+.studio-main:has(> .play-page) > .studio-head {
+  z-index: 31;
 }
 
 /* A channel while its projects are being read. */

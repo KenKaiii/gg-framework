@@ -385,7 +385,7 @@ export function ShipMenu({
 
 // Each project's last ship status, shared by every ship key: a switch back to a
 // project shows its key at once, and a read started as a switch lands is reused.
-const shipStatus = new Map<string, GitShipStatus>();
+const shipStatus = new Map<string, { value: GitShipStatus; refreshKey?: string }>();
 const statusListeners = new Set<() => void>();
 const statusReads = new Map<string, { seq: number; done: Promise<void> }>();
 let statusSeq = 0;
@@ -400,14 +400,17 @@ function subscribeStatus(listener: () => void): () => void {
  * on now. `join` reuses a read already under way for it instead of starting
  * another; the newest read's answer always wins.
  */
-export function refreshShipStatus(project: string, { join = false } = {}): Promise<void> {
+export function refreshShipStatus(
+  project: string,
+  { join = false, refreshKey }: { join?: boolean; refreshKey?: string } = {},
+): Promise<void> {
   const pending = statusReads.get(project);
   if (join && pending) return pending.done;
   const seq = ++statusSeq;
   const latest = (): boolean => statusReads.get(project)?.seq === seq;
   const done = getGitShipState()
     .then((next) => {
-      if (latest()) shipStatus.set(project, next);
+      if (latest()) shipStatus.set(project, { value: next, refreshKey });
     })
     .catch(() => {
       if (latest()) shipStatus.delete(project);
@@ -441,6 +444,9 @@ interface ButtonProps {
    */
   onOpen?: () => void;
   open?: boolean;
+  // The header can open Changes before the full Git status arrives.
+  changeCount?: number;
+  pending?: boolean;
   /** The Git tab's main action: full width, in a strip of its own. */
   wide?: boolean;
 }
@@ -461,6 +467,8 @@ export function ShipButton({
   onShowChanges,
   onOpen,
   open = false,
+  changeCount,
+  pending = false,
   wide = false,
 }: ButtonProps): React.ReactElement | null {
   // Never another project's status: a project's own last one, or nothing yet.
@@ -468,7 +476,13 @@ export function ShipButton({
     project ? (shipStatus.get(project) ?? null) : null,
   );
   const [unkeyed, setUnkeyed] = useState<GitShipStatus | null>(null);
-  const status = project ? known : unkeyed;
+  // A changed local count wins over an older snapshot while GitHub is still answering.
+  const stale =
+    onOpen &&
+    changeCount !== undefined &&
+    known?.refreshKey !== refreshKey &&
+    known?.value.state.changes !== changeCount;
+  const status = project ? (stale ? null : (known?.value ?? null)) : unkeyed;
   const [menu, setMenu] = useState<{ unwritten: boolean; keyboard: boolean } | null>(null);
   const [problem, setProblem] = useState<{ failure: ShipFailure | null } | null>(null);
   const [pulling, setPulling] = useState(false);
@@ -507,7 +521,7 @@ export function ShipButton({
     if (project) {
       const join = readFor.current !== project;
       readFor.current = project;
-      void refreshShipStatus(project, { join });
+      void refreshShipStatus(project, { join, refreshKey });
       return;
     }
     let cancelled = false;
@@ -523,9 +537,9 @@ export function ShipButton({
     };
   }, [running, refreshKey, version, project, live]);
 
-  if (!status) return null;
-  const { action } = status;
-  const locked = running ? AGENT_BUSY : status.locked;
+  if (!status && !onOpen) return null;
+  const kind = status?.action.kind ?? (changeCount ? "commit" : "none");
+  const locked = running ? AGENT_BUSY : status?.locked;
 
   const shipped = (result: GitShipResult): void => {
     setProblem(null);
@@ -541,7 +555,6 @@ export function ShipButton({
   };
 
   async function run(message: string, newBranch: boolean): Promise<void> {
-    const kind = action.kind;
     setMenu(null);
     let text = message.trim();
     try {
@@ -581,31 +594,49 @@ export function ShipButton({
     }
   }
 
-  if (action.kind === "none") {
+  if (kind === "none" && !step) {
+    if (onOpen) {
+      return (
+        <button
+          type="button"
+          className="key key-sm git-open"
+          id={pending ? undefined : "changes-key"}
+          aria-busy={pending || undefined}
+          aria-label={pending ? "Checking Git" : "Changes"}
+          title={pending ? "Checking Git" : "Changes"}
+          disabled={pending}
+          onClick={onOpen}
+        >
+          <Icon name="term" size={16} />
+          <span className="head-long">{pending ? "Git" : "Changes"}</span>
+        </button>
+      );
+    }
     if (wide) return null;
     return (
-      <span className="clean-mark" title={action.reason ?? undefined}>
+      <span className="clean-mark" title={status?.action.reason ?? undefined}>
         <Icon name="check" />
         <span>Clean</span>
       </span>
     );
   }
 
-  const blocked = action.kind === "blocked";
-  const files = COMMITS.has(action.kind) ? status.state.changes : 0;
+  const blocked = kind === "blocked";
+  const files = COMMITS.has(kind) ? (status?.state.changes ?? changeCount ?? 0) : 0;
   const busy = pulling ? "Pulling…" : step;
-  const label = busy ?? shipKeyWord(action.kind);
   const opener = onOpen !== undefined;
+  const label = busy ?? (opener && blocked ? status?.action.label : shipKeyWord(kind));
   const key = (
     <button
       ref={anchorRef}
       type="button"
+      id={opener ? "changes-key" : undefined}
       className={`key${wide ? "" : " key-sm"} git-ship${blocked ? "" : " primary"}`}
       // Blocked stays focusable: clicking it explains why and offers a fix.
-      aria-disabled={blocked || undefined}
+      aria-disabled={(!opener && blocked) || undefined}
       aria-label={files > 0 && !busy ? `${label} ${pluralize(files, "file", "files")}` : undefined}
       aria-busy={busy !== null}
-      aria-haspopup={opener || blocked || action.kind === "pull" ? undefined : "dialog"}
+      aria-haspopup={opener || blocked || kind === "pull" ? undefined : "dialog"}
       aria-expanded={opener ? open : menu !== null || undefined}
       aria-controls={opener ? (open ? "git-pane" : undefined) : menu ? menuId : undefined}
       // Opening the Git tab never waits on the agent; running it does.
@@ -617,13 +648,13 @@ export function ShipButton({
             : "Show Git: commit, branches, pull requests"
           : busy || menu
             ? undefined
-            : (locked ?? action.reason ?? action.label)
+            : (locked ?? status?.action.reason ?? status?.action.label)
       }
       onClick={(event) => {
         // A click from the keyboard carries no click count.
         const keyboard = event.detail === 0;
         if (opener) onOpen();
-        else if (action.kind === "pull") void pull();
+        else if (kind === "pull") void pull();
         else if (blocked) setProblem({ failure: null });
         else setMenu((current) => (current ? null : { unwritten: false, keyboard }));
       }}
@@ -632,6 +663,7 @@ export function ShipButton({
       {files > 0 && !busy && <span className="well">{files}</span>}
     </button>
   );
+  if (opener || !status) return key;
   return (
     <>
       {wide ? <div className="sp-action">{key}</div> : key}
