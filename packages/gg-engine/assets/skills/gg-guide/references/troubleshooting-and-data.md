@@ -163,7 +163,7 @@ Q: Every chat says I'm not signed in.
 A: Open the AI Providers settings and click **Connect** or **Sign in** for a provider. If a provider shows **Reconnect**, click it to log in again.
 
 Q: My MCP server won't connect.
-A: Open Settings, MCP and read the error under the server's row. Click **Sign in** if it needs a login, and for project servers make sure the project is trusted by adding the server for that project.
+A: Start the server, then click **Refresh** in Settings → MCP to reconnect open sessions. If it still fails, read the error under the server's row. Click **Sign in** if it needs a login, and for project servers make sure the project is trusted by adding the server for that project.
 
 Q: The update failed.
 A: Click **Retry** at the foot of the sidebar. Hover **Update failed** to see why; if it says antivirus may have blocked the update, allow GG Coder in the antivirus first. If it still fails, click **Download** next to it to get the latest release from GitHub.

@@ -11,6 +11,14 @@ function ruleBody(css: string, selector: string): string | undefined {
 }
 
 describe("Studio window", () => {
+  it("aligns MCP errors with the server name and wraps long diagnostics", () => {
+    const notes = ruleBody(studioCss, ".mcp-notes");
+    expect(notes).toContain("flex-direction: column");
+    expect(notes).not.toMatch(/padding|margin/);
+    expect(ruleBody(appCss, ".mcp-notes")).toBeUndefined();
+    expect(ruleBody(studioCss, ".cs-txt:has(.mcp-notes)")).toContain("overflow-wrap: anywhere");
+  });
+
   // Regression: dialogs on macOS were the opaque glass's panel grey, darker and
   // cooler than the see-through panels around them.
   it("gives macOS dark its own solid panel, read off its lighter glass", () => {

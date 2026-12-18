@@ -28,6 +28,7 @@ import type { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
 import type { GoalRecord } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import type { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecycle.js";
 import type { HfSearchRow } from "../hf-pull.js";
+import type { McpReadyProbe } from "./mcp-sync.js";
 import type { ServeController } from "../modes/serve-mode.js";
 import type { GitHubCI } from "@kenkaiiii/gg-engine/internal/utils/github-ci.js";
 import type { ShellRunner } from "./shell-runs.js";
@@ -90,7 +91,10 @@ export interface SessionRouteContext {
   /** Ids of every live window session whose cwd is `cwd`, this one included. */
   readonly sessionIdsAt: (cwd: string) => string[];
   /** Apply a saved MCP server change to every open window; result per session id. */
-  readonly syncMcpServer: (name: string) => Promise<Map<string, McpServerChange | null>>;
+  readonly syncMcpServer: (
+    name: string,
+    probe?: McpReadyProbe,
+  ) => Promise<Map<string, McpServerChange | null>>;
   /** Whether any live window session in `cwd` is working right now (see goal list status). */
   readonly busyAt: (cwd: string) => boolean;
   /** Set when this session's cwd is a Goal folder; null for every other session. */

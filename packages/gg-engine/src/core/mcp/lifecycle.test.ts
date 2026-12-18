@@ -110,12 +110,34 @@ describe("idle shutdown", () => {
     expect(m.isServerRunning("life")).toBe(false);
     await vi.waitFor(() => expect(alive(firstPid)).toBe(false), { timeout: 10_000 });
 
+    expect(m.hasLostConnection("life")).toBe(false);
     // Same tool object the model already has — no republish needed.
     expect(await call(tools, "echo", { text: "back again" })).toBe("back again");
     expect(m.isServerRunning("life")).toBe(true);
     skipCallGap();
     const secondPid = Number(await call(tools, "pid"));
     expect(secondPid).not.toBe(firstPid);
+  }, 30_000);
+
+  it("rechecks a throttled call before sending it to a replacement connection", async () => {
+    const m = manager();
+    const old = await connect(m, server());
+    await call(old, "echo", { text: "first" });
+    const queued = call(old, "echo", { text: "queued" });
+    await vi.advanceTimersByTimeAsync(1);
+    await m.disconnect("life");
+    await connect(m, server());
+    skipCallGap();
+    await expect(queued).rejects.toThrow("no longer available");
+  }, 30_000);
+
+  it("does not run tools from a retired connection against its replacement", async () => {
+    const m = manager();
+    const old = await connect(m, server());
+    await m.disconnect("life");
+    const current = await connect(m, server());
+    await expect(call(old, "echo", { text: "old" })).rejects.toThrow("no longer available");
+    expect(await call(current, "echo", { text: "new" })).toBe("new");
   }, 30_000);
 
   it("keeps the published tool list identical across stop/restart", async () => {

@@ -584,8 +584,8 @@ async function main(): Promise<void> {
       .sort();
   };
   /** Apply a saved MCP server change to every open window, no restart needed. */
-  const syncMcpServer = (name: string) =>
-    syncMcpServerAcross(sessions.values(), name, paths.settingsFile);
+  const syncMcpServer: SessionRouteContext["syncMcpServer"] = (name, probe) =>
+    syncMcpServerAcross(sessions.values(), name, paths.settingsFile, probe);
   /** How many live windows other than `selfId` use the git checkout rooted at `root`. */
   const otherWindowsOnCheckout = (root: string, selfId: string): Promise<number> =>
     countOtherWindowsOnCheckout(

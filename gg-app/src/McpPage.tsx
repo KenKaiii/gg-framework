@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { open } from "@tauri-apps/plugin-dialog";
-import { theme } from "./theme";
 import { useSettingsPageReady } from "./settings-ready";
 import {
   Choice,
@@ -45,39 +44,46 @@ import { RowsSkeleton } from "./Skeleton";
 /** Most hidden-tool lines shown under a row; the rest are counted. */
 const MAX_NOTE_LINES = 3;
 
-/**
- * Why a server isn't fully usable, under its row: the connect error (e.g.
- * blocked as malware), and each tool the safety guard hid. Never a prompt.
- */
-function McpRowNotes({ server }: { server: McpServerRow }): React.ReactElement | null {
-  const lines: { text: string; tone: string }[] = [];
-  if (!server.ok && !server.requiresAuth && server.error) {
-    const error = server.error.split("\n")[0] ?? "";
-    lines.push({
-      text: error,
-      tone: /^blocked/i.test(error) ? theme.text : theme.textMuted,
-    });
+function connectionError(raw?: string): string {
+  const message = raw?.trim().split("\n", 1)[0]?.trim();
+  if (!message) return "Not connected";
+  const status = /^SSE error: Non-200 status code \((\d{3})\)$/i.exec(message)?.[1];
+  if (status === "405") return "The server rejected the request (HTTP 405). Check the MCP URL.";
+  if (status) return `The SSE connection failed (HTTP ${status}).`;
+  if (/^(?:fetch failed|failed to fetch|connect ECONNREFUSED\b.*)$/i.test(message)) {
+    return "Couldn’t reach the server. Check that it’s running.";
   }
+  return message;
+}
+
+function McpServerDescription({ server }: { server: McpServerRow }): React.ReactElement {
+  const summary = server.ok
+    ? plural(server.toolCount, "tool")
+    : server.requiresAuth
+      ? "Requires login"
+      : connectionError(server.error);
+  const detail =
+    !server.ok && !server.requiresAuth ? server.error?.trim().split("\n", 1)[0] : undefined;
   const hidden = (server.warning ?? "")
     .split("\n")
-    .filter(Boolean)
-    // The row already names the server.
-    .map((line) => line.replace(` from server "${server.name}"`, ""));
-  for (const line of hidden.slice(0, MAX_NOTE_LINES)) lines.push({ text: line, tone: theme.text });
-  if (hidden.length > MAX_NOTE_LINES) {
-    lines.push({
-      text: `and ${hidden.length - MAX_NOTE_LINES} more hidden`,
-      tone: theme.textMuted,
-    });
-  }
-  if (lines.length === 0) return null;
+    .map((line) => line.replace(` from server "${server.name}"`, "").trim())
+    .filter(Boolean);
   return (
     <span className="mcp-notes">
-      {lines.map((line, i) => (
-        <span key={i} style={{ color: line.tone }}>
-          {line.text}
+      <span
+        className={/^blocked/i.test(summary) ? "mcp-warning" : undefined}
+        title={detail !== summary ? detail : undefined}
+      >
+        {summary}
+      </span>
+      {hidden.slice(0, MAX_NOTE_LINES).map((line, i) => (
+        <span className="mcp-warning" key={i}>
+          {line}
         </span>
       ))}
+      {hidden.length > MAX_NOTE_LINES && (
+        <span>and {hidden.length - MAX_NOTE_LINES} more hidden</span>
+      )}
     </span>
   );
 }
@@ -107,7 +113,7 @@ export function addedSummary(results: McpAddedServer[]): { text: string; tone: T
     if (r.requiresAuth)
       return { text: `Added "${r.name}". Click "Sign in" to connect.`, tone: "info" };
     return {
-      text: `Saved "${r.name}" (not connected${r.error ? `: ${r.error}` : ""}).`,
+      text: `Saved "${r.name}". ${r.error ? connectionError(r.error) : "Not connected."}`,
       tone: "warning",
     };
   }
@@ -129,8 +135,12 @@ function sourceKey(s: McpImportSource): string {
 }
 
 export function McpPage(): React.ReactElement {
-  const [servers, setServers] = useState<McpServerRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [{ servers, listCwd }, setList] = useState<{ servers: McpServerRow[]; listCwd?: string }>({
+    servers: [],
+  });
+  const listRequest = useRef(0);
+  const sourceRequest = useRef(0);
+  const [loading, setLoading] = useState<"list" | "refresh" | null>("list");
   // In Settings, show the list rather than a frame of skeleton when it's quick.
   useSettingsPageReady(!loading);
   // The last list request failed; shown instead of "No MCP's configured".
@@ -139,9 +149,8 @@ export function McpPage(): React.ReactElement {
   const [scope, setScope] = useState<"global" | "project">("global");
   const [projectPath, setProjectPath] = useState<string>("");
   const [busy, setBusy] = useState(false);
-  // The cwd the current `servers` list was loaded with, so project-scoped rows
-  // are removed from the project they were listed under.
-  const [listCwd, setListCwd] = useState<string | undefined>(undefined);
+  const targetCwd = scope === "project" ? projectPath : undefined;
+  const selectedCwd = useRef(targetCwd);
   // Name of the server currently mid-login (disables its button + shows status).
   const [loggingIn, setLoggingIn] = useState<string | null>(null);
   // Servers other apps already have, offered for import.
@@ -150,31 +159,38 @@ export function McpPage(): React.ReactElement {
   const [importing, setImporting] = useState<string | null>(null);
 
   const loadSources = useCallback(async (cwd?: string): Promise<void> => {
+    if (cwd !== selectedCwd.current) return;
+    const request = ++sourceRequest.current;
     try {
-      setSources(await listMcpImportSources(cwd));
+      const items = await listMcpImportSources(cwd);
+      if (request === sourceRequest.current) setSources(items);
     } catch {
       // Optional extra: the section just stays hidden.
-      setSources([]);
+      if (request === sourceRequest.current) setSources([]);
     }
   }, []);
 
-  const refresh = useCallback(async (cwd?: string): Promise<void> => {
-    setLoading(true);
-    setListCwd(cwd);
-    try {
-      setServers(await listMcpServers(cwd));
-      setLoadError(false);
-    } catch (e) {
-      setLoadError(true);
-      throw e;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh().catch(() => {});
-  }, [refresh]);
+  const refresh = useCallback(
+    async (cwd?: string, mode: "list" | "refresh" = "list"): Promise<void> => {
+      if (cwd !== selectedCwd.current || cwd === "") return;
+      const request = ++listRequest.current;
+      setLoading(mode);
+      try {
+        const rows = await listMcpServers(cwd);
+        if (request !== listRequest.current) return;
+        // Bind destructive controls to the same project as the rows, never a pending request.
+        setList({ servers: rows, listCwd: cwd });
+        setLoadError(false);
+      } catch (e) {
+        if (request !== listRequest.current) return;
+        setLoadError(true);
+        throw e;
+      } finally {
+        if (request === listRequest.current) setLoading(null);
+      }
+    },
+    [],
+  );
 
   // Stream OAuth login progress for remote MCP servers. `mcp_auth_url` opens the
   // system browser; done/error give the user clear feedback and refresh the list
@@ -211,17 +227,18 @@ export function McpPage(): React.ReactElement {
 
   // Re-list when the selected project changes (project servers differ per project).
   useEffect(() => {
-    if (scope === "project" && projectPath) {
-      void refresh(projectPath).catch(() => {});
-      void loadSources(projectPath);
+    selectedCwd.current = targetCwd;
+    setSources([]);
+    if (targetCwd === "") {
+      ++listRequest.current;
+      ++sourceRequest.current;
+      setLoading(null);
+      setLoadError(false);
+      return;
     }
-    if (scope === "global") {
-      void refresh().catch(() => {});
-      void loadSources();
-    }
-  }, [scope, projectPath, refresh, loadSources]);
-
-  const targetCwd = scope === "project" ? projectPath : undefined;
+    void refresh(targetCwd).catch(() => {});
+    void loadSources(targetCwd);
+  }, [targetCwd, refresh, loadSources]);
 
   async function add(): Promise<void> {
     const trimmed = line.trim();
@@ -301,7 +318,7 @@ export function McpPage(): React.ReactElement {
   // project, so without this a project-scoped row could surface in the Global
   // view and its delete would have no project cwd to target. The toggle selects
   // which scope you're managing.
-  const visible = servers.filter((s) => s.scope === scope);
+  const visible = listCwd === targetCwd ? servers.filter((s) => s.scope === scope) : [];
 
   const status = (s: McpServerRow): React.ReactElement =>
     s.ok ? (
@@ -320,12 +337,27 @@ export function McpPage(): React.ReactElement {
 
   return (
     <>
-      <SetSection title="Servers" count={scope === "global" ? "Global" : "This project"}>
-        {loading ? (
+      <SetSection
+        title="Servers"
+        count={scope === "global" ? "Global" : "This project"}
+        action={
+          !loadError &&
+          visible.length > 0 && (
+            <Pill
+              disabled={!!loading}
+              title="Check servers and reconnect open sessions"
+              onClick={() => void refresh(listCwd, "refresh").catch(() => {})}
+            >
+              {loading ? "Refreshing…" : "Refresh"}
+            </Pill>
+          )
+        }
+      >
+        {loading === "list" ? (
           <RowsSkeleton rows={3} label="Checking servers…" />
         ) : loadError ? (
           <SetRow name="Couldn't reach the agent to list servers.">
-            <Pill onClick={() => void refresh(listCwd).catch(() => {})}>Try again</Pill>
+            <Pill onClick={() => void refresh(targetCwd).catch(() => {})}>Try again</Pill>
           </SetRow>
         ) : visible.length === 0 ? (
           <SetRow name="No MCP servers yet" desc="Add one below" />
@@ -335,21 +367,12 @@ export function McpPage(): React.ReactElement {
               key={`${s.scope}:${s.name}`}
               name={<span title={s.summary}>{s.name}</span>}
               on={s.ok}
-              desc={
-                <>
-                  {s.ok
-                    ? `${s.toolCount} tool${s.toolCount === 1 ? "" : "s"}`
-                    : s.requiresAuth
-                      ? "Requires login"
-                      : "Not connected"}
-                  <McpRowNotes server={s} />
-                </>
-              }
+              desc={<McpServerDescription server={s} />}
             >
               {status(s)}
               {s.requiresAuth && !s.ok && (
                 <Pill
-                  disabled={loggingIn === s.name}
+                  disabled={!!loading || loggingIn === s.name}
                   title={`Sign in to "${s.name}"`}
                   onClick={() => void signIn(s.name, s.scope)}
                 >
@@ -358,6 +381,7 @@ export function McpPage(): React.ReactElement {
               )}
               <Pill
                 className="icon"
+                disabled={!!loading}
                 aria-label={`Delete ${s.name}`}
                 title={`Remove "${s.name}"`}
                 onClick={() => void remove(s.name, s.scope)}

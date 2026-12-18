@@ -107,7 +107,8 @@ MCP servers are extra tools your agent can use.
 ### Servers
 
 - Lists the servers for the scope chosen under **Where** below. The section heading says **Global** or **This project**.
-- Each row shows the server's name, its tool count (or **Requires login**), and its state: **Ready** with a ✓, **Needs you** with a ?, or **Failed** with a ×.
+- Each row shows the server's name and state: **Ready** with a ✓, **Needs you** with a ?, or **Failed** with a ×. Under the name you'll see the tool count, **Requires login**, or the connection error. Hover over a simplified error to see the original message.
+- If a server comes back online, open sessions retry it when you send a message. Click **Refresh** beside **Servers** to check now and reconnect without starting a new session.
 - **Sign in** appears on a server that needs you to log in. The × button at the end of a row removes that server.
 - If nothing is set up yet, the list says "No MCP servers yet".
 

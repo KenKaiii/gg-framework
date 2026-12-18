@@ -138,6 +138,16 @@ async function startStubServer(): Promise<StubServer> {
         case "tools/call": {
           const args = (message.params as { arguments?: { text?: unknown } } | undefined)
             ?.arguments;
+          if (args?.text === "protocol-error") {
+            res.writeHead(200, { "content-type": "application/json" }).end(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: message.id,
+                error: { code: -32603, message: "Failed to fetch document" },
+              }),
+            );
+            return;
+          }
           sendResult({ content: [{ type: "text", text: String(args?.text ?? "") }] });
           return;
         }
@@ -230,6 +240,7 @@ describe("MCP HTTP session recovery", () => {
     stub.expireAll();
 
     expect(await runTool(echo!, "after-expiry")).toBe("after-expiry");
+    expect(mcp.hasLostConnection(httpConfig().name)).toBe(false);
     expect(stub.initializeCount).toBe(2);
   }, 30_000);
 
@@ -254,6 +265,26 @@ describe("MCP HTTP session recovery", () => {
     expect(stub.initializeCount).toBe(2);
   }, 30_000);
 
+  it("does not rebuild or replay an in-flight call after a manual disconnect", async () => {
+    const mcp = manager();
+    const [echo] = await mcp.connectAll([httpConfig()]);
+    stub.expireAll();
+    stub.holdExpired(true);
+    const stopped = expect(runTool(echo!, "old")).rejects.toThrow(/removed|no longer available/);
+    await waitFor(() => stub.heldCount === 1, 5_000);
+    await mcp.disconnect(httpConfig().name);
+    stub.releaseHeld();
+    await stopped;
+    expect(stub.initializeCount).toBe(1);
+  });
+
+  it("does not treat network wording in a tool's JSON-RPC error as a disconnect", async () => {
+    const mcp = manager();
+    const [echo] = await mcp.connectAll([httpConfig()]);
+    await expect(runTool(echo!, "protocol-error")).rejects.toThrow("Failed to fetch document");
+    expect(mcp.hasLostConnection(httpConfig().name)).toBe(false);
+  });
+
   it("fails after a single retry against a permanently expired server", async () => {
     const mcp = manager();
     const tools = await mcp.connectAll([httpConfig()]);
@@ -264,8 +295,19 @@ describe("MCP HTTP session recovery", () => {
     stub.breakToolTraffic(true);
 
     await expect(runTool(echo, "doomed")).rejects.toThrow(/MCP tool error.*404/s);
+    expect(mcp.hasLostConnection(httpConfig().name)).toBe(true);
     // Exactly one recovery attempt — a retry loop would keep climbing.
     expect(stub.initializeCount).toBe(2);
+  }, 30_000);
+
+  it("marks a network disconnect for later recovery without replaying the call", async () => {
+    const mcp = manager();
+    const [echo] = await mcp.connectAll([httpConfig()]);
+    await stub.close();
+    await expect(runTool(echo!, "offline")).rejects.toThrow("MCP tool error");
+    expect(mcp.hasLostConnection(httpConfig().name)).toBe(true);
+    expect(await mcp.whenConnected(httpConfig().name)).toMatchObject({ ok: false });
+    expect(stub.initializeCount).toBe(1);
   }, 30_000);
 
   it("does not resurrect a call that was aborted while in flight", async () => {

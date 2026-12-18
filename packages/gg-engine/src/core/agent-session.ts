@@ -890,7 +890,7 @@ export class AgentSession {
   private disposed = false;
   /** mtimes of the mcp.json and settings files when they were last read. */
   private mcpConfigStamp: string | undefined;
-  private mcpChangeQueue: Promise<unknown> = Promise.resolve();
+  private readonly mcpChanges = new Map<string, Promise<McpServerChange | null>>();
   /** MCP client, deferred tool_search catalog and cached-stub reconcile state. */
   private readonly mcp = new McpToolRegistry(
     () => this.tools,
@@ -1503,23 +1503,32 @@ export class AgentSession {
     return times.join("|");
   }
 
-  /**
-   * mcp.json edited by hand (or by the agent) since it was last read: bring
-   * just the servers that changed in line, as the app's MCP screen does.
-   */
+  // Recheck trust and config before retrying even when no file was edited.
   private async syncMcpConfigIfChanged(): Promise<void> {
     // Never wait on the startup connect: a slow server must not hold up a message.
-    if (!this.mcp.manager || !this.mcpStartupDone) return;
-    if ((await this.readMcpConfigStamp()) === this.mcpConfigStamp) return;
+    if (!this.mcp.manager || !this.mcpStartupDone || this.disposed) return;
+    const due = new Set(
+      this.mcp
+        .serverNames()
+        .filter((name) => !this.mcpChanges.has(name) && this.mcp.retryDue(name)),
+    );
+    if (!due.size && (await this.readMcpConfigStamp()) === this.mcpConfigStamp) return;
     try {
       const servers = await this.resolveMcpServers(true);
       if (!servers) return;
       const wanted = new Map(servers.map((s) => [s.name, s]));
+      const retries: MCPServerConfig[] = [];
       for (const name of new Set([...wanted.keys(), ...this.mcp.serverNames()])) {
         const config = wanted.get(name);
-        // Unchanged (even if it failed to connect): never reconnect it per message.
-        if (config && this.mcp.serverState(name)?.config === JSON.stringify(config)) continue;
+        if (config && this.mcp.serverState(name)?.config === JSON.stringify(config)) {
+          if (due.has(name)) retries.push(config);
+          continue;
+        }
         await this.applyMcpServerChange(name, config);
+      }
+      // Let fast local handshakes make this prompt; slow ones deliver a live notice later.
+      if (retries.length) {
+        await settleWithin(Promise.all(retries.map((config) => this.retryMcpServer(config))), 250);
       }
     } catch (err) {
       log("WARN", "mcp", "MCP config resync failed", {
@@ -1584,6 +1593,23 @@ export class AgentSession {
     }
   }
 
+  needsMcpRetry(name: string): boolean {
+    return (
+      !this.disposed && (this.mcpChanges.has(name) || this.mcp.serverState(name)?.ok === false)
+    );
+  }
+
+  async retryMcpServer(config: MCPServerConfig): Promise<McpServerChange | null> {
+    const { name } = config;
+    const pending = this.mcpChanges.get(name);
+    if (pending) return pending;
+    const state = this.mcp.serverState(name);
+    if (!state || state.ok || state.config !== JSON.stringify(config) || config.enabled === false) {
+      return null;
+    }
+    return this.applyMcpServerChange(name, config);
+  }
+
   /**
    * The user added, changed or removed one MCP server mid-session: connect,
    * reconnect or drop just that server, without a restart. `config` is its
@@ -1598,10 +1624,17 @@ export class AgentSession {
     name: string,
     config: MCPServerConfig | undefined,
   ): Promise<McpServerChange | null> {
-    // One at a time: the app's live sync and a config resync can land together.
-    const run = this.mcpChangeQueue.then(() => this.applyMcpServerChangeNow(name, config));
-    this.mcpChangeQueue = run.catch(() => {});
-    return run;
+    // Serialize changes per server without making a slow retry block other servers.
+    const previous = this.mcpChanges.get(name);
+    const run = (previous ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => this.applyMcpServerChangeNow(name, config));
+    this.mcpChanges.set(name, run);
+    try {
+      return await run;
+    } finally {
+      if (this.mcpChanges.get(name) === run) this.mcpChanges.delete(name);
+    }
   }
 
   private async applyMcpServerChangeNow(
@@ -1609,19 +1642,21 @@ export class AgentSession {
     config: MCPServerConfig | undefined,
   ): Promise<McpServerChange | null> {
     const manager = this.mcp.manager;
-    if (!manager) return null;
+    if (!manager || this.disposed) return null;
     const whitelist = this.opts.allowedMcpServers;
     if (this.opts.allowedTools && !whitelist?.includes(name)) return null;
     const wanted = config && config.enabled !== false ? config : undefined;
     const previous = this.mcp.serverState(name);
     // Same config still connected: nothing to do. Same config that failed
     // (e.g. before an OAuth sign-in) is retried.
-    if (wanted && previous?.ok && previous.config === JSON.stringify(wanted)) return null;
+    const unchanged = wanted && previous?.config === JSON.stringify(wanted);
+    if (unchanged && previous?.ok) return null;
     if (!wanted && !previous) return null;
 
     if (previous) {
+      this.mcp.removeServer(name, { keepConfig: !!unchanged });
       await manager.disconnect(name);
-      this.mcp.removeServer(name);
+      if (this.disposed) return null;
     }
     if (!wanted) {
       this.pendingMcpNotices.push(
@@ -1632,8 +1667,9 @@ export class AgentSession {
     }
 
     const [result] = await manager.connectAllDetailed([wanted]);
+    if (this.disposed) return null;
     const ok = result?.ok ?? false;
-    this.mcp.recordServers([wanted], result ? [result] : []);
+    this.mcp.recordServers([wanted], result ? [result] : [], unchanged);
     const tools = (result?.tools ?? []).filter(
       (t) => !this.opts.allowedTools || this.isToolAllowed(t.name),
     );
@@ -1643,7 +1679,7 @@ export class AgentSession {
       const names = tools.map((t) => t.name);
       const shown = names.slice(0, 20).join(", ") + (names.length > 20 ? ", …" : "");
       this.pendingMcpNotices.push(
-        `- The user connected MCP server "${name}" with ${tools.length} tool${tools.length === 1 ? "" : "s"}` +
+        `- MCP server "${name}" ${unchanged ? "reconnected" : "connected"} with ${tools.length} tool${tools.length === 1 ? "" : "s"}` +
           (names.length > 0 ? `: ${shown}.` : ".") +
           (deferred
             ? " Load them with tool_search (e.g. by capability or the server name) when they help."
@@ -1671,7 +1707,7 @@ export class AgentSession {
       role: "user",
       provenance: { source: "runtime", kind: "notification", visibility: "hidden" },
       content:
-        "MCP update. The user changed MCP servers during this session:\n" +
+        "MCP update. Server availability changed during this session:\n" +
         lines.join("\n") +
         "\nTrust this over anything earlier that disagrees. Do not restate this note; just proceed.",
     };

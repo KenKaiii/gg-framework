@@ -2627,13 +2627,22 @@ html.pin-grabbing * {
 .cs-sec + .cs-sec {
   margin-top: 40px;
 }
+.cs-sec > h3,
+.cs-sec-heading {
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.1);
+}
+.cs-sec-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
 .cs-sec h3 {
   display: flex;
   align-items: baseline;
   gap: var(--space-4);
   margin: 0;
-  padding-bottom: var(--space-6);
-  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.1);
   font-size: var(--fs-md);
   font-weight: 500;
   line-height: 1.3;
@@ -2779,11 +2788,27 @@ html.pin-grabbing * {
 .cs-txt code.mcp-import-cmd {
   overflow-wrap: anywhere;
 }
-.cs-txt .mcp-notes {
+/* Keep controls aligned with the first two lines even when a warning wraps. */
+.cs-row:has(.mcp-notes) {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+.cs-txt:has(.mcp-notes) {
+  flex-basis: 12em;
+  overflow-wrap: anywhere;
+}
+.cs-row:has(.mcp-notes) .cs-ctl {
+  align-self: flex-start;
+  padding-top: var(--space-3);
+}
+.mcp-notes {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  margin-top: var(--space-1);
+  color: var(--text-muted);
+}
+.mcp-warning {
+  color: var(--text);
 }
 /* The mark says the state, in the row's grey; needs you and failed a step brighter. */
 .cs-val[data-tone="ok"] .g {

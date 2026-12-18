@@ -8,10 +8,12 @@ import { loadServers } from "@kenkaiiii/gg-engine/internal/core/mcp/index.js";
 import type { McpAddedServer, McpImportSource } from "@kenkaiiii/gg-protocol";
 import type { SessionRouteContext } from "./route-context.js";
 import type * as McpRows from "./mcp-rows.js";
+import { buildMcpRows } from "./mcp-rows.js";
 
 vi.mock("./mcp-rows.js", async (importActual) => ({
   ...(await importActual<typeof McpRows>()),
   probeMcp: vi.fn(async () => ({ ok: true, toolCount: 2 })),
+  buildMcpRows: vi.fn(),
 }));
 
 const { handleMcpRoutes } = await import("./mcp-routes.js");
@@ -34,6 +36,7 @@ beforeAll(async () => {
     host: "127.0.0.1",
     cwd: project,
     sessionId: "s1",
+    paths: { settingsFile: path.join(home, ".gg", "settings.json") },
     session: { trustProject },
     syncMcpServer,
   } as unknown as SessionRouteContext;
@@ -65,6 +68,31 @@ async function post<T>(route: string, body: unknown): Promise<{ status: number; 
   const r = await fetch(`${base}${route}`, { method: "POST", body: JSON.stringify(body) });
   return { status: r.status, body: (await r.json()) as T };
 }
+
+describe("GET /mcp", () => {
+  it("retries only the servers that answered the Settings probe", async () => {
+    const row = {
+      kind: "http",
+      scope: "project",
+      toolCount: 1,
+      summary: "http://localhost",
+    } as const;
+    syncMcpServer.mockResolvedValueOnce(new Map([["s1", { connected: false, removed: false }]]));
+    vi.mocked(buildMcpRows).mockResolvedValueOnce([
+      { ...row, name: "back", ok: true },
+      { ...row, name: "down", ok: false },
+    ]);
+    const r = await fetch(`${base}/mcp?cwd=${encodeURIComponent(project)}`);
+    expect((await r.json()).servers).toMatchObject([
+      { name: "back", ok: false, error: expect.stringContaining("couldn't reconnect") },
+      { name: "down", ok: false },
+    ]);
+    expect(syncMcpServer).toHaveBeenCalledExactlyOnceWith("back", {
+      scope: "project",
+      cwd: project,
+    });
+  });
+});
 
 describe("POST /mcp/add", () => {
   it("adds every server in a pasted JSON block", async () => {

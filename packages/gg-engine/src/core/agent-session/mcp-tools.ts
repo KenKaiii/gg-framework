@@ -1,12 +1,18 @@
 import type { AgentTool } from "@kenkaiiii/gg-agent";
 import { z } from "zod";
 import { log } from "@kenkaiiii/gg-core";
-import { MCPClientManager, type MCPElicitHandler } from "../mcp/index.js";
+import { MCPClientManager, type MCPConnectResult, type MCPElicitHandler } from "../mcp/index.js";
 import type { MCPServerConfig } from "../mcp/types.js";
 import { clampMcpToolDescription, DeferredToolCatalog } from "../mcp/deferred-catalog.js";
 import { McpCatalogCache, type CachedTool } from "../mcp/catalog-cache.js";
 import type { ContextLimits } from "../context-limits.js";
 import { createToolSearchTool } from "../../tools/tool-search.js";
+
+interface ServerState {
+  config: string;
+  ok: boolean;
+  retryAt: number;
+}
 
 /**
  * MCP tool wiring for one session: the client manager, the deferred
@@ -27,7 +33,7 @@ export class McpToolRegistry {
   private readonly cachedToolServers = new Map<string, string>();
   private readonly catalogCache = new McpCatalogCache();
   /** Each configured server's config (as JSON) and whether it connected. */
-  private readonly serverStates = new Map<string, { config: string; ok: boolean }>();
+  private readonly serverStates = new Map<string, ServerState>();
 
   constructor(
     private readonly getTools: () => AgentTool[],
@@ -63,15 +69,28 @@ export class McpToolRegistry {
   }
 
   /** Remember what was connected, so a later config change can tell what moved. */
-  recordServers(configs: MCPServerConfig[], results: Array<{ name: string; ok: boolean }>): void {
+  recordServers(configs: MCPServerConfig[], results: MCPConnectResult[], retry = false): void {
     for (const config of configs) {
-      const ok = results.find((r) => r.name === config.name)?.ok ?? false;
-      this.serverStates.set(config.name, { config: JSON.stringify(config), ok });
+      const result = results.find((r) => r.name === config.name);
+      // Try once on the next message, then throttle repeated failures. Login is user-driven.
+      const retryAt =
+        !result || result.requiresAuth ? Infinity : retry && !result.ok ? Date.now() + 15_000 : 0;
+      this.serverStates.set(config.name, {
+        config: JSON.stringify(config),
+        ok: result?.ok ?? false,
+        retryAt,
+      });
     }
   }
 
-  serverState(name: string): { config: string; ok: boolean } | undefined {
-    return this.serverStates.get(name);
+  serverState(name: string): ServerState | undefined {
+    const state = this.serverStates.get(name);
+    return state?.ok && this.manager?.hasLostConnection(name) ? { ...state, ok: false } : state;
+  }
+
+  retryDue(name: string): boolean {
+    const state = this.serverState(name);
+    return !!state && !state.ok && Date.now() >= state.retryAt;
   }
 
   serverNames(): string[] {
@@ -83,7 +102,7 @@ export class McpToolRegistry {
    * tools array (removing them would break the cached prefix); the manager
    * makes them refuse calls instead.
    */
-  removeServer(name: string): void {
+  removeServer(name: string, { keepConfig }: { keepConfig: boolean }): void {
     const prefix = `mcp__${name}__`;
     this.catalog?.removeWhere((toolName) => toolName.startsWith(prefix));
     for (const toolName of [...this.liveTools.keys()]) {
@@ -92,7 +111,9 @@ export class McpToolRegistry {
     for (const toolName of [...this.cachedToolServers.keys()]) {
       if (toolName.startsWith(prefix)) this.cachedToolServers.delete(toolName);
     }
-    this.serverStates.delete(name);
+    const previous = this.serverStates.get(name);
+    if (keepConfig && previous) previous.ok = false;
+    else this.serverStates.delete(name);
   }
 
   /** Forget every MCP tool before a provider-switch reconnect re-adds them. */
@@ -181,7 +202,9 @@ export class McpToolRegistry {
     const live = this.getTools();
     for (const tool of tools) {
       const index = live.findIndex((t) => t.name === tool.name);
-      if (index >= 0) live[index] = tool;
+      if (index < 0) continue;
+      // A reconnect must not let tool_search append an already promoted tool a second time.
+      live[index] = this.promote([tool.name])[0] ?? tool;
     }
   }
 

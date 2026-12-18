@@ -17,19 +17,31 @@ import { Icon } from "./Icon";
 export function SetSection({
   title,
   count,
+  action,
   children,
 }: {
   readonly title: string;
   /** Quiet text after the title, e.g. "2 of 3". */
   readonly count?: string;
+  readonly action?: ReactNode;
   readonly children: ReactNode;
 }): React.ReactElement {
+  const heading = (
+    <h3>
+      {title}
+      {count && <small>{count}</small>}
+    </h3>
+  );
   return (
     <section className="cs-sec" aria-label={title}>
-      <h3>
-        {title}
-        {count && <small>{count}</small>}
-      </h3>
+      {action ? (
+        <div className="cs-sec-heading">
+          {heading}
+          {action}
+        </div>
+      ) : (
+        heading
+      )}
       {children}
     </section>
   );

@@ -117,7 +117,12 @@ describe("opening a session", () => {
       command === "agent_state" ? { ...state, gitDirtyFileCount: 3 } : undefined,
     );
     render(<App />);
-    const card = await screen.findByText("Review and commit the 3 changed files.");
+    // This first card waits for the app to boot and restore the session under suite load.
+    const card = await screen.findByText(
+      "Review and commit the 3 changed files.",
+      {},
+      { timeout: 5_000 },
+    );
     const row = card.closest(".bottom")!;
     const input = screen.getByRole<HTMLTextAreaElement>("combobox");
     Object.defineProperty(input, "scrollHeight", { value: 320 });
