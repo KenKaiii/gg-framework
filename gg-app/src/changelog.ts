@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.160.0",
+    date: "2026-12-19",
+    items: [
+      "No more guessing what GG is up to. I gave longer Code tasks three live lines that appear after 30 seconds: `Done`, `Now` and `Next`. Click the count to see the full plan or catch up on what you missed.",
+      "Put your favorite mode right under `Home`. I made all five mode icons draggable, and GG remembers your order across windows.",
+      "I gave your message box a cleaner look. The outline brightens when you click in, and the round `+` and `Send` buttons are easier to spot.",
+    ],
+  },
+  {
     version: "0.159.0",
     date: "2026-12-19",
     items: [
