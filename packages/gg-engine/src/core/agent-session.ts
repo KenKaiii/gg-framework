@@ -775,6 +775,7 @@ export class AgentSession {
   private knowledgeIndex: string | null | undefined;
   /** Wall-clock start of the current run; scopes the background-process gate. */
   private runStartedAt = 0;
+  private progressDueAt = Infinity;
   /** Gate injections spent this run, capped by MAX_PROCESS_GATE_INJECTIONS. */
   private processGateInjected = 0;
   /** Plan-submission reminders spent this run (plan-submission-gate.ts). */
@@ -2405,6 +2406,9 @@ export class AgentSession {
     this.verificationTracker.resetRun();
     this.regroundingInjected = false;
     this.runStartedAt = Date.now();
+    this.progressDueAt = this.tools.some((tool) => tool.name === "update_progress")
+      ? this.runStartedAt + 30_000
+      : Infinity;
     this.processGateInjected = 0;
     this.planSubmissionNudges = 0;
     this.runToolCalls = 0;
@@ -2444,7 +2448,7 @@ export class AgentSession {
         this.loopMonitor.recordText(event.text);
         break;
       case "tool_call_start": {
-        this.runToolCalls += 1;
+        if (event.name !== "update_progress") this.runToolCalls += 1;
         if (FILE_WRITE_TOOLS.has(event.name)) this.writingToolCalls.add(event.toolCallId);
         if (await this.verificationTracker.recordToolCallStart(event)) {
           await this.persistVerificationState();
@@ -2458,7 +2462,12 @@ export class AgentSession {
         const args = call?.args;
         const safetyRule = parseSafetyBlock(event.result);
         if (safetyRule) this.recordSafetyBlock(safetyRule, name, args, event.details);
-        this.loopMonitor.recordToolEnd(name, args, event.result, event.isError);
+        // A status report is not evidence that a failing or repeated action made progress.
+        if (name === "update_progress") {
+          if (!event.isError) this.progressDueAt = Date.now() + 60_000;
+        } else {
+          this.loopMonitor.recordToolEnd(name, args, event.result, event.isError);
+        }
         if (name === "ask_user" && !event.isError) {
           this.runUserDecisions = recordUserDecision(this.runUserDecisions, event.result);
         }
@@ -2565,6 +2574,24 @@ export class AgentSession {
    * Mirrors the TUI's getSteeringMessages ordering.
    */
   private getHookSteeringMessages(context?: SteeringPollContext): Message[] | null {
+    const steering = this.collectSteeringMessages(context);
+    // Only piggyback on a turn that will run anyway. Never wake an idle or finishing agent.
+    if (!context?.atStop && this.runToolCalls > 0 && Date.now() >= this.progressDueAt) {
+      this.progressDueAt = Date.now() + 60_000;
+      return [
+        ...(steering ?? []),
+        {
+          role: "user",
+          content:
+            "If work remains, call update_progress alongside your next tools. Report the latest confirmed result, current activity and next action. If nothing finished, omit done. Don't delay a final answer.",
+          provenance: { source: "runtime", kind: "notification", visibility: "hidden" },
+        },
+      ];
+    }
+    return steering;
+  }
+
+  private collectSteeringMessages(context?: SteeringPollContext): Message[] | null {
     // Environment drift: settings can move the network allowlist mid-session,
     // and `/add-dir` can widen the workspace, with no prompt rebuild — leaving
     // the cached Environment section describing facts that are no longer real.

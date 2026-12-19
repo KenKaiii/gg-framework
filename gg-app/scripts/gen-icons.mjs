@@ -58,6 +58,8 @@ const ICONS = {
   minus: "minus",
   // The heavier tick: the thin one fades at status-mark sizes.
   check: "checkmark-alt",
+  checked: "checkmark-circle",
+  circle: "circle",
   cross: "xmark-circle",
   reload: "arrow-clockwise",
   monitor: "desktopcomputer",

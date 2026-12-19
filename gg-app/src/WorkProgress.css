@@ -1,0 +1,97 @@
+.turn-lane:has(> .work-progress) {
+  height: auto;
+}
+.working-line.work-progress {
+  display: block;
+  position: relative;
+  height: auto;
+  padding-top: var(--space-3);
+  overflow-wrap: anywhere;
+  line-height: var(--space-10);
+}
+.work-summary {
+  display: grid;
+  grid-template-columns: var(--space-8) max-content minmax(0, 1fr);
+  column-gap: var(--space-4);
+}
+.work-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  padding: var(--space-2) 0;
+  font-size: var(--fs-base);
+}
+.work-label {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.work-row[data-phase="Done"] .work-description {
+  color: var(--text);
+}
+.work-progress [data-phase="Now"] {
+  color: var(--bright);
+  font-weight: 500;
+}
+/* Centre every mark on the first text line, even when a description wraps. */
+.work-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--space-8);
+  height: 1lh;
+  color: var(--text-muted);
+}
+.work-toggle .work-mark {
+  margin-right: var(--space-1);
+  color: inherit;
+}
+.work-mark .tool-chevron {
+  width: var(--space-7);
+  height: var(--space-7);
+}
+.work-toggle {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: var(--turn-lane);
+  font-variant-numeric: tabular-nums;
+}
+.work-toggle .working-step,
+.work-toggle .working-time {
+  color: inherit;
+}
+.work-toggle .working-step::before {
+  content: none;
+}
+.work-details {
+  max-height: min(36vh, 24rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin: var(--space-2) 0 var(--space-4) var(--space-4);
+  padding-left: var(--space-8);
+  border-left: 1px solid var(--tree-line);
+}
+.work-details:focus-visible {
+  outline: 1px solid var(--bright);
+}
+.work-details ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.work-details ol + ol {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--hairline);
+}
+.work-details li {
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+}
+.work-stamp {
+  flex: none;
+  min-width: 7ch;
+  font-variant-numeric: tabular-nums;
+}

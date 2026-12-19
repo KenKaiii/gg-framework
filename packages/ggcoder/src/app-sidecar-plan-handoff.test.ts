@@ -89,6 +89,16 @@ function scriptedReply(body: ChatRequest): Reply {
   const said = JSON.stringify(last.content);
   // Checked first: the reminder is the only thing that gets a drafted plan in.
   if (said.includes(NUDGE_MARKER)) return { tool: "exit_plan", args: { plan_path: PLAN_REL } };
+  if (
+    said.includes("REPORT_IT") &&
+    system.includes("update_progress") &&
+    body.tools?.some((t) => t.function?.name === "update_progress")
+  ) {
+    return {
+      tool: "update_progress",
+      args: { done: "Read the plan", now: "Testing", next: "Review results" },
+    };
+  }
   if (said.includes("DRAFT_IT")) {
     return { tool: "enter_plan", args: { reason: "multi-file change" } };
   }
@@ -398,6 +408,30 @@ afterEach(async () => {
 // ── Scenarios ───────────────────────────────────────────────────────────────
 
 describe("plan hand-off (real daemon)", () => {
+  it("delivers the coding agent's status without a visible tool row", async () => {
+    const window = await openWindow();
+    await promptAndSettle(window, "REPORT_IT");
+    const start = window.events.find((e) => e.type === "run_start");
+    expect(start?.data).toMatchObject({ startedAt: expect.any(Number) });
+    const updates = window.events.filter((e) => e.type === "work_update");
+    expect(updates).toEqual([
+      {
+        type: "work_update",
+        data: {
+          done: "Read the plan",
+          now: "Testing",
+          next: "Review results",
+          planDone: 0,
+          at: expect.any(Number),
+        },
+      },
+    ]);
+    expect(window.events.filter((e) => e.type.startsWith("tool_call_"))).toEqual([]);
+    expect(window.events.indexOf(updates[0]!)).toBeLessThan(
+      window.events.findIndex((e) => e.type === "run_end"),
+    );
+  });
+
   it("autopilot off: offers the plan once the run has settled, and Accept succeeds", async () => {
     const window = await openWindow();
     await promptAndSettle(window, "PLAN_IT please");

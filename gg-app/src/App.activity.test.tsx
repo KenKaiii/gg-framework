@@ -111,6 +111,64 @@ const word = () => document.querySelector(".working-word")?.textContent ?? null;
 const sessionOpen = () => screen.findByRole("meter", { name: "Context" }, { timeout: APP_BOOT_MS });
 
 describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
+  it("keeps the ordinary working line for a long-running Goal session", async () => {
+    const { emit } = harness([{ role: "user", text: "Start the goal" }]);
+    render(<App />);
+    await sessionOpen();
+    act(() =>
+      emit(
+        ev("ready", {
+          cwd: "/workspaces/activity",
+          mode: "code",
+          goal: { id: "ship", name: "Ship", phase: "active", needsKickoff: false },
+          running: true,
+          runProgress: { startedAt: Date.now() - 90_000 },
+        }),
+      ),
+    );
+    await waitFor(() => expect(WORKING_WORDS).toContain(word()));
+    expect(document.querySelector(".work-progress")).toBeNull();
+  });
+
+  it("updates the running summary in place after reconnect and removes it at run end", async () => {
+    const { emit } = harness([{ role: "user", text: "Fix targeting" }]);
+    render(<App />);
+    await sessionOpen();
+    const startedAt = Date.now() - 90_000;
+    act(() =>
+      emit(
+        ev("ready", {
+          cwd: "/workspaces/activity",
+          mode: "code",
+          running: true,
+          runProgress: {
+            startedAt,
+            updates: [{ at: startedAt + 10000, now: "Checking controls" }],
+          },
+          planProgress: { total: 3, completed: [1], steps: ["Reproduce", "Repair", "Retest"] },
+        }),
+      ),
+    );
+    const row = await screen.findByText("Checking controls");
+    act(() =>
+      emit(
+        ev("work_update", {
+          at: Date.now(),
+          done: "Found a missed click",
+          now: "Fixing targeting",
+        }),
+      ),
+    );
+    expect(screen.getByText("Fixing targeting")).toBe(row);
+    expect(screen.getByText("Retest")).toBeTruthy();
+    expect(document.querySelector(".tool-block")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /step 2 of 3/ }));
+    expect(screen.getByRole("list", { name: "Plan steps" }).children).toHaveLength(3);
+    expect(screen.getByRole("list", { name: "Update history" }).children).toHaveLength(2);
+    act(() => emit(ev("run_end")));
+    expect(document.querySelector(".work-progress")).toBeNull();
+  });
+
   it("skips the list on draft edits while the live row and unread marker still update", async () => {
     const { emit } = harness([{ role: "user", text: "Existing question" }]);
     const lists = vi.spyOn(await import("./TimeMarker"), "useTimeMarkers");

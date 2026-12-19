@@ -861,7 +861,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // to bake the plan's `## Steps` into the agent's system prompt so it emits
   // `[DONE:n]` progress markers (drives the activity bar's Plan Steps widget).
   const planReviewPathRef = useRef<string | null>(null);
-  // Approved-plan progress for the activity bar: total steps + completed set.
+  const [planSteps, setPlanSteps] = useState<string[]>([]);
   const [planTotal, setPlanTotal] = useState(0);
   const [planDone, setPlanDone] = useState<Set<number>>(new Set());
   // Refs mirror the plan progress state for the memoized SSE event handler,
@@ -1744,6 +1744,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     setThinkingAccumMs,
     setPlanTotal,
     setPlanDone,
+    setPlanSteps,
     setPlanReview,
     setQueuedCount,
     setQueuedMessages,
@@ -3532,6 +3533,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     planDoneRef.current = new Set();
     setPlanTotal(0);
     setPlanDone(new Set());
+    setPlanSteps([]);
     attachmentGenerationRef.current++;
     attachmentReadsRef.current = 0;
     setAttachmentsLoading(false);
@@ -5739,9 +5741,17 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                           }
                           state={workingState}
                           sending={running ? barActivity.startedAt === null : sending}
+                          activity={
+                            reportMode === "code" && !playSkin ? barActivity.label : undefined
+                          }
+                          updates={barActivity.updates}
                           plan={
                             workspaceMode === "code" && planTotal > 0
-                              ? { done: Math.min(planDone.size, planTotal), total: planTotal }
+                              ? {
+                                  done: Math.min(planDone.size, planTotal),
+                                  total: planTotal,
+                                  steps: planSteps,
+                                }
                               : null
                           }
                         />

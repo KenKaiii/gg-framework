@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { IconRail } from "./IconRail";
 
-afterEach(cleanup);
+vi.mock("./sounds", () => ({ playSound: vi.fn() }));
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.useRealTimers();
+});
 
 const noop = () => {};
 const base = { current: null, onHome: noop, onNewSession: noop, onMode: noop, onSettings: noop };
@@ -89,5 +95,53 @@ describe("IconRail phone app key", () => {
     expect(
       screen.getByRole("button", { name: "GG Coder for iPhone" }).querySelector(".rbtn-dot"),
     ).toBeNull();
+  });
+});
+
+describe("rail order", () => {
+  const order = () => screen.getAllByRole("button").map((el) => el.getAttribute("aria-label"));
+  it("drags only modes, using the project lift and settle, without opening one", () => {
+    vi.useFakeTimers();
+    const visit = vi.fn();
+    const { unmount } = render(<IconRail {...base} onMode={visit} current="code" />);
+    const modes = [...document.querySelectorAll<HTMLElement>("[data-pin-key]")];
+    expect(modes).toHaveLength(5);
+    modes.forEach((el, i) => {
+      el.style.margin = "4px 0";
+      el.getBoundingClientRect = () => ({ top: i * 44, height: 36 }) as DOMRect;
+    });
+    const code = modes[1]!;
+    fireEvent.pointerDown(code, { button: 0, clientY: 60, pointerId: 1 });
+    fireEvent.pointerMove(code, { clientY: 400, pointerId: 1 });
+    expect(code.hasAttribute("data-dragging")).toBe(true);
+    expect(modes[2]?.style.transform).toBe("translateY(-44px)");
+    fireEvent.pointerUp(code, { clientY: 400, pointerId: 1 });
+    fireEvent.click(code);
+    expect(visit).not.toHaveBeenCalled();
+    expect(code.hasAttribute("data-settling")).toBe(true);
+    act(() => vi.advanceTimersByTime(200));
+    expect(order()).toEqual([
+      "GG Home",
+      "New session",
+      "Play",
+      "Chat",
+      "Goal",
+      "Motion",
+      "Code",
+      "Settings",
+    ]);
+    expect(screen.getByRole("button", { current: true })).toBe(code);
+    unmount();
+    render(<IconRail {...base} showNew={false} />);
+    expect(order()).toEqual(["GG Home", "Play", "Chat", "Goal", "Motion", "Code", "Settings"]);
+  });
+
+  it("moves by keyboard without crossing Home or mixing with Home's section order", () => {
+    render(<IconRail {...base} showNew={false} />);
+    const code = screen.getByRole("button", { name: "Code" });
+    fireEvent.keyDown(code, { altKey: true, key: "ArrowUp" });
+    fireEvent.keyDown(code, { altKey: true, key: "ArrowUp" });
+    expect(order().slice(0, 3)).toEqual(["GG Home", "Code", "Play"]);
+    expect(localStorage.getItem("gg.sidebar.order.home")).toBeNull();
   });
 });

@@ -217,6 +217,7 @@ const OWN_ROW_TOOLS = new Set([
   "spawn_agent",
   "generate_image",
   "ask_user",
+  "update_progress",
   "enter_plan",
   "exit_plan",
 ]);

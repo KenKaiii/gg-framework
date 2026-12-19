@@ -9,6 +9,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as GgAgentModule from "@kenkaiiii/gg-agent";
 import type * as McpModule from "./mcp/index.js";
+import { createUpdateProgressTool } from "../tools/update-progress.js";
 import { useFakeHome } from "../test-support/fake-home.js";
 
 const agentLoopMock = vi.hoisted(() => vi.fn());
@@ -64,18 +65,73 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-async function makeSession() {
+async function makeSession(progress = false) {
   const { AgentSession } = await import("./agent-session.js");
   const session = new AgentSession({
     provider: "anthropic",
     model: "claude-test",
     cwd: tmpProject,
     systemPrompt: "test system prompt",
+    additionalTools: progress ? [createUpdateProgressTool(() => {})] : [],
     transient: true,
   });
   await session.initialize();
   return session;
 }
+
+it.each([true, false])(
+  "nudges only a live progress tool at a continuing boundary (enabled: %s)",
+  async (enabled) => {
+    const session = await makeSession(enabled);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    agentLoopMock.mockImplementation(async function* (
+      _messages: unknown[],
+      opts: GgAgentModule.AgentOptions,
+    ) {
+      const poll = async (atStop = false) => (await opts.getSteeringMessages?.({ atStop })) ?? [];
+      const start = Date.now();
+      yield { type: "tool_call_start", name: "read", toolCallId: "a", args: {} };
+      clock.mockReturnValue(start + 29_999);
+      expect(await poll()).toEqual([]);
+      clock.mockReturnValue(start + 30_000);
+      expect(await poll(true)).toEqual([]);
+      const reminder = await poll();
+      expect(reminder).toHaveLength(enabled ? 1 : 0);
+      if (enabled) {
+        expect(reminder[0]).toMatchObject({
+          content: expect.stringContaining("update_progress"),
+          provenance: { visibility: "hidden" },
+        });
+        expect(await poll()).toEqual([]);
+        clock.mockReturnValue(start + 60_000);
+        yield {
+          type: "tool_call_start",
+          name: "update_progress",
+          toolCallId: "b",
+          args: { now: "Checking" },
+        };
+        yield {
+          type: "tool_call_end",
+          toolCallId: "b",
+          isError: false,
+          result: "Status updated.",
+          durationMs: 1,
+        };
+        clock.mockReturnValue(start + 119_999);
+        expect(await poll()).toEqual([]);
+        clock.mockReturnValue(start + 120_000);
+        expect(await poll()).toHaveLength(1);
+      }
+      yield { type: "agent_done" };
+    });
+    try {
+      await session.prompt("start");
+    } finally {
+      clock.mockRestore();
+      await session.dispose();
+    }
+  },
+);
 
 describe("AgentSession queue — takeNextQueuedMessage", () => {
   it("carries media through queue and delivery snapshots, without sending bytes on every update", async () => {

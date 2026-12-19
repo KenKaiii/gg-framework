@@ -154,6 +154,7 @@ import {
   type AskUserPrompt,
   type AskUserResult,
 } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
+import { createUpdateProgressTool } from "@kenkaiiii/gg-engine/internal/tools/update-progress.js";
 import { createAskUserTool } from "@kenkaiiii/gg-engine/internal/tools/ask-user.js";
 import { ASK_USER_TIMEOUT_MS } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
 import { createUsageService } from "./app-sidecar/usage.js";
@@ -211,6 +212,7 @@ import type {
   PlayChannel,
   PlayMemory,
   PlayRiskyKind,
+  WorkUpdate,
   SessionContinuation,
 } from "@kenkaiiii/gg-protocol";
 import {
@@ -2262,13 +2264,25 @@ async function createSession(
       ...(playCoder
         ? { sessionRootDir: playSessionsDir(paths.agentDir), wrapTool: gateRiskyStep }
         : {}),
-      additionalTools: startLivePreview
-        ? [
-            askUserTool,
-            createLivePreviewTool((args) => startLivePreview(opts.id, args)),
-            deviceTool,
-          ]
-        : [askUserTool, deviceTool],
+      additionalTools: [
+        askUserTool,
+        ...(startLivePreview
+          ? [createLivePreviewTool((args) => startLivePreview(opts.id, args))]
+          : []),
+        deviceTool,
+        ...(playCoder
+          ? []
+          : [
+              createUpdateProgressTool((update) => {
+                if (!running) return;
+                broadcast("work_update", {
+                  ...update,
+                  at: Date.now(),
+                  planDone: stepsDoneThrough(approvedPlanMarkers, approvedPlanTotal).length,
+                } satisfies WorkUpdate);
+              }),
+            ]),
+      ],
       // A run must not end mid-plan with nothing submitted: nobody could review it.
       planSubmissionGate: true,
       // Plan mode belongs only to the coding agent.
@@ -2805,6 +2819,7 @@ async function createSession(
   });
   session.eventBus.on("tool_call_start", (d) => {
     toolCallNames.set(d.toolCallId, d.name);
+    if (d.name === "update_progress") return;
     prCards.toolStart(d.toolCallId, d.name, d.args);
     broadcast("tool_call_start", d);
     featureMap?.noteToolStart(d.toolCallId, d.name, d.args);
@@ -2813,6 +2828,7 @@ async function createSession(
   session.eventBus.on("tool_call_end", (d) => {
     const name = toolCallNames.get(d.toolCallId) ?? "unknown";
     toolCallNames.delete(d.toolCallId);
+    if (name === "update_progress") return;
     // A steer cutting a tool short is the user's choice, not a failure.
     const level = !d.isError ? "INFO" : isSteerInterrupted(d.result) ? "DEBUG" : "ERROR";
     log(level, "tool", `Tool call ended: ${name}`, {
@@ -3318,6 +3334,7 @@ async function createSession(
     let runSucceeded = false;
     broadcast("run_start", {
       text: label,
+      startedAt: (!ownsGeneration && runProgress.snapshot()?.startedAt) || Date.now(),
       runState: runLifecycle.state,
       continued: !ownsGeneration,
     });

@@ -387,6 +387,20 @@ describe("buildSystemPrompt", () => {
     );
   });
 
+  it("requires milestone updates only when the host supplies live progress", async () => {
+    const cwd = await makeProject();
+    const live = await buildSystemPrompt(cwd, undefined, true, undefined, [
+      "read",
+      "update_progress",
+    ]);
+    expect(live).toContain("call `update_progress` alongside your first tools");
+    expect(live).toContain("at each milestone");
+    expect(live).toContain("emit approved-plan markers separately");
+    expect(live).not.toContain("speak only when the plan changes");
+    const bare = await buildSystemPrompt(cwd, undefined, false, undefined, ["read"]);
+    expect(bare).not.toContain("update_progress");
+  });
+
   it("renders normal mode as direct coding mode", async () => {
     const cwd = await makeProject();
     const prompt = await buildSystemPrompt(cwd, undefined, false, undefined, [

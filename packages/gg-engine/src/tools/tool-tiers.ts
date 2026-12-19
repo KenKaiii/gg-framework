@@ -24,6 +24,7 @@ export const CORE_TOOL_NAMES: readonly string[] = [
   // model must `tool_search` for first is a question it writes in prose
   // instead. Hosts with nobody to answer never build it, so they pay nothing.
   "ask_user",
+  "update_progress",
   "read",
   "write",
   "edit",

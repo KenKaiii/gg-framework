@@ -219,6 +219,18 @@
   overflow-y: auto;
   scrollbar-width: none;
 }
+.rail-modes {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin-block: calc(-1 * var(--space-2));
+}
+/* The shared drag measures slots including margins, not flex gaps. */
+.rail-modes .rbtn {
+  margin-block: var(--space-2);
+  cursor: grab;
+  touch-action: none;
+}
 .rbtn {
   flex: none;
   display: grid;
@@ -765,17 +777,17 @@
   position: relative;
   border-radius: var(--radius-button);
 }
-:is(.slist, .play-list) [data-pin-key]:not(.side-block, .proj) :is(.srow, .proj-row),
+:is(.slist, .play-list, .rail) [data-pin-key]:not(.side-block, .proj) :is(.srow, .proj-row),
 .slist .proj[data-pin-key] > .proj-head > .proj-row,
 .slist .srow[data-pin-key],
 .slist .side-block[data-pin-key] > .side-label .side-fold,
 .play-list [data-pin-key] :is(.side-fold, .play-row) {
   cursor: grab;
 }
-:is(.slist, .play-list) [data-pin-sorting] > [data-pin-key] {
+:is(.slist, .play-list, .rail) [data-pin-sorting] > [data-pin-key] {
   transition: transform 200ms var(--ease-out);
 }
-:is(.slist, .play-list) [data-pin-sorting] > [data-pin-key][data-dragging] {
+:is(.slist, .play-list, .rail) [data-pin-sorting] > [data-pin-key][data-dragging] {
   z-index: 2;
   background: var(--surface-2);
   color: var(--text);
@@ -787,11 +799,14 @@
     background-color 160ms var(--ease-out);
   animation: pin-lift 160ms var(--ease-out);
 }
-:is(.slist, .play-list) [data-pin-sorting] > [data-pin-key][data-dragging] :is(.srow, .proj-row) {
+:is(.slist, .play-list, .rail)
+  [data-pin-sorting]
+  > [data-pin-key][data-dragging]
+  :is(.srow, .proj-row) {
   color: var(--text);
 }
 /* Released: glide into the slot and set down. */
-:is(.slist, .play-list) [data-pin-sorting] > [data-pin-key][data-settling] {
+:is(.slist, .play-list, .rail) [data-pin-sorting] > [data-pin-key][data-settling] {
   scale: 1;
   box-shadow: none;
   transition:
@@ -800,11 +815,11 @@
     box-shadow 180ms var(--ease-out),
     background-color 180ms var(--ease-out);
 }
-:is(.slist, .play-list) [data-pin-instant] > [data-pin-key] {
+:is(.slist, .play-list, .rail) [data-pin-instant] > [data-pin-key] {
   transition: none !important;
 }
 /* Moved from the keyboard: a brief wash where it now sits. */
-:is(.slist, .play-list) [data-pin-key][data-moved] {
+:is(.slist, .play-list, .rail) [data-pin-key][data-moved] {
   animation: pin-moved 600ms var(--ease-out);
 }
 html.pin-grabbing,
@@ -823,8 +838,8 @@ html.pin-grabbing * {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.slist, .play-list) [data-pin-key],
-  :is(.slist, .play-list) [data-pin-sorting] > [data-pin-key] {
+  :is(.slist, .play-list, .rail) [data-pin-key],
+  :is(.slist, .play-list, .rail) [data-pin-sorting] > [data-pin-key] {
     transition: none !important;
     animation: none !important;
   }
@@ -1757,13 +1772,39 @@ html.pin-grabbing * {
   color: var(--text);
 }
 
-/* ── The message box: one quiet field, no border; its footer keys are text ── */
+/* ── The message box: a quiet field with two circular end keys ── */
 .deck-box,
 .deck[data-plan-mode] > .deck-box {
   border: 0;
   border-radius: var(--radius-bubble);
   background: var(--field-solid);
   box-shadow: none;
+}
+.deck-box:has(> .deck-main:not([data-away])) {
+  border-radius: var(--space-12);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition: box-shadow var(--t-fast);
+}
+.deck-box:has(> .deck-main:not([data-away]) .input:focus) {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.deck .inputrow > .attach-key:first-of-type {
+  margin-left: 0;
+  background: var(--wash);
+  color: var(--text-secondary);
+}
+.deck .inputrow > .attach-key:hover:not(:disabled) {
+  background: var(--wash-strong);
+  color: var(--bright);
+}
+.deck .inputrow .input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+.deck .inputrow .send-key:disabled:not(.icon-circle-stop) {
+  background: var(--text-muted);
+  color: var(--field-solid);
+  opacity: 0.65;
 }
 .deck .deck-rail .key {
   background: transparent;
@@ -2322,8 +2363,8 @@ html.pin-grabbing * {
 .deck {
   --deck-gutter: calc(var(--space-4) + 6.5px);
 }
-.deck .inputwrap {
-  padding-left: calc(var(--deck-gutter) - 1.5px);
+.deck .deck-compose .inputwrap {
+  padding: var(--space-4) var(--space-3);
   /* The /, @ and ! menus anchor to the whole message box, not its text row,
      so they float just above it at its width. */
   position: static;

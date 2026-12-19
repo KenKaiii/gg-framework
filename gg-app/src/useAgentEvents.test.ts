@@ -110,6 +110,7 @@ function setup(
     setThinkingStartTs: noop as unknown as AgentEventsDeps["setThinkingStartTs"],
     setThinkingAccumMs: noop as unknown as AgentEventsDeps["setThinkingAccumMs"],
     setPlanTotal: noop as unknown as AgentEventsDeps["setPlanTotal"],
+    setPlanSteps: vi.fn<AgentEventsDeps["setPlanSteps"]>(),
     setPlanDone: noop as unknown as AgentEventsDeps["setPlanDone"],
     setPlanReview: ((u: string | null | ((p: string | null) => string | null)) => {
       planReview = typeof u === "function" ? u(planReview) : u;

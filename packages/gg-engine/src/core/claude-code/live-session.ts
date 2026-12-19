@@ -286,10 +286,11 @@ export class ClaudeCodeLiveSession {
       unplacedSent = 0;
     };
     /** Takes queued steering; returns how many messages went to Claude Code. */
-    const drainSteering = async (): Promise<number> => {
+    const drainSteering = async (atStop = false): Promise<number> => {
       // Handed off (e.g. a submitted plan): queued messages stay queued for the next run.
       if (endRun) return 0;
-      const steering = (await options.getSteeringMessages?.()) ?? [];
+      const steering =
+        (await options.getSteeringMessages?.(atStop ? { atStop: true } : undefined)) ?? [];
       let sent = 0;
       for (const message of steering) {
         unplaced.push(message);
@@ -452,7 +453,7 @@ export class ClaudeCodeLiveSession {
           yield* placeSteering();
           continue;
         }
-        const sent = await drainSteering();
+        const sent = await drainSteering(true);
         yield* placeSteering();
         if (sent > 0) continue;
         const followUps = (await options.getFollowUpMessages?.()) ?? [];

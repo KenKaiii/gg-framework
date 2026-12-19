@@ -215,7 +215,8 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
   - A few critters walk a floor marked with one numbered stake per step. One keeps pace as you scroll, they react when you point at Accept or Reject, and they play out your decision before the screen closes. They're decoration.
   - Switching to another conversation doesn't lose the plan. Open that conversation again and the Plan review screen comes back.
 - While Autopilot is on, Ken may review the plan as well. The status then reads **Ken is reviewing it. Your call still wins**.
-- During a run, the working line under the reply shows plan progress as "step X of Y". Each finished step leaves a line in the chat such as "✓ Step 2 completed".
+- After 30 seconds of work, the line below the reply shows Done, Now and Next. GG updates it during the run, even in TLDR mode. When the agent hasn't reported yet, the current activity or plan step shows instead. Long-running tools can delay an update.
+- Click the step count to see the approved plan with completed, current and upcoming steps. Click the update count on a run without a plan to see recent updates. Progress folds away when work ends. Each finished plan step still leaves a line in chat such as "✓ Step 2 completed".
 
 ## Tools
 
@@ -285,7 +286,7 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 ## Working line and working beam
 
-- While GG works, a working line under the reply being written shows a turning mark, a word such as "Thinking…" (or what GG is doing right now, such as "Writing…") and the time so far. It says "Waiting for you", "Stopping…", "Retrying…" or "Interrupted" instead when that's what is happening, and it fades out when the run ends.
+- The working line under the reply starts with a turning mark, a rotating word and the elapsed time. After 30 seconds in Code, it shows **Done**, **Now** and **Next**. Open the step or update count for details. **Waiting for you**, **Stopping…**, **Retrying…** or **Interrupted** take priority. The progress display goes away when the run ends.
 - While GG, Ken or an Autopilot review is running, a light beam moves around the composer. It is decorative only.
 - During **Fix all**, a **Fixes** key in the deck shows how many are done (for example **14/41**), how many were set aside, and what it's doing between fixes (**Checking…**, **Committing…**). Click it to see the progress, the fix in hand and what it's doing right now, and to **Pause**, **Resume** or **Stop**, or **Open** the session doing the fixes. Under **needs a look** it lists each fix that was set aside or that the map still flags, with its reason; click one to see more of it. **Pause** takes effect at once: the unfinished fix is undone and runs again when you resume. **Stop** ends the run and clears the key; the branch and its commits stay. A run that finishes shows its result until you dismiss it.
 

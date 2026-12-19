@@ -375,3 +375,76 @@ describe("whole-task activity", () => {
     }
   });
 });
+
+describe("work updates", () => {
+  it("merges a delayed hydration with newer live reports only for the same run", () => {
+    const first = { at: 150, now: "Read" };
+    const second = { at: 200, now: "Edit" };
+    const third = { at: 250, now: "Verify" };
+    const live = event(event(start(), "work_update", second), "work_update", third);
+    const hydrated = event(live, "ready", {
+      cwd: "/repo",
+      running: true,
+      fromState: true,
+      runProgress: { startedAt: 100, updates: [first, second] },
+    });
+    expect(hydrated.updates).toEqual([first, second, third]);
+    const fresh = event(hydrated, "ready", { running: true, runProgress: { startedAt: 400 } });
+    expect(fresh.updates).toEqual([]);
+    expect(
+      event(fresh, "ready", {
+        fromState: true,
+        running: true,
+        runProgress: { startedAt: 100, updates: [first] },
+      }),
+    ).toBe(fresh);
+  });
+
+  it("keeps the snapshot clock and unique reports as the preview replays a run", () => {
+    const update = { at: 200, now: "Testing" };
+    const ready = event(
+      INITIAL_ACTIVITY,
+      "ready",
+      {
+        running: true,
+        runProgress: { startedAt: 100, updates: [update] },
+      },
+      90_000,
+    );
+    const replay = event(ready, "run_start", { startedAt: 100 }, 90_001);
+    expect(replay).toMatchObject({ startedAt: 100, updates: [update] });
+    expect(event(replay, "work_update", update).updates).toEqual([update]);
+  });
+
+  it("restores the run while Ken reviews it and keeps it through corrections", () => {
+    const update = { at: 200, now: "Testing" };
+    const reviewing = event(INITIAL_ACTIVITY, "ready", {
+      running: false,
+      reviewPending: true,
+      runProgress: { startedAt: 100, updates: [update] },
+    });
+    expect(reviewing.phase).toBe("reviewing");
+    expect(event(reviewing, "run_start", { continued: true })).toMatchObject({
+      startedAt: 100,
+      updates: [update],
+    });
+  });
+
+  it("accepts live and reconnected reports only during this run, without changing outcomes", () => {
+    const update = { at: 250, done: "Read the plan", now: "Testing", next: "Inspect failures" };
+    const active = event(start(), "work_update", update);
+    expect(active.updates).toEqual([update]);
+    expect(active.verifiedChecks).toBe(0);
+    expect(event(active, "work_update", { ...update, done: 123 })).toBe(active);
+    const later = { at: 550, now: "Reviewing" };
+    const restored = event(event(active, "connection_lost"), "ready", {
+      running: true,
+      runProgress: { startedAt: 100, step: null, updates: [update, null, { now: 3 }, later] },
+    });
+    expect(restored.updates).toEqual([update, later]);
+    const ended = event(restored, "run_end");
+    expect(event(ended, "work_update", later)).toBe(ended);
+    expect(event(ended, "run_start").updates).toEqual([]);
+    expect(event(active, "session_reset").updates).toEqual([]);
+  });
+});

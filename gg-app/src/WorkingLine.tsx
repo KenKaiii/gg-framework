@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import type { WorkUpdate } from "./agent";
+import { WorkProgress, type WorkingPlan } from "./WorkProgress";
 import { formatElapsed } from "./activity-format";
 import { ShimmerText } from "./ShimmerText";
 import { StatusGlyph } from "./StatusGlyph";
@@ -69,7 +71,9 @@ export interface WorkingLineProps {
   /** Whose turn: GG's ink, or Ken's colour. */
   who?: "gg" | "ken";
   /** An approved plan in progress: "step 2 of 5". */
-  plan?: { done: number; total: number } | null;
+  plan?: WorkingPlan | null;
+  activity?: string;
+  updates?: readonly WorkUpdate[];
   /** The message is on its way and the run hasn't started yet: "Sending…", no clock. */
   sending?: boolean;
 }
@@ -83,6 +87,8 @@ export function WorkingLine({
   state = "working",
   who = "gg",
   plan = null,
+  activity,
+  updates,
   sending = false,
   leaving = false,
 }: WorkingLineProps & { leaving?: boolean }): React.ReactElement {
@@ -98,6 +104,27 @@ export function WorkingLine({
     return () => clearInterval(timer);
   }, [ticking]);
 
+  if (
+    who === "gg" &&
+    activity &&
+    !sending &&
+    state === "working" &&
+    startedAt !== null &&
+    now - startedAt >= 30_000
+  ) {
+    return leaving ? (
+      <></>
+    ) : (
+      <WorkProgress
+        key={startedAt}
+        startedAt={startedAt}
+        clock={now}
+        activity={activity}
+        updates={updates ?? []}
+        plan={plan}
+      />
+    );
+  }
   const waitingToStart = sending && state === "working";
   const label =
     state !== "working"
@@ -184,6 +211,9 @@ function sameLine(a: WorkingLineProps, b: WorkingLineProps): boolean {
     a.state === b.state &&
     a.who === b.who &&
     (a.sending ?? false) === (b.sending ?? false) &&
+    a.activity === b.activity &&
+    a.updates === b.updates &&
+    a.plan?.steps === b.plan?.steps &&
     a.plan?.done === b.plan?.done &&
     a.plan?.total === b.plan?.total
   );

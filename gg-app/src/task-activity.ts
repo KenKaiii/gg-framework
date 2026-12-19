@@ -1,4 +1,4 @@
-import type { RunProgress, SidecarEvent } from "./agent";
+import type { RunProgress, SidecarEvent, WorkUpdate } from "./agent";
 
 export type TaskPhase =
   "idle" | "working" | "reviewing" | "attention" | "done" | "unverified" | "failed" | "stopped";
@@ -26,6 +26,7 @@ export interface TaskActivity {
   connectionLost: boolean;
   interrupted: boolean;
   planRemaining: number;
+  updates: WorkUpdate[];
   pendingAgents: string[];
   codeChanged: boolean;
   scopedVerification: boolean;
@@ -57,6 +58,7 @@ export const INITIAL_ACTIVITY: TaskActivity = {
   connectionLost: false,
   interrupted: false,
   planRemaining: 0,
+  updates: [],
   pendingAgents: [],
   codeChanged: false,
   scopedVerification: false,
@@ -192,6 +194,36 @@ function toolPhase(name: string, args: Record<string, unknown>): string {
   return "Working on your request…";
 }
 
+function isWorkUpdate(value: unknown): value is WorkUpdate {
+  if (!value || typeof value !== "object") return false;
+  const { at, done, now, next, planDone } = value as Partial<WorkUpdate>;
+  const line = (v: unknown): boolean => typeof v === "string" && v.length <= 160 && !!v.trim();
+  return (
+    finiteCount(at) > 0 &&
+    line(now) &&
+    (done === undefined || line(done)) &&
+    (next === undefined || line(next)) &&
+    (planDone === undefined || (Number.isSafeInteger(planDone) && planDone >= 0))
+  );
+}
+
+// A delayed state read or preview replay may overlap the live stream.
+function mergeUpdates(live: WorkUpdate[], incoming: WorkUpdate[] = []): WorkUpdate[] {
+  if (!incoming.length) return live;
+  const added = incoming.filter(
+    (item) =>
+      !live.some(
+        (seen) =>
+          seen.at === item.at &&
+          seen.done === item.done &&
+          seen.now === item.now &&
+          seen.next === item.next &&
+          seen.planDone === item.planDone,
+      ),
+  );
+  return added.length ? [...live, ...added].sort((a, b) => a.at - b.at).slice(-100) : live;
+}
+
 /** The sidecar's run in progress (`runProgress` on state and `ready`), checked; null when absent. */
 export function parseRunProgress(v: unknown): RunProgress | null {
   if (typeof v !== "object" || v === null) return null;
@@ -202,6 +234,7 @@ export function parseRunProgress(v: unknown): RunProgress | null {
   return {
     startedAt: p.startedAt,
     outputTokens: finiteCount(p.outputTokens),
+    ...(Array.isArray(p.updates) ? { updates: p.updates.slice(-100).filter(isWorkUpdate) } : {}),
     step:
       step?.kind === "tool" && typeof step.name === "string"
         ? {
@@ -222,6 +255,7 @@ function resumedRun(s: TaskActivity, progress: RunProgress | null, now: number):
     phase: "working",
     label: "Working on your request…",
     startedAt: progress?.startedAt ?? now,
+    updates: progress?.updates ?? [],
   };
   if (!progress) return working;
   const step = progress.step;
@@ -241,6 +275,7 @@ function resumedRun(s: TaskActivity, progress: RunProgress | null, now: number):
 }
 
 const PROGRESS_EVENTS = new Set([
+  "work_update",
   "thinking_delta",
   "text_delta",
   "tool_call_start",
@@ -296,6 +331,10 @@ export function reduceTaskActivity(s: TaskActivity, e: SidecarEvent, now: number
             label: d.continued === true ? "Continuing…" : "Response incomplete",
           }
         : s;
+    case "work_update":
+      return s.phase === "working" && isWorkUpdate(e.data)
+        ? { ...s, updates: mergeUpdates(s.updates, [e.data]) }
+        : s;
     case "plan_progress": {
       const total = finiteCount(d.total);
       const completed = new Set(
@@ -329,8 +368,24 @@ export function reduceTaskActivity(s: TaskActivity, e: SidecarEvent, now: number
       const project = typeof d.cwd === "string" ? d.cwd : s.project;
       const progress = parseRunProgress(d.runProgress);
       if (project !== s.project) {
-        s = { ...INITIAL_ACTIVITY, project };
-        if (d.running === true) return resumedRun(s, progress, now);
+        s =
+          s.project === null && progress?.startedAt === s.startedAt
+            ? { ...s, project }
+            : { ...INITIAL_ACTIVITY, project };
+      }
+      if (
+        d.fromState === true &&
+        progress &&
+        s.startedAt !== null &&
+        progress.startedAt < s.startedAt
+      )
+        return s;
+      if (progress && (d.running === true || d.reviewPending === true)) {
+        if (progress.startedAt === s.startedAt) {
+          s = { ...s, updates: mergeUpdates(s.updates, progress.updates) };
+        } else {
+          s = resumedRun({ ...INITIAL_ACTIVITY, project }, progress, now);
+        }
       }
       if (d.reviewPending === true && d.running !== true) {
         return {
@@ -367,10 +422,11 @@ export function reduceTaskActivity(s: TaskActivity, e: SidecarEvent, now: number
     }
     case "session_reset":
       return s.reviewPending && typeof d.planTotal === "number"
-        ? s
+        ? { ...s, updates: [] }
         : { ...INITIAL_ACTIVITY, project: s.project };
     case "run_start": {
       const continuation = d.continued === true && s.startedAt !== null;
+      const startedAt = finiteCount(d.startedAt) || (continuation ? s.startedAt : now);
       const wording = continuation
         ? s
         : progressLabel({ ...s, label: "" }, "Working on your request…");
@@ -380,7 +436,8 @@ export function reduceTaskActivity(s: TaskActivity, e: SidecarEvent, now: number
         label: continuation ? "Applying Ken’s corrections…" : wording.label,
         phraseCounts: wording.phraseCounts,
         detail: "",
-        startedAt: continuation ? s.startedAt : now,
+        startedAt,
+        updates: startedAt === s.startedAt ? s.updates : [],
         endedAt: null,
         runTokens: 0,
         reviewPending: false,

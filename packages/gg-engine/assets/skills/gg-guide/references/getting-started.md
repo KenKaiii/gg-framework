@@ -40,6 +40,7 @@ Digital Sand is the faint ASCII pattern in the bottom-right corner of a conversa
 The icon rail, top to bottom (point at a button for its name):
 
 - **GG Home**: the GG face takes you back to your latest work in every mode, and to updates, without closing your session.
+- Drag the five mode buttons to reorder them, or focus one and use Alt+Up or Alt+Down. Home stays first. The order is saved on this computer and shared across windows.
 - The five modes:
   - **Play**: your channels, where you talk to each channel's captain and it sends work to a coder per project. See the Play section of the Chat, Motion, Goals and Play page.
   - **Code**: its start page, with your projects in the sidebar.

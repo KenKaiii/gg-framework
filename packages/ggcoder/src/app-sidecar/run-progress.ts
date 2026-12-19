@@ -1,4 +1,4 @@
-import type { RunProgress } from "@kenkaiiii/gg-protocol";
+import type { RunProgress, WorkUpdate } from "@kenkaiiii/gg-protocol";
 
 // The run in progress, kept from the events the session already broadcasts, so a window that
 // switches back mid-run shows its real elapsed time, tokens and step instead of starting at zero.
@@ -110,15 +110,34 @@ export function createRunProgress(now: () => number = Date.now) {
       noteLive(type, d);
       if (type === "run_start") {
         // A Ken review's follow-up continues the same run.
-        if (d.continued === true && run) return;
-        run = { startedAt: now(), outputTokens: 0, step: null };
+        if (d.continued === true && run) {
+          run.step = null;
+          return;
+        }
+        run = { startedAt: count(d.startedAt) || now(), outputTokens: 0, step: null };
         return;
       }
       if (!run) return;
       switch (type) {
         case "run_end":
+          // A review can inject another run_start; keep the task until the verdict.
+          if (d.reviewPending === true && !d.cancelled && !d.failed) return;
           run = null;
           return;
+        case "session_reset":
+        case "autopilot_done":
+        case "autopilot_ignored":
+        case "autopilot_human":
+        case "autopilot_capped":
+        case "autopilot_error":
+          run = null;
+          return;
+        case "work_update": {
+          const update = data as WorkUpdate;
+          if (!update?.now || !update.at) return;
+          run.updates = [...(run.updates ?? []), update].slice(-100);
+          return;
+        }
         case "turn_end":
           run.outputTokens += count(record(d.usage).outputTokens);
           return;

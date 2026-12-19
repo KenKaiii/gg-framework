@@ -488,6 +488,7 @@ describe("/history tool blocks", () => {
         role: "assistant",
         content: [
           { type: "text", text: "Looking." },
+          { type: "tool_call", id: "p", name: "update_progress", args: { now: "Checking" } },
           { type: "tool_call", id: "a", name: "bash", args: { command: "pnpm test" } },
           { type: "tool_call", id: "b", name: "read", args: { file_path: "src/a.ts", limit: 5 } },
         ],

@@ -64,7 +64,9 @@ function renderTalkSection(toolNames: readonly string[] | undefined): string {
     `- Every reply, even a one-line answer, starts with one **bold** sentence giving the answer or outcome. After changing code, keep the reply under ~100 words: a few flat bullets with what changed, the check result ("Tests pass (7/7)") and any caveat or change you made beyond the request; no sub-headings, examples or lists of checks you ran unless asked. Answers and reviews take the length they need. Plain words.\n` +
     `- Never claim a check you didn't run; say when one couldn't run. Mention commits only if you made one or were asked.\n` +
     `- ${askRule}\n` +
-    `- Between tool calls, speak only when the plan changes, in one sentence; don't preview what the final reply will say.`
+    (toolNames?.includes("update_progress")
+      ? "- For substantial work, call `update_progress` alongside your first tools, at each milestone or change of direction, and before long waits. Keep it current even in TLDR or plan mode. Use the tool instead of status messages in chat; still emit approved-plan markers separately."
+      : `- Between tool calls, speak only when the plan changes, in one sentence; don't preview what the final reply will say.`)
   );
 }
 

@@ -3,6 +3,8 @@ import { BrandMark } from "./AppBrand";
 import { DotCritter } from "./DotCritter";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
+import { arrangeList, moveInList, useListOrder } from "./list-order";
+import { usePinDrag, type PinHandleProps, type PinItemProps } from "./usePinDrag";
 import { LEAD_CRITTER } from "./play-skin";
 
 /** The kinds of session; each opens its own picker. */
@@ -15,6 +17,8 @@ const MODES: readonly (readonly [StartMode, IconName, string])[] = [
   ["goal", "goal", "Goal"],
   ["motion", "frame", "Motion"],
 ];
+
+const MODE_KEYS = MODES.map(([mode]) => mode);
 
 /** The rail's + key, named for the mode it starts. */
 export const NEW_LABEL: Readonly<Record<StartMode, string>> = {
@@ -60,8 +64,10 @@ function RailButton({
   disabled,
   unread,
   unreadNote = "something finished",
+  drag,
 }: {
   readonly icon?: IconName;
+  readonly drag?: PinItemProps & PinHandleProps;
   /** Drawn instead of the icon (Play shows the Lead's face). */
   readonly face?: React.ReactNode;
   readonly label: string;
@@ -76,6 +82,7 @@ function RailButton({
     <button
       type="button"
       className="rbtn"
+      {...drag}
       aria-label={label}
       aria-description={
         unread
@@ -117,6 +124,10 @@ export const IconRail = memo(function IconRail({
   showNew = true,
   strip,
 }: IconRailProps): React.ReactElement {
+  const order = arrangeList(MODE_KEYS, useListOrder("rail"));
+  const drag = usePinDrag((group, key, target, after) =>
+    moveInList(group, MODE_KEYS, key, target, after),
+  );
   return (
     <nav className="rail" aria-label="Sections">
       <RailButton
@@ -136,17 +147,23 @@ export const IconRail = memo(function IconRail({
           <i className="rsep" aria-hidden="true" />
         </>
       )}
-      {MODES.map(([mode, icon, name]) => (
-        <RailButton
-          key={mode}
-          icon={icon}
-          face={mode === "play" ? <DotCritter critter={LEAD_CRITTER} size={20} /> : undefined}
-          label={name}
-          current={current === mode}
-          unread={unread?.has(mode)}
-          onClick={() => onMode(mode)}
-        />
-      ))}
+      <div className="rail-modes">
+        {order.map((key) => {
+          const [mode, icon, name] = MODES.find(([mode]) => mode === key)!;
+          return (
+            <RailButton
+              key={mode}
+              drag={{ ...drag.item("rail", mode), ...drag.handle("rail", mode) }}
+              icon={icon}
+              face={mode === "play" ? <DotCritter critter={LEAD_CRITTER} size={20} /> : undefined}
+              label={name}
+              current={current === mode}
+              unread={unread?.has(mode)}
+              onClick={() => onMode(mode)}
+            />
+          );
+        })}
+      </div>
       {strip && (
         <>
           <i className="rsep" aria-hidden="true" />

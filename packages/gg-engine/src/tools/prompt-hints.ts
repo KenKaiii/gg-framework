@@ -147,6 +147,7 @@ export function buildToolSteering(activeTools: readonly string[], posixShell = t
  */
 export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "ask_user",
+  "update_progress",
   "bash",
   "browser",
   "checklist",

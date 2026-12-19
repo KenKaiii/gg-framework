@@ -19,6 +19,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { Deck, type DeckPanelId } from "../../src/Deck";
 import { WorkingLineSlot } from "../../src/WorkingLine";
+import { useThreadScroll } from "./useThreadScroll";
 import { Composer } from "../../src/Composer";
 import type { LiveToolEntry } from "../../src/transcript-item";
 import { PromptSendProvider } from "../../src/Markdown";
@@ -83,7 +84,6 @@ function LiveApp() {
   const [panel, setPanel] = useState<DeckPanelId | null>(null);
   const [running, setRunning] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
   const [, setTokens] = useState(0);
   const [, setDoneStatus] = useState<string | null>(null);
   const [, setIsThinking] = useState(false);
@@ -115,13 +115,14 @@ function LiveApp() {
   const nextId = useCallback(() => ++idRef.current, []);
   const [liveText] = useState(createLiveTextStore);
   const noopSet = useCallback(() => {}, []) as never;
+  const { threadRef, stickToBottomRef, scrollToBottom, onScroll, onWheel } = useThreadScroll();
   const refs = {
     planDoneRef: useRef(new Set<number>()),
     planTotalRef: useRef(0),
     planReviewPathRef: useRef<string | null>(null),
     pendingPlanTotalRef: useRef<number | null>(null),
     pendingPlanDecisionRef: useRef<PlanDecision | null>(null),
-    stickToBottomRef: useRef(true),
+    stickToBottomRef,
   };
   const { handleEvent } = useAgentEvents({
     setItems,
@@ -146,6 +147,7 @@ function LiveApp() {
     setStatus: noopSet,
     setPlanTotal: noopSet,
     setPlanDone: noopSet,
+    setPlanSteps: noopSet,
     setPlanReview: noopSet,
     setQueuedCount: noopSet,
     setQueuedMessages: noopSet,
@@ -174,7 +176,6 @@ function LiveApp() {
         awaitingDrain.current = true;
         markQueued(true);
       } else if (e.type === "run_start") {
-        setRunStartedAt(Date.now());
         if (awaitingDrain.current) {
           awaitingDrain.current = false;
           markQueued(false);
@@ -472,12 +473,7 @@ function LiveApp() {
     [contextTokens, contextWindow],
   );
 
-  const threadRef = useRef<HTMLDivElement>(null);
-  const scrollToBottom = useCallback(() => {
-    const t = threadRef.current;
-    if (t) t.scrollTop = t.scrollHeight;
-  }, []);
-  useEffect(scrollToBottom, [items, scrollToBottom]);
+  useLayoutEffect(scrollToBottom, [items, scrollToBottom]);
   const chatView = useMemo(() => ({ visible: true }), []);
   const entrances = useMemo(() => createEntranceLifetime(0), []);
   const row = (it: Item) => (
@@ -580,14 +576,22 @@ function LiveApp() {
           </button>
         </div>
         {/* Always there, so the window keeps its size from the first message on. */}
-        <div className="thread" ref={threadRef} aria-live="polite">
+        <div
+          className="thread"
+          ref={threadRef}
+          onScroll={onScroll}
+          onWheel={onWheel}
+          aria-live="polite"
+        >
           {items.length === 0 && <p className="lp-empty">Pick an element, or just ask.</p>}
           <PromptSendProvider value={sendFromReply}>
             <LiveTextContext.Provider value={liveText}>{items.map(row)}</LiveTextContext.Provider>
           </PromptSendProvider>
           <WorkingLineSlot
             active={running}
-            startedAt={activity.startedAt ?? runStartedAt}
+            startedAt={activity.startedAt}
+            activity={activity.label}
+            updates={activity.updates}
             state={
               cancelling ? "stopping" : activity.label === "Retrying…" ? "retrying" : "working"
             }

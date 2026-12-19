@@ -6,6 +6,7 @@ import type { Message } from "@kenkaiiii/gg-ai";
 import { AgentSession } from "./agent-session.js";
 
 interface SemanticInternals {
+  runToolCalls: number;
   settingsManager: { get(key: string): boolean };
   loopMonitor: {
     stats: { toolFailures: number; turns: number; toolCalls: number };
@@ -215,6 +216,24 @@ describe("AgentSession semantic loop check", () => {
     // The semantic verdict for the SAME burst is gone — no double correction.
     expect(internal.loopMonitor.semanticLoop.verdict).toBeNull();
     expect(internal.getHookSteeringMessages()).toBeNull();
+  });
+
+  it("does not count a status report as work or let it break a failure streak", async () => {
+    const internal = makeSession(async () => '{"loop": false}');
+    for (const name of ["read", "update_progress"]) {
+      await internal.trackHookEvent({ type: "tool_call_start", name, toolCallId: name, args: {} });
+      await internal.trackHookEvent({
+        type: "tool_call_end",
+        toolCallId: name,
+        result: name === "read" ? "Not found" : "Status updated.",
+        isError: name === "read",
+        durationMs: 1,
+      });
+    }
+    expect(internal.runToolCalls).toBe(1);
+    expect(internal.loopMonitor.consecutiveFailures).toBe(1);
+    expect(internal.loopMonitor.stats.toolCalls).toBe(1);
+    expect(internal.loopMonitor.recentCalls.map((call) => call.tool)).toEqual(["read"]);
   });
 
   it("caps stored digests so huge tool payloads cannot inflate the ring", async () => {

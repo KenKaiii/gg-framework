@@ -224,6 +224,19 @@ export interface SubscriptionUsageWindow {
   resetsAt?: number;
 }
 
+export interface WorkUpdate {
+  /** When the agent reported this update, in ms since the epoch. */
+  at: number;
+  /** The last confirmed result, if any. */
+  done?: string;
+  /** The activity in progress. */
+  now: string;
+  /** The next action, when known. */
+  next?: string;
+  /** Completed plan steps at reporting time, to retire stale descriptions. */
+  planDone?: number;
+}
+
 /**
  * The run in progress, as the activity bar shows it: sent with `/state` and the events stream's
  * `ready` frame so a window that switches back to a working session picks up where it is.
@@ -233,6 +246,8 @@ export interface RunProgress {
   startedAt: number;
   /** Output tokens so far. */
   outputTokens: number;
+  /** Recent agent updates, absent on older sidecars and before the first update. */
+  updates?: WorkUpdate[];
   /** What it's doing now: a tool (with a bash command, for its wording), thinking, or writing. */
   step:
     | { kind: "tool"; name: string; command?: string }
