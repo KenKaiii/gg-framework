@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.6.1
+
+### Patch Changes
+
+- Fix session-switch flicker by including the saved model, reasoning level and active branch’s context usage in session listings and live activity in history previews.
+  - @kenkaiiii/gg-ai@8.6.1
+  - @kenkaiiii/gg-agent@8.6.1
+  - @kenkaiiii/gg-core@8.6.1
+  - @kenkaiiii/gg-engine@8.6.1
+  - @kenkaiiii/gg-protocol@8.6.1
+
 ## 8.6.0
 
 ### Minor Changes
