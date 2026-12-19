@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.161.0",
+    date: "2026-12-19",
+    items: [
+      "Give each `Code` conversation its own model and `Reasoning` level. I made both stick, even after a restart. Hit `New session` and you’ll start with the last model you picked for that project.",
+      "Jump back into a busy chat and see what GG’s doing right away. I brought `Done`, `Now` and `Next` into the chat preview, so you can even open the plan while the rest loads.",
+    ],
+  },
+  {
     version: "0.160.0",
     date: "2026-12-19",
     items: [
