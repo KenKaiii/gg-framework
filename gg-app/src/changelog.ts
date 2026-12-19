@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.161.1",
+    date: "2026-12-19",
+    items: [
+      "Switch chats as fast as you like. I fixed the flicker so your model, `Reasoning` level and context meter stay in view, and `Send` or `Stop` matches the chat you picked.",
+      "Pick up right where you left off. I made your `@` files, `$` skills and `Live preview` picks come back with your draft. Even if a message fails after you switch, it goes back to the chat you sent it from.",
+    ],
+  },
+  {
     version: "0.161.0",
     date: "2026-12-19",
     items: [
