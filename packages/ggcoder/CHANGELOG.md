@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 8.6.0
+
+### Minor Changes
+
+- Remember the model and reasoning level for each Code session, start new sessions with the project's last model pick, and show live task progress as soon as a conversation opens.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.6.0
+- @kenkaiiii/gg-agent@8.6.0
+- @kenkaiiii/gg-core@8.6.0
+- @kenkaiiii/gg-engine@8.6.0
+- @kenkaiiii/gg-protocol@8.6.0
+
 ## 8.5.0
 
 ### Minor Changes
