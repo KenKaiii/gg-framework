@@ -7,6 +7,7 @@ import {
   redactValue,
   type Message,
   type Provider,
+  type ThinkingLevel,
   type Usage,
 } from "@kenkaiiii/gg-ai";
 import { indeterminateOutcomeText, type AgentTurnTiming } from "@kenkaiiii/gg-agent";
@@ -360,6 +361,7 @@ export interface SessionHeader {
   cwd: string;
   provider: Provider;
   model: string;
+  thinkingLevel?: ThinkingLevel | null;
   leafId: string | null;
 }
 
@@ -689,6 +691,7 @@ export class SessionManager {
       parentSessionId?: string;
       sourceFingerprint?: string;
       retainedMessageCount?: number;
+      thinkingLevel?: ThinkingLevel | null;
       initialEntries?: readonly SessionEntry[];
     },
   ): Promise<{
@@ -724,6 +727,7 @@ export class SessionManager {
       cwd,
       provider,
       model,
+      thinkingLevel: options?.thinkingLevel,
       leafId: null,
     };
 

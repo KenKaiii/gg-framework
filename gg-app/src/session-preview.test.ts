@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("./agent", () => ({ previewHistory: vi.fn() }));
 
 import { clearPreviews, prefetchPreview, PREVIEW_FRESH_MS, readyPreview } from "./session-preview";
-import type { HistoryEntry } from "./agent";
+import type { HistoryPreview } from "./agent";
 
-const rows: HistoryEntry[] = [{ role: "user", text: "hi" }];
+const rows: HistoryPreview = { history: [{ role: "user", text: "hi" }] };
 
 afterEach(() => clearPreviews());
 
@@ -26,6 +26,19 @@ describe("session previews", () => {
     expect(readyPreview("/s/a.jsonl", false, PREVIEW_FRESH_MS.working + 1)).toBe(rows);
     await prefetchPreview("/s/a.jsonl", "/p", true, PREVIEW_FRESH_MS.working + 1, fetch);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("never keeps a live task for the idle session lifetime if the sidebar status lags", async () => {
+    const preview = {
+      ...rows,
+      progress: {
+        runProgress: { startedAt: 1000, outputTokens: 0, step: null },
+        planProgress: { total: 0, completed: [], steps: [] },
+      },
+    };
+    await prefetchPreview("/s/a.jsonl", "/p", false, 0, async () => preview);
+    expect(readyPreview("/s/a.jsonl", false, 1)).toBe(preview);
+    expect(readyPreview("/s/a.jsonl", false, PREVIEW_FRESH_MS.working)).toBeUndefined();
   });
 
   it("has nothing to hand over when the read failed", async () => {

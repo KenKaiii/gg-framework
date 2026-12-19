@@ -212,6 +212,45 @@ export function resolveThinkingRequest(
   return { ok: true, level: match };
 }
 
+// Keep model changes, reasoning saves and their broadcasts in request order per session.
+function queueSelection(
+  ctx: SessionRouteContext,
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  apply: (raw: string) => Promise<void>,
+): void {
+  const body = readBody(req, res);
+  ctx.selectionQueue = ctx.selectionQueue
+    .then(async () => {
+      const raw = await body;
+      if (raw !== null) await apply(raw);
+    })
+    .catch((err: unknown) => {
+      log("WARN", "app-sidecar", "failed to apply model selection", { err: String(err) });
+      if (!res.headersSent) json(res, 500, { error: "Could not apply the model settings" });
+    });
+}
+
+async function saveSelection(
+  ctx: SessionRouteContext,
+  change: "model" | "thinking",
+): Promise<void> {
+  const { provider, model } = ctx.session.getState();
+  const thinkingLevel = ctx.session.getThinkingLevel();
+  // This is only the starting pick for new sessions. Existing ones restore their own records.
+  try {
+    await saveProjectModelPrefs(
+      ctx.cwd,
+      { provider, model, thinkingEnabled: !!thinkingLevel, thinkingLevel },
+      change === "thinking",
+    );
+  } catch (err) {
+    log("WARN", "app-sidecar", "failed to persist project defaults", { err: String(err) });
+  }
+  if (change === "model") await persistModelSelection(ctx.paths.settingsFile, provider, model);
+  await persistThinkingLevel(ctx.paths.settingsFile, thinkingLevel);
+}
+
 export function handleRunControlRoutes(
   ctx: SessionRouteContext,
   req: http.IncomingMessage,
@@ -274,8 +313,7 @@ export function handleRunControlRoutes(
   }
 
   if (method === "POST" && url === "/model") {
-    void readBody(req, res).then(async (raw) => {
-      if (raw === null) return;
+    queueSelection(ctx, req, res, async (raw) => {
       let modelId: string;
       let confirmPaid: boolean;
       try {
@@ -329,19 +367,9 @@ export function handleRunControlRoutes(
       const prevLevel = ctx.session.getThinkingLevel();
       if (prevLevel && !isThinkingLevelSupported(target.provider, target.id, prevLevel)) {
         ctx.session.setThinkingLevel(getNextThinkingLevel(target.provider, target.id, undefined));
+        await ctx.session.recordThinkingLevel();
       }
-      // Persist per-project so THIS window/project restores its own model on
-      // restart (not the single global slot every window shares). Keep the
-      // global write too as a "last used" fallback for never-opened projects
-      // and so the CLI stays in sync.
-      await saveProjectModelPrefs(ctx.cwd, {
-        provider: target.provider,
-        model: target.id,
-        thinkingEnabled: !!ctx.session.getThinkingLevel(),
-        thinkingLevel: ctx.session.getThinkingLevel() ?? undefined,
-      });
-      await persistModelSelection(ctx.paths.settingsFile, target.provider, target.id);
-      await persistThinkingLevel(ctx.paths.settingsFile, ctx.session.getThinkingLevel());
+      await saveSelection(ctx, "model");
       const payload = {
         thinkingLevel: ctx.session.getThinkingLevel() ?? null,
         supportedThinkingLevels: getSupportedThinkingLevels(target.provider, target.id),
@@ -561,8 +589,7 @@ export function handleRunControlRoutes(
     // mid-run change cannot affect the turn the user is watching — it just
     // persists a level the footer then reports for a run that never used it.
     // Locked like POST /model; the footer button is disabled to match.
-    void readBody(req, res).then((raw) => {
-      if (raw === null) return;
+    queueSelection(ctx, req, res, async (raw) => {
       if (ctx.running) {
         json(res, 409, { error: "cannot change reasoning level while running" });
         return;
@@ -580,14 +607,8 @@ export function handleRunControlRoutes(
       }
       const next = resolved.level;
       ctx.session.setThinkingLevel(next);
-      // Persist per-project so THIS window restores its thinking state on
-      // restart; keep the global write as a fallback (mirrors the CLI).
-      void saveProjectModelPrefs(ctx.cwd, {
-        provider: st.provider,
-        model: st.model,
-        thinkingEnabled: !!next,
-        thinkingLevel: next ?? undefined,
-      }).then(() => persistThinkingLevel(ctx.paths.settingsFile, next));
+      await ctx.session.recordThinkingLevel();
+      await saveSelection(ctx, "thinking");
       const payload = {
         thinkingLevel: next ?? null,
         supportedThinkingLevels: getSupportedThinkingLevels(st.provider, st.model),

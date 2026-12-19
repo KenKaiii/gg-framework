@@ -224,6 +224,12 @@ export interface SubscriptionUsageWindow {
   resetsAt?: number;
 }
 
+// Optional on history previews: only a live Code session has progress to show.
+export interface SessionPreviewProgress {
+  runProgress: RunProgress;
+  planProgress: { total: number; completed: number[]; steps: string[] };
+}
+
 export interface WorkUpdate {
   /** When the agent reported this update, in ms since the epoch. */
   at: number;

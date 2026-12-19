@@ -109,7 +109,8 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 
 ## Does my model choice stick?
 
-- Yes. The model and thinking level you pick are saved for that project, so its windows open on them again after a restart.
+- Each Code session remembers its own model and thinking level, even after a restart. Switching models in one session doesn't change another session in the same project.
+- A new Code session starts with the last model you picked in that project. After that, it keeps its own choice.
 - A project you have never opened starts on the model you picked most recently anywhere.
 - Paid fast models are the exception (see below).
 
@@ -123,7 +124,7 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 
 - The **Reasoning** slider sits at the foot of the Model panel. Its notches are **Off** plus each level the current model supports, from **Minimal**, **Low**, **Medium**, **High**, **X-High** and **Max** (some OpenAI models also offer Ultra). Drag the knob, click a spot on the track, or focus it and use the arrow keys, Home and End. The fill behind the knob gets denser and brighter as the level rises.
 - The levels change with the model. When you switch to a model that doesn't support your level, thinking stays on at a level it does support; if thinking was off it stays off.
-- Thinking can't be changed while the agent is working. The choice is saved for the project like the model.
+- Thinking can't be changed while the agent is working. In Code, the choice is saved for that session like the model.
 
 ## Ken's and the Critters' model
 
@@ -170,7 +171,7 @@ Q: How do I use my ChatGPT plan?
 A: Click **Connect** on the OpenAI row in **AI Providers** and use **Continue with ChatGPT**. You can also add an OpenAI API key to cover you when the plan's usage runs out.
 
 Q: Will my model choice be kept for new sessions?
-A: Yes, it is saved for the project and comes back after restarts. Paid fast models are not kept.
+A: Reopening a Code session restores its choice. A new session starts with the last model you picked in that project. Paid fast models are not kept.
 
 Q: Why is a model greyed out?
 A: It can't call tools, your plan or keys don't cover it (the row says what it needs), or it is a paid model in Ken's list.

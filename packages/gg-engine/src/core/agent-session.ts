@@ -1070,7 +1070,7 @@ export class AgentSession {
     });
   }
 
-  async initialize(): Promise<void> {
+  async initialize(checkpoint?: Awaited<ReturnType<SessionManager["load"]>>): Promise<void> {
     // Set model for accurate token estimation
     setEstimatorModel(this.model);
     // The prompt's file list is a `git ls-files` (~30 ms on a mid-size repo)
@@ -1317,7 +1317,9 @@ export class AgentSession {
     if (this.opts.transient) {
       this.lastPersistedIndex = this.messages.length;
     } else if (this.opts.sessionId) {
-      await this.loadExistingSession(this.opts.sessionId);
+      // Desktop already read this checkpoint to choose the model before building the tools.
+      if (checkpoint?.path === this.opts.sessionId) await this.restoreSession(checkpoint);
+      else await this.loadExistingSession(this.opts.sessionId);
     } else if (this.opts.continueRecent) {
       const recentPath = await this.sessionManager.getMostRecent(this.cwd);
       if (recentPath) {
@@ -3796,6 +3798,7 @@ export class AgentSession {
     const session = await this.sessionManager.create(this.cwd, this.provider, this.model, {
       conversationId: this.conversationId || undefined,
       generation: this.checkpointGeneration + 1,
+      thinkingLevel: this.thinkingLevel ?? null,
       parentSessionId,
       sourceFingerprint,
       retainedMessageCount: visibleRetainedCount(this.messages, result.retainedCount),
@@ -5757,6 +5760,19 @@ export class AgentSession {
     this.refreshSystemPromptTail();
   }
 
+  async recordThinkingLevel(): Promise<void> {
+    // A pending compaction may already have captured the old level for its new header.
+    await this.settlePostTurnCompaction();
+    if (!this.sessionPath) return;
+    await this.sessionManager.appendEntry(this.sessionPath, {
+      type: "thinking_level_change",
+      id: crypto.randomUUID(),
+      parentId: null,
+      timestamp: new Date().toISOString(),
+      level: this.thinkingLevel ?? "off",
+    });
+  }
+
   /** Replace the abort signal (e.g. after cancellation). */
   setSignal(signal: AbortSignal): void {
     this.opts = { ...this.opts, signal };
@@ -6150,6 +6166,7 @@ export class AgentSession {
     const session = await this.sessionManager.create(this.cwd, this.provider, this.model, {
       conversationId: this.conversationId || undefined,
       generation: continuingConversation ? this.checkpointGeneration + 1 : 0,
+      thinkingLevel: this.thinkingLevel ?? null,
       parentSessionId: continuingConversation ? this.sessionId : undefined,
       retainedMessageCount: continuingConversation ? 0 : undefined,
       preview: this.sessionPreview || undefined,
@@ -6169,6 +6186,10 @@ export class AgentSession {
     const loaded = resolvedPath
       ? await this.sessionManager.load(resolvedPath, { canonical: true })
       : await this.sessionManager.load(sessionPath);
+    await this.restoreSession(loaded);
+  }
+
+  private async restoreSession(loaded: Awaited<ReturnType<SessionManager["load"]>>): Promise<void> {
     // Use the leaf from the header to walk the correct branch
     const loadedMessages = this.sessionManager.getMessages(loaded.entries, loaded.header.leafId);
     // One backward scan for both latest host checkpoints (no full copies).

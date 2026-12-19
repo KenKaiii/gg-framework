@@ -95,6 +95,17 @@ function stubMotionQuery(): void {
   });
 }
 
+function sessionEvents(): Parameters<typeof agent.subscribe>[0] {
+  const listeners = new Set<Parameters<typeof agent.subscribe>[0]>();
+  vi.mocked(agent.subscribe).mockImplementation((listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  });
+  return (event) => {
+    for (const listener of listeners) listener(event);
+  };
+}
+
 describe("opening a session", () => {
   it("restores suggestions when a taller window fits the draft without rewrapping", async () => {
     let resizeViewport!: () => void;
@@ -173,6 +184,45 @@ describe("opening a session", () => {
     expect(sand()).not.toBe(first);
   });
 
+  it("restores the task list with the first rows and hands the expanded list to the live run", async () => {
+    stubMotionQuery();
+    const sessionPath = "/s/task.jsonl";
+    const history = [row("Repair the sidebar")];
+    const startedAt = Date.now() - 90_000;
+    const planProgress = { total: 3, completed: [1], steps: ["Read", "Fix", "Verify"] };
+    const runProgress = { startedAt, updates: [{ at: startedAt, now: "Checking the sidebar" }] };
+    let release!: () => void;
+    const full = new Promise((resolve) => (release = () => resolve({ history })));
+    openSession((command) => {
+      if (command === "window_restore_target") return { ...state, sessionPath };
+      if (command === "agent_history_preview")
+        return { history, progress: { runProgress, planProgress } };
+      if (command === "agent_state")
+        return {
+          ...state,
+          sessionPath,
+          running: true,
+          planProgress,
+          runProgress: {
+            startedAt,
+            updates: [{ at: startedAt + 100, now: "Repairing the sidebar" }],
+          },
+        };
+      if (command === "agent_history") return full;
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByText("Repair the sidebar", { selector: ".user-msg" });
+    const panel = document.querySelector(".work-progress")!;
+    expect(panel.textContent).toContain("Checking the sidebar");
+    expect(panel.textContent).toContain("step 2 of 3");
+    fireEvent.click(panel.querySelector("button")!);
+    await act(async () => release());
+    await screen.findByText("Repairing the sidebar", { selector: ".work-description" });
+    expect(document.querySelector(".work-progress")).toBe(panel);
+    expect(screen.getByRole("list", { name: "Plan steps" })).toBeTruthy();
+  });
+
   it("keeps preview rows and the reader's scroll when the full session arrives", async () => {
     const history = [row("Read here"), row("Original reply", "assistant")];
     const sessionPath = "/s/preview.jsonl";
@@ -201,6 +251,63 @@ describe("opening a session", () => {
     expect(screen.getByText("Read here", { selector: ".user-msg" })).toBe(original);
     expect(scroll).not.toHaveBeenCalled();
     expect(chat.scrollTop).toBe(1150);
+  });
+
+  it("keeps a pending preview when the ready frame has no questions to reconcile", async () => {
+    const restored = { ...state, sessionPath: "/s/ready.jsonl" };
+    let preview!: () => void;
+    openSession((command) => {
+      if (command === "window_restore_target") return restored;
+      if (command === "agent_history_preview")
+        return new Promise((resolve) => {
+          preview = () => resolve({ history: [row("Restored preview")] });
+        });
+      if (command === "agent_history") return new Promise(() => {});
+      return undefined;
+    });
+    const emit = sessionEvents();
+    render(<App />);
+    await waitFor(() => expect(preview).toBeTypeOf("function"));
+    act(() => emit({ type: "ready", data: { ...restored, openAsks: [], openAskPrompts: [] } }));
+    await act(async () => preview());
+    expect(await screen.findByText("Restored preview", { selector: ".user-msg" })).toBeTruthy();
+  });
+
+  it("does not replace a live reply when a slow preview arrives", async () => {
+    stubMotionQuery();
+    let preview!: () => void;
+    openSession((command) => {
+      if (command === "window_restore_target") return { ...state, sessionPath: "/s/live.jsonl" };
+      if (command === "agent_history_preview")
+        return new Promise((resolve) => {
+          preview = () => resolve({ history: [row("Outdated reply", "assistant")] });
+        });
+      if (command === "agent_history") return new Promise(() => {});
+      return undefined;
+    });
+    const emit = sessionEvents();
+    render(<App />);
+    await waitFor(() => expect(preview).toBeTypeOf("function"));
+    act(() => {
+      emit({ type: "run_start", data: {} });
+      emit({ type: "text_delta", data: { text: "Live response" } });
+    });
+    const chat = document.querySelector(".transcript")!;
+    await waitFor(() => expect(chat.textContent).toContain("Live response"));
+    await act(async () => preview());
+    expect(chat.textContent).toContain("Live response");
+    expect(chat.textContent).not.toContain("Outdated reply");
+  });
+
+  it("opens the transcript and controls without waiting for the slash menu or project tasks", async () => {
+    openSession((command) => {
+      if (command === "agent_commands" || command === "agent_tasks") return new Promise(() => {});
+      if (command === "agent_history") return { history: [row("Ready to read")] };
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByText("Ready to read", { selector: ".user-msg" });
+    expect(screen.getByRole("button", { name: "More" }).closest("[inert]")).toBeNull();
   });
 
   it("asks for the state, commands, tasks and history at once", async () => {
@@ -965,6 +1072,122 @@ describe("while a session switch lands", () => {
     expect(head()).toEqual({ folder: "beta", title: "Beta work" });
   });
 
+  it.each([true, false])(
+    "shows task progress before selection completes (prefetched: %s)",
+    async (warm) => {
+      stubMotionQuery();
+      twoProjects((command, args) => {
+        if (command === "agent_state")
+          return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+        if (command === "select_project") return new Promise(() => {});
+        if (command !== "agent_history_preview") return undefined;
+        if ((args as { path: string }).path !== "/s/b1.jsonl")
+          return { history: [row("Alpha prompt")] };
+        return {
+          history: [row("Beta prompt")],
+          progress: {
+            runProgress: { startedAt: Date.now() - 90_000, step: { kind: "thinking" } },
+            planProgress: { total: 3, completed: [1], steps: ["Read", "Fix beta", "Verify"] },
+          },
+        };
+      });
+      render(<App />);
+      await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+      if (warm) {
+        fireEvent.pointerEnter(sidebarRow("Beta work"));
+        await waitFor(() => expect(readyPreview("/s/b1.jsonl", false)).toBeTruthy());
+      }
+      fireEvent.click(sidebarRow("Beta work"));
+      await screen.findByText("Beta prompt", { selector: ".user-msg" });
+      expect(screen.getByText("Fix beta", { selector: ".work-description" })).toBeTruthy();
+      expect(document.querySelector('.head-title [data-status="run"]')).toBeTruthy();
+      fireEvent.click(sidebarRow("Alpha two"));
+      await screen.findByText("Alpha prompt", { selector: ".user-msg" });
+      expect(document.querySelector(".work-progress")).toBeNull();
+    },
+  );
+
+  it("keeps the new project's commands when the last run's refresh arrives during preload", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    onTestFinished(() => {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    });
+    let beta = false;
+    let refreshing = false;
+    let finishOld!: () => void;
+    let finishNew!: () => void;
+    const commands = (name: string) => ({
+      commands: [{ name, description: name, aliases: [], source: "custom" }],
+    });
+    twoProjects((command) => {
+      if (command === "select_project") {
+        beta = true;
+        return null;
+      }
+      if (command === "agent_state")
+        return beta
+          ? { ...state, cwd: "/p/beta", sessionPath: "/s/b1.jsonl" }
+          : { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+      if (command === "agent_history")
+        return { history: [row(beta ? "Beta prompt" : "Alpha prompt")] };
+      if (command === "agent_commands" && beta)
+        return new Promise((resolve) => (finishNew = () => resolve(commands("beta-command"))));
+      if (command === "agent_commands" && refreshing)
+        return new Promise((resolve) => (finishOld = () => resolve(commands("alpha-command"))));
+      return undefined;
+    });
+    const emit = sessionEvents();
+    render(<App />);
+    await screen.findByText("Alpha prompt", { selector: ".user-msg" });
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    refreshing = true;
+    act(() => emit({ type: "run_end", data: { unverified: true } }));
+    await waitFor(() => expect(finishOld).toBeTypeOf("function"));
+    fireEvent.click(sidebarRow("Beta work"));
+    await screen.findByText("Beta prompt", { selector: ".user-msg" });
+    await act(async () => finishOld());
+    await act(async () => finishNew());
+    const input = document.querySelector<HTMLTextAreaElement>("textarea.input")!;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "/" } });
+    expect(await screen.findByText("/beta-command")).toBeTruthy();
+    expect(screen.queryByText("/alpha-command")).toBeNull();
+  });
+
+  it("uses a preview after selection while history loads, without keeping obsolete preview prompts", async () => {
+    let selected = false;
+    let preview!: () => void;
+    let finish!: () => void;
+    twoProjects((command, args) => {
+      if (command === "agent_history_preview" && (args as { path: string }).path === "/s/b1.jsonl")
+        return new Promise(
+          (resolve) => (preview = () => resolve({ history: [row("Preview prompt")] })),
+        );
+      if (command === "select_project") {
+        selected = true;
+        return null;
+      }
+      if (command === "agent_state")
+        return selected
+          ? { ...state, cwd: "/p/beta", sessionPath: "/s/b1.jsonl" }
+          : { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+      if (selected && command === "agent_history")
+        return new Promise(
+          (resolve) => (finish = () => resolve({ history: [row("Final prompt")] })),
+        );
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(finish).toBeTypeOf("function"));
+    await act(async () => preview());
+    await screen.findByText("Preview prompt", { selector: ".user-msg" });
+    await act(async () => finish());
+    await screen.findByText("Final prompt", { selector: ".user-msg" });
+    expect(screen.queryByText("Preview prompt", { selector: ".user-msg" })).toBeNull();
+  });
+
   it("drops superseded hover work without losing a late preview for the next click", async () => {
     const markdown = await import("./Markdown");
     const warm = vi.spyOn(markdown, "warmMarkdown").mockImplementation(() => {});
@@ -987,7 +1210,7 @@ describe("while a session switch lands", () => {
     const cancelled = warm.mock.lastCall![1]!;
     expect(cancelled()).toBe(false);
     await act(async () => releaseBeta());
-    expect(readyPreview("/s/b1.jsonl", false)).toEqual(beta);
+    expect(readyPreview("/s/b1.jsonl", false)?.history).toEqual(beta);
     expect(warm).toHaveBeenCalledTimes(1);
     fireEvent.pointerEnter(sidebarRow("Beta work"));
     expect(cancelled()).toBe(true);

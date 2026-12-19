@@ -9,7 +9,6 @@ import {
   getState,
   isCacheWarningEvent,
   isSessionContinuation,
-  listCommands,
   listModels,
   type SidecarEvent,
   type SubAgentStatePayload,
@@ -19,7 +18,6 @@ import {
   type AttachmentChip,
   type ProjectTask,
   type QueuedMessage,
-  type SlashCommand,
   type PrCardData,
   type PlayBubble,
   type PlayState,
@@ -247,7 +245,7 @@ export interface AgentEventsDeps {
   /** Pending queued messages (id + text) for the cancel affordance. */
   setQueuedMessages: Dispatch<SetStateAction<QueuedMessage[]>>;
   setAttachments: Dispatch<SetStateAction<PendingAttachment[]>>;
-  setCommands: Dispatch<SetStateAction<SlashCommand[]>>;
+  refreshCommandList: () => void;
   setModels: Dispatch<SetStateAction<ModelOption[]>>;
 
   stateRef: MutableRefObject<AgentState | null>;
@@ -304,7 +302,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     setQueuedCount,
     setQueuedMessages,
     setAttachments,
-    setCommands,
+    refreshCommandList,
     setModels,
     stateRef,
     planDoneRef,
@@ -1454,9 +1452,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             // A run may have created/removed `.gg/commands/*.md` (e.g.
             // /setup-commit writing commit.md). Refresh so the top-right
             // commit button flips /setup-commit → /commit without a restart.
-            void listCommands().then((cmds) => {
-              if (cmds.length > 0) setCommands(cmds);
-            });
+            refreshCommandList();
           }
           break;
         }
@@ -1998,7 +1994,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       setQueuedCount,
       setQueuedMessages,
       setAttachments,
-      setCommands,
+      refreshCommandList,
       setModels,
       stateRef,
       planDoneRef,

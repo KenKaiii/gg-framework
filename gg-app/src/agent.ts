@@ -53,6 +53,7 @@ import type {
   GoalSummary,
   DiscoveredProject,
   RunProgress,
+  SessionPreviewProgress,
   WorkUpdate,
   RecentSession,
   RadioStation,
@@ -1448,6 +1449,11 @@ export async function listHistory(): Promise<HistoryEntry[]> {
   }
 }
 
+export interface HistoryPreview {
+  history: HistoryEntry[];
+  progress?: SessionPreviewProgress;
+}
+
 /**
  * A session's transcript before this window opens it (a hovered or just-clicked
  * sidebar row), so it can show at once. Null when it can't be previewed (an
@@ -1456,15 +1462,15 @@ export async function listHistory(): Promise<HistoryEntry[]> {
 export async function previewHistory(
   sessionPath: string,
   cwd: string,
-): Promise<HistoryEntry[] | null> {
+): Promise<HistoryPreview | null> {
   // No waitForReady: only the daemon serves it (Rust waits for its port), so a
   // launching window can show its chat before its own session has started.
   try {
-    const res = await invoke<{ history?: HistoryEntry[] }>("agent_history_preview", {
+    const res = await invoke<HistoryPreview>("agent_history_preview", {
       path: sessionPath,
       cwd,
     });
-    return res.history ?? null;
+    return Array.isArray(res.history) ? res : null;
   } catch {
     return null;
   }

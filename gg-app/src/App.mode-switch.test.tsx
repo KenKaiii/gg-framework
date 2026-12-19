@@ -546,6 +546,34 @@ describe("the rail's Settings key", () => {
 });
 
 describe("a project's + in the sidebar", () => {
+  it("uses the same fresh Code session path for New and + even when the current session is idle", async () => {
+    openCodeSession("code", "/sessions/first.jsonl");
+    vi.spyOn(agent, "listHistory").mockResolvedValue([
+      { role: "user", text: "First conversation" },
+    ]);
+    const select = vi.spyOn(agent, "selectWorkspace").mockResolvedValue(undefined);
+    render(<App />);
+    await sessionLoaded();
+    expect(screen.getByText("First conversation", { selector: ".user-msg" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "New session" }));
+    await vi.waitFor(() =>
+      expect(select).toHaveBeenCalledWith("code", "/workspaces/app", undefined, "general"),
+    );
+  });
+
+  it("offers a retry instead of a disconnected conversation when New fails", async () => {
+    openCodeSession("code", "/sessions/first.jsonl");
+    vi.spyOn(agent, "listHistory").mockResolvedValue([{ role: "user", text: "Old conversation" }]);
+    vi.spyOn(agent, "selectWorkspace").mockRejectedValue(new Error("start failed"));
+    render(<App />);
+    await sessionLoaded();
+    expect(screen.getByText("Old conversation", { selector: ".user-msg" })).toBeTruthy();
+    vi.spyOn(agent, "waitForReady").mockRejectedValue(new Error("session unavailable"));
+    fireEvent.click(screen.getByRole("button", { name: "New session" }));
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("Old conversation", { selector: ".user-msg" })).toBeNull();
+  });
+
   it("starts a new session in that project right away, instead of opening its list", async () => {
     openCodeSession();
     vi.spyOn(agent, "listProjects").mockResolvedValue([
@@ -735,7 +763,7 @@ describe("the rail's Play key", () => {
       { role: "user" as const, text: "Plan the launch" },
       { role: "assistant" as const, text: "On it: the site first." },
     ];
-    vi.spyOn(agent, "previewHistory").mockResolvedValue(chat);
+    vi.spyOn(agent, "previewHistory").mockResolvedValue({ history: chat });
     let selected = (): void => {};
     const select = vi
       .spyOn(agent, "selectWorkspace")

@@ -3,7 +3,7 @@ import type http from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { getSupportedThinkingLevels } from "@kenkaiiii/gg-core";
 import type { SessionRouteContext } from "./route-context.js";
-import { handleSessionRoutes, resumeExtras } from "./session-routes.js";
+import { handleSessionRoutes, previewProgress, resumeExtras } from "./session-routes.js";
 
 const PROVIDER = "anthropic";
 const MODEL = "claude-sonnet-5-5";
@@ -101,6 +101,25 @@ const expectedResume = {
   armedHooks: ["ideal"],
   compacting: false,
 };
+
+describe("previewProgress", () => {
+  it("includes only the active run and plan, never a retained snapshot after the run", () => {
+    const ctx = fakeContext();
+    expect(previewProgress(ctx)).toBeUndefined();
+    ctx.running = true;
+    const planProgress = { total: 2, completed: [1], steps: ["Read", "Test"] };
+    const runProgress = { ...ctx.runProgress()!, updates: [{ at: 1200, now: "Testing" }] };
+    const live = {
+      ...ctx,
+      planProgressPayload: () => planProgress,
+      runProgress: () => runProgress,
+    };
+    expect(previewProgress(live)).toEqual({ runProgress, planProgress });
+    expect(previewProgress({ ...live, mode: "chat" })).toBeUndefined();
+    expect(previewProgress({ ...live, pendingPlanPath: "plan.md" })).toBeUndefined();
+    expect(previewProgress({ ...live, runProgress: () => null })).toBeUndefined();
+  });
+});
 
 describe("resumeExtras", () => {
   it("gives a returning window its context size, plan steps, queue and run in progress", () => {

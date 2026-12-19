@@ -43,6 +43,7 @@ import type { Provider } from "@kenkaiiii/gg-ai";
  *  exposed as getter/setter pairs so writes land on the closure variable. */
 export interface SessionRouteContext {
   session: AgentSession;
+  selectionQueue: Promise<void>;
   readonly mode: WorkspaceMode;
   chatAgent: "general" | "therapist" | "research";
   running: boolean;

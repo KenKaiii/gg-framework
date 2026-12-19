@@ -52,6 +52,7 @@ let daemon: Daemon | undefined;
 let daemonPort = 0;
 let token = "";
 let modelServer: http.Server | undefined;
+let holdAfterTool: Promise<void> | undefined;
 let kenVerdicts = ["HUMAN\nPlease look at this plan yourself."];
 let kenReviews = 0;
 const NUDGE_MARKER = "haven't submitted a plan";
@@ -189,8 +190,10 @@ async function startModelServer(): Promise<number> {
       }
       const body = JSON.parse(raw) as ChatRequest;
       const reply = scriptedReply(body);
-      if (body.stream === false) writeWhole(res, reply);
-      else writeStreamed(res, reply);
+      const send = () =>
+        body.stream === false ? writeWhole(res, reply) : writeStreamed(res, reply);
+      if (holdAfterTool && body.messages?.at(-1)?.role === "tool") void holdAfterTool.then(send);
+      else send();
     });
   });
   await new Promise<void>((resolve) => modelServer?.listen(0, "127.0.0.1", resolve));
@@ -410,7 +413,30 @@ afterEach(async () => {
 describe("plan hand-off (real daemon)", () => {
   it("delivers the coding agent's status without a visible tool row", async () => {
     const window = await openWindow();
-    await promptAndSettle(window, "REPORT_IT");
+    // Pause the model's final answer so the preview reads a real run in progress.
+    let release!: () => void;
+    holdAfterTool = new Promise((resolve) => (release = resolve));
+    let previewPath: string;
+    try {
+      const { session } = window;
+      const sent = await request("POST", "/prompt", { session, body: { text: "REPORT_IT" } });
+      expect(sent.status).toBeLessThan(300);
+      await waitFor(() => count(window.events, "work_update") > 0, "work_update");
+      const { json } = await request("GET", "/state", { session });
+      previewPath = `/history-preview?${new URLSearchParams({ path: String(json.sessionPath), cwd: tmpProject })}`;
+      const preview = await request("GET", previewPath);
+      expect(preview.status).toBe(200);
+      expect(preview.json.history).toContainEqual(expect.objectContaining({ text: "REPORT_IT" }));
+      expect(preview.json.progress).toEqual({
+        runProgress: json.runProgress,
+        planProgress: json.planProgress,
+      });
+    } finally {
+      holdAfterTool = undefined;
+      release();
+    }
+    await waitFor(() => count(window.events, "run_end") > 0, "run_end");
+    expect((await request("GET", previewPath)).json.progress).toBeUndefined();
     const start = window.events.find((e) => e.type === "run_start");
     expect(start?.data).toMatchObject({ startedAt: expect.any(Number) });
     const updates = window.events.filter((e) => e.type === "work_update");

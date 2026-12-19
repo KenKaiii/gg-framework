@@ -248,6 +248,14 @@ export function parseRunProgress(v: unknown): RunProgress | null {
   };
 }
 
+export function runStepLabel(step: RunProgress["step"]): string {
+  if (step?.kind === "tool")
+    return toolPhase(step.name, step.command ? { command: step.command } : {});
+  if (step?.kind === "thinking") return "Thinking…";
+  if (step?.kind === "writing") return "Writing a response…";
+  return "Working on your request…";
+}
+
 /** A window opening a session mid-run: its real start, tokens and step, not "just started". */
 function resumedRun(s: TaskActivity, progress: RunProgress | null, now: number): TaskActivity {
   const working: TaskActivity = {
@@ -258,17 +266,8 @@ function resumedRun(s: TaskActivity, progress: RunProgress | null, now: number):
     updates: progress?.updates ?? [],
   };
   if (!progress) return working;
-  const step = progress.step;
-  const base =
-    step?.kind === "tool"
-      ? toolPhase(step.name, step.command ? { command: step.command } : {})
-      : step?.kind === "thinking"
-        ? "Thinking…"
-        : step?.kind === "writing"
-          ? "Writing a response…"
-          : "Working on your request…";
   return {
-    ...progressLabel({ ...working, label: "" }, base),
+    ...progressLabel({ ...working, label: "" }, runStepLabel(progress.step)),
     tokens: progress.outputTokens,
     runTokens: progress.outputTokens,
   };

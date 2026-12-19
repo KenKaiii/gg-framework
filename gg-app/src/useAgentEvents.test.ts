@@ -5,13 +5,9 @@ import { createRef } from "react";
 import type { MutableRefObject } from "react";
 
 // playSound builds an <audio> element and ./agent calls Tauri APIs at module
-// scope (getCurrentWebviewWindow) which blow up in jsdom. Fully stub both. The
-// hook only uses `listCommands` from ./agent at runtime (the rest is type-only,
-// erased), so the mock just provides that, resolving empty so run_end's command
-// refresh is a no-op.
+// scope (getCurrentWebviewWindow) which blow up in jsdom. Fully stub both.
 vi.mock("./sounds", () => ({ playSound: vi.fn() }));
 vi.mock("./agent", () => ({
-  listCommands: vi.fn().mockResolvedValue([]),
   listModels: vi.fn().mockResolvedValue([]),
   getState: vi.fn().mockResolvedValue({}),
   // The payload check itself is covered in cache-warning.test.ts.
@@ -118,7 +114,7 @@ function setup(
     setQueuedCount: vi.fn<AgentEventsDeps["setQueuedCount"]>(),
     setQueuedMessages: vi.fn<AgentEventsDeps["setQueuedMessages"]>(),
     setAttachments: noop as unknown as AgentEventsDeps["setAttachments"],
-    setCommands: noop as unknown as AgentEventsDeps["setCommands"],
+    refreshCommandList: noop,
     setModels,
     stateRef,
     planDoneRef: { current: new Set<number>() },

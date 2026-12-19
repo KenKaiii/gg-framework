@@ -627,6 +627,95 @@ describe("a window whose saved conversation is gone", () => {
   });
 });
 
+describe("model choices in one Code project", () => {
+  it("reopens a plan-only conversation on the available model when only the API key remains", async () => {
+    const root = path.join(tmpHome, ".gg", "sessions");
+    const saved = await new SessionManager(root).create(tmpProject, "moonshot", "kimi-for-coding");
+    await fs.writeFile(
+      path.join(tmpHome, ".gg", "auth.json"),
+      JSON.stringify({
+        moonshot: { accessToken: "test", refreshToken: "", expiresAt: Date.now() + 3_600_000 },
+      }),
+    );
+    await fs.writeFile(
+      path.join(tmpHome, ".gg", "settings.json"),
+      JSON.stringify({ defaultProvider: "moonshot", defaultModel: "kimi-k2.7-code" }),
+    );
+    const opened = await request("POST", "/session", {
+      body: { mode: "code", cwd: tmpProject, sessionPath: saved.path },
+    });
+    expect(opened.status).toBe(200);
+    expect(opened.json.sessionPath).toBe(saved.path);
+    const session = opened.json.sessionId as string;
+    expect((await request("GET", "/state", { session })).json.model).toBe("kimi-k2.7-code");
+  });
+
+  it("inherits the last pick only at creation, then restores each session independently", async () => {
+    const connected = await request("POST", "/auth/apikey", {
+      session: await createSession(),
+      body: { provider: "anthropic", key: "sk-test-key" },
+    });
+    expect(connected.status).toBe(200);
+    await fs.writeFile(
+      path.join(tmpHome, ".gg", "settings.json"),
+      JSON.stringify({
+        autoCompact: false,
+        defaultProvider: "anthropic",
+        defaultModel: "claude-opus-5-5",
+        thinkingEnabled: true,
+        thinkingLevel: "low",
+      }),
+    );
+    const open = async (sessionPath?: string) => {
+      const res = await request("POST", "/session", {
+        body: { mode: "code", cwd: tmpProject, sessionPath },
+      });
+      expect(res.status).toBe(200);
+      const session = res.json.sessionId as string;
+      const state = async () => (await request("GET", "/state", { session })).json;
+      const pick = async (model: string, level: string | null) => {
+        expect((await request("POST", "/model", { session, body: { model } })).status).toBe(200);
+        await think(level);
+      };
+      const think = async (level: string | null) => {
+        expect((await request("POST", "/thinking", { session, body: { level } })).status).toBe(200);
+      };
+      expect(typeof res.json.sessionPath).toBe("string");
+      return { path: res.json.sessionPath as string, state, pick, think };
+    };
+    const a = await open();
+    const starting = { model: "claude-opus-5-5", thinkingLevel: "low" };
+    expect(await a.state()).toMatchObject(starting);
+    const first = { model: "claude-sonnet-5-5", thinkingLevel: "high" };
+    await a.pick(first.model, first.thinkingLevel);
+    const b = await open();
+    expect(await b.state()).toMatchObject(first);
+    const second = { model: "claude-haiku-5-5", thinkingLevel: null };
+    await b.pick(second.model, second.thinkingLevel);
+    expect(await a.state()).toMatchObject(first);
+    await a.think("medium");
+    const c = await open();
+    expect(await c.state()).toMatchObject(second);
+
+    const running = daemon!;
+    await new Promise<void>((resolve) => {
+      running.once("close", () => resolve());
+      running.kill("SIGKILL");
+    });
+    await startDaemon();
+    const reopened = await open(a.path);
+    expect(await reopened.state()).toMatchObject({ ...first, thinkingLevel: "medium" });
+    await reopened.pick(starting.model, starting.thinkingLevel);
+    const bAgain = await open(b.path);
+    expect(await bAgain.state()).toMatchObject(second);
+    // No explicit pick in C: the model it inherited is still its own after a restart.
+    const cAgain = await open(c.path);
+    expect(await cAgain.state()).toMatchObject(second);
+    const fresh = await open();
+    expect(await fresh.state()).toMatchObject(starting);
+  }, 60_000);
+});
+
 describe("a model that spends real money", () => {
   /** Restart the daemon logged in to Anthropic, with fast mode saved as the default. */
   async function restartWithSavedPaidModel(): Promise<void> {
@@ -697,6 +786,13 @@ describe("a model that spends real money", () => {
       body: { model: "claude-opus-5-5-fast" },
     });
     expect(kenPin.status).toBe(400);
+    await request("DELETE", `/session/${session}`);
+    const resumed = await request("POST", "/session", {
+      body: { mode: "code", cwd: tmpProject, sessionPath: after.json.sessionPath },
+    });
+    expect(resumed.json.sessionPath).toBe(after.json.sessionPath);
+    const state = await request("GET", "/state", { session: resumed.json.sessionId as string });
+    expect(state.json.model).toBe("claude-opus-5-5");
   }, 120_000);
 });
 

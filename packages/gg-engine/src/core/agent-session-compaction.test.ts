@@ -249,6 +249,43 @@ describe("AgentSession worker auto-compaction", () => {
 });
 
 describe("AgentSession compaction persistence", () => {
+  it("records a reasoning change on the checkpoint that finishes opening during the change", async () => {
+    shouldCompactMock.mockReturnValue(false);
+    compactMock.mockResolvedValue(
+      compactionResult([
+        { role: "system", content: "worker system prompt" },
+        { role: "user", content: "[session compacted] Summary" },
+      ]),
+    );
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "worker system prompt",
+    });
+    try {
+      await session.initialize();
+      session.getMessages().push({ role: "user", content: "Do the task." });
+      const before = session.getState().sessionPath;
+      const pending = session.compact();
+      (session as unknown as { postTurnCompaction: Promise<void> }).postTurnCompaction = pending;
+      session.setThinkingLevel("high");
+      await Promise.all([pending, session.recordThinkingLevel()]);
+      const after = session.getState().sessionPath;
+      expect(after).not.toBe(before);
+      const rows = (await fs.readFile(after, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(rows).toContainEqual(
+        expect.objectContaining({ type: "thinking_level_change", level: "high" }),
+      );
+    } finally {
+      await session.dispose();
+    }
+  });
+
   it("persists the compaction summary as a new checkpoint in the session log", async () => {
     // "Model-visible means logged" — the compacted history that replaces the
     // conversation is exactly what the next model request will be derived

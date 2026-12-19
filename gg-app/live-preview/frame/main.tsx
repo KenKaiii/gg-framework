@@ -152,7 +152,7 @@ function LiveApp() {
     setQueuedCount: noopSet,
     setQueuedMessages: noopSet,
     setAttachments: noopSet,
-    setCommands: noopSet,
+    refreshCommandList: noopSet,
     ...refs,
     onRunEnd: () => {
       setCancelling(false);

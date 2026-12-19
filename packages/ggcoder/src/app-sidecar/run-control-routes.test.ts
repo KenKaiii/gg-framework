@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { prepareAttachments } from "./attachments.js";
+import { useFakeHome } from "@kenkaiiii/gg-engine/internal/test-support/fake-home.js";
+import { loadProjectModelPrefs } from "./app-settings.js";
 import { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
 import { createGoal, readGoal } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import type { SessionRouteContext } from "./route-context.js";
@@ -52,6 +54,59 @@ describe("resolveThinkingRequest", () => {
 
   it("refuses malformed JSON", () => {
     expect(resolveThinkingRequest(PROVIDER, MODEL, "low", "{nope").ok).toBe(false);
+  });
+});
+
+describe("POST /thinking", () => {
+  it("finishes a slow save before applying and broadcasting the next level", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "gg-thinking-"));
+    const restore = useFakeHome(home);
+    let release!: () => void;
+    const first = new Promise<void>((resolve) => (release = resolve));
+    let level: string | undefined;
+    const record = vi.fn(async () => {}).mockImplementationOnce(() => first);
+    const broadcast = vi.fn();
+    const ctx = {
+      selectionQueue: Promise.resolve(),
+      cwd: home,
+      paths: { settingsFile: path.join(home, ".gg", "settings.json") },
+      session: {
+        getState: () => ({ provider: PROVIDER, model: MODEL }),
+        getThinkingLevel: () => level,
+        setThinkingLevel: (next: string) => (level = next),
+        recordThinkingLevel: record,
+      },
+      broadcast,
+    } as unknown as SessionRouteContext;
+    const send = (value: string) => {
+      const res = { writeHead: vi.fn(), end: vi.fn() };
+      handleRunControlRoutes(
+        ctx,
+        request(JSON.stringify({ level: value })),
+        res as unknown as http.ServerResponse,
+        "/thinking",
+        "POST",
+      );
+      return res;
+    };
+    try {
+      const low = send("low");
+      await vi.waitFor(() => expect(record).toHaveBeenCalledOnce());
+      const high = send("high");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(level).toBe("low");
+      release();
+      await ctx.selectionQueue;
+      for (const res of [low, high])
+        expect(res.writeHead).toHaveBeenCalledWith(200, expect.anything());
+      expect(broadcast.mock.calls.map(([, data]) => data.thinkingLevel)).toEqual(["low", "high"]);
+      expect((await loadProjectModelPrefs(home))?.thinkingLevel).toBe("high");
+    } finally {
+      release();
+      await ctx.selectionQueue;
+      restore();
+      await fs.rm(home, { recursive: true, force: true });
+    }
   });
 });
 

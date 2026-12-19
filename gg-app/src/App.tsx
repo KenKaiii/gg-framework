@@ -84,6 +84,7 @@ import {
   workspaceProductName,
   type AgentState,
   type HistoryEntry,
+  type HistoryPreview,
   type WorkspaceMode,
   type ModelOption,
   type SlashCommand,
@@ -146,11 +147,12 @@ import { resumedQueue, withQueuedRows } from "./queued-bubble";
 import { keepShownRows, withLiveRows } from "./live-rows";
 import { mergeProofRows } from "./proof-items";
 import { LatestToolsContext, latestToolsId } from "./ToolActivity";
-import { WorkingLineSlot, type WorkingState } from "./WorkingLine";
+import { WorkingLineSlot, type WorkingLineProps, type WorkingState } from "./WorkingLine";
 import { useTaskActivity } from "./useTaskActivity";
 import { useKenMentor } from "./useKenMentor";
 import { useAutopilot } from "./useAutopilot";
-import { parseQueued, useAgentEvents } from "./useAgentEvents";
+import { parseRunProgress, runStepLabel } from "./task-activity";
+import { parsePlanProgress, parseQueued, useAgentEvents } from "./useAgentEvents";
 import { collectFloorAgents, type CritterGroup } from "./floor-agents";
 import { AsciiLane } from "./AsciiLane";
 import { DigitalSand } from "./DigitalSand";
@@ -657,6 +659,18 @@ function itemsFromHistory(
   return mergeModelSwitches(mergeProofRows(latestPrCards(rows)));
 }
 
+function previewWorkingLine(progress: HistoryPreview["progress"]): WorkingLineProps | null {
+  const run = parseRunProgress(progress?.runProgress);
+  if (!run) return null;
+  const { total, completed, steps } = parsePlanProgress(progress?.planProgress);
+  return {
+    startedAt: run.startedAt,
+    activity: runStepLabel(run.step),
+    updates: run.updates,
+    plan: total > 0 ? { done: completed.size, total, steps } : null,
+  };
+}
+
 function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const liveRegionRef = useRef<HTMLDivElement>(null);
@@ -670,6 +684,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     [],
   );
   const [items, updateItems] = useState<Item[]>([]);
+  const pendingPreview = useRef<Promise<HistoryPreview | null> | null>(null);
   // Until a session opening has settled (Infinity while it loads), its rows
   // land where they belong: nothing on screen is news yet, so nothing glides.
   const openSettleUntilRef = useRef(Infinity);
@@ -1044,6 +1059,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // reveal fully-formed in one pass instead of popping in piecemeal (cwd, git,
   // thinking, model each arriving separately would reflow the bar mid-load).
   const [hydrated, setHydrated] = useState(false);
+  // Display only: a preview must not enable the live session's controls.
+  const [previewLine, setPreviewLine] = useState<WorkingLineProps | null>(null);
   // While a switch loads the next session, the deck shown for the one being left
   // (see keepDeck): its rail and status line change once, when the next lands.
   const [frozenDeck, setFrozenDeck] = useState<{
@@ -1059,7 +1076,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [openingEmpty, setOpeningEmpty] = useState(false);
   // The restored session's chat is on screen from its preview (the splash can lift).
   const [bootShown, setBootShown] = useState(false);
-  const bootPreviewPending = useRef(false);
   // This window's code session while nothing's been sent in it: its file has no
   // messages yet, so no sidebar list has it once the window leaves.
   const unsentSession: ParkedSession | null =
@@ -1374,6 +1390,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   useLayoutEffect(() => {
     restoredRowsRef.current = items.length > 0;
     shownItemsRef.current = items;
+    // A ready frame can reconcile an empty transcript without actually adding a row.
+    if (items.length > 0) pendingPreview.current = null;
   }, [items]);
   // A long restore mounts its older rows a couple of frames late (useTailFirst).
   const tailPendingRef = useRef(false);
@@ -1723,6 +1741,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       update();
     });
   }, []);
+  const refreshCommandList = useCallback(() => {
+    const generation = hydrateGenerationRef.current;
+    void listCommands().then((cmds) => {
+      if (hydrateGenerationRef.current === generation && cmds.length > 0) setCommands(cmds);
+    });
+  }, []);
   const { handleEvent, pushItem, endStreamingText } = useAgentEvents({
     setItems,
     nextId,
@@ -1749,7 +1773,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     setQueuedCount,
     setQueuedMessages,
     setAttachments: clearAttachments,
-    setCommands,
+    refreshCommandList,
     setModels,
     stateRef,
     planDoneRef,
@@ -1786,6 +1810,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     setModelsFailed(false);
     try {
       await waitForReady();
+      if (hydrateGenerationRef.current !== generation) return;
       readyRef.current = true;
       // Retries: this is the only unprompted model load, and an empty list
       // disables the picker for the whole session (see loadModelsWithRetry).
@@ -1820,13 +1845,19 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           };
         });
       });
-      const [st, cmds, projectTasks, history] = await Promise.all([
-        session,
-        listCommands(),
-        // Project task list for the Tasks modal + nav button.
-        listTasks(),
-        listHistory(),
-      ]);
+      // A slow picker must not hold the transcript or controls. A live refresh wins the race.
+      function preload<T>(read: () => Promise<T[]>, set: React.Dispatch<SetStateAction<T[]>>) {
+        const initial: T[] = [];
+        set(initial);
+        void read().then((list) => {
+          if (hydrateGenerationRef.current !== generation || !list.length) return;
+          set((current) => (current === initial ? list : current));
+        });
+      }
+      const transcript = listHistory();
+      preload(listCommands, setCommands);
+      preload(listTasks, setProjectTasks);
+      const [st, history] = await Promise.all([session, transcript]);
       if (hydrateGenerationRef.current !== generation) return;
       // Everything the session brought, applied as one transition with the
       // reveal in `finally`: one commit (rows, state and chrome together, so
@@ -1855,13 +1886,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         } else {
           setConnectError("Couldn't read this session from the agent.");
         }
-        if (cmds.length > 0) setCommands(cmds);
-        setProjectTasks(projectTasks);
         void listSkills().then((list) => {
           if (hydrateGenerationRef.current === generation) setSkills(list);
         });
         const pendingShellRuns = Array.isArray(st?.pendingShellRuns) ? st.pendingShellRuns : [];
         void refreshShellTrust();
+        const shown = shownHistoryRef.current;
+        shownHistoryRef.current = null;
+        // A preview arriving during this read is history too, not a newly sent prompt.
+        const historyThrough = Math.max(liveAfter, shown?.through ?? 0);
         if (history.length > 0) {
           // A reader may already have scrolled up in the preview.
           if (!cachedViewRef.current) stickToBottomRef.current = true;
@@ -1878,12 +1911,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             .filter((t, i, a) => t.length > 0 && a[i - 1] !== t);
           // Already on screen from its preview, unchanged: keep those rows, so
           // nothing redraws (or moves) as the session finishes opening.
-          const shown = shownHistoryRef.current;
-          shownHistoryRef.current = null;
           const unchanged =
             shown !== null &&
             pendingShellRuns.length === 0 &&
-            JSON.stringify(shown) === JSON.stringify(history);
+            JSON.stringify(shown.history) === JSON.stringify(history);
           if (!unchanged) {
             const loaded = itemsFromHistory(history, pendingShellRuns);
             // A remembered view (another mode's session, say) the load starts the
@@ -1895,12 +1926,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             // header's tally starts again from it (see tallySource).
             if (!reuses) setTranscriptEpoch((epoch) => epoch + 1);
             setItems((prev) => {
-              const next = withLiveRows(loaded, prev, liveText, liveAfter);
+              const next = withLiveRows(loaded, prev, liveText, historyThrough);
               return keepView ? keepShownRows(next, prev) : next;
             });
           }
         } else if (cachedViewRef.current) {
-          setItems((prev) => withLiveRows([], prev, liveText, liveAfter));
+          setItems((prev) => withLiveRows([], prev, liveText, historyThrough));
         }
         // History rebuilds answered questions; only open ones need the live state.
         const openAsks = parseOpenAskPrompts(st?.openAskPrompts);
@@ -1947,11 +1978,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       // freezing one, so nothing on screen stutters as a session finishes opening.
       if (hydrateGenerationRef.current === generation) {
         // A late preview must not interrupt the pending history commit.
-        bootPreviewPending.current = false;
+        pendingPreview.current = null;
         startTransition(() => {
           setLiveFromId(lastIssuedId() + 1);
           setOpeningEmpty(false);
           setHydrated(true);
+          setPreviewLine(null);
           setFrozenDeck(null);
         });
       }
@@ -1970,14 +2002,30 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     [],
   );
   // The preview history on screen while its session opens, to compare with what loads.
-  const shownHistoryRef = useRef<readonly HistoryEntry[] | null>(null);
-  function showPreview(history: readonly HistoryEntry[]): void {
-    // React can replay an updater while opening. Allocate the row keys only once.
-    const preview = itemsFromHistory(history, []);
-    cachedViewRef.current = true;
-    shownHistoryRef.current = history;
-    setTranscriptEpoch((epoch) => epoch + 1);
-    setItems((prev) => (prev.length === 0 ? preview : prev));
+  const shownHistoryRef = useRef<{ history: readonly HistoryEntry[]; through: number } | null>(
+    null,
+  );
+  function trackPreview(preview: HistoryPreview): void {
+    shownHistoryRef.current = { history: preview.history, through: lastIssuedId() };
+    setPreviewLine(previewWorkingLine(preview.progress));
+  }
+  function showPendingPreview(read: Promise<HistoryPreview | null>, boot = false): void {
+    pendingPreview.current = read;
+    void read.then((preview) => {
+      if (pendingPreview.current !== read) return;
+      pendingPreview.current = null;
+      if (!preview) return;
+      if (!preview.history.length) {
+        if (!boot) setOpeningEmpty(true);
+        return;
+      }
+      const rows = itemsFromHistory(preview.history, []);
+      cachedViewRef.current = true;
+      trackPreview(preview);
+      setTranscriptEpoch((epoch) => epoch + 1);
+      setItems((prev) => (prev.length === 0 ? rows : prev));
+      if (boot) setBootShown(true);
+    });
   }
 
   // The event stream dropped and came back: what happened meanwhile (tool rows,
@@ -2037,13 +2085,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // superseded hydrate (project switch) is dropped.
   const refreshCommands = useCallback((): void => {
     const generation = hydrateGenerationRef.current;
-    void listCommands().then((cmds) => {
-      if (hydrateGenerationRef.current === generation && cmds.length > 0) setCommands(cmds);
-    });
+    refreshCommandList();
     void listSkills().then((list) => {
       if (hydrateGenerationRef.current === generation) setSkills(list);
     });
-  }, []);
+  }, [refreshCommandList]);
   // Roots added or removed mid-session (they arrive with the footer extras).
   const rootsKey = (state?.additionalRoots ?? []).join("\n");
   const rootsSeenRef = useRef(rootsKey);
@@ -2067,14 +2113,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           // Its chat shows as soon as the daemon can read it, before the
           // window's own session has started.
           const restored = target.sessionPath;
-          if (restored) {
-            bootPreviewPending.current = true;
-            void prefetchPreview(restored, target.cwd, false).then((history) => {
-              if (!history?.length || !bootPreviewPending.current) return;
-              showPreview(history);
-              setBootShown(true);
-            });
-          }
+          if (restored) showPendingPreview(prefetchPreview(restored, target.cwd, false), true);
         }
       })
       .finally(() => setRestoreChecked(true));
@@ -2090,12 +2129,18 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     if (!needsProject) void hydrate();
   }, [needsProject, hydrate, hydrateNonce]);
 
+  const refreshProjectTasks = useCallback((read: Promise<ProjectTask[]>) => {
+    const generation = hydrateGenerationRef.current;
+    void read.then((list) => {
+      if (hydrateGenerationRef.current === generation) setProjectTasks(list);
+    });
+  }, []);
   // Open Tasks in the deck, refreshing the list from the sidecar first so it
   // reflects any tasks the agent just added.
   const openTasks = useCallback(() => {
     setDeckPanel("todo");
-    void listTasks().then(setProjectTasks);
-  }, []);
+    refreshProjectTasks(listTasks());
+  }, [refreshProjectTasks]);
   const closeDeckPanel = useCallback(
     (id: DeckPanelId) => setDeckPanel((open) => (open === id ? null : open)),
     [],
@@ -2131,9 +2176,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     void runAllTasks();
   }, [closeDeckPanel]);
 
-  const handleDeleteTask = useCallback((id: string) => {
-    void deleteTask(id).then(setProjectTasks);
-  }, []);
+  const handleDeleteTask = useCallback(
+    (id: string) => refreshProjectTasks(deleteTask(id)),
+    [refreshProjectTasks],
+  );
 
   const { notes, handleNotesChange } = useProjectNotes(state?.cwd);
 
@@ -2180,7 +2226,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
 
   function onSelectModel(modelId: string, options?: { confirmPaid?: boolean }): void {
     if (state && modelId === state.model) return;
+    const generation = hydrateGenerationRef.current;
     void switchModel(modelId, options).then((res) => {
+      if (hydrateGenerationRef.current !== generation) return;
       if (isSwitchModelError(res)) {
         // The sidecar refuses with a reason worth reading ("Ollama isn't
         // running at …", "has no tool calling"). Show it — otherwise the
@@ -3461,7 +3509,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     streamLostRef.current = null;
     queueUpdateRef.current = null;
     hydrateGenerationRef.current++;
-    bootPreviewPending.current = false;
     // Keep only the outgoing folder's display data, never its live session or actions.
     const headers = projectHeaders.current;
     const outgoing = state ?? openingHead;
@@ -3493,7 +3540,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const cached =
       opts.preview ?? (nextSessionPath ? transcriptCache.recall(nextSessionPath) : undefined);
     cachedViewRef.current = cached !== undefined;
+    pendingPreview.current = null;
     shownHistoryRef.current = null;
+    setPreviewLine(null);
     openSettleUntilRef.current = Infinity;
     setOpeningEmpty(false);
     // Rows shown before the session loads are history, not news: none rise in,
@@ -3919,7 +3968,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     // Its chat is read alongside the switch, so Play comes in once, with its rows
     // already in place, instead of over the old session and then again empty.
     const preview = sessionPath
-      ? prefetchPreview(sessionPath, cwd, true)
+      ? prefetchPreview(sessionPath, cwd, true).then((p) => p?.history ?? null)
       : Promise.resolve<HistoryEntry[] | null>(null);
     return selectWorkspace("code", cwd, sessionPath)
       .then(async () => {
@@ -3941,7 +3990,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             sessionPath,
             history ? { preview: itemsFromHistory(history, []) } : {},
           );
-          if (history) shownHistoryRef.current = history;
+          if (history) trackPreview({ history });
           if (history?.length === 0) setOpeningEmpty(true);
         });
       })
@@ -4177,14 +4226,16 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       setShowPicker(false);
       setSettingsOpen(false);
     });
-    if (selfBusy && state?.cwd) {
-      // A fresh session in the same folder; the running one keeps going in
-      // the background (switching detaches it), so nothing waits on it.
+    // Both New buttons start from the last pick in the project, even from an older session.
+    const freshCode = workspaceMode === "code" && !state?.goal && !playOn && items.length > 0;
+    if ((selfBusy || freshCode) && state?.cwd) {
       const cwd = state.cwd;
       void selectWorkspace(workspaceMode, cwd, undefined, state.chatAgent ?? "general")
         .then(onProjectChosen)
         .catch((e: unknown) => {
           if (isSupersededSelection(e)) return;
+          // Rust has already retired the old session. Reconnect or show its retry screen.
+          onProjectChosen();
           toast(
             `Couldn't start a new session: ${e instanceof Error ? e.message : String(e)}`,
             "error",
@@ -4254,15 +4305,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       session.chatAgent ?? "general",
     );
     selecting.catch(() => {});
+    pendingPreview.current = null;
+    // Start the read during the click highlight, not a frame afterwards.
+    const cached = working ? undefined : transcriptCache.recall(sessionPath);
+    const read = cached ? null : prefetchPreview(sessionPath, project.path, working);
     await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
     if (switchingRef.current === id) {
       // A working session has moved on since this window showed it: only a fresh preview will do.
       const ahead = readyPreview(sessionPath, working);
-      const shown = ahead
-        ? itemsFromHistory(ahead, [])
-        : working
-          ? undefined
-          : transcriptCache.recall(sessionPath);
+      const shown = ahead ? itemsFromHistory(ahead.history, []) : cached;
       showScreen(() => {
         setWorkspaceMode(mode);
         setShowPicker(false);
@@ -4272,26 +4323,18 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           deferLoad: true,
           head: openingHeadOf(session, project),
         });
-        if (ahead) shownHistoryRef.current = ahead;
-        if (ahead?.length === 0) setOpeningEmpty(true);
+        if (ahead) trackPreview(ahead);
+        if (ahead?.history.length === 0) setOpeningEmpty(true);
         if (!shown) cachedViewRef.current = false;
         setLoadingView(sessionView(session));
       });
-      if (!shown) {
-        void prefetchPreview(sessionPath, project.path, working).then((history) => {
-          if (!history || switchingRef.current !== id) return;
-          if (history.length === 0) {
-            setOpeningEmpty(true);
-            return;
-          }
-          showPreview(history);
-        });
-      }
+      if (!shown && read) showPendingPreview(read);
     }
     try {
       await selecting;
     } catch (e) {
       // Still on the session it had (or a newer click's): load what's there.
+      if (switchingRef.current === id) pendingPreview.current = null;
       load();
       throw e;
     }
@@ -4940,10 +4983,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       // A click can still reuse the preview even when another hover cancels its rendering.
       const cancelled = () => intent !== warmIntent.current;
       void prefetchPreview(session.path, project.path, isWorking(session.status)).then(
-        (history) => {
-          if (!history || cancelled()) return;
+        (preview) => {
+          if (!preview || cancelled()) return;
           warmMarkdown(
-            history
+            preview.history
               .slice(-TAIL_FIRST_ROWS * 2)
               .filter((h) => h.role === "assistant" && h.text)
               .map((h) => h.text),
@@ -5345,7 +5388,24 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const sandPath = selected?.path ?? (state ? openSessionPath : openingHead?.sessionPath);
   const sandIdentity =
     (selected ?? state ?? openingHead)?.conversationId || (sandPath && sessionKey(sandPath));
-  const headStatus = !state && !hydrated ? (openingHead?.workingStatus ?? "idle") : selfStatus;
+  const openingLine = opening && !running ? previewLine : null;
+  const kenOnly = !running && !sending && kenWorking;
+  const workingLine: WorkingLineProps = openingLine ?? {
+    who: kenOnly ? "ken" : "gg",
+    startedAt: kenOnly ? kenRunStartTs : (barActivity.startedAt ?? runStartedAt),
+    state: workingState,
+    sending: running ? barActivity.startedAt === null : sending,
+    activity: reportMode === "code" && !playSkin ? barActivity.label : undefined,
+    updates: barActivity.updates,
+    plan:
+      workspaceMode === "code" && planTotal > 0
+        ? { done: Math.min(planDone.size, planTotal), total: planTotal, steps: planSteps }
+        : null,
+  };
+  const headStatus =
+    !state && !hydrated
+      ? (openingHead?.workingStatus ?? (openingLine ? "run" : "idle"))
+      : selfStatus;
   const headCwd = state ? state.cwd : openingHead?.cwd;
   const headChatAgent = state ? state.chatAgent : openingHead?.chatAgent;
   const folderName = headCwd?.split(/[\\/]/).filter(Boolean).pop() ?? null;
@@ -5730,30 +5790,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                         />
                       ) : (
                         <WorkingLineSlot
-                          active={running || sending || kenWorking}
+                          active={running || sending || kenWorking || openingLine !== null}
                           // Play's bubbles keep their time in their own foot: there the lane stays as air.
                           folded={tailHasTimeLane && !playSkin}
-                          who={!running && !sending && kenWorking ? "ken" : "gg"}
-                          startedAt={
-                            !running && !sending && kenWorking
-                              ? kenRunStartTs
-                              : (barActivity.startedAt ?? runStartedAt)
-                          }
-                          state={workingState}
-                          sending={running ? barActivity.startedAt === null : sending}
-                          activity={
-                            reportMode === "code" && !playSkin ? barActivity.label : undefined
-                          }
-                          updates={barActivity.updates}
-                          plan={
-                            workspaceMode === "code" && planTotal > 0
-                              ? {
-                                  done: Math.min(planDone.size, planTotal),
-                                  total: planTotal,
-                                  steps: planSteps,
-                                }
-                              : null
-                          }
+                          {...workingLine}
                         />
                       )}
                     </>
