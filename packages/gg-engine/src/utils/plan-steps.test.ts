@@ -170,6 +170,34 @@ describe("plan step display markers", () => {
     expect(stripDoneMarkers("Done `[DONE:6]` next")).toBe("Done next");
   });
 
+  it("unwraps multiple markers in the same code span", () => {
+    const text = "Before `[DONE:5] [DONE:6]` After";
+    expect(stripDoneMarkers(text)).toBe("Before After");
+    expect(segmentDisplayText(text, steps)).toEqual([
+      { kind: "text", text: "Before " },
+      { kind: "done", stepNum: 5, description: "" },
+      { kind: "done", stepNum: 6, description: "Ship the final response" },
+      { kind: "text", text: " After" },
+    ]);
+  });
+
+  it.each(["##", "-", "1.", ">"])("preserves line breaks before a streamed %s block", (prefix) => {
+    expect(stripDoneMarkers(`Intro\n\n${prefix} [DONE:2] Result`)).toBe(
+      `Intro\n\n${prefix} Result`,
+    );
+  });
+
+  it("keeps Markdown intact in both streaming text and completed step rows", () => {
+    const text = "**`[DONE:6]` Ship it.** Run `tests`.";
+    expect(stripDoneMarkers(text)).toBe("**Ship it.** Run `tests`.");
+    expect(segmentDisplayText(text, steps)).toEqual([
+      { kind: "done", stepNum: 6, description: "Ship the final response" },
+      { kind: "text", text: " **Ship it.** Run `tests`." },
+    ]);
+    expect(stripDoneMarkers("*Done. [DONE:6]*")).toBe("*Done.*");
+    expect(stripDoneMarkers("**[DONE:6]** `ready`")).toBe("`ready`");
+  });
+
   it("drops orphan-backtick fragments left by a wrapped DONE marker", () => {
     expect(segmentDisplayText("`[DONE:6]`\n\nStep 7 next", steps)).toEqual([
       { kind: "done", stepNum: 6, description: "Ship the final response" },

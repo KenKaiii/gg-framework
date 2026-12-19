@@ -26,6 +26,51 @@ describe("segmentDoneMarkers", () => {
     ]);
   });
 
+  it.each(["**", "__", "*", "_", "***", "~~"])("keeps %s on the prose at either edge", (mark) => {
+    const text = `${mark}Passed.${mark}`;
+    expect(segmentDoneMarkers(`${mark}[DONE:2] Passed.${mark}`)).toEqual([
+      { kind: "done", stepNum: 2 },
+      { kind: "text", text: ` ${text}` },
+    ]);
+    expect(segmentDoneMarkers(`${mark}Passed. [DONE:2]${mark}`)).toEqual([
+      { kind: "text", text: `${text} ` },
+      { kind: "done", stepNum: 2 },
+    ]);
+  });
+
+  it("hides formatting that wraps just the marker, not the next word", () => {
+    expect(segmentDoneMarkers("Before. **`[DONE:3]`** **After.**")).toEqual([
+      { kind: "text", text: "Before. " },
+      { kind: "done", stepNum: 3 },
+      { kind: "text", text: " **After.**" },
+    ]);
+  });
+
+  it("unwraps a group of markers without leaving backticks on either side", () => {
+    expect(segmentDoneMarkers("Before `[DONE:1] [DONE:2]` After")).toEqual([
+      { kind: "text", text: "Before " },
+      { kind: "done", stepNum: 1 },
+      { kind: "done", stepNum: 2 },
+      { kind: "text", text: " After" },
+    ]);
+  });
+
+  it("keeps adjacent code spans intact on both sides", () => {
+    expect(segmentDoneMarkers("`first`[DONE:1]`second`")).toEqual([
+      { kind: "text", text: "`first`" },
+      { kind: "done", stepNum: 1 },
+      { kind: "text", text: "`second`" },
+    ]);
+  });
+
+  it("moves consecutive markers out of bold text", () => {
+    expect(segmentDoneMarkers("**[DONE:2] [done:3] Passed.**")).toEqual([
+      { kind: "done", stepNum: 2 },
+      { kind: "done", stepNum: 3 },
+      { kind: "text", text: " **Passed.**" },
+    ]);
+  });
+
   // Regression: this mirrors TranscriptRow's real render path. A prior shared
   // global regex made hasDoneMarker advance lastIndex, causing segmentDoneMarkers
   // to skip the only marker and leak "[DONE:6]" into the prose verbatim.

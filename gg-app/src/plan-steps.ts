@@ -6,10 +6,19 @@
 
 export type DisplaySegment = { kind: "text"; text: string } | { kind: "done"; stepNum: number };
 
-const MARKER_PATTERN = "`?\\[DONE:(\\d+)\\]`?";
-
-function doneMarkerRegex(): RegExp {
-  return new RegExp(MARKER_PATTERN, "gi");
+// Move markers outside emphasis before splitting: **[DONE:2] Fixed.** → [DONE:2] **Fixed.**
+function alignDoneMarkers(text: string): string {
+  return (
+    text
+      // Match whole code spans so `one`[DONE:2]`two` keeps both pairs of backticks.
+      .replace(/`([^`\n]*)`/g, (span, body: string) =>
+        /^\s*(?:\[DONE:\d+\]\s*)+$/i.test(body) ? body : span,
+      )
+      .replace(/(?<!\S)(\*{1,3}|_{1,3}|~~)(\[DONE:\d+\](?:\s*\[DONE:\d+\])*)\1/gi, "$2")
+      .replace(/(?<!\S)(\*{1,3}|_{1,3}|~~)((?:\[DONE:\d+\]\s*)+)/gi, "$2$1")
+      .replace(/(?<=\S)([ \t]+\[DONE:\d+\])(\*{1,3}|_{1,3}|~~)(?!\S)/gi, "$2$1")
+      .replace(/^( {0,3}(?:#{1,6}|[-*+>]|\d+[.)])[ \t]+)(\[DONE:\d+\])[ \t]+(?=\S)/gim, "$2$1")
+  );
 }
 
 function hasRenderableText(text: string): boolean {
@@ -21,10 +30,11 @@ function hasRenderableText(text: string): boolean {
  * no letters/numbers (e.g. a stray backtick left by `[DONE:n]`) are dropped.
  * Returns a single text segment when there are no markers.
  */
-export function segmentDoneMarkers(text: string): DisplaySegment[] {
+export function segmentDoneMarkers(raw: string): DisplaySegment[] {
+  const text = alignDoneMarkers(raw);
   const segments: DisplaySegment[] = [];
   let lastIdx = 0;
-  for (const match of text.matchAll(doneMarkerRegex())) {
+  for (const match of text.matchAll(/\[DONE:(\d+)\]/gi)) {
     const idx = match.index ?? 0;
     const before = text.slice(lastIdx, idx);
     if (hasRenderableText(before)) segments.push({ kind: "text", text: before });
@@ -38,7 +48,7 @@ export function segmentDoneMarkers(text: string): DisplaySegment[] {
 
 /** True when the text contains at least one `[DONE:n]` marker. */
 export function hasDoneMarker(text: string): boolean {
-  return doneMarkerRegex().test(text);
+  return /\[DONE:\d+\]/i.test(text);
 }
 
 // Steps run in order, so `[DONE:n]` also covers earlier steps the model forgot
