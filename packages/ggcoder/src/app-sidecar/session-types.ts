@@ -4,7 +4,12 @@ import type { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-sess
 import type { ChatAgentId } from "../chat-agents/index.js";
 import type { ChildProcess } from "node:child_process";
 import type { RunOutcome } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
-import type { HfPullState, SessionPreviewProgress, WorkspaceMode } from "@kenkaiiii/gg-protocol";
+import type {
+  HfPullState,
+  SessionPreviewProgress,
+  SessionPreviewReadout,
+  WorkspaceMode,
+} from "@kenkaiiii/gg-protocol";
 import type { FixAllRunner } from "./fix-all-runner.js";
 import type { AskUserBridge } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
 import type { PlayCoderControl, PlayHint } from "./play-mail.js";
@@ -45,6 +50,7 @@ export interface SessionContext extends PlayCoderControl {
   /** Working right now: a run in progress, or a worker still on a task. */
   isBusy: () => boolean;
   previewProgress: () => SessionPreviewProgress | undefined;
+  previewReadout: () => SessionPreviewReadout;
   /** How the latest run ended; null before any run, or while one is in progress. */
   lastRunOutcome: () => RunOutcome | null;
   /**

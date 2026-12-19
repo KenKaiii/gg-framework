@@ -1,3 +1,4 @@
+import type { SessionPreviewReadout } from "./session.js";
 import type { ChatAgentId } from "./chat.js";
 
 /** A store a project or session was found in. `"ggcoder"` is persisted data; never rename it. */
@@ -31,6 +32,8 @@ export interface RecentSession {
    */
   createdMs?: number;
   messageCount: number;
+  /** First-paint footer. Absent from older sidecars and sessions with no known model. */
+  readout?: SessionPreviewReadout;
   /**
    * Which store this row came from. Absent means `ggcoder` — a session that is
    * already resumable as-is. A foreign value means `path` points at that tool's

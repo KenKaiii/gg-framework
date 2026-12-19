@@ -223,6 +223,67 @@ describe("opening a session", () => {
     expect(screen.getByRole("list", { name: "Plan steps" })).toBeTruthy();
   });
 
+  it.each(["running", "between calls", "ended during load"])(
+    "gives a running preview one time lane and keeps its command group live (%s)",
+    async (phase) => {
+      stubMotionQuery();
+      const sessionPath = "/s/commands.jsonl";
+      const startedAt = Date.now() - 90_000;
+      const runProgress = { startedAt, updates: [{ at: startedAt, now: "Checking the build" }] };
+      const command = {
+        id: "build-check",
+        name: "bash",
+        args: { command: "pnpm check" },
+        at: startedAt + 1000,
+        isError: false,
+      };
+      const history: HistoryEntry[] = [
+        row("Test the build"),
+        { ...row("Testing now", "assistant"), at: startedAt },
+        {
+          ...row("", "assistant"),
+          tools: {
+            calls: [
+              phase === "running" ? { ...command, running: true } : { ...command, result: "ok" },
+            ],
+            turnMs: 1000,
+          },
+        },
+      ];
+      if (phase === "between calls")
+        history.push({ ...row("Checking the results", "assistant"), at: startedAt + 2000 });
+      let release!: () => void;
+      const full = new Promise((resolve) => (release = () => resolve({ history })));
+      openSession((command) => {
+        if (command === "window_restore_target") return { ...state, sessionPath };
+        if (command === "agent_history_preview") return { history, progress: { runProgress } };
+        if (command === "agent_state")
+          return { ...state, sessionPath, running: phase !== "ended during load", runProgress };
+        if (command === "agent_history") return full;
+        return undefined;
+      });
+      const emit = sessionEvents();
+      render(<App />);
+      await screen.findByText("Checking the build", { selector: ".work-description" });
+      const final = () =>
+        document.querySelector(".tool-block .msg-time, .assistant-text .msg-time, .turn-worked");
+      expect(final()).toBeNull();
+      const tool = screen.getByText("pnpm check", { selector: ".tool-target" });
+      await act(async () => release());
+      if (phase === "ended during load") {
+        await screen.findByText("Worked for 1s · ran 1 command");
+        expect(document.querySelector(".tool-rows")).toBeNull();
+        return;
+      }
+      await screen.findByTitle("Stop the run");
+      expect(final()).toBeNull();
+      expect(document.querySelector(".tool-target")).toBe(tool);
+      act(() => emit({ type: "run_end", data: {} }));
+      expect(document.querySelector(".tool-rows")).toBeNull();
+      expect(final()).toBeTruthy();
+    },
+  );
+
   it("keeps preview rows and the reader's scroll when the full session arrives", async () => {
     const history = [row("Read here"), row("Original reply", "assistant")];
     const sessionPath = "/s/preview.jsonl";
@@ -711,13 +772,13 @@ describe("while a session switch lands", () => {
     };
   };
 
-  function twoProjects(answer: (command: string, args: unknown) => unknown): void {
+  function twoProjects(answer: (command: string, args: unknown) => unknown, dir = "/s"): void {
     openSession((command, args) => {
       const own = answer(command, args);
       if (own !== undefined) return own;
       switch (command) {
         case "window_restore_target":
-          return { mode: "code", cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+          return { mode: "code", cwd: "/p/alpha", sessionPath: `${dir}/a1.jsonl` };
         case "agent_projects":
           return {
             projects: projects.map((p) => ({
@@ -732,7 +793,7 @@ describe("while a session switch lands", () => {
             sessions: sessionsOf[(args as { cwd: string }).cwd]!.map((s) => ({
               id: s.id,
               conversationId: `root-${s.id}`,
-              path: `/s/${s.id}.jsonl`,
+              path: `${dir}/${s.id}.jsonl`,
               preview: s.preview,
               lastActiveDisplay: "now",
               lastActiveMs: Date.now(),
@@ -749,6 +810,59 @@ describe("while a session switch lands", () => {
   }
   const sidebarRow = (title: string): HTMLElement =>
     document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+
+  it("switches the draft and its attachment with the first rows, not the later session state", async () => {
+    const alpha = { ...state, cwd: "/p/alpha", sessionPath: "/drafts/a1.jsonl" };
+    const beta = { ...state, cwd: "/p/beta", sessionPath: "/drafts/b1.jsonl" };
+    const draft = "First line\nSecond line\nThird line";
+    let current = alpha;
+    let resume: (() => void) | undefined;
+    const send = vi.fn();
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        current = (args as { cwd: string }).cwd === beta.cwd ? beta : alpha;
+        return null;
+      }
+      if (command === "agent_prompt") return send();
+      if (command === "agent_history_preview" || command === "agent_history")
+        return { history: [row(current.cwd)] };
+      if (command === "agent_state") {
+        if (current === alpha && !resume) return alpha;
+        return new Promise((resolve) => (resume = () => resolve(current)));
+      }
+      return undefined;
+    }, "/drafts");
+    render(<App />);
+    await screen.findByText(alpha.cwd, { selector: ".user-msg" });
+    const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+    fireEvent.change(input, { target: { value: draft } });
+    fireEvent.paste(input, {
+      clipboardData: { files: [new File(["image"], "draft.png", { type: "image/png" })] },
+    });
+    await screen.findByLabelText("Remove draft.png");
+    fireEvent.click(sidebarRow("Beta work"));
+    await screen.findByText(beta.cwd, { selector: ".user-msg" });
+    expect(input.value).toBe("");
+    expect(screen.queryByLabelText("Remove draft.png")).toBeNull();
+    await waitFor(() => expect(resume).toBeTypeOf("function"));
+    await act(async () => resume!());
+    const first = resume;
+    fireEvent.click(sidebarRow("Alpha one"));
+    await waitFor(() => expect(resume).not.toBe(first));
+    expect(input.value).toBe(draft);
+    expect(screen.getByLabelText("Remove draft.png")).toBeTruthy();
+    const enhance = screen.getByRole("button", { name: "Enhance" });
+    expect(enhance.hasAttribute("inert")).toBe(true);
+    expect(enhance.querySelector(".enhance-text")?.textContent).toBe("Enhance");
+    expect(screen.getByTitle<HTMLButtonElement>("Send").disabled).toBe(true);
+    fireEvent.change(input, { target: { value: `${draft}!` } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => resume!());
+    expect(input.value).toBe(`${draft}!`);
+    expect(enhance.hasAttribute("inert")).toBe(false);
+    expect(screen.getByTitle<HTMLButtonElement>("Send").disabled).toBe(false);
+  });
 
   it.each([true, false])(
     "keeps the empty prompt steady and inactive during a switch (running: %s)",
@@ -775,11 +889,11 @@ describe("while a session switch lands", () => {
       if (running) await screen.findByTitle("Stop the run");
       else await screen.findByPlaceholderText(DOUBLE_CHECK_PROMPT);
       const input = screen.getByRole<HTMLTextAreaElement>("combobox");
-      const before = input.placeholder;
       fireEvent.click(sidebarRow("Beta work"));
       await waitFor(() => expect(finish).toBeDefined());
-      expect(input.placeholder).toBe(before);
-      const key = screen.getByTitle<HTMLButtonElement>(running ? "Stop the run" : "Send");
+      expect(input.placeholder).toBe(DOUBLE_CHECK_PROMPT);
+      const key = screen.getByTitle<HTMLButtonElement>("Send");
+      expect(key.dataset.armed).toBe("true");
       expect(key.hasAttribute("inert")).toBe(true);
       fireEvent.click(key);
       fireEvent.keyDown(input, { key: "Enter" });
@@ -792,6 +906,327 @@ describe("while a session switch lands", () => {
       expect(action).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ["running", "Stop the run"],
+    ["kenRunning", "Stop Ken"],
+    ["reviewPending", "Stop the run"],
+  ])("shows the right inert Stop action while %s history loads", async (activity, title) => {
+    stubMotionQuery();
+    setDoubleCheck(true);
+    onTestFinished(() => setDoubleCheck(false));
+    const cancel = vi.fn(() => null);
+    let selected = false;
+    let finish!: () => void;
+    twoProjects((command) => {
+      if (command === "select_project") {
+        selected = true;
+        return null;
+      }
+      if (command === "agent_cancel" || command === "agent_ken_cancel") return cancel();
+      if (command === "agent_history" && selected)
+        return new Promise((resolve) => (finish = () => resolve({ history: [] })));
+      if (command === "agent_state")
+        return selected
+          ? { ...state, cwd: "/p/beta", sessionPath: "/s/b1.jsonl", [activity]: true }
+          : { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+      return undefined;
+    });
+    render(<App />);
+    const input = await screen.findByPlaceholderText<HTMLTextAreaElement>(DOUBLE_CHECK_PROMPT);
+    fireEvent.click(sidebarRow("Beta work"));
+    const stop = await screen.findByTitle(title);
+    expect(stop.hasAttribute("inert")).toBe(true);
+    expect(input.placeholder).not.toBe(DOUBLE_CHECK_PROMPT);
+    fireEvent.keyDown(input, { key: "Escape" });
+    await act(async () => finish());
+    await waitFor(() => expect(stop.hasAttribute("inert")).toBe(false));
+    expect(screen.getByTitle(title)).toBe(stop);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("returns a late failed send to its original draft while the next history loads", async () => {
+    let current = "/p/alpha";
+    let rejectSend!: (error: Error) => void;
+    let finish!: () => void;
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        current = (args as { cwd: string }).cwd;
+        return null;
+      }
+      const beta = current === "/p/beta";
+      if (command === "agent_state")
+        return { ...state, cwd: current, sessionPath: `/failed/${beta ? "b1" : "a1"}.jsonl` };
+      if (command === "agent_prompt") return new Promise((_, reject) => (rejectSend = reject));
+      if (command === "agent_history" && beta)
+        return new Promise((resolve) => (finish = () => resolve({ history: [row("Beta")] })));
+      if (command === "agent_history") return { history: [row("Alpha")] };
+      return undefined;
+    }, "/failed");
+    render(<App />);
+    await screen.findByText("Alpha", { selector: ".user-msg" });
+    const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+    fireEvent.change(input, { target: { value: "Alpha only" } });
+    fireEvent.paste(input, {
+      clipboardData: { files: [new File(["image"], "alpha.png", { type: "image/png" })] },
+    });
+    await screen.findByLabelText("Remove alpha.png");
+    fireEvent.click(screen.getByTitle("Send"));
+    await waitFor(() => expect(rejectSend).toBeTypeOf("function"));
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(finish).toBeTypeOf("function"));
+    await act(async () => rejectSend(new Error("not delivered")));
+    expect(input.value).toBe("");
+    expect(screen.queryByLabelText("Remove alpha.png")).toBeNull();
+    expect(screen.queryByText("Your message wasn't sent")).toBeNull();
+    await act(async () => finish());
+    fireEvent.click(sidebarRow("Alpha one"));
+    await waitFor(() => expect(input.value).toBe("Alpha only"));
+    expect(screen.getByLabelText("Remove alpha.png")).toBeTruthy();
+  });
+
+  it("does not replace the new draft with an enhancement from the session just left", async () => {
+    stubMotionQuery();
+    let finish!: () => void;
+    vi.spyOn(agent, "enhancePrompt").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({ enhanced: "Old result", segments: [{ kind: "text", text: "Old result" }] });
+        }),
+    );
+    let path = "/enhance/a1.jsonl";
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        path = (args as { sessionPath: string }).sessionPath;
+        return null;
+      }
+      if (command === "agent_state")
+        return {
+          ...state,
+          sessionPath: path,
+          cwd: path.endsWith("b1.jsonl") ? "/p/beta" : "/p/alpha",
+        };
+      return undefined;
+    }, "/enhance");
+    render(<App />);
+    await waitFor(() =>
+      expect(document.querySelector(".deck-rail")?.hasAttribute("inert")).toBe(false),
+    );
+    const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+    fireEvent.change(input, { target: { value: "original" } });
+    fireEvent.click(screen.getByLabelText("Enhance"));
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(head().title).toBe("Beta work"));
+    expect(input.readOnly).toBe(false);
+    fireEvent.change(input, { target: { value: "new draft" } });
+    await act(async () => finish());
+    expect(input.value).toBe("new draft");
+    expect(screen.queryByLabelText("Enhancing…")).toBeNull();
+  });
+
+  it("uses the listed model and meters on a cold click without waiting for a single request", async () => {
+    const readout = {
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      modelName: "Claude Sonnet 5.5",
+      thinkingLevel: "high",
+      supportedThinkingLevels: ["low", "high"],
+      contextWindow: 1000,
+      contextTokens: 270,
+      planMode: false,
+    };
+    let selected = false;
+    let select!: () => void;
+    let finish!: () => void;
+    let loadModels!: () => void;
+    twoProjects((command, args) => {
+      if (command === "agent_sessions" && (args as { cwd: string }).cwd === "/p/beta") {
+        return {
+          sessions: [
+            {
+              id: "b1",
+              path: "/indexed/b1.jsonl",
+              preview: "Beta work",
+              messageCount: 2,
+              lastActiveDisplay: "now",
+              readout,
+            },
+          ],
+          hasMore: false,
+        };
+      }
+      if (command === "select_project") {
+        selected = true;
+        return new Promise((resolve) => {
+          select = () => resolve(null);
+        });
+      }
+      if (command === "agent_history_preview") return new Promise(() => {});
+      if (command === "agent_state")
+        return selected
+          ? {
+              ...state,
+              ...readout,
+              cwd: "/p/beta",
+              sessionPath: "/indexed/b1.jsonl",
+              contextTokens: 280,
+            }
+          : {
+              ...state,
+              cwd: "/p/alpha",
+              sessionPath: "/indexed/a1.jsonl",
+              contextWindow: 1000,
+              contextTokens: 50,
+            };
+      if (command === "agent_models" && selected)
+        return new Promise((resolve) => {
+          loadModels = () =>
+            resolve({
+              models: [{ id: readout.model, name: readout.modelName, provider: readout.provider }],
+            });
+        });
+      if (command === "agent_history" && selected)
+        return new Promise((resolve) => {
+          finish = () => resolve({ history: [row("Beta work")] });
+        });
+      return undefined;
+    }, "/indexed");
+    render(<App />);
+    const meter = await screen.findByRole("meter", { name: "Context" });
+    const model = document.querySelector<HTMLElement>(".model-key")!;
+    const rail = model.closest(".deck-rail")!;
+    await waitFor(() => expect(rail.hasAttribute("inert")).toBe(false));
+    const checkLabel = () => {
+      expect(document.querySelector(".model-key")).toBe(model);
+      expect(model.style.visibility).not.toBe("hidden");
+      expect(model.querySelector(".well")?.textContent).toBe("Sonnet 5.5");
+      expect(model.querySelector(".model-effort")?.textContent).toBe("High");
+      expect(screen.getByRole("meter", { name: "Context" })).toBe(meter);
+    };
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(head().title).toBe("Beta work"));
+    checkLabel();
+    expect(meter.getAttribute("aria-valuenow")).toBe("27");
+    await act(async () => select());
+    await waitFor(() => expect(meter.getAttribute("aria-valuenow")).toBe("28"));
+    checkLabel();
+    await act(async () => finish());
+    await waitFor(() => expect(rail.hasAttribute("inert")).toBe(false));
+    checkLabel();
+    await act(async () => loadModels());
+    checkLabel();
+  });
+
+  it("keeps a session's readout when returning before its history ever finished", async () => {
+    let path = "/interrupted/a1.jsonl";
+    let openCount = 0;
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        path = (args as { sessionPath: string }).sessionPath;
+        if (path.endsWith("b1.jsonl") && ++openCount === 2) return new Promise(() => {});
+        return null;
+      }
+      if (command === "agent_state")
+        return {
+          ...state,
+          sessionPath: path,
+          cwd: path.endsWith("b1.jsonl") ? "/p/beta" : "/p/alpha",
+          model: path.endsWith("b1.jsonl") ? "beta-model" : "alpha-model",
+        };
+      if (command === "agent_history" && path.endsWith("b1.jsonl")) return new Promise(() => {});
+      return undefined;
+    }, "/interrupted");
+    render(<App />);
+    await screen.findByText("alpha-model");
+    fireEvent.click(sidebarRow("Beta work"));
+    const model = await screen.findByText("beta-model");
+    expect(model.closest("[inert]")).not.toBeNull();
+    fireEvent.click(sidebarRow("Alpha one"));
+    await screen.findByText("alpha-model");
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(head().title).toBe("Beta work"));
+    expect(screen.getByText("beta-model")).toBe(model);
+  });
+
+  it("paints the destination footer before selection, then uses live state before history", async () => {
+    const alpha = {
+      ...state,
+      cwd: "/p/alpha",
+      sessionPath: "/rail/a1.jsonl",
+      contextWindow: 1000,
+      contextTokens: 70,
+      isGitRepo: true,
+      gitBranch: "alpha-only",
+    };
+    const readout = {
+      provider: "anthropic",
+      model: "beta-model",
+      thinkingLevel: "high",
+      supportedThinkingLevels: ["low", "high"],
+      planMode: true,
+      contextWindow: 1000,
+      contextTokens: 340,
+    };
+    const beta = {
+      ...state,
+      ...readout,
+      cwd: "/p/beta",
+      sessionPath: "/rail/b1.jsonl",
+      contextTokens: 350,
+      isGitRepo: true,
+      gitBranch: "beta-only",
+    };
+    let current = alpha;
+    let select!: () => void;
+    let history!: () => void;
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        current = (args as { cwd: string }).cwd === beta.cwd ? beta : alpha;
+        return new Promise((resolve) => {
+          select = () => resolve(null);
+        });
+      }
+      if (command === "agent_state") return current;
+      if (command === "agent_history_preview")
+        return (args as { path: string }).path === beta.sessionPath
+          ? { history: [row("Beta work")], readout }
+          : { history: [row("Alpha one")] };
+      if (command === "agent_history" && current === beta)
+        return new Promise((resolve) => {
+          history = () => resolve({ history: [row("Beta work")] });
+        });
+      return undefined;
+    }, "/rail");
+    render(<App />);
+    const meter = await screen.findByRole("meter", { name: "Context" });
+    const rail = document.querySelector(".deck-rail")!;
+    const model = rail.querySelector(".model-key")!;
+    await waitFor(() => expect(rail.hasAttribute("inert")).toBe(false));
+    expect(model.textContent).toContain(alpha.model);
+    fireEvent.click(sidebarRow("Beta work"));
+    await waitFor(() => expect(head().title).toBe("Beta work"));
+    expect(rail.hasAttribute("inert")).toBe(true);
+    expect(model.textContent).toContain("beta-model");
+    expect(model.textContent).toContain("High");
+    expect(rail.textContent).toContain("Plan mode");
+    expect(rail.textContent).not.toContain("alpha-only");
+    expect(meter.getAttribute("aria-valuenow")).toBe("34");
+    await act(async () => select());
+    await waitFor(() => expect(meter.getAttribute("aria-valuenow")).toBe("35"));
+    expect(rail.textContent).toContain("beta-only");
+    expect(rail.hasAttribute("inert")).toBe(true);
+    await act(async () => history());
+    await waitFor(() => expect(rail.hasAttribute("inert")).toBe(false));
+    fireEvent.click(sidebarRow("Alpha one"));
+    await waitFor(() => expect(head().title).toBe("Alpha one"));
+    expect(rail.hasAttribute("inert")).toBe(true);
+    expect(rail.textContent).toContain("alpha-only");
+    expect(rail.textContent).not.toContain("Plan mode");
+    expect(model.textContent).toContain(alpha.model);
+    expect(meter.getAttribute("aria-valuenow")).toBe("7");
+    await act(async () => select());
+  });
 
   it("keeps the original title and one row when a compacted session changes files again", async () => {
     const reports: string[] = [];
@@ -928,6 +1363,8 @@ describe("while a session switch lands", () => {
 
   it("shows a working session's status with its title, not a second paint after it loads", async () => {
     stubMotionQuery();
+    setDoubleCheck(true);
+    onTestFinished(() => setDoubleCheck(false));
     const target = { cwd: "/p/beta", sessionPath: "/s/b1.jsonl" };
     vi.spyOn(agent, "listBackgroundSessions").mockResolvedValue([
       { ...target, sessionId: "b1", mode: "code", chatAgent: "general", title: "Beta work" },
@@ -953,9 +1390,15 @@ describe("while a session switch lands", () => {
     await waitFor(() => expect(finish).toBeTypeOf("function"));
     const mark = document.querySelector('.head-title [data-status="run"]');
     expect(mark).toBeTruthy();
+    const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+    expect(input.placeholder).toBe("Ask anything, @ to mention, / for commands");
+    const stop = screen.getByTitle("Stop the run");
+    expect(stop.hasAttribute("inert")).toBe(true);
     expect(head().title).toBe("Beta work");
     await act(async () => finish());
-    await screen.findByTitle("Stop the run");
+    await waitFor(() => expect(stop.hasAttribute("inert")).toBe(false));
+    expect(screen.getByTitle("Stop the run")).toBe(stop);
+    expect(input.placeholder).toBe("Ask anything, @ to mention, / for commands");
     expect(document.querySelector('.head-title [data-status="run"]')).toBe(mark);
   });
 
@@ -1231,7 +1674,7 @@ describe("while a session switch lands", () => {
         return null;
       }
       if (command === "agent_state") {
-        const now = { ...state, ...open };
+        const now = { ...state, ...open, model: open.sessionTitle };
         if (open.sessionPath !== "/s/b1.jsonl") return now;
         return new Promise((resolve) => (releaseBeta = () => resolve(now)));
       }
@@ -1250,5 +1693,8 @@ describe("while a session switch lands", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(head()).toEqual({ folder: "alpha", title: "Alpha two" });
+    const model = document.querySelector(".model-key")!;
+    expect(model.textContent).not.toContain("Beta work");
+    expect(model.textContent).not.toContain("Alpha one");
   });
 });

@@ -618,7 +618,7 @@
 .enhance-key:not([data-visible]) {
   display: none;
 }
-.enhance-key[data-visible] {
+.enhance-key[data-visible]:not([data-restored]) {
   animation: fade-in var(--dur-pop-in) var(--ease-out) backwards;
 }
 .enhance-key.enhancing {
@@ -643,7 +643,7 @@
    while it works. Only where it can move and colours are the app's own:
    clipped text would vanish in forced colours. */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .enhance-text {
+  .enhance-key:not([data-restored]) .enhance-text {
     /* Three label-widths wide, the coral in the middle one: at either end of
        the sweep only plain ink is over the label. */
     background: linear-gradient(
@@ -705,6 +705,12 @@
   opacity: 1;
   transform: none;
   transition-delay: 140ms;
+}
+/* A switch restores the key, it isn't starting or stopping a run. */
+.deck-rail[inert] .uring-arc,
+.deck .send-key[inert],
+.deck .send-key[inert] .sk {
+  transition: none;
 }
 .sk-fly {
   color: var(--heat);

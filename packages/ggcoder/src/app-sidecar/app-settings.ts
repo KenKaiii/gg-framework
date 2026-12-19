@@ -7,18 +7,9 @@ import {
   SettingsManager,
   type Settings,
 } from "@kenkaiiii/gg-engine/internal/core/settings-manager.js";
-import {
-  getModel,
-  log,
-  parseLocalModelId,
-  withFileLock,
-  withoutPaidTier,
-} from "@kenkaiiii/gg-core";
-import {
-  APP_MARKER_CUSTOM_KIND,
-  type AppMarkerPayload,
-  type SessionManager,
-} from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { log, withFileLock, withoutPaidTier } from "@kenkaiiii/gg-core";
+import type { RecordedModel } from "@kenkaiiii/gg-engine/internal/core/session-model.js";
+export { sessionModelPrefs } from "@kenkaiiii/gg-engine/internal/core/session-model.js";
 import { atomicWrite } from "@kenkaiiii/gg-engine/internal/core/session-storage.js";
 
 export const ALL_PROVIDERS: Provider[] = [
@@ -48,49 +39,7 @@ export const ALL_PROVIDERS: Provider[] = [
 // app's preferences never collide with the CLI's.
 
 // Starting point for new conversations, not a live session's selection.
-export interface ProjectModelPrefs {
-  provider: Provider;
-  model: string;
-  thinkingEnabled?: boolean;
-  thinkingLevel?: ThinkingLevel;
-}
-
-// The header is the starting pick. Later switches are recorded even before the first prompt.
-export function sessionModelPrefs(
-  checkpoint: Awaited<ReturnType<SessionManager["load"]>>,
-): ProjectModelPrefs | undefined {
-  const { header, entries } = checkpoint;
-  let provider: unknown = header.provider;
-  let model: unknown = header.model;
-  let level: unknown = header.thinkingLevel;
-  for (const entry of entries) {
-    if (entry.type === "thinking_level_change") {
-      level = entry.level === "off" ? null : entry.level;
-    } else if (entry.type === "model_change") {
-      provider = entry.provider;
-      model = entry.model;
-    } else if (entry.type === "custom" && entry.kind === APP_MARKER_CUSTOM_KIND) {
-      const marker = entry.data as Partial<AppMarkerPayload> | null;
-      if (marker?.kind !== "model_switch" || typeof marker.data?.to !== "string") continue;
-      model = marker.data.to;
-      provider = marker.data.provider;
-    }
-  }
-  if (typeof model !== "string") return undefined;
-  const safe = withoutPaidTier(model);
-  const owner = parseLocalModelId(safe) ? "local" : getModel(safe)?.provider;
-  if (!owner || owner !== provider) return undefined;
-  const prefs: ProjectModelPrefs = { provider: owner, model: safe };
-  if (level === null) prefs.thinkingEnabled = false;
-  else if (
-    typeof level === "string" &&
-    ["low", "medium", "high", "xhigh", "max", "ultra"].includes(level)
-  ) {
-    prefs.thinkingEnabled = true;
-    prefs.thinkingLevel = level as ThinkingLevel;
-  }
-  return prefs;
-}
+export type ProjectModelPrefs = RecordedModel;
 
 export interface AppSettings {
   /** Folder new projects are created inside. Defaults to ~/gg-projects. */

@@ -224,6 +224,23 @@ export interface SubscriptionUsageWindow {
   resetsAt?: number;
 }
 
+// Display only: a preview never enables the session's controls.
+export interface SessionPreviewReadout {
+  provider: string;
+  model: string;
+  /** Friendly name before the picker loads. Older sidecars supply only the id. */
+  modelName?: string;
+  thinkingLevel: string | null;
+  supportedThinkingLevels: readonly string[];
+  planMode: boolean;
+  // Only live previews know which Stop action to show. Older sidecars omit these.
+  running?: boolean;
+  kenRunning?: boolean;
+  reviewPending?: boolean;
+  contextTokens: number;
+  contextWindow: number;
+}
+
 // Optional on history previews: only a live Code session has progress to show.
 export interface SessionPreviewProgress {
   runProgress: RunProgress;

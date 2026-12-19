@@ -17,11 +17,13 @@ const keyOf = (a: PendingAttachment): string => String(a.id);
  */
 export function AttachmentBar({
   attachments,
+  restoring,
   onRemove,
   onOpenImage,
   sendCount = 0,
 }: {
   attachments: PendingAttachment[];
+  restoring?: boolean;
   onRemove: (id: number) => void;
   /** Open an image chip's preview (a data URL) in the default image viewer. */
   onOpenImage: (previewUrl: string, from: HTMLElement) => void;
@@ -34,7 +36,14 @@ export function AttachmentBar({
   const barRef = useRef<HTMLDivElement>(null);
   // Measure on mount (enter grows to this height) and again when the bar starts
   // leaving (exit folds from it).
-  useLayoutEffect(() => pinSize(barRef.current), [barLeaving, empty]);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    pinSize(bar);
+    // Restoring a draft isn't adding a file: don't grow it over the new chat.
+    if (restoring && bar) {
+      for (const animation of bar.getAnimations?.({ subtree: true }) ?? []) animation.finish();
+    }
+  }, [barLeaving, empty, restoring]);
 
   if (empty) return null;
   return (

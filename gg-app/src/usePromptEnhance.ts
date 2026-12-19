@@ -22,6 +22,7 @@ export function usePromptEnhance({
   enhancement,
   setEnhancement,
   hydrated,
+  sessionEpoch,
   slashOpen,
   mentionOpen,
   scheduleDraft,
@@ -36,6 +37,7 @@ export function usePromptEnhance({
   enhancement: Enhancement;
   setEnhancement: Dispatch<SetStateAction<Enhancement>>;
   hydrated: boolean;
+  sessionEpoch?: RefObject<number>;
   slashOpen: boolean;
   mentionOpen: boolean;
   scheduleDraft: boolean;
@@ -61,32 +63,26 @@ export function usePromptEnhance({
   async function runEnhance(): Promise<void> {
     const draft = input.trim();
     if (!draft || enhancing) return;
+    const epoch = sessionEpoch?.current;
     setEnhancing(true);
 
     const reduced =
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    if (reduced) {
-      try {
-        applyEnhanceResult(await enhancePrompt(draft));
-      } catch (err) {
-        toast(err instanceof Error ? err.message : String(err), "error");
-      } finally {
-        setEnhancing(false);
-      }
-      return;
-    }
-
-    // Start the dissolve immediately (newText null), then flip to decode when the
-    // enhancer returns. applyEnhanceResult + cleanup run in the animation's
-    // onDone so the text never pops in before the decode settles.
-    setEnhanceAnim({ oldText: draft, newText: null });
+    if (!reduced) setEnhanceAnim({ oldText: draft, newText: null });
     try {
       const r = await enhancePrompt(draft);
+      if (sessionEpoch?.current !== epoch) return;
+      if (reduced) {
+        applyEnhanceResult(r);
+        setEnhancing(false);
+        return;
+      }
       pendingEnhanceRef.current = r;
       setEnhanceAnim((a) => (a ? { ...a, newText: r.enhanced } : null));
     } catch (err) {
+      if (sessionEpoch?.current !== epoch) return;
       toast(err instanceof Error ? err.message : String(err), "error");
       setEnhanceAnim(null);
       setEnhancing(false);

@@ -3,6 +3,9 @@ import { createReadStream, realpathSync } from "node:fs";
 import readline from "node:readline";
 import os from "node:os";
 import path from "node:path";
+import type { Message } from "@kenkaiiii/gg-ai";
+import { estimateMessageTokens } from "./compaction/token-estimator.js";
+import { SessionModelReader, savedReadout } from "./session-model.js";
 import { getAppPaths } from "../config.js";
 import { encodeCwd, stripExtendedLengthPrefix } from "./encode-cwd.js";
 import { getUserSessionPrompt } from "./session-preview.js";
@@ -837,14 +840,24 @@ export async function listRecentSessions(
   return kept
     .sort((x, y) => y.lastActiveMs - x.lastActiveMs)
     .slice(0, limit)
-    .map((session) => ({
-      ...session,
-      lastActiveDisplay: formatRelativeTime(session.lastActiveMs),
-    }));
+    .map(({ recorded, activeContextTokens, ...session }) => {
+      // Re-resolve the catalog on each listing, not when the index was written.
+      const reader = new SessionModelReader();
+      if (recorded) reader.add({ type: "session", ...recorded });
+      const prefs = reader.result();
+      return {
+        ...session,
+        ...(prefs ? { readout: savedReadout(prefs, activeContextTokens) } : {}),
+        lastActiveDisplay: formatRelativeTime(session.lastActiveMs),
+      };
+    });
 }
 
 /** A parsed session as the index keeps it: its time is shown relative to now, so not stored. */
-type RecentSummary = Omit<ParsedRecentSession, "lastActiveDisplay">;
+type RecentSummary = Omit<ParsedRecentSession, "lastActiveDisplay" | "readout"> & {
+  recorded: { provider: string; model: string; thinkingLevel: string | null } | null;
+  activeContextTokens: number;
+};
 
 const recentIndexes = new Map<string, SessionSummaryIndex<RecentSummary>>();
 function recentIndex(dir: string): SessionSummaryIndex<RecentSummary> {
@@ -880,6 +893,15 @@ function isRecentSummary(value: unknown, directory: string): value is RecentSumm
     typeof v.lastActiveMs === "number" &&
     // Required, so entries cached before it existed are parsed again once.
     typeof v.createdMs === "number" &&
+    Number.isFinite(v.activeContextTokens) &&
+    (v.recorded === null ||
+      (typeof v.recorded === "object" &&
+        "provider" in v.recorded &&
+        typeof v.recorded.provider === "string" &&
+        "model" in v.recorded &&
+        typeof v.recorded.model === "string" &&
+        "thinkingLevel" in v.recorded &&
+        (v.recorded.thinkingLevel === null || typeof v.recorded.thinkingLevel === "string"))) &&
     typeof v.messageCount === "number" &&
     (v.lastRun === undefined || LAST_RUNS.has(v.lastRun))
   );
@@ -1147,6 +1169,10 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
     // last run ended, for the sidebar's mark.
     let lastRun: RecentSession["lastRun"];
     let openRun: number | null = null;
+    const model = new SessionModelReader();
+    let activeContextTokens = 0;
+    let leaf: string | undefined;
+    const branch = new Map<string, { parent?: string | null; tokens: number }>();
 
     try {
       for await (const line of rl) {
@@ -1155,6 +1181,8 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
           const entry = JSON.parse(line) as {
             type?: string;
             id?: string;
+            parentId?: string | null;
+            leafId?: string | null;
             conversationId?: string;
             preview?: unknown;
             timestamp?: string;
@@ -1163,9 +1191,11 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
             kind?: string;
             data?: { version?: number; generation?: number; outcome?: unknown };
           };
+          if (!valid || entry.type !== "session") model.add(entry);
           if (!valid) {
             if (entry.type !== "session") return null;
             valid = true;
+            if (typeof entry.leafId === "string" && entry.leafId) leaf = entry.leafId;
             id = entry.id ?? "";
             conversationId = entry.conversationId ?? id;
             if (typeof entry.preview === "string") {
@@ -1177,6 +1207,12 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
             }
             continue;
           }
+          const tokens =
+            entry.type === "message" && entry.message && entry.message.role !== "system"
+              ? estimateMessageTokens(entry.message as Message)
+              : 0;
+          if (!leaf) activeContextTokens += tokens;
+          else if (entry.id) branch.set(entry.id, { parent: entry.parentId, tokens });
           if (entry.type === "custom" && entry.data?.version === 1) {
             const generation = entry.data.generation;
             if (entry.kind === "run_started" && typeof generation === "number") {
@@ -1213,9 +1249,26 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
       rl.close();
       close();
     }
+    // Follow only the active branch, retaining counts rather than whole messages.
+    while (leaf) {
+      const node = branch.get(leaf);
+      if (!node) break;
+      branch.delete(leaf);
+      activeContextTokens += node.tokens;
+      leaf = node.parent ?? undefined;
+    }
+    const prefs = model.result();
     return valid
       ? {
           id,
+          recorded: prefs
+            ? {
+                provider: prefs.provider,
+                model: prefs.model,
+                thinkingLevel: prefs.thinkingLevel ?? null,
+              }
+            : null,
+          activeContextTokens,
           conversationId: conversationId || id,
           path: resolvedPath,
           preview: label || headerPreview || preview,

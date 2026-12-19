@@ -1801,7 +1801,7 @@ html.pin-grabbing * {
   color: var(--text-muted);
   opacity: 1;
 }
-.deck .inputrow .send-key:disabled:not(.icon-circle-stop) {
+.deck .inputrow .send-key:disabled:not(.icon-circle-stop, [data-armed]) {
   background: var(--text-muted);
   color: var(--field-solid);
   opacity: 0.65;
@@ -1833,6 +1833,10 @@ html.pin-grabbing * {
   color: var(--text-dim);
 }
 /* Something to send: the key goes coral. A Stop, or an empty box, stays grey. */
+.deck .inputrow .send-key[inert][data-armed] {
+  opacity: 1;
+}
+.deck .inputrow .send-key[inert][data-armed],
 .deck .icon-circle-primary:not(:disabled):not(.icon-circle-stop),
 .deck .icon-circle-primary:not(:disabled):not(.icon-circle-stop):hover {
   background: var(--heat);

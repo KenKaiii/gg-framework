@@ -21,7 +21,7 @@ async function savedSession(): Promise<{ sessionsDir: string; cwd: string; file:
   const sessionsDir = path.join(root, "sessions");
   const cwd = path.join(root, "project");
   const manager = new SessionManager(sessionsDir);
-  const session = await manager.create(cwd, "anthropic", "claude-sonnet-5");
+  const session = await manager.create(cwd, "anthropic", "claude-sonnet-5-5");
   let parentId: string | null = null;
   for (const [i, message] of [
     { role: "user", content: "what's in here?" },
@@ -45,6 +45,13 @@ describe("readHistorySource", () => {
     const { sessionsDir, cwd, file } = await savedSession();
     const source = await readHistorySource(file, cwd, sessionsDir);
     expect(source).not.toBeNull();
+    expect(source?.readout).toMatchObject({
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      supportedThinkingLevels: expect.arrayContaining(["high"]),
+    });
+    expect(source?.readout?.contextWindow).toBeGreaterThan(0);
+    expect(source?.readout?.contextTokens).toBeGreaterThan(0);
     const rows = await buildHistory(source!);
     expect(rows.map((r) => [r.role, r.text])).toEqual([
       ["user", "what's in here?"],

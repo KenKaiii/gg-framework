@@ -69,7 +69,7 @@ function promptKey(item: Extract<Item, { kind: "user" | "ask" }>): string {
 function rowShape(item: Item): string {
   switch (item.kind) {
     case "tools":
-      return `tools:${item.tools.map((t) => `${t.toolCallId}/${t.status}/${t.isError ? 1 : 0}`).join(",")}`;
+      return `tools:${item.endedAt === undefined ? "live" : "done"}:${item.tools.map((t) => `${t.toolCallId}/${t.status}/${t.isError ? 1 : 0}`).join(",")}`;
     case "assistant":
     case "ken":
     case "info":

@@ -85,6 +85,7 @@ const placedOut = (path: string, marks: SessionMarks): boolean =>
 export interface SidebarSession {
   /** Stable row key. */
   key: string;
+  readout?: RecentSession["readout"];
   conversationId?: string;
   title: string;
   /** The session file; null for a window that hasn't saved one yet. */
@@ -413,6 +414,7 @@ export function mergeSidebar(
         ...markFlags(s.path, marks),
         key: s.path,
         conversationId: s.conversationId,
+        readout: s.readout,
         title: rowTitle(s),
         path: s.path,
         status: savedStatus(s),
@@ -1208,6 +1210,7 @@ export function mergeModeSessions(
       ...markFlags(s.path, marks),
       key: s.path,
       conversationId: s.conversationId,
+      readout: s.readout,
       title: rowTitle(s),
       path: s.path,
       status: savedStatus(s),

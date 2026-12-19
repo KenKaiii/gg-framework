@@ -85,8 +85,10 @@ describe("live progress", () => {
     vi.setSystemTime(161_000);
     const { rerender } = render(<WorkingLineSlot {...base} />);
     expect(screen.getByText("Running checks…")).toBeTruthy();
-    expect(screen.getByText("No milestones yet")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("NowRunning checks…");
     expect(screen.queryByRole("button")).toBeNull();
+    rerender(<WorkingLineSlot {...base} updates={[{ at: 122_000, now: "Tracing" }]} />);
+    expect(screen.getByRole("status").textContent).toBe("NowTracing");
     rerender(
       <WorkingLineSlot
         {...base}
@@ -97,7 +99,7 @@ describe("live progress", () => {
       />,
     );
     expect(screen.getByText("Found cause")).toBeTruthy();
-    expect(screen.getByText("Not set yet")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("DoneFound causeNowChecking");
     fireEvent.click(screen.getByRole("button", { name: /2 updates/ }));
     expect(screen.getByText("25s")).toBeTruthy();
     expect(screen.getByText("56s")).toBeTruthy();

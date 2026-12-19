@@ -14,7 +14,7 @@ export interface WorkingPlan {
 
 type Phase = "Done" | "Now" | "Next";
 
-function Mark({ phase }: { phase: Phase | null }): React.ReactElement {
+function Mark({ phase }: { phase: Phase }): React.ReactElement {
   return (
     <span className="work-mark" aria-hidden="true">
       {phase === "Now" ? (
@@ -41,7 +41,6 @@ export function WorkProgress({
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const captureHeight = useAnimatedHeight(root, open);
   const details = useId();
   const latest = updates[updates.length - 1];
   let lastResult: WorkUpdate | undefined;
@@ -56,11 +55,11 @@ export function WorkProgress({
   const done = plan && lastResult?.planDone !== index ? steps[index - 1] : lastResult?.done;
   const now = current?.now ?? (steps[index] || activity);
   const next = current?.next ?? steps[index + 1];
-  const rows: [Phase, string | undefined][] = [
-    ["Done", done],
-    ["Now", now],
-    ["Next", next],
-  ];
+  const rows: [Phase, string][] = [];
+  if (done?.trim()) rows.push(["Done", done]);
+  rows.push(["Now", now]);
+  if (next?.trim()) rows.push(["Next", next]);
+  const captureHeight = useAnimatedHeight(root, open, `${done ?? ""}\n${now}\n${next ?? ""}`);
   const elapsed = <span className="working-time">{formatElapsed(clock - startedAt)}</span>;
   const expandable = steps.length > 0 || updates.length > 0;
   const summary = (
@@ -83,11 +82,9 @@ export function WorkProgress({
       <div role="status" aria-atomic="true" className="work-summary">
         {rows.map(([phase, text]) => (
           <div key={phase} className="work-row" data-phase={phase}>
-            <Mark phase={text ? phase : null} />
+            <Mark phase={phase} />
             <span className="work-label">{phase}</span>
-            <span className="work-description">
-              {text || (phase === "Done" ? "No milestones yet" : "Not set yet")}
-            </span>
+            <span className="work-description">{text}</span>
           </div>
         ))}
       </div>

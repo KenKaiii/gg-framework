@@ -63,7 +63,6 @@ export interface ComposerProps {
   kenRunning: boolean;
   autopilotReviewing: boolean;
   cancelling: boolean;
-  frozenKey?: "stop" | "send";
   sendDisabled: boolean;
   input: string;
   setInput: Dispatch<SetStateAction<string>>;
@@ -88,6 +87,8 @@ export interface ComposerProps {
   setFileIndex: Dispatch<SetStateAction<number>>;
   updateMention: (text: string, caret: number) => void;
   attachments: PendingAttachment[];
+  attachmentOwner?: string | null;
+  restoringDraft?: boolean;
   attachmentsLoading: boolean;
   removeAttachment: (id: number) => void;
   addFiles: (files: FileList | File[]) => Promise<void>;
@@ -181,7 +182,6 @@ export function Composer({
   kenRunning,
   autopilotReviewing,
   cancelling,
-  frozenKey,
   sendDisabled,
   input,
   setInput,
@@ -204,6 +204,8 @@ export function Composer({
   setFileIndex,
   updateMention,
   attachments,
+  attachmentOwner,
+  restoringDraft,
   attachmentsLoading,
   removeAttachment,
   addFiles,
@@ -248,8 +250,12 @@ export function Composer({
   const askEsc = ask ? escAction(ask.page, askReady || input.trim() !== "") : "none";
   // A question that takes no free text leaves the field read-only on that page.
   const askLocked = askQuestion !== null && !askAllowsText(askQuestion);
-  const stopping = frozenKey === "stop" || keyAction !== "send";
+  const stopping = keyAction !== "send";
   const [enhanceStir, setEnhanceStir] = useState(0);
+  // Keep the restored label settled when the session becomes interactive.
+  const [restoredHint, setRestoredHint] = useState(false);
+  if (enhanceHintVisible && restoringDraft && !restoredHint) setRestoredHint(true);
+  if (!enhanceHintVisible && restoredHint) setRestoredHint(false);
   const listBase = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   // Menus hide while the message box or the window is out of focus; the typed
   // word stays, so they come back on focus.
@@ -304,7 +310,7 @@ export function Composer({
         scheduleInvalid ? " schedule-invalid" : ""
       }${shellMode ? " shell-mode" : ""}`}
     >
-      <WorkingBeam active={running || kenRunning || autopilotReviewing || frozenKey === "stop"} />
+      <WorkingBeam active={running || kenRunning || autopilotReviewing} />
       {scheduleDraft && (
         <ScheduleHint input={input} caret={caret} onPickInterval={fillScheduleInterval} />
       )}
@@ -382,6 +388,8 @@ export function Composer({
             sendCount={sendCount}
           />
           <AttachmentBar
+            key={attachmentOwner}
+            restoring={restoringDraft}
             attachments={attachments}
             onRemove={removeAttachment}
             onOpenImage={(src, from) => openImage(src, from)}
@@ -612,7 +620,7 @@ export function Composer({
                 // Enter sends; Shift+Enter inserts a newline (textarea default).
                 e.preventDefault();
                 submit();
-              } else if (e.key === "Escape") {
+              } else if (e.key === "Escape" && !restoringDraft) {
                 // Escape stops whatever the send key would stop.
                 if (keyAction === "stop-run" && !cancelling) requestCancel("esc");
                 else if (keyAction === "stop-ken") void cancelKen();
@@ -634,7 +642,12 @@ export function Composer({
               data-visible={enhanceHintVisible || undefined}
               title="Rewrite your prompt with clearer wording and the right terms"
               aria-label={enhancing ? "Enhancing\u2026" : "Enhance"}
-              onPointerEnter={() => setEnhanceStir((n) => n + 1)}
+              data-restored={restoredHint || undefined}
+              onPointerEnter={() => {
+                setRestoredHint(false);
+                setEnhanceStir((n) => n + 1);
+              }}
+              inert={restoringDraft}
               disabled={enhancing || !enhanceHintVisible}
               aria-hidden={!enhanceHintVisible}
               tabIndex={enhanceHintVisible ? undefined : -1}
@@ -648,11 +661,17 @@ export function Composer({
                 <span className="enhance-sizer" aria-hidden="true">
                   {enhancing ? "Enhancing\u2026" : "Enhance"}
                 </span>
-                <DecodeText
-                  className="enhance-text"
-                  stir={enhanceStir}
-                  text={enhancing ? "Enhancing\u2026" : "Enhance"}
-                />
+                {restoredHint ? (
+                  <span className="enhance-text" aria-hidden="true">
+                    Enhance
+                  </span>
+                ) : (
+                  <DecodeText
+                    className="enhance-text"
+                    stir={enhanceStir}
+                    text={enhancing ? "Enhancing\u2026" : "Enhance"}
+                  />
+                )}
               </span>
             </button>
           )}
@@ -675,12 +694,12 @@ export function Composer({
           {!ask && (
             <button
               className={`icon-circle icon-circle-primary send-key${stopping ? " icon-circle-stop" : ""}`}
-              inert={frozenKey !== undefined}
+              inert={restoringDraft}
               data-armed={(!stopping && !sendDisabled) || undefined}
               title={
                 shellMode
                   ? "Run command"
-                  : keyAction === "stop-run" || frozenKey === "stop"
+                  : keyAction === "stop-run"
                     ? "Stop the run"
                     : keyAction === "stop-ken"
                       ? "Stop Ken"
@@ -689,9 +708,11 @@ export function Composer({
                         : "Send"
               }
               aria-label={shellMode ? "Run command" : undefined}
-              disabled={shellMode ? sendDisabled : cancelling || (!stopping && sendDisabled)}
+              disabled={
+                stopping ? cancelling : restoringDraft || sendDisabled || (!shellMode && cancelling)
+              }
               onClick={() => {
-                if (frozenKey) return;
+                if (restoringDraft) return;
                 if (keyAction === "stop-run") requestCancel("button");
                 else if (keyAction === "stop-ken") void cancelKen();
                 else submit();

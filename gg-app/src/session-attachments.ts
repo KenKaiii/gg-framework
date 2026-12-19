@@ -1,67 +1,108 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import type { PendingAttachment } from "./attachments";
 import { continuesSession } from "./session-continuations";
 import { NEW_DRAFT_PREFIX } from "./session-drafts";
 
-// Unsent composer attachments, kept per session like the text draft, so
-// switching away and back never drops them. In memory only: they're file
-// contents, too big for localStorage, and a restart may drop them.
+// File contents and page selections stay in this window, never in localStorage.
 const kept = new Map<string, PendingAttachment[]>();
+const noFiles: PendingAttachment[] = [];
 
-/** Keep the composer's staged attachments with their session (keyed by `draftKey`). */
-export function useSessionAttachments(
+function populated(value: unknown): boolean {
+  return Array.isArray(value) ? value.length > 0 : value != null;
+}
+
+function useSessionPart<T>(
   key: string | null,
-  attachments: PendingAttachment[],
-  setAttachments: React.Dispatch<React.SetStateAction<PendingAttachment[]>>,
-  store: Map<string, PendingAttachment[]> = kept,
-): (files: PendingAttachment[]) => void {
+  value: T,
+  setValue: Dispatch<SetStateAction<T>>,
+  store: Map<string, T>,
+  opening: boolean,
+  empty: T,
+) {
   const ownerRef = useRef<string | null>(null);
   const switchingRef = useRef(false);
-  const attachmentsRef = useRef(attachments);
-  // Saved as they change, only while the composer shows the owner's session:
-  // a switch clears them in the same render that drops the key.
   useLayoutEffect(() => {
-    attachmentsRef.current = attachments;
     if (key === null || switchingRef.current || key !== ownerRef.current) return;
-    if (attachments.length > 0) store.set(key, attachments);
+    if (populated(value)) store.set(key, value);
     else store.delete(key);
-  }, [key, attachments, store]);
+  }, [key, value, store]);
 
-  // Restore alongside the draft, before the empty composer can paint.
   useLayoutEffect(() => {
     if (key === null) {
       switchingRef.current = true;
       return;
     }
-    const switching = switchingRef.current;
+    const wasUnkeyed = switchingRef.current;
     switchingRef.current = false;
     const owner = ownerRef.current;
-    if (owner === key) {
-      if (switching) setAttachments(store.get(key) ?? []);
+    ownerRef.current = key;
+    if (owner === null) {
+      if (populated(value)) store.set(key, value);
       return;
     }
-    ownerRef.current = key;
-    // The window's first session: nothing of this window's to bring back.
-    if (owner === null) return;
+    if (owner === key && !wasUnkeyed) return;
     const firstSave =
-      !switching && owner.startsWith(NEW_DRAFT_PREFIX) && !key.startsWith(NEW_DRAFT_PREFIX);
-    if (firstSave || continuesSession(owner, key)) {
+      !opening &&
+      !wasUnkeyed &&
+      owner.startsWith(NEW_DRAFT_PREFIX) &&
+      !key.startsWith(NEW_DRAFT_PREFIX);
+    if (owner !== key && (firstSave || continuesSession(owner, key))) {
       store.delete(owner);
-      if (attachmentsRef.current.length > 0) store.set(key, attachmentsRef.current);
+      if (populated(value)) store.set(key, value);
       return;
     }
     const saved = store.get(key);
-    if (saved) setAttachments(saved);
+    // A reset cleared the old chips. Anything added while the key was unknown belongs here.
+    if (wasUnkeyed && populated(value)) {
+      if (Array.isArray(saved) && Array.isArray(value)) setValue(saved.concat(value) as T);
+      else store.set(key, value);
+    } else if (saved || populated(value)) setValue(saved ?? empty);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
   return useCallback(
-    (files: PendingAttachment[]) => {
-      if (!key || !files.length) return;
+    (update: (previous: T) => T) => {
+      if (!key) return;
       if (!switchingRef.current && ownerRef.current && continuesSession(key, ownerRef.current))
-        setAttachments((prev) => [...prev, ...files]);
-      else store.set(key, [...(store.get(key) ?? []), ...files]);
+        setValue(update);
+      else store.set(key, update(store.get(key) ?? empty));
     },
-    [key, setAttachments, store],
+    [key, setValue, store, empty],
   );
+}
+
+export function useSessionAttachments(
+  key: string | null,
+  attachments: PendingAttachment[],
+  setAttachments: Dispatch<SetStateAction<PendingAttachment[]>>,
+  store: Map<string, PendingAttachment[]> = kept,
+  opening = false,
+): (files: PendingAttachment[]) => void {
+  const restore = useSessionPart(key, attachments, setAttachments, store, opening, noFiles);
+  return useCallback(
+    (files: PendingAttachment[]) => {
+      if (files.length) restore((previous) => [...previous, ...files]);
+    },
+    [restore],
+  );
+}
+
+export function useSessionSelection<T>(key: string | null, opening: boolean, empty: T) {
+  const [value, setValue] = useState(empty);
+  const [store] = useState(() => new Map<string, T>());
+  const restore = useSessionPart(key, value, setValue, store, opening, empty);
+  return [
+    value,
+    setValue,
+    (failed: T) => {
+      if (populated(failed)) restore((current) => (populated(current) ? current : failed));
+    },
+  ] as const;
 }

@@ -73,6 +73,7 @@ export function useSessionDrafts(
   input: string,
   setInput: React.Dispatch<React.SetStateAction<string>>,
   storage: Storage = localStorage,
+  opening = false,
 ): (text: string) => void {
   const ownerRef = useRef<string | null>(null);
   // Set while the window is between sessions (state cleared for a switch).
@@ -97,7 +98,8 @@ export function useSessionDrafts(
       return;
     }
     const owner = ownerRef.current;
-    const switching = switchingRef.current;
+    // A sidebar switch can supply the destination key before its session loads.
+    const switching = opening || switchingRef.current;
     switchingRef.current = false;
     if (owner === key) return;
     if (owner === null) {

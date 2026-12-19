@@ -771,6 +771,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       if (typeof d.contextTokens === "number") setContextTokens(d.contextTokens);
       const progress = d.running === true ? parseRunProgress(d.runProgress) : null;
       if (fresh) {
+        runStartRef.current = progress?.startedAt ?? 0;
         tokensRef.current = progress?.outputTokens ?? 0;
         setTokens(tokensRef.current);
       } else if (progress && progress.outputTokens > tokensRef.current) {

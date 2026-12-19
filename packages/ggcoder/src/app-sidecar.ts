@@ -1342,6 +1342,7 @@ async function main(): Promise<void> {
       }
       void (async () => {
         let running = false;
+        let liveReadout: SessionContext["previewReadout"] | undefined;
         let progress: SessionContext["previewProgress"] | undefined;
         const source = await readHistorySource(
           sessionPath,
@@ -1354,6 +1355,7 @@ async function main(): Promise<void> {
             });
             running = open?.isBusy() ?? false;
             progress = open?.previewProgress;
+            liveReadout = open?.previewReadout;
             return open?.session;
           },
         );
@@ -1364,9 +1366,12 @@ async function main(): Promise<void> {
         const history = await buildHistory(source, running);
         // Read after the transcript: the run may have finished while it loaded.
         const snapshot = progress?.();
+        const readout = liveReadout?.() ?? source.readout;
+        const secrets = environmentSecrets(process.env);
         daemonJson(res, 200, {
           history,
-          progress: snapshot && redactValue(snapshot, { secrets: environmentSecrets(process.env) }),
+          readout: readout && redactValue(readout, { secrets }),
+          progress: snapshot && redactValue(snapshot, { secrets }),
         });
       })().catch((error: unknown) => daemonJson(res, 500, { error: String(error) }));
       return;
@@ -4505,6 +4510,22 @@ async function createSession(
     stopBackgroundProcesses,
     isBusy,
     previewProgress: () => (isPlaySession ? undefined : previewProgress(routeCtx)),
+    previewReadout: () => {
+      const { provider, model, planMode } = session.getState();
+      const { used, size } = session.getContextUsage();
+      return {
+        provider,
+        model,
+        thinkingLevel: session.getThinkingLevel() ?? null,
+        supportedThinkingLevels: getSupportedThinkingLevels(provider, model),
+        planMode,
+        running,
+        kenRunning,
+        reviewPending: autopilotActive,
+        contextTokens: used,
+        contextWindow: size,
+      };
+    },
     lastRunOutcome: () => lastRunOutcome,
     // A window switching away mustn't close a session holding any of these.
     holdsState: () =>

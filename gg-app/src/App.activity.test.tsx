@@ -205,6 +205,58 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
     expect(screen.getByText("Existing question", { selector: ".user-msg" })).toBe(old);
   });
 
+  it("does not reopen a tool group when the run ends during a reconnect read", async () => {
+    const { emit } = harness();
+    render(<App />);
+    await sessionOpen();
+    const startedAt = Date.now() - 5000;
+    const snapshot: AgentState = {
+      cwd: "/workspaces/activity",
+      mode: "code",
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+      running: true,
+      runProgress: { startedAt },
+    };
+    vi.spyOn(agent, "getState").mockResolvedValueOnce(snapshot);
+    let finish!: (history: HistoryEntry[]) => void;
+    vi.spyOn(agent, "listHistory").mockReturnValueOnce(
+      new Promise((resolve) => (finish = resolve)),
+    );
+    await act(async () => {
+      emit(ev("connection_lost"));
+      emit(ev("ready", { ...snapshot }));
+    });
+    act(() => emit(ev("run_end")));
+    await act(async () =>
+      finish([
+        { role: "user", text: "Restored work" },
+        { role: "assistant", text: "Testing now", at: startedAt },
+        {
+          role: "assistant",
+          text: "",
+          tools: {
+            calls: [
+              {
+                id: "build",
+                name: "bash",
+                args: { command: "pnpm check" },
+                at: startedAt + 1000,
+                isError: false,
+                result: "ok",
+              },
+            ],
+            turnMs: 1000,
+          },
+        },
+      ]),
+    );
+    const folded = await screen.findByRole("button", { name: "Worked for 1s · ran 1 command" });
+    expect(folded.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector(".tool-rows")).toBeNull();
+    expect(screen.queryByTitle("Stop the run")).toBeNull();
+  });
+
   it("keeps a desktop send made while a reconnect is reading older history", async () => {
     const { emit } = harness([{ role: "user", text: "Earlier" }]);
     render(<App />);

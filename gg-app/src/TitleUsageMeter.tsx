@@ -33,20 +33,16 @@ export function useSubscriptionUsage(nextProvider: string): {
   // A session switch blanks the provider while the next one loads: keep the
   // last one, so the meter doesn't drop out and redraw on every switch.
   const [currentProvider, setCurrentProvider] = useState(nextProvider);
-  if (nextProvider && nextProvider !== currentProvider) setCurrentProvider(nextProvider);
   const [snapshot, setSnapshot] = useState<SubscriptionUsageProviderSnapshot | null>(
     () => lastSnapshots.get(currentProvider) ?? null,
   );
   const [now, setNow] = useState(() => Date.now());
   const [read, setRead] = useState<{ provider: string; failed: boolean } | null>(null);
 
-  useEffect(() => {
-    setSnapshot((previous) =>
-      previous?.provider === currentProvider
-        ? previous
-        : (lastSnapshots.get(currentProvider) ?? null),
-    );
-  }, [currentProvider]);
+  if (nextProvider && nextProvider !== currentProvider) {
+    setCurrentProvider(nextProvider);
+    setSnapshot(lastSnapshots.get(nextProvider) ?? null);
+  }
 
   useEffect(() => {
     if (!supportedProvider(currentProvider)) return;

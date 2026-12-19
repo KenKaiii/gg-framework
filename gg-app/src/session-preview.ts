@@ -61,6 +61,11 @@ export function readyPreview(
   return fresh(hit, working, now) && hit.value ? hit.value : undefined;
 }
 
+// Once opened, the live session supersedes any pre-click snapshot, even a fresh one.
+export function forgetPreview(path: string): void {
+  previews.delete(sessionKey(path));
+}
+
 /** For tests. */
 export function clearPreviews(): void {
   previews.clear();
