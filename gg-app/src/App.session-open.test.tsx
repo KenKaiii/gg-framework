@@ -1597,6 +1597,27 @@ describe("while a session switch lands", () => {
     expect(screen.queryByText("/alpha-command")).toBeNull();
   });
 
+  it("cancels the pending highlight timeout when the session window unmounts", async () => {
+    twoProjects((command) => {
+      if (command === "select_project") return null;
+      if (command === "agent_state")
+        return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+      return undefined;
+    });
+    const view = render(<App />);
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    const start = vi.spyOn(window, "setTimeout");
+    const clear = vi.spyOn(window, "clearTimeout");
+    fireEvent.click(sidebarRow("Beta work"));
+    const timer = await waitFor(() => {
+      const index = start.mock.calls.findIndex(([, ms]) => ms === 3000);
+      expect(index).toBeGreaterThanOrEqual(0);
+      return start.mock.results[index]!.value;
+    });
+    view.unmount();
+    expect(clear).toHaveBeenCalledWith(timer);
+  });
+
   it("uses a preview after selection while history loads, without keeping obsolete preview prompts", async () => {
     let selected = false;
     let preview!: () => void;

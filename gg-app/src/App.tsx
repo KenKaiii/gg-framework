@@ -3804,7 +3804,25 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     return () => window.clearTimeout(timer);
   }, [bootPageReady, bootDataReady]);
   // A sidebar session clicked open here and still loading.
-  const [pendingOpen, setPendingOpen] = useState<PendingOpen | null>(null);
+  const [pendingOpen, setPendingOpen] = useState<(PendingOpen & { opened: Promise<void> }) | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!pendingOpen) return;
+    let active = true;
+    let timer: number | undefined;
+    const settle = (): void => {
+      if (active) setPendingOpen((p) => (p === pendingOpen ? null : p));
+    };
+    // The window report usually wins. A session that reopened under another file never matches.
+    void pendingOpen.opened.then(() => {
+      if (active) timer = window.setTimeout(settle, PENDING_OPEN_GRACE_MS);
+    }, settle);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [pendingOpen]);
   // Settings puts its pages' list in the window's left column, in place of
   // the rail and the sessions.
   const [settingsNavSlot, setSettingsNavSlot] = useState<HTMLDivElement | null>(null);
@@ -4318,23 +4336,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const project: SidebarProject = { name: "", path: last.cwd, sessions: [session], busy: false };
     // Marked opening like a sidebar click: its row stays as it is (lit, and
     // "Working" if it works) until the window reports it.
-    const pending: PendingOpen = { session, projectPath: last.cwd };
-    const settle = (): void => setPendingOpen((p) => (p === pending ? null : p));
-    setPendingOpen(pending);
-    void openHere(session, project)
-      .then(
-        () => window.setTimeout(settle, PENDING_OPEN_GRACE_MS),
-        (e: unknown) => {
-          settle();
-          throw e;
-        },
-      )
-      .catch((e: unknown) => {
-        if (isSupersededSelection(e)) return;
-        // Gone since (deleted or moved): forget it and start as usual.
-        if (lastSessions.current[mode] === last) delete lastSessions.current[mode];
-        fallback();
-      });
+    void openAndHighlight(session, project).catch((e: unknown) => {
+      if (isSupersededSelection(e)) return;
+      // Gone since (deleted or moved): forget it and start as usual.
+      if (lastSessions.current[mode] === last) delete lastSessions.current[mode];
+      fallback();
+    });
     return true;
   };
   const showHome = (): void => {
@@ -4408,6 +4415,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       return;
     }
     if (items.length > 0) void startNewSession();
+  };
+  const openAndHighlight = (session: SidebarSession, project: SidebarProject): Promise<void> => {
+    const opened = openHere(session, project);
+    setPendingOpen({ session, projectPath: project.path, opened });
+    return opened;
   };
   const openHere = async (session: SidebarSession, project: SidebarProject): Promise<void> => {
     if (await openAtOnce(session, project)) return;
@@ -4632,19 +4644,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       // update the session lands in, so it never shows in Play's look.
       leavingPlayRef.current = playOn;
       // The row lights up now, not when the agent has the session ready.
-      const pending: PendingOpen = { session, projectPath: project.path };
-      const settle = (): void => setPendingOpen((p) => (p === pending ? null : p));
-      setPendingOpen(pending);
-      void openHere(session, project).then(
-        // The window's own report normally takes over first (see below); a
-        // session that reopened under another file never matches it.
-        () => window.setTimeout(settle, PENDING_OPEN_GRACE_MS),
-        (e: unknown) => {
-          settle();
-          if (!isSupersededSelection(e)) leavingPlayRef.current = false;
-          fail("open that session")(e);
-        },
-      );
+      void openAndHighlight(session, project).catch((e: unknown) => {
+        if (!isSupersededSelection(e)) leavingPlayRef.current = false;
+        fail("open that session")(e);
+      });
     }
   };
   useEffect(() => {
