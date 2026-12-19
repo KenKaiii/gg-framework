@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 8.5.0
+
+### Minor Changes
+
+- Add live Done, Now and Next updates for longer Code tasks, with progress history that survives reconnects and Autopilot corrections without filling the chat.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.5.0
+- @kenkaiiii/gg-agent@8.5.0
+- @kenkaiiii/gg-core@8.5.0
+- @kenkaiiii/gg-engine@8.5.0
+- @kenkaiiii/gg-protocol@8.5.0
+
 ## 8.4.2
 
 ### Patch Changes
