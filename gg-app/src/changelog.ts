@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.162.0",
+    date: "2026-12-20",
+    items: [
+      "Follow the work without a wall of tool calls. I kept the latest `5` in view. Click to see earlier calls, then `Show latest 5` to tuck them away without losing the output you opened.",
+      "Big edits can finish in one go again. I fixed a cutoff that stopped `GPT-6.3 Astra` and other models mid-write just because they sent the file in tiny pieces.",
+      "No more crosshair on `Stop`. I fixed the `Send` arrow sticking around on top of the square after you sent a message.",
+    ],
+  },
+  {
     version: "0.161.2",
     date: "2026-12-20",
     items: [
