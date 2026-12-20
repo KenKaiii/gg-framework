@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.162.1",
+    date: "2026-12-21",
+    items: [
+      "You shouldn't have to ask, 'Where else does this break?' I taught `GG Coder` to check for the same bug in shared or copied code and fix the cases it finds within your task, even with `Autopilot` off.",
+      "Ask for advice about your project and get an answer grounded in your code. I made `GG Coder` look at the relevant files before weighing in.",
+    ],
+  },
+  {
     version: "0.162.0",
     date: "2026-12-20",
     items: [
