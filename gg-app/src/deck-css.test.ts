@@ -14,6 +14,16 @@ describe("Deck tool panels", () => {
   });
 });
 
+describe("Send key", () => {
+  it("lets Stop keep the arrow hidden during and after the rise animation", () => {
+    expect(ruleBody(deckCss, ".send-key.icon-circle-stop .sk-arrow")).toMatch(/opacity: 0;/);
+    expect(ruleBody(deckCss, ".sk-arrow[data-rise]")).toMatch(/animation: sk-rise .* backwards;/);
+    const rise = /@keyframes sk-rise \{([\s\S]*?)\n\}/.exec(deckCss)?.[1];
+    expect(rise).toMatch(/from \{[^}]*opacity: 0;/);
+    expect(rise).not.toMatch(/to \{|100%/);
+  });
+});
+
 describe("Deck model key", () => {
   it("folds by width: the level's word goes first, then the model's name", () => {
     const narrow =

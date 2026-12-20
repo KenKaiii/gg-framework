@@ -223,6 +223,49 @@ describe("opening a session", () => {
     expect(screen.getByRole("list", { name: "Plan steps" })).toBeTruthy();
   });
 
+  it("shows only the latest five calls from the first preview and keeps them through load", async () => {
+    stubMotionQuery();
+    const sessionPath = "/s/many-tools.jsonl";
+    const startedAt = Date.now() - 90_000;
+    const runProgress = { startedAt, updates: [{ at: startedAt, now: "Testing the changes" }] };
+    const calls = Array.from({ length: 12 }, (_, i) => ({
+      id: `check-${i}`,
+      name: "bash",
+      args: { command: `task ${i + 1}` },
+      at: startedAt + i * 1000,
+      running: i === 11,
+      isError: false,
+    }));
+    const history = [row("Check this"), { ...row("", "assistant"), tools: { calls } }];
+    let release!: () => void;
+    const full = new Promise((resolve) => (release = () => resolve({ history })));
+    openSession((command) => {
+      if (command === "window_restore_target") return { ...state, sessionPath };
+      if (command === "agent_history_preview") return { history, progress: { runProgress } };
+      if (command === "agent_state") return { ...state, sessionPath, running: true, runProgress };
+      if (command === "agent_history") return full;
+      return undefined;
+    });
+    render(<App />);
+    const more = await screen.findByText("Show 7 earlier");
+    const targets = () => Array.from(document.querySelectorAll(".tool-target"));
+    const preview = targets();
+    expect(preview.map((el) => el.textContent)).toEqual([
+      "task 8",
+      "task 9",
+      "task 10",
+      "task 11",
+      "task 12",
+    ]);
+    await act(async () => release());
+    await screen.findByTitle("Stop the run");
+    expect(screen.getByText("Show 7 earlier")).toBe(more);
+    expect(targets()).toHaveLength(5);
+    targets().forEach((el, i) => expect(el).toBe(preview[i]));
+    fireEvent.click(more);
+    expect(targets()).toHaveLength(12);
+  });
+
   it.each(["running", "between calls", "ended during load"])(
     "gives a running preview one time lane and keeps its command group live (%s)",
     async (phase) => {

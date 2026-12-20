@@ -1550,6 +1550,45 @@ describe("agentLoop", () => {
     expect(formatted.headline).not.toContain("reach");
   }, 30_000);
 
+  it("executes a large write streamed in more than 20,000 small chunks exactly once", async () => {
+    const args = { content: "let x = 1;\n".repeat(5_000) };
+    const json = JSON.stringify(args);
+    const call = { id: "t1", name: "write" };
+    const execute = vi.fn(async () => "written");
+    mockStream
+      .mockReturnValueOnce({
+        async *[Symbol.asyncIterator]() {
+          for (let i = 0; i < json.length; i += 3) {
+            yield { type: "toolcall_delta", ...call, argsJson: json.slice(i, i + 3) };
+          }
+          yield { type: "toolcall_done", ...call, args };
+        },
+        response: Promise.resolve({
+          message: { role: "assistant", content: [{ type: "tool_call", ...call, args }] },
+          stopReason: "tool_use",
+          usage: { inputTokens: 100, outputTokens: 20_005 },
+        }),
+      } as unknown as ReturnType<typeof stream>)
+      .mockReturnValueOnce(mockOkResult("Done.") as unknown as ReturnType<typeof stream>);
+
+    const { events } = await collectLoop([{ role: "user", content: "write a file" }], {
+      provider: "openai",
+      model: "test",
+      tools: [
+        {
+          name: "write",
+          description: "write",
+          parameters: z.object({ content: z.string() }),
+          execute,
+        },
+      ],
+    });
+
+    expect(mockStream.mock.calls[0]![0].signal?.aborted).toBe(false);
+    expect(events.some((event) => event.type === "error" || event.type === "retry")).toBe(false);
+    expect(execute).toHaveBeenCalledExactlyOnceWith(args, expect.anything());
+  });
+
   it("automatically replays a turn after a runaway tool-call stream", async () => {
     vi.useFakeTimers();
     mockStream
@@ -1585,13 +1624,13 @@ describe("agentLoop", () => {
     expect(result.totalTurns).toBe(1);
   });
 
-  it("bounds runaway tool-call auto-retries", async () => {
+  it("bounds oversized tool-call retries and asks for smaller pieces only once", async () => {
     vi.useFakeTimers();
-    for (let attempt = 0; attempt < 3; attempt++) {
-      mockStream.mockReturnValueOnce(
-        mockRunawayToolCallResult("chars") as unknown as ReturnType<typeof stream>,
-      );
-    }
+    const requests: Message[][] = [];
+    mockStream.mockImplementation(({ messages }) => {
+      requests.push([...messages]);
+      return mockRunawayToolCallResult("chars") as unknown as ReturnType<typeof stream>;
+    });
 
     const messages: Message[] = [
       { role: "system", content: "sys" },
@@ -1603,6 +1642,16 @@ describe("agentLoop", () => {
     vi.useRealTimers();
 
     expect(mockStream).toHaveBeenCalledTimes(3);
+    expect(requests[0]).toHaveLength(2);
+    expect(requests[1]).toEqual([
+      ...requests[0]!,
+      {
+        role: "user",
+        content: expect.stringContaining("split the work into smaller pieces"),
+        provenance: { source: "runtime", kind: "continuation", visibility: "hidden" },
+      },
+    ]);
+    expect(requests[2]).toEqual(requests[1]);
     expect(
       events.filter((event) => event.type === "retry" && event.reason === "runaway_toolcall"),
     ).toHaveLength(2);
@@ -1614,6 +1663,33 @@ describe("agentLoop", () => {
         }),
       }),
     );
+  });
+
+  it("keeps the split hint and retry budget through an empty response in the same turn", async () => {
+    vi.useFakeTimers();
+    const messages: Message[] = [{ role: "user", content: "continue" }];
+    const oversized = () =>
+      mockRunawayToolCallResult("chars") as unknown as ReturnType<typeof stream>;
+    mockStream
+      .mockReturnValueOnce(oversized())
+      .mockReturnValueOnce(mockOkResult("") as unknown as ReturnType<typeof stream>)
+      .mockReturnValueOnce(oversized())
+      .mockReturnValueOnce(mockOkResult("Done.") as unknown as ReturnType<typeof stream>);
+
+    const loopPromise = collectLoop(messages, { provider: "openai", model: "test" });
+    await vi.advanceTimersByTimeAsync(3_100);
+    const { events, result } = await loopPromise;
+    vi.useRealTimers();
+
+    expect(events.filter((e) => e.type === "retry").map((e) => [e.reason, e.attempt])).toEqual([
+      ["runaway_toolcall", 1],
+      ["empty_response", 1],
+      ["runaway_toolcall", 2],
+    ]);
+    expect(
+      messages.filter((m) => m.role === "user" && m.provenance?.kind === "continuation"),
+    ).toHaveLength(1);
+    expect(result.totalTurns).toBe(1);
   });
 
   it("preserves partial streamed text across a transport-failure retry", async () => {

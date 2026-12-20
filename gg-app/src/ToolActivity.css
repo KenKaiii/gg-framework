@@ -9,6 +9,11 @@
   line-height: 1.45;
   color: var(--text-muted);
 }
+.tool-block-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
 .tool-block-head,
 .tool-row-head {
   display: flex;
@@ -156,6 +161,11 @@
   text-decoration-color: var(--border-strong);
   text-underline-offset: 2px;
   cursor: pointer;
+}
+.tool-more.tool-earlier {
+  flex: none;
+  margin-top: 0;
+  padding: var(--space-1) 0;
 }
 .tool-more:hover {
   color: var(--text);

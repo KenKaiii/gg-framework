@@ -90,6 +90,7 @@ Common error headlines and what to do:
 - "<provider> sign-in needs attention": reconnect the account in the AI Providers settings.
 - "Couldn't reach the provider": check your internet connection, then try again.
 - "The response kept stalling": try again, ask for smaller pieces of work, or pick another model.
+- "Something went wrong": open **Details**. If it says the tool input was too large or repeatedly empty after two retries, the failed call didn't run. Continue in the same chat and ask for one file or edit at a time, or switch models.
 - "This conversation is too large": compact the conversation or send a smaller request.
 - "The local server rejected its key": check the endpoint's key under Local models in the AI Providers settings.
 

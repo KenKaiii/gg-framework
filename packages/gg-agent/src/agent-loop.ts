@@ -652,9 +652,6 @@ export async function* agentLoop(
   let overloadRetries = 0;
   let emptyResponseRetries = 0;
   let stallRetries = 0;
-  // Set once per logical turn when a stall killed a long-running tool call,
-  // so the replay asks for smaller pieces instead of regenerating the same
-  // oversized call (which dies the same way every time).
   let splitToolCallHintAdded = false;
   // Sticky across the stall retries of one logical turn: any attempt died while
   // a tool call's input was still open. Feeds the exhausted-retries error.
@@ -702,10 +699,19 @@ export async function* agentLoop(
     "where it stopped — do not repeat or restart it.]";
   const SPLIT_TOOL_CALL_PROMPT =
     "[Your previous response was cut off while you were still writing a tool " +
-    "call's arguments, after minutes without data from the provider. None of " +
-    "that call was applied. Do not resend it as one large call: split the " +
-    "work into smaller pieces (e.g. a shorter first version, then further " +
-    "edits, or one file per call).]";
+    "call's arguments. None of that call was applied. Do not resend it as " +
+    "one large call: split the work into smaller pieces (e.g. a shorter " +
+    "first version, then further edits, or one file per call).]";
+  const addSplitToolCallHint = () => {
+    if (splitToolCallHintAdded) return false;
+    splitToolCallHintAdded = true;
+    messages.push({
+      role: "user",
+      content: SPLIT_TOOL_CALL_PROMPT,
+      provenance: { source: "runtime", kind: "continuation", visibility: "hidden" },
+    });
+    return true;
+  };
   // Bounded auto-continue after the model hits its output-token limit
   // (stopReason "max_tokens" with no tool calls). The assistant partial is
   // already in history, so the continuation resumes exactly where the output
@@ -818,13 +824,9 @@ export async function* agentLoop(
     localBackend || usesSilentReasoningBudget
       ? STREAM_THINKING_HARD_TIMEOUT_MS // 30min absolute cap before output
       : STREAM_HARD_TIMEOUT_MS; // 90s
-  // Runaway tool-call circuit breaker. When a model glitches mid-tool-call it
-  // can emit tens of thousands of toolcall_delta events without ever closing.
-  // Cap accumulated arg chars and event count so one bad stream cannot hang the
-  // run indefinitely. The loop automatically replays the untouched turn twice;
-  // only repeated failures surface to the user.
-  const MAX_TOOLCALL_DELTA_CHARS = 1_000_000; // 1 MB of accumulated tool-call args
-  const MAX_TOOLCALL_DELTA_EVENTS = 20_000; // 20k delta events in one stream
+  // Providers can stream one token per event. The character cap bounds all nonempty deltas.
+  const MAX_TOOLCALL_DELTA_CHARS = 1_000_000;
+  const MAX_EMPTY_TOOLCALL_DELTAS = 20_000;
   let logicalTurnStartedAt = 0;
   let firstProviderEventAt: number | undefined;
   let providerDurationMs = 0;
@@ -926,13 +928,9 @@ export async function* agentLoop(
       // Track event types for diagnostics — shows what arrived before a stall
       const eventTypeCounts: Record<string, number> = {};
       let lastEventType = "";
-      // Runaway tool-call detection — accumulated across all toolcall_delta
-      // events in this stream attempt. When tripped we abort the stream and
-      // bail out without retrying (the model has glitched, retries won't help).
       let toolcallDeltaChars = 0;
-      let toolcallDeltaCount = 0;
-      let runawayDetected: { kind: "chars" | "events"; chars: number; events: number } | null =
-        null;
+      let emptyToolcallDeltas = 0;
+      let runawayDetected: { kind: "chars" | "empty"; chars: number; events: number } | null = null;
       // Text streamed this attempt — preserved across transport-failure retries
       // instead of being discarded and re-billed (see the retry branch below).
       let attemptText = "";
@@ -1281,7 +1279,7 @@ export async function* agentLoop(
           } else if (event.type === "toolcall_delta") {
             const chunkChars = event.argsJson?.length ?? 0;
             toolcallDeltaChars += chunkChars;
-            toolcallDeltaCount++;
+            if (chunkChars === 0) emptyToolcallDeltas++;
             // The tool call is still partial here — it only reaches the
             // assistant message (and execution) via result.response, which a
             // rule hit never awaits.
@@ -1292,14 +1290,13 @@ export async function* agentLoop(
               break;
             }
             if (
-              !runawayDetected &&
-              (toolcallDeltaChars > MAX_TOOLCALL_DELTA_CHARS ||
-                toolcallDeltaCount > MAX_TOOLCALL_DELTA_EVENTS)
+              toolcallDeltaChars > MAX_TOOLCALL_DELTA_CHARS ||
+              emptyToolcallDeltas > MAX_EMPTY_TOOLCALL_DELTAS
             ) {
               runawayDetected = {
-                kind: toolcallDeltaChars > MAX_TOOLCALL_DELTA_CHARS ? "chars" : "events",
+                kind: toolcallDeltaChars > MAX_TOOLCALL_DELTA_CHARS ? "chars" : "empty",
                 chars: toolcallDeltaChars,
-                events: toolcallDeltaCount,
+                events: eventTypeCounts.toolcall_delta,
               };
               diag("runaway_toolcall_detected", {
                 ...runawayDetected,
@@ -1307,6 +1304,8 @@ export async function* agentLoop(
                 model: options.model,
               });
               streamController.abort();
+              // A buffered response can still resolve after abort; never execute it.
+              throw streamController.signal.reason;
             }
             yield {
               type: "toolcall_delta" as const,
@@ -1572,15 +1571,6 @@ export async function* agentLoop(
           turn--; // Don't count the failed turn
           continue;
         }
-        // Stream stall: the API connection hung without closing.
-        // Malformed stream: the SDK's SSE decoder hit truncated/corrupted JSON.
-        // Both are transport failures — retry with exponential backoff and flip
-        // to non-streaming mode after STALL_RETRIES_BEFORE_NON_STREAMING attempts,
-        // since broken SSE often recovers when replayed as plain HTTP.
-        // Runaway tool-call: the model never closed a tool-call block and blew
-        // past the size/count caps. The partial call was never added to message
-        // history, so replay the untouched turn automatically — exactly what a
-        // manual "continue" fixed, without forcing the user to intervene.
         if (runawayDetected) {
           diag("runaway_toolcall_aborted", {
             ...runawayDetected,
@@ -1590,7 +1580,9 @@ export async function* agentLoop(
           if (runawayToolcallRetries < MAX_RUNAWAY_TOOLCALL_RETRIES) {
             runawayToolcallRetries++;
             const delayMs = RUNAWAY_TOOLCALL_RETRY_DELAY_MS * runawayToolcallRetries;
+            const splitHint = addSplitToolCallHint();
             diag("retry", {
+              splitHint,
               reason: "runaway_toolcall",
               attempt: runawayToolcallRetries,
               maxAttempts: MAX_RUNAWAY_TOOLCALL_RETRIES,
@@ -1612,17 +1604,18 @@ export async function* agentLoop(
 
           const detail =
             runawayDetected.kind === "chars"
-              ? `${(runawayDetected.chars / 1024).toFixed(0)} KB of tool-call arguments`
-              : `${runawayDetected.events} tool-call delta events`;
+              ? "The tool input was still too large"
+              : "The provider kept sending empty tool input";
           yield {
             type: "error" as const,
             error: new Error(
-              `The model repeatedly failed to close a tool call after ${MAX_RUNAWAY_TOOLCALL_RETRIES} automatic retries ` +
-                `(${detail}). Switch models and retry; your conversation is preserved.`,
+              `${detail} after ${MAX_RUNAWAY_TOOLCALL_RETRIES} automatic retries. ` +
+                "Ask for smaller steps or switch models and retry. Your conversation is preserved.",
             ),
           };
           break;
         }
+        // Broken SSE often recovers when replayed as plain HTTP.
         const malformed = isMalformedStream(err);
         const socketDrop = isTransportFailure(err);
         const transportFailure =
@@ -1658,7 +1651,7 @@ export async function* agentLoop(
           // tool call was mid-stream: partial tool-call JSON is unusable, and
           // the model must re-issue the call intact on the replay.
           let preservedChars = 0;
-          if (attemptText.length >= MIN_PARTIAL_PRESERVE_CHARS && toolcallDeltaCount === 0) {
+          if (attemptText.length >= MIN_PARTIAL_PRESERVE_CHARS && !eventTypeCounts.toolcall_delta) {
             messages.push({
               role: "assistant" as const,
               content: [{ type: "text" as const, text: attemptText }],
@@ -1674,24 +1667,8 @@ export async function* agentLoop(
             });
             preservedChars = attemptText.length;
           }
-          // A tool call that stayed open for minutes before the stream died is
-          // almost always one oversized write: the replay regenerates the same
-          // call and hits the same wall. Ask for smaller pieces, once per turn.
-          // The partial call was never added to history, so only the hint lands.
-          let splitHint = false;
-          if (toolInputOpen && attemptMs >= VISIBLE_STALL_AFTER_MS && !splitToolCallHintAdded) {
-            splitToolCallHintAdded = true;
-            splitHint = true;
-            messages.push({
-              role: "user" as const,
-              content: SPLIT_TOOL_CALL_PROMPT,
-              provenance: {
-                source: "runtime" as const,
-                kind: "continuation" as const,
-                visibility: "hidden" as const,
-              },
-            });
-          }
+          const splitHint =
+            toolInputOpen && attemptMs >= VISIBLE_STALL_AFTER_MS && addSplitToolCallHint();
           diag("retry", {
             reason: cause,
             attempt: stallRetries,
@@ -1814,10 +1791,8 @@ export async function* agentLoop(
 
       overloadRetries = 0;
       stallRetries = 0;
-      splitToolCallHintAdded = false;
       stalledInToolCall = false;
       stalledAfterConnecting = false;
-      runawayToolcallRetries = 0;
 
       // Detect empty/degenerate responses — the API occasionally returns 0 tokens
       // with no content, or "thinks" without producing actionable output.
@@ -1859,6 +1834,8 @@ export async function* agentLoop(
       }
       const emptyExhausted = !hasActionableContent;
       emptyResponseRetries = 0;
+      splitToolCallHintAdded = false;
+      runawayToolcallRetries = 0;
 
       // Only clear the non-streaming fallback after an actionable response —
       // an empty non-streaming reply means the upstream issue hasn't resolved,

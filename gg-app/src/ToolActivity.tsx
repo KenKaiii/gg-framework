@@ -10,6 +10,7 @@ import "./ToolActivity.css";
 
 /** Output lines a row shows before "Show all N lines". */
 export const TOOL_OUTPUT_PREVIEW_LINES = 12;
+const RECENT_CALLS = 5;
 
 /** The chat's newest tool block: only it stays open while its run is live. Unset: every live block. */
 export const LatestToolsContext = createContext<number | undefined>(undefined);
@@ -49,10 +50,13 @@ export function ToolActivity({
   const [choice, setChoice] = useState<boolean | undefined>(() => rememberedChoice(key));
   const latest = useContext(LatestToolsContext);
   const open = choice ?? (live && (latest === undefined || latest === item.id));
+  const [showAll, setShowAll] = useRememberedToggle(`${key}:all`, false);
+  const earlier = item.tools.length - RECENT_CALLS;
+  const visible = !showAll && earlier > 0 ? item.tools.slice(-RECENT_CALLS) : item.tools;
   const rootRef = useRef<HTMLDivElement>(null);
   // Only the user's own toggle animates here; rows arriving and the fold at
   // the run's end are transcript changes the chat glide already moves.
-  const captureHeight = useAnimatedHeight(rootRef, choice);
+  const captureHeight = useAnimatedHeight(rootRef, choice, showAll);
   const listId = useId();
 
   const running = item.tools.some((t) => t.status === "running");
@@ -70,19 +74,36 @@ export function ToolActivity({
 
   return (
     <div ref={rootRef} className="tool-block" data-live={live || undefined}>
-      <button
-        type="button"
-        className="tool-block-head"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        onClick={toggle}
-      >
-        {live && running ? <StatusGlyph status="run" size={12} /> : <Chevron open={open} />}
-        <span className="tool-summary">{summary}</span>
-      </button>
+      <div className="tool-block-bar">
+        <button
+          type="button"
+          className="tool-block-head"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          onClick={toggle}
+        >
+          {live && running ? <StatusGlyph status="run" size={12} /> : <Chevron open={open} />}
+          <span className="tool-summary">{summary}</span>
+        </button>
+        {open && earlier > 0 && (
+          <button
+            type="button"
+            className="tool-more tool-earlier"
+            aria-expanded={showAll}
+            aria-controls={listId}
+            onClick={() => {
+              captureHeight();
+              setShowAll(!showAll);
+              if (!showAll) onGrow?.();
+            }}
+          >
+            {showAll ? `Show latest ${RECENT_CALLS}` : `Show ${earlier} earlier`}
+          </button>
+        )}
+      </div>
       {open && (
         <ul id={listId} className="tool-rows">
-          {item.tools.map((row) => (
+          {visible.map((row) => (
             <ToolRowView key={row.toolCallId} row={row} live={live} onGrow={onGrow} />
           ))}
         </ul>
@@ -132,7 +153,7 @@ function ToolRowView({
 }
 
 function ToolOutput({ id, row }: { id: string; row: ToolRow }): React.ReactElement {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useRememberedToggle(`tool-output:${row.toolCallId}`, false);
   const call =
     toolKind(row.name) === "command" && typeof row.args.command === "string"
       ? `$ ${row.args.command}`

@@ -718,7 +718,7 @@
   animation: sk-fly 380ms var(--ease-out) both;
 }
 .sk-arrow[data-rise] {
-  animation: sk-rise 280ms var(--ease-out) 260ms both;
+  animation: sk-rise 280ms var(--ease-out) 260ms backwards;
 }
 @keyframes enhance-sweep {
   from {
@@ -738,14 +738,11 @@
     opacity: 0;
   }
 }
+/* Rise to the key's current opacity: the arrow stays hidden while Stop is showing. */
 @keyframes sk-rise {
   from {
     transform: translateY(8px);
     opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {

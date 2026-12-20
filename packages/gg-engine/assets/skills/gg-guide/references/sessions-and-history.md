@@ -118,7 +118,7 @@ In a Code window, the **Tools** key beside the ⋯ key opens the **Tools** popov
 - Math in a reply (`$…$`, `$$…$$`, `\(…\)`, `\[…\]` or a ` ```math ` block) is shown as a typeset formula, including fractions, vector arrows, superscripts and subscripts. Invalid TeX is shown as code.
 - Files you referenced with `@` appear with their file type icons alongside the message they were sent with.
 - Images you attached appear above your message, on the right. GG's and tools' images show on their own, rounded, with the file name as a tooltip; hover one for its save button. Click any image in the chat (yours, GG's or a tool's), or a link GG gives to a picture file, to see it full size inside the app over a dimmed, blurred window; it grows out of its spot. Screen captures load at full quality in the chat when the original is available. Images open fitted to the window, no larger than their original size. Click outside it, press Escape or click the x (**Close image**) to shrink it back.
-- Tool calls appear as compact rows as GG works. The status line in the deck says what GG is doing while a run is going.
+- While GG works, the newest tool group shows its latest five calls. Click "Show 7 earlier" (the number varies) to see the rest, or "Show latest 5" to fold them again. The summary counts every call. Click it to open or close the group, or click a call to see its output.
 - Hook and review lines from Ken and Autopilot appear as short notes, such as "Plan looks solid. Approved it — implementation is underway."
 - Shell commands you ran with `!` show their output with **Stop** while running and **Copy** after. **GG will see this with your next message** means the output is waiting to be sent; **Shared with GG** means GG has already received it.
 
