@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.161.2",
+    date: "2026-12-20",
+    items: [
+      "Scan your plan at a glance. I fixed the stray asterisks after `Step 2 completed` so bold summaries, lists and code stay easy to read, even when you reopen the chat.",
+    ],
+  },
+  {
     version: "0.161.1",
     date: "2026-12-19",
     items: [
