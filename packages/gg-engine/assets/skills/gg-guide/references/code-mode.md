@@ -315,6 +315,8 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 ## Common questions
 
+Q: Do I need Autopilot for GG to check for the same bug elsewhere?
+A: No. If the bug points to shared or repeated code, GG should check likely places and fix confirmed cases within the task. Autopilot adds a separate review by Ken.
 Q: If I ask whether GG finished a step, will it just tell me?
 A: If the step was part of the task, GG should check, finish any safe work it missed and tell you what changed. Say “just check, don't change anything” for a status report only.
 Q: How do I enhance my prompt?

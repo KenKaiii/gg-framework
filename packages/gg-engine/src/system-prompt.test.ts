@@ -233,8 +233,8 @@ describe("buildSystemPrompt", () => {
   });
 
   it.each([
-    [[], "5d857af6614cf211c7d60c3fd9c89702ec3294e08591258f8baef233f486115e"],
-    [["ask_user"], "60ec1b5e7ea10b005c35bb8feaa5535893aea476035c92db55dd92e829459243"],
+    [[], "39bf1978cbf1e7752bbb63ce423dae4a99a36da2f7e7eb1232cc1a46aea1e09a"],
+    [["ask_user"], "9bac36d7bfa27c8eaf3087405274a29c5c30afcd94ed1198a68640e6ac531c37"],
   ] as const)(
     "preserves the message-aware takeaway policy with tools %j",
     async (toolNames, hash) => {
@@ -249,7 +249,7 @@ describe("buildSystemPrompt", () => {
         // wrote ~170-word reports; answers, reviews and explanations are the
         // deliverable and keep their length.
         "After changing code, keep the reply under ~100 words",
-        'the check result ("Tests pass (7/7)") and any caveat or change you made beyond the request',
+        "the check result and any caveat or change you made beyond the request",
         "Answers and reviews take the length they need",
         "no sub-headings, examples or lists of checks you ran unless asked",
         "Never claim a check you didn't run; say when one couldn't run",
@@ -258,6 +258,8 @@ describe("buildSystemPrompt", () => {
         expect(talk).toContain(rule);
       }
       for (const obsolete of [
+        // Models copied this example count even when no tests ran.
+        "Tests pass (7/7)",
         "Final reply starts with a bold status",
         "DONE",
         "NOT FIXED",
@@ -416,7 +418,7 @@ describe("buildSystemPrompt", () => {
   });
 
   it.each([true, false])(
-    "distinguishes follow-through from new work (ask_user: %s)",
+    "requires follow-through before a follow-up without authorizing new work (ask_user: %s)",
     async (withCard) => {
       const tools = ["read", "edit", "bash"];
       if (withCard) tools.push("ask_user");
@@ -428,10 +430,13 @@ describe("buildSystemPrompt", () => {
         tools,
       );
       expect(prompt).toContain("Verify what the user will actually test");
+      expect(prompt).toContain("Check relevant code before project-specific advice");
       expect(prompt).toContain(
-        "On follow-up questions, check and finish missed steps in the agreed task",
+        "If logic looks shared or copied, check other paths for the same bug",
       );
-      expect(prompt).toContain("say what was missing and what you did");
+      expect(prompt).toContain("Fix all confirmed gaps in scope; flag unrelated issues");
+      expect(prompt).toContain("Investigate anomalies even if tests pass");
+      expect(prompt).toContain("On follow-up, check and finish missed steps; say what changed");
       expect(prompt).toContain("Honor read-only requests");
       expect(prompt).toContain("Questions alone don't authorize new work");
       expect(prompt).not.toContain("answer and stop");
@@ -469,7 +474,7 @@ describe("buildSystemPrompt", () => {
       "Find facts yourself",
       "Ask only about unclear requirements, real tradeoffs, secrets/access, cost, or anything destructive",
       // #152: agents paused mid-task to ask "fix it or ignore it?".
-      "Fix broken things the task touches without asking; mention unrelated ones in the final reply",
+      "Fix all confirmed gaps in scope; flag unrelated issues",
       "Fix the root cause minimally",
       "Precedence: user > nearest project instructions > skills > this prompt",
       "Research only what's unresolved: local/installed source first",
