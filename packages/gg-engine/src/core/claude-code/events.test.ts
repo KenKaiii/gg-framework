@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { SdkMessageMapper } from "./events.js";
+import { SdkMessageMapper, toStopReason } from "./events.js";
+
+it("does not treat schema failures as finished turns", () => {
+  expect(toStopReason("schema_enforcement_failed")).toBe("error");
+});
 
 const stream = (event: Record<string, unknown>): SDKMessage =>
   ({ type: "stream_event", event, parent_tool_use_id: null }) as unknown as SDKMessage;

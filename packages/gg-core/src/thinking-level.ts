@@ -22,7 +22,7 @@ const DEEPSEEK_THINKING_LEVELS: readonly ThinkingLevel[] = ["low", "high", "max"
 // rung (docs: low/medium/high default/xhigh); each model slices this ladder
 // by its registry maxThinkingLevel.
 const XAI_THINKING_LEVELS: readonly ThinkingLevel[] = ["low", "medium", "high", "xhigh"];
-// Fable/Mythos 5.x, Opus 5.x / 4.7, Sonnet 5.5 and Haiku 5.5 expose the full ladder including xhigh.
+// Fable/Mythos 5.x, Opus 5.x / 4.7, Sonnet 5.5/5.6 and Haiku 5.5 expose the full ladder including xhigh.
 // Other adaptive Anthropic models omit xhigh and would 400.
 const ANTHROPIC_XHIGH_THINKING_LEVELS: readonly ThinkingLevel[] = [
   "low",
@@ -96,7 +96,7 @@ function isMiniMaxEffortModel(provider: Provider, model: string): boolean {
 function isAnthropicXhighModel(provider: Provider, model: string): boolean {
   return (
     provider === "anthropic" &&
-    /fable-5|mythos-5|opus-5|opus-4-8|opus-4-7|sonnet-5[-.]5|haiku-5[-.]5/.test(model)
+    /fable-5|mythos-5|opus-5|opus-4-8|opus-4-7|sonnet-5[-.][56]|haiku-5[-.]5/.test(model)
   );
 }
 
@@ -222,7 +222,10 @@ export function getNextThinkingLevel(
   if (!current) return supportedLevels[0];
   const index = supportedLevels.indexOf(current);
   if (index === -1) return supportedLevels[0];
-  return supportedLevels[index + 1];
+  return (
+    supportedLevels[index + 1] ??
+    (getModel(model)?.requiresThinking ? supportedLevels[0] : undefined)
+  );
 }
 
 /**

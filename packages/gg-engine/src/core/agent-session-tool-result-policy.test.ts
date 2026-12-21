@@ -16,7 +16,7 @@ describe("AgentSession tool-result policy", () => {
   });
 
   it("retains the generic context-relative allowance for other transports", () => {
-    expect(resolveSessionToolResultCharLimit("claude-sonnet-5-5", "anthropic", "acct_123")).toBe(
+    expect(resolveSessionToolResultCharLimit("claude-sonnet-5-6", "anthropic", "acct_123")).toBe(
       1_050_000,
     );
     expect(resolveSessionToolResultCharLimit("gpt-6.2-sol", "openai")).toBe(1_102_500);
@@ -25,9 +25,9 @@ describe("AgentSession tool-result policy", () => {
 
 describe("AgentSession per-turn tool-result budget", () => {
   it("scales with the context window at 15% of context chars", () => {
-    // claude-sonnet-5-5: 1M-token window → ceiling applies.
+    // claude-sonnet-5-6: 1M-token window → ceiling applies.
     expect(
-      resolveSessionTurnToolResultCharLimit("claude-sonnet-5-5", "anthropic", "acct_123"),
+      resolveSessionTurnToolResultCharLimit("claude-sonnet-5-6", "anthropic", "acct_123"),
     ).toBe(240_000);
     // OpenAI public API gpt-6.2-sol: 15% of ctx*3.5, within ceiling.
     const publicApi = resolveSessionTurnToolResultCharLimit("gpt-6.2-sol", "openai");

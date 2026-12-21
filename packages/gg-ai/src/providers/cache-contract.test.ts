@@ -139,7 +139,7 @@ const LOOP: Message[][] = [
 type Route = { label: string } & Pick<StreamOptions, "provider" | "model"> & Partial<StreamOptions>;
 
 const MODELS: Partial<Record<Provider, string>> = {
-  anthropic: "claude-sonnet-5-5",
+  anthropic: "claude-sonnet-5-6",
   openai: "gpt-6.3-astra",
   xai: "grok-4.7",
   gemini: "gemini-3-flash-preview",
@@ -264,7 +264,7 @@ describe("cache-critical request fields", () => {
     const requests = await runLoop({
       label: "anthropic",
       provider: "anthropic",
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
     });
     for (const { body } of requests) {
       const system = body.system as Array<Record<string, unknown>>;

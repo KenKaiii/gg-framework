@@ -48,6 +48,10 @@ beforeEach(async () => {
   const ctx = {
     gitDir: () => repo,
     isBusy: () => busy,
+    canMove: () => true,
+    sessionPath: () => null,
+    recordCheckout: async () => {},
+    queueSetup: async () => {},
     othersBusyIn: () => Promise.resolve(false),
     sharedWith: () => Promise.resolve(null),
     worktreesRoot: path.join(root, "worktrees"),
@@ -64,6 +68,61 @@ afterEach(async () => {
   await new Promise((resolve) => server.close(resolve));
   vi.unstubAllEnvs();
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe("returning after a merge", () => {
+  it("keeps the default branch in the picker even outside the 200 most recent refs", async () => {
+    const repo = path.join(root, "app");
+    git(repo, "switch", "-c", "feature");
+    git(repo, "branch", "trunk");
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+    git(repo, "update-ref", "refs/remotes/origin/trunk", "HEAD");
+    const oid = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+    execFileSync("git", ["update-ref", "--stdin"], {
+      cwd: repo,
+      input: Array.from({ length: 201 }, (_, i) => `create refs/heads/a${i} ${oid}\n`).join(""),
+    });
+    const { json } = await call("/git/branches");
+    expect(json).toMatchObject({
+      branches: expect.arrayContaining([
+        expect.objectContaining({ name: "trunk", current: false }),
+      ]),
+    });
+  });
+
+  it("rejects a change from switching here or creating a worktree to opening an existing one", async () => {
+    const repo = path.join(root, "app");
+    git(repo, "switch", "-c", "feature");
+    fs.writeFileSync(path.join(repo, "a.txt"), "a\n");
+    git(repo, "worktree", "add", path.join(root, "other"), "main");
+    for (const placement of ["clean", "separate"]) {
+      const result = await call("/git/branch", { branch: "main", placement });
+      expect(result.status).toBe(409);
+      expect(result.json).toMatchObject({ error: expect.stringContaining("another worktree") });
+    }
+  });
+
+  it("never carries edits or creates a missing worktree without asking", async () => {
+    const repo = path.join(root, "app");
+    git(repo, "switch", "-c", "feature");
+    const request = { branch: "main", create: false };
+    for (const placement of ["clean", "existing"]) {
+      expect((await call("/git/branch", { ...request, placement })).status).toBe(409);
+      expect(fs.existsSync(path.join(root, "worktrees"))).toBe(false);
+    }
+    const result = await call("/git/branch", { ...request, placement: "separate" });
+    expect(result.json).toMatchObject({ kind: "moved", branch: "main" });
+    const tree = (result.json as { path: string }).path;
+    expect(fs.readFileSync(path.join(tree, "a.txt"), "utf8")).toBe("a\n");
+    expect(fs.readFileSync(path.join(repo, "a.txt"), "utf8")).toBe("b\n");
+    expect(
+      execFileSync("git", ["branch", "--show-current"], { cwd: repo, encoding: "utf8" }).trim(),
+    ).toBe("feature");
+    expect((await call("/git/branch", { ...request, placement: "existing" })).json).toMatchObject({
+      kind: "moved",
+      path: tree,
+    });
+  });
 });
 
 describe("ship routes", () => {

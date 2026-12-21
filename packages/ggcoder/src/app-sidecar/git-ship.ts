@@ -86,7 +86,7 @@ async function read(dir: string, args: readonly string[]): Promise<string | null
   }
 }
 
-async function defaultBranchOf(dir: string): Promise<string | null> {
+export async function defaultBranchOf(dir: string): Promise<string | null> {
   const head = await read(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
   if (head?.startsWith("origin/")) return head.slice("origin/".length);
   for (const name of ["main", "master"]) {
@@ -103,25 +103,28 @@ async function defaultBranchOf(dir: string): Promise<string | null> {
   return null;
 }
 
-const prView = (value: unknown): { number: number; url: string; state: string } | null => {
+const prView = (value: unknown) => {
   if (typeof value !== "object" || value === null) return null;
-  const { number, url, state } = value as Record<string, unknown>;
+  const { number, url, state, headRefName, baseRefName, headRefOid, isCrossRepository } =
+    value as Record<string, unknown>;
   if (typeof number !== "number" || typeof url !== "string" || typeof state !== "string") {
     return null;
   }
-  return /^https:\/\/github\.com\//.test(url) ? { number, url, state } : null;
+  return /^https:\/\/github\.com\//.test(url)
+    ? { number, url, state, headRefName, baseRefName, headRefOid, isCrossRepository }
+    : null;
 };
 
-/** Whether `gh` can act on GitHub, and the branch's open PR when it has one. */
+/** Read open and merged PRs together: `gh pr view <branch>` can miss closed PRs. */
 async function readGitHub(
   dir: string,
   branch: string | null,
-  onDefault: boolean,
+  defaultBranch: string | null,
   gh: GhRunner,
-): Promise<Pick<GitShipState, "gh" | "pr">> {
+): Promise<Pick<GitShipState, "gh" | "pr" | "mergedPr">> {
   const slug = await getGitHubRepoSlug(dir);
   if (!slug) return { gh: false, pr: null };
-  if (!branch || onDefault) {
+  if (!branch || branch === defaultBranch) {
     try {
       await gh(["auth", "status", "--hostname", "github.com"], dir);
       return { gh: true, pr: null };
@@ -130,13 +133,44 @@ async function readGitHub(
     }
   }
   try {
-    const out = await gh(["pr", "view", branch, "--repo", slug, "--json", "number,url,state"], dir);
-    const pr = prView(JSON.parse(out));
-    return { gh: true, pr: pr && pr.state === "OPEN" ? { number: pr.number, url: pr.url } : null };
-  } catch (error) {
-    // gh answered, there's just no PR for this branch yet.
-    const ok = /no (open )?pull requests? found/i.test(String(error));
-    return { gh: ok, pr: null };
+    const out = await gh(
+      [
+        "pr",
+        "list",
+        "--head",
+        branch,
+        "--state",
+        "all",
+        "--repo",
+        slug,
+        "--json",
+        "number,url,state,headRefName,baseRefName,headRefOid,isCrossRepository",
+      ],
+      dir,
+    );
+    const rows: unknown = JSON.parse(out);
+    if (!Array.isArray(rows)) return { gh: false, pr: null };
+    const matches = rows
+      .map(prView)
+      .filter((pr) => pr && pr.headRefName === branch && pr.isCrossRepository === false);
+    const open = matches.find((pr) => pr?.state === "OPEN");
+    if (open) return { gh: true, pr: { number: open.number, url: open.url } };
+    // A reused branch name alone doesn't mean the current work has shipped.
+    const latest = matches[0];
+    if (
+      latest?.state === "MERGED" &&
+      defaultBranch &&
+      latest.baseRefName === defaultBranch &&
+      typeof latest.headRefOid === "string" &&
+      latest.headRefOid &&
+      latest.headRefOid === (await read(dir, ["rev-parse", "--verify", "HEAD"])) &&
+      (await read(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${defaultBranch}`]))
+    ) {
+      return { gh: true, pr: null, mergedPr: latest.number };
+    }
+    return { gh: true, pr: null };
+  } catch {
+    return { gh: false, pr: null };
   }
 }
 
@@ -175,8 +209,9 @@ export async function readShipState(dir: string, gh: GhRunner = runGh): Promise<
       ahead = Number.parseInt(count ?? "0", 10) || 0;
     }
   }
-  const onDefault = branch !== null && branch === defaultBranch;
-  const github = hasRemote ? await readGitHub(dir, branch, onDefault, gh) : { gh: false, pr: null };
+  const github = hasRemote
+    ? await readGitHub(dir, branch, defaultBranch, gh)
+    : { gh: false, pr: null };
   return { branch, defaultBranch, hasRemote, upstream, ahead, behind, changes, ...github };
 }
 

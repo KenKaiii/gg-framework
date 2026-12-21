@@ -9,6 +9,7 @@ import type {
 import {
   claudeCodeEnv,
   ensureClaudeCodeBinary,
+  getRequiredThinkingLevel,
   log,
   resolveClaudeCodeBinary,
   type AuthStorage,
@@ -117,7 +118,7 @@ export async function claudeCodeComplete(
   const abortController = new AbortController();
   const onAbort = () => abortController.abort();
   opts.signal?.addEventListener("abort", onAbort, { once: true });
-  const effort = effortForThinking(opts.thinking);
+  const effort = effortForThinking(opts.thinking ?? getRequiredThinkingLevel(opts.model));
   const sdkOptions: SdkOptions = {
     cwd: opts.cwd,
     model: opts.model,

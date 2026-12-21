@@ -111,10 +111,12 @@ function matchSettingsTabs(query: string): SettingsTabDef[] {
 /** The pages' list: back, the title, search, and the grouped pages. */
 function SettingsNav({
   tab,
+  horizontal,
   onSelect,
   onBack,
 }: {
   readonly tab: SettingsTabId;
+  readonly horizontal: boolean;
   readonly onSelect: (id: SettingsTabId) => void;
   readonly onBack: () => void;
 }): React.ReactElement {
@@ -130,6 +132,8 @@ function SettingsNav({
     };
   }, []);
   const found = new Set(matchSettingsTabs(query).map((t) => t.id));
+  const previousKey = horizontal ? "ArrowLeft" : "ArrowUp";
+  const nextKey = horizontal ? "ArrowRight" : "ArrowDown";
   return (
     <nav className="side cs-side" aria-label="Settings">
       <div className="cs-top">
@@ -157,7 +161,11 @@ function SettingsNav({
             }}
           />
         </label>
-        <div role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+        <div
+          role="tablist"
+          aria-label="Settings sections"
+          aria-orientation={horizontal ? "horizontal" : "vertical"}
+        >
           {GROUPS.map(([group, tabs]) => {
             const shown = tabs.filter((t) => found.has(t.id));
             if (shown.length === 0) return null;
@@ -178,12 +186,12 @@ function SettingsNav({
                     className="side-row"
                     onClick={() => onSelect(t.id)}
                     onKeyDown={(e) => {
-                      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                      if (e.key !== nextKey && e.key !== previousKey) return;
                       e.preventDefault();
                       const list = TABS.filter((x) => found.has(x.id));
                       const at = list.findIndex((x) => x.id === t.id);
                       const next =
-                        list[(at + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length];
+                        list[(at + (e.key === nextKey ? 1 : list.length - 1)) % list.length];
                       if (!next) return;
                       onSelect(next.id);
                       document.getElementById(`settings-tab-${next.id}`)?.focus();
@@ -252,7 +260,7 @@ export function SettingsScreen({
     setTab(id);
   }
 
-  const nav = <SettingsNav tab={tab} onSelect={selectTab} onBack={onClose} />;
+  const nav = <SettingsNav tab={tab} horizontal={!navSlot} onSelect={selectTab} onBack={onClose} />;
 
   return (
     <div className={`settings-screen${gate.waiting ? " is-waiting" : ""}`}>

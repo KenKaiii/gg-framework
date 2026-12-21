@@ -56,8 +56,8 @@ The icon rail, top to bottom (point at a button for its name):
 
 The session sidebar, top to bottom:
 
-- In every mode, the top left has the sidebar toggle, a magnifying glass for **Search sessions** (**Search channels and coders** in Play) and a pencil for starting something new.
-- The pencil (Cmd/Ctrl+N) starts a **New session**, **New chat**, **New goal**, **New video** or **New channel** in the current mode. The pencil and magnifying glass stay in the title row when you hide the sidebar.
+- In every mode, the sidebar toggle is at the top left. The magnifying glass for **Search sessions** (**Search channels and coders** in Play) and the square-and-pencil button for starting something new sit at the top right of the open sidebar. When the sidebar is hidden, they sit beside the toggle.
+- The square-and-pencil button (Cmd/Ctrl+N) starts a **New session**, **New chat**, **New goal**, **New video** or **New channel** in the current mode. Both buttons stay in the title row when you hide the sidebar.
 - Click the magnifying glass or press Cmd/Ctrl+K to focus **Search**, showing the sidebar if needed. Type to filter the list. Escape clears the search, then closes the field.
 - Scroll the list with a mouse wheel or trackpad. The scrollbar stays hidden so the rows keep the same width when you switch modes.
 - What follows depends on the mode picked on the icon rail, or the open session's mode:
@@ -79,7 +79,7 @@ The session sidebar, top to bottom:
 - Your own sections show under **Pinned**, each with its own heading, in every mode. Move a session there from its right-click menu (**Move to** and the section's name, or **New section…** to make one with it in), and take it out with **Remove from** and the section's name. A section's … key (or right-clicking its heading) has **Rename…** and **Delete section**; deleting a section sends its sessions back to their projects. A new section shows everywhere until something is moved into it; after that it shows in the lists that have its sessions.
 - **Pinned** appears at the top of the sidebar once you pin something, in every mode: pinned sessions and projects in Code, pinned chats in Chat, pinned goals in Goal, pinned videos in Motion. Pinned things stay there in the order you pinned them. A pinned session moves out of its project into **Pinned**, led by its project's critter. The **Pinned** heading folds the same way as **Projects**, and so do the **Chats**, **Goals** and **Videos** headings.
 - Click a project's row to fold its sessions away, and click again to show them. A chevron on the row shows which way it is. The choice is remembered on this computer. A project with no sessions yet opens its session list instead.
-- Point at a project to see two buttons. The + (tooltip **New session here**; screen readers hear "New session in" and the project name) opens that project's session list, where you start a new session or pick an earlier one. The … (tooltip **More**) opens the project's menu.
+- Point at a project to see two buttons. The + (tooltip **New session here**; screen readers hear "New session in" and the project name) starts a fresh session on the branch checked out in the project folder. **All sessions** in the project menu lists earlier conversations and worktrees. The … (tooltip **More**) opens the project's menu.
 - The project's menu (the … button, or right-click the project) has **New session**, **Fold sessions** (or **Show sessions**), **Pin** (or **Unpin**), **Reveal in Finder** (**Open folder** on Windows and Linux), **Copy path** and **Remove from list**.
 - **Remove from list** takes the project off the sidebar. Its folder and files stay on your computer. To bring it back, open its folder again with the + next to **Projects**.
 - Right-click a session for **Rename**, **Pin** (or **Unpin**), **Move to** a section (or **Remove from** it) and **New section…**, **Open** (or **Go to its window** when another window has it), **Open in new window**, **Copy title**, **Copy file path**, **Archive** (or **Unarchive**) and **Delete…**. Each item shows a letter you can press while the menu is open; Escape closes it.
@@ -111,7 +111,8 @@ Showing and hiding the sidebar:
 The title row:
 
 - From the left: the session's status mark (see below), the project folder name, then the session title (its first prompt).
-- Click the folder name to open the folder. Its tooltip shows the branch, uncommitted files and GitHub issues.
+- Click the folder name to open the folder. Its tooltip shows the branch, uncommitted files and GitHub issues. In a GG worktree the title shows the project name and **Worktree**. Clicking it opens that worktree. Below the message box you still see the project name followed by its branch.
+- Merging a pull request doesn't switch the project folder. If GitHub confirms the current commit was merged into the default branch, **Switch to** followed by that branch opens **Branches** with it first. Pick it to confirm. Check whether you're switching here, opening an existing worktree or creating a new one. If there are uncommitted edits or other windows share the folder, the suggestion defaults to a separate worktree. This leaves the original folder and its edits alone. Switching worktrees keeps the current conversation and draft on screen. A `!` command still waiting for approval is cancelled, so it cannot run in the new folder.
 - On the right in a Code session: the map, app preview, Git and the side panel toggle. **Initialize Git** sets up a repository. Once set up, **Commit** with its file count, **Push**, **Pull** or the code brackets open **Changes**. A started Goal has its own readout with pause/play.
 - The title row floats inside the panel. Messages scroll underneath it, with a soft blur behind the title and buttons.
 

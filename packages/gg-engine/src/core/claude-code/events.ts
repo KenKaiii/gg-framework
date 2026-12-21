@@ -69,6 +69,7 @@ const STOP_REASONS = new Set<StopReason>([
 ]);
 
 export function toStopReason(raw: unknown): StopReason {
+  if (raw === "schema_enforcement_failed") return "error";
   return typeof raw === "string" && STOP_REASONS.has(raw as StopReason)
     ? (raw as StopReason)
     : "end_turn";

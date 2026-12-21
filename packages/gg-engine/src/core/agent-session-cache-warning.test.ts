@@ -78,7 +78,7 @@ async function runPrompts(cacheRead: number, prompts: number): Promise<CacheWarn
   const { AgentSession } = await import("./agent-session.js");
   const session = new AgentSession({
     provider: "anthropic",
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     cwd: tempHome,
     systemPrompt: "stable role prompt",
     transient: true,
@@ -110,8 +110,8 @@ describe("AgentSession cache warning", () => {
     expect(seen[3]).toEqual([
       {
         provider: "anthropic",
-        model: "claude-sonnet-5-5",
-        modelName: "Claude Sonnet 5.5",
+        model: "claude-sonnet-5-6",
+        modelName: "Claude Sonnet 5.6",
         reusePercent: 2,
         turns: 3,
         promptTokens: 60_000,

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DecodeText } from "./AsciiDecode";
-import { levelPosition, reasoningField, thinkingKey } from "./reasoning-field";
+import { reasoningField, thinkingKey } from "./reasoning-field";
 import { studioMotionAllowed, subscribeTick } from "./studio-ticker";
 import { thinkingLabel } from "./thinking-display";
 
@@ -10,7 +10,7 @@ const KNOB_INSET = 12;
 const GLYPH_PX = 5.4;
 
 /**
- * Reasoning as a slider: Off plus every level the model supports, one notch
+ * Reasoning as a slider: every supported level (including Off when available), one notch
  * each. The fill behind the knob is a drifting ░▒▓ field in the level's colour,
  * denser the higher it goes. Arrow keys, Home and End move it; a drag snaps to
  * the nearest notch and is sent on release; a click on the track jumps there.
@@ -20,6 +20,7 @@ export function ReasoningSlider({
   level,
   locked,
   active = true,
+  allowOff = true,
   onChange,
 }: {
   levels: readonly string[];
@@ -27,10 +28,11 @@ export function ReasoningSlider({
   locked: boolean;
   /** The field drifts only while its panel is open. */
   active?: boolean;
+  allowOff?: boolean;
   /** A returned promise that rejects puts the slider back where it was. */
   onChange: (level: string | null) => Promise<unknown> | void;
 }): React.ReactElement {
-  const choices: (string | null)[] = [null, ...levels];
+  const choices: readonly (string | null)[] = allowOff ? [null, ...levels] : levels;
   const current = Math.max(0, level ? choices.indexOf(level) : 0);
   // A drag in progress previews its notch; it's sent only on release.
   const [dragAt, setDragAt] = useState<number | null>(null);
@@ -41,7 +43,7 @@ export function ReasoningSlider({
   const held = sent !== null && sent.from === current ? sent.index : null;
   const shownIndex = dragAt ?? held ?? current;
   const shown = choices[shownIndex] ?? null;
-  const position = levelPosition(levels, shown);
+  const position = choices.length > 1 ? shownIndex / (choices.length - 1) : 0;
   const trackRef = useRef<HTMLDivElement>(null);
   const [trackWidth, setTrackWidth] = useState(0);
   const [drift, setDrift] = useState(0);

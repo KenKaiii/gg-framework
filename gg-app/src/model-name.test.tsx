@@ -22,8 +22,8 @@ afterEach(() => {
 
 describe("shortModelName (beside the provider's logo)", () => {
   it("drops a brand that leads a family name, and keeps it when nothing would be left", () => {
-    expect(shortModelName("Claude Opus 5.5")).toBe("Opus 5.5");
-    expect(shortModelName("Claude Opus 5.5 Fast")).toBe("Opus 5.5 Fast");
+    expect(shortModelName("Claude Opus 5.6")).toBe("Opus 5.6");
+    expect(shortModelName("Claude Fable 5.2 Fast")).toBe("Fable 5.2 Fast");
     expect(droppedBrand("Claude Sonnet 6")).toBe("Claude");
     expect(shortModelName("Gemini 4 Argon")).toBe("Gemini 4 Argon");
     expect(shortModelName("Grok 4.7")).toBe("Grok 4.7");

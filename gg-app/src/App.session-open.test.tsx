@@ -163,8 +163,8 @@ describe("opening a session", () => {
     const { container } = render(<App />);
     const sand = () =>
       container.querySelector<HTMLElement>(".dock > .digital-sand")?.dataset.grains;
-    await waitFor(() => expect(sand()).toBeTruthy());
-    const first = sand();
+    const first = digitalSand("first");
+    await waitFor(() => expect(sand()).toBe(first), { timeout: 5_000 });
     act(() => {
       for (const listener of listeners)
         listener({
@@ -1071,8 +1071,8 @@ describe("while a session switch lands", () => {
   it("uses the listed model and meters on a cold click without waiting for a single request", async () => {
     const readout = {
       provider: "anthropic",
-      model: "claude-sonnet-5-5",
-      modelName: "Claude Sonnet 5.5",
+      model: "claude-sonnet-5-6",
+      modelName: "Claude Sonnet 5.6",
       thinkingLevel: "high",
       supportedThinkingLevels: ["low", "high"],
       contextWindow: 1000,
@@ -1143,7 +1143,7 @@ describe("while a session switch lands", () => {
     const checkLabel = () => {
       expect(document.querySelector(".model-key")).toBe(model);
       expect(model.style.visibility).not.toBe("hidden");
-      expect(model.querySelector(".well")?.textContent).toBe("Sonnet 5.5");
+      expect(model.querySelector(".well")?.textContent).toBe("Sonnet 5.6");
       expect(model.querySelector(".model-effort")?.textContent).toBe("High");
       expect(screen.getByRole("meter", { name: "Context" })).toBe(meter);
     };

@@ -79,7 +79,7 @@ describe("cacheCheckSkipReason", () => {
 
   it("checks Claude through a Claude Code sign-in without a stored token", async () => {
     const claudeCode = auth({ claudeCode: true, error: new NotLoggedInError("anthropic") });
-    expect(await cacheCheckSkipReason("anthropic", "claude-sonnet-5-5", claudeCode)).toBeNull();
+    expect(await cacheCheckSkipReason("anthropic", "claude-sonnet-5-6", claudeCode)).toBeNull();
     expect(claudeCode.resolveCredentials).not.toHaveBeenCalled();
   });
 });

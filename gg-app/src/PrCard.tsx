@@ -77,6 +77,14 @@ export function PrCard({
   }, [pr.url, running, settled]);
 
   const label = prLabel(pr);
+  const reference = (
+    <>
+      <span className="trunc">
+        {pr.owner}/{pr.repo}
+      </span>
+      #{pr.number}
+    </>
+  );
   const folded = prFoldedState(status, answer);
   if (folded) {
     const word = folded === "Approved" && running ? "Merging" : folded;
@@ -87,10 +95,11 @@ export function PrCard({
         <button
           type="button"
           className="ilink chat-card-ref"
+          aria-label={label}
           title={pr.url}
           onClick={() => void openUrl(pr.url)}
         >
-          {label}
+          {reference}
         </button>
         {status?.title && <span className="chat-card-line-title">{status.title}</span>}
       </div>
@@ -101,9 +110,11 @@ export function PrCard({
     <div className="chat-card pr-card" role="group" aria-label={`Pull request ${label}`}>
       <div className="chat-card-head">
         <Icon name="branch" />
-        <span className="chat-card-ref">{label}</span>
+        <span className="chat-card-ref" title={label}>
+          {reference}
+        </span>
         {status?.head && status.base && (
-          <span className="chat-card-sub">
+          <span className="chat-card-sub" title={`${status.head} → ${status.base}`}>
             {status.head} → {status.base}
           </span>
         )}
@@ -134,7 +145,7 @@ export function PrCard({
           )}
         </span>
         {(checked || running) && (
-          <>
+          <div className="key-group" role="group" aria-label="Pull request actions">
             <button
               type="button"
               className="btn btn-sm btn-ghost"
@@ -145,7 +156,7 @@ export function PrCard({
             <button type="button" className="btn btn-sm btn-primary" onClick={() => onShip(pr)}>
               Ship it
             </button>
-          </>
+          </div>
         )}
       </div>
     </div>

@@ -146,7 +146,9 @@ describe("AgentSession model switch", () => {
     const session = await createSession();
     try {
       expect(session.getContextUsage().size).toBe(500_000);
-      await session.switchModel("anthropic", "claude-sonnet-5-5");
+      session.setThinkingLevel(undefined);
+      await session.switchModel("anthropic", "claude-sonnet-5-6");
+      expect(session.getThinkingLevel()).toBe("medium");
       expect(session.getState().accountId).toBeUndefined();
       await session.switchModel("openai", "gpt-6.3-astra");
       expect(session.getContextUsage().size).toBe(272_000);
@@ -291,7 +293,7 @@ describe("AgentSession model switch", () => {
     expect(
       outputCapForRequest({
         provider: "anthropic",
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
         maxTokens: 128_000,
         threshold,
       }),
@@ -391,17 +393,19 @@ describe("AgentSession model switch", () => {
     const session = await createSession();
     try {
       const before = [...session.getMessages()];
-      await expect(session.switchModel("anthropic", "claude-opus-5-5-fast")).rejects.toMatchObject({
-        name: "PaidModelConfirmationError",
-        modelName: "Claude Opus 5.5 Fast",
-      });
+      await expect(session.switchModel("anthropic", "claude-fable-5-2-fast")).rejects.toMatchObject(
+        {
+          name: "PaidModelConfirmationError",
+          modelName: "Claude Fable 5.2 Fast",
+        },
+      );
       // Nothing changed: same model, no switch note, no marker.
       expect(session.getState().model).toBe("gpt-6.2-sol");
       expect(session.getMessages()).toHaveLength(before.length);
       expect(session.getAppMarkers().filter((m) => m.kind === "model_switch")).toHaveLength(0);
 
-      await session.switchModel("anthropic", "claude-opus-5-5-fast", { confirmPaid: true });
-      expect(session.getState().model).toBe("claude-opus-5-5-fast");
+      await session.switchModel("anthropic", "claude-fable-5-2-fast", { confirmPaid: true });
+      expect(session.getState().model).toBe("claude-fable-5-2-fast");
       // A plan-usage fast tier (Codex) needs no confirmation.
       await session.switchModel("openai", "gpt-6-luna-fast");
       expect(session.getState().model).toBe("gpt-6-luna-fast");

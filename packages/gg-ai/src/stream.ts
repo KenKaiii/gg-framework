@@ -324,7 +324,7 @@ function requireLocalBaseUrl(baseUrl: string | undefined): string {
  *
  * ```ts
  * // Stream events
- * for await (const event of stream({ provider: "anthropic", model: "claude-sonnet-5", messages })) {
+ * for await (const event of stream({ provider: "anthropic", model: "claude-sonnet-5-6", messages })) {
  *   if (event.type === "text_delta") process.stdout.write(event.text);
  * }
  *
@@ -333,7 +333,7 @@ function requireLocalBaseUrl(baseUrl: string | undefined): string {
  * ```
  */
 export function stream(requested: StreamOptions): StreamResult {
-  // Fast-mode ids (`claude-opus-5-5-fast`, `gpt-6.2-sol-fast`) are the base
+  // Fast-mode ids (`claude-fable-5-2-fast`, `gpt-6.2-sol-fast`) are the base
   // model at a faster speed tier — rewrite here so every call site (agent
   // loop, compaction, sub-agents) and every model-id check below sees the real id.
   const fastMode = resolveFastModeModel(requested.provider, requested.model);

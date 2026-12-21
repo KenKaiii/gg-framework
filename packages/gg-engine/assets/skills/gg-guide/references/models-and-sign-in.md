@@ -105,7 +105,7 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 - Greyed-out rows can't be picked. They say why: "no tool calling", what your plan or keys are missing, or "main chat only".
 - You can't switch while the agent is working: "Can't switch models while the agent is working. Stop it or wait."
 - If models fail to load, the panel says "Couldn't load models from the agent. Reopen the project to try again."
-- A switch partway through a conversation leaves a quiet line in the chat, for example "Switched from Opus 5.5 to Sol 6.2", so you can see which model wrote what. It stays when you reopen the conversation.
+- A switch partway through a conversation leaves a quiet line in the chat, for example "Switched from Opus 5.6 to Sol 6.2", so you can see which model wrote what. It stays when you reopen the conversation.
 
 ## Does my model choice stick?
 
@@ -116,14 +116,15 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 
 ## Paid fast models
 
-- Some fast modes, such as Claude Opus 5.5 Fast and MiMo UltraSpeed, cost real money. The row shows its cost note.
+- Some fast modes, such as Claude Fable 5.2 Fast and MiMo UltraSpeed, cost real money. The row shows its cost note.
 - Picking one asks first: "spends real money", with **Cancel** (the default) and **Use it and pay**.
 - It lasts for the current session only. New sessions, restarts and new windows go back to the standard model, and Ken and helper agents never use it.
 
 ## Thinking levels
 
-- The **Reasoning** slider sits at the foot of the Model panel. Its notches are **Off** plus each level the current model supports, from **Minimal**, **Low**, **Medium**, **High**, **X-High** and **Max** (some OpenAI models also offer Ultra). Drag the knob, click a spot on the track, or focus it and use the arrow keys, Home and End. The fill behind the knob gets denser and brighter as the level rises.
-- The levels change with the model. When you switch to a model that doesn't support your level, thinking stays on at a level it does support; if thinking was off it stays off.
+- The **Reasoning** slider sits at the foot of the Model panel. Its notches are **Off** (when available) plus each level the current model supports, from **Minimal**, **Low**, **Medium**, **High**, **X-High** and **Max** (some OpenAI models also offer Ultra). Drag the knob, click a spot on the track, or focus it and use the arrow keys, Home and End. The fill behind the knob gets denser and brighter as the level rises.
+- The levels change with the model. When you switch to a model that doesn't support your level, thinking stays on at a level it does support; if thinking was off it stays off where supported.
+- Claude Opus 5.6 and Sonnet 5.6 always use adaptive thinking. They start at Medium and go from Low to Max, including X-High. Neither has a Fast option on the direct Claude API.
 - Thinking can't be changed while the agent is working. In Code, the choice is saved for that session like the model.
 
 ## Ken's and the Critters' model

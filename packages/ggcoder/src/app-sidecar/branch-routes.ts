@@ -20,6 +20,7 @@ import {
   GitShipError,
   branchNameFor,
   changeCount,
+  defaultBranchOf,
   partialShipNote,
   readShipState,
   resolveShipAction,
@@ -146,7 +147,7 @@ export function handleBranchRoutes(
         const dir = ctx.gitDir();
         const root = await checkoutRoot(dir);
         const shared = root ? await ctx.sharedWith(root) : null;
-        const list = await listBranches(dir);
+        const list = await listBranches(dir, undefined, await defaultBranchOf(dir));
         const setup = root ? await resolveSetupCommand(root) : null;
         const body: BranchesResponse = {
           ...list,
@@ -190,6 +191,17 @@ export function handleBranchRoutes(
           json(res, 409, { error: locked });
           return;
         }
+        // Don't silently change the placement the user just reviewed.
+        if (body.placement === "clean" && (shared || (await changeCount(dir)) > 0)) {
+          json(res, 409, {
+            error: "This folder is now shared or has edits. Reopen Branches to review the switch.",
+          });
+          return;
+        }
+        if ((body.placement === "separate" || body.placement === "existing") && !ctx.canMove()) {
+          json(res, 409, { error: "Open a worktree from a project window instead." });
+          return;
+        }
         // Switching a shared folder moves the other windows too: never under
         // an agent that is working there (its files would change mid-run).
         if (shared && body.placement === "here" && (await ctx.othersBusyIn(root))) {
@@ -204,7 +216,13 @@ export function handleBranchRoutes(
           branch: body.branch,
           create: body.create === true,
           // Shared folder: its own worktree unless the user chose to move them all.
-          isolate: shared !== null && body.placement !== "here",
+          isolate: body.placement === "separate" || (shared !== null && body.placement !== "here"),
+          expectedWorktree:
+            body.placement === "existing"
+              ? true
+              : body.placement === "clean" || body.placement === "separate"
+                ? false
+                : undefined,
           worktreesRoot: ctx.worktreesRoot,
         });
         if (outcome.kind === "moved") {

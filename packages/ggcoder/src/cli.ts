@@ -216,7 +216,7 @@ function printHelp(): void {
       "--provider <name>",
       "AI provider (anthropic, xiaomi, openai, gemini, glm, moonshot, minimax, deepseek, openrouter, sakana, xai)",
     ],
-    ["--model <name>", "Model to use (e.g. claude-sonnet-5, gpt-6.3-astra)"],
+    ["--model <name>", "Model to use (e.g. claude-sonnet-5-6, gpt-6.3-astra)"],
     ["--max-turns <n>", "Maximum agent turns per prompt"],
     ["--system-prompt <text>", "Replace the system prompt entirely"],
     ["--agent-prompt <text>", "Sub-agent body composed with tools/context/environment"],
@@ -357,7 +357,7 @@ function main(): void {
   if (values.json) {
     const message = positionals[0] ?? "";
     const jsonProvider = (values.provider ?? "anthropic") as Provider;
-    const jsonModel = values.model ?? "claude-opus-5-5";
+    const jsonModel = values.model ?? "claude-opus-5-6";
     const maxTurns = values["max-turns"] ? parseInt(values["max-turns"], 10) : undefined;
     const systemPrompt = values["system-prompt"];
     // An agent definition's body: composed with the Tools/context/Environment
@@ -412,7 +412,7 @@ function main(): void {
   // RPC mode — headless JSON-over-stdio for IDE integrations
   if (values.rpc) {
     const rpcProvider = (values.provider ?? "anthropic") as Provider;
-    const rpcModel = values.model ?? "claude-opus-5-5";
+    const rpcModel = values.model ?? "claude-opus-5-6";
     const systemPrompt = values["system-prompt"];
     const cwd = process.cwd();
     runRpcMode({
@@ -446,7 +446,7 @@ function main(): void {
     if (p === "openrouter") return "qwen/qwen3.8-max-0902";
     if (p === "sakana") return "fugu";
     if (p === "xai") return "grok-4.7";
-    return "claude-opus-5-5";
+    return "claude-opus-5-6";
   }
 
   const model: string = saved.model ?? getHardcodedDefault(provider);
@@ -1113,7 +1113,7 @@ async function runSessions(): Promise<void> {
     if (p === "opencode-go") return "opencode-go/kimi-k3";
     if (p === "sakana") return "fugu";
     if (p === "xai") return "grok-4.7";
-    return "claude-opus-5-5";
+    return "claude-opus-5-6";
   }
 
   const model = saved2.model ?? getDefault(provider);

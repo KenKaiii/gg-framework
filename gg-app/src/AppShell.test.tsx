@@ -111,10 +111,11 @@ describe("AppShell", () => {
     const live = screen.getByRole("button", { name: /Checkout screens/ });
     expect(live.getAttribute("data-state")).toBe("run");
     expect(live.textContent).toContain("Open in another window");
-    // The pencil marks Code’s start page without duplicating New in the list.
+    // The compose key marks Code’s start page without duplicating New in the list.
     const fresh = screen.getAllByRole("button", { name: "New session", current: true });
     expect(fresh).toHaveLength(1);
     expect(fresh[0]?.closest(".lstrip")).not.toBeNull();
+    expect(fresh[0]?.querySelector('[data-icon="compose"]')).toBeTruthy();
   });
 
   // Regression: the hidden sidebar's rail listed every project, and the sidebar

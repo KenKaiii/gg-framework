@@ -523,6 +523,32 @@ describe("Anthropic transform", () => {
     expect(content[1]).toEqual({ type: "thinking", thinking: "reasoning", signature: "sig-abc" });
   });
 
+  it("keeps empty text before a signed block in settled history only when replaying it", () => {
+    const messages: Message[] = [
+      { role: "user", content: "one" },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "" },
+          { type: "thinking", text: "reasoning", signature: "sig-abc" },
+          { type: "text", text: "" },
+          { type: "thinking", text: "unsigned" },
+          { type: "text", text: "answer" },
+        ],
+      },
+      { role: "user", content: "two" },
+    ];
+    const kept = toAnthropicMessages(messages, undefined, { preserveSignedHistory: true });
+    expect(kept.messages[1]?.content).toEqual([
+      { type: "text", text: "" },
+      { type: "thinking", thinking: "reasoning", signature: "sig-abc" },
+      { type: "text", text: "answer" },
+    ]);
+    expect(toAnthropicMessages(messages).messages[1]?.content).toEqual([
+      { type: "text", text: "answer" },
+    ]);
+  });
+
   it("keeps an error tool_result text-only and moves its image after it", () => {
     const messages: Message[] = [
       { role: "user", content: "shot" },
@@ -1020,8 +1046,8 @@ describe("toAnthropicThinking", () => {
 
   // Opus 4.8 is no longer in ggcoder's model picker, but gg-ai is a standalone
   // library and Anthropic still serves that ID — keep the wire format correct.
-  it("passes Anthropic adaptive effort levels through for Opus 5.5 / 5 (and legacy 4.8)", () => {
-    for (const model of ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"]) {
+  it("passes Anthropic adaptive effort levels through for Opus 5.6 / 5 (and legacy 4.8)", () => {
+    for (const model of ["claude-opus-5-6", "claude-opus-5", "claude-opus-4-8"]) {
       for (const level of ["low", "medium", "high", "xhigh", "max"] as const) {
         const result = toAnthropicThinking(level, MAX_TOKENS, model);
         expect(result.outputConfig).toEqual({ effort: level });
@@ -1034,9 +1060,9 @@ describe("toAnthropicThinking", () => {
   // Haiku 5.5 (bench/h2h: 151 → 191 tok/s per request with "omitted").
   it.each([
     "claude-haiku-5-5",
-    "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
     "claude-sonnet-5",
-    "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-fable-5-2",
     "claude-fable-5-1",
     "claude-mythos-5",
@@ -1048,8 +1074,9 @@ describe("toAnthropicThinking", () => {
   });
 
   it.each([
-    "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
     "claude-sonnet-5.5",
+    "claude-sonnet-5.6",
     "claude-haiku-5-5",
     "claude-haiku-5.5",
     // Fable/Mythos 5.x accept xhigh (platform.claude.com effort docs); it used

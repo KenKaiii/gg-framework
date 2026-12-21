@@ -782,6 +782,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.merged-branch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-7);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+.merged-branch .ilink {
+  margin-left: auto;
+  flex-shrink: 0;
+  max-width: 50%;
+}
 /* project › branch: the place quiet, the branch in ink. */
 .branch-key {
   gap: var(--space-2);
@@ -1833,14 +1847,6 @@
 .git-tabs .chat-head-ci > .chat-head-sep {
   display: none;
 }
-/* Blocked ship key: reads as disabled, but stays focusable so a click explains why. */
-.git-ship[aria-disabled="true"] {
-  opacity: 0.45;
-}
-.git-ship[aria-disabled="true"]:hover {
-  background: var(--key);
-  color: var(--text-secondary);
-}
 /* The ship key's menu: a row per way out, each a name over a dim line saying
    what it does, lit with the menus' wash. */
 .ship-menu {
@@ -1860,6 +1866,7 @@
   font-size: var(--fs-sm);
 }
 .ship-row {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -2040,6 +2047,7 @@
   margin-bottom: var(--space-4);
 }
 .branch-picker .deck-note {
+  overflow-wrap: anywhere;
   margin-bottom: var(--space-4);
 }
 .git-panel .branch-row {

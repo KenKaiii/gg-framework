@@ -31,6 +31,33 @@ afterEach(() => {
 });
 
 describe("BranchPicker", () => {
+  it("explains what happens to a shared folder and its edits before returning", async () => {
+    branchesMock.mockResolvedValue(list({ sharedWith: "2 other open GG Coder windows" }));
+    render(<BranchPicker running={false} returnBranch="feature/login" dirty={5} />);
+    expect(await screen.findByText(/A new worktree leaves this folder on trunk/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /feature\/login.*New worktree/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /switching the other windows too/ }));
+    expect(screen.getByText(/can carry uncommitted changes/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /feature\/login.*Switch here/ })).toBeTruthy();
+    expect(switchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [0, "clean"],
+    [5, "separate"],
+  ] as const)("reviews the default branch with %i local changes", async (dirty, placement) => {
+    branchesMock.mockResolvedValue(list({ setup: "pnpm install" }));
+    switchMock.mockResolvedValue({ kind: "switched", branch: "feature/login" });
+    render(<BranchPicker running={false} returnBranch="feature/login" dirty={dirty} />);
+    const button = await screen.findByRole("button", { name: /feature\/login/ });
+    if (dirty) {
+      expect(screen.getByText(/Uncommitted changes stay here/)).toBeTruthy();
+      expect(screen.getByText("pnpm install")).toBeTruthy();
+    }
+    fireEvent.click(button);
+    await waitFor(() => expect(switchMock).toHaveBeenCalledWith("feature/login", false, placement));
+  });
+
   it("lists branches with the current one marked and not pickable", async () => {
     branchesMock.mockResolvedValue(list());
     render(<BranchPicker running={false} />);
@@ -41,13 +68,54 @@ describe("BranchPicker", () => {
     expect(screen.getByRole("button", { name: /spike.*Open in another folder/ })).toBeDefined();
   });
 
+  it("disables stale branches until the selected checkout has loaded", async () => {
+    let resolveList!: (branches: GitBranches) => void;
+    branchesMock.mockResolvedValueOnce(list()).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveList = resolve;
+      }),
+    );
+    const { rerender } = render(<BranchPicker running={false} checkout="/project" />);
+    const old = await screen.findByRole<HTMLButtonElement>("button", { name: /feature\/login/ });
+    rerender(<BranchPicker running={false} checkout={null} />);
+    expect(old.disabled).toBe(true);
+    expect(branchesMock).toHaveBeenCalledTimes(1);
+    rerender(<BranchPicker running={false} checkout="/tree" />);
+    expect(old.disabled).toBe(true);
+    fireEvent.click(old);
+    expect(switchMock).not.toHaveBeenCalled();
+    resolveList(
+      list({
+        current: "feature/login",
+        branches: list().branches.map((row) => ({ ...row, current: row.name === "feature/login" })),
+      }),
+    );
+    expect(await screen.findByRole("button", { name: /feature\/login.*Current/ })).toBe(old);
+    expect(branchesMock).toHaveBeenCalledTimes(2);
+  });
+
   it("switches in place and reloads the list", async () => {
-    branchesMock.mockResolvedValue(list());
+    let finish!: (value: GitBranches) => void;
+    branchesMock.mockResolvedValueOnce(list()).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
     switchMock.mockResolvedValue({ kind: "switched", branch: "feature/login" });
     render(<BranchPicker running={false} />);
-    fireEvent.click(await screen.findByRole("button", { name: /feature\/login/ }));
+    const pick = await screen.findByRole("button", { name: /feature\/login/ });
+    fireEvent.click(pick);
     await waitFor(() => expect(branchesMock).toHaveBeenCalledTimes(2));
     expect(switchMock).toHaveBeenCalledWith("feature/login", false, "worktree");
+    expect(screen.getByRole("button", { name: /feature\/login.*Switching/ })).toBe(pick);
+    expect((pick as HTMLButtonElement).disabled).toBe(true);
+    finish(
+      list({
+        current: "feature/login",
+        branches: list().branches.map((b) => ({ ...b, current: b.name === "feature/login" })),
+      }),
+    );
+    expect(await screen.findByRole("button", { name: /feature\/login.*Current/ })).toBe(pick);
     expect(screen.queryByRole("radio")).toBeNull();
   });
 

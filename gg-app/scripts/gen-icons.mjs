@@ -84,6 +84,7 @@ const ICONS = {
   eye: "eye",
   hide: "eye-slash",
   pen: "pencil",
+  compose: "square-pencil",
   pin: "pin",
   unpin: "pin-slash",
   window: "macwindow",

@@ -299,10 +299,10 @@ describe("goals store", () => {
     if (!created.ok) throw new Error(created.error);
     const pinned = await setGoalCritterModel(created.value.dir, {
       provider: "anthropic",
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
     });
-    expect(pinned?.critterModel).toEqual({ provider: "anthropic", model: "claude-sonnet-5-5" });
-    expect((await readGoal(created.value.dir))?.critterModel?.model).toBe("claude-sonnet-5-5");
+    expect(pinned?.critterModel).toEqual({ provider: "anthropic", model: "claude-sonnet-5-6" });
+    expect((await readGoal(created.value.dir))?.critterModel?.model).toBe("claude-sonnet-5-6");
     const cleared = await setGoalCritterModel(created.value.dir, null);
     expect(cleared && "critterModel" in cleared).toBe(false);
     expect(await setGoalCritterModel(path.join(root, "missing"), null)).toBeNull();

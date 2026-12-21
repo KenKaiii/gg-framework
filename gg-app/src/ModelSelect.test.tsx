@@ -59,8 +59,8 @@ describe("ModelSelect — compact recovery action", () => {
 
 describe("ModelSelect — models that change what you pay", () => {
   const paid: ModelOption = {
-    id: "claude-opus-5-5-fast",
-    name: "Claude Opus 5.5 Fast",
+    id: "claude-fable-5-2-fast",
+    name: "Claude Fable 5.2 Fast",
     provider: "anthropic",
     billing: {
       label: "bills usage credits",
@@ -90,7 +90,7 @@ describe("ModelSelect — models that change what you pay", () => {
       );
       if (!native) fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
       const role = native ? "option" : "menuitemradio";
-      expect(screen.queryByRole(role, { name: /Claude Opus 5\.5 Fast/ })).toBeNull();
+      expect(screen.queryByRole(role, { name: /Claude Fable 5\.2 Fast/ })).toBeNull();
       expect(screen.getByRole(role, { name: "GPT-6 Luna Fast · 2.5x plan usage" })).toBeTruthy();
     },
   );
@@ -100,7 +100,7 @@ describe("ModelSelect — models that change what you pay", () => {
     render(
       <ModelSelect
         models={[...MODELS, paid]}
-        currentModel="claude-opus-5-5-fast"
+        currentModel="claude-fable-5-2-fast"
         onSelect={vi.fn()}
         title="Switch model"
         label="Choose model"
@@ -108,7 +108,7 @@ describe("ModelSelect — models that change what you pay", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
     expect(
-      screen.getByRole("menuitemradio", { name: "Claude Opus 5.5 Fast · bills usage credits" }),
+      screen.getByRole("menuitemradio", { name: "Claude Fable 5.2 Fast · bills usage credits" }),
     ).toBeTruthy();
   });
 });

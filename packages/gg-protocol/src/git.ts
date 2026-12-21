@@ -76,6 +76,8 @@ export interface GitShipState {
   gh: boolean;
   /** The branch's open pull request, or null. */
   pr: { number: number; url: string } | null;
+  /** PR that merged this exact tip into the default branch. Absent on older sidecars. */
+  mergedPr?: number;
 }
 
 export type GitShipActionKind =

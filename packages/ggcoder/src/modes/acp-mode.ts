@@ -31,6 +31,7 @@ import {
   getAppPaths,
   getMaxThinkingLevel,
   getModel,
+  getRequiredThinkingLevel,
   closeLogger,
 } from "@kenkaiiii/gg-core";
 import {
@@ -601,10 +602,11 @@ function thinkingOptionsFor(modelId: string): ConfigSelectOption[] {
   const ceiling = getMaxThinkingLevel(modelId);
   const top = THINKING_LADDER.indexOf(ceiling);
   const levels = THINKING_LADDER.slice(0, top < 0 ? THINKING_LADDER.length : top + 1);
-  return [
-    { value: THINKING_OFF, name: "Off", description: "No extended reasoning" },
-    ...levels.map((level) => ({ value: level, name: level })),
-  ];
+  const choices: ConfigSelectOption[] = levels.map((level) => ({ value: level, name: level }));
+  if (!getModel(modelId)?.requiresThinking) {
+    choices.unshift({ value: THINKING_OFF, name: "Off", description: "No extended reasoning" });
+  }
+  return choices;
 }
 
 /**
@@ -616,7 +618,7 @@ function thinkingOptionsFor(modelId: string): ConfigSelectOption[] {
  */
 function configOptionsFor(session: AcpAgentSession): ConfigOption[] {
   const { model } = session.getState();
-  const thinking = session.getThinkingLevel();
+  const thinking = session.getThinkingLevel() ?? getRequiredThinkingLevel(model);
   return [
     {
       id: MODEL_CONFIG_ID,
@@ -2499,16 +2501,11 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
         modeId: value,
       });
     } else if (configId === THINKING_CONFIG_ID) {
-      if (value === THINKING_OFF) {
-        session.setThinkingLevel(undefined);
-      } else {
-        const { model } = session.getState();
-        const allowed = thinkingOptionsFor(model).map((option) => option.value);
-        if (!allowed.includes(value)) {
-          throw new InvalidParams(`Model '${model}' does not support thinking level '${value}'.`);
-        }
-        session.setThinkingLevel(value as ThinkingLevel);
+      const { model } = session.getState();
+      if (!thinkingOptionsFor(model).some((option) => option.value === value)) {
+        throw new InvalidParams(`Model '${model}' does not support thinking level '${value}'.`);
       }
+      session.setThinkingLevel(value === THINKING_OFF ? undefined : (value as ThinkingLevel));
     } else {
       throw new InvalidParams(`Unknown config option '${configId}'.`);
     }

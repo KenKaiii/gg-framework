@@ -16,21 +16,21 @@ beforeAll(() => {
 });
 
 const MODELS: ModelOption[] = [
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "anthropic" },
+  { id: "claude-fable-5-2", name: "Claude Fable 5.2", provider: "anthropic" },
   {
-    id: "claude-opus-5-5-fast",
-    name: "Claude Opus 5.5 Fast",
+    id: "claude-fable-5-2-fast",
+    name: "Claude Fable 5.2 Fast",
     provider: "anthropic",
     billing: {
       label: "bills usage credits",
       detail: "Fast mode bills your Claude usage credits from the first token.",
       paid: true,
-      standardModel: "claude-opus-5-5",
+      standardModel: "claude-fable-5-2",
     },
   },
 ];
 
-const STATE = { provider: "anthropic", model: "claude-opus-5-5" } as AgentState;
+const STATE = { provider: "anthropic", model: "claude-fable-5-2" } as AgentState;
 
 function renderPanel(second: SecondAgent | null = null) {
   const onSelectModel = vi.fn();
@@ -58,45 +58,100 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it.each([false, true])(
+  "waits for the active model before offering reasoning choices (failed: %s)",
+  (modelsFailed) => {
+    render(
+      <ModelPanel
+        state={{
+          ...STATE,
+          model: "claude-sonnet-5-6",
+          thinkingLevel: "medium",
+          supportedThinkingLevels: ["low", "medium"],
+        }}
+        models={modelsFailed ? MODELS : []}
+        modelsFailed={modelsFailed}
+        running={false}
+        onSelectModel={vi.fn()}
+        second={null}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("slider")).toBeNull();
+  },
+);
+
+it("starts the 5.6 reasoning slider at Low, not Off", () => {
+  const model = {
+    id: "claude-sonnet-5-6",
+    name: "Claude Sonnet 5.6",
+    provider: "anthropic",
+    requiresThinking: true,
+  };
+  render(
+    <ModelPanel
+      state={{
+        ...STATE,
+        model: model.id,
+        thinkingLevel: "medium",
+        supportedThinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+      }}
+      models={[model]}
+      modelsFailed={false}
+      running={false}
+      onSelectModel={vi.fn()}
+      second={null}
+      onClose={vi.fn()}
+    />,
+  );
+  const slider = screen.getByRole("slider");
+  expect(slider.getAttribute("aria-valuemax")).toBe("4");
+  expect(slider.getAttribute("aria-valuetext")).toBe("Medium");
+  fireEvent.keyDown(slider, { key: "Home" });
+  expect(slider.getAttribute("aria-valuetext")).toBe("Low");
+  fireEvent.keyDown(slider, { key: "End" });
+  expect(slider.getAttribute("aria-valuetext")).toBe("Max");
+});
+
 describe("ModelPanel — a model that spends real money", () => {
   it("asks first, with Cancel as the default, and never switches on its own", () => {
     const { onSelectModel, onClose } = renderPanel();
-    fireEvent.click(option(/Claude Opus 5\.5 Fast/));
+    fireEvent.click(option(/Claude Fable 5\.2 Fast/));
 
     expect(onSelectModel).not.toHaveBeenCalled();
-    expect(screen.getByText("Claude Opus 5.5 Fast spends real money.")).toBeTruthy();
+    expect(screen.getByText("Claude Fable 5.2 Fast spends real money.")).toBeTruthy();
     // Names what sessions fall back to, not a Claude-only "standard speed".
-    expect(screen.getByText(/go back to Claude Opus 5\.5, and Ken/)).toBeTruthy();
+    expect(screen.getByText(/go back to Claude Fable 5\.2, and Ken/)).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
 
     // Enter on the focused default answer backs out instead of paying.
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onSelectModel).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.queryByText("Claude Opus 5.5 Fast spends real money.")).toBeNull();
+    expect(screen.queryByText("Claude Fable 5.2 Fast spends real money.")).toBeNull();
   });
 
   it("backs out on Escape", () => {
     const { onSelectModel } = renderPanel();
-    fireEvent.click(option(/Claude Opus 5\.5 Fast/));
+    fireEvent.click(option(/Claude Fable 5\.2 Fast/));
     fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), { key: "Escape" });
     expect(onSelectModel).not.toHaveBeenCalled();
-    expect(screen.queryByText("Claude Opus 5.5 Fast spends real money.")).toBeNull();
+    expect(screen.queryByText("Claude Fable 5.2 Fast spends real money.")).toBeNull();
   });
 
   it("switches only after the explicit yes, and says so on the request", () => {
     const { onSelectModel, onClose } = renderPanel();
-    fireEvent.click(option(/Claude Opus 5\.5 Fast/));
+    fireEvent.click(option(/Claude Fable 5\.2 Fast/));
     fireEvent.click(screen.getByRole("button", { name: "Use it and pay" }));
-    expect(onSelectModel).toHaveBeenCalledWith("claude-opus-5-5-fast", { confirmPaid: true });
+    expect(onSelectModel).toHaveBeenCalledWith("claude-fable-5-2-fast", { confirmPaid: true });
     expect(onClose).toHaveBeenCalled();
   });
 
   it("switches a standard model straight away, with no confirmation", () => {
     const { onSelectModel } = renderPanel();
-    fireEvent.click(option(/^Claude Opus 5\.5(?! Fast)/));
+    fireEvent.click(option(/^Claude Fable 5\.2(?! Fast)/));
     expect(screen.queryByText(/spends real money/)).toBeNull();
-    expect(onSelectModel).toHaveBeenCalledWith("claude-opus-5-5");
+    expect(onSelectModel).toHaveBeenCalledWith("claude-fable-5-2");
   });
 
   it("keeps it off Ken, who runs unwatched", () => {
@@ -104,13 +159,13 @@ describe("ModelPanel — a model that spends real money", () => {
     renderPanel({
       name: "Ken",
       followLabel: "GG",
-      model: "claude-opus-5-5",
+      model: "claude-fable-5-2",
       following: true,
       disabled: false,
       onSelect,
     });
     fireEvent.click(screen.getByRole("radio", { name: /^Ken/ }));
-    const paid = option(/Claude Opus 5\.5 Fast/);
+    const paid = option(/Claude Fable 5\.2 Fast/);
     expect(paid.getAttribute("aria-disabled")).toBe("true");
     expect(paid.textContent).toContain("main chat only");
     fireEvent.click(paid);
@@ -220,7 +275,7 @@ describe("ModelPanel — compact (the floating picker)", () => {
 
   it("opens folded to the current model and Reasoning, focused on the model", () => {
     renderCompact();
-    expect(current().textContent).toContain("Opus 5.5");
+    expect(current().textContent).toContain("Fable 5.2");
     expect(document.activeElement).toBe(current());
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
@@ -271,8 +326,8 @@ describe("ModelPanel — compact (the floating picker)", () => {
   it("still asks before a paid model", () => {
     const { onSelectModel } = renderCompact();
     fireEvent.click(current());
-    fireEvent.click(option(/Claude Opus 5\.5 Fast/));
+    fireEvent.click(option(/Claude Fable 5\.2 Fast/));
     expect(onSelectModel).not.toHaveBeenCalled();
-    expect(screen.getByText("Claude Opus 5.5 Fast spends real money.")).toBeTruthy();
+    expect(screen.getByText("Claude Fable 5.2 Fast spends real money.")).toBeTruthy();
   });
 });

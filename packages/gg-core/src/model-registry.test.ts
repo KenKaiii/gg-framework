@@ -92,7 +92,6 @@ describe("model registry invariants", () => {
     const fastIds = MODELS.filter((m) => m.id.endsWith(FAST_MODE_SUFFIX)).map((m) => m.id);
     expect(fastIds).toEqual([
       "claude-fable-5-2-fast",
-      "claude-opus-5-5-fast",
       "gpt-6.3-astra-fast",
       "gpt-6.2-sol-fast",
       "gpt-6.1-terra-fast",
@@ -110,19 +109,17 @@ describe("model registry invariants", () => {
       expect(base.billing, `${resolved.model} bills normally`).toBeUndefined();
     }
     // Claude fast mode spends real money (usage credits); Codex fast spends plan allowance.
-    expect(getModel("claude-opus-5-5-fast")?.billing?.paid).toBe(true);
+    expect(getModel("claude-fable-5-2-fast")?.billing?.paid).toBe(true);
     expect(getModel("gpt-6.2-sol-fast")?.billing?.paid).toBe(false);
     // Only a real-money tier is ever stripped back to the standard model.
-    expect(isPaidModel("claude-opus-5-5-fast")).toBe(true);
-    expect(withoutPaidTier("claude-opus-5-5-fast")).toBe("claude-opus-5-5");
     expect(isPaidModel("claude-fable-5-2-fast")).toBe(true);
     expect(withoutPaidTier("claude-fable-5-2-fast")).toBe("claude-fable-5-2");
     expect(withoutPaidTier("gpt-6.2-sol-fast")).toBe("gpt-6.2-sol-fast");
-    expect(withoutPaidTier("claude-sonnet-5-5")).toBe("claude-sonnet-5-5");
+    expect(withoutPaidTier("claude-sonnet-5-6")).toBe("claude-sonnet-5-6");
     expect(withoutPaidTier("not-a-model")).toBe("not-a-model");
     // Compaction summaries never land on a fast (premium) tier.
     expect(getSummaryModel("openai", "gpt-6.2-sol-fast").id).toBe("gpt-6-luna");
-    expect(getSummaryModel("anthropic", "claude-opus-5-5-fast").id).toBe("claude-sonnet-5-5");
+    expect(getSummaryModel("anthropic", "claude-fable-5-2-fast").id).toBe("claude-sonnet-5-6");
   });
 
   it("treats MiMo UltraSpeed as a paid tier and strips it back to MiMo-V2.6-Pro", () => {
@@ -173,13 +170,42 @@ describe("model registry invariants", () => {
   });
 });
 
-describe("Claude Sonnet 5.5", () => {
-  it("replaces Sonnet 5 in the catalog and Anthropic defaults", () => {
-    const model = getModel("claude-sonnet-5-5");
-    expect(model).toEqual({
-      id: "claude-sonnet-5-5",
-      name: "Claude Sonnet 5.5",
+describe("Claude Opus 5.6", () => {
+  it("replaces Opus 5.5 without advertising Google Cloud-only Fast", () => {
+    expect(getModel("claude-opus-5-6")).toEqual({
+      id: "claude-opus-5-6",
+      name: "Claude Opus 5.6",
       provider: "anthropic",
+      contextWindow: 1_000_000,
+      maxOutputTokens: 128_000,
+      supportsThinking: true,
+      requiresThinking: true,
+      supportsImages: true,
+      supportsVideo: false,
+      costTier: "high",
+      defaultThinkingLevel: "medium",
+      maxThinkingLevel: "max",
+    });
+    for (const id of [
+      "claude-opus-5-5",
+      "claude-opus-5-5-fast",
+      "claude-opus-5-6-fast",
+      "claude-sonnet-5-6-fast",
+    ]) {
+      expect(getModel(id)).toBeUndefined();
+      expect(resolveFastModeModel("anthropic", id).fast).toBe(false);
+    }
+  });
+});
+
+describe("Claude Sonnet 5.6", () => {
+  it("replaces Sonnet 5.5 in the catalog and Anthropic defaults", () => {
+    const model = getModel("claude-sonnet-5-6");
+    expect(model).toEqual({
+      id: "claude-sonnet-5-6",
+      name: "Claude Sonnet 5.6",
+      provider: "anthropic",
+      requiresThinking: true,
       contextWindow: 1_000_000,
       maxOutputTokens: 128_000,
       supportsThinking: true,
@@ -191,8 +217,9 @@ describe("Claude Sonnet 5.5", () => {
     });
     expect(getModelsForProvider("anthropic")).toContain(model);
     expect(getModel("claude-sonnet-5")).toBeUndefined();
+    expect(getModel("claude-sonnet-5-5")).toBeUndefined();
     expect(getDefaultModel("anthropic")).toBe(model);
-    expect(getSummaryModel("anthropic", "claude-opus-5-5")).toBe(model);
+    expect(getSummaryModel("anthropic", "claude-opus-5-6")).toBe(model);
   });
 });
 
@@ -241,28 +268,28 @@ describe("getSummaryModel when the catalog changes", () => {
     }, assert);
   }
 
-  it("summarizes on the current model instead of crashing when Sonnet 5.5 is removed", () => {
+  it("summarizes on the current model instead of crashing when Sonnet 5.6 is removed", () => {
     // Regression: the Anthropic pick was a hardcoded id with a non-null
-    // assertion, so removing Sonnet 5.5 broke every Anthropic compaction.
-    withoutModel("claude-sonnet-5-5", () => {
-      expect(getSummaryModel("anthropic", "claude-opus-5-5").id).toBe("claude-opus-5-5");
+    // assertion, so removing Sonnet 5.6 broke every Anthropic compaction.
+    withoutModel("claude-sonnet-5-6", () => {
+      expect(getSummaryModel("anthropic", "claude-opus-5-6").id).toBe("claude-opus-5-6");
     });
   });
 
   it("picks up a newly added model carrying the summary tag, with no code change", () => {
     const sonnetNext: ModelInfo = {
-      ...(getModel("claude-sonnet-5-5") as ModelInfo),
+      ...(getModel("claude-sonnet-5-6") as ModelInfo),
       id: "claude-sonnet-6",
       name: "Claude Sonnet 6",
     };
     withCatalog(
       (models) => {
-        // A new Sonnet replaces 5.5, listed where its predecessor was.
-        const index = models.findIndex((m) => m.id === "claude-sonnet-5-5");
+        // A new Sonnet replaces 5.6, listed where its predecessor was.
+        const index = models.findIndex((m) => m.id === "claude-sonnet-5-6");
         models.splice(index, 1, sonnetNext);
       },
       () => {
-        expect(getSummaryModel("anthropic", "claude-opus-5-5")).toBe(sonnetNext);
+        expect(getSummaryModel("anthropic", "claude-opus-5-6")).toBe(sonnetNext);
       },
     );
   });
@@ -409,7 +436,7 @@ describe("model registry context windows", () => {
   it("keeps the generic tool-output allowance outside Codex OAuth", () => {
     expect(getToolResultCharLimit("gpt-6.2-sol", { provider: "openai" })).toBeUndefined();
     expect(
-      getToolResultCharLimit("claude-sonnet-5-5", {
+      getToolResultCharLimit("claude-sonnet-5-6", {
         provider: "anthropic",
         accountId: "acct_123",
       }),
@@ -419,7 +446,7 @@ describe("model registry context windows", () => {
   it("keeps non-OpenAI providers on their model context windows", () => {
     expect(usesOpenAICodexTransport({ provider: "anthropic", accountId: "acct_123" })).toBe(false);
     expect(
-      getContextWindow("claude-sonnet-5-5", { provider: "anthropic", accountId: "acct_123" }),
+      getContextWindow("claude-sonnet-5-6", { provider: "anthropic", accountId: "acct_123" }),
     ).toBe(1_000_000);
   });
 
@@ -483,8 +510,8 @@ describe("model registry context windows", () => {
     ).toBe("high");
   });
 
-  it("starts the Claude 5.5 family at medium, matching the API and Claude Code", () => {
-    for (const id of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) {
+  it("starts Opus, Sonnet and Haiku at medium, matching the API and Claude Code", () => {
+    for (const id of ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]) {
       expect(getDefaultThinkingLevel(id)).toBe("medium");
       // Ceiling unchanged — users can still opt up to max.
       expect(getModel(id)?.maxThinkingLevel).toBe("max");
@@ -596,8 +623,8 @@ describe("model registry context windows", () => {
   });
 
   it("every other provider defaults to a single-entry [provider] auth-storage key", () => {
-    expect(getAuthStorageKeys("anthropic", "claude-sonnet-5-5")).toEqual(["anthropic"]);
-    expect(getAuthStorageKey("anthropic", "claude-sonnet-5-5")).toBe("anthropic");
+    expect(getAuthStorageKeys("anthropic", "claude-sonnet-5-6")).toEqual(["anthropic"]);
+    expect(getAuthStorageKey("anthropic", "claude-sonnet-5-6")).toBe("anthropic");
   });
 
   it("defaults Xiaomi to the full-modal MiMo-V2.6-Pro and retires the V2.5 ids", () => {

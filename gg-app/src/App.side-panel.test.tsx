@@ -104,6 +104,163 @@ const asideOpen = (): boolean =>
   document.querySelector(".studio-aside")?.hasAttribute("data-open") ?? false;
 
 describe("the side panel", () => {
+  it("keeps the project name and opens the actual worktree, not the original checkout", async () => {
+    const cwd = "/home/me/.gg/worktrees/shop-abcd/main";
+    harness({ cwd, ggWorktreeOf: "/workspaces/shop", worktreeOf: "/workspaces/shop" });
+    const open = vi.spyOn(agent, "openProjectPath").mockResolvedValue(undefined);
+    const title = vi.spyOn(agent, "setWindowTitle");
+    render(<App />);
+    const folder = await screen.findByRole(
+      "button",
+      { name: "shop. Open the worktree" },
+      { timeout: APP_BOOT_MS },
+    );
+    expect(folder.textContent).toContain("shop (Worktree)");
+    expect(folder.title).toContain(cwd);
+    await waitFor(() => expect(title).toHaveBeenCalledWith("shop · main · 3 uncommitted"));
+    expect(
+      screen.getByRole("button", { name: /Project shop, branch main, worktree/ }).textContent,
+    ).toContain("shop›main");
+    fireEvent.click(folder);
+    expect(open).toHaveBeenCalledWith(cwd);
+  });
+
+  it.each(["/sessions/saved.jsonl", null])(
+    "keeps the open chat and draft while moving %s to a worktree",
+    async (sessionPath) => {
+      const path = "/trees/shop/main";
+      const current: AgentState = {
+        cwd: "/projects/shop",
+        mode: "code",
+        gitBranch: "feature",
+        running: false,
+        sessionPath: sessionPath ?? undefined,
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+      };
+      harness(current);
+      const history = vi
+        .spyOn(agent, "listHistory")
+        .mockResolvedValue(sessionPath ? [{ role: "user", text: "A conversation to keep" }] : []);
+      const state = vi.spyOn(agent, "getState").mockResolvedValue(current);
+      const select = vi.spyOn(agent, "selectProject").mockResolvedValue(undefined);
+      const branches = vi.spyOn(agent, "getGitBranches").mockResolvedValue({
+        current: "feature",
+        sharedWith: null,
+        setup: null,
+        locked: null,
+        branches: [{ name: "main", current: false, worktree: path, updatedAt: 100 }],
+      });
+      vi.spyOn(agent, "switchGitBranch").mockResolvedValue({
+        kind: "moved",
+        branch: "main",
+        path,
+        sessionPath,
+      });
+      render(<App />);
+      const box = await screen.findByRole("combobox", {}, { timeout: APP_BOOT_MS });
+      if (sessionPath) {
+        fireEvent.change(box, { target: { value: "!pwd" } });
+        fireEvent.keyDown(box, { key: "Enter" });
+        expect(await screen.findByRole("button", { name: "Run once" })).toBeTruthy();
+      }
+      fireEvent.change(box, { target: { value: "Unsent message" } });
+      fireEvent.click(await screen.findByRole("button", { name: /branch feature/ }));
+      fireEvent.click(await screen.findByRole("tab", { name: "Branches" }));
+      const choice = await screen.findByRole("button", { name: /main.*Open in another folder/ });
+      const chat = document.querySelector<HTMLElement>(".transcript")!;
+      const row = sessionPath && within(chat).getByText("A conversation to keep");
+      chat.scrollTop = 82;
+      let arrive!: (s: AgentState) => void;
+      state.mockReturnValueOnce(
+        new Promise((resolve) => {
+          arrive = resolve;
+        }),
+      );
+      const reads = state.mock.calls.length;
+      fireEvent.click(choice);
+      await waitFor(() => expect(state).toHaveBeenCalledTimes(reads + 1));
+      expect(select).toHaveBeenCalledWith(path, sessionPath ?? undefined);
+      expect(box.isConnected).toBe(true);
+      if (row) expect(row.isConnected).toBe(true);
+      branches.mockResolvedValue({
+        current: "main",
+        sharedWith: null,
+        setup: null,
+        locked: null,
+        branches: [{ name: "main", current: true, worktree: null, updatedAt: 100 }],
+      });
+      await act(async () =>
+        arrive({ ...current, cwd: path, ggWorktreeOf: current.cwd, gitBranch: "main" }),
+      );
+      expect(await screen.findByRole("button", { name: /branch main, worktree/ })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: /main.*Current/ })).toBe(choice);
+      expect(screen.queryByRole("button", { name: "Run once" })).toBeNull();
+      if (sessionPath) expect(screen.getByText("Didn't run", { exact: false })).toBeTruthy();
+      expect(screen.getByRole("combobox")).toBe(box);
+      expect((box as HTMLTextAreaElement).value).toBe("Unsent message");
+      if (row) expect(within(chat).getByText("A conversation to keep")).toBe(row);
+      expect(document.querySelector(".transcript")).toBe(chat);
+      expect(chat.scrollTop).toBe(82);
+      expect(history).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("offers a confirmed merge in a new session, with no switch before the branch is picked", async () => {
+    harness({ cwd: "/workspaces/return", gitBranch: "feature" });
+    vi.spyOn(agent, "getGitShipState").mockResolvedValue({
+      ...SHIP,
+      state: { ...SHIP.state, branch: "feature", defaultBranch: "trunk", mergedPr: 12 },
+    });
+    vi.spyOn(agent, "getGitBranches").mockResolvedValue({
+      current: "feature",
+      sharedWith: null,
+      setup: null,
+      locked: null,
+      branches: [
+        { name: "feature", worktree: null, current: true, updatedAt: 123 },
+        { name: "trunk", worktree: "/workspaces/trees/trunk", current: false, updatedAt: 122 },
+      ],
+    });
+    const pick = vi
+      .spyOn(agent, "switchGitBranch")
+      .mockResolvedValue({ kind: "switched", branch: "trunk" });
+    render(<App />);
+    const offer = await screen.findByRole(
+      "button",
+      { name: "Switch to trunk…" },
+      { timeout: APP_BOOT_MS },
+    );
+    expect(screen.getByText("PR #12 merged. Still on feature.")).toBeTruthy();
+    fireEvent.click(offer);
+    expect(await screen.findByRole("tab", { name: "Branches", selected: true })).toBeTruthy();
+    expect(await screen.findByText(/This folder stays on feature/)).toBeTruthy();
+    const first = within(screen.getByRole("list", { name: "Branches" })).getAllByRole("button")[0]!;
+    expect(first.textContent).toContain("trunkOpen worktree");
+    expect(pick).not.toHaveBeenCalled();
+    fireEvent.click(first);
+    await waitFor(() => expect(pick).toHaveBeenCalledWith("trunk", false, "existing"));
+  });
+
+  it("dismisses the merged branch hint without changing a checkout", async () => {
+    harness({ cwd: "/workspaces/keep", gitBranch: "feature" });
+    vi.spyOn(agent, "getGitShipState").mockResolvedValue({
+      ...SHIP,
+      state: { ...SHIP.state, branch: "feature", mergedPr: 13 },
+    });
+    const pick = vi.spyOn(agent, "switchGitBranch");
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "Dismiss branch suggestion" },
+        { timeout: APP_BOOT_MS },
+      ),
+    );
+    expect(screen.queryByText(/PR #13 merged/)).toBeNull();
+    expect(pick).not.toHaveBeenCalled();
+  });
+
   it("keeps Initialize Git in the same header slot as Commit, Push and Pull", async () => {
     harness({ cwd: "/workspaces/fresh", isGitRepo: false, gitBranch: null, gitDirtyFileCount: 0 });
     const listeners = new Set<Parameters<typeof agent.subscribe>[0]>();
@@ -156,6 +313,10 @@ describe("the side panel", () => {
       const key = await screen.findByRole("button", { name });
       expect(key.closest(".head-trail, .wtrail")).toBeTruthy();
       expect(key.id).toBe("changes-key");
+      if (kind !== "none")
+        expect(key.querySelector("svg")?.getAttribute("data-icon")).toBe(
+          kind === "push" ? "send" : "down",
+        );
       if (kind === "pull") {
         fireEvent.click(key);
         expect(await screen.findByRole("tab", { name: "Changes", selected: true })).toBeTruthy();

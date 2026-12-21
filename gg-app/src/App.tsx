@@ -113,7 +113,7 @@ import {
 } from "./agent";
 import { isWorking } from "./session-status";
 import { changesReply, latestPrCards, prCardItem, shipReply } from "./pr-card";
-import { refreshShipStatus, ShipButton, shippedToast } from "./GitShipModal";
+import { refreshShipStatus, ShipButton, shippedToast, useMergedBranch } from "./GitShipModal";
 import {
   answerAskItem,
   askItemFor,
@@ -480,7 +480,18 @@ interface OpeningHead {
   readout?: HistoryPreview["readout"];
 }
 
+function showSessionNotices(st: AgentState): void {
+  for (const message of takeNewBlockedSkillMessages(st.blockedSkills, localStorage)) {
+    toast(message, "warning", 8000);
+  }
+  for (const message of takeNewSecurityNotices(st.installedThreats, localStorage)) {
+    toast(message, "warning", 12000);
+  }
+}
+
 function gitHeaderOf({
+  cwd,
+  ggWorktreeOf,
   isGitRepo,
   gitBranch,
   gitDirtyFileCount,
@@ -490,6 +501,8 @@ function gitHeaderOf({
   gitHubCI,
 }: GitPaneState): GitPaneState {
   return {
+    cwd,
+    ggWorktreeOf,
     isGitRepo,
     gitBranch,
     gitDirtyFileCount,
@@ -1027,7 +1040,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const homeList = homeShown || homeKept;
   // Switch drafts with the preview, before the session's history is ready.
   const [openingDraft, setOpeningDraft] = useState<string | null>(null);
-  const owner = needsProject ? null : (draftKey(state, windowLabel) ?? openingDraft);
+  // An unsaved conversation has no file key yet. Keep its original draft through a checkout move.
+  const [checkoutDraft, setCheckoutDraft] = useState<string | null>(null);
+  const owner = needsProject
+    ? null
+    : state && !state.sessionPath && checkoutDraft
+      ? checkoutDraft
+      : (draftKey(state, windowLabel) ?? openingDraft);
   const restoreStoppedText = useSessionDrafts(owner, input, setInput, localStorage, state === null);
   const restoreStoppedFiles = useSessionAttachments(
     owner,
@@ -1561,7 +1580,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           ? `${state.goal.name} · ${fallbackTitle}`
           : !needsProject && !showPicker
             ? formatWorkspaceTitle(
-                state?.cwd,
+                state?.ggWorktreeOf ?? state?.cwd,
                 state?.gitBranch,
                 fallbackTitle,
                 state?.gitDirtyFileCount,
@@ -1576,6 +1595,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     needsProject,
     showPicker,
     state?.cwd,
+    state?.ggWorktreeOf,
     state?.gitBranch,
     state?.gitDirtyFileCount,
     state?.gitHubIssues,
@@ -1770,6 +1790,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const shellRuns = useShellRuns({ setItems, nextId, liveText, focusComposer, toast });
   const {
     shellTrusted,
+    detachShellRuns,
     refreshShellTrust,
     revokeShellTrust,
     submitShell,
@@ -1931,12 +1952,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       startTransition(() => {
         if (st) {
           setState(st);
-          for (const message of takeNewBlockedSkillMessages(st.blockedSkills, localStorage)) {
-            toast(message, "warning", 8000);
-          }
-          for (const message of takeNewSecurityNotices(st.installedThreats, localStorage)) {
-            toast(message, "warning", 12000);
-          }
+          showSessionNotices(st);
           setRunning(st.running);
           setStatus(st.runState === "cancelling" ? "cancelling..." : "ready");
           // The stream's `ready` frame usually lands before a switch clears this
@@ -3619,12 +3635,56 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     // Picker → workspace switches like every other screen change (showScreen).
     showScreen(resetForChosenProject);
   }
-  // The Git panel's branch picker put this window's branch in its own
-  // worktree (other windows share this folder): re-open there, same conversation.
+  // A branch move rebinds the agent, not the transcript. Keep the reader's place and draft.
   async function moveToWorktree(cwd: string, sessionPath: string | null): Promise<void> {
-    await selectProject(cwd, sessionPath ?? undefined);
-    setDeckPanel(null);
-    onProjectChosen();
+    const id = ++switchSeqRef.current;
+    const generation = ++hydrateGenerationRef.current;
+    switchingRef.current = id;
+    readyRef.current = false;
+    setAwaitingPreview(true);
+    try {
+      await selectProject(cwd, sessionPath ?? undefined);
+      if (switchingRef.current !== id || hydrateGenerationRef.current !== generation) return;
+      const next = await getState().catch(() => null);
+      if (switchingRef.current !== id || hydrateGenerationRef.current !== generation) return;
+      const same = sessionPath
+        ? sessionKey(sessionPath) === sessionKey(state?.sessionPath ?? "") &&
+          sessionKey(sessionPath) === sessionKey(next?.sessionPath ?? "")
+        : !state?.sessionPath && !next?.sessionPath && !items.length;
+      // A running command's final output belongs to the old sidecar. Reconcile it from history.
+      const shellRunning = shownItemsRef.current.some(
+        (it) => it.kind === "shell" && it.status === "running",
+      );
+      if (!next || !same || next.running || next.mode !== "code" || shellRunning) {
+        resetForChosenProject(sessionPath ?? undefined);
+        return;
+      }
+      detachShellRuns();
+      setItems((prev) =>
+        prev.map((it) =>
+          it.kind === "shell" && it.status === "confirm" ? { ...it, status: "declined" } : it,
+        ),
+      );
+      if (!next.sessionPath) setCheckoutDraft(owner);
+      streamLostRef.current = null;
+      queueUpdateRef.current = null;
+      handleEventRef.current({ type: "ready", data: { ...next } });
+      showSessionNotices(next);
+      refreshProjectTasks(listTasks());
+      void listCommands().then((commands) => {
+        if (generation === hydrateGenerationRef.current) setCommands(commands);
+      });
+      void listSkills().then((skills) => {
+        if (generation === hydrateGenerationRef.current) setSkills(skills);
+      });
+      void refreshShellTrust();
+    } finally {
+      if (switchingRef.current === id) {
+        switchingRef.current = null;
+        setAwaitingPreview(false);
+        if (hydrateGenerationRef.current === generation) readyRef.current = true;
+      }
+    }
   }
   /** `nextSessionPath`: the session opening, painted at once if this window showed it lately. */
   function resetForChosenProject(
@@ -3644,6 +3704,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const path = nextSessionPath ?? opts.head?.sessionPath;
     const nextOwner = path ? sessionKey(path) : null;
     setOpeningDraft(nextOwner);
+    setCheckoutDraft(null);
+    detachShellRuns();
     streamLostRef.current = null;
     queueUpdateRef.current = null;
     hydrateGenerationRef.current++;
@@ -3687,7 +3749,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     if (left && left.sessionPath !== nextSessionPath)
       setParkedNew((p) => (p.some((s) => s.sessionPath === left.sessionPath) ? p : [...p, left]));
     if (hydrated && state?.sessionPath && items.length > 0)
-      transcriptCache.remember(state.sessionPath, items);
+      transcriptCache.remember(
+        state.sessionPath,
+        items.filter(
+          (it) => it.kind !== "shell" || (it.status !== "confirm" && it.status !== "running"),
+        ),
+      );
     const cached =
       opts.preview ?? (nextSessionPath ? transcriptCache.recall(nextSessionPath) : undefined);
     cachedViewRef.current = cached !== undefined;
@@ -3977,6 +4044,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const previewShown = sideTab === "app" || sideTab === "agent";
   const mapShown = sideTab === "map";
   const gitShown = sideTab === "git";
+  const merged = useMergedBranch(
+    gitTabReady && !state?.goal && !state?.play ? (state?.cwd ?? null) : null,
+    state?.gitBranch,
+  );
+  const [dismissedMerge, setDismissedMerge] = useState<string | null>(null);
+  const mergeKey = merged ? JSON.stringify([state?.cwd, state?.sessionPath, merged.number]) : null;
   if (state && (gitSection === "pulls" || gitSection === "issues") && !state.gitHubRepoUrl)
     setGitSection("changes");
   // The preview or map opened some other way: Git steps back rather than waiting under them.
@@ -5576,7 +5649,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       : selfStatus;
   const headCwd = state ? state.cwd : openingHead?.cwd;
   const headChatAgent = state ? state.chatAgent : openingHead?.chatAgent;
-  const folderName = headCwd?.split(/[\\/]/).filter(Boolean).pop() ?? null;
+  const headProject = gitState?.ggWorktreeOf ?? headCwd;
+  const folderName = headProject?.split(/[\\/]/).filter(Boolean).pop() ?? null;
   const titleSub =
     workspaceMode === "chat"
       ? headChatAgent === "therapist"
@@ -5595,24 +5669,29 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       {headStatus !== "idle" && <StatusGlyph status={headStatus} label />}
       {/* Where it lives first, then the session. */}
       {titleSub &&
-        (workspaceMode === "code" && !goalHeader && headCwd ? (
+        (workspaceMode === "code" && !goalHeader && headCwd && headProject ? (
           <button
             type="button"
             className="sub trunc head-link"
-            title={formatWorkspaceTitle(
-              headCwd,
-              gitState?.gitBranch,
-              workspaceProductName(workspaceMode, false),
-              gitState?.gitDirtyFileCount ?? 0,
-              gitState?.gitHubIssues ?? null,
-              gitState?.gitHubPRs ?? null,
-              state?.additionalRoots ?? [],
-            )}
-            aria-label={`${titleSub}. Open the folder`}
+            title={
+              formatWorkspaceTitle(
+                headProject,
+                gitState?.gitBranch,
+                workspaceProductName(workspaceMode, false),
+                gitState?.gitDirtyFileCount ?? 0,
+                gitState?.gitHubIssues ?? null,
+                gitState?.gitHubPRs ?? null,
+                state?.additionalRoots ?? [],
+              ) + (gitState?.ggWorktreeOf ? `\nWorktree: ${headCwd}` : "")
+            }
+            aria-label={`${titleSub}. Open the ${gitState?.ggWorktreeOf ? "worktree" : "folder"}`}
             onClick={() => void openProjectPath(headCwd)}
           >
-            <DotCritter critter={dotLookFor(headCwd)} size={20} seed={headCwd} fill />
-            <span className="head-folder">{titleSub}</span>
+            <DotCritter critter={dotLookFor(headProject)} size={20} seed={headProject} fill />
+            <span className="head-folder">
+              {titleSub}
+              {gitState?.ggWorktreeOf && " (Worktree)"}
+            </span>
             <Icon name="chevr" size={11} />
           </button>
         ) : (
@@ -5628,6 +5707,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     running,
     refreshKey: `${gitState?.gitBranch ?? ""}|${gitState?.gitDirtyFileCount ?? 0}`,
     project: headCwd ?? null,
+    changeCount: gitState?.gitDirtyFileCount,
     live: state !== null,
     onShipped: (result) => {
       const { message, url } = shippedToast(result, state?.gitHubRepoUrl ?? null);
@@ -5645,7 +5725,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const openTabs =
     previewTools || gitTabReady ? (
       <CodePanelTabs
-        key={headCwd}
+        key={headProject}
         selected={asideTab === "git" ? gitSection : asideTab}
         live={previewTools ? liveKeyState : undefined}
         mapCount={mapSnapshot?.state === "ready" ? needsALook(mapSnapshot.features) : null}
@@ -5715,7 +5795,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                     <ShipButton
                       {...shipProps}
                       pending={awaitingGit}
-                      changeCount={gitState?.gitDirtyFileCount}
                       onOpen={() => selectView("changes")}
                     />
                   ) : null
@@ -5797,13 +5876,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                     aside:
                       asideTab === "git" ? (
                         <GitPane
-                          key={`git:${headCwd}`}
+                          key={`git:${headProject}`}
                           state={gitState}
                           pending={opening}
                           running={running}
                           open={gitShown}
                           overlay={shell.asideOverlay}
                           view={gitSection}
+                          returnBranch={merged?.target}
                           ship={gitShown && <ShipButton {...shipProps} />}
                           onMoveToWorktree={
                             workspaceMode === "code" && !state?.goal ? moveToWorktree : undefined
@@ -6026,6 +6106,30 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                       }
                       onView={viewPlayRequest}
                     />
+                  ) : merged &&
+                    !shownRunning &&
+                    mergeKey !== dismissedMerge &&
+                    !(gitShown && gitSection === "branches") ? (
+                    <div className="merged-branch">
+                      <span className="trunc" title={state?.gitBranch ?? undefined}>
+                        PR #{merged.number} merged. Still on {state?.gitBranch}.
+                      </span>
+                      <button
+                        type="button"
+                        className="ilink trunc"
+                        onClick={() => selectView("branches")}
+                      >
+                        Switch to {merged.target}…
+                      </button>
+                      <button
+                        type="button"
+                        className="key key-sm key-icon"
+                        aria-label="Dismiss branch suggestion"
+                        onClick={() => setDismissedMerge(mergeKey)}
+                      >
+                        <Icon name="close" />
+                      </button>
+                    </div>
                   ) : null
                 }
                 // A Goal works in a git repo too: its branch key opens the Git tab.
@@ -6365,7 +6469,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                 // Not from the run's own folder: this window already shows it.
                 onOpen={
                   fixAll.state.worktree && fixAll.state.worktree !== state?.cwd
-                    ? (cwd, sessionPath) => void moveToWorktree(cwd, sessionPath)
+                    ? (cwd, sessionPath) =>
+                        void selectProject(cwd, sessionPath ?? undefined).then(onProjectChosen)
                     : undefined
                 }
               />

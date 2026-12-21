@@ -6,7 +6,7 @@ import type { SessionRouteContext } from "./route-context.js";
 import { handleSessionRoutes, previewProgress, resumeExtras } from "./session-routes.js";
 
 const PROVIDER = "anthropic";
-const MODEL = "claude-sonnet-5-5";
+const MODEL = "claude-sonnet-5-6";
 
 function fakeContext(preview = "Fix the login bug") {
   const ctx = {

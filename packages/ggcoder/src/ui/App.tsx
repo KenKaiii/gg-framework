@@ -64,6 +64,7 @@ import {
   getAuthStorageKeys,
   getModel,
   getModelMedia,
+  getRequiredThinkingLevel,
   log,
   apiKeyStorageKeys,
 } from "@kenkaiiii/gg-core";
@@ -670,7 +671,10 @@ export function App(props: AppProps) {
     onRuntimeStateChange?.({ provider: currentProvider });
   }, [currentProvider, onRuntimeStateChange]);
   useEffect(() => {
-    if (thinkingLevel && !isThinkingLevelSupported(currentProvider, currentModel, thinkingLevel)) {
+    if (!thinkingLevel) {
+      const required = getRequiredThinkingLevel(currentModel);
+      if (required) setThinkingLevel(required);
+    } else if (!isThinkingLevelSupported(currentProvider, currentModel, thinkingLevel)) {
       setThinkingLevel(getNextThinkingLevel(currentProvider, currentModel, undefined));
     }
   }, [currentProvider, currentModel, thinkingLevel]);

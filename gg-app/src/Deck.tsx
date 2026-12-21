@@ -75,7 +75,9 @@ export interface DeckProps {
   /** Rows inside the box above the message box (Play's requests); a panel covers them. */
   top?: ReactNode;
   preview?: Partial<NonNullable<HistoryPreview["readout"]>> &
-    Partial<Pick<AgentState, "cwd" | "gitBranch" | "gitDirtyFileCount">> & { taskCount?: number };
+    Partial<Pick<AgentState, "cwd" | "ggWorktreeOf" | "gitBranch" | "gitDirtyFileCount">> & {
+      taskCount?: number;
+    };
   /** The ⋯ keypad's keys; null leaves the ⋯ key off the rail. */
   menu: ReactNode | null;
   /** The Tools popover's switches (Autopilot, TLDR, Double-check); none leaves the Tools key off the rail. */
@@ -331,7 +333,8 @@ function Rail({
   });
   const state = live ?? preview;
   const branch = state?.gitBranch ?? null;
-  const project = state?.cwd ? basename(state.cwd) : null;
+  const folder = state?.ggWorktreeOf ?? state?.cwd;
+  const project = folder ? basename(folder) : null;
   const dirty = state?.gitDirtyFileCount ?? 0;
   const runningTasks =
     !live && preview?.taskCount != null
@@ -356,9 +359,9 @@ function Rail({
         <button
           type="button"
           className="key rail-key branch-key"
-          title={`${project ? `${project} › ` : ""}${branch}\n${dirty ? pluralize(dirty, "uncommitted file", "uncommitted files") : "No uncommitted changes"}`}
+          title={`${project ? `${project} › ` : ""}${branch}${state?.ggWorktreeOf ? " (Worktree)" : ""}\n${dirty ? pluralize(dirty, "uncommitted file", "uncommitted files") : "No uncommitted changes"}`}
           data-tip="split"
-          aria-label={`${project ? `Project ${project}, ` : ""}branch ${branch}${dirty ? `, ${dirty} uncommitted` : ", clean"}. Git`}
+          aria-label={`${project ? `Project ${project}, ` : ""}branch ${branch}${state?.ggWorktreeOf ? ", worktree" : ""}${dirty ? `, ${dirty} uncommitted` : ", clean"}. Git`}
           aria-expanded={gitOpen}
           aria-controls={gitOpen ? "git-pane" : undefined}
           onClick={onOpenGit}

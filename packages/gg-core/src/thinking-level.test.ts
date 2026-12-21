@@ -11,7 +11,7 @@ import type { ThinkingLevel } from "@kenkaiiii/gg-ai";
 
 describe("getLowestThinkingLevel", () => {
   it.each([
-    ["anthropic", "claude-opus-5-5"],
+    ["anthropic", "claude-opus-5-6"],
     ["openai", "gpt-6.2-sol"],
     ["gemini", "gemini-3.8-flash"],
     ["glm", "glm-5.3"],
@@ -59,29 +59,29 @@ describe("thinking-level helpers", () => {
   });
 
   it("cycles Anthropic adaptive Opus models through max, including xhigh", () => {
-    expect(getSupportedThinkingLevels("anthropic", "claude-opus-5-5")).toEqual([
+    expect(getSupportedThinkingLevels("anthropic", "claude-opus-5-6")).toEqual([
       "low",
       "medium",
       "high",
       "xhigh",
       "max",
     ]);
-    expect(getNextThinkingLevel("anthropic", "claude-opus-5-5", "xhigh")).toBe("max");
-    expect(getNextThinkingLevel("anthropic", "claude-opus-5-5", "max")).toBeUndefined();
+    expect(getNextThinkingLevel("anthropic", "claude-opus-5-6", "xhigh")).toBe("max");
+    expect(getNextThinkingLevel("anthropic", "claude-opus-5-6", "max")).toBe("low");
   });
 
-  it("cycles Sonnet 5.5 through max, including its new xhigh level", () => {
-    expect(getSupportedThinkingLevels("anthropic", "claude-sonnet-5-5")).toEqual([
+  it("cycles Sonnet 5.6 through max, including xhigh", () => {
+    expect(getSupportedThinkingLevels("anthropic", "claude-sonnet-5-6")).toEqual([
       "low",
       "medium",
       "high",
       "xhigh",
       "max",
     ]);
-    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-5", "high")).toBe("xhigh");
-    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-5", "xhigh")).toBe("max");
-    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-5", "max")).toBeUndefined();
-    expect(isThinkingLevelSupported("anthropic", "claude-sonnet-5-5", "xhigh")).toBe(true);
+    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-6", "high")).toBe("xhigh");
+    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-6", "xhigh")).toBe("max");
+    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-6", "max")).toBe("low");
+    expect(isThinkingLevelSupported("anthropic", "claude-sonnet-5-6", "xhigh")).toBe(true);
     expect(isThinkingLevelSupported("anthropic", "claude-sonnet-5", "xhigh")).toBe(false);
   });
 

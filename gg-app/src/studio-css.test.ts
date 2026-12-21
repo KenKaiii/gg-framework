@@ -115,13 +115,48 @@ describe("Studio window", () => {
     expect(sidePanelCss).not.toMatch(/\.git-ship \.well\s*\{[^}]*display:\s*none/);
   });
 
-  it("reserves the same Git slot while the folder's action loads", () => {
-    expect(
-      ruleBody(
-        studioCss,
-        ".studio-win[data-workspace] :is(.head-trail, .wtrail) > :is(.git-ship, .git-open)",
-      ),
-    ).toContain("min-width: calc(3 * var(--head-key-size))");
+  it("reserves one compact Git slot while the folder's action loads", () => {
+    const slot = ruleBody(
+      studioCss,
+      ".studio-win[data-workspace] :is(.head-trail, .wtrail) > :is(.git-ship, .git-open)",
+    );
+    expect(slot).toContain("min-width: calc(2 * var(--head-key-size) + var(--space-10))");
+    expect(slot).toContain("padding-inline: var(--space-3)");
+    expect(slot).toContain("gap: var(--space-2)");
+  });
+
+  it("keeps the Settings gaps and insets owned by the column, not the floating tab layout", () => {
+    const page = ruleBody(studioCss, ".cs-col .settings-page");
+    expect(page).toContain("gap: 0");
+    expect(page).toContain("padding: 0");
+    expect(ruleBody(studioCss, ".cs-row:has(.cs-thumbs)")).toContain("flex-wrap: wrap");
+    expect(ruleBody(studioCss, ".cs-row:has(.cs-thumbs) .cs-txt")).toContain("flex-basis: 18em");
+  });
+
+  it("hides a narrow title for both clean and dirty projects", () => {
+    expect(studioCss).toMatch(
+      /@container studio-head \(max-width: 340px\) \{\s*\.wtitle:has\(\+ \.wtrail :is\(\.git-ship, \.git-open\)\) \{\s*display: none;/,
+    );
+  });
+
+  it("gives Proof and PR cards the same measure, contrast and link target", () => {
+    const cards = ":is(.pr-card, .proof-card)";
+    expect(ruleBody(studioCss, cards)).toContain("max-width: 36em");
+    expect(ruleBody(studioCss, `${cards} .chat-card-head`)).toContain("color: var(--text-muted)");
+    expect(ruleBody(studioCss, `${cards} .chat-card-link`)).toContain(
+      "min-height: var(--space-12)",
+    );
+    expect(ruleBody(studioCss, `${cards} .chat-card-state`)).toContain(
+      "min-height: var(--space-12)",
+    );
+  });
+
+  it("keeps the GitHub link visible beside a long repository name", () => {
+    const ref = ruleBody(studioCss, ".pr-card .chat-card-ref,\n.chat-card-line .chat-card-ref");
+    expect(ref).toContain("min-width: 0");
+    expect(ref).toContain("max-width: 40%");
+    expect(ruleBody(studioCss, ".chat-card-head .chat-card-link")).toContain("flex: none");
+    expect(ruleBody(studioCss, ".pr-card .key-group")).toContain("margin-inline-start: auto");
   });
 
   it("shares one control size and spacing across the inset and full-width title rows", () => {
@@ -133,6 +168,13 @@ describe("Studio window", () => {
     expect(
       ruleBody(studioCss, ".studio-win[data-workspace] :is(.lstrip, .wtop) > .ghost"),
     ).toContain("width: var(--head-key-size)");
+  });
+
+  it("right-aligns Search and New with the open sidebar's list controls", () => {
+    expect(ruleBody(studioCss, ".lstrip > .head-keys")).toContain("margin-left: auto");
+    expect(ruleBody(studioCss, ".studio-win[data-workspace] .lstrip")).toContain(
+      "padding-right: var(--space-6)",
+    );
   });
 
   it("keeps the frosted title row out of the mount dissolve when the sidebar toggles", () => {

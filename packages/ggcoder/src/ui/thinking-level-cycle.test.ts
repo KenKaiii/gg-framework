@@ -28,31 +28,31 @@ describe("getNextThinkingLevel", () => {
     expect(isThinkingLevelSupported("openai", "gpt-6.3-astra", "ultra")).toBe(true);
   });
 
-  it("cycles Anthropic adaptive models through low, medium, high, xhigh, max, then off", () => {
-    expect(getNextThinkingLevel("anthropic", "claude-opus-5-5", undefined)).toBe("low");
-    expect(getNextThinkingLevel("anthropic", "claude-opus-5-5", "low")).toBe("medium");
-    expect(getNextThinkingLevel("anthropic", "claude-opus-5-5", "medium")).toBe("high");
-    expect(getNextThinkingLevel("anthropic", "claude-opus-5-5", "high")).toBe("xhigh");
-    expect(getNextThinkingLevel("anthropic", "claude-opus-5-5", "xhigh")).toBe("max");
-    expect(getNextThinkingLevel("anthropic", "claude-opus-5-5", "max")).toBeUndefined();
+  it("cycles Opus 5.6 through low, medium, high, xhigh and max without off", () => {
+    expect(getNextThinkingLevel("anthropic", "claude-opus-5-6", undefined)).toBe("low");
+    expect(getNextThinkingLevel("anthropic", "claude-opus-5-6", "low")).toBe("medium");
+    expect(getNextThinkingLevel("anthropic", "claude-opus-5-6", "medium")).toBe("high");
+    expect(getNextThinkingLevel("anthropic", "claude-opus-5-6", "high")).toBe("xhigh");
+    expect(getNextThinkingLevel("anthropic", "claude-opus-5-6", "xhigh")).toBe("max");
+    expect(getNextThinkingLevel("anthropic", "claude-opus-5-6", "max")).toBe("low");
   });
 
   it("recognizes Anthropic adaptive effort levels supported by each model", () => {
-    expect(getSupportedThinkingLevels("anthropic", "claude-opus-5-5")).toEqual([
+    expect(getSupportedThinkingLevels("anthropic", "claude-opus-5-6")).toEqual([
       "low",
       "medium",
       "high",
       "xhigh",
       "max",
     ]);
-    expect(getSupportedThinkingLevels("anthropic", "claude-sonnet-5-5")).toEqual([
+    expect(getSupportedThinkingLevels("anthropic", "claude-sonnet-5-6")).toEqual([
       "low",
       "medium",
       "high",
       "xhigh",
       "max",
     ]);
-    expect(isThinkingLevelSupported("anthropic", "claude-opus-5-5", "max")).toBe(true);
+    expect(isThinkingLevelSupported("anthropic", "claude-opus-5-6", "max")).toBe(true);
   });
 
   it("keeps non-GPT OpenAI models as a binary max-thinking toggle", () => {

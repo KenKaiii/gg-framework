@@ -85,6 +85,8 @@ const STATUS_WORD: Readonly<Record<ChangedFile["status"], string>> = {
 
 export type GitPaneState = Pick<
   AgentState,
+  | "cwd"
+  | "ggWorktreeOf"
   | "isGitRepo"
   | "gitBranch"
   | "gitDirtyFileCount"
@@ -109,6 +111,7 @@ export function GitPane({
   toolsHost = null,
   tabs = null,
   view,
+  returnBranch,
   ship = null,
   onMoveToWorktree,
   onClose,
@@ -125,6 +128,7 @@ export function GitPane({
   tabs?: React.ReactNode;
   /** The section selected in the shared workspace tab row. */
   view?: GitSection;
+  returnBranch?: string;
   ship?: React.ReactNode;
   /** Re-open this window in a branch's own worktree; undefined where a window can't move. */
   onMoveToWorktree?: (path: string, sessionPath: string | null) => Promise<void>;
@@ -134,8 +138,13 @@ export function GitPane({
   const dirty = state?.gitDirtyFileCount ?? 0;
   const repo = state?.gitHubRepoUrl ?? null;
   const target: HeadTarget = toolsHost ? (open ? toolsHost : null) : "inline";
-  const [snapshot, setSnapshot] = useState<{ repo: string | null; data: GitOverview } | null>(null);
-  const data = snapshot?.repo === repo ? snapshot.data : null;
+  const checkout = state?.cwd ?? null;
+  const [snapshot, setSnapshot] = useState<{
+    repo: string | null;
+    checkout: string | null;
+    data: GitOverview;
+  } | null>(null);
+  const data = snapshot?.repo === repo && snapshot.checkout === checkout ? snapshot.data : null;
   const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState<GitSection>(lastSection);
   const pick = (next: GitSection): void => {
@@ -149,7 +158,7 @@ export function GitPane({
     getGitOverview()
       .then((overview) => {
         if (!cancelled) {
-          setSnapshot({ repo, data: overview });
+          setSnapshot({ repo, checkout, data: overview });
           setFailed(false);
         }
       })
@@ -160,7 +169,7 @@ export function GitPane({
       cancelled = true;
     };
     // Re-read when the repo moves (a commit from the ship key).
-  }, [branch, dirty, repo, pending]);
+  }, [branch, dirty, repo, checkout, pending]);
 
   useEffect(() => {
     if (!open || !overlay) return;
@@ -267,7 +276,13 @@ export function GitPane({
           ))}
         {section === "branches" && (
           <div className="git-pane-branches git-panel">
-            <BranchPicker running={running} onMoveToWorktree={onMoveToWorktree} />
+            <BranchPicker
+              checkout={pending ? null : checkout}
+              running={running}
+              onMoveToWorktree={onMoveToWorktree}
+              returnBranch={returnBranch}
+              dirty={dirty}
+            />
           </div>
         )}
         {list &&

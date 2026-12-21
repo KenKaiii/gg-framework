@@ -9,7 +9,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import type { AssistantMessage, Message, ThinkingLevel, UserMessage } from "@kenkaiiii/gg-ai";
 import type { AgentEvent, AgentOptions, AgentResult } from "@kenkaiiii/gg-agent";
-import { log, recordClaudeCodeRateLimit } from "@kenkaiiii/gg-core";
+import { getRequiredThinkingLevel, log, recordClaudeCodeRateLimit } from "@kenkaiiii/gg-core";
 import {
   SdkMessageMapper,
   effortForThinking,
@@ -498,7 +498,7 @@ export class ClaudeCodeLiveSession {
   private async start(messages: readonly Message[], options: ClaudeCodeLoopOptions): Promise<void> {
     const cc = options.claudeCode;
     const bridge = this.bridge!;
-    this.effort = effortForThinking(options.thinking);
+    this.effort = effortForThinking(options.thinking ?? getRequiredThinkingLevel(options.model));
     const sdkOptions: SdkOptions = {
       cwd: cc.cwd,
       model: options.model,

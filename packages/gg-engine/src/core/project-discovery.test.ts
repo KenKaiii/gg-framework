@@ -372,7 +372,7 @@ describe("discoverProjects (ggcoder store)", () => {
   it("shows only the active branch's context in the session list", async () => {
     const project = path.join(tmp, "projects", "branches");
     const manager = new SessionManager(state.sessionsDir);
-    const session = await manager.create(project, "anthropic", "claude-sonnet-5-5");
+    const session = await manager.create(project, "anthropic", "claude-sonnet-5-6");
     const timestamp = new Date().toISOString();
     const append = (id: string, parentId: string | null, content: string) =>
       manager.appendEntry(session.path, {
@@ -399,20 +399,20 @@ describe("discoverProjects (ggcoder store)", () => {
     await writeSession(dir, project);
     const file = path.join(dir, "session.jsonl");
     const append = (entry: object) => fs.appendFile(file, `${JSON.stringify(entry)}\n`);
-    await append({ type: "model_change", provider: "anthropic", model: "claude-sonnet-5-5" });
+    await append({ type: "model_change", provider: "anthropic", model: "claude-sonnet-5-6" });
     await append({ type: "thinking_level_change", level: "high" });
     const first = (await listRecentSessions(project))[0]?.readout;
-    expect(first).toMatchObject({ modelName: "Claude Sonnet 5.5", thinkingLevel: "high" });
+    expect(first).toMatchObject({ modelName: "Claude Sonnet 5.6", thinkingLevel: "high" });
     expect(first?.contextTokens).toBeGreaterThan(0);
     expect((await listRecentSessions(project))[0]?.readout).toEqual(first);
     await append({
       type: "custom",
       kind: "app_transcript_marker",
-      data: { kind: "model_switch", data: { provider: "anthropic", to: "claude-opus-5-5" } },
+      data: { kind: "model_switch", data: { provider: "anthropic", to: "claude-opus-5-6" } },
     });
     await append({ type: "thinking_level_change", level: "off" });
     expect((await listRecentSessions(project))[0]?.readout).toMatchObject({
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       thinkingLevel: null,
     });
   });

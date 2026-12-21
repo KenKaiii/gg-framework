@@ -25,14 +25,22 @@ const PLACEMENT_OPTIONS: readonly (readonly [BranchPlacement, string])[] = [
  * worktree, so theirs stays where it is.
  */
 export function BranchPicker({
+  checkout,
   running,
   onMoveToWorktree,
+  returnBranch,
+  dirty = 0,
 }: {
+  checkout?: string | null;
   running: boolean;
+  returnBranch?: string;
+  dirty?: number;
   onMoveToWorktree?: (path: string, sessionPath: string | null) => Promise<void>;
 }): React.ReactElement {
   // The clock is read when the list arrives, so ages don't shift per render.
-  const [data, setData] = useState<{ list: GitBranches; at: number } | null>(null);
+  const [data, setData] = useState<{ list: GitBranches; at: number; checkout?: string } | null>(
+    null,
+  );
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<string | null>(null);
@@ -42,12 +50,14 @@ export function BranchPicker({
   const [placement, setPlacement] = useState<BranchPlacement>("worktree");
 
   useEffect(() => {
+    if (checkout === null) return;
     let cancelled = false;
     getGitBranches()
       .then((branches) => {
         if (!cancelled) {
-          setData({ list: branches, at: Date.now() });
+          setData({ list: branches, at: Date.now(), checkout });
           setFailed(false);
+          setPending(null);
         }
       })
       .catch(() => {
@@ -56,7 +66,7 @@ export function BranchPicker({
     return () => {
       cancelled = true;
     };
-  }, [reload]);
+  }, [checkout, reload]);
 
   if (failed) return <p className="deck-note">Couldn&apos;t read this project&apos;s branches.</p>;
   if (!data) return <RowsSkeleton label="Reading branches…" />;
@@ -65,27 +75,44 @@ export function BranchPicker({
 
   const needle = query.trim();
   const lower = needle.toLowerCase();
-  const shown = list.branches.filter((b) => b.name.toLowerCase().includes(lower));
+  const matches = list.branches.filter((b) => b.name.toLowerCase().includes(lower));
+  const target = matches.find((b) => b.name === returnBranch && !b.current);
+  const shown = target ? [target, ...matches.filter((b) => b !== target)] : matches;
+  const normal = list.sharedWith ? placement : "worktree";
+  const returning = target?.worktree
+    ? "existing"
+    : normal === "here"
+      ? "here"
+      : list.sharedWith || dirty > 0
+        ? "separate"
+        : "clean";
+  const returnLabel =
+    returning === "existing"
+      ? "Open worktree"
+      : returning === "separate"
+        ? "New worktree"
+        : "Switch here";
   const canCreate = needle.length > 0 && !list.branches.some((b) => b.name === needle);
   const locked = running ? "Switching branches waits until the agent finishes." : list.locked;
-  const busy = pending !== null || locked !== null;
+  const busy = pending !== null || locked !== null || checkout !== data.checkout;
 
   async function pick(branch: string, create: boolean): Promise<void> {
     setPending(branch);
     setError(null);
     try {
-      const shared = data?.list.sharedWith !== null && data?.list.sharedWith !== undefined;
-      const result = await switchGitBranch(branch, create, shared ? placement : "worktree");
+      const result = await switchGitBranch(
+        branch,
+        create,
+        branch === target?.name ? returning : normal,
+      );
       if (result.kind === "moved") {
         if (!onMoveToWorktree) throw new Error(`“${branch}” is open in ${result.path}.`);
         await onMoveToWorktree(result.path, result.sessionPath);
-        return;
       }
       setQuery("");
-      setReload((n) => n + 1);
+      if (result.kind !== "moved" || checkout === undefined) setReload((n) => n + 1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
       setPending(null);
     }
   }
@@ -114,7 +141,8 @@ export function BranchPicker({
       ) : list.sharedWith ? (
         <div className="branch-placement">
           <p className="deck-note">
-            {list.sharedWith} also use this folder. Open the branch you pick:
+            {list.sharedWith} also use this folder.{" "}
+            {target?.worktree ? "For branches without a worktree:" : "Open the branch you pick:"}
           </p>
           <Choice
             label="Open the branch you pick"
@@ -129,6 +157,24 @@ export function BranchPicker({
           )}
         </div>
       ) : null}
+      {target && !locked && (
+        <p className="deck-note">
+          {returning === "existing"
+            ? `Open ${target.name} in its existing worktree. This folder stays on ${list.current}.`
+            : returning === "separate"
+              ? `A new worktree leaves this folder on ${list.current}.`
+              : dirty > 0
+                ? `Switching here can carry uncommitted changes from ${list.current} to ${target.name}.`
+                : `Switch this folder from ${list.current} to ${target.name}.`}
+          {returning === "separate" && dirty > 0 && " Uncommitted changes stay here."}
+          {returning === "separate" && !list.sharedWith && list.setup && (
+            <>
+              {" "}
+              Setup runs <code>{list.setup}</code>.
+            </>
+          )}
+        </p>
+      )}
       {error && (
         <p className="deck-note" role="alert">
           {error}
@@ -169,11 +215,13 @@ export function BranchPicker({
               <span className="git-meta">
                 {pending === b.name
                   ? "Switching…"
-                  : b.current
-                    ? "Current"
-                    : b.worktree
-                      ? "Open in another folder"
-                      : lastCommitLabel(b.updatedAt, now)}
+                  : b === target
+                    ? returnLabel
+                    : b.current
+                      ? "Current"
+                      : b.worktree
+                        ? "Open in another folder"
+                        : lastCommitLabel(b.updatedAt, now)}
               </span>
             </button>
           </li>

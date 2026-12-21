@@ -661,7 +661,7 @@ describe("model choices in one Code project", () => {
       JSON.stringify({
         autoCompact: false,
         defaultProvider: "anthropic",
-        defaultModel: "claude-opus-5-5",
+        defaultModel: "claude-opus-5-6",
         thinkingEnabled: true,
         thinkingLevel: "low",
       }),
@@ -684,9 +684,15 @@ describe("model choices in one Code project", () => {
       return { path: res.json.sessionPath as string, state, pick, think };
     };
     const a = await open();
-    const starting = { model: "claude-opus-5-5", thinkingLevel: "low" };
+    const catalog = await request("GET", "/models", { session: await createSession() });
+    for (const id of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+      expect(catalog.json.models).toContainEqual(
+        expect.objectContaining({ id, requiresThinking: true }),
+      );
+    }
+    const starting = { model: "claude-opus-5-6", thinkingLevel: "low" };
     expect(await a.state()).toMatchObject(starting);
-    const first = { model: "claude-sonnet-5-5", thinkingLevel: "high" };
+    const first = { model: "claude-sonnet-5-6", thinkingLevel: "high" };
     await a.pick(first.model, first.thinkingLevel);
     const b = await open();
     expect(await b.state()).toMatchObject(first);
@@ -742,7 +748,7 @@ describe("a model that spends real money", () => {
       JSON.stringify({
         autoCompact: false,
         defaultProvider: "anthropic",
-        defaultModel: "claude-opus-5-5-fast",
+        defaultModel: "claude-fable-5-2-fast",
       }),
     );
     await startDaemon();
@@ -754,36 +760,36 @@ describe("a model that spends real money", () => {
 
     // A saved paid default boots the standard model instead.
     const boot = await request("GET", "/state", { session });
-    expect(boot.json.model).toBe("claude-opus-5-5");
+    expect(boot.json.model).toBe("claude-fable-5-2");
 
     // Switching without the user's confirmation is refused, and nothing changes.
     const refused = await request("POST", "/model", {
       session,
-      body: { model: "claude-opus-5-5-fast" },
+      body: { model: "claude-fable-5-2-fast" },
     });
     expect(refused.status).toBe(409);
     expect(refused.json.requiresPaidConfirmation).toBe(true);
-    expect((await request("GET", "/state", { session })).json.model).toBe("claude-opus-5-5");
+    expect((await request("GET", "/state", { session })).json.model).toBe("claude-fable-5-2");
 
     // With confirmation it switches, but only this session: Ken stays on the
     // standard model and the saved default is never the paid tier.
     const confirmed = await request("POST", "/model", {
       session,
-      body: { model: "claude-opus-5-5-fast", confirmPaid: true },
+      body: { model: "claude-fable-5-2-fast", confirmPaid: true },
     });
     expect(confirmed.status).toBe(200);
     const after = await request("GET", "/state", { session });
-    expect(after.json.model).toBe("claude-opus-5-5-fast");
-    expect(after.json.kenModel).toBe("claude-opus-5-5");
+    expect(after.json.model).toBe("claude-fable-5-2-fast");
+    expect(after.json.kenModel).toBe("claude-fable-5-2");
     const saved = JSON.parse(
       await fs.readFile(path.join(tmpHome, ".gg", "settings.json"), "utf-8"),
     ) as { defaultModel?: string };
-    expect(saved.defaultModel).toBe("claude-opus-5-5");
+    expect(saved.defaultModel).toBe("claude-fable-5-2");
 
     // Ken can't be pinned to it either.
     const kenPin = await request("POST", "/ken/model", {
       session,
-      body: { model: "claude-opus-5-5-fast" },
+      body: { model: "claude-fable-5-2-fast" },
     });
     expect(kenPin.status).toBe(400);
     await request("DELETE", `/session/${session}`);
@@ -792,7 +798,7 @@ describe("a model that spends real money", () => {
     });
     expect(resumed.json.sessionPath).toBe(after.json.sessionPath);
     const state = await request("GET", "/state", { session: resumed.json.sessionId as string });
-    expect(state.json.model).toBe("claude-opus-5-5");
+    expect(state.json.model).toBe("claude-fable-5-2");
   }, 120_000);
 });
 

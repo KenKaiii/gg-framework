@@ -250,7 +250,7 @@ export function AppShell({
             aria-current={rail.current === "new" || undefined}
             onClick={rail.onNewSession}
           >
-            <Icon name="pen" size={16} />
+            <Icon name="compose" size={18} />
           </button>
         </div>
       )}

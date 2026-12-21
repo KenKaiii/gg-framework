@@ -133,7 +133,7 @@ describe("shouldCompact", () => {
     }
     const estimated = estimateConversationTokens(messages);
 
-    const opusContext = getContextWindow("claude-opus-5-5");
+    const opusContext = getContextWindow("claude-opus-5-6");
     const kimiContext = getContextWindow("kimi-k2.7-code");
 
     // Sanity: Opus has 1M, Kimi has 256k
@@ -992,7 +992,7 @@ describe("compact", () => {
   });
 
   it.each([
-    ["anthropic", "claude-opus-5-5", "claude-sonnet-5-5"],
+    ["anthropic", "claude-opus-5-6", "claude-sonnet-5-6"],
     ["openai", "gpt-6.2-sol", "gpt-6-luna"],
     ["glm", "glm-5.3", "glm-5.3-flash"],
     ["deepseek", "deepseek-v4-pro", "deepseek-flash"],
@@ -1065,7 +1065,7 @@ describe("compact", () => {
         .mockReturnValueOnce(
           mockStreamResult(
             Promise.reject(
-              new ProviderError("anthropic", "model: claude-sonnet-5-5", { statusCode: 404 }),
+              new ProviderError("anthropic", "model: claude-sonnet-5-6", { statusCode: 404 }),
             ),
           ) as never,
         )
@@ -1074,12 +1074,12 @@ describe("compact", () => {
       const result = await compact(buildConversation(30), {
         ...baseOptions,
         provider: "anthropic",
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
       });
 
       expect(mockStream.mock.calls.map(([request]) => request.model)).toEqual([
-        "claude-sonnet-5-5",
-        "claude-opus-5-5",
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
       ]);
       expect(result.messages[1]?.content as string).toContain(
         "Summary written by the active model.",

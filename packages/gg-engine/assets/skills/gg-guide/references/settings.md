@@ -23,7 +23,7 @@ Settings is where you set up GG Coder: how it looks, sounds and behaves, your pr
 - The installed version sits at the bottom of the list, for example "GG Coder 0.122.0".
 - Click a page to open it, or use the Up and Down arrow keys to move through the list. In the search field, Enter opens the first match.
 - Each page has a title and a one-line subtitle, then one column of titled sections. Each row has its name and a short description on the left and its control on the right. There are no buttons or badges next to the page title.
-- In a narrow window the list shows as a row of tabs above the page instead.
+- In a narrow window the list shows as a row of tabs above the page instead. Move between them with Left and Right. The appearance choices move below their description when space is tight.
 - Click **Back** (the arrow at the top of the list) to return to where you were, or use any button on the icon rail. Home then re-checks your folder and providers.
 - Settings has no sidebar toggle; its list always shows.
 - GG Coder opens Settings for you when something is missing. Starting a session without a project folder shows "Set a workspace folder first." and opens General. With no AI provider connected it shows "Connect an AI provider first." and opens AI Providers.

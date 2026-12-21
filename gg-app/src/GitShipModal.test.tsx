@@ -327,6 +327,28 @@ describe("ShipButton", () => {
     expect(stateMock).not.toHaveBeenCalled();
   });
 
+  it("keeps the Commit key in place but disabled while checking a new worktree", async () => {
+    stateMock.mockResolvedValue(status());
+    const view = render(<ShipButton {...props()} project="/shop" changeCount={3} />);
+    const key = screen.getByRole("button", { name: "Commit 3 files" }) as HTMLButtonElement;
+    await waitFor(() => expect(key.disabled).toBe(false));
+    let finish!: (result: GitShipStatus) => void;
+    stateMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    view.rerender(<ShipButton {...props()} project="/tree/shop" changeCount={2} />);
+    expect(screen.getByRole("button", { name: "Commit 2 files" })).toBe(key);
+    expect(key.disabled).toBe(true);
+    expect(key.getAttribute("aria-busy")).toBe("true");
+    const result = status();
+    result.state.changes = 2;
+    await act(async () => finish(result));
+    expect(screen.getByRole("button", { name: "Commit 2 files" })).toBe(key);
+    expect(key.disabled).toBe(false);
+  });
+
   it("shows a new file count immediately while refreshing a previously clean header", async () => {
     const clean = status({ kind: "none", label: "Up to date" });
     clean.state.changes = 0;
@@ -478,15 +500,24 @@ describe("ShipButton", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("explains a blocked key in a dialog instead of a menu", async () => {
-    stateMock.mockResolvedValue(
-      status({ kind: "blocked", label: "Can't push", reason: "Both moved on.", canBranch: false }),
-    );
-    render(<ShipButton {...props()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Commit" }));
-    expect(screen.getByText("Both moved on.")).toBeDefined();
-    expect(screen.queryByRole("textbox")).toBeNull();
-  });
+  it.each(["Can't push", "Can't ship"])(
+    "names a blocked action %s in the header, Git pane and dialog",
+    async (label) => {
+      stateMock.mockResolvedValue(
+        status({ kind: "blocked", label, reason: "Both moved on.", canBranch: false }),
+      );
+      const view = render(<ShipButton {...props()} onOpen={vi.fn()} />);
+      await screen.findByRole("button", { name: label });
+      view.rerender(<ShipButton {...props()} />);
+      const key = screen.getByRole("button", { name: label });
+      expect(key.getAttribute("aria-disabled")).toBeNull();
+      expect(key.getAttribute("aria-haspopup")).toBe("dialog");
+      fireEvent.click(key);
+      expect(screen.getByRole("dialog", { name: label })).toBeDefined();
+      expect(screen.getByText("Both moved on.")).toBeDefined();
+      expect(screen.queryByRole("textbox")).toBeNull();
+    },
+  );
 
   it("in the title row, opens the Git tab instead of the menu, even while the agent works", async () => {
     stateMock.mockResolvedValue(status());

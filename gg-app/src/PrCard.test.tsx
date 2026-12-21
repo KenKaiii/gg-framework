@@ -26,7 +26,9 @@ describe("PrCard", () => {
     const onRequestChanges = vi.fn();
     render(<PrCard pr={pr} running={false} onShip={onShip} onRequestChanges={onRequestChanges} />);
     expect(await screen.findByText("Fix login redirect")).toBeTruthy();
-    expect(screen.getByText(/acme\/app#9/)).toBeTruthy();
+    const ref = screen.getByTitle("acme/app#9");
+    expect(ref.textContent).toBe("acme/app#9");
+    expect(ref.querySelector(".trunc")?.textContent).toBe("acme/app");
     fireEvent.click(screen.getByRole("button", { name: "Ship it" }));
     expect(onShip).toHaveBeenCalledWith(pr);
     fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
@@ -74,8 +76,12 @@ describe("PrCard after a ship that didn't merge", () => {
       <PrCard pr={pr} after="ship" running={false} onShip={vi.fn()} onRequestChanges={vi.fn()} />,
     );
     expect(await screen.findByText(/Not merged yet/)).toBeTruthy();
-    expect(screen.getByText("fix-login → main")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Ship it" })).toBeTruthy();
+    expect(screen.getByText("fix-login → main").title).toBe("fix-login → main");
+    const actions = screen.getByRole("group", { name: "Pull request actions" });
+    expect(actions.classList.contains("key-group")).toBe(true);
+    expect(screen.getByRole("button", { name: "Request changes" }).parentElement).toBe(actions);
+    expect(screen.getByRole("button", { name: "Ship it" }).parentElement).toBe(actions);
+    expect(actions.contains(screen.getByText("Not merged yet"))).toBe(false);
   });
 
   it("shows no note on a card nobody shipped yet", async () => {

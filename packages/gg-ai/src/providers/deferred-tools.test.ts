@@ -126,7 +126,7 @@ describe("deferred tool loading", () => {
   });
 
   it("leaves transports without deferred loading on the old append path", () => {
-    expect(usesDeferredToolLoading({ provider: "anthropic", model: "claude-sonnet-5-5" })).toBe(
+    expect(usesDeferredToolLoading({ provider: "anthropic", model: "claude-sonnet-5-6" })).toBe(
       true,
     );
     expect(usesDeferredToolLoading({ provider: "openai", model: "gpt-6-luna" })).toBe(true);

@@ -21,9 +21,9 @@ import {
 const request = (body = ""): http.IncomingMessage =>
   Readable.from(body ? [Buffer.from(body)] : []) as unknown as http.IncomingMessage;
 
-// Claude Sonnet 5.5 cycles low → medium → high → xhigh → off.
+// Claude Sonnet 5.6 cycles low → medium → high → xhigh → max → low.
 const PROVIDER = "anthropic";
-const MODEL = "claude-sonnet-5-5";
+const MODEL = "claude-sonnet-5-6";
 
 describe("resolveThinkingRequest", () => {
   it("cycles to the next level when the body is empty", () => {
@@ -41,10 +41,15 @@ describe("resolveThinkingRequest", () => {
   });
 
   it("turns thinking off for a null level", () => {
-    expect(resolveThinkingRequest(PROVIDER, MODEL, "high", '{"level":null}')).toEqual({
+    expect(resolveThinkingRequest(PROVIDER, "claude-haiku-5-5", "high", '{"level":null}')).toEqual({
       ok: true,
       level: undefined,
     });
+  });
+
+  it("refuses Off and cycles Max to Low on always-on models", () => {
+    expect(resolveThinkingRequest(PROVIDER, MODEL, "high", '{"level":null}').ok).toBe(false);
+    expect(resolveThinkingRequest(PROVIDER, MODEL, "max", "")).toEqual({ ok: true, level: "low" });
   });
 
   it("refuses a level the model doesn't support", () => {

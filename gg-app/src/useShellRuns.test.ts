@@ -65,6 +65,31 @@ describe("useShellRuns", () => {
     expect(focusComposer).toHaveBeenCalled();
   });
 
+  it("detaches old approvals, live output and in-flight trust reads on checkout change", async () => {
+    const { hook, shell, liveText } = setup();
+    let finish!: (trusted: boolean) => void;
+    agent.getShellTrust.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const reading = hook.result.current.refreshShellTrust();
+    act(() => hook.result.current.submitShell("pwd", "/old"));
+    const { id } = shell();
+    await act(async () => hook.result.current.confirm(id, "once"));
+    act(() => hook.result.current.submitShell("ls", "/old"));
+    act(() => hook.result.current.detachShellRuns());
+    act(() => hook.result.current.confirm(id + 1, "always"));
+    await act(async () => {
+      finish(true);
+      await reading;
+    });
+    expect(agent.runShellCommand).toHaveBeenCalledTimes(1);
+    expect(agent.setShellTrust).not.toHaveBeenCalled();
+    expect(liveText.get(id)).toBeUndefined();
+    expect(hook.result.current.shellTrusted).toBe(false);
+  });
+
   it("cancelling leaves a quiet row and never runs", () => {
     const { hook, shell } = setup();
     act(() => hook.result.current.submitShell("ls", "/p"));

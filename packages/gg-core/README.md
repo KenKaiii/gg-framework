@@ -27,7 +27,7 @@ Needs Node.js 24 or newer. Ships ESM and CommonJS builds with TypeScript types.
 ```ts
 import { AuthStorage, discoverLocalModels, getModel } from "@kenkaiiii/gg-core";
 
-const model = getModel("claude-sonnet-5-5");
+const model = getModel("claude-sonnet-5-6");
 console.log(model?.contextWindow, model?.supportsImages); // 1000000 true
 
 // Credentials saved by `ggcoder login` or the GG Coder app, refreshed when they expire.

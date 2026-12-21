@@ -205,7 +205,11 @@ export function resolveThinkingRequest(
     return { ok: true, level: getNextThinkingLevel(provider, model, current) };
   }
   const level = (body as { level: unknown }).level;
-  if (level === null) return { ok: true, level: undefined };
+  if (level === null) {
+    return getModel(model)?.requiresThinking
+      ? { ok: false, error: `${model} requires adaptive thinking` }
+      : { ok: true, level: undefined };
+  }
   if (typeof level !== "string") return { ok: false, error: "level must be a string or null" };
   const match = getSupportedThinkingLevels(provider, model).find((l) => l === level);
   if (!match) return { ok: false, error: `${model} doesn't support thinking level "${level}"` };
@@ -285,6 +289,7 @@ export function handleRunControlRoutes(
               name: m.name,
               provider: m.provider,
               ...(m.billing ? { billing: m.billing } : {}),
+              ...(m.requiresThinking ? { requiresThinking: true } : {}),
               // Listed, but can't run on what's connected; the picker says why.
               ...(reason ? { unavailable: reason } : {}),
             };
@@ -363,7 +368,7 @@ export function handleRunControlRoutes(
       }
       // Clamp the reasoning level to what the new model supports (mirrors the
       // CLI): keep thinking on at the first supported tier if it was on but
-      // the prior level is unsupported here; leave it off if it was off.
+      // the prior level is unsupported here. Required thinking is set by switchModel.
       const prevLevel = ctx.session.getThinkingLevel();
       if (prevLevel && !isThinkingLevelSupported(target.provider, target.id, prevLevel)) {
         ctx.session.setThinkingLevel(getNextThinkingLevel(target.provider, target.id, undefined));

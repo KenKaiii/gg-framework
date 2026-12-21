@@ -234,6 +234,17 @@ describe("ClaudeCodeLiveSession", () => {
     expect(calls.closes).toBe(1);
   });
 
+  it("starts Opus 5.6 with adaptive thinking even without a saved level", async () => {
+    const { query, calls } = fakeQuery(answerEach);
+    const live = new ClaudeCodeLiveSession();
+    try {
+      await drain(live, [user("x")], options(query, { model: "claude-opus-5-6" }));
+      expect(calls.options).toMatchObject({ thinking: { type: "adaptive" }, effort: "medium" });
+    } finally {
+      live.close();
+    }
+  });
+
   it("changes effort in place and refuses what needs a restart", async () => {
     const { query, calls } = fakeQuery(answerEach);
     const live = new ClaudeCodeLiveSession();

@@ -41,7 +41,7 @@ const getWeather: AgentTool<typeof WeatherParams> = {
 
 const agent = new Agent({
   provider: "anthropic",
-  model: "claude-sonnet-5-5",
+  model: "claude-sonnet-5-6",
   apiKey: process.env.ANTHROPIC_API_KEY,
   system: "You are a helpful assistant.",
   tools: [getWeather],

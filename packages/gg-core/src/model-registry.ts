@@ -28,6 +28,7 @@ export interface ModelInfo {
   codexContextWindow?: number;
   maxOutputTokens: number;
   supportsThinking: boolean;
+  requiresThinking?: boolean;
   /**
    * Vendor-declared default reasoning level (Codex models.json
    * `default_reasoning_level`). When present, fresh sessions start here rather
@@ -58,9 +59,7 @@ export interface ModelInfo {
    *   - OpenAI GPT-6.3 Astra / GPT-6.2 Sol: `ultra` (Codex orchestration preset above `max`)
    *   - OpenAI GPT-6 Luna: `max`
    *   - OpenAI Pro/Codex/old: clamped to what the model accepts
-   *   - Claude Fable 5.2 / Fable 5.1 / Mythos 5, Opus 5.5, Sonnet 5.5 and
-   *     Haiku 5.5: `max` (the Fable / Mythos line uses always-on adaptive
-   *     thinking, low→max)
+   *   - Claude Fable 5.2, Opus 5.6, Sonnet 5.6 and Haiku 5.5: `max`
    *   - Kimi K3: `max` (always-on reasoning; currently the only API effort)
    *   - xAI Grok 4.6: `xhigh` (new top rung; 4.5 caps at `high`)
    *   - GLM / Kimi K2.x / Xiaomi / MiniMax / Qwen: `high` — binary-thinking
@@ -114,15 +113,6 @@ export interface ModelBilling {
    */
   standardModel?: string;
 }
-
-/** Claude fast mode: billed to usage credits from the first token. */
-const CLAUDE_FAST_BILLING: ModelBilling = {
-  label: "bills usage credits",
-  detail:
-    "Fast mode bills your Claude usage credits ($8 in / $40 out per million tokens) from the first token, never your plan's included usage.",
-  paid: true,
-  standardModel: "claude-opus-5-5",
-};
 
 /** Claude Fable 5.2 fast mode: usage credits at double Fable's standard rate. */
 const CLAUDE_FABLE_FAST_BILLING: ModelBilling = {
@@ -187,7 +177,7 @@ export const MODELS: ModelInfo[] = [
   {
     // Fable 5.2 in fast mode: the same model at up to 2.5x output tokens/sec,
     // $16/$80 MTok. Sent as `claude-fable-5-2` + `speed: "fast"`; on a Claude
-    // subscription it bills usage credits only, like Opus 5.5 Fast.
+    // subscription it bills usage credits only.
     id: "claude-fable-5-2-fast",
     name: "Claude Fable 5.2 Fast",
     provider: "anthropic",
@@ -216,65 +206,32 @@ export const MODELS: ModelInfo[] = [
   //   maxThinkingLevel: "max",
   // },
   {
-    // Released 2026-09-22 — "built for long-running agentic coding and knowledge
-    // work". Fable-5.1-class output at $4/$20 MTok (40% below Opus 5), 1M
-    // context, 128K output, image input. Same always-on adaptive thinking with
-    // the full effort ladder (low→max, xhigh included; the API-side default
-    // effort is `medium`) and the same Fable 5.1 constraints gg-ai already
-    // handles (no forced tool use, thinking can't be disabled). Fast mode is
-    // the separate `claude-opus-5-5-fast` entry below. Opus 5 is retired here — a session that
-    // still has it saved falls back to the provider default on next start.
-    id: "claude-opus-5-5",
-    name: "Claude Opus 5.5",
+    // $4/$20 per MTok. Opus 5.6 Fast is Google Cloud only, not the Claude API.
+    id: "claude-opus-5-6",
+    name: "Claude Opus 5.6",
     provider: "anthropic",
     contextWindow: 1_000_000,
     maxOutputTokens: 128_000,
     supportsThinking: true,
-    supportsImages: true,
-    supportsVideo: false,
-    costTier: "high",
-    // Anthropic's API and Claude Code both start the 5.5 family at medium; at a
-    // given level 5.5 thinks more than 5, so the ladder ceiling (max) made fresh
-    // sessions slow and expensive. Users can still opt up.
-    defaultThinkingLevel: "medium",
-    maxThinkingLevel: "max",
-  },
-  {
-    // Opus 5.5 in fast mode (research preview): the same model at up to 2.5x
-    // output tokens/sec, $8/$40 MTok. gg-ai's `stream()` sends it as
-    // `claude-opus-5-5` + `speed: "fast"` + the fast-mode beta. On a Claude
-    // subscription it bills usage credits only — never included plan usage —
-    // and Anthropic 429s "Usage credits are required for fast mode" until they
-    // are turned on. Its prompt cache is separate from standard-speed Opus.
-    id: "claude-opus-5-5-fast",
-    name: "Claude Opus 5.5 Fast",
-    provider: "anthropic",
-    contextWindow: 1_000_000,
-    maxOutputTokens: 128_000,
-    supportsThinking: true,
+    requiresThinking: true,
     supportsImages: true,
     supportsVideo: false,
     costTier: "high",
     defaultThinkingLevel: "medium",
     maxThinkingLevel: "max",
-    billing: CLAUDE_FAST_BILLING,
   },
   {
-    // Released 2026-09-28 — replaces Sonnet 5 at $2/$10 MTok, with the same
-    // 1M context / 128K output and adaptive thinking, now including xhigh.
-    id: "claude-sonnet-5-5",
-    name: "Claude Sonnet 5.5",
+    // $2/$10 per MTok. Like Opus 5.6, adaptive thinking is always on.
+    id: "claude-sonnet-5-6",
+    name: "Claude Sonnet 5.6",
     provider: "anthropic",
     contextWindow: 1_000_000,
     maxOutputTokens: 128_000,
     supportsThinking: true,
+    requiresThinking: true,
     supportsImages: true,
     supportsVideo: false,
     costTier: "medium",
-    // We start Sonnet 5.5 at medium like the rest of the 5.5 family (the API's
-    // own default for Sonnet 5.5 is high). At a given level 5.5 thinks more
-    // than 5, so the ladder ceiling (max) made fresh sessions slow and
-    // expensive. Users can still opt up.
     defaultThinkingLevel: "medium",
     maxThinkingLevel: "max",
   },
@@ -1209,7 +1166,7 @@ export function isPaidModel(modelId: string): boolean {
 
 /**
  * The model to run instead of a paid tier: its `billing.standardModel`
- * (`claude-opus-5-5-fast` → `claude-opus-5-5`, `mimo-v2.6-pro-ultraspeed` →
+ * (`claude-fable-5-2-fast` → `claude-fable-5-2`, `mimo-v2.6-pro-ultraspeed` →
  * `mimo-v2.6-pro`); every unpaid id is returned unchanged. A paid tier must be
  * picked on purpose for the one session the user is watching, so everything
  * that would otherwise carry it silently (saved defaults, restored sessions,
@@ -1297,7 +1254,7 @@ const DEFAULT_MODEL_IDS: Partial<Record<Provider, string>> = {
   sakana: "fugu",
   xai: "grok-4.7",
 };
-const FALLBACK_DEFAULT_MODEL_ID = "claude-sonnet-5-5";
+const FALLBACK_DEFAULT_MODEL_ID = "claude-sonnet-5-6";
 
 function registeredModel(id: string): ModelInfo {
   const model = MODELS.find((m) => m.id === id);
@@ -1392,6 +1349,10 @@ export function getDefaultThinkingLevel(
   const model = getModel(modelId);
   if (model?.id === "kimi-k3" && isKimiCodingEndpoint(options?.baseUrl)) return "high";
   return model?.defaultThinkingLevel ?? model?.maxThinkingLevel ?? "high";
+}
+
+export function getRequiredThinkingLevel(modelId: string): ThinkingLevel | undefined {
+  return getModel(modelId)?.requiresThinking ? getDefaultThinkingLevel(modelId) : undefined;
 }
 
 /**

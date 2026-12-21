@@ -186,7 +186,7 @@ describe("createSubAgentTool model and thinking routing", () => {
     // A retired, unregistered model's ladder bottoms out at "high", Opus's at "low": the retry must
     // not carry the pinned model's rung over to the parent model.
     const pinnedLowest = getSupportedThinkingLevels("anthropic", "claude-retired-model")[0];
-    const opusLowest = getSupportedThinkingLevels("anthropic", "claude-opus-5-5")[0];
+    const opusLowest = getSupportedThinkingLevels("anthropic", "claude-opus-5-6")[0];
     expect(pinnedLowest).not.toBe(opusLowest);
     spawnMock
       .mockImplementationOnce(() => mockExit("model not found: claude-retired-model", 1))
@@ -196,7 +196,7 @@ describe("createSubAgentTool model and thinking routing", () => {
       process.cwd(),
       [{ ...pinned, model: "claude-retired-model" }],
       () => "anthropic",
-      () => "claude-opus-5-5",
+      () => "claude-opus-5-6",
       undefined,
       undefined,
       () => "low",
@@ -205,7 +205,7 @@ describe("createSubAgentTool model and thinking routing", () => {
       { signal: new AbortController().signal, toolCallId: "test-call" },
     );
 
-    expect(spawnedModels()).toEqual(["claude-retired-model", "claude-opus-5-5"]);
+    expect(spawnedModels()).toEqual(["claude-retired-model", "claude-opus-5-6"]);
     expect(spawnedFlag("--thinking")).toEqual([pinnedLowest, opusLowest]);
   });
 

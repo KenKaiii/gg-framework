@@ -52,7 +52,7 @@ describe("Play captain", () => {
   it("never has tools that write, run commands or start agents", () => {
     const session = createLeadAgentSession({
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       cwd: "/tmp",
       transient: true,
       name: "Kapitan",

@@ -93,7 +93,7 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
   {
     value: "anthropic",
     label: "Anthropic",
-    description: "Claude Fable 5.2, Fable 5.2 Fast, Opus 5.5, Opus 5.5 Fast, Sonnet 5.5, Haiku 5.5",
+    description: "Claude Fable 5.2, Fable 5.2 Fast, Opus 5.6, Sonnet 5.6, Haiku 5.5",
     methods: ["oauth", "apikey"],
     apiKeyLabel: "Anthropic",
     methodDetails: {

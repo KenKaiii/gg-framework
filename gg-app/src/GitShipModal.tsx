@@ -424,6 +424,28 @@ export function refreshShipStatus(
   return done;
 }
 
+function useShipStatus(project: string | null) {
+  return useSyncExternalStore(subscribeStatus, () =>
+    project ? (shipStatus.get(project) ?? null) : null,
+  );
+}
+
+export function useMergedBranch(project: string | null, branch: string | null | undefined) {
+  const status = useShipStatus(project)?.value;
+  const state = status?.state;
+  if (
+    !branch ||
+    status?.locked ||
+    state?.branch !== branch ||
+    !state.mergedPr ||
+    state.pr ||
+    !state.defaultBranch ||
+    state.defaultBranch === branch
+  )
+    return null;
+  return { number: state.mergedPr, target: state.defaultBranch };
+}
+
 interface ButtonProps {
   /** The agent or its subagents are working: shipping waits. */
   running: boolean;
@@ -444,7 +466,7 @@ interface ButtonProps {
    */
   onOpen?: () => void;
   open?: boolean;
-  // The header can open Changes before the full Git status arrives.
+  // Local changes are known before the GitHub action is ready.
   changeCount?: number;
   pending?: boolean;
   /** The Git tab's main action: full width, in a strip of its own. */
@@ -472,9 +494,7 @@ export function ShipButton({
   wide = false,
 }: ButtonProps): React.ReactElement | null {
   // Never another project's status: a project's own last one, or nothing yet.
-  const known = useSyncExternalStore(subscribeStatus, () =>
-    project ? (shipStatus.get(project) ?? null) : null,
-  );
+  const known = useShipStatus(project);
   const [unkeyed, setUnkeyed] = useState<GitShipStatus | null>(null);
   // A changed local count wins over an older snapshot while GitHub is still answering.
   const stale =
@@ -537,7 +557,7 @@ export function ShipButton({
     };
   }, [running, refreshKey, version, project, live]);
 
-  if (!status && !onOpen) return null;
+  if (!status && !onOpen && !changeCount) return null;
   const kind = status?.action.kind ?? (changeCount ? "commit" : "none");
   const locked = running ? AGENT_BUSY : status?.locked;
 
@@ -625,22 +645,22 @@ export function ShipButton({
   const files = COMMITS.has(kind) ? (status?.state.changes ?? changeCount ?? 0) : 0;
   const busy = pulling ? "Pulling…" : step;
   const opener = onOpen !== undefined;
-  const label = busy ?? (opener && blocked ? status?.action.label : shipKeyWord(kind));
+  const label = busy ?? (blocked ? status?.action.label : shipKeyWord(kind));
+  const direction =
+    kind === "pull" ? "down" : kind === "push" || kind === "push_pr" ? "send" : null;
   const key = (
     <button
       ref={anchorRef}
       type="button"
       id={opener ? "changes-key" : undefined}
       className={`key${wide ? "" : " key-sm"} git-ship${blocked ? "" : " primary"}`}
-      // Blocked stays focusable: clicking it explains why and offers a fix.
-      aria-disabled={(!opener && blocked) || undefined}
       aria-label={files > 0 && !busy ? `${label} ${pluralize(files, "file", "files")}` : undefined}
-      aria-busy={busy !== null}
-      aria-haspopup={opener || blocked || kind === "pull" ? undefined : "dialog"}
+      aria-busy={busy !== null || (!opener && !status)}
+      aria-haspopup={opener || kind === "pull" ? undefined : "dialog"}
       aria-expanded={opener ? open : menu !== null || undefined}
       aria-controls={opener ? (open ? "git-pane" : undefined) : menu ? menuId : undefined}
       // Opening the Git tab never waits on the agent; running it does.
-      disabled={!opener && (locked !== null || busy !== null)}
+      disabled={!opener && (!status || locked !== null || busy !== null)}
       title={
         opener
           ? open
@@ -659,6 +679,7 @@ export function ShipButton({
         else setMenu((current) => (current ? null : { unwritten: false, keyboard }));
       }}
     >
+      {direction && !busy && <Icon name={direction} className="head-long" />}
       <span className="lb">{label}</span>
       {files > 0 && !busy && <span className="well">{files}</span>}
     </button>

@@ -274,41 +274,24 @@ function toAnthropicAssistantPart(
  * bare tool_use → result chain and no reasoning anchor, which can degenerate the
  * next turn's leading token.
  *
- * For SETTLED turns (before the last user message), keeping signed thinking just
- * makes history fragile — any later edit, compaction, or reorder invalidates the
- * signature and triggers "thinking ... blocks cannot be modified". So thinking
- * and redacted_thinking are stripped there (tool_use and text survive). Within
- * the active trajectory they are preserved byte-identical (signed) or downgraded
- * to text (unsigned).
+ * Settled turns keep signed blocks only when the API can drop invalidated ones.
  */
 function toAnthropicAssistantContent(
   content: ContentPart[],
-  preserveThinking: boolean,
+  active: boolean,
   idMap: Map<string, string>,
+  preserveSignedHistory = false,
 ): Anthropic.ContentBlockParam[] {
-  if (!preserveThinking) {
-    return content
-      .filter((part) => {
-        if (part.type === "thinking" || isRawThinking(part)) return false;
-        // Anthropic rejects empty text content blocks.
-        if (part.type === "text" && !part.text) return false;
-        return true;
-      })
-      .map((part) => toAnthropicAssistantPart(part, idMap))
-      .filter((b): b is Anthropic.ContentBlockParam => b !== null);
-  }
-
-  // Active-trajectory assistant turn: thinking/redacted_thinking blocks are byte-identical
-  // AND position-sensitive (interleaved-thinking-2025-05-14). Dropping a block
-  // that PRECEDES a thinking block shifts that block's index, which the API
-  // rejects, so empty text blocks before the last thinking block are kept;
-  // empty text after it can be dropped safely.
-  const lastThinkingIdx = content.reduce(
-    (last, part, idx) => (isPositionSensitiveThinking(part) ? idx : last),
-    -1 as number,
-  );
+  // Even an empty text block before a retained signature affects the signed position.
+  const lastThinkingIdx =
+    active || preserveSignedHistory
+      ? content.reduce((last, part, idx) => (isPositionSensitiveThinking(part) ? idx : last), -1)
+      : -1;
   return content
     .filter((part, idx) => {
+      if (!active && (part.type === "thinking" || isRawThinking(part))) {
+        return preserveSignedHistory && isPositionSensitiveThinking(part);
+      }
       // Drop empty, signature-less thinking blocks — nothing to preserve.
       if (part.type === "thinking" && !hasValidThinkingSignature(part) && !part.text) return false;
       if (part.type === "text" && !part.text && idx > lastThinkingIdx) return false;
@@ -938,6 +921,7 @@ export function toAnthropicMessages(
     /** Deferred tools to load in place: a tool result that names one in
      * `loadedTools` carries `tool_reference` blocks (see planDeferredTools). */
     toolReferences?: ReadonlySet<string>;
+    preserveSignedHistory?: boolean;
   },
 ): {
   system: Anthropic.TextBlockParam[] | undefined;
@@ -957,8 +941,8 @@ export function toAnthropicMessages(
   const toolReferences = options?.toolReferences;
   const referencedTools = new Set<string>();
 
-  // Thinking is preserved across the ACTIVE trajectory: every assistant turn
-  // after the last real user message (tool results are role "tool", not "user").
+  // Unless the model binds thinking across turns, preserve only the active trajectory:
+  // every assistant turn after the last real user message (not tool results).
   // Earlier, settled turns have thinking stripped to keep history robust against
   // signature invalidation. A runtime notice (role "user", marked by stream())
   // continues the turn: counting it as a boundary stripped the run's reasoning
@@ -1043,6 +1027,7 @@ export function toAnthropicMessages(
               applyServerFallbackReplay(replayable, keepFallbackBlocks, droppedToolCallIds),
               msgIdx > trajectoryStartIdx,
               idMap,
+              options?.preserveSignedHistory,
             );
       // Skip assistant messages with no content blocks (can happen when all
       // blocks are filtered — e.g. thinking-only responses from non-Anthropic
@@ -1126,9 +1111,9 @@ export function toAnthropicMessages(
   // Conversation cache breakpoints. The last user-role message (a real user
   // message or tool results) always gets one, so the history is cached.
   //
-  // With a 1-h TTL, only entries ending at a real user message are worth the
-  // 1-h write price: once the next user message arrives, the encoding above
-  // strips thinking from every earlier assistant turn, so a finished turn's
+  // With a 1-h TTL we pay the 1-h write price only at real user messages.
+  // On models without preserved history, the next user message strips
+  // thinking from every earlier assistant turn, so a finished turn's
   // tool-loop entries can never be read again (measured on Haiku 5.5: the next
   // turn reads up to the previous user message and re-writes the loop). So:
   //  - a request that opens a turn writes its user message at 1 h, and pins the
@@ -1148,7 +1133,7 @@ export function toAnthropicMessages(
   // entry the tail's ~20-block lookback finds. All breakpoints share one TTL, so
   // the hint's entry is created from the previous request's tail, which is read
   // anyway; the hint never adds a write. Never on a turn-opening request:
-  // settling the previous turn strips its thinking, which changes everything
+  // settling the previous turn can strip its thinking, which changes everything
   // after that turn's opening message.
   //
   // Not on a 1-h route: there the hint would have to replace the turn's 1-h
@@ -1322,11 +1307,11 @@ export function toAnthropicToolChoice(choice: ToolChoice): Anthropic.ToolChoice 
 
 /**
  * Anthropic models with built-in adaptive thinking (Fable 5.x, Mythos 5.x,
- * Opus 5.5/5, Opus 4.8/4.7/4.6, Sonnet 5.5/5, Haiku 5.5). Matches both dashed (`opus-4-8`) and
+ * Opus 5.x, Opus 4.8/4.7/4.6, Sonnet 5.x, Haiku 5.5). Matches both dashed (`opus-4-8`) and
  * dotted (`opus-4.8`) forms so callers don't have to enumerate variants. These
  * models don't need the `interleaved-thinking` beta header — it's built in.
  * (`opus-5` can't false-match `claude-opus-4-5-…` — the `4-` breaks the literal;
- * it also covers `opus-5-5`; likewise `haiku-5` never matches `haiku-4-5`.)
+ * it also covers `opus-5-6`; likewise `haiku-5` never matches `haiku-4-5`.)
  */
 export function isAdaptiveThinkingModel(model: string): boolean {
   return /opus-5|opus-4[-.]8|opus-4[-.]7|opus-4[-.]6|sonnet-5|haiku-5|fable-5|mythos-5/.test(model);
@@ -1354,12 +1339,12 @@ export function toAnthropicThinking(
     // Adaptive thinking — model decides when/how much to think.
     // budget_tokens is deprecated on Opus 5.x / 4.8 / 4.7 / 4.6 and Sonnet 5.
     // Anthropic's output_config.effort accepts low, medium, high, xhigh, and max.
-    // xhigh is supported by Fable/Mythos 5.x, Opus 5.x / 4.8 / 4.7, Sonnet 5.5
+    // xhigh is supported by Fable/Mythos 5.x, Opus 5.x / 4.8 / 4.7, Sonnet 5.5/5.6
     // and Haiku 5.5; all support max (platform.claude.com effort docs).
-    let effort: string = level;
+    let effort: string = level === "ultra" ? "max" : level;
     if (
       effort === "xhigh" &&
-      !/fable-5|mythos-5|opus-5|opus-4-8|opus-4-7|sonnet-5[-.]5|haiku-5[-.]5/.test(model)
+      !/fable-5|mythos-5|opus-5|opus-4-8|opus-4-7|sonnet-5[-.][56]|haiku-5[-.]5/.test(model)
     ) {
       effort = "high";
     }

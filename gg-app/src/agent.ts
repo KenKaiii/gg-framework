@@ -715,6 +715,7 @@ export interface ModelOption {
   /** False when the local server didn't report a real context length (we guessed). */
   contextWindowKnown?: boolean;
   supportsThinking?: boolean;
+  requiresThinking?: boolean;
   /**
    * Set when picking this model changes what the user pays (fast modes,
    * MiMo UltraSpeed). `paid` means real money, never the plan;
@@ -1986,8 +1987,8 @@ export interface GitBranches {
   setup: string | null;
 }
 
-/** Where a picked branch opens when other windows share this folder. */
-export type BranchPlacement = "worktree" | "here";
+/** The usual shared-folder choice, or the specific checkout promised by a merge suggestion. */
+export type BranchPlacement = "worktree" | "here" | "clean" | "separate" | "existing";
 
 /** Local branches for the Git panel's branch picker. */
 export async function getGitBranches(): Promise<GitBranches> {

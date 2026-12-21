@@ -152,6 +152,49 @@ afterEach(() => {
 const trees = () => path.join(root, "worktrees");
 
 describe("ship (real repos)", () => {
+  it("offers the local default only for an exact merged head, even after a squash", async () => {
+    git(repo, "remote", "set-url", "origin", "https://github.com/o/r.git");
+    git(repo, "branch", "-m", "trunk");
+    git(repo, "update-ref", "refs/remotes/origin/trunk", "HEAD");
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+    git(repo, "switch", "-c", "feat");
+    git(repo, "commit", "--allow-empty", "-m", "feature");
+    const merged = {
+      number: 7,
+      url: "https://github.com/o/r/pull/7",
+      state: "MERGED",
+      headRefName: "feat",
+      baseRefName: "trunk",
+      headRefOid: git(repo, "rev-parse", "HEAD"),
+      isCrossRepository: false,
+    };
+    const gh = vi.fn<GhRunner>().mockResolvedValue(JSON.stringify([merged]));
+    expect(await readShipState(repo, gh)).toMatchObject({
+      branch: "feat",
+      defaultBranch: "trunk",
+      mergedPr: 7,
+      pr: null,
+    });
+    expect(gh.mock.calls[0]?.[0]).toEqual(
+      expect.arrayContaining(["--head", "feat", "--state", "all"]),
+    );
+    for (const patch of [
+      { state: "CLOSED" },
+      { baseRefName: "release" },
+      { isCrossRepository: true },
+      { headRefName: "other" },
+    ]) {
+      gh.mockResolvedValueOnce(JSON.stringify([{ ...merged, ...patch }]));
+      expect((await readShipState(repo, gh)).mergedPr).toBeUndefined();
+    }
+    gh.mockResolvedValueOnce(JSON.stringify([{ ...merged, state: "OPEN" }, merged]));
+    const open = await readShipState(repo, gh);
+    expect(open.pr).toEqual({ number: 7, url: merged.url });
+    expect(open.mergedPr).toBeUndefined();
+    git(repo, "commit", "--allow-empty", "-m", "follow-up");
+    expect((await readShipState(repo, gh)).mergedPr).toBeUndefined();
+  });
+
   it("commits every change and pushes it to the default branch, leaving ignored files out", async () => {
     fs.writeFileSync(path.join(repo, "a.txt"), "changed\n");
     fs.writeFileSync(path.join(repo, "b.txt"), "new\n");

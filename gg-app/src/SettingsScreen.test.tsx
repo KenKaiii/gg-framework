@@ -66,6 +66,31 @@ describe("SettingsScreen", () => {
     expect(screen.queryByText("general page")).toBeNull();
   });
 
+  it.each([
+    ["horizontal", "ArrowRight", "ArrowLeft"],
+    ["vertical", "ArrowDown", "ArrowUp"],
+  ] as const)(
+    "uses the %s tab list's arrow keys and moves focus",
+    async (orientation, next, back) => {
+      const navSlot =
+        orientation === "vertical" ? render(<aside />).getByRole("complementary") : null;
+      await renderScreen({ navSlot });
+      expect(screen.getByRole("tablist").getAttribute("aria-orientation")).toBe(orientation);
+      const general = screen.getByRole("tab", { name: "General" });
+      general.focus();
+      fireEvent.keyDown(general, { key: orientation === "vertical" ? "ArrowRight" : "ArrowDown" });
+      expect(heading()).toBe("General");
+      fireEvent.keyDown(general, { key: next });
+      expect(heading()).toBe("Phone");
+      const phone = screen.getByRole("tab", { name: "Phone", selected: true });
+      expect(document.activeElement).toBe(phone);
+      await screen.findByRole("button", { name: "Show code" });
+      fireEvent.keyDown(phone, { key: back });
+      expect(heading()).toBe("General");
+      expect(document.activeElement).toBe(general);
+    },
+  );
+
   it("opens on the requested tab", async () => {
     await renderScreen({ initialTab: "providers" });
 

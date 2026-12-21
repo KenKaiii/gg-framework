@@ -608,8 +608,10 @@ export function ModelPanel({
           )}
         </div>
       )}
-      {!forSecond && levels.length > 0 && pendingPaid === null && (
+      {!forSecond && currentModel && levels.length > 0 && pendingPaid === null && (
         <ReasoningSlider
+          key={currentId}
+          allowOff={!currentModel.requiresThinking}
           levels={levels}
           level={level}
           locked={running}

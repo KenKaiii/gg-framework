@@ -67,6 +67,7 @@ import {
   getListedModels,
   getModel,
   getModelMedia,
+  getRequiredThinkingLevel,
   log,
   clampThinkingForPlanMode,
 } from "@kenkaiiii/gg-core";
@@ -1008,7 +1009,7 @@ export class AgentSession {
     this.cwd = options.cwd;
     this.baseUrl = options.baseUrl;
     this.maxTokens = this.resolveMaxTokens(options.model);
-    this.thinkingLevel = options.thinkingLevel;
+    this.thinkingLevel = options.thinkingLevel ?? getRequiredThinkingLevel(options.model);
     this.thinkingDisplay = options.thinkingDisplay;
     this.customSystemPrompt = options.systemPrompt;
     this.agentPrompt = options.agentPrompt;
@@ -3623,6 +3624,7 @@ export class AgentSession {
     const changed = model !== prevModel || (Boolean(provider) && provider !== prevProvider);
     if (provider) this.provider = provider as Provider;
     this.model = model;
+    this.thinkingLevel ??= getRequiredThinkingLevel(model);
     this.lastAccountId = this.authStorage.getStoredAccountId(this.provider);
     this.providerContext = null;
     // Keep host-provided option closures (notably chat delegation) aligned with
@@ -5756,7 +5758,7 @@ export class AgentSession {
   /** Set the reasoning/thinking level (undefined turns thinking off). Takes
    * effect on the next prompt, since the in-flight loop reads it at start. */
   setThinkingLevel(level: ThinkingLevel | undefined): void {
-    this.thinkingLevel = level;
+    this.thinkingLevel = level ?? getRequiredThinkingLevel(this.model);
     this.refreshSystemPromptTail();
   }
 
