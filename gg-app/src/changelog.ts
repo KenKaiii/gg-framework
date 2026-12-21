@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.163.0",
+    date: "2026-12-22",
+    items: [
+      "I added `Claude Opus 5.6` and `Claude Sonnet 5.6`. Both start at Medium. Turn `Reasoning` down to Low for a quick fix or up to Max for the really tough stuff.",
+      "PR merged? I put a shortcut back to your default branch right above the message box. Open `Branches` to see where your edits will stay before you switch. Your chat and draft come with you, even into a new `Worktree`.",
+      "Even the longest repo names leave room for the PR number now. I kept `Ship it` and `Request changes` together so you can act on a pull request in a narrow chat.",
+      "I gave `Settings` a row of tabs in narrow windows. Use the `Left` and `Right` arrows to zip between them.",
+    ],
+  },
+  {
     version: "0.162.1",
     date: "2026-12-21",
     items: [
