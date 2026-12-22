@@ -685,6 +685,8 @@ export function goalKickoffPrompt(record: GoalRecord): string {
       "what matters in it.",
     "3. Say how you'd approach it, and in one ask_user card ask what you still need " +
       "(if anything) and whether to start.",
-    "Do not start the work itself in this reply.",
+    "Do not start the work before they choose to. Their answer comes back in this same " +
+      "reply: when it is to start, carry on straight into the work and see it through. " +
+      "Ending the reply there leaves the goal standing still, as nothing else sets it going.",
   ].join("\n");
 }

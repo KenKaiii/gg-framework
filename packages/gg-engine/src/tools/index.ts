@@ -21,6 +21,7 @@ import { createUiAdoptTool } from "./ui-adopt.js";
 import { createEditTool, createFlatEditTool } from "./edit.js";
 import { createBashTool } from "./bash.js";
 import { recordBashReads } from "./bash-read-evidence.js";
+import { withShellEditTracking } from "./shell-edits.js";
 import { createFindTool } from "./find.js";
 import { createGrepTool } from "./grep.js";
 import { createLsTool } from "./ls.js";
@@ -47,6 +48,7 @@ import type { ReadTracker } from "./read-tracker.js";
 import type { WriteGuardSettings } from "../core/workspace-guard.js";
 import type { GetNetworkPolicy } from "../core/network-guard.js";
 import type { SandboxPolicy } from "../core/sandbox.js";
+import { resolveShell } from "../core/shell.js";
 import type { AgentDefinition } from "../core/agents.js";
 import type { BlockedSkill, Skill } from "../core/skills.js";
 import type { AgentNotificationQueue } from "../core/agent-notifications.js";
@@ -64,6 +66,8 @@ export interface CreateToolsOptions {
   defaultSubAgent?: string;
   /** Default provider/model for spawned children (see SubAgentManagerOptions). */
   getChildModel?: () => ChildModelPick | undefined;
+  /** Extra environment for spawned children (see SubAgentManagerOptions). */
+  childEnv?: Readonly<Record<string, string>>;
   skills?: Skill[];
   /** Skills the safety scan refused; the skill tool names them instead of "not found". */
   blockedSkills?: readonly BlockedSkill[];
@@ -83,6 +87,8 @@ export interface CreateToolsOptions {
   onFileRead?: (filePath: string) => void | Promise<void>;
   /** Callback after write/edit tools successfully mutate a file. */
   onFileMutated?: (filePath: string) => void | Promise<void>;
+  /** Callback after a `bash` command changed files, with their absolute paths. */
+  onShellEdits?: (files: readonly string[]) => void;
   /**
    * Callback fired by write/edit BEFORE the on-disk write, so a checkpoint store
    * can snapshot the file's prior content for /rewind. Receives the resolved
@@ -257,6 +263,19 @@ export async function createTools(
       }
     : opts?.onPreFileMutation;
 
+  const bashTool = createBashTool(
+    cwd,
+    processManager,
+    ops,
+    planModeRef,
+    opts?.getBashPath ? { bashPath: opts.getBashPath() } : undefined,
+    opts?.getNetworkPolicy,
+    ops === localOperations ? opts?.getSandboxPolicy : undefined,
+    undefined,
+    opts?.getPackageCooldownDays,
+    opts?.getCheckoutSharers,
+  );
+
   // Recheck the active credential on read: a ChatGPT plan can switch to/from a key mid-run.
   const rebuildReadTool = (model: string): AgentTool =>
     createReadTool(cwd, readFiles, ops, opts?.onFileRead, () =>
@@ -289,18 +308,16 @@ export async function createTools(
       getDiagnostics,
       opts?.getWriteGuardSettings,
     ),
-    createBashTool(
-      cwd,
-      processManager,
-      ops,
-      planModeRef,
-      opts?.getBashPath ? { bashPath: opts.getBashPath() } : undefined,
-      opts?.getNetworkPolicy,
-      ops === localOperations ? opts?.getSandboxPolicy : undefined,
-      undefined,
-      opts?.getPackageCooldownDays,
-      opts?.getCheckoutSharers,
-    ),
+    // Local only, like the diagnostics it feeds: git and the files are read from this disk.
+    ops === localOperations
+      ? withShellEditTracking(bashTool, {
+          cwd,
+          getRoots: () => opts?.getWriteGuardSettings?.()?.additionalRoots ?? [],
+          posixShell: !resolveShell("").isCmdFallback,
+          onShellEdits: opts?.onShellEdits,
+          getDiagnostics,
+        })
+      : bashTool,
     createFindTool(cwd),
     createGrepTool(cwd, ops, { useExternalScanner: opts?.getUseExternalGrep }),
     createLsTool(cwd, ops),
@@ -348,6 +365,7 @@ export async function createTools(
         opts.getCacheKey,
         planModeRef,
         opts.getThinkingLevel,
+        opts.childEnv,
       ),
     );
     subAgentManager = new SubAgentManager({
@@ -358,6 +376,7 @@ export async function createTools(
       shareWorkspaceRoots: opts.shareWorkspaceRoots,
       defaultAgent: opts.defaultSubAgent,
       getChildModel: opts.getChildModel,
+      childEnv: opts.childEnv,
       agents: opts.agents,
       getProvider: () => opts.getProvider?.() ?? baseProvider,
       getModel: () => opts.getModel?.() ?? baseModel,

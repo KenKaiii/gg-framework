@@ -270,7 +270,7 @@ describe("Motion agent", () => {
     // When to ask: once, before planning, and never for what is already answered.
     expect(motion).toContain("For a new video from an open prompt, ask once, before planning");
     expect(motion).toContain("## Deliver");
-    expect(motion).toContain('<node> "<motion bin>/reveal.mjs" renders/<file>.mp4');
+    expect(motion).toContain('<node> "<motion bin>/reveal.mjs" <project>/renders/<file>.mp4');
     expect(motion).toContain("as your final message");
     expect(motion).toContain("An edit gets no intake questions");
     expect(motion).toContain("list skips questions only for choices it actually settles");

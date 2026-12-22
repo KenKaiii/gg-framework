@@ -118,27 +118,26 @@ In a Code window, the **Tools** key beside the ⋯ key opens the **Tools** popov
 - Math in a reply (`$…$`, `$$…$$`, `\(…\)`, `\[…\]` or a ` ```math ` block) is shown as a typeset formula, including fractions, vector arrows, superscripts and subscripts. Invalid TeX is shown as code.
 - Files you referenced with `@` appear with their file type icons alongside the message they were sent with.
 - Images you attached appear above your message, on the right. GG's and tools' images show on their own, rounded, with the file name as a tooltip; hover one for its save button. Click any image in the chat (yours, GG's or a tool's), or a link GG gives to a picture file, to see it full size inside the app over a dimmed, blurred window; it grows out of its spot. Screen captures load at full quality in the chat when the original is available. Images open fitted to the window, no larger than their original size. Click outside it, press Escape or click the x (**Close image**) to shrink it back.
-- While GG works, the newest tool group shows its latest five calls. Click "Show 7 earlier" (the number varies) to see the rest, or "Show latest 5" to fold them again. The summary counts every call. Click it to open or close the group, or click a call to see its output.
+- Tool groups are one line that counts every call, including failed ones. While GG works, the newest group also names the current command or file. Click the line to open or close the group: it shows the latest five calls. Click "Show 7 earlier" (the number varies) to see the rest, or "Show latest 5" to fold them again. Click a call to see its output.
 - Hook and review lines from Ken and Autopilot appear as short notes, such as "Plan looks solid. Approved it — implementation is underway."
 - Shell commands you ran with `!` show their output with **Stop** while running and **Copy** after. **GG will see this with your next message** means the output is waiting to be sent; **Shared with GG** means GG has already received it.
 
 ## Images in the transcript
 
-- Images GG shows you appear as cards with the file name. Click a card to open the picture; use **Save image** to save a full-size copy wherever you choose.
+- Images GG shows you appear as cards. Click a card to open the picture; use **Save image** to save a full-size copy wherever you choose.
 - Pinch on the trackpad, use ⌘/Ctrl+scroll or press + or − to zoom the open picture. Drag, scroll or use the arrow keys to pan. Click the percentage or press 0 to fit it again. Double-click a detail to zoom in; double-click again to fit.
 - While GG generates an image, a card reads **Creating image** (or **Creating GIF**). You can play a small snake game on it with the arrow keys while you wait; Escape stops it.
 
 ## Answering GG's questions
 
-When GG needs a decision, a question card appears at the bottom of the transcript, and the open question also shows at the top of the message box under **Question**, with its options.
+When GG needs a decision, the question shows at the top of the message box under **Question**, with its options. Once answered, it leaves one line in the chat with your answer.
 
-- Click an option, or press its number key (a hint under the card says which keys work). One option may be marked **Recommended**.
-- For questions that accept free text, just start typing to answer in your own words. Text questions show **Type your answer** and an **Answer** button; once sent it shows **Answered**.
-- Multi-choice questions let you pick several, then confirm. With several questions in one card, the button says how many are left, then **Send answers**.
-- If the question is no longer needed, the card says it was cancelled. If GG carried on without you, the card says it continued with its best guess and your answer will still be sent.
-- With Autopilot on, Ken may answer for you: the card shows **Ken:** and his answer, or **Ken left this one for you** with his reason when it's your call. See `ken-and-autopilot.md`.
-- There is no skip button; to skip, send a normal message instead, or answer in your own words.
-- If a question is scrolled off screen, **You have a new question** jumps to it.
+- Click an option, or press its number key. One option may be marked **Recommended**.
+- For questions that accept free text, just start typing to answer in your own words. Text questions show **Type your answer** in the message box.
+- Multi-choice questions let you pick several. When GG asks several questions at once, they come one at a time: use **Next** and **Back**, then **Submit** on the last.
+- If the question is no longer needed, the chat says it was cancelled. If GG carried on without you, the question says it continued with its best guess and your answer will still be sent.
+- With Autopilot on, Ken may answer for you: the chat shows **Ken:** and his answer, or the question says **Ken left this one for you** with his reason when it's your call. See `ken-and-autopilot.md`.
+- To skip a question, click its × (**Close without answering**) or press Esc before you pick or type anything.
 
 ## MCP server input requests
 
@@ -163,7 +162,6 @@ When GG needs a decision, a question card appears at the bottom of the transcrip
 
 - **Scroll to bottom** appears after you scroll up.
 - **You have new chats** jumps to new output below.
-- **You have a new question** jumps to an unanswered question.
 
 ## Common questions
 
@@ -171,7 +169,7 @@ Q: How do I start a new session?
 A: Click the square-and-pencil button next to search or press Cmd/Ctrl+N, even with the sidebar hidden.
 
 Q: Can I go back to an old conversation?
-A: Yes. Click it in the sidebar under its project, or click the + that appears when you point at the project to see all its sessions. It reopens with the full transcript.
+A: Yes. Click it in the sidebar under its project, or right-click the project and choose **All sessions**. It reopens with the full transcript.
 
 Q: How do I find an old session?
 A: Press Cmd/Ctrl+K and type part of its title or the project name in the **Search** field at the top of the sidebar.
@@ -183,7 +181,7 @@ Q: Can I continue a Claude Code or Codex conversation in GG Coder?
 A: If you already imported it, open the saved copy under **All sessions**. Otherwise, open the original in Claude Code or Codex, or start a new GG Coder session in the same project.
 
 Q: How do I delete a session?
-A: There's no delete button in the app. Saved sessions are files in `~/.gg/sessions`; delete them there with GG Coder closed.
+A: Right-click it in the sidebar and choose **Delete…**. It asks you to confirm first.
 
 Q: When did I send this message?
 A: Point at it: its time shows beside your message, or under the end of GG's answer. Lines like "3 hours later · 11:18 AM" mark longer breaks.
@@ -204,10 +202,10 @@ Q: How do I compact the conversation?
 A: Send `/compact`, optionally with a focus such as `/compact keep the API decisions`. It also happens automatically when the context is nearly full.
 
 Q: How do I answer GG's question?
-A: Click an option or press its number, or start typing to answer in your own words. For multi-choice, pick several and confirm.
+A: Click an option or press its number, or start typing to answer in your own words. For multi-choice, pick several, then click **Submit**.
 
 Q: Can I skip GG's question?
-A: There's no skip button. Type your own answer, such as "skip this, use your best judgement".
+A: Yes. Click the × on the question (**Close without answering**) or press Esc. Or type your own answer, such as "use your best judgement".
 
 Q: An MCP server is asking for input. What do I do?
 A: Fill in the dialog and click **Send**, or click **Decline** or **Cancel**. GG waits until you choose.

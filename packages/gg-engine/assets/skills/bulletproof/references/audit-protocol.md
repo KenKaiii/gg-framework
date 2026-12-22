@@ -134,7 +134,7 @@ Only findings that survive your own attempt to disprove them get reported. In th
 
 **Hard exclusions — do not report these, even when technically real:**
 
-- Denial of service, rate limiting, or memory exhaustion without a clear amplification primitive (exception: a missing rate limit on login, signup, password reset, or a paid/LLM endpoint is reportable)
+- Denial of service, rate limiting, or memory exhaustion without a clear amplification primitive (exception: a missing rate limit on login, signup, password reset, MFA, token exchange, invite acceptance, or a paid/LLM endpoint is reportable)
 - Theoretical races with no demonstrable trigger window (exception: a check-then-act on money, credits, quotas, coupons, invites or one-time tokens is reportable; parallel requests are free)
 - Self-impact: a user harming only their own account, data or machine with their own authority
 - Regex denial of service where the pattern is not attacker-supplied
@@ -215,7 +215,7 @@ Status: complete | incomplete — [reason]
 
 After the report, ask which findings to fix — all Critical and High, specific IDs, a category, or none. **Do not start fixing until the user picks.**
 
-When the user selects, do not fix directly in one pass. Add one task per finding (or per tightly coupled group) with the `tasks` tool, ordered by severity, exploitability and dependency. Each task needs a short title and a standalone prompt containing: the finding ID, the risk scenario, the affected files and anchors, the concrete remediation, an instruction to check security-sensitive implementation details against authoritative documentation before editing, the project's verification commands, and an instruction to re-check the finished fix against authoritative documentation before completing. Then tell the user where to find the task list, and do not begin executing unless they say so.
+When the user selects, fix those findings one at a time (or per tightly coupled group), ordered by severity, exploitability and dependency. For each: check security-sensitive details against authoritative documentation before editing, make the fix, run the project's verification commands, and confirm the original attack path no longer works. Use the `tasks` tool only if the user asked for a task list; then give each task a standalone prompt with the finding ID, risk scenario, affected files, remediation and verification commands.
 
 If a Critical finding involves an exposed live credential, do not wait for the fix queue: tell the user to rotate it now, in the first line of the report.
 

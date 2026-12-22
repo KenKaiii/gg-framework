@@ -4,7 +4,14 @@ import { Icon } from "./Icon";
 import { StatusGlyph } from "./StatusGlyph";
 import { MessageTime } from "./TimeMarker";
 import type { ToolRow, ToolsItem } from "./transcript-item";
-import { summarizeTools, toolKind, toolTarget, toolVerb, workedFor } from "./tool-summary";
+import {
+  currentTarget,
+  summarizeTools,
+  toolKind,
+  toolTarget,
+  toolVerb,
+  workedFor,
+} from "./tool-summary";
 import { rememberChoice, rememberedChoice, useRememberedToggle } from "./remembered-toggle";
 import "./ToolActivity.css";
 
@@ -12,7 +19,7 @@ import "./ToolActivity.css";
 export const TOOL_OUTPUT_PREVIEW_LINES = 12;
 const RECENT_CALLS = 5;
 
-/** The chat's newest tool block: only it stays open while its run is live. Unset: every live block. */
+/** The chat's newest tool block: only it names its current call while its run is live. Unset: every live block. */
 export const LatestToolsContext = createContext<number | undefined>(undefined);
 
 /** Pure: the id of the newest tool block in a transcript. */
@@ -27,9 +34,9 @@ function Chevron({ open }: { open: boolean }): React.ReactElement {
 
 /**
  * A run of tool calls inside GG's reply: a header that sums them up, and a
- * tree of rows that each open to the call and its output. Open while the run
- * is live and it's the newest block; folded once a newer one starts or the run
- * ends, unless the user chose otherwise.
+ * tree of rows that each open to the call and its output. Folded unless the
+ * user opens it; while the run is live the newest block's header also names
+ * the current call.
  */
 export function ToolActivity({
   item,
@@ -49,7 +56,9 @@ export function ToolActivity({
   const key = `tools:${item.tools[0]?.toolCallId || `block-${item.id}`}`;
   const [choice, setChoice] = useState<boolean | undefined>(() => rememberedChoice(key));
   const latest = useContext(LatestToolsContext);
-  const open = choice ?? (live && (latest === undefined || latest === item.id));
+  const open = choice ?? false;
+  const newest = live && (latest === undefined || latest === item.id);
+  const current = newest && !open ? currentTarget(item.tools) : null;
   const [showAll, setShowAll] = useRememberedToggle(`${key}:all`, false);
   const earlier = item.tools.length - RECENT_CALLS;
   const visible = !showAll && earlier > 0 ? item.tools.slice(-RECENT_CALLS) : item.tools;
@@ -59,7 +68,6 @@ export function ToolActivity({
   const captureHeight = useAnimatedHeight(rootRef, choice, showAll);
   const listId = useId();
 
-  const running = item.tools.some((t) => t.status === "running");
   const summary =
     !live && turnEnd && item.turnMs !== undefined
       ? workedFor(item.turnMs, item.tools)
@@ -82,8 +90,9 @@ export function ToolActivity({
           aria-controls={open ? listId : undefined}
           onClick={toggle}
         >
-          {live && running ? <StatusGlyph status="run" size={12} /> : <Chevron open={open} />}
+          <Chevron open={open} />
           <span className="tool-summary">{summary}</span>
+          {current && <code className="tool-target">{current}</code>}
         </button>
         {open && earlier > 0 && (
           <button

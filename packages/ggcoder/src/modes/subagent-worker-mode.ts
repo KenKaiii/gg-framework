@@ -1,3 +1,4 @@
+import { playHelperGate } from "../play-agent/risky-gate.js";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
@@ -303,6 +304,7 @@ export async function runSubagentWorkerMode(): Promise<void> {
       getCheckoutSharers: parentCheckoutSharers([options.cwd, ...additionalRoots]),
       maxTurns: 50,
       maxTurnExtensions: SUB_AGENT_MAX_TURN_EXTENSIONS,
+      wrapTool: playHelperGate(options.cwd),
       transient: false,
       sessionRootDir: options.sessionRootDir,
       sessionId: childSessionPath,

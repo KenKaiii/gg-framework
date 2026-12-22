@@ -17,17 +17,21 @@ export interface TrackedToolCall {
   name: string;
   args: Record<string, unknown>;
   revision: number;
+  /** Shell edits already made when the call started: all a passing check can cover. */
+  shellEdits: number;
   sourceSnapshot?: string | null;
 }
 
 interface SnapshotCheck {
   command: string;
   revision: number;
+  shellEdits: number;
   sourceSnapshot?: string | null;
 }
 
 interface BackgroundCheck {
   revision: number;
+  shellEdits: number;
   command: string;
   sourceSnapshot?: string | null;
 }
@@ -51,6 +55,14 @@ export class VerificationTracker {
   private readonly toolCalls = new Map<string, TrackedToolCall>();
   private readonly backgroundVerification = new Map<string, BackgroundCheck>();
   private refusedCheck: RefusedCheck | null = null;
+  /**
+   * Code edits made through `bash`, and how many a passing check has covered.
+   * Kept apart from the gate: models run "edit && test" as one command, which
+   * the gate cannot count, so owing it there would re-run the tests at the end
+   * of every such turn. Only approval (autopilot) reads this.
+   */
+  private shellEdits = 0;
+  private checkedShellEdits = 0;
 
   /** The bash tool runs under bash with pipefail (not the Windows cmd.exe
    *  fallback), so checks with read-only commands around them may count. */
@@ -71,6 +83,16 @@ export class VerificationTracker {
 
   recordFileMutated(relative: string): void {
     this.fileEditCounts.set(relative, (this.fileEditCounts.get(relative) ?? 0) + 1);
+  }
+
+  recordShellEdits(files: readonly string[]): void {
+    for (const file of files) this.recordFileMutated(file);
+    if (files.some((file) => isCodeFilePath(file) || isCheckOwnFile(file))) this.shellEdits++;
+  }
+
+  private recordPass(revision: number, command: string, shellEdits: number): void {
+    this.gate.recordVerification(revision, command);
+    this.checkedShellEdits = Math.max(this.checkedShellEdits, shellEdits);
   }
 
   /** Per-run reset of mutated files and in-flight calls. */
@@ -103,7 +125,7 @@ export class VerificationTracker {
    *  files it wrote first), so it is no proof the model's run failed. */
   recordRefusedCheckRerun(check: RefusedCheck, passed: boolean): void {
     if (passed) {
-      this.gate.recordVerification(check.revision, check.command);
+      this.recordPass(check.revision, check.command, this.shellEdits);
     } else {
       this.gate.recordRejectedCheck(
         check.command,
@@ -119,8 +141,11 @@ export class VerificationTracker {
     }
   }
 
+  /** The session moved to another conversation: nothing here is owed there. */
   clearBackground(): void {
     this.backgroundVerification.clear();
+    this.shellEdits = 0;
+    this.checkedShellEdits = 0;
   }
 
   getToolCall(toolCallId: string): TrackedToolCall | undefined {
@@ -133,6 +158,7 @@ export class VerificationTracker {
       name: event.name,
       args: event.args ?? {},
       revision: this.gate.revision,
+      shellEdits: this.shellEdits,
     };
     this.toolCalls.set(event.toolCallId, tracked);
     const startClassification =
@@ -228,6 +254,7 @@ export class VerificationTracker {
           if (id)
             this.backgroundVerification.set(id, {
               revision: call.revision,
+              shellEdits: call.shellEdits,
               command,
               ...(classification.snapshotEligible
                 ? { sourceSnapshot: call.sourceSnapshot ?? null }
@@ -240,13 +267,18 @@ export class VerificationTracker {
           // here blocked approval for sessions that prefer the shell.
         } else if (classification.snapshotEligible) {
           await this.finishSnapshotVerification(
-            { command, revision: call.revision, sourceSnapshot: call.sourceSnapshot ?? null },
+            {
+              command,
+              revision: call.revision,
+              shellEdits: call.shellEdits,
+              sourceSnapshot: call.sourceSnapshot ?? null,
+            },
             !event.isError && /^Exit code:\s*0(?:\s|$)/i.test(event.result.trim()),
           );
           verificationChanged = true;
         } else {
           if (!event.isError && /^Exit code:\s*0(?:\s|$)/i.test(event.result.trim())) {
-            this.gate.recordVerification(call.revision, command);
+            this.recordPass(call.revision, command, call.shellEdits);
           } else {
             this.gate.recordFailedVerification(command, call.revision);
           }
@@ -291,7 +323,9 @@ export class VerificationTracker {
       this.gate.verificationProblem() ??
       (this.backgroundVerification.size > 0
         ? "Unverified: a background check is still running or its result has not been confirmed."
-        : null)
+        : this.shellEdits > this.checkedShellEdits
+          ? "Unverified: no successful check covers the files changed by shell commands. Run the project's verification before approval."
+          : null)
     );
   }
 
@@ -302,7 +336,7 @@ export class VerificationTracker {
     if (started.sourceSnapshot !== undefined) {
       await this.finishSnapshotVerification(started, proc.exitCode === 0);
     } else if (proc.exitCode === 0) {
-      this.gate.recordVerification(started.revision, started.command);
+      this.recordPass(started.revision, started.command, started.shellEdits);
     } else {
       this.gate.recordFailedVerification(started.command, started.revision);
     }
@@ -340,7 +374,7 @@ export class VerificationTracker {
       if (classification.snapshotPreserveOnly) {
         this.gate.recordRejectedCheck(check.command, classification.reason);
       } else {
-        this.gate.recordVerification(check.revision, check.command);
+        this.recordPass(check.revision, check.command, check.shellEdits);
       }
     } else {
       recordFailure(check.revision);

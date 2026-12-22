@@ -25,7 +25,6 @@ import { createAppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.j
 import { runSubagentWorkerMode } from "./modes/subagent-worker-mode.js";
 import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
 import { isSteerInterrupted, setStreamDiagnostic } from "@kenkaiiii/gg-agent";
-import type { AgentTool } from "@kenkaiiii/gg-agent";
 import { streamDiagLevel } from "@kenkaiiii/gg-engine/internal/core/stream-diag-level.js";
 import { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecycle.js";
@@ -158,7 +157,6 @@ import {
 } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
 import { createUpdateProgressTool } from "@kenkaiiii/gg-engine/internal/tools/update-progress.js";
 import { createAskUserTool } from "@kenkaiiii/gg-engine/internal/tools/ask-user.js";
-import { ASK_USER_TIMEOUT_MS } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
 import { createUsageService } from "./app-sidecar/usage.js";
 import { daemonReadBody, daemonJson, json } from "./app-sidecar/http.js";
 import { runJsonModeIfRequested } from "./app-sidecar/json-mode.js";
@@ -214,7 +212,6 @@ import {
 import type {
   PlayChannel,
   PlayMemory,
-  PlayRiskyKind,
   WorkUpdate,
   SessionContinuation,
 } from "@kenkaiiii/gg-protocol";
@@ -235,7 +232,7 @@ import {
 } from "./play-agent/captain-memory.js";
 import { coderPromptTail } from "./play-agent/coder.js";
 import { CODE_FORMATTING } from "./play-agent/formatting.js";
-import { RISKY_KIND_NAMES, riskyAnswer, riskyToolCall } from "./play-agent/risky-steps.js";
+import { createRiskyGate, PLAY_HELPER_ENV } from "./play-agent/risky-gate.js";
 import {
   READER_MAX_TURNS,
   READER_PROMPT,
@@ -2074,73 +2071,20 @@ async function createSession(
     await startGoalFrom(result, request.questions);
     return result;
   });
-  const RISKY_TOOLS = new Set(["bash", "edit", "write"]);
-  // "This job" answers: every job opens a fresh coder session, so they last one job.
-  const allowedThisJob = new Set<PlayRiskyKind>();
-  // Read at each risky step, so a switch flipped mid-job applies to the next one.
-  const channelAllows = async (kind: PlayRiskyKind): Promise<boolean> => {
-    if (!playCoder) return false;
-    const channels = await readChannels(playFolder).catch(() => []);
-    const channel = channels.find((c) => c.id === playCoder.channel.id);
-    return channel?.allowSteps.includes(kind) ?? false;
-  };
-  // A Play coder's risky steps (push, merge, branch delete, installs, manifest
-  // and .env edits) wait for the user's yes in code, whatever the job said,
-  // unless the channel allows that kind or the user said yes for this job.
-  const gateRiskyStep = (tool: AgentTool): AgentTool => {
-    if (!playCoder || !RISKY_TOOLS.has(tool.name)) return tool;
-    const project = path.basename(playCoder.project);
-    return {
-      ...tool,
-      // Room for the user's answer on top of the tool's own time.
-      timeoutMs: (tool.timeoutMs ?? 300_000) + ASK_USER_TIMEOUT_MS + 30_000,
-      execute: async (args, context) => {
-        const found = await riskyToolCall(tool.name, args, cwd);
-        if (!found) return tool.execute(args, context);
-        const { kind, label: step } = found;
-        if (allowedThisJob.has(kind)) {
-          log("INFO", "play", "risky step allowed for this job", { step, project });
-          return tool.execute(args, context);
-        }
-        if (await channelAllows(kind)) {
-          log("INFO", "play", "risky step allowed by the channel", { step, project });
-          return tool.execute(args, context);
-        }
-        const command =
-          tool.name === "bash" && typeof (args as { command?: unknown }).command === "string"
-            ? (args as { command: string }).command
-            : undefined;
-        const result = await asks.park({
-          questions: [
-            {
-              id: "approve",
-              kind: "choice",
-              question: `Allow the ${project} coder: ${step}?`,
-              detail: command ?? `In ${playCoder.project}`,
-              options: [
-                { label: "Reject", value: "reject" },
-                {
-                  label: "This job",
-                  value: "job",
-                  hint: `Allow ${RISKY_KIND_NAMES[kind]} until this job ends`,
-                },
-                { label: "Allow once", value: "once", recommended: true },
-              ],
-            },
-          ],
-        });
-        deps.onPlayChange();
-        const answer = result.action === "answer" ? riskyAnswer(result.answers.approve) : "reject";
-        if (answer === "job") allowedThisJob.add(kind);
-        if (answer !== "reject") {
-          log("INFO", "play", "risky step approved", { step, project, for: answer });
-          return tool.execute(args, context);
-        }
-        log("INFO", "play", "risky step blocked", { step, project, action: result.action });
-        return `Error: Blocked by Play: the user didn't approve ${step}. Carry on without it and say so in your reply.`;
-      },
-    };
-  };
+  const gateRiskyStep = playCoder
+    ? createRiskyGate({
+        cwd,
+        project: path.basename(playCoder.project),
+        channelAllows: async (kind) => {
+          const channels = await readChannels(playFolder).catch(() => []);
+          const channel = channels.find((c) => c.id === playCoder.channel.id);
+          return channel?.allowSteps.includes(kind) ?? false;
+        },
+        ask: (request) => asks.park(request),
+        onAnswered: () => deps.onPlayChange(),
+        log: (message, data) => log("INFO", "play", message, data),
+      })
+    : undefined;
 
   let abort = new AbortController();
   const baseSessionOptions = {
@@ -2287,7 +2231,11 @@ async function createSession(
       getSystemPromptTail: () => coderTail ?? CODE_FORMATTING,
       // Coders' sessions are stored apart, so Code's project lists never show them.
       ...(playCoder
-        ? { sessionRootDir: playSessionsDir(paths.agentDir), wrapTool: gateRiskyStep }
+        ? {
+            sessionRootDir: playSessionsDir(paths.agentDir),
+            wrapTool: gateRiskyStep,
+            childEnv: PLAY_HELPER_ENV,
+          }
         : {}),
       additionalTools: [
         askUserTool,

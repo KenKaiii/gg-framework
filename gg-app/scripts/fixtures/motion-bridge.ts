@@ -54,7 +54,9 @@ mockIPC(
       case "agent_models":
         return { models: [{ id: state.model, provider: state.provider }] };
       case "agent_commands":
-        return { commands: [{ name: "help", description: "Fixture help" }] };
+        return { commands: [{ name: "help", description: "Fixture help", aliases: [] }] };
+      case "agent_skills":
+        return { skills: [] };
       case "agent_tasks":
         return { tasks: [] };
       case "agent_history":
@@ -104,7 +106,20 @@ mockIPC(
       case "app_settings_get":
         return { projectsRoot: "/fictional", configured: true };
       case "app_auth_status":
-        return { providers: [], localConnected: false };
+        return {
+          // Without a connected provider, sending opens Settings instead.
+          providers: [
+            {
+              value: state.provider,
+              label: "Fixture",
+              description: "Fictional provider",
+              methods: ["apikey"],
+              connected: true,
+              connectedMethods: ["apikey"],
+            },
+          ],
+          localConnected: false,
+        };
       case "agent_projects":
         return { projects: [] };
       case "agent_background_sessions":

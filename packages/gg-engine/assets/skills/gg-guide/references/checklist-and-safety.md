@@ -111,7 +111,7 @@ Several items load a bundled skill first: Secrets kept out, Dependencies and Sec
 
 - It reads, edits and runs commands inside your project to do what you asked, and it runs tests or type checks before saying it's done.
 - It asks before writing outside the project. Destructive Git commands, malware installs and similar actions are blocked outright.
-- Checklist checks never change your files.
+- Checklist checks never change your files, except Agent setup and Project knowledge, which write their own.
 
 ## Common questions
 
@@ -128,7 +128,7 @@ Q: Why did GG block a skill?
 A: Its safety scan matched a malware, data-exfiltration or hiding rule, so the skill wasn't loaded. The warning names the skill and the reason, and it shows again only if the skill changes.
 
 Q: Will a checklist check change my code?
-A: No. Every check except Agent setup is report-only. You decide what to fix afterwards.
+A: No. Every check is report-only except Agent setup and Project knowledge, which write their own files. You decide what to fix afterwards.
 
 Q: What's the difference between detected and passed?
 A: Detected means GG noticed something exists, such as a CI file. Passed means the agent reviewed it and recorded a pass.

@@ -12,7 +12,7 @@ const steps = Array.from({ length: 19 }, (_, i) => `Action ${i + 1}`);
 const base = { active: true, startedAt: 100_000, activity: "Running checks…" };
 
 describe("live progress", () => {
-  it("shows three rows after 30 seconds, expands the full plan and rolls with markers", () => {
+  it("shows only Now after 30 seconds, expands to the rest and rolls with markers", () => {
     vi.useFakeTimers();
     vi.setSystemTime(129_000);
     const updates = [
@@ -26,27 +26,34 @@ describe("live progress", () => {
     ];
     const props = { ...base, updates, plan: { done: 11, total: 19, steps } };
     const { container, rerender } = render(<WorkingLineSlot {...props} />);
-    expect(container.querySelector(".work-summary")).toBeNull();
+    expect(container.querySelector(".work-progress")).toBeNull();
     act(() => vi.advanceTimersByTime(1000));
-    expect(container.querySelectorAll(".work-row")).toHaveLength(3);
     const marks = container.querySelectorAll(".work-mark");
-    expect(marks).toHaveLength(4);
-    expect(marks[0]?.querySelector('[data-icon="checked"]')).toBeTruthy();
-    expect(marks[1]?.querySelector("[data-ring]")).toBeTruthy();
-    expect(marks[2]?.querySelector('[data-icon="circle"]')).toBeTruthy();
-    expect(marks[3]?.querySelector('[data-icon="chevr"]')).toBeTruthy();
+    expect(marks).toHaveLength(2);
+    expect(marks[0]?.querySelector("[data-ring]")).toBeTruthy();
+    expect(marks[1]?.querySelector('[data-icon="chevr"]')).toBeTruthy();
     expect(screen.getByText("Testing cursor")).toBeTruthy();
+    expect(screen.queryByText("Fixed navigation")).toBeNull();
+    expect(screen.queryByText("Check speech")).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();
     const toggle = screen.getByRole("button", { name: /step 12 of 19/ });
     fireEvent.click(toggle);
+    const around = container.querySelectorAll(".work-row");
+    expect(Array.from(around, (el) => el.textContent)).toEqual([
+      "DoneFixed navigation",
+      "NextCheck speech",
+    ]);
+    expect(around[0]?.querySelector('[data-icon="checked"]')).toBeTruthy();
+    expect(around[1]?.querySelector('[data-icon="circle"]')).toBeTruthy();
     const list = screen.getByRole("list", { name: "Plan steps" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(19);
     expect(list.querySelectorAll('[data-phase="Done"]')).toHaveLength(11);
     expect(list.querySelectorAll("li > .work-mark")).toHaveLength(19);
     expect(list.querySelector('[aria-current="step"]')?.textContent).toContain("Action 12");
     rerender(<WorkingLineSlot {...props} plan={{ done: 12, total: 19, steps }} />);
-    expect(screen.getByRole("status").textContent).toContain("NowAction 13");
-    expect(screen.getByRole("status").textContent).not.toContain("Testing cursor");
+    expect(screen.getByRole("status").textContent).toBe("Now: Action 13");
+    // The plan list already says what's done and next.
+    expect(container.querySelector(".work-row")).toBeNull();
     expect(list.querySelector('[aria-current="step"]')?.textContent).toContain("Action 13");
     fireEvent.click(toggle);
     expect(screen.queryByRole("list")).toBeNull();
@@ -85,10 +92,10 @@ describe("live progress", () => {
     vi.setSystemTime(161_000);
     const { rerender } = render(<WorkingLineSlot {...base} />);
     expect(screen.getByText("Running checks…")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe("NowRunning checks…");
+    expect(screen.getByRole("status").textContent).toBe("Now: Running checks…");
     expect(screen.queryByRole("button")).toBeNull();
     rerender(<WorkingLineSlot {...base} updates={[{ at: 122_000, now: "Tracing" }]} />);
-    expect(screen.getByRole("status").textContent).toBe("NowTracing");
+    expect(screen.getByRole("status").textContent).toBe("Now: Tracing");
     rerender(
       <WorkingLineSlot
         {...base}
@@ -98,9 +105,10 @@ describe("live progress", () => {
         ]}
       />,
     );
-    expect(screen.getByText("Found cause")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe("DoneFound causeNowChecking");
-    fireEvent.click(screen.getByRole("button", { name: /2 updates/ }));
+    expect(screen.getByRole("status").textContent).toBe("Now: Checking");
+    expect(document.querySelector(".work-row")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Checking/ }));
+    expect(document.querySelector(".work-row")?.textContent).toBe("DoneFound cause");
     expect(screen.getByText("25s")).toBeTruthy();
     expect(screen.getByText("56s")).toBeTruthy();
     rerender(<WorkingLineSlot {...base} active={false} folded />);

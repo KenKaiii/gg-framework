@@ -1,6 +1,6 @@
 # Lean — memory & processes
 
-The deep reference for two of the six sweep areas: memory (leaks and hogging) and process lifecycle (zombies, orphans, shutdown). Read for any finding in those areas.
+The deep reference for two of the five sweep areas: memory (leaks and hogging) and process lifecycle (zombies, orphans, shutdown). Read for any finding in those areas.
 
 ## Part 1 — Memory
 
@@ -89,7 +89,7 @@ The slow cousins of zombie processes: file descriptors (`lsof -p <pid>` — a cl
 
 1. Start the app; record `ps`/RSS/fd count for the process tree.
 2. Exercise the suspected path N times (open/close, request, job run).
-3. Quit — normal exit and SIGKILL both.
+3. Quit — once by normal exit, once by SIGKILL. After the SIGKILL, start the app again so its startup sweep can run, then quit normally.
 4. Assert: nothing from your tree remains (`ps`, port free, fd count back to baseline, temp dir clean), and RSS on next start matches the first start.
 
 Anything that survives step 4 is the finding, and the ledger/sweep/group-kill patterns above are the fix.

@@ -29,7 +29,7 @@ export const APPROVALS: readonly {
     kind: "install",
     label: "Installs",
     what: "installs",
-    detail: "Installing new packages",
+    detail: "Installing or upgrading packages",
     icon: "download",
   },
   {

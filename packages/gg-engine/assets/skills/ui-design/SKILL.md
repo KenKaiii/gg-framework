@@ -29,9 +29,9 @@ compatibility: Scripts need Node 18+ and no packages. Screenshots need the brows
 
 ```sh
 node <skill root>/scripts/slop-lint.mjs <files or folders>
-node <skill root>/scripts/contrast.mjs --scan <files>
+node <skill root>/scripts/contrast.mjs --scan <files, not folders>
 ```
 
-In implementation work, fix new FAILs. For each new REFLEX, fix it or document a specific brand or brief reason in that file, e.g. `/* ui-design: keep spent-accent — client's brand blue */`. Recheck after fixes.
+In implementation work, fix new FAILs. `FAIL normal` alone is fine for large text (24px, or 18.66px bold). For each new REFLEX, fix it or document a specific brand or brief reason in that file, e.g. `/* ui-design: keep spent-accent — client's brand blue */`. Recheck after fixes.
 
 For new screens, redesigns and reviews, inspect desktop (1440 px) and mobile (390 px) screenshots when possible. Reuse matching captures from a Proof. When reporting, distinguish existing issues from regressions and say what went unverified.

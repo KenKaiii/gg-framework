@@ -14,10 +14,26 @@ import { RunningSchedulesButton } from "../../src/RunningSchedulesButton";
 import { SlashMenu } from "../../src/SlashMenu";
 import { FileMentionMenu } from "../../src/FileMentionMenu";
 import { FloatingSurface } from "../../src/FloatingSurface";
+import { ToolActivity } from "../../src/ToolActivity";
+import { WorkingLineSlot } from "../../src/WorkingLine";
+import type { ToolsItem } from "../../src/transcript-item";
+
+const fixtureTools: ToolsItem = {
+  kind: "tools",
+  id: 1,
+  endedAt: 1,
+  tools: [1, 2, 3].map((i) => ({
+    toolCallId: `fixture-tool-${i}`,
+    name: "read",
+    args: { file_path: `fictional-${i}.ts` },
+    status: "done",
+  })),
+};
 
 function Components(): React.ReactElement {
   const [tab, setTab] = useState("general");
-  const [lines, setLines] = useState(60);
+  const [startedAt] = useState(() => Date.now() - 60_000);
+  const [updates, setUpdates] = useState([{ at: startedAt, now: "Fictional step 1" }]);
   const [mounted, setMounted] = useState(true);
   const [dialog, setDialog] = useState(false);
   const [suggestion, setSuggestion] = useState<"slash" | "file" | null>(null);
@@ -38,7 +54,16 @@ function Components(): React.ReactElement {
         />
       </section>
       <div id="fixture-panel">
-        <button onClick={() => setLines((current) => current + 20)}>Grow fixture code</button>
+        <button
+          onClick={() =>
+            setUpdates((was) => [
+              ...was,
+              { at: startedAt, now: `Fictional step ${was.length + 1}` },
+            ])
+          }
+        >
+          Grow fixture progress
+        </button>
         <button onClick={() => setMounted(false)}>Unmount fixture disclosures</button>
         {mounted && (
           <>
@@ -47,10 +72,12 @@ function Components(): React.ReactElement {
               critterId="bee"
               active
             />
+            <ToolActivity item={fixtureTools} />
+            <WorkingLineSlot active startedAt={startedAt} activity="Working" updates={updates} />
             <Markdown>
               {[
                 "```ts",
-                ...Array.from({ length: lines }, (_, i) => `const fixture${i} = ${i};`),
+                ...Array.from({ length: 60 }, (_, i) => `const fixture${i} = ${i};`),
                 "```",
               ].join("\n")}
             </Markdown>

@@ -3,6 +3,8 @@ import type { AgentDefinition } from "../core/agents.js";
 import { getSupportedThinkingLevels } from "@kenkaiiii/gg-core";
 import {
   boundSubAgentOutput,
+  childSubAgentEnv,
+  currentSubAgentDepth,
   renderAgentRoster,
   SUB_AGENT_BLOCKING_OUTPUT_CHARS,
   resolveAgentDefinition,
@@ -20,6 +22,16 @@ function agent(overrides: Partial<AgentDefinition> & { name: string }): AgentDef
     ...overrides,
   };
 }
+
+describe("childSubAgentEnv", () => {
+  it("hands a session's extra environment to children and to their children", () => {
+    const child = childSubAgentEnv({ PATH: "/bin" }, { GG_PLAY_HELPER: "1" });
+    expect(child).toMatchObject({ PATH: "/bin", GG_PLAY_HELPER: "1" });
+    const grandchild = childSubAgentEnv(child);
+    expect(grandchild.GG_PLAY_HELPER).toBe("1");
+    expect(currentSubAgentDepth(grandchild)).toBe(2);
+  });
+});
 
 describe("spawnedTasks", () => {
   it.each([

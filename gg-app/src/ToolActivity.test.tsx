@@ -30,8 +30,10 @@ const block = (tools: ToolRow[], extra: Partial<ToolsItem> = {}): ToolsItem => (
   ...extra,
 });
 
+const openBlock = () => fireEvent.click(screen.getByRole("button", { name: /^Ran \d/ }));
+
 describe("ToolActivity", () => {
-  it("is open while live, with a row per call", () => {
+  it("stays one line while live, naming the current call, and opens to a row per call", () => {
     render(
       <ToolActivity
         item={block([
@@ -41,9 +43,27 @@ describe("ToolActivity", () => {
       />,
     );
     const head = screen.getByRole("button", { name: /Ran 1 command · read 1 file/ });
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(head.querySelector(".tool-target")?.textContent).toBe("src/a.ts");
+    fireEvent.click(head);
     expect(head.getAttribute("aria-expanded")).toBe("true");
+    expect(head.querySelector(".tool-target")).toBeNull();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
     expect(screen.getByText("pnpm test")).toBeTruthy();
-    expect(screen.getByText("src/a.ts")).toBeTruthy();
+  });
+
+  it("keeps the last call on the line between calls, so it never blinks out", () => {
+    const first = row("bash", { command: "pnpm lint" }, { status: "running" });
+    const second = row("bash", { command: "pnpm check" });
+    const item = block([first, second]);
+    const target = () => document.querySelector(".tool-target")?.textContent;
+    const { rerender } = render(<ToolActivity item={item} />);
+    expect(target()).toBe("pnpm lint");
+    rerender(<ToolActivity item={{ ...item, tools: [{ ...first, status: "done" }, second] }} />);
+    expect(target()).toBe("pnpm check");
+    rerender(<ToolActivity item={{ ...item, endedAt: 2 }} />);
+    expect(target()).toBeUndefined();
   });
 
   it("keeps the latest five calls and reveals earlier calls without losing row state", () => {
@@ -53,6 +73,7 @@ describe("ToolActivity", () => {
     const item = block(tools);
     const view = (n: number) => <ToolActivity item={{ ...item, tools: tools.slice(0, n) }} />;
     const { rerender, unmount } = render(view(5));
+    openBlock();
     expect(screen.queryByText(/earlier/)).toBeNull();
     fireEvent.click(screen.getByText("check 5"));
     const output = screen.getByText("output 5");
@@ -87,6 +108,7 @@ describe("ToolActivity", () => {
       ...Array.from({ length: 4 }, (_, i) => row("read", { file_path: `${i}.ts` })),
     ]);
     const { rerender } = render(<ToolActivity item={item} />);
+    openBlock();
     fireEvent.click(screen.getByText("seq 30"));
     fireEvent.click(screen.getByRole("button", { name: "Show all 30 lines" }));
     const tools = [...item.tools, row("bash", { command: "ls" })];
@@ -97,7 +119,7 @@ describe("ToolActivity", () => {
     expect(screen.queryByText("Show all 30 lines")).toBeNull();
   });
 
-  it("keeps only the newest live block open, folding the earlier ones mid-run", () => {
+  it("names the current call on the newest live block only", () => {
     const first = block([row("bash", { command: "ls first" })]);
     const second = block([row("bash", { command: "ls second" })]);
     const items = [first, { kind: "assistant", id: ++seq }, second];
@@ -110,6 +132,7 @@ describe("ToolActivity", () => {
     );
     expect(screen.queryByText("ls first")).toBeNull();
     expect(screen.getByText("ls second")).toBeTruthy();
+    expect(screen.queryByRole("list")).toBeNull();
     // The user can still open an earlier one.
     fireEvent.click(screen.getAllByRole("button", { name: /Ran 1 command/ })[0]!);
     expect(screen.getByText("ls first")).toBeTruthy();
@@ -148,6 +171,7 @@ describe("ToolActivity", () => {
       />,
     );
     expect(screen.getByRole("button", { name: /Ran 1 command · 1 failed/ })).toBeTruthy();
+    openBlock();
     fireEvent.click(screen.getByRole("button", { name: /seq 30/ }));
     expect(screen.getByText("$ seq 30")).toBeTruthy();
     expect(screen.queryByText(/line 30/)).toBeNull();

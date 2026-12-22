@@ -35,7 +35,7 @@ Open **Settings** and pick **MCP** in the Settings list. Its first section is **
 
 ## Adding a server in the panel
 
-1. Under **Add a server**, paste a `claude mcp add …` line into **Command**, usually copied from the server's docs. Example:
+1. Under **Add a server**, paste a `claude mcp add …` line into **Paste**, usually copied from the server's docs. Example:
    `claude mcp add --transport http notion https://mcp.notion.com/mcp`
 2. Under **Where**, choose:
    - **Global**: saved to `~/.gg/mcp.json` and used in every project.

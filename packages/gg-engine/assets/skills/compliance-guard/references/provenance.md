@@ -9,11 +9,12 @@
 - Re-verification log — 3 October 2026
 - Re-verification log — 22 October 2026
 - Re-verification log — 22 November 2026
+- Re-verification log — 22 December 2026
 
 
 ## Snapshot
 
-These references were compiled on **11 August 2026** and spot re-verified on **3 October 2026** and **22 October 2026** (see *Re-verification log* below) from primary and first-tier sources: EUR-Lex and the Official Journal, EDPB, national data protection authorities, ICO, Ofcom, the European Commission, the FTC, CPPA, state legislature and AG sites, US federal court opinions, the Copyright Office, NIST, OWASP, PCI SSC, and platform developer documentation.
+These references were compiled on **11 August 2026** and spot re-verified on **3 October 2026**, **22 October 2026** and **22 November 2026** (see *Re-verification log* below) from primary and first-tier sources: EUR-Lex and the Official Journal, EDPB, national data protection authorities, ICO, Ofcom, the European Commission, the FTC, CPPA, state legislature and AG sites, US federal court opinions, the Copyright Office, NIST, OWASP, PCI SSC, and platform developer documentation.
 
 ## Confidence markers
 
@@ -48,7 +49,7 @@ Re-verify these before relying on them, in rough order of volatility:
 
 ## Using this with web access
 
-When web access is available, verify in this order before making a claim the user will act on: (1) the effective date, (2) whether the law survived litigation, (3) the threshold and whether the user is over it, (4) the penalty and whether a private right of action exists. Prefer the statute, the regulator's own guidance, or the court's opinion over secondary commentary — law-firm blog posts were a recurring source of the errors corrected during this research, including at least one widely-repeated claim about an EU obligation that does not exist.
+When web access is available, verify in this order before making a claim the user will act on: (1) the effective date, (2) whether the law survived litigation, (3) the threshold and whether the user is over it, (4) the penalty and whether a private right of action exists. Prefer the statute, the regulator's own guidance, or the court's opinion over secondary commentary — law-firm blog posts were a recurring source of the errors corrected during this research, in both directions: this skill itself once dismissed the EU withdrawal function as a myth until the directive was read (see the 22 December 2026 entry).
 
 When web access is unavailable, say so, cite the snapshot date, and mark the affected findings as needing verification.
 
@@ -130,6 +131,21 @@ Web search plus primary pages where they loaded; same marker rule as above. Seve
 | Texas SB 2420; Utah, Louisiana, CA AB 1043; Colorado SB 26-189 rules; CPPA ADMT; FTC negative option; ADA Title II; federal AI preemption; DPF appeal | No change found in the window | prior markers kept | — | `us.md`, `eu-uk.md` |
 | Outside scope | India DPDP main obligations 13 May 2027; Australia Privacy Act tranche 2 exposure draft 31 Aug 2026, no start date | [S] | tribuneindia.com, hsfkramer.com | provenance |
 
-Upcoming dates to re-check: 25 Nov 2026 (TCPA), 2 Dec 2026 (AI Act), 31 Dec 2026 (Utah app-store private right of action), 1 Jan 2027 (Colorado, California, Oklahoma, Louisiana, CPPA ADMT).
+Passed since: 25 Nov 2026 (TCPA, confirmed 22 Dec), 2 Dec 2026 (AI Act, not re-checked). Upcoming dates to re-check: 1 Jan 2027 (Colorado, California, Oklahoma, Louisiana, Alabama app-store law, CPPA ADMT). The 31 Dec 2026 Utah date once listed here was wrong; see the 22 Dec log.
 
 **Not re-checked on 22 Nov 2026:** CRA guidance after 11 Sep; COPPA; CA SB 243, SB 690 and AB 1043 text; BIPA; NY laws; everything in `sector-gates.md`, `lawsuit-vectors.md`, `artifacts.md`, `trigger-map.md`, `exposure-triage.md`.
+
+## Re-verification log — 22 December 2026
+
+Two corrections, three US dates confirmed from primary text, and wording for dates that have passed. No full pass.
+
+| Item | Result | Marker | Source | File |
+|---|---|---|---|---|
+| EU withdrawal function | Earlier entry was wrong. Art 1 of Directive (EU) 2023/2673 inserts Art 11a into Directive 2011/83/EU for all distance contracts concluded through an online interface; Member States apply it from 19 June 2026 | [V] | eur-lex.europa.eu (directive text) | `eu-uk.md` |
+| AI Act Art 5(1)(g) | Gender is not on the list of inferred traits | [V] | Reg (EU) 2024/1689 text | `eu-uk.md` |
+| CA SB 690 | Chaptered text read (Ch. 976, Stats. 2026): §637.2(d), Attorney General only for website and app §638.51 claims; retroactive to actions commenced within two years before the operative date. leginfo still blocks fetching, so the text came from a mirror of the official record; 1 Jan 2027 is the default date for a bill with no urgency clause | [S]→[V] | govbuddy.com (chaptered text), morganlewis.com, apcp.assembly.ca.gov (committee analysis) | `lawsuit-vectors.md` |
+| FCC 26-67 | Final rule, 91 FR 67214, effective 25 Nov 2026 | [S]→[V] | federalregister.gov (document text) | `us.md` |
+| Colorado SB 26-189 | Duties start 1 Jan 2027; no new private right of action; 60-day cure until 1 Jan 2030; rules due by 1 Jan 2027, no adoption notice found | [S]→[V] | leg.colorado.gov (summary as enacted) | `us.md` |
+| Utah HB 498 | Earlier entry was wrong. The bill strikes "Effective 12/31/26" from §13-76-401 and allows civil actions "beginning May 6, 2027". Read in the 2nd substitute (26 Feb 2026), not the enrolled bill, because le.utah.gov timed out; a search extract of the current code section gives the same date | [S] | docs.i360.santaclarautah.gov (bill text), wiley.law, loeb.com | `us.md` |
+| Alabama HB 161 | Effective 1 Jan 2027; CCIA suit reported 28 Oct 2026, no ruling found | [U]→[S] | loeb.com, mlex.com | `us.md` |
+| Texas SB 2420 | 4 June 2026 stay order read; no merits opinion found | [S]→[V] (stay only) | ca5.uscourts.gov | `us.md` |

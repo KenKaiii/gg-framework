@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentState } from "./agent";
+import type { AgentState, HistoryEntry } from "./agent";
 import { DOUBLE_CHECK_PROMPT, setDoubleCheck } from "./double-check";
 
 mockWindows("main");
@@ -33,8 +33,20 @@ afterEach(() => {
   else Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
 });
 
+const STARTED: HistoryEntry[] = [
+  {
+    role: "user",
+    text: "Add a login page",
+    images: [],
+    hook: null,
+    command: false,
+    compacted: false,
+  },
+];
+
 async function setup(
   running = false,
+  history = STARTED,
 ): Promise<{ input: HTMLTextAreaElement; sends: ReturnType<typeof vi.fn> }> {
   vi.spyOn(agent, "subscribe").mockImplementation(() => () => {});
   const sends = vi.fn();
@@ -61,7 +73,7 @@ async function setup(
       case "agent_tasks":
         return { tasks: [] };
       case "agent_history":
-        return { history: [] };
+        return { history };
       case "agent_prompt":
         sends(payload);
         return null;
@@ -102,6 +114,16 @@ describe("Double-check", () => {
     expect(input.placeholder).toBe(USUAL);
     fireEvent.keyDown(input, { key: "Enter" });
     expect(sends).toHaveBeenCalledOnce();
+  });
+
+  // Regression: a brand-new session offered to check a conversation that hadn't begun.
+  it("leaves a session with no messages alone", async () => {
+    setDoubleCheck(true);
+    const { input, sends } = await setup(false, []);
+    expect(input.placeholder).toBe(USUAL);
+    expect(screen.getByTitle<HTMLButtonElement>("Send").disabled).toBe(true);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(sends).not.toHaveBeenCalled();
   });
 
   it("sends it from the send key too", async () => {

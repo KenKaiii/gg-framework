@@ -42,9 +42,6 @@
   outline: 2px solid var(--bright);
   outline-offset: 1px;
 }
-.tool-block-head .g {
-  flex: none;
-}
 .tool-summary {
   min-width: 0;
   overflow: hidden;
@@ -103,6 +100,10 @@
   font-family: var(--mono);
   font-size: var(--fs-xs);
   color: var(--text-muted);
+}
+/* On a folded header the current call takes only the room left over, so the summary's failures are never cut for it. */
+.tool-block-head .tool-target {
+  flex: 1 1 0;
 }
 .tool-row-head:hover .tool-target {
   color: var(--text-secondary);

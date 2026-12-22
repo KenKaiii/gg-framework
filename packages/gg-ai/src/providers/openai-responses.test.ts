@@ -2139,6 +2139,38 @@ describe("hosted search stream", () => {
     summary: [],
   });
 
+  it.each([1, 3, 7, 200])(
+    "drops OpenAI's raw citation codes from a reply split every %i characters",
+    async (size) => {
+      // Regression: an answer written after an earlier search showed "citeturn1view0" to the user.
+      const code = "\uE200cite\uE202turn1view0\uE202turn1view8\uE201";
+      const raw = `Slots.${code} RSVP.${code}\n| icon \uE200 stays | end`;
+      const clean = "Slots. RSVP.\n| icon \uE200 stays | end";
+      const deltas = Array.from({ length: Math.ceil(raw.length / size) }, (_, i) => ({
+        type: "response.output_text.delta",
+        item_id: "m",
+        delta: raw.slice(i * size, (i + 1) * size),
+      }));
+      const message = { type: "message", id: "m", content: [{ type: "output_text", text: raw }] };
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          createSseResponse([
+            { type: "response.output_item.added", item: { type: "message", id: "m" } },
+            ...deltas,
+            { type: "response.output_text.done", item_id: "m", text: raw },
+            done(message),
+            completed(message),
+          ]),
+        );
+      const stream = streamOpenAIResponses({ ...plan, fetch });
+      const shown: string[] = [];
+      for await (const event of stream) if (event.type === "text_delta") shown.push(event.text);
+      expect(shown.join("")).toBe(clean);
+      expect((await stream.response).message.content).toEqual([{ type: "text", text: clean }]);
+    },
+  );
+
   it("keeps streamed citations with empty terminal output, without replaying orphan reasoning", async () => {
     const message = {
       type: "message",

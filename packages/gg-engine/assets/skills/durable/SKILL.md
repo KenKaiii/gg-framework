@@ -23,8 +23,8 @@ Never say data is "safe": say what loss is survivable and what is not.
 
 Coding agents have wiped production data during a natural-language code freeze (Replit, July 2025; `references/agent-db-safety.md`). These rules are the mechanism.
 
-1. **Identify the target before every command.** Resolve which database the command will hit. Classify it `throwaway` / `shared-dev` / `may-hold-real-data` using the detection list in `references/agent-db-safety.md`. Unknown = `may-hold-real-data`.
-2. **On `may-hold-real-data`, read-only by default.** Inspect with `SELECT`/`EXPLAIN`/`\d`, a read-only role, or `BEGIN READ ONLY`. No DDL, no writes, no `migrate dev|reset`, `db push`, `--force`, `--accept-data-loss`, `flush`, `dropDatabase`, `TRUNCATE`, seed scripts.
+1. **Identify the target before every command.** Resolve which database the command will hit. Classify it `throwaway` or `may-hold-real-data` (a shared dev database counts as the second) using the detection list in `references/agent-db-safety.md`. Unknown = `may-hold-real-data`.
+2. **On `may-hold-real-data`, read-only by default.** Inspect with `SELECT`/`EXPLAIN`/`\d` (never `EXPLAIN ANALYZE` on a write: it runs the statement), a read-only role, or `BEGIN READ ONLY`. No DDL, no writes, no `migrate dev|reset`, `db push`, `--force`, `--accept-data-loss`, `flush`, `dropDatabase`, `TRUNCATE`, seed scripts.
 3. **Destructive or schema-changing commands on real data require all of:** (a) a backup or PITR point you verified exists *for this database* (`RUNTIME` or provider-console evidence, not assumption), (b) a dry-run count of affected rows shown to the user, (c) the exact command shown, and (d) the user's explicit go-ahead in this conversation for that command. "Go ahead and fix it" does not cover a `DROP`.
 4. **Experiment on a branch, not the original.** Use a provider branch, restored clone or local copy; prove the change there, then hand back the production step with evidence.
 5. **Never bypass a tool's safety interlock yourself.** If a CLI refuses because it detected an agent (e.g. Prisma 7's AI-consent check, Prisma 8's drop prompts), a platform holds your request for the user's approval (e.g. Prisma Console agent approvals), or a prompt asks for confirmation: stop and ask. Never set a consent variable, approve your own request, or pass `--force`/`--yes`/`--delete`/`--allow` on your own initiative.
@@ -47,7 +47,7 @@ Also flag (do not silently fix) setups where the agent's shell holds production 
 
 ## Binding defaults (inline gate)
 
-- **Migration tooling from the first table.** Generate without applying (`prisma migrate dev --create-only`, `drizzle-kit generate`), read the SQL, apply via the deploy path (`prisma migrate deploy`, `drizzle-kit migrate`). Corrections are new migrations.
+- **Migration tooling from the first table.** Generate without applying (`drizzle-kit generate`; `prisma migrate dev --create-only`, which still applies earlier pending migrations, so point it at a throwaway database only), read the SQL, apply via the deploy path (`prisma migrate deploy`, `drizzle-kit migrate`). Corrections are new migrations.
 - **Destructive code carries its guard**: count-first, `WHERE` + batch, soft delete (`deleted_at` + partial unique index) for user-visible data.
 - **Constraints in the store** per rule 1; integer cents or `NUMERIC` for money; `bigint`/UUID keys (`uuidv7()` built in from Postgres 18).
 - **Transactions around multi-write invariants**; across systems, use an outbox.
@@ -84,7 +84,7 @@ Also flag (do not silently fix) setups where the agent's shell holds production 
 
 5. **Report, then fix what the user selects**, Critical and High first (three to five, each verified). Fix straight away only when the user asked for fixes.
 6. **Verify.**
-   - *Restore drill* (any backup fix): note a point, insert a canary, restore to the point **into a separate location**, confirm the canary is absent, record wall-clock time as the real RTO. `RUNTIME` or it did not happen.
+   - *Restore drill* (any backup fix): note a point and its key row counts, insert a canary (on `may-hold-real-data` this is a write: get the user's go-ahead first), restore to the point **into a separate location**, confirm the canary is absent and the row counts match, record wall-clock time as the real RTO. `RUNTIME` or it did not happen.
    - *Guard drill* (destructive fix): on a copy, one row that must survive and one that must not; assert both.
    - *Migration drill*: apply pending migrations to a branch or prod-shaped copy first, with `lock_timeout` set.
    - Not run: label it unverified and give the exact command.

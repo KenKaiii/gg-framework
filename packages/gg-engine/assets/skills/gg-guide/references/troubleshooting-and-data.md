@@ -69,7 +69,7 @@ Each project can have its own `.gg/` folder:
 
 Not signed in, or a sign-in stopped working:
 
-- When a chat starts with no provider connected, the app shows "Connect an AI provider first." Connect a provider from the providers screen with **Connect** or **Sign in**.
+- When a chat starts with no provider connected, the app shows "Connect an AI provider first." Connect a provider from the providers screen with **Connect**.
 - If an old sign-in has been retired, the providers screen shows a notice with **Reconnect** and **Dismiss**. **Reconnect** opens that provider's login. **Dismiss** removes only the retired sign-in.
 - If the providers list fails to load, the screen shows "Couldn't read your AI providers." with **Try again**.
 - Sign-ins are shared, so connecting or disconnecting in one window updates every window.
@@ -161,7 +161,7 @@ Q: The window is stuck loading.
 A: The background agent may have failed to start; the window shows the reason when it gives up. Check `~/.gg/gg-app-sidecar.log`, fix the cause it names (often file permissions on `~/.gg/`), then relaunch.
 
 Q: Every chat says I'm not signed in.
-A: Open the AI Providers settings and click **Connect** or **Sign in** for a provider. If a provider shows **Reconnect**, click it to log in again.
+A: Open the AI Providers settings and click **Connect** for a provider. If a provider shows **Reconnect**, click it to log in again.
 
 Q: My MCP server won't connect.
 A: Start the server, then click **Refresh** in Settings → MCP to reconnect open sessions. If it still fails, read the error under the server's row. Click **Sign in** if it needs a login, and for project servers make sure the project is trusted by adding the server for that project.

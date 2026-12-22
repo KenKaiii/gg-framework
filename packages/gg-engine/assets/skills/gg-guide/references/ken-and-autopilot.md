@@ -34,7 +34,7 @@ Ken is GG Coder's second agent in a Code window. GG does the building; Ken is a 
 ## Ken's working line
 
 - While Ken is answering, the working line under his reply shows "Ken is thinking…" (then "Ken is writing…") in Ken's colour, with the time so far.
-- The red Stop button on the composer stops whichever of GG, Autopilot or Ken is busy.
+- The Stop button on the message box stops whichever of GG, Autopilot or Ken is busy.
 
 ## Ken's model
 
@@ -125,7 +125,7 @@ Q: Why did Autopilot stop after a few rounds?
 A: It pauses after 3 review rounds for one message so it can't loop forever. Check the work, then send a new message to carry on.
 
 Q: How do I stop Ken or an Autopilot review?
-A: Press the red Stop button on the composer. It stops whichever of GG, Autopilot or Ken is working.
+A: Press the Stop button on the message box. It stops whichever of GG, Autopilot or Ken is working.
 
 Q: Did Ken approve my plan without asking me?
 A: With Autopilot on, Ken reviews plans and may approve them, saying "Plan looks solid. Approved it — implementation is underway." With Autopilot off, plans always wait for you in Plan review.

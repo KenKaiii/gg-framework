@@ -223,7 +223,7 @@ describe("opening a session", () => {
     expect(screen.getByRole("list", { name: "Plan steps" })).toBeTruthy();
   });
 
-  it("shows only the latest five calls from the first preview and keeps them through load", async () => {
+  it("opens to the latest five calls from the first preview and keeps them through load", async () => {
     stubMotionQuery();
     const sessionPath = "/s/many-tools.jsonl";
     const startedAt = Date.now() - 90_000;
@@ -247,7 +247,8 @@ describe("opening a session", () => {
       return undefined;
     });
     render(<App />);
-    const more = await screen.findByText("Show 7 earlier");
+    fireEvent.click(await screen.findByRole("button", { name: /^Ran 12 commands/ }));
+    const more = screen.getByText("Show 7 earlier");
     const targets = () => Array.from(document.querySelectorAll(".tool-target"));
     const preview = targets();
     expect(preview.map((el) => el.textContent)).toEqual([
@@ -922,6 +923,7 @@ describe("while a session switch lands", () => {
           return null;
         }
         if (command === "agent_prompt" || command === "agent_cancel") return action();
+        if (command === "agent_history") return { history: [row("Hi")] };
         if (command !== "agent_state") return undefined;
         if (!selected) return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl", running };
         return new Promise((resolve) => {
@@ -969,6 +971,7 @@ describe("while a session switch lands", () => {
       if (command === "agent_cancel" || command === "agent_ken_cancel") return cancel();
       if (command === "agent_history" && selected)
         return new Promise((resolve) => (finish = () => resolve({ history: [] })));
+      if (command === "agent_history") return { history: [row("Hi")] };
       if (command === "agent_state")
         return selected
           ? { ...state, cwd: "/p/beta", sessionPath: "/s/b1.jsonl", [activity]: true }
@@ -986,6 +989,46 @@ describe("while a session switch lands", () => {
     await waitFor(() => expect(stop.hasAttribute("inert")).toBe(false));
     expect(screen.getByTitle(title)).toBe(stop);
     expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("never offers Double-check in a new session, not even while it opens", async () => {
+    setDoubleCheck(true);
+    onTestFinished(() => setDoubleCheck(false));
+    let current = "/s/a1.jsonl";
+    let hold = false;
+    let finish: (() => void) | undefined;
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        current = (args as { sessionPath?: string | null }).sessionPath ?? "/s/new.jsonl";
+        return null;
+      }
+      if (command === "agent_history")
+        return { history: current === "/s/new.jsonl" ? [] : [row("Hi")] };
+      if (command !== "agent_state") return undefined;
+      const cwd = current === "/s/new.jsonl" ? "/p/beta" : "/p/alpha";
+      const answer = { ...state, cwd, sessionPath: current };
+      if (!hold) return answer;
+      return new Promise((resolve) => (finish = () => resolve(answer)));
+    });
+    render(<App />);
+    const input = await screen.findByPlaceholderText<HTMLTextAreaElement>(DOUBLE_CHECK_PROMPT);
+    const usual = "Ask anything, @ to mention, / for commands";
+    const open = async (click: () => void, placeholder: string): Promise<void> => {
+      hold = true;
+      finish = undefined;
+      click();
+      await waitFor(() => expect(finish).toBeTypeOf("function"));
+      expect(input.placeholder).toBe(placeholder);
+      hold = false;
+      await act(async () => finish!());
+      await waitFor(() => expect(document.querySelector(".footer-skeleton")).toBeNull());
+      expect(input.placeholder).toBe(placeholder);
+    };
+    const fresh = await screen.findByRole("button", { name: "New session in beta" });
+    await open(() => fireEvent.click(fresh), usual);
+    await open(() => fireEvent.click(sidebarRow("Alpha one")), DOUBLE_CHECK_PROMPT);
+    // Left unsent, it is a saved row now, but still has nothing to check.
+    await open(() => fireEvent.click(sidebarRow("New session")), usual);
   });
 
   it("returns a late failed send to its original draft while the next history loads", async () => {

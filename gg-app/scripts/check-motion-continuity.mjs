@@ -173,7 +173,8 @@ async function disclosureChecks(page, traces, immediate = false) {
     const samples = [];
     for (const [selector, toggle] of [
       [".chat-error-details", ".chat-error-details-toggle"],
-      [".code-block", ".code-expand"],
+      [".tool-block", ".tool-block-head"],
+      [".work-progress", ".work-line"],
     ]) {
       const el = document.querySelector(selector);
       const button = document.querySelector(toggle);
@@ -226,7 +227,7 @@ async function disclosureChecks(page, traces, immediate = false) {
     for (const step of sample.steps) {
       assert(step.oldCancelled, `Previous height animation is cancelled: ${sample.selector}`);
       assert.equal(step.filter, "none", "Reading text stays sharp");
-      if (sample.selector !== ".code-block")
+      if (sample.selector === ".chat-error-details")
         assert.equal(
           step.inert,
           step.direction === "close",
@@ -254,42 +255,40 @@ async function contentChecks(page, traces) {
       window.motionCommit(() =>
         [...document.querySelectorAll("button")].find((b) => b.textContent === text).click(),
       );
-    const sizes = [];
-    for (const [selector, toggle, grow] of [[".code-block", ".code-expand", "Grow fixture code"]]) {
-      const el = document.querySelector(selector);
-      window.motionCommit(() => document.querySelector(toggle).click());
-      for (const a of el.getAnimations()) a.finish();
-      const before = el.getBoundingClientRect().height;
-      press(grow);
-      const motions = el
+    const el = document.querySelector(".work-progress");
+    const grow = "Grow fixture progress";
+    const heights = () =>
+      el
         .getAnimations()
         .filter((a) => a.effect?.getKeyframes().some((f) => f.height !== undefined));
-      for (const a of motions) {
-        a.pause();
-        a.currentTime = 0;
-      }
-      const first = el.getBoundingClientRect().height;
-      for (const a of motions) a.finish();
-      sizes.push({
-        selector,
-        before,
-        first,
-        after: el.getBoundingClientRect().height,
-        count: motions.length,
-      });
+    window.motionCommit(() => document.querySelector(".work-line").click());
+    for (const a of heights()) a.finish();
+    const before = el.getBoundingClientRect().height;
+    press(grow);
+    const motions = heights();
+    for (const a of motions) {
+      a.pause();
+      a.currentTime = 0;
     }
-    window.motionCommit(() => document.querySelector(".code-expand").click());
-    const running = document.querySelector(".code-block").getAnimations();
+    const first = el.getBoundingClientRect().height;
+    for (const a of motions) a.finish();
+    const after = el.getBoundingClientRect().height;
+    press(grow);
+    const running = heights();
     press("Unmount fixture disclosures");
-    return { sizes, cancelled: running.every((a) => a.playState === "idle") };
+    return {
+      before,
+      first,
+      after,
+      count: motions.length,
+      cancelled: running.length > 0 && running.every((a) => a.playState === "idle"),
+    };
   });
   traces.push({ name: "content-growth-drain-unmount", ...result });
   if (!record) {
-    for (const size of result.sizes) {
-      assert.equal(size.count, 1, `Content update owns one height animation: ${size.selector}`);
-      assert(Math.abs(size.first - size.before) <= 1, "Content growth starts at its old size");
-      assert(size.after > size.before, "Content growth reaches its natural height");
-    }
+    assert.equal(result.count, 1, "Content update owns one height animation");
+    assert(Math.abs(result.first - result.before) <= 1, "Content growth starts at its old size");
+    assert(result.after > result.before, "Content growth reaches its natural height");
     assert(result.cancelled, "Unmount cancels owned motion");
   }
 }
@@ -306,6 +305,10 @@ async function fallbackChecks(page, url, traces) {
       });
     await page.goto(`${url}?components`);
     await page.getByRole("button", { name: "Show error details" }).waitFor();
+    // The progress line dissolves in on mount; that entrance isn't the toggle under test.
+    await page
+      .locator(".work-progress")
+      .evaluate((el) => Promise.all(el.getAnimations?.().map((a) => a.finished) ?? []));
     await disclosureChecks(page, traces, true);
     const trigger = page.getByRole("button", { name: "Fixture choice", exact: true });
     await trigger.click();
@@ -384,10 +387,12 @@ async function dockGlide(page, name, act, traces, duration = 600) {
   assert(Math.abs((await chatGeometry(page)).bottom) <= 2, `${name}: ends pinned to the bottom`);
 }
 
-async function toolTransaction(page, events, traces) {
+async function toolTransaction(page, events, traces, joinsBlock = false) {
   const result = await page.evaluate(async (events) => {
     const transcript = document.querySelector(".transcript");
     const row = transcript.lastElementChild;
+    const tops = () => [...transcript.children].map((el) => el.getBoundingClientRect().top);
+    const rowsBefore = tops();
     const before = row.getBoundingClientRect().top;
     for (const event of events) await window.motionBridge.emit(event);
     const animations = document
@@ -405,9 +410,12 @@ async function toolTransaction(page, events, traces) {
     const middle = row.getBoundingClientRect().top;
     for (const animation of animations) animation.finish();
     const last = row.getBoundingClientRect().top;
+    const rowsAfter = tops();
     await new Promise(requestAnimationFrame);
     return {
       before,
+      rowsBefore,
+      rowsAfter,
       first,
       middle,
       last,
@@ -419,8 +427,16 @@ async function toolTransaction(page, events, traces) {
   }, events);
   traces.push({ name: "tool-layout", ...result });
   if (!record) {
-    // Tools have no row in the chat, so a tool call leaves it still.
-    assert(Math.abs(result.last - result.before) <= 1, "A tool call leaves the chat still");
+    // A tool block is one folded line, so the turn's lane under it stays put.
+    assert(Math.abs(result.last - result.before) <= 1, "A tool call leaves the lane still");
+    if (joinsBlock) {
+      assert.equal(result.count, 0, "A call joining a folded block animates nothing");
+      assert.equal(result.rowsAfter.length, result.rowsBefore.length, "It adds no row");
+      assert(
+        result.rowsAfter.every((top, i) => Math.abs(top - result.rowsBefore[i]) <= 1),
+        "A call joining a folded block moves no row",
+      );
+    }
     // Never back from where it was, and at most a frame's worth on toward
     // where it is going: a snap covers the whole way at once.
     const ahead = (result.first - result.before) * Math.sign(result.last - result.before || 1);
@@ -535,6 +551,7 @@ try {
               },
             })),
             traces,
+            true,
           );
           // A message sent mid-run: its glide is under way when the sidecar's
           // answer marks the bubble queued.
@@ -584,8 +601,8 @@ try {
               }),
             traces,
           );
-          // An answered question holds, dissolves, then leaves its place for a
-          // one-line answer at the end of the chat.
+          // A question opens over the message box; submitting it gives the box
+          // back and puts the answer at the end of the chat.
           await page.evaluate(() =>
             window.motionBridge.emit({
               type: "ask_user",
@@ -603,10 +620,11 @@ try {
             }),
           );
           await page.waitForTimeout(400);
+          await page.getByRole("radio", { name: /Fictional one/ }).click();
           await dockGlide(
             page,
             "answered-question-glide",
-            () => page.getByText("Fictional one", { exact: true }).click(),
+            () => page.getByRole("button", { name: "Submit", exact: true }).click(),
             traces,
             1100,
           );
@@ -757,16 +775,14 @@ try {
           );
           await trace(
             page,
-            "code-reverse",
+            "tool-block-reverse",
             async () => {
-              await page.getByRole("button", { name: /Show full output/ }).click();
+              const head = page.getByRole("button", { name: "Read 3 files", exact: true });
+              await head.click();
               await page.waitForTimeout(75);
-              // The button rides the growing edge; a real press/release can straddle it under load.
-              await page
-                .getByRole("button", { name: "Show less", exact: true })
-                .dispatchEvent("click");
+              await head.click();
             },
-            ".code-block",
+            ".tool-block",
             traces,
           );
           await disclosureChecks(page, traces);
@@ -913,6 +929,11 @@ try {
           console.log(
             `PASS ${name} ${width}px: real app + component traces${record ? " (baseline)" : ""}`,
           );
+        } catch (error) {
+          // A crashed page otherwise only shows up as a locator timeout.
+          const unknown = await page.evaluate(() => window.motionBridge?.unknown).catch(() => null);
+          console.error(`FAIL ${name} ${width}px`, { pageErrors: errors, unknown });
+          throw error;
         } finally {
           await page.screenshot({ path: path.join(evidence, `${name}-${width}-last.png`) });
           await writeFile(

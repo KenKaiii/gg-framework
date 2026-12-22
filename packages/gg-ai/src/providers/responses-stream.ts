@@ -64,6 +64,51 @@ function isVisibleOutputItem(itemType: string | undefined): boolean {
   return itemType === "message";
 }
 
+// OpenAI cites a search from an earlier response as `\uE200cite\uE202turn1view0\uE201`: ids
+// only its own apps can resolve, so to a reader they are noise.
+const CITATION_CODE = /\uE200[a-z]*cite\uE202[^\uE201\n]*\uE201/g;
+const CITATION_CODE_STARTED = /\uE200(?:[a-z]*|[a-z]*cite\uE202[^\uE201\n]*)$/;
+
+/** Drops citation codes from every event that carries output text, however the text is split up. */
+async function* withoutCitationCodes(
+  events: AsyncIterable<Record<string, unknown>>,
+): AsyncGenerator<Record<string, unknown>> {
+  const held = new Map<string, string>();
+  const cleanItem = (raw: unknown): unknown => {
+    const item = raw as { type?: string; content?: unknown } | null;
+    if (item?.type !== "message" || !Array.isArray(item.content)) return raw;
+    const content = item.content.map((part: { text?: unknown } | null) =>
+      typeof part?.text === "string"
+        ? { ...part, text: part.text.replace(CITATION_CODE, "") }
+        : part,
+    );
+    return { ...item, content };
+  };
+  for await (const event of events) {
+    const { type, delta, text, item, response } = event;
+    if (type === "response.output_text.delta" && typeof delta === "string") {
+      const key = outputTextKey(
+        event.item_id as string | undefined,
+        event.content_index as number | undefined,
+      );
+      const ready = `${held.get(key) ?? ""}${delta}`.replace(CITATION_CODE, "");
+      const start = CITATION_CODE_STARTED.exec(ready)?.index ?? ready.length;
+      held.set(key, ready.slice(start));
+      if (start === 0 && ready) continue;
+      yield { ...event, delta: ready.slice(0, start) };
+    } else if (type === "response.output_text.done" && typeof text === "string") {
+      yield { ...event, text: text.replace(CITATION_CODE, "") };
+    } else if (type === "response.output_item.done") {
+      yield { ...event, item: cleanItem(item) };
+    } else if (Array.isArray((response as { output?: unknown } | undefined)?.output)) {
+      const full = response as { output: unknown[] };
+      yield { ...event, response: { ...full, output: full.output.map(cleanItem) } };
+    } else {
+      yield event;
+    }
+  }
+}
+
 export async function* consumeResponsesEvents(
   events: AsyncIterable<Record<string, unknown>>,
   ctx: ResponsesStreamContext,
@@ -169,7 +214,7 @@ export async function* consumeResponsesEvents(
   const diagStart = Date.now();
   const diagSeen = new Set<string>();
 
-  for await (const event of events) {
+  for await (const event of withoutCitationCodes(events)) {
     const type = event.type as string | undefined;
     if (!type) continue;
 

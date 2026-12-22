@@ -78,7 +78,7 @@ The session sidebar, top to bottom:
 - **View** (the list key on the sidebar's first heading) changes how the list is laid out. In Code: **Group by project** (the usual) or **One list**, which swaps **Projects** and **Quiet** for one **Sessions** list across every project, newest first, each row led by its project's critter (20 at first; **Show more** adds 20). In every mode: **Sort by last activity** (the usual) or **Sort by created** (when each session was started; a continued conversation counts from its latest checkpoint). **New section…** makes a section of your own. Your choices are remembered on this computer and shared by its windows.
 - Your own sections show under **Pinned**, each with its own heading, in every mode. Move a session there from its right-click menu (**Move to** and the section's name, or **New section…** to make one with it in), and take it out with **Remove from** and the section's name. A section's … key (or right-clicking its heading) has **Rename…** and **Delete section**; deleting a section sends its sessions back to their projects. A new section shows everywhere until something is moved into it; after that it shows in the lists that have its sessions.
 - **Pinned** appears at the top of the sidebar once you pin something, in every mode: pinned sessions and projects in Code, pinned chats in Chat, pinned goals in Goal, pinned videos in Motion. Pinned things stay there in the order you pinned them. A pinned session moves out of its project into **Pinned**, led by its project's critter. The **Pinned** heading folds the same way as **Projects**, and so do the **Chats**, **Goals** and **Videos** headings.
-- Click a project's row to fold its sessions away, and click again to show them. A chevron on the row shows which way it is. The choice is remembered on this computer. A project with no sessions yet opens its session list instead.
+- Click a project's row to fold its sessions away, and click again to show them. A chevron on the row shows which way it is. The choice is remembered on this computer. Clicking a project with no sessions yet starts one.
 - Point at a project to see two buttons. The + (tooltip **New session here**; screen readers hear "New session in" and the project name) starts a fresh session on the branch checked out in the project folder. **All sessions** in the project menu lists earlier conversations and worktrees. The … (tooltip **More**) opens the project's menu.
 - The project's menu (the … button, or right-click the project) has **New session**, **Fold sessions** (or **Show sessions**), **Pin** (or **Unpin**), **Reveal in Finder** (**Open folder** on Windows and Linux), **Copy path** and **Remove from list**.
 - **Remove from list** takes the project off the sidebar. Its folder and files stay on your computer. To bring it back, open its folder again with the + next to **Projects**.
@@ -118,7 +118,7 @@ The title row:
 
 ## Session status marks
 
-Each session row in the sidebar starts with a status mark. The title row and the status line above the message box use the same marks.
+Each session row in the sidebar ends with a status mark, or how long ago it was used. The title row and the status line above the message box use the same marks.
 
 | Mark           | Meaning                                     |
 | -------------- | ------------------------------------------- |
@@ -163,7 +163,7 @@ In an empty code session:
   - Clicking an earlier session resumes it.
   - The list and search show GG Coder sessions, including any copies you already imported from Claude Code or Codex.
 - To make a new project, create its folder in the folder picker (or in Finder or Explorer), then open it.
-- Each project also appears in the sidebar under **Projects** with its own critter mark and recent sessions. The critter is picked from the project's folder, so it stays the same in every window. Click the project's row to fold or show its sessions, or the + that appears when you point at it to open its session list.
+- Each project also appears in the sidebar under **Projects** with its own critter mark and recent sessions. The critter is picked from the project's folder, so it stays the same in every window. Click the project's row to fold or show its sessions, or the + that appears when you point at it to start a new one.
 
 ## Windows
 
@@ -200,7 +200,7 @@ In an empty code session:
 
 - The app checks for updates in the background about once an hour. To check right away, click **Check for updates** in **Settings** › **General** › **Updates**.
 - When one is out, Home shows an "Update to v<version>" key next to the version. In a workspace, the sidebar shows a blue "Update ready v<version>" key in place of the usage line. Clicking either installs the update and restarts the app. There's no update bar under the message box.
-- While installing, the key on Home and Code's start page reads "Updating" with a percentage, and the sidebar key turns dark with a row of ten blue dots filling in and a percentage, then reads "Restarting…" and the app restarts.
+- While installing, the key on Home reads "Updating" with a percentage, and the sidebar key turns dark with a row of ten blue dots filling in and a percentage, then reads "Restarting…" and the app restarts.
 - If the install fails, the sidebar shows **Update failed** with **Retry**, and a **Download** key that opens the latest release page on GitHub.
 - The tray's "Update now" item does the same install.
 
@@ -239,7 +239,7 @@ On macOS use Cmd; on Windows and Linux use Ctrl.
 
 | Shortcut              | Action                                                                                                   |
 | --------------------- | -------------------------------------------------------------------------------------------------------- |
-| Cmd/Ctrl+N            | New session (or new chat, goal or video, following the sidebar's mode), like the sidebar's **New** row   |
+| Cmd/Ctrl+N            | New session (or new chat, goal or video, following the sidebar's mode), like the sidebar's pencil button |
 | Cmd/Ctrl+Shift+N      | New window                                                                                               |
 | Cmd/Ctrl+K            | Search sessions in the sidebar                                                                           |
 | Cmd/Ctrl+`            | Next window                                                                                              |
@@ -307,7 +307,7 @@ Q: How do I make a new project?
 A: Click the + next to **Projects** in the sidebar, create a folder in the folder picker, and open it.
 
 Q: How do I update the app?
-A: Click the "Update to v<version>" key on Code's start page, the "Update ready" key at the foot of the sidebar, **Update and restart** in **Settings** › **General** › **Updates**, or "Update now" in the menu-bar menu. It installs and restarts. To look for one now, click **Check for updates** there.
+A: Click the "Update to v<version>" key on Home, the "Update ready" key at the foot of the sidebar, **Update and restart** in **Settings** › **General** › **Updates**, or "Update now" in the menu-bar menu. It installs and restarts. To look for one now, click **Check for updates** there.
 
 Q: The update failed. What now?
 A: Click **Retry** next to **Update failed** at the foot of the sidebar, or **Download** to get the latest release from GitHub.

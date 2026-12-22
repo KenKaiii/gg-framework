@@ -22,7 +22,7 @@ Picking a hue because of the category (fintech blue, wellness green, eco green, 
 |---|---|---|
 | Inter, Roboto, Arial, Helvetica, Open Sans, Poppins, Montserrat, Lato, Space Grotesk, or the bare system stack as the chosen face | `default-font` | Anthropic `frontend-design` ("not the default families") [V 2026-12-05] |
 | Tracked-out ALL-CAPS eyebrow above headings | `eyebrow` | Anthropic trait 5; Hallmark README [V 2026-12-05] |
-| One word in a headline set in italic, bold or another colour | `italic-heading` | Anthropic; Hallmark ("one coloured word") [V 2026-12-05] |
+| One word in a headline set in italic, bold or another colour | `italic-heading` (catches italic only) | Anthropic; Hallmark ("one coloured word") [V 2026-12-05] |
 | Meta strings joined with middle dots (`A · B · C`) | `middot-join` | Anthropic trait 5 [V 2026-12-05] |
 | `→` appended to link and button text | `arrow-link` | Anthropic trait 5 [V 2026-12-05] |
 | Gradient-filled headline text | `gradient-text` | Impeccable [V 2026-12-05] |

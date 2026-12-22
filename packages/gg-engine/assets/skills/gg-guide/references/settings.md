@@ -114,7 +114,7 @@ MCP servers are extra tools your agent can use.
 
 ### Add a server
 
-- **Command**: paste a `claude mcp add` command, for example `claude mcp add --transport http notion https://mcp.notion.com/mcp`.
+- **Paste**: paste a `claude mcp add` command, for example `claude mcp add --transport http notion https://mcp.notion.com/mcp`.
 - **Where**: choose **Global** for every project, or **Project** for one project. With Project, a **Project** row appears: type the project's path or click **Choose…** to pick the folder.
 - Click **Add server** (or press Enter in the command box).
 - Windows that are already open load a new server right away.
@@ -176,7 +176,7 @@ Q: How do I use GG Coder from my phone?
 A: Install GG Coder for iPhone from TestFlight, then open **Phone**, click **Show code**, and scan the QR code with GG Coder on your phone.
 
 Q: How do I add an MCP server?
-A: In **MCP**, paste a `claude mcp add` command into **Command**, choose **Global** or **Project** under **Where**, and click **Add server**.
+A: In **MCP**, paste a `claude mcp add` command into **Paste**, choose **Global** or **Project** under **Where**, and click **Add server**.
 
 Q: Where is Full Disk Access?
 A: In **General**, under **Files**. It only appears on macOS. Click **Grant access…** to open System Settings; once it's on the row shows **Granted**.

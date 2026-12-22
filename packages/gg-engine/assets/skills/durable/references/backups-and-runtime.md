@@ -43,13 +43,13 @@ The recurring failure: the free tier's weekly backup or none at all, assumed to 
 
 ### The restore drill (the only proof)
 
-1. Note the current time / snapshot point of a known state.
-2. Make a recognizable change (insert a canary row).
+1. Note the current time / snapshot point of a known state, and the row counts of the tables that matter.
+2. Make a recognizable change (insert a canary row). On a database that may hold real data this is a write: get the user's go-ahead first.
 3. Restore to the noted point into a *separate* location — never over the live DB.
-4. Verify the canary is absent. Time the whole operation — that measured duration is the real RTO; write it down.
+4. Verify the canary is absent and the row counts match the ones you noted. Time the whole operation — that measured duration is the real RTO; write it down.
 5. Repeat on a schedule (quarterly is the common bar); the drill doc itself is the runbook you'll follow at 3am.
 
-**File uploads need their own answer** — DB backups don't cover a disk of user uploads unless the backup includes the volume or the uploads live in object storage with versioning (S3 versioning or equivalent preserves deleted/overwritten objects — turn it on and add a lifecycle rule for noncurrent versions). For ransomware-grade or compliance retention, S3 Object Lock (requires versioning) stores objects write-once-read-many; use governance mode unless you truly need compliance mode, which nobody — including you — can shorten. A credential that can delete the bucket can delete its backups: keep backup copies in a different account. DB row + orphaned-file mismatch is a finding: cleanup discipline (delete file then row, in that order, with the row's file path recorded for resweep) or accept orphans.
+**File uploads need their own answer** — DB backups don't cover a disk of user uploads unless the backup includes the volume or the uploads live in object storage with versioning (S3 versioning or equivalent preserves deleted/overwritten objects — turn it on and add a lifecycle rule for noncurrent versions). For ransomware-grade or compliance retention, S3 Object Lock (requires versioning) stores objects write-once-read-many; use governance mode unless you truly need compliance mode, which nobody — including you — can shorten. A credential that can delete the bucket can delete its backups: keep backup copies in a different account. DB row + orphaned-file mismatch is a finding: cleanup discipline (record the file path in a cleanup queue and delete the row in one transaction, then delete the file and retry until it's gone, so no row ever points at a missing file) or accept orphans.
 
 ### What a backup must exclude/include
 
@@ -61,7 +61,7 @@ Include: the data, schema history (migrations), and anything unrecreatable (uplo
 
 Anything retried — webhooks, queue jobs, mobile clients on flaky networks, imports — **will** run twice. Patterns, in order of preference:
 
-- **Store-side dedup**: unique constraint on the natural key (webhook event ID, job ID + attempt) and `INSERT ... ON CONFLICT DO NOTHING` returning whether it inserted. The store is the arbiter; no race can beat it.
+- **Store-side dedup**: unique constraint on the natural key (webhook event ID, job ID; never the attempt number, which changes on every retry) and `INSERT ... ON CONFLICT DO NOTHING` returning whether it inserted. The store is the arbiter; no race can beat it.
 - **Upsert by natural key**: `ON CONFLICT ... DO UPDATE` with a deterministic outcome, so replay converges instead of duplicating.
 - **Compare-and-set / optimistic concurrency**: `UPDATE ... WHERE version = :expected`, check affected count — the guard for read-modify-write races (balance updates, seat claims, counter increments).
 - **Outbox pattern**: state changes and the events they trigger written in one transaction to an outbox table, published by a separate relay — eliminates "DB updated but email/queue lost" (and its evil twin, "email sent but DB rolled back"). The default answer where a store lacks cross-service transactions.

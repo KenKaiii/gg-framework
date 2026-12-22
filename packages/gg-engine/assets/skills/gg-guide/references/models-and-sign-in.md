@@ -27,7 +27,7 @@ How to connect AI providers in the GG Coder desktop app, choose a model and thin
 
 - Click **Settings** at the bottom of the icon rail and choose **AI Providers** in the Settings list.
 - If the list can't be read, the page says "Couldn't read your AI providers." with a **Try again** button.
-- GG Coder also sends you here itself: if you try to start a session with no provider connected, it shows "Connect an AI provider first." and opens this page. Home also shows a **Connect an AI provider to start working.** card until one is connected.
+- GG Coder also sends you here itself: if you try to start a session with no provider connected, it shows "Connect an AI provider first." and opens this page. Code's start page also shows a **Connect an AI provider to start working.** card until one is connected, and Home shows **Connect AI**.
 - Every window shares the same sign-ins. Connecting or disconnecting in one window updates the others.
 
 ## The providers list
@@ -136,10 +136,10 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 
 ## Local models
 
-- Click **Set up** on the **Local models** row in **AI Providers**. GG Coder finds Ollama, LM Studio, llama.cpp, vLLM or any OpenAI-compatible server it can reach and lists each server with its models.
+- Click **Set up** on the **Local models** row in **AI Providers**. GG Coder finds Ollama by itself and lists its models. For LM Studio, llama.cpp, vLLM or another OpenAI-compatible server, use **Add endpoint**.
 - Point at a model to see its context size, what it supports (tool calling, vision, thinking) and whether it is loaded.
 - **Scan** checks again. **Add endpoint** opens **Endpoint URL**, **Name**, **API key** and **Context length** (each optional), then **Save**. Leave context length empty to use what the server reports.
-- Remove an added server with the x next to it.
+- Remove an added server with its **Remove** button.
 - To use one, open the **Model** panel in a session and pick it from the local group. A model without tool calling can't run the agent.
 - If Ollama runs a model with a small context, raise its context length in Ollama's settings, then pick the model again.
 
@@ -166,7 +166,7 @@ Q: How do I use my Claude subscription?
 A: In Settings, **AI Providers**, click **Connect** on the Anthropic row and connect Sign in with Claude. It needs a Claude Pro or Max plan, and GG Coder downloads Claude Code (about 140 MB) once.
 
 Q: How do I use a local model?
-A: Start Ollama, LM Studio or another local server, open **Local models** in **AI Providers** and click **Scan** or **Add endpoint**. Then pick the model in the Model panel.
+A: Start Ollama, LM Studio or another local server, open **Local models** in **AI Providers** and click **Scan** for Ollama or **Add endpoint** for anything else. Then pick the model in the Model panel.
 
 Q: How do I use my ChatGPT plan?
 A: Click **Connect** on the OpenAI row in **AI Providers** and use **Continue with ChatGPT**. You can also add an OpenAI API key to cover you when the plan's usage runs out.

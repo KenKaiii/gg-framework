@@ -348,6 +348,9 @@ describe("goals store", () => {
     // could not clear, so the brief says where commands start.
     expect(brief).toContain("Your own commands start in the goal folder, not in an attached one");
     expect(goalKickoffPrompt(created.value.record)).toContain("Brief");
+    // Regression: told not to work "in this reply", GG Goals stopped dead after the
+    // user picked start, because that answer arrives inside the same reply.
+    expect(goalKickoffPrompt(created.value.record)).toContain("carry on straight into the work");
   });
 
   it("keeps standing instructions, and lets context and instructions change later", async () => {

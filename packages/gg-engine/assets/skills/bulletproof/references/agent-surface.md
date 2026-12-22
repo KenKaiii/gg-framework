@@ -56,7 +56,7 @@ Multiple critical escapes were disclosed across the major coding-agent products 
 
 Concretely: symlinks created inside the workspace that an unsandboxed process later writes through; configuration and hook files inside the workspace that a trusted process loads; a writable-path parameter added to an allowlist without validation; allowlisted commands that are not actually read-only; a container socket reachable from inside.
 
-Checks: resolve and re-verify containment **after** opening a path, never before; never load configuration, hooks, or plugins from the sandboxed workspace into a trusted process; allowlist by resolved absolute path, not by name; verify that "read-only" commands are read-only, including their subcommands and flags.
+Checks: resolve the path and check containment before opening, then re-verify on the opened handle, because the path can be swapped in between; never load configuration, hooks, or plugins from the sandboxed workspace into a trusted process; allowlist by resolved absolute path, not by name; verify that "read-only" commands are read-only, including their subcommands and flags.
 
 ## Context and rules-file poisoning
 

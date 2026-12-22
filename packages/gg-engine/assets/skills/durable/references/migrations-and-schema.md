@@ -11,14 +11,14 @@ Load for any migration or schema finding. Postgres examples dominate because it 
 Every breaking change is two or three separately-deployed steps, each leaving the system fully functional:
 
 1. **Expand** — add the new column/table/index (nullable, no constraints yet). Old code ignores it; nothing breaks.
-2. **Backfill + dual-write** — copy old data to new in batches; code writes both; code reads new with fallback to old. Deploy, watch, wait.
-3. **Contract** — after the old path is provably dead (feature flag flipped, traffic at zero), remove the old column and the dual-write.
+2. **Dual-write, then backfill** — deploy code that writes both and still reads old; only then copy old data to new in batches, so no write lands in between and is missed. Check that no rows differ, then switch reads to new. Watch, wait.
+3. **Contract** — after the old path is provably dead (feature flag flipped, traffic at zero), deploy code that no longer writes the old column, then drop it in a later deploy.
 
 Rollback at any point is "flip back to the old path", not "restore the database".
 
-**Rename a column** — never `RENAME COLUMN` on a live system (breaks all in-flight code): add `email`, backfill from `email_addr`, dual-write, switch reads, drop `email_addr` in a later deploy.
+**Rename a column** — never `RENAME COLUMN` on a live system (breaks all in-flight code): add `email`, deploy dual-write, backfill from `email_addr`, check no rows differ, switch reads, stop writing `email_addr`, then drop it in a later deploy.
 
-**Change a type or split a column** — add the new column, backfill with transformation in batches, cut writes over, drop old. Same shape, always.
+**Change a type or split a column** — add the new column, deploy dual-write with the transformation, backfill in batches, check, switch reads, stop writing the old column, drop it. Same shape, always.
 
 ## Lock-safety table (Postgres)
 
@@ -29,7 +29,7 @@ What common DDL actually does to a live table (`SNAPSHOT` — verify per version
 | Operation | Behavior | Safe pattern |
 |---|---|---|
 | `ADD COLUMN` (no default) | Fast, brief lock | Fine as-is |
-| `ADD COLUMN ... NOT NULL DEFAULT x` | Fast since Postgres 11 (default not backfilled); table rewrite before 11 | Fine on ≥11; otherwise add nullable → backfill → `SET NOT NULL` |
+| `ADD COLUMN ... NOT NULL DEFAULT x` | Fast since Postgres 11 for a non-volatile default; a volatile one (`gen_random_uuid()`, `clock_timestamp()`) rewrites the whole table under lock, as does any default before 11 | Fine on ≥11 with a constant or `now()`; otherwise add nullable → backfill → `SET NOT NULL` |
 | `SET NOT NULL` on existing column | Full-table scan under lock | Backfill first. Postgres 18: `ADD CONSTRAINT … NOT NULL col NOT VALID`, then `VALIDATE CONSTRAINT`. Older: `CHECK (col IS NOT NULL) NOT VALID` → `VALIDATE` → `SET NOT NULL` (uses the valid check, skipping the scan) → drop the check |
 | `CREATE INDEX` | Blocks writes for the whole build | `CREATE INDEX CONCURRENTLY` (drop with `DROP INDEX CONCURRENTLY`); slower, non-transactional — if it fails, drop the invalid index and retry |
 | `ADD FOREIGN KEY` | Locks while validating all rows | Two-step: `ADD CONSTRAINT ... NOT VALID` then `VALIDATE CONSTRAINT` (weaker lock) |
@@ -60,7 +60,7 @@ From application code the same shape applies: select batch by `id > last`, write
 ## Migration tooling discipline
 
 - **Versioned, checked-in migrations from the first table** — Alembic (Python), Flyway/Liquibase (JVM), golang-migrate (Go), sqlx/Diesel (Rust), Drizzle Kit / Prisma Migrate (TS). Hand-run SQL files and "schema.sql we run sometimes" are how drift starts.
-- **Review generated SQL before it touches anything real.** ORM migration generators emit what the schema diff implies: renaming a column in the schema file becomes `DROP COLUMN` + `ADD COLUMN` — the data is dropped. Prisma flow: `migrate dev --create-only`, read the SQL, fix it to a safe expand-contract, then apply. Drizzle: `drizzle-kit generate`, read the SQL, then `drizzle-kit migrate`. This review is the single highest-value habit in this file.
+- **Review generated SQL before it touches anything real.** ORM migration generators emit what the schema diff implies: renaming a column in the schema file becomes `DROP COLUMN` + `ADD COLUMN` — the data is dropped. Prisma 7 flow: `migrate dev --create-only` against a throwaway database (it applies any earlier pending migrations first), read the SQL, fix it to a safe expand-contract, then apply. Drizzle: `drizzle-kit generate`, read the SQL, then `drizzle-kit migrate`. This review is the single highest-value habit in this file.
 - **Prisma 7** (`SNAPSHOT`, Nov 2025): Rust-free TypeScript client via the `prisma-client` generator with a required `output`, driver adapters required, config in `prisma.config.ts`, and automatic seeding after migrate removed. Migration semantics are unchanged: `migrate dev` (dev only, may prompt to reset), `migrate deploy` (production, applies pending only), `migrate reset` (drops everything — agent-gated, see SKILL.md). Upgrading v6→v7 is a client/config change; it should not create a migration — if a diff appears, read it. Prisma 6's security-patch window ended 19 Nov 2026, so it is unsupported; MongoDB users must go to v8, because v7 has no MongoDB support.
 - **Prisma ORM 8** (`SNAPSHOT` 22 Nov 2026): still a release candidate (CLI `8.0.0-rc.34` on 16 Nov 2026, no GA date given), but `npm install prisma` / `npx prisma` already resolve to the v8 CLI, which does not read `schema.prisma` and has no `generate`, `migrate dev` or `db push`. A Prisma 7 project must pin `prisma@7` in `package.json`; an unpinned `npx prisma migrate …` is a finding. Prisma 7 stays supported for 18 months after v8 GA. v8's schema commands are `prisma migration plan` and `prisma db update`, which ask about each dropped model or field (`agent-db-safety.md` §Tool interlocks).
 - **`db push` / `drizzle-kit push` / sync-style commands are for throwaway dev databases only** (Drizzle documents push as its rapid-prototyping path). They bypass migration history; on a database with data they can apply destructive diffs without review. If a deploy script or CI contains `db push` against anything shared or persistent, that is a finding.
@@ -80,7 +80,7 @@ From application code the same shape applies: select batch by `id > last`, write
 - **Nullable-in-fact columns** — every column the code treats as required should be `NOT NULL`, or the store will accept what the code never imagined.
 - **Lossy types** — money in floating point (use integer cents or `NUMERIC`), IDs in 32-bit ints near overflow (YouTube hit this), timestamps without timezone when the product is multi-timezone, enums-as-free-text where a `CHECK` or lookup table belongs.
 - **Orphan check** — rows referencing deleted parents (FKs added late don't clean history): count them before adding the constraint, and expect `VALIDATE` to fail if history is dirty. Decide: clean, archive, or keep the constraint `NOT VALID` deliberately and document why.
-- **Drift** — schema file vs live DB: most ORMs can diff (`prisma migrate diff`, `drizzle-kit check`). Drift on production means migrations were bypassed at some point — a process finding, not just a schema one.
+- **Drift** — schema file vs live DB: most ORMs can diff (`prisma migrate diff`; for Drizzle, `drizzle-kit pull` into a scratch folder and compare, because `drizzle-kit check` only checks the migration files against each other). Drift on production means migrations were bypassed at some point — a process finding, not just a schema one.
 
 ---
 

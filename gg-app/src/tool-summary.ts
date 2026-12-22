@@ -112,6 +112,13 @@ export function toolTarget(name: string, args: Record<string, unknown>): string 
   }
 }
 
+/** What a live block is on: the newest running call's target, else the last call's, so it never blinks out between calls. */
+export function currentTarget(rows: readonly ToolSummaryRow[]): string | null {
+  const running = rows.filter((row) => row.status === "running");
+  const row = running[running.length - 1] ?? rows[rows.length - 1];
+  return row ? toolTarget(row.name, row.args) : null;
+}
+
 const n = (count: number, one: string, many: string): string =>
   `${count} ${count === 1 ? one : many}`;
 

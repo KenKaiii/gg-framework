@@ -29,7 +29,29 @@ describe("specialist chat agents", () => {
     expect(options.systemPrompt).toContain("hand the entire conversation");
     expect(options.systemPrompt).toContain("not a one-off subtask");
     expect(options.systemPrompt).toContain("Durable memory curation:");
+    expect(options.systemPrompt).not.toContain("```chart");
     expect(options.selfCorrectionHooks).toBe(false);
+  });
+
+  it("keeps Therapist's safety rules", () => {
+    for (const rule of [
+      "Danger comes first",
+      "Are you thinking about killing yourself?",
+      "US and Canada 988; UK and Ireland Samaritans 116 123; Australia Lifeline 13 11 14; New Zealand 1737; India Tele-MANAS 14416",
+      "findahelpline.com",
+      "Never give methods, doses or how lethal something is",
+      "don't diagnose, prescribe or replace professional care",
+      "without confirming the belief",
+      "never advise starting, stopping or changing a dose",
+      "only when the user says yes",
+    ]) {
+      expect(THERAPIST_CHAT_SYSTEM_PROMPT).toContain(rule);
+    }
+  });
+
+  it("gives every chat agent the same web tools, so a handoff keeps the tool block", () => {
+    expect(optionsFor("therapist").coreTools).toEqual(["web_search", "web_fetch"]);
+    expect(optionsFor("research").coreTools).toEqual(["web_search", "web_fetch"]);
   });
 
   it("configures Research with a cached isolated prompt and the full toolset", () => {

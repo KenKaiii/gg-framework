@@ -355,7 +355,7 @@ import { useSessionAttachments, useSessionSelection } from "./session-attachment
 import { dockGlides, nextDockHeight } from "./dock-height";
 import { captureAnchor, restoreAnchor, type ScrollAnchor } from "./scroll-anchor";
 import { Deck, type DeckPanelId } from "./Deck";
-import { doubleCheckPrompt, setDoubleCheck, useDoubleCheck } from "./double-check";
+import { doubleCheckPrompt, hasConversation, setDoubleCheck, useDoubleCheck } from "./double-check";
 import { useChecklist } from "./useChecklist";
 import { useProjectNotes } from "./useProjectNotes";
 import { useTranscriptExport } from "./useTranscriptExport";
@@ -3009,6 +3009,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       Boolean(state || openingHead || openingDraft) &&
       !goalHeader &&
       !playOn,
+    started:
+      hasConversation(items) ||
+      // A saved session still loading counts, so the prompt doesn't blink on a switch.
+      (!hydrated &&
+        openingDraft !== null &&
+        !openingEmpty &&
+        !parkedNew.some((s) => sessionKey(s.sessionPath) === openingDraft)),
     idle: !shownRunning && !sending && !shownKen && !shownReview && openAskItem === null,
     empty:
       input === "" &&

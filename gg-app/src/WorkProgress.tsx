@@ -55,43 +55,40 @@ export function WorkProgress({
   const done = plan && lastResult?.planDone !== index ? steps[index - 1] : lastResult?.done;
   const now = current?.now ?? (steps[index] || activity);
   const next = current?.next ?? steps[index + 1];
-  const rows: [Phase, string][] = [];
-  if (done?.trim()) rows.push(["Done", done]);
-  rows.push(["Now", now]);
-  if (next?.trim()) rows.push(["Next", next]);
+  // Done and Next, unless the plan list below already says them.
+  const around: [Phase, string][] = [];
+  if (done?.trim() && !steps.includes(done)) around.push(["Done", done]);
+  if (next?.trim() && !steps.includes(next)) around.push(["Next", next]);
   const captureHeight = useAnimatedHeight(root, open, `${done ?? ""}\n${now}\n${next ?? ""}`);
-  const elapsed = <span className="working-time">{formatElapsed(clock - startedAt)}</span>;
   const expandable = steps.length > 0 || updates.length > 0;
-  const summary = (
+  const line = (
     <>
-      {plan ? (
-        <span className="working-step">
-          {index < plan.total
-            ? `step ${index + 1} of ${plan.total}`
-            : `${index} of ${plan.total} complete`}
-        </span>
-      ) : updates.length > 0 ? (
-        `${updates.length} ${updates.length === 1 ? "update" : "updates"}`
-      ) : null}
-      {(plan || updates.length > 0) && <span aria-hidden="true">·</span>}
-      {elapsed}
+      <span className="work-mark" aria-hidden="true">
+        <StatusGlyph status="run" size={12} />
+      </span>
+      <span className="work-description">{now}</span>
+      <span className="work-meta">
+        {plan && (
+          <>
+            <span className="working-step">
+              {index < plan.total
+                ? `step ${index + 1} of ${plan.total}`
+                : `${index} of ${plan.total} complete`}
+            </span>
+            <span aria-hidden="true">·</span>
+          </>
+        )}
+        <span className="working-time">{formatElapsed(clock - startedAt)}</span>
+      </span>
     </>
   );
   return (
     <div ref={root} className="working-line work-progress" data-state="working" data-who="gg">
-      <div role="status" aria-atomic="true" className="work-summary">
-        {rows.map(([phase, text]) => (
-          <div key={phase} className="work-row" data-phase={phase}>
-            <Mark phase={phase} />
-            <span className="work-label">{phase}</span>
-            <span className="work-description">{text}</span>
-          </div>
-        ))}
-      </div>
+      <span className="sr-only" role="status">{`Now: ${now}`}</span>
       {expandable ? (
         <button
           type="button"
-          className="tool-block-head work-toggle"
+          className="tool-block-head work-line"
           aria-expanded={open}
           aria-controls={open ? details : undefined}
           onClick={() => {
@@ -99,13 +96,17 @@ export function WorkProgress({
             setOpen(!open);
           }}
         >
+          {line}
           <span className="work-mark" aria-hidden="true">
-            <Icon name="chevr" className={open ? "tool-chevron is-open" : "tool-chevron"} />
+            <Icon
+              name="chevr"
+              size={12}
+              className={open ? "tool-chevron is-open" : "tool-chevron"}
+            />
           </span>
-          {summary}
         </button>
       ) : (
-        <div className="work-toggle">{summary}</div>
+        <div className="work-line">{line}</div>
       )}
       {open && expandable && (
         <div
@@ -123,6 +124,17 @@ export function WorkProgress({
               event.stopPropagation();
           }}
         >
+          {around.length > 0 && (
+            <div className="work-around">
+              {around.map(([phase, text]) => (
+                <div key={phase} className="work-row" data-phase={phase}>
+                  <Mark phase={phase} />
+                  <span className="work-label">{phase}</span>
+                  <span>{text}</span>
+                </div>
+              ))}
+            </div>
+          )}
           {steps.length > 0 && (
             <ol aria-label="Plan steps">
               {steps.map((text, i) => {

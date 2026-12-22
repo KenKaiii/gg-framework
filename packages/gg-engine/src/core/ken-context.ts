@@ -16,11 +16,13 @@
  * they hit the provider prompt cache instead of being re-sent uncached on
  * every `@Ken` question and every autopilot review round.
  */
+import path from "node:path";
 import type { Message, ContentPart, ToolResult } from "@kenkaiiii/gg-ai";
 import { matchExpandedCommand, type WorkflowCommandSpec } from "./autopilot-gate.js";
 import { AUTOPILOT_INJECTION_PREAMBLE } from "./autopilot-cycle.js";
 import { collectVerificationEvidence, type VerificationEvidence } from "./verification-evidence.js";
 import { editTargetPaths } from "../tools/edit-targets.js";
+import { shellChangedFiles } from "../tools/shell-edits.js";
 import type { AskQuestion } from "./ask-user.js";
 
 /** How many of the most recent build-session messages to inline verbatim. */
@@ -205,23 +207,43 @@ function renderMessage(msg: Message, opts: RenderMessageOptions): string | null 
   return null;
 }
 
-/** Paths named by successful edit/write calls, sorted. Failed calls changed
- *  nothing, so they are left out. */
-function collectChangedFiles(messages: readonly Message[]): string[] {
+function toolResultText(result: ToolResult): string {
+  if (typeof result.content === "string") return result.content;
+  return result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+}
+
+/** Paths changed by successful edit/write calls and by shell commands, sorted.
+ *  Failed edits changed nothing; a failed command may still have. */
+function collectChangedFiles(messages: readonly Message[], cwd: string): string[] {
   const failed = new Set<string>();
+  const results = new Map<string, ToolResult>();
   for (const m of messages) {
     if (m.role !== "tool") continue;
-    for (const tr of m.content as ToolResult[]) if (tr.isError) failed.add(tr.toolCallId);
+    for (const tr of m.content as ToolResult[]) {
+      results.set(tr.toolCallId, tr);
+      if (tr.isError) failed.add(tr.toolCallId);
+    }
   }
   const files = new Set<string>();
+  // `edit` may name a file absolutely where a shell note names it relatively.
+  const add = (filePath: string): void => {
+    const name = filePath.trim();
+    const relative = path.isAbsolute(name) ? path.relative(cwd, name) : name;
+    const inside = !relative.startsWith("..") && !path.isAbsolute(relative);
+    if (name) files.add((inside ? relative : name).split(path.sep).join("/"));
+  };
   for (const m of messages) {
     if (m.role !== "assistant" || typeof m.content === "string") continue;
     for (const p of m.content as ContentPart[]) {
-      if (p.type !== "tool_call" || !FILE_CHANGING_TOOLS.has(p.name) || failed.has(p.id)) continue;
-      const paths = p.name === "edit" ? editTargetPaths(p.args) : [p.args.file_path];
-      for (const filePath of paths) {
-        if (typeof filePath === "string" && filePath.trim()) files.add(filePath.trim());
+      if (p.type !== "tool_call") continue;
+      if (p.name === "bash") {
+        const result = results.get(p.id);
+        if (result) shellChangedFiles(toolResultText(result)).forEach(add);
+        continue;
       }
+      if (!FILE_CHANGING_TOOLS.has(p.name) || failed.has(p.id)) continue;
+      const paths = p.name === "edit" ? editTargetPaths(p.args) : [p.args.file_path];
+      for (const filePath of paths) if (typeof filePath === "string") add(filePath);
     }
   }
   return [...files].sort();
@@ -239,6 +261,7 @@ function renderChangedFiles(
   messages: readonly Message[],
   originalRequest: string,
   opts: RenderMessageOptions,
+  cwd: string,
 ): string | null {
   let start = -1;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -251,9 +274,9 @@ function renderChangedFiles(
       break;
     }
   }
-  const files = collectChangedFiles(messages.slice(Math.max(start, 0)));
-  // No section rather than "(none)": shell commands and subagents change files
-  // without edit/write calls, and an empty list must not read as "no work done".
+  const files = collectChangedFiles(messages.slice(Math.max(start, 0)), cwd);
+  // No section rather than "(none)": subagents, background commands and folders
+  // without git leave no record, and an empty list must not read as "no work done".
   if (files.length === 0) return null;
   const scope =
     start >= 0
@@ -265,7 +288,7 @@ function renderChangedFiles(
   }
   return (
     "## Files changed by the work under review\n" +
-    `Successful edit/write calls ${scope}. Shell commands and subagents can change files too, so this list may be incomplete. ` +
+    `Files changed by edits and shell commands ${scope}. Subagents and background commands can change files too, so this list may be incomplete. ` +
     "Read these with your tools when the truncated activity above does not show enough to judge.\n" +
     listed.join("\n")
   );
@@ -305,20 +328,10 @@ const AUTOPILOT_FRAMING: DigestFraming = {
  * the transcript and demands the machine-parseable answer.
  */
 export const AUTOPILOT_REVIEW_INSTRUCTION =
-  "GG Coder just finished a turn. Review its work against the user's original " +
-  "ask and genuine user corrections (including retained earlier decisions; the 'Original user request' section pins the current turn). Lines labeled 'Ken " +
-  "autopilot (injected)' are your own earlier fix prompts, NOT user asks. " +
-  "The activity above is truncated; when it does not show enough to judge a change, read the " +
-  "changed files yourself. " +
-  "Reply with your verdict ONLY: the first line must be the verdict keyword (PROMPT, " +
-  "ALL_CLEAR, IGNORE, or HUMAN), with the payload after. If GG Coder ended by " +
-  "asking the user a question or presenting options, use HUMAN only when the " +
-  "answer requires an actual user-level decision: intent, preference, missing " +
-  "product requirement, credential/secret, external access, budget/cost, or " +
-  "destructive/irreversible approval. If the question is only permission to " +
-  "continue work that is mechanically implied by the user's original ask and " +
-  "safe for GG Coder to do without new information, use PROMPT with the next " +
-  "concrete follow-up instead. No greetings, no mentorship prose.";
+  "Review the turn GG Coder just finished against the original user request and the user's genuine " +
+  "later corrections. The activity above is truncated; when it does not show enough to judge a " +
+  "change, read the changed files yourself. Reply with your verdict only, keyword on the first " +
+  "line: PROMPT, ALL_CLEAR, IGNORE or HUMAN.";
 
 /** Inputs the sidecar gathers for an autopilot review digest (everything
  *  `buildKenDigest` needs except the fixed review instruction, which this helper
@@ -348,13 +361,10 @@ const PLAN_CONTENT_CAP = 8000;
  * decisions. IGNORE is not approval: the cycle stops rather than implementing.
  */
 export const AUTOPILOT_PLAN_REVIEW_INSTRUCTION =
-  "GG Coder submitted an implementation plan (the 'Plan under review' section " +
-  "above). You are the reviewer — there is no user in the loop. Reply with " +
-  "your verdict ONLY. The first line must be the verdict keyword: ALL_CLEAR (approve — the " +
-  "plan is sound and implementation starts immediately), PROMPT + feedback " +
-  "(send it back for revision), or HUMAN + reason (a real product/destructive " +
-  "decision only the user can make). Never IGNORE a plan. No greetings, no " +
-  "mentorship prose.";
+  "Review the implementation plan in the 'Plan under review' section above. You are its only " +
+  "reviewer. Reply with your verdict only, keyword on the first line: ALL_CLEAR (approve; " +
+  "implementation starts immediately), PROMPT (what to revise) or HUMAN (a decision only the " +
+  "user can make). Never IGNORE a plan.";
 
 /**
  * Build the autopilot PLAN-review digest: the normal autopilot digest plus a
@@ -424,10 +434,8 @@ export const AUTOPILOT_ASK_INSTRUCTION =
   '{"<question id>": "<option value>", "<multi question id>": ["<value>", "<value>"]}\n\n' +
   "HUMAN\n<one short line: why the user must decide>\n\n" +
   "Answer every question. Use an option's value (or label); free text only where the question " +
-  "is kind text or allows other. Use HUMAN only for a real user-level decision: intent, " +
-  "preference or taste, a missing product requirement, credentials/secrets, external access, " +
-  "budget/cost, or destructive/irreversible approval. Never PROMPT, ALL_CLEAR or IGNORE here. " +
-  "No greetings, no reasoning.";
+  "is kind text or allows other. Use HUMAN only for a decision your HUMAN rule leaves to the user. " +
+  "Never PROMPT, ALL_CLEAR or IGNORE here.";
 
 /**
  * Build the autopilot ASK digest: the autopilot digest plus a `## Question for
@@ -571,7 +579,9 @@ function renderDigest(input: KenDigestInput, framing: DigestFraming): string {
 
   const request = input.originalRequest?.trim();
   const changedFiles =
-    framing.changedFiles && request ? renderChangedFiles(afterSummary, request, renderOpts) : null;
+    framing.changedFiles && request
+      ? renderChangedFiles(afterSummary, request, renderOpts, input.cwd)
+      : null;
   if (changedFiles) sections.push(changedFiles);
 
   const verificationEvidence = (

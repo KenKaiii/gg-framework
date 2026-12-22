@@ -16,10 +16,8 @@ export function createEnterPlanTool(
     executionMode: "sequential",
     async execute({ reason }) {
       await onEnterPlan(reason);
-      return (
-        "Plan mode is on. Use only read-only bash and helpers. Write only .gg/plans/<name>.md, " +
-        "end with numbered '## Steps', then call exit_plan with its path for approval."
-      );
+      // The host's setPlanMode sends the full Plan Mode section; don't repeat it here.
+      return "Plan mode is on. Follow the Plan Mode section.";
     },
   };
 }

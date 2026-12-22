@@ -76,7 +76,7 @@ describe("prompt commands", () => {
       const init = appPromptCommands.find((command) => command.name === "init");
 
       // The app's real label; "+ New" never existed.
-      expect(init?.prompt).toContain("**New session** in the **More** panel");
+      expect(init?.prompt).toContain("the **New session** pencil, or Cmd/Ctrl+N");
       expect(init?.prompt).not.toContain('"+ New"');
       expect(init?.prompt).not.toContain("restart ggcoder");
       expect(init?.prompt).not.toContain("/quit");

@@ -15,7 +15,7 @@ import path from "node:path";
 import type { Message } from "@kenkaiiii/gg-ai";
 import { useFakeHome } from "../test-support/fake-home.js";
 import { removeWhenReleased } from "./lsp/test-support.js";
-import type { AgentEvent } from "@kenkaiiii/gg-agent";
+import type { AgentEvent, AgentTool } from "@kenkaiiii/gg-agent";
 import type { AgentSession } from "./agent-session.js";
 import type { ProcessManager } from "./process-manager.js";
 import { buildKenAutopilotContext } from "./ken-context.js";
@@ -279,6 +279,35 @@ describe("verification gate flow", { timeout: 60_000 }, () => {
       );
     },
   );
+
+  it("owes autopilot a check after a shell command edits code, without re-running tests itself", async () => {
+    await prepareBuildProject("");
+    const { internal } = await makeSession();
+    const bash = (internal as unknown as { tools: AgentTool[] }).tools.find(
+      (tool) => tool.name === "bash",
+    )!;
+    const runBash = async (command: string): Promise<string> => {
+      const result = await bash.execute(
+        { command },
+        { signal: new AbortController().signal, toolCallId: "shell-edit" },
+      );
+      return typeof result === "string" ? result : String(result.content);
+    };
+    expect(session!.getVerificationProblem()).toBeNull();
+    // Clear of the setup's own writes, which the timestamp slack would include.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const edit = "printf 'export const value = 1; // edited\\n' > subject.mjs && npm run check";
+    const output = await runBash(edit);
+    expect(output).toContain("[Files changed while this ran: subject.mjs]");
+    await simulateToolCall(internal, "bash", { command: edit }, output);
+    expect(session!.getVerificationProblem()).toContain("changed by shell commands");
+    // The gate owes nothing, so an ordinary turn's end re-runs nothing.
+    expect(session!.getRunVerificationActivity().changed).toBe(false);
+
+    await simulateToolCall(internal, "bash", { command: "npm run check" });
+    expect(session!.getVerificationProblem()).toBeNull();
+  });
 
   it("requires fresh verification when a mixed chain cannot compare workspace inputs", async () => {
     const { internal } = await makeSession();

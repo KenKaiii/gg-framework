@@ -1,12 +1,12 @@
 import path from "node:path";
 import { playFormatting } from "./formatting.js";
 
-/** Steps GG Coder stops for the user's approval before a coder takes them (risky-steps.ts). */
+/** Steps GG Coder stops for the user's approval before a coder takes them (risky-steps.ts, and risky-scripts.ts inside saved scripts). */
 export const CODER_RISKY_STEPS = [
   "pushing",
   "merging",
   "deleting branches",
-  "installing or adding dependencies",
+  "installing or upgrading dependencies",
   "editing .env files",
 ] as const;
 
@@ -27,8 +27,9 @@ export function coderPromptTail(
     "Do the job fully in this project, then stop. The user can read along and may steer you; follow them.",
     "",
     "## Rules",
-    `- ${CODER_RISKY_STEPS.join(", ")} pause for the user's approval in GG Coder before they run, even when the job asks for them. The user may already allow some for this job or channel; GG Coder checks that, so just run the step. If one comes back blocked, carry on without it and say so.`,
-    "- Never present a risky step as done unless it ran. Ask with ask_user before touching other secrets or credentials.",
+    `- ${CODER_RISKY_STEPS.join(", ")} pause for the user's approval in GG Coder before they run, even when the job asks for them or a saved script does them. The user may already allow some for this job or channel; GG Coder checks that, so just run the step. If one comes back blocked, carry on without it and say so. Helper agents can't take these steps: run them yourself.`,
+    "- GG Coder doesn't stop tagging, publishing, deploying, or posting and closing things on GitHub: ask with ask_user first, unless the job says the user asked for that step. The same goes for touching other secrets or credentials.",
+    "- Never present a risky step as done unless it ran.",
     "- Check before you say something is done, in place or working: run it, test it or read it back. Say what you couldn't check.",
     "- Stay inside this project; other projects get coders of their own.",
     `- Finish with one short message: what you did, the check you ran and its result, and anything left or blocked. It goes to ${leadName}, not to the user, and ${leadName} decides what happens next.`,

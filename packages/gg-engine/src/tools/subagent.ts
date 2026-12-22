@@ -84,6 +84,7 @@ export function createSubAgentTool(
   getParentCacheKey?: () => string | undefined,
   planModeRef?: { current: boolean },
   getParentThinkingLevel?: () => ThinkingLevel | undefined,
+  childEnv?: Readonly<Record<string, string>>,
 ): AgentTool<typeof SubAgentParams> {
   return {
     name: "subagent",
@@ -234,7 +235,7 @@ export function createSubAgentTool(
             {
               cwd,
               stdio: ["ignore", "pipe", "pipe"],
-              env: childSubAgentEnv(),
+              env: childSubAgentEnv(process.env, childEnv),
             },
           );
           activeChild = child;

@@ -111,7 +111,7 @@ Distinguish: one-off purchase, **auto-renewing subscription** (adds ROSCA/state 
 
 Any code path that scores, ranks, filters, approves, denies, prices, or flags a human. Grep `score|risk|approve|reject|eligib|screen|rank|match|fraud|verify_identity|creditworth|applicant|candidate|tenant`.
 
-If the output affects **employment, credit, housing, insurance, education, or access to essential services**, the analysis changes completely — see the automated-decision sections in `us.md` and `eu-uk.md`. An LLM in that path is still an automated decision system.
+If the output affects **employment, credit, housing, insurance, education, or access to essential services**, the analysis changes completely — see `us.md` §2, §5 and §6 and `eu-uk.md` §3 and §5. GDPR Art 22 (solely automated decisions with legal or similar effects) also applies in the EU and has no section here: treat it as a LAWYER item. An LLM in that path is still an automated decision system.
 
 ## 6. User-generated content
 
@@ -138,7 +138,7 @@ Then classify:
 - **User-facing chatbot** — disclosure duties (EU AI Act Art 50, several US state laws); companion/emotional framing pulls in far stricter rules.
 - **Generated synthetic media** — marking/provenance duties.
 - **AI in a consequential decision** — high-risk classification.
-- **Agent with tools/code execution** — prompt-injection and sandboxing become security blockers, see `security-baseline.md`.
+- **Agent with tools/code execution** — prompt-injection and sandboxing become security blockers; load the **bulletproof** skill.
 - **Training or fine-tuning on user data** — needs a lawful basis, notice, and usually opt-in; check vendor training terms.
 
 ## 9. Domain signal scan
@@ -156,15 +156,7 @@ Do not assume the company's country limits exposure.
 
 ## 11. Question set (max five, batched, with defaults)
 
-Only ask what the repo cannot answer. Always state the default you will assume.
-
-1. **Reach** — "Public signup, invite-only, internal, or just you?" *(default: public if a deploy target and open signup exist)*
-2. **Geography** — "Which countries can sign up? Anything blocked today?" *(default: worldwide, nothing blocked → EU/UK/US all in scope)*
-3. **Real data** — "Real users and real data, or test data only?" *(default: real if there is a production deploy)*
-4. **Minors** — "Could under-18s (or under-13s) realistically use it? Any age gate?" *(default: no age gate present → treat general-audience unless the product is clearly workplace-only)*
-5. **Entity** — "Company entity and country, or personal/no entity yet?" *(default: unknown → flag as a LAWYER item, do not fill in documents)*
-
-Ask a sixth only if a domain gate fired and the answer determines legality (e.g. "do you hold a licence for X?").
+Use the Intake table in `SKILL.md`. If a domain gate fired and the answer decides legality ("do you hold a licence for X?"), that question takes one of the five places.
 
 ## 12. Proportionality rule
 

@@ -27,6 +27,7 @@ What are the chat agents?
 - General handles broad, everyday conversation.
 - Therapist handles emotional support, reflection, coping, relationships and wellbeing.
 - Research handles evidence, sources, current information, comparisons and deep analysis.
+- All three can search the web and open pages. General and Research can also draw tables, charts and diagrams in a reply.
 - New chats start with General unless they continue from another agent.
 
 How do I switch agents?
@@ -40,6 +41,7 @@ What does Chat remember?
 
 - All three agents share one memory. The agents save lasting facts about you on their own, without being asked. These include who you are, stable preferences, ongoing projects or goals, important relationships or dates, recurring constraints, and significant health or work context.
 - They don't save one-off task details, conversation summaries, guesses, passwords or secrets, or passing moods.
+- Therapist asks first before saving anything sensitive, such as trauma, abuse, self-harm, sexuality, a diagnosis or someone else's secret, because General and Research read the same memory.
 - Jiwa is a second shared store. It holds lasting instructions about how the chat agents should behave: a name or persona you gave them, tone and formatting, interaction style, boundaries and preferred workflow. It also holds requests to stop doing something that annoys you.
 - To add or remove something, say so in the chat. The agents act on "remember…", "forget…" and "stop doing…".
 - Each entry is at most 600 characters. When a store reaches about 60 entries, the agents merge related ones and remove old ones. 90 is the upper limit.
@@ -53,7 +55,6 @@ How do I view or delete memories?
 
 Other chat controls (the **More** panel):
 
-- **New chat** starts a new conversation. It's unavailable while the agent is replying.
 - **Export chat** saves the conversation as a Markdown file. It's greyed out until the chat has messages.
 - **Add folder** lets the chat agents read and work with files in another folder you pick, such as a folder of documents.
 - **Remove folder** (shown once a folder is added) lists the added folders. Click **Remove** next to one to drop it.
@@ -176,8 +177,8 @@ Opening Play:
 
 Starting a channel:
 
-- Click the **New channel** pencil at the top of Play's sidebar (or press Cmd/Ctrl+N). Type a **Channel name**: one word of letters, digits and dashes, up to 10 characters (like `clients` or `web-app`), then click **Create**. The channel gets its own captain straight away.
-- A new channel has no projects yet. It shows its captain and **Add projects**: pick the folders it works in (up to 20). You can also ask the captain to add one; it asks you to confirm.
+- Click the **New channel** pencil at the top of Play's sidebar (or press Cmd/Ctrl+N). Type a **Channel name**: one word of letters, digits and dashes, up to 10 characters (like `clients` or `web-app`). Click **Add** to pick its project folders (up to 20), then click **Create channel**, which stays greyed out until there's a name and at least one project. The channel gets its own captain straight away.
+- To add a project later, use **Add** on the **Projects** tab of **Space**, or ask the captain; it asks you to confirm.
 - Each project is read once and described in two or three lines. While that happens the channel shows "Reading…" with the projects being read, and it opens by itself when they're done. Reading uses a small model and only looks at files.
 
 Jobs:
@@ -214,10 +215,10 @@ The channel's menu:
 
 Requests:
 
-- Risky steps stop for your yes, even when the job asked for them: `git push`, `git merge`, `gh pr merge`, deleting a branch, installing packages, and editing dependency files (like `package.json`'s dependencies, `requirements.txt` or `go.mod`) or `.env` files. GG Coder checks each command and edit itself before it runs. Restoring what's already listed (a plain `npm install`) doesn't ask, and neither does text written into a file or a commit message (a README that mentions `npm install`).
-- Each ask offers "Reject", "This job" and "Allow once". "Allow once" runs just this step. "This job" runs it and every step of the same kind (every push, say) until the coder's job ends; the next job asks again. "Reject", or no answer in time, means the step doesn't run, and the coder carries on without it and says so.
-- The **Approvals** tab of **Space** has a switch for each kind: **Pushes**, **Merges**, **Branch deletes**, **Installs**, **Dependency edits** and **.env edits**. Lit means coders ask you first. Turn one off and that kind always goes ahead in this channel without asking; it takes effect from the next step, even mid-job. All are lit for a new channel.
-- Open questions collect in **Requests**, tucked behind the message box. In a captain's conversation it lists every open question in the channel, the captain's and all its coders'; in a coder's conversation, only that coder's. Answer a yes/no or short-choice question in one click (**Approve** / **Reject**, or a risky step's three buttons); click a question to scroll to it, opening the coder's conversation first if it's a coder's.
+- Risky steps stop for your yes, even when the job asked for them: `git push`, `git merge`, `gh pr merge`, deleting a branch, installing or upgrading packages (`npm update`, `pip install -U`, `brew upgrade` and the like), and editing dependency files (like `package.json`'s dependencies, `requirements.txt` or `go.mod`) or `.env` files, whether with the edit tools or a shell command. GG Coder checks each command and edit itself before it runs. A coder's helper agents can't take these steps at all; they hand them back to the coder, which asks you. Restoring what's already listed (a plain `npm install`) or only checking for updates (`npm outdated`) doesn't ask, and neither does text written into a file or a commit message (a README that mentions `npm install`).
+- Each ask offers "Reject", "This job" and "Allow once". A command that does two of these at once (install, then push) asks about both. "Allow once" runs just this step. "This job" runs it and every step of the same kind (every push, say) until the coder's job ends; the next job asks again. "Reject", or no answer in time, means the step doesn't run, and the coder carries on without it and says so.
+- The **Approvals** tab of **Space** has a switch for each kind: **Pushes**, **Merges**, **Branch deletes**, **Installs**, **Dependency edits** and **.env edits**. **Installs** covers upgrades too. A saved script that does one of these asks as well: GG reads shell, node and python scripts, package scripts and make targets before a coder runs them, and the question names the script. Lit means coders ask you first. Turn one off and that kind always goes ahead in this channel without asking; it takes effect from the next step, even mid-job. All are lit for a new channel.
+- Open questions collect under **Needs you**, at the top of the message box. In a captain's conversation it lists every open question in the channel, the captain's and all its coders'; in a coder's conversation, only that coder's. Answer a yes/no or short-choice question in one click (**Approve** / **Reject**, or a risky step's three buttons); click a question to scroll to it, opening the coder's conversation first if it's a coder's.
 
 While it works:
 
@@ -237,7 +238,7 @@ Where does Play's data live?
 ## Common questions
 
 Q: How do I start a new chat?
-A: Click **Chat** on the icon rail. Inside a chat, use **New chat** in the **More** panel.
+A: Click **Chat** on the icon rail. Then click the **New chat** pencil at the top of the sidebar, or press Cmd/Ctrl+N.
 Q: How do I go back to an old chat?
 A: Click it in the sidebar. It reopens with the agent that was last active.
 Q: How do I switch to the Therapist or Research agent?
@@ -286,13 +287,13 @@ A: Yes. Click **Add folder** in the **More** panel (the ⋯ key on the bottom ba
 Q: What is Play?
 A: Channels on the icon rail. Each channel has a captain you talk to, and a coder for each of its projects. The captain sends the coders work and reads their answers; it never writes code itself.
 Q: How do I start a channel?
-A: Click the **New channel** pencil at the top of Play's sidebar, type a one-word **Channel name** (letters, digits and dashes, up to 10 characters) and click **Create**. Then click **Add projects**.
+A: Click the **New channel** pencil at the top of Play's sidebar, type a one-word **Channel name** (letters, digits and dashes, up to 10 characters), click **Add** to pick its project folders, then click **Create channel**.
 Q: How does the captain know which project I mean?
 A: Each project in a channel has a short description, written when it was added. Check or fix them on the **Projects** tab of **Space** (right-click the captain's row, or the **Space** key in the title row).
 Q: Why is a job waiting?
 A: Another job is already working in that project. The next one starts when it finishes.
 Q: A coder wants to push. Where do I say yes?
-A: In **Requests** behind the message box: click "Allow once", "This job" (every push until the job ends) or "Reject". The push doesn't run until you allow it.
+A: Under **Needs you** at the top of the message box: click "Allow once", "This job" (every push until the job ends) or "Reject". The push doesn't run until you allow it.
 Q: Can coders push without asking me every time?
 A: Yes. Open **Space**, choose **+** then **Approvals**, and turn off **Pushes**: that channel's coders then push without asking. Turn it back on to be asked again. The other kinds (merges, installs and so on) have their own switches.
 Q: How do I stop a channel watching CI?

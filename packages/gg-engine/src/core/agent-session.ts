@@ -468,6 +468,11 @@ export interface AgentSessionOptions {
    */
   getChildModel?: () => ChildModelPick | undefined;
   /**
+   * Extra environment for the workers this session spawns. `wrapTool` can't
+   * reach them: they are processes of their own.
+   */
+  childEnv?: Readonly<Record<string, string>>;
+  /**
    * Wrap each built-in tool once, at registration. Must keep the tool's name,
    * description and parameters (only `execute` may change), so the tool block
    * stays prompt-cache stable. Used by GG Goals to gate its own editing.
@@ -1194,6 +1199,10 @@ export class AgentSession {
         const relative = path.relative(this.cwd, filePath) || path.basename(filePath);
         this.verificationTracker.recordFileMutated(relative);
       },
+      onShellEdits: (files) =>
+        this.verificationTracker.recordShellEdits(
+          files.map((file) => path.relative(this.cwd, file) || path.basename(file)),
+        ),
       // Lazy — sessionId/model/provider can change after createTools() runs, so
       // sub-agent spawns read the current parent state at execution time.
       getProvider: () => this.provider,
@@ -1203,6 +1212,7 @@ export class AgentSession {
       getCacheKey: () => this.getPromptCacheKey(),
       getMaxPerModel: () => this.settingsManager.get("subagentMaxPerModel"),
       getChildModel: this.opts.getChildModel,
+      childEnv: this.opts.childEnv,
       // A persistent child is already the single allowed fan-out level. Blocking
       // `subagent` here created a timeout sandwich: the nested call could consume
       // the child's entire 10-minute turn budget, discarding all nested results.

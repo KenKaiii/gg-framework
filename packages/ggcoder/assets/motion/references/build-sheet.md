@@ -42,8 +42,8 @@ opacity of its letters; `reveal` and `openFrom` clip-path; `tick`
 stroke-dashoffset; `pop` scale and opacity; `stamp` scale, rotation and
 opacity; `reshape` left, top, width, height and border-radius (position the
 element absolutely); `diveThrough` the layer's scale and the `next`
-element's visibility; `knock` rotation; `impact` the shake layer's x and
-rotation; `converge`, `hop` and `cursorPath` write `style.transform`
+element's visibility; `knock` x (or y) and rotation; `impact` the shake
+layer's `translate` style and the split halves' x and rotation; `converge`, `hop` and `cursorPath` write `style.transform`
 directly. `typewrite` changes only the text.
 
 ### Contact
@@ -198,9 +198,13 @@ Fill the frame and go big. The feeds cover only a bar over the top 138 px, a
 caption over the bottom 422 px and buttons over the right 179 px from y 840
 down; keep words out from under those.
 
+The kit assumes 1920 × 1080. On a tall frame pass `width: 1080, height: 1920` to
+`camera`, `openFrom`, `deepZoom`, `lightGround` and `rings`, `width: 1080` to
+`cue`, and `x: 540, y: 960` to `diveThrough`; otherwise they centre off screen.
+
 ## Render
 
-| Step            | Command                                                                                                                              |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Final with blur | `<node> "<motion bin>/motion-blur.mjs" <project> renders/<name>-v1.mp4` (the one render, at feed loudness; run it in the background) |
-| Stills          | `<node> "<motion bin>/hyperframes.mjs" snapshot <project> --at 1,4,8,12 --describe false` (several at once)                          |
+| Step            | Command                                                                                                                                        |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Final with blur | `<node> "<motion bin>/motion-blur.mjs" <project> <project>/renders/<name>-v1.mp4` (the one render, at feed loudness; run it in the background) |
+| Stills          | `<node> "<motion bin>/hyperframes.mjs" snapshot <project> --at 1,4,8,12 --describe false` (several at once)                                    |

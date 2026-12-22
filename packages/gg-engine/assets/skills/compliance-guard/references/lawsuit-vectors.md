@@ -47,7 +47,7 @@ How a small app actually gets sued or extorted, ranked by real base rate rather 
 
 **Scale:** pen-register-style claims have become a dominant share of active privacy litigation, driven by ordinary analytics and ad tools **[V]**. Statutory damages of **$5,000 per violation** are the leverage **[V]**.
 
-**Relief status:** California SB 690 was signed on 30 September 2026 and is operative 1 January 2027: private suits under the pen-register/trap-and-trace section (§638.51) over a website or app are removed (Attorney General only), and it applies retroactively to pending claims in actions filed on or after 1 January 2025 **[S]** (consistent across law-firm reports and the California Lawyers Association tracker; leginfo text not opened). It does **not** affect demand letters: a pre-suit letter is not a "pending claim in an action", though from 2027 a §638.51 letter threatens a suit its sender cannot bring **[S]**. It does **not** touch §631/§632 wiretap claims, which remain the main pixel/session-replay/chat-widget theory **[S]**. The fix is unchanged: consent-gate every third-party request.
+**Relief status:** California SB 690 (Ch. 976, Stats. 2026) was signed on 30 September 2026. It adds §637.2(d): an action against a private actor under the pen-register/trap-and-trace section (§638.51) over conduct on a website, online application or mobile app may be brought only by the Attorney General **[V]**. It applies retroactively to any pending claim in an action commenced within two years before its operative date **[V]**: with no urgency clause that date is 1 January 2027, so actions filed since 1 January 2025. It does **not** affect demand letters: a pre-suit letter is not a "pending claim in an action", though from 2027 a §638.51 letter threatens a suit its sender cannot bring **[S]**. It does **not** touch §631/§632 wiretap claims **[V]**, which remain the main pixel/session-replay/chat-widget theory **[S]**. The fix is unchanged: consent-gate every third-party request.
 
 **Fingerprint:** any third-party request firing on page load before consent — Meta/TikTok/LinkedIn pixels, GA, session replay, chat widgets, A/B tools. Server-side tagging does **not** cure it if the third party still receives the data.
 
@@ -56,7 +56,7 @@ How a small app actually gets sued or extorted, ranked by real base rate rather 
 - Google Consent Mode v2 defaulting to `denied` for ad and analytics storage.
 - Strict CSP `connect-src`/`script-src` so an accidental tag cannot phone home.
 - Disclose every third-party recipient by name in the privacy notice.
-- Arbitration clause with class waiver, presented in an enforceable clickwrap (see `artifacts.md`) — the most effective structural defence.
+- For US users: arbitration clause with class waiver, presented in an enforceable clickwrap (see `artifacts.md`) — the most effective structural defence. Never in EU/UK consumer terms, where it is likely unfair and unenforceable.
 - Delete session replay, or restrict it to post-login with `maskAllInputs: true` and explicit in-product consent.
 
 ---
@@ -150,4 +150,4 @@ Typical sources of the problem: images pulled from search results, assets suppli
 14. Hidden mandatory fees at checkout → pricing enforcement.
 15. Lead-gen or enrichment selling data about non-customers → data-broker penalties.
 
-**Structural defences that cut across everything:** an enforceable clickwrap at signup with arbitration and class waiver; a consent state that gates all non-essential third parties; one chokepoint per risky capability; and records — consent records, disclosure hashes, and audit logs are what convert a lawsuit into a dismissal.
+**Structural defences that cut across everything:** an enforceable clickwrap at signup (with arbitration and class waiver for US users only); a consent state that gates all non-essential third parties; one chokepoint per risky capability; and records — consent records, disclosure hashes, and audit logs are what convert a lawsuit into a dismissal.

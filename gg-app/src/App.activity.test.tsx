@@ -160,7 +160,7 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
       ),
     );
     expect(screen.getByText("Fixing targeting")).toBe(row);
-    expect(screen.getByText("Retest")).toBeTruthy();
+    expect(screen.queryByText(/Retest/)).toBeNull();
     expect(document.querySelector(".tool-block")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /step 2 of 3/ }));
     expect(screen.getByRole("list", { name: "Plan steps" }).children).toHaveLength(3);
@@ -410,7 +410,7 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
     expect(screen.getByText("src/a.ts")).toBeTruthy();
   });
 
-  it("keeps one word for the turn while it writes and runs tools, and folds the block when it ends", async () => {
+  it("keeps one word for the turn while it writes and runs tools, with the block on one line throughout", async () => {
     const { emit } = harness();
     render(<App />);
     await sessionOpen();
@@ -424,8 +424,8 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
         ev("tool_call_start", { toolCallId: "t1", name: "bash", args: { command: "pnpm test" } }),
       ),
     );
-    const live = await screen.findByRole("button", { name: "Ran 1 command" });
-    expect(live.getAttribute("aria-expanded")).toBe("true");
+    const live = await screen.findByRole("button", { name: /^Ran 1 command\s*pnpm test$/ });
+    expect(live.getAttribute("aria-expanded")).toBe("false");
     expect(word()).toBe(first);
     act(() => emit(ev("tool_call_end", { toolCallId: "t1", result: "ok" })));
     act(() => emit(ev("run_end", {})));
