@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.163.1",
+    date: "2026-12-22",
+    items: [
+      "A saved script that pushes now stops for your yes. I taught `Play` to read scripts like `release.sh`, package scripts and make targets before a coder runs them. Upgrades ask first too, and helper agents hand those steps back instead of taking them.",
+      "Follow the work without the clutter. I folded each group of tool calls into one line that names the current file or command, and slimmed the progress update down to a single line. Click either one when you want the details.",
+      "Edits made through the shell get the same care as any other edit now. I made `GG Coder` check those files for mistakes, and `Autopilot` wants a passing check on them before it signs off.",
+      "Tell a `Goal` to start and it gets going right there. I fixed the setup reply ending early and leaving your goal standing still.",
+      "Answers from `GPT` models read clean again. I cleared out the garbled citation codes that could slip in after a web search.",
+    ],
+  },
+  {
     version: "0.163.0",
     date: "2026-12-22",
     items: [
