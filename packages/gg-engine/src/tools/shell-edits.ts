@@ -50,12 +50,14 @@ export async function filesChangedSince(cwd: string, since: number): Promise<str
     // Git reports real paths; answer in the session's own spelling of `cwd`.
     const real = await fs.realpath(cwd);
     const options = { cwd: real, timeoutMs: GIT_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 };
-    const [up, status] = await Promise.all([
+    // Settled, not all: a git still running after this returns locks the folder on Windows.
+    const [up, status] = await Promise.allSettled([
       runBackgroundGit(["rev-parse", "--show-cdup"], options),
       runBackgroundGit(["status", "--porcelain=v1", "-z", "-uall", "--no-renames"], options),
     ]);
-    const root = path.resolve(real, up.stdout.trim());
-    const files = status.stdout
+    if (up.status === "rejected" || status.status === "rejected") return [];
+    const root = path.resolve(real, up.value.stdout.trim());
+    const files = status.value.stdout
       .split("\0")
       .filter((entry) => entry.length > 3 && !entry.endsWith("/"))
       .map((entry) => path.join(root, entry.slice(3)));

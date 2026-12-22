@@ -5,7 +5,22 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTool, ToolContext } from "@kenkaiiii/gg-agent";
 import { z } from "zod";
+import type * as Git from "../utils/git.js";
 import { filesChangedSince, shellChangedFiles, withShellEditTracking } from "./shell-edits.js";
+
+const running = vi.hoisted(() => ({ git: 0 }));
+vi.mock("../utils/git.js", async (original) => {
+  const real = await original<typeof Git>();
+  const runBackgroundGit: typeof real.runBackgroundGit = async (...args) => {
+    running.git++;
+    try {
+      return await real.runBackgroundGit(...args);
+    } finally {
+      running.git--;
+    }
+  };
+  return { ...real, runBackgroundGit };
+});
 
 const context = { signal: new AbortController().signal, toolCallId: "t" } as ToolContext;
 
@@ -110,8 +125,10 @@ describe("shell edit tracking", () => {
     try {
       await fs.writeFile(path.join(plain, "a.ts"), "x");
       expect(await filesChangedSince(plain, 0)).toEqual([]);
+      // Regression: a git still running here kept the folder locked on Windows.
+      expect(running.git).toBe(0);
     } finally {
-      await fs.rm(plain, { recursive: true, force: true });
+      await fs.rm(plain, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 
