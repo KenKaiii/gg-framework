@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.7.1
+
+### Patch Changes
+
+- Play approvals now read saved scripts, package scripts and make or just targets before a coder runs them, cover upgrades, and stop helper agents from taking risky steps. Files changed by shell commands get the same diagnostics and review tracking as edits. Strip unreadable citation codes from OpenAI replies, and tighten the agent prompts and bundled skills.
+  - @kenkaiiii/gg-ai@8.7.1
+  - @kenkaiiii/gg-agent@8.7.1
+  - @kenkaiiii/gg-core@8.7.1
+  - @kenkaiiii/gg-engine@8.7.1
+  - @kenkaiiii/gg-protocol@8.7.1
+
 ## 8.7.0
 
 ### Minor Changes

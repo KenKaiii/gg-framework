@@ -1,5 +1,11 @@
 # @kenkaiiii/gg-core
 
+## 8.7.1
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.1
+
 ## 8.7.0
 
 ### Patch Changes
