@@ -112,7 +112,7 @@ function fallbackMessage(changes: number): GitCommitMessage {
 function lockReason(ctx: BranchRouteContext, shared: string | null): string | null {
   if (ctx.isBusy()) return BUSY;
   if (shared && !ctx.canMove()) {
-    return `${shared} also use this folder. Switch branches from a project window instead.`;
+    return `This folder is shared with ${shared}. Switch branches from a project window instead.`;
   }
   return null;
 }
@@ -376,7 +376,7 @@ export function handleBranchRoutes(
           const shared = await ctx.sharedWith(root);
           if (shared) {
             json(res, 409, {
-              error: `${shared} also use this folder, so it can't switch to a new branch. Push to ${state.branch ?? "the branch"}, or pick a branch in Branches first.`,
+              error: `This folder is shared with ${shared}, so it can't switch to a new branch. Push to ${state.branch ?? "the branch"}, or pick a branch in Branches first.`,
             });
             return;
           }

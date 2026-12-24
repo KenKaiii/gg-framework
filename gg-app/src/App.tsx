@@ -6209,6 +6209,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                       ? {
                           title: "Added folders",
                           meta: `${state?.additionalRoots?.length ?? 0} added`,
+                          fit: true,
                           body: (
                             <FoldersPanel
                               roots={state?.additionalRoots ?? []}

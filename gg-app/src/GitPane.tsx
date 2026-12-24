@@ -275,7 +275,7 @@ export function GitPane({
             <ChangesList files={data.changes} />
           ))}
         {section === "branches" && (
-          <div className="git-pane-branches git-panel">
+          <div className="git-pane-branches">
             <BranchPicker
               checkout={pending ? null : checkout}
               running={running}

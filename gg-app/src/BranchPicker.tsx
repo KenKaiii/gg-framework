@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes } from "react";
 import { getGitBranches, switchGitBranch, type BranchPlacement, type GitBranches } from "./agent";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { Choice, Field } from "./settings-ui";
 import { RowsSkeleton } from "./Skeleton";
 
@@ -15,8 +17,8 @@ export function lastCommitLabel(seconds: number, now: number): string {
 }
 
 const PLACEMENT_OPTIONS: readonly (readonly [BranchPlacement, string])[] = [
-  ["worktree", "In its own worktree, for this window only"],
-  ["here", "Here, switching the other windows too"],
+  ["worktree", "Own worktree"],
+  ["here", "This folder"],
 ];
 
 /**
@@ -92,6 +94,18 @@ export function BranchPicker({
       : returning === "separate"
         ? "New worktree"
         : "Switch here";
+  const from = list.current ?? "this commit";
+  const returnDetail =
+    returning === "existing"
+      ? `This folder stays on ${from}`
+      : returning === "separate"
+        ? `This folder stays on ${from}${dirty > 0 ? " with its uncommitted changes" : ""}`
+        : dirty > 0
+          ? `Can carry uncommitted changes from ${from}`
+          : null;
+  const makesWorktree = list.sharedWith
+    ? placement === "worktree"
+    : target !== undefined && returning === "separate";
   const canCreate = needle.length > 0 && !list.branches.some((b) => b.name === needle);
   const locked = running ? "Switching branches waits until the agent finishes." : list.locked;
   const busy = pending !== null || locked !== null || checkout !== data.checkout;
@@ -121,7 +135,6 @@ export function BranchPicker({
     <div className="branch-picker">
       <Field
         className="branch-filter"
-        wide
         type="text"
         value={query}
         placeholder="Filter or name a new branch"
@@ -137,97 +150,101 @@ export function BranchPicker({
         }}
       />
       {locked ? (
-        <p className="deck-note">{locked}</p>
+        <p className="sp-empty">{locked}</p>
       ) : list.sharedWith ? (
         <div className="branch-placement">
-          <p className="deck-note">
-            {list.sharedWith} also use this folder.{" "}
-            {target?.worktree ? "For branches without a worktree:" : "Open the branch you pick:"}
-          </p>
+          <span className="sp-meta">
+            {placement === "here" ? "Also switches" : "Shared with"} {list.sharedWith}
+          </span>
           <Choice
-            label="Open the branch you pick"
+            label="Open the branch you pick in"
             value={placement}
             options={PLACEMENT_OPTIONS}
             onChange={setPlacement}
           />
-          {placement === "worktree" && list.setup && (
-            <p className="deck-note branch-setup">
-              A new worktree runs <code>{list.setup}</code> first.
-            </p>
-          )}
         </div>
       ) : null}
-      {target && !locked && (
-        <p className="deck-note">
-          {returning === "existing"
-            ? `Open ${target.name} in its existing worktree. This folder stays on ${list.current}.`
-            : returning === "separate"
-              ? `A new worktree leaves this folder on ${list.current}.`
-              : dirty > 0
-                ? `Switching here can carry uncommitted changes from ${list.current} to ${target.name}.`
-                : `Switch this folder from ${list.current} to ${target.name}.`}
-          {returning === "separate" && dirty > 0 && " Uncommitted changes stay here."}
-          {returning === "separate" && !list.sharedWith && list.setup && (
-            <>
-              {" "}
-              Setup runs <code>{list.setup}</code>.
-            </>
-          )}
-        </p>
-      )}
-      {error && (
-        <p className="deck-note" role="alert">
-          {error}
-        </p>
-      )}
       <ul
-        className="git-list"
+        className="sp-list"
         aria-label="Branches"
         aria-busy={pending !== null || undefined}
         hidden={shown.length === 0 && !canCreate}
       >
         {canCreate && (
           <li>
-            <button
-              type="button"
-              className="git-row git-link branch-row"
+            <BranchRow
+              icon="add"
+              name={`Create branch “${needle}”`}
+              end={pending === needle ? "Creating…" : `from ${from}`}
               disabled={busy}
               onClick={() => void pick(needle, true)}
-            >
-              <span className="git-title trunc">Create branch “{needle}”</span>
-              <span className="git-meta">
-                {pending === needle ? "Creating…" : `from ${list.current ?? "this commit"}`}
-              </span>
-            </button>
+            />
           </li>
         )}
         {shown.map((b) => (
           <li key={b.name}>
-            <button
-              type="button"
-              className="git-row git-link branch-row"
-              aria-current={b.current || undefined}
-              disabled={b.current || busy}
-              title={b.worktree ? `Checked out in ${b.worktree}` : b.name}
-              onClick={() => void pick(b.name, false)}
-            >
-              <span className="git-title trunc">{b.name}</span>
-              <span className="git-meta">
-                {pending === b.name
+            <BranchRow
+              icon={b.current ? "check" : "branch"}
+              name={b.name}
+              detail={b === target && !locked ? returnDetail : null}
+              end={
+                pending === b.name
                   ? "Switching…"
                   : b === target
                     ? returnLabel
                     : b.current
                       ? "Current"
                       : b.worktree
-                        ? "Open in another folder"
-                        : lastCommitLabel(b.updatedAt, now)}
-              </span>
-            </button>
+                        ? "Open worktree"
+                        : lastCommitLabel(b.updatedAt, now)
+              }
+              aria-current={b.current || undefined}
+              disabled={b.current || busy}
+              title={b.worktree ? `Checked out in ${b.worktree}` : b.name}
+              onClick={() => void pick(b.name, false)}
+            />
           </li>
         ))}
       </ul>
-      {shown.length === 0 && !canCreate && <p className="deck-note">No branches match.</p>}
+      {shown.length === 0 && !canCreate && <p className="sp-empty">No branches match.</p>}
+      {/* Under the list: above it, a failure would push another branch under the pointer. */}
+      {error && (
+        <p className="sp-empty" role="alert">
+          {error}
+        </p>
+      )}
+      {makesWorktree && !locked && list.setup && (
+        <p className="sp-empty branch-setup">
+          A new worktree runs <code>{list.setup}</code> first.
+        </p>
+      )}
     </div>
+  );
+}
+
+/** The Git panel's row (`sp-row`), as a branch: what picking it does sits beside the name. */
+function BranchRow({
+  icon,
+  name,
+  detail = null,
+  end,
+  ...button
+}: {
+  icon: IconName;
+  name: string;
+  detail?: string | null;
+  end: string;
+} & ButtonHTMLAttributes<HTMLButtonElement>): React.ReactElement {
+  return (
+    <button type="button" className="sp-row" data-dust="" {...button}>
+      <span className="sp-row-icon">
+        <Icon name={icon} size={14} />
+      </span>
+      <span className="sp-row-text">
+        <span className="sp-row-name">{name}</span>
+        {detail && <span className="sp-row-detail">{detail}</span>}
+      </span>
+      <span className="sp-row-end">{end}</span>
+    </button>
   );
 }

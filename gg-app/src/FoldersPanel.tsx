@@ -3,7 +3,7 @@ import "./SidePanel.css";
 
 /**
  * The folders added with "Add folder", one 28px row each (name, then the
- * folder it sits in), with a key to drop it again on hover or focus.
+ * folder it sits in), with a key to drop it again.
  * Opened by "Remove folder" in the More panel.
  */
 export function FoldersPanel({
@@ -18,7 +18,7 @@ export function FoldersPanel({
 }): React.ReactElement {
   if (roots.length === 0) return <p className="deck-note">No folders added.</p>;
   return (
-    <ul className="sp-list folders-list" aria-label="Added folders">
+    <ul className="sp-list tool-list" aria-label="Added folders">
       {roots.map((root) => {
         const trimmed = root.replace(/[\\/]+$/, "");
         const name = trimmed.split(/[\\/]/).filter(Boolean).pop() ?? root;

@@ -16,10 +16,12 @@ const scrollToDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype
 
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
+  stubMotionQuery();
 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   clearMocks();
   localStorage.clear();
   clearPreviews();
@@ -78,7 +80,8 @@ function openSession(answer: (command: string, args: unknown) => unknown = () =>
   });
 }
 
-/** A working window draws its beam, which asks for the motion preference (jsdom has none). */
+/** The message box's beam asks for the motion preference (jsdom has none): at once in a working
+    window, after 2s in any other, which a loaded machine reaches. */
 function stubMotionQuery(): void {
   vi.stubGlobal(
     "matchMedia",
@@ -90,9 +93,6 @@ function stubMotionQuery(): void {
       removeListener: () => {},
     })),
   );
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
 }
 
 function sessionEvents(): Parameters<typeof agent.subscribe>[0] {
@@ -185,7 +185,6 @@ describe("opening a session", () => {
   });
 
   it("restores the task list with the first rows and hands the expanded list to the live run", async () => {
-    stubMotionQuery();
     const sessionPath = "/s/task.jsonl";
     const history = [row("Repair the sidebar")];
     const startedAt = Date.now() - 90_000;
@@ -224,7 +223,6 @@ describe("opening a session", () => {
   });
 
   it("opens to the latest five calls from the first preview and keeps them through load", async () => {
-    stubMotionQuery();
     const sessionPath = "/s/many-tools.jsonl";
     const startedAt = Date.now() - 90_000;
     const runProgress = { startedAt, updates: [{ at: startedAt, now: "Testing the changes" }] };
@@ -270,7 +268,6 @@ describe("opening a session", () => {
   it.each(["running", "between calls", "ended during load"])(
     "gives a running preview one time lane and keeps its command group live (%s)",
     async (phase) => {
-      stubMotionQuery();
       const sessionPath = "/s/commands.jsonl";
       const startedAt = Date.now() - 90_000;
       const runProgress = { startedAt, updates: [{ at: startedAt, now: "Checking the build" }] };
@@ -379,7 +376,6 @@ describe("opening a session", () => {
   });
 
   it("does not replace a live reply when a slow preview arrives", async () => {
-    stubMotionQuery();
     let preview!: () => void;
     openSession((command) => {
       if (command === "window_restore_target") return { ...state, sessionPath: "/s/live.jsonl" };
@@ -650,7 +646,6 @@ describe("reopening a long conversation", () => {
 
 describe("switching back to a session mid-run", () => {
   it("shows its run's time, step and plan from the state it fetches", async () => {
-    stubMotionQuery();
     // Regression: the stream's `ready` frame landed before the switch cleared
     // the window, so plan steps, tokens, elapsed time and "Working…" vanished.
     const working = {
@@ -730,7 +725,6 @@ describe("switching sessions", () => {
   // Regression: coming from a working session marked the next one ✓ (a run
   // "finished" as the flag fell), and a stopped run's ✗ followed you too.
   it("reports the opened session as idle, not as a run that just finished", async () => {
-    stubMotionQuery();
     let current: AgentState = { ...state, running: true, runState: "running" };
     const reports: Array<{ status: string; sessionPath: string | null }> = [];
     openSession((command, args) => {
@@ -911,7 +905,6 @@ describe("while a session switch lands", () => {
   it.each([true, false])(
     "keeps the empty prompt steady and inactive during a switch (running: %s)",
     async (running) => {
-      stubMotionQuery();
       setDoubleCheck(true);
       onTestFinished(() => setDoubleCheck(false));
       const action = vi.fn(() => null);
@@ -957,7 +950,6 @@ describe("while a session switch lands", () => {
     ["kenRunning", "Stop Ken"],
     ["reviewPending", "Stop the run"],
   ])("shows the right inert Stop action while %s history loads", async (activity, title) => {
-    stubMotionQuery();
     setDoubleCheck(true);
     onTestFinished(() => setDoubleCheck(false));
     const cancel = vi.fn(() => null);
@@ -1072,7 +1064,6 @@ describe("while a session switch lands", () => {
   });
 
   it("does not replace the new draft with an enhancement from the session just left", async () => {
-    stubMotionQuery();
     let finish!: () => void;
     vi.spyOn(agent, "enhancePrompt").mockImplementation(
       () =>
@@ -1448,7 +1439,6 @@ describe("while a session switch lands", () => {
   );
 
   it("shows a working session's status with its title, not a second paint after it loads", async () => {
-    stubMotionQuery();
     setDoubleCheck(true);
     onTestFinished(() => setDoubleCheck(false));
     const target = { cwd: "/p/beta", sessionPath: "/s/b1.jsonl" };
@@ -1604,7 +1594,6 @@ describe("while a session switch lands", () => {
   it.each([true, false])(
     "shows task progress before selection completes (prefetched: %s)",
     async (warm) => {
-      stubMotionQuery();
       twoProjects((command, args) => {
         if (command === "agent_state")
           return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };

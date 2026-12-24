@@ -14,6 +14,7 @@ import {
   type SidecarEvent,
 } from "./agent";
 import { MemoryModal } from "./MemoryModal";
+import { EmbeddedModal } from "./modal-embed";
 
 let eventHandler: ((event: SidecarEvent) => void) | undefined;
 
@@ -86,34 +87,43 @@ describe("MemoryModal", () => {
     render(<MemoryModal onClose={vi.fn()} />);
 
     expect(await screen.findByText("Ken prefers concise, scannable answers.")).toBeDefined();
-    const title = document.querySelector(".memory-modal-title");
-    expect(title?.textContent).toContain("Brain");
-    expect(title?.querySelector("small")?.textContent).toBe("1");
-    expect(screen.getByRole("tab", { name: "Memories" }).getAttribute("aria-selected")).toBe(
+    expect(screen.getByRole("tab", { name: "Memories, 1" }).getAttribute("aria-selected")).toBe(
       "true",
     );
-    expect(screen.getByRole("tab", { name: "Jiwa" }).getAttribute("aria-selected")).toBe("false");
-    expect(screen.getByText("preference")).toBeDefined();
-    expect(screen.getByLabelText("Importance 5 of 5")).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Jiwa, 1" }).getAttribute("aria-selected")).toBe(
+      "false",
+    );
+    expect(screen.getByText(/^Preference · Importance 5 of 5 · Updated .*2026/)).toBeDefined();
   });
 
-  it("switches the table and total count to Jiwa by click or arrow key", async () => {
+  it("draws its tabs in the deck, where a panel's own title is only read out", async () => {
+    render(
+      <EmbeddedModal>
+        <MemoryModal onClose={vi.fn()} />
+      </EmbeddedModal>,
+    );
+    await screen.findByText("Ken prefers concise, scannable answers.");
+    for (const tab of screen.getAllByRole("tab")) expect(tab.closest(".sr-only")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /^Jiwa/ }));
+    expect(await screen.findByText("Call yourself Blargo in chat.")).toBeDefined();
+  });
+
+  it("switches the list to Jiwa by click or arrow key", async () => {
     render(<MemoryModal onClose={vi.fn()} />);
     await screen.findByText("Ken prefers concise, scannable answers.");
-    const memoriesTab = screen.getByRole("tab", { name: "Memories" });
+    const memoriesTab = screen.getByRole("tab", { name: "Memories, 1" });
 
     fireEvent.keyDown(memoriesTab, { key: "ArrowRight" });
 
     expect(await screen.findByText("Call yourself Blargo in chat.")).toBeDefined();
-    expect(screen.getByRole("columnheader", { name: "Instruction" })).toBeDefined();
-    expect(screen.getByRole("tab", { name: "Jiwa" }).getAttribute("aria-selected")).toBe("true");
-    expect(document.querySelector(".memory-modal-title small")?.textContent).toBe("1");
+    expect(screen.getByRole("list", { name: "Jiwa" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Jiwa, 1" }).getAttribute("aria-selected")).toBe("true");
   });
 
-  it("deletes exactly one entry from the active table", async () => {
+  it("deletes exactly one entry from the active list", async () => {
     render(<MemoryModal onClose={vi.fn()} />);
     await screen.findByText("Ken prefers concise, scannable answers.");
-    fireEvent.click(screen.getByRole("tab", { name: "Jiwa" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Jiwa/ }));
     const button = await screen.findByRole("button", {
       name: "Delete Jiwa instruction: Call yourself Blargo in chat.",
     });
@@ -123,10 +133,10 @@ describe("MemoryModal", () => {
     await waitFor(() => expect(deleteJiwaMock).toHaveBeenCalledWith("jiwa-1"));
     expect(deleteMemoryMock).not.toHaveBeenCalled();
     expect(await screen.findByText("No Jiwa instructions yet.")).toBeDefined();
-    expect(document.querySelector(".memory-modal-title small")?.textContent).toBe("0");
+    expect(screen.getByRole("tab", { name: "Jiwa, 0" })).toBeDefined();
   });
 
-  it("renders a load error for the active table", async () => {
+  it("renders a load error for the active list", async () => {
     listMemoriesMock.mockRejectedValue(new Error("daemon unavailable"));
     render(<MemoryModal onClose={vi.fn()} />);
     expect((await screen.findByRole("alert")).textContent).toContain(
@@ -134,7 +144,7 @@ describe("MemoryModal", () => {
     );
   });
 
-  it("refreshes each table from its matching change event", async () => {
+  it("refreshes each list from its matching change event", async () => {
     const refreshedMemories: MemorySnapshot = {
       ...populatedMemories,
       memories: [
@@ -168,12 +178,12 @@ describe("MemoryModal", () => {
 
     eventHandler?.({ type: "memory_change", data: { count: 2 } });
     expect(await screen.findByText("Ken is building durable chat memory.")).toBeDefined();
-    expect(document.querySelector(".memory-modal-title small")?.textContent).toBe("2");
+    expect(screen.getByRole("tab", { name: "Memories, 2" })).toBeDefined();
 
     eventHandler?.({ type: "jiwa_change", data: { count: 2 } });
-    fireEvent.click(screen.getByRole("tab", { name: "Jiwa" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Jiwa/ }));
     expect(await screen.findByText("Never end with a generic offer to help.")).toBeDefined();
-    expect(document.querySelector(".memory-modal-title small")?.textContent).toBe("2");
+    expect(screen.getByRole("tab", { name: "Jiwa, 2" })).toBeDefined();
     expect(isMemoryChangeEventMock).toHaveBeenCalled();
     expect(isJiwaChangeEventMock).toHaveBeenCalled();
     expect(subscribeMock).toHaveBeenCalledOnce();

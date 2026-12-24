@@ -292,8 +292,96 @@ button.sp-row {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.git-pane-branches {
-  padding: var(--space-3) var(--space-6) var(--space-4);
+/* Branches: the filter and the worktree choice hold still; only the list scrolls. */
+.git-pane-branches,
+.branch-picker {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  min-height: 0;
+}
+.branch-picker > * {
+  flex: none;
+}
+.branch-picker > .sp-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.branch-picker > .sp-list:has(> :nth-child(4)) {
+  min-height: 90px;
+}
+.branch-picker .branch-filter {
+  width: auto;
+  margin: var(--space-2) var(--space-6) var(--space-4);
+}
+.branch-placement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: 0 var(--space-6) var(--space-4);
+}
+.branch-placement .sp-meta {
+  padding-left: var(--space-1);
+}
+.branch-placement .cs-choice {
+  flex-wrap: nowrap;
+  gap: 1px;
+  padding: var(--space-1);
+  border-radius: var(--radius-button);
+  background: var(--well);
+  color: var(--text);
+}
+.branch-placement .cs-choice .cs-pill {
+  height: 24px;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+.branch-placement .cs-choice .cs-pill:hover {
+  background: rgb(var(--ink-rgb) / 0.05);
+  color: var(--text);
+}
+.branch-placement .cs-choice .cs-pill[aria-checked="true"] {
+  background: var(--wash-strong);
+  color: var(--text);
+}
+.branch-picker .sp-row:disabled {
+  background: transparent;
+  color: var(--text-muted);
+  cursor: default;
+}
+.branch-picker .sp-row[aria-current] {
+  background: var(--wash-strong);
+  color: var(--text);
+}
+.branch-picker .sp-row[aria-current] :is(.sp-row-icon, .sp-row-end) {
+  color: var(--text-secondary);
+}
+/* What picking the branch does is never cut off: that row grows instead. */
+.studio-win .git-pane .branch-picker .sp-row:has(.sp-row-detail) {
+  height: auto;
+  min-height: 30px;
+  padding-block: var(--space-2);
+}
+.branch-picker .sp-row-text:has(.sp-row-detail) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.branch-picker .sp-empty {
+  padding-inline: var(--space-7);
+  overflow-wrap: anywhere;
+}
+.branch-picker .sp-empty[role="alert"] {
+  color: var(--text);
+}
+.branch-setup code {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
 }
 .git-pane .chat-head-ci {
   align-items: center;
@@ -307,12 +395,68 @@ button.sp-row {
   padding: var(--space-3) var(--space-6);
 }
 
-/* ── Added folders: rows edge to edge in the tool's body ── */
-.folders-list {
+/* ── Lists in the deck's tools (Added folders, Brain): rows edge to edge, their
+   bin key always in view, since removing is what the list is for ── */
+.tool-list {
   margin: calc(var(--space-2) - var(--tool-pad-top, 0px)) calc(-1 * var(--tool-pad-x, 0px)) 0;
 }
-.folders-list .sp-row {
+.tool-list .sp-row {
   padding: 0 var(--space-4) 0 var(--space-6);
+}
+.tool-list .sp-row-acts {
+  opacity: 1;
+}
+
+/* ── Brain: the tabs hold still (ChecklistScreen.css), the entries scroll ── */
+.tool-body:has(> .memory-modal) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.tool-body > .memory-modal {
+  flex: 1 1 auto;
+  gap: 0;
+  min-height: 0;
+}
+.brain-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-bottom: var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.brain-scroll:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.brain-scroll .rows-skeleton-wrap {
+  padding: var(--space-3) var(--space-6);
+}
+.brain-scroll .sp-empty p {
+  margin: 0 0 var(--space-4);
+  overflow-wrap: anywhere;
+}
+.brain-list {
+  margin: 0;
+}
+.brain-list .sp-row {
+  height: auto;
+  padding-block: var(--space-3);
+}
+/* A memory is a sentence or a paragraph: it wraps, with its facts under it. */
+.brain-list .sp-row-text {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.brain-list .sp-row-name {
+  display: block;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.brain-list .sp-row-detail {
+  display: block;
+  margin: var(--space-1) 0 0;
 }
 
 /* The + shares the track, not the tab order or arrow-key navigation. */

@@ -14,6 +14,7 @@ const scrollToDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype
 
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
+  stubMatchMedia();
 });
 afterEach(() => {
   cleanup();
@@ -88,7 +89,8 @@ const sessionLoaded = (): Promise<void> =>
   );
 // Mode switches under a loaded machine (the whole workspace's tests at once) outlast the 1s default.
 const slow = { timeout: 5_000 };
-// jsdom has no matchMedia; the message box's beam reads it once the box has been up 2s.
+// jsdom has no matchMedia; the message box's beam reads it once the box has been up 2s,
+// which any test can reach on a loaded machine.
 const stubMatchMedia = (): void => {
   vi.stubGlobal("matchMedia", (media: string) => ({
     matches: false,
@@ -871,7 +873,6 @@ describe("the rail's Play key", () => {
     ["Code", "GG Coder", vi.fn()],
   ] as const)("changes the logo once from %s to Play and back", async (from, name, restore) => {
     openCodeSession();
-    stubMatchMedia();
     if (!restore) vi.spyOn(agent, "restoreTarget").mockResolvedValue(null);
     localStorage.setItem("gg.play.last", "older");
     vi.spyOn(agent, "getPlayState").mockResolvedValue({
@@ -902,7 +903,6 @@ describe("the rail's Play key", () => {
 
   it("changes the logo once from Play to a fresh chat or video", async () => {
     const state = openCodeSession();
-    stubMatchMedia();
     localStorage.setItem("gg.play.last", "older");
     vi.spyOn(agent, "getPlayState").mockResolvedValue({
       channels: [channel("older", "2026-12-01")],
@@ -1117,7 +1117,6 @@ describe("Home", () => {
 
   it("changes the logo once per mode switch, straight from one name to the next", async () => {
     const state = openCodeSession();
-    stubMatchMedia();
     vi.spyOn(agent, "restoreTarget").mockResolvedValue(null);
     vi.spyOn(agent, "selectWorkspace").mockImplementation(async (mode, cwd) => {
       state.mode = mode;

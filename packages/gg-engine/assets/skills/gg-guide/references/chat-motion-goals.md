@@ -49,7 +49,7 @@ What does Chat remember?
 How do I view or delete memories?
 
 - In a chat, open the **More** panel from the window's bottom bar and click **Brain**.
-- The **Brain** window has two tabs, **Memories** and **Jiwa**. Each tab is a table showing the entry, its **Category**, its **Importance** (1 to 5) and when it was last **Updated**.
+- The **Brain** panel has two tabs, **Memories** and **Jiwa**, each with its count. Every entry shows its category, its importance (1 to 5) and when it was last updated under the text.
 - To delete an entry, click the bin icon on its row. An empty tab says **No durable memories yet.** or **No Jiwa instructions yet.**
 - Memories are stored in `~/.gg/chat-memories.json` and Jiwa in `~/.gg/chat-jiwa.json`.
 

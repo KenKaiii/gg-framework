@@ -19,6 +19,8 @@ export interface SettingsTab<Id extends string> {
   id: Id;
   label: string;
   icon: IconName;
+  /** A count after the label; leave out for none. */
+  count?: number;
 }
 
 interface Props<Id extends string> {
@@ -326,7 +328,7 @@ export function SettingsTabBar<Id extends string>({
               className={active ? "settings-tab is-active" : "settings-tab"}
               data-tab-id={tab.id}
               id={`${tabIdPrefix}-${tab.id}`}
-              aria-label={tab.label}
+              aria-label={tab.count === undefined ? tab.label : `${tab.label}, ${tab.count}`}
               aria-selected={active}
               aria-controls={panelId}
               tabIndex={active ? 0 : -1}
@@ -339,6 +341,7 @@ export function SettingsTabBar<Id extends string>({
               <span className="settings-tab-label">
                 <span className="settings-tab-label-text">{tab.label}</span>
               </span>
+              {tab.count !== undefined && <span className="settings-tab-n">{tab.count}</span>}
             </button>
           );
         })}

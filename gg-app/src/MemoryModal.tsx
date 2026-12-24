@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Icon } from "./Icon";
 import {
   deleteJiwa,
@@ -14,8 +14,10 @@ import {
   type MemorySnapshot,
 } from "./agent";
 import { Modal } from "./Modal";
-import { Pill, SetActions, SetNote } from "./settings-ui";
-import { ListSkeleton } from "./Skeleton";
+import { Pill } from "./settings-ui";
+import { SettingsTabBar } from "./SettingsTabBar";
+import { RowsSkeleton } from "./Skeleton";
+import "./SidePanel.css";
 
 interface Props {
   onClose: () => void;
@@ -33,6 +35,11 @@ function updatedLabel(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
 }
 
+function entryDetail(entry: BrainEntry): string {
+  const category = entry.category.charAt(0).toUpperCase() + entry.category.slice(1);
+  return `${category} · Importance ${entry.importance} of 5 · Updated ${updatedLabel(entry.updatedAt)}`;
+}
+
 export function MemoryModal({ onClose }: Props): React.ReactElement {
   const [activeTab, setActiveTab] = useState<BrainTab>("memories");
   const [memories, setMemories] = useState<MemorySnapshot>(EMPTY_MEMORY_SNAPSHOT);
@@ -46,8 +53,6 @@ export function MemoryModal({ onClose }: Props): React.ReactElement {
     jiwa: null,
   });
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
-  const memoryTabRef = useRef<HTMLButtonElement>(null);
-  const jiwaTabRef = useRef<HTMLButtonElement>(null);
 
   const refreshMemories = useCallback(async (): Promise<void> => {
     try {
@@ -103,138 +108,85 @@ export function MemoryModal({ onClose }: Props): React.ReactElement {
     }
   }, []);
 
-  const selectTab = useCallback((tab: BrainTab, focus = false): void => {
-    setActiveTab(tab);
-    if (focus) {
-      const target = tab === "memories" ? memoryTabRef.current : jiwaTabRef.current;
-      target?.focus();
-    }
-  }, []);
-
-  const onTabKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLButtonElement>): void => {
-      let next: BrainTab | null = null;
-      if (event.key === "ArrowLeft" || event.key === "Home") next = "memories";
-      if (event.key === "ArrowRight" || event.key === "End") next = "jiwa";
-      if (!next) return;
-      event.preventDefault();
-      selectTab(next, true);
-    },
-    [selectTab],
-  );
-
   const entries: BrainEntry[] = activeTab === "memories" ? memories.memories : jiwa.jiwa;
   const label = activeTab === "memories" ? "memories" : "Jiwa";
-  const entryLabel = activeTab === "memories" ? "Memory" : "Instruction";
   const error = errors[activeTab];
   const isLoading = loading[activeTab];
 
   return (
-    <Modal
-      title={
-        <span className="memory-modal-title">
-          <span>Brain</span>
-          {!isLoading && <small>{entries.length}</small>}
-          <span className="brain-tabs" role="tablist" aria-label="Brain contents">
-            <button
-              ref={memoryTabRef}
-              id="brain-tab-memories"
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "memories"}
-              aria-controls="brain-panel"
-              tabIndex={activeTab === "memories" ? 0 : -1}
-              onClick={() => selectTab("memories")}
-              onKeyDown={onTabKeyDown}
-            >
-              Memories
-            </button>
-            <button
-              ref={jiwaTabRef}
-              id="brain-tab-jiwa"
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "jiwa"}
-              aria-controls="brain-panel"
-              tabIndex={activeTab === "jiwa" ? 0 : -1}
-              onClick={() => selectTab("jiwa")}
-              onKeyDown={onTabKeyDown}
-            >
-              Jiwa
-            </button>
-          </span>
-        </span>
-      }
-      onClose={onClose}
-      className="memory-modal"
-    >
+    <Modal title="Brain" onClose={onClose} className="memory-modal">
+      <SettingsTabBar
+        tabs={[
+          {
+            id: "memories",
+            label: "Memories",
+            icon: "list",
+            count: loading.memories || errors.memories ? undefined : memories.memories.length,
+          },
+          {
+            id: "jiwa",
+            label: "Jiwa",
+            icon: "prompt",
+            count: loading.jiwa || errors.jiwa ? undefined : jiwa.jiwa.length,
+          },
+        ]}
+        selected={activeTab}
+        onSelect={setActiveTab}
+        panelId="brain-panel"
+        label="Brain contents"
+        tabIdPrefix="brain-tab"
+      />
       <div
         id="brain-panel"
-        className="memory-table-wrap"
+        className="brain-scroll"
         role="tabpanel"
         aria-labelledby={`brain-tab-${activeTab}`}
+        tabIndex={0}
+        key={activeTab}
       >
         {isLoading ? (
-          <ListSkeleton rows={4} />
+          <RowsSkeleton rows={4} label={`Reading ${label}…`} />
         ) : error ? (
-          <>
-            <SetNote tone="bad">
+          <div className="sp-empty" role="alert">
+            <p>
               Couldn't load {label}: {error}
-            </SetNote>
-            <SetActions>
-              <Pill
-                onClick={() => void (activeTab === "memories" ? refreshMemories() : refreshJiwa())}
-              >
-                Try again
-              </Pill>
-            </SetActions>
-          </>
+            </p>
+            <Pill
+              onClick={() => void (activeTab === "memories" ? refreshMemories() : refreshJiwa())}
+            >
+              Try again
+            </Pill>
+          </div>
         ) : entries.length === 0 ? (
-          <SetNote>
+          <p className="sp-empty">
             {activeTab === "memories" ? "No durable memories yet." : "No Jiwa instructions yet."}
-          </SetNote>
+          </p>
         ) : (
-          <table className="memory-table">
-            <thead>
-              <tr>
-                <th>{entryLabel}</th>
-                <th>Category</th>
-                <th>Importance</th>
-                <th>Updated</th>
-                <th>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((entry) => (
-                <tr key={entry.id}>
-                  <td className="memory-table-text">{entry.text}</td>
-                  <td>
-                    <span className="memory-category">{entry.category}</span>
-                  </td>
-                  <td
-                    className="memory-importance"
-                    aria-label={`Importance ${entry.importance} of 5`}
-                  >
-                    {entry.importance} / 5
-                  </td>
-                  <td className="memory-updated">{updatedLabel(entry.updatedAt)}</td>
-                  <td className="memory-delete-cell">
-                    <Pill
-                      className="icon"
+          <ul className="sp-list tool-list brain-list" aria-label={label}>
+            {entries.map((entry) => (
+              <li key={entry.id}>
+                <div className="sp-row">
+                  <span className="sp-row-text">
+                    <span className="sp-row-name">{entry.text}</span>
+                    {/* ui-design: keep middot-join — the app's readout style (Checklist, Git panel). */}
+                    <span className="sp-row-detail">{entryDetail(entry)}</span>
+                  </span>
+                  <span className="sp-row-acts">
+                    <button
+                      type="button"
+                      className="key sp-icon"
                       aria-label={`Delete ${activeTab === "memories" ? "memory" : "Jiwa instruction"}: ${entry.text}`}
                       title={activeTab === "memories" ? "Delete memory" : "Delete Jiwa instruction"}
                       disabled={deletingKey === `${activeTab}:${entry.id}`}
                       onClick={() => void remove(activeTab, entry)}
                     >
-                      <Icon name="trash" />
-                    </Pill>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                      <Icon name="trash" size={14} />
+                    </button>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </Modal>

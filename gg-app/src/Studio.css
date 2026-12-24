@@ -4697,12 +4697,6 @@ textarea.modal-input {
   box-shadow: none;
   caret-color: var(--bright);
 }
-.memory-modal-title small {
-  font-size: var(--fs-sm);
-  font-weight: 400;
-  color: var(--text-dim);
-}
-
 /* A dialog's leading action (Disconnect, Add endpoint) sits apart, on the left. */
 .cs-form-actions > .lead {
   margin-right: auto;
@@ -4751,7 +4745,6 @@ textarea.modal-input {
    Workers): Choice pills in a row, labels always shown, the chosen one
    held in a wash. No well, no raised key, no travelling slab. ── */
 .settings-tabs,
-.brain-tabs,
 .goal-view-switch {
   gap: var(--space-3);
   height: auto;
@@ -4765,7 +4758,6 @@ textarea.modal-input {
   display: none;
 }
 .settings-tab,
-.brain-tabs button,
 .goal-view-switch .key {
   height: 30px;
   padding: 0 var(--space-6);
@@ -4779,14 +4771,11 @@ textarea.modal-input {
   line-height: 1.25;
 }
 .settings-tab:hover:not(.is-active),
-.brain-tabs button:hover:not([aria-selected="true"]):not([aria-pressed="true"]),
 .goal-view-switch .key:hover:not([aria-pressed="true"]) {
   background: var(--wash);
   color: var(--text);
 }
 .settings-tab.is-active,
-.brain-tabs button[aria-selected="true"],
-.brain-tabs button[aria-pressed="true"],
 .goal-view-switch .key[aria-pressed="true"] {
   padding: 0 var(--space-6);
   background: var(--wash-strong);
@@ -4795,6 +4784,14 @@ textarea.modal-input {
 }
 .settings-tab-icon {
   display: none;
+}
+.settings-tab-n {
+  margin-left: var(--space-3);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.settings-tab.is-active .settings-tab-n {
+  color: var(--text-secondary);
 }
 .settings-tab-label {
   width: auto;

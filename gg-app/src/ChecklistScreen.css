@@ -169,7 +169,7 @@
   }
 }
 
-/* In the deck: the view tabs are a row of their own above the list, like the
+/* In the deck (Brain's tabs too): the view tabs are a row of their own above the list, like the
    Git panel's, on the panel's own surface; only the list below them scrolls. */
 .tool-body:has(> .checklist-screen) {
   display: flex;
@@ -181,13 +181,13 @@
   flex: 1 1 auto;
   min-height: 0;
 }
-.tool-body .checklist-screen .settings-tab-dock {
+.tool-body :is(.checklist-screen, .memory-modal) .settings-tab-dock {
   position: static;
   justify-content: flex-start;
   padding: var(--space-4) var(--tool-pad-x);
   pointer-events: auto;
 }
-.tool-body .checklist-screen .settings-tabs {
+.tool-body :is(.checklist-screen, .memory-modal) .settings-tabs {
   max-width: 100%;
   flex-wrap: wrap;
 }

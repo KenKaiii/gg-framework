@@ -167,7 +167,7 @@ describe("the side panel", () => {
       fireEvent.change(box, { target: { value: "Unsent message" } });
       fireEvent.click(await screen.findByRole("button", { name: /branch feature/ }));
       fireEvent.click(await screen.findByRole("tab", { name: "Branches" }));
-      const choice = await screen.findByRole("button", { name: /main.*Open in another folder/ });
+      const choice = await screen.findByRole("button", { name: /main.*Open worktree/ });
       const chat = document.querySelector<HTMLElement>(".transcript")!;
       const row = sessionPath && within(chat).getByText("A conversation to keep");
       chat.scrollTop = 82;
@@ -236,7 +236,7 @@ describe("the side panel", () => {
     expect(await screen.findByRole("tab", { name: "Branches", selected: true })).toBeTruthy();
     expect(await screen.findByText(/This folder stays on feature/)).toBeTruthy();
     const first = within(screen.getByRole("list", { name: "Branches" })).getAllByRole("button")[0]!;
-    expect(first.textContent).toContain("trunkOpen worktree");
+    expect(first.textContent).toMatch(/^trunk.*Open worktree$/);
     expect(pick).not.toHaveBeenCalled();
     fireEvent.click(first);
     await waitFor(() => expect(pick).toHaveBeenCalledWith("trunk", false, "existing"));
