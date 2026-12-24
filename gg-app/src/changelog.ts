@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.163.2",
+    date: "2026-12-24",
+    items: [
+      "Your `Brain` is fully back in chat. I fixed the missing `Memories` and `Jiwa` tabs, so you can flip between what I've remembered about you and how you like me to talk. Long memories read in full now, and every delete button is right where you can reach it.",
+      "Picking a branch feels calm now. I rebuilt `Branches` to match the rest of the side panel, with your current branch lit up and the search box staying put while you scroll. Sharing the folder with another window? Choose `Own worktree` or `This folder` with one click.",
+      "Dropping a folder you added is quicker. I made `Added folders` shrink to fit your list and kept the remove button in plain sight.",
+    ],
+  },
+  {
     version: "0.163.1",
     date: "2026-12-22",
     items: [
