@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.7.2
+
+### Patch Changes
+
+- Clearer messages when a branch can't be switched because other windows share the folder, and updated in-app guide pages for Branches, Brain and Added folders.
+  - @kenkaiiii/gg-ai@8.7.2
+  - @kenkaiiii/gg-agent@8.7.2
+  - @kenkaiiii/gg-core@8.7.2
+  - @kenkaiiii/gg-engine@8.7.2
+  - @kenkaiiii/gg-protocol@8.7.2
+
 ## 8.7.1
 
 ### Patch Changes
