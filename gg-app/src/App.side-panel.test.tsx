@@ -160,6 +160,10 @@ describe("the side panel", () => {
       render(<App />);
       const box = await screen.findByRole("combobox", {}, { timeout: APP_BOOT_MS });
       if (sessionPath) {
+        // Enter does nothing until the session is open; a slow machine shows the box first.
+        await waitFor(() =>
+          expect(screen.getByLabelText("Readouts").hasAttribute("inert")).toBe(false),
+        );
         fireEvent.change(box, { target: { value: "!pwd" } });
         fireEvent.keyDown(box, { key: "Enter" });
         expect(await screen.findByRole("button", { name: "Run once" })).toBeTruthy();
