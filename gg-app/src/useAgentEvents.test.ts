@@ -897,6 +897,37 @@ describe("useAgentEvents", () => {
     expect(getItems()).toMatchObject([{ kind: "compaction", status: "done", newCount: 3 }]);
   });
 
+  it("closes a background compaction that ends after the next message started a run", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("compaction_start", { messageCount: 40 }));
+      hook.result.current.handleEvent(ev("run_start", {}));
+      hook.result.current.handleEvent(ev("compaction_end", { compacted: true, newCount: 3 }));
+    });
+    expect(getItems()).toMatchObject([{ kind: "compaction", status: "done", newCount: 3 }]);
+  });
+
+  it("ignores a state read that still says compacting after the stream said it ended", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("compaction_end", { compacted: true, newCount: 3 }));
+      hook.result.current.handleEvent(
+        ev("ready", { running: true, compacting: true, fromState: true }),
+      );
+    });
+    expect(getItems()).toEqual([]);
+  });
+
+  it("shows the next session's compaction after leaving one mid-compaction", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("compaction_start", { messageCount: 40 }));
+      hook.result.current.forgetCompaction();
+      hook.result.current.handleEvent(ev("ready", { running: true, compacting: true }));
+    });
+    expect(getItems()).toHaveLength(2);
+  });
+
   it("gives each model turn's text its own bubble, but keeps an auto-continued reply in one", () => {
     const { hook, getItems } = setup();
     act(() => {

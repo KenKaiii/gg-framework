@@ -1339,6 +1339,36 @@ describe("while a session switch lands", () => {
     expect(bubble.isConnected).toBe(true);
   });
 
+  // Regression: the copy kept while a compaction ran put "A critter is…" back on every return.
+  it("doesn't bring back a compaction's notice on returning to a session it finished in", async () => {
+    let open = "/notice/a1.jsonl";
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        open = (args as { sessionPath: string }).sessionPath;
+        return null;
+      }
+      const alpha = open === "/notice/a1.jsonl";
+      if (command === "agent_state")
+        return { ...state, cwd: alpha ? "/p/alpha" : "/p/beta", sessionPath: open };
+      if (command === "agent_history")
+        return { history: [row(alpha ? "alpha question" : "beta question")] };
+      return undefined;
+    }, "/notice");
+    const send = sessionEvents();
+    render(<App />);
+    const bubble = (text: string) => screen.findByText(text, { selector: ".user-msg" });
+    await bubble("alpha question");
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    act(() => send({ type: "compaction_start", data: { messageCount: 40 } }));
+    await screen.findByText(/^A critter is/);
+
+    fireEvent.click(sidebarRow("Beta work"));
+    await bubble("beta question");
+    fireEvent.click(sidebarRow("Alpha one"));
+    await bubble("alpha question");
+    expect(screen.queryByText(/^A critter is/)).toBeNull();
+  });
+
   it("paints the chosen sand on click and keeps it mounted through the session load", async () => {
     let selected = false;
     let finish!: () => void;

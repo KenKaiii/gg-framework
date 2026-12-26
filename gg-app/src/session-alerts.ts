@@ -8,7 +8,7 @@ import type {
 import { sessionKey } from "./session-marks";
 import { STATUS_WORD } from "./StatusGlyph";
 import { needsYou } from "./session-status";
-import { sessionPresence, type SessionPresence } from "./session-unread";
+import { movedFile, sessionPresence, type SessionPresence } from "./session-unread";
 
 /** "Finished" is only worth a banner after a run this long. */
 export const FINISHED_AFTER_MS = 60_000;
@@ -114,6 +114,7 @@ export function sessionAlerts(
     const after = next.presence.get(key);
     // Still working, or a window opened it: someone is (or will be) looking.
     if (after && (after.working || after.owner !== null)) continue;
+    if (!after && movedFile(before, next.presence)) continue;
     const bg = prev.background.find((b) => b.sessionPath && sessionKey(b.sessionPath) === key);
     if (after) {
       // Still held in the background, now waiting on the user (a plan, a question).

@@ -33,7 +33,7 @@ import {
   useSessionMarks,
   type SessionMarks,
 } from "./session-marks";
-import { useUnreadTracking } from "./session-unread";
+import { clearUnlisted, unreadKeys, useUnreadTracking } from "./session-unread";
 import { isWorking } from "./session-status";
 import {
   MAX_SIDEBAR_DEPTH,
@@ -44,8 +44,8 @@ import {
 } from "./sidebar-depth";
 import {
   applyContinuations,
+  atLatestFile,
   firstFile,
-  latestFile,
   useContinuations,
 } from "./session-continuations";
 import {
@@ -909,12 +909,10 @@ function continuedReports(
   continued: ReadonlyMap<string, string>,
 ) {
   if (!continued.size) return { live: windows, held: background, done: settled };
-  const latest = <T extends { sessionPath: string | null }>(x: T): T =>
-    x.sessionPath ? { ...x, sessionPath: latestFile(x.sessionPath, continued) } : x;
   return {
-    live: windows.map(latest),
-    held: background.map(latest),
-    done: settled.map((x) => ({ ...x, session: latest(x.session) })),
+    live: windows.map((w) => atLatestFile(w, continued)),
+    held: background.map((b) => atLatestFile(b, continued)),
+    done: settled.map((x) => ({ ...x, session: atLatestFile(x.session, continued) })),
   };
 }
 
@@ -1414,15 +1412,26 @@ const PREFETCH_VIEWS: readonly SidebarView[] = ["chat", "goal", "motion"];
 /** One mode's sidebar list from the agent: goals, or the chat/motion folder's sessions. */
 async function loadModeLists(view: SidebarView): Promise<ModeLists> {
   await waitForReady();
-  if (view === "goal") return { root: "", sessions: [], goals: await listGoals() };
+  const marked = unreadKeys();
+  if (view === "goal") {
+    const goals = await listGoals();
+    clearUnlisted(
+      view,
+      goals.flatMap((g) => g.latestSessionPath ?? []),
+      marked,
+    );
+    return { root: "", sessions: [], goals };
+  }
   const projects = (await getSettings())?.projectsRoot.trim() ?? "";
   if (!projects) throw new Error("Set a projects folder in Settings first.");
   const root = view === "motion" ? motionWorkspacePath(projects) : chatWorkspacePath(projects);
-  return {
-    root,
-    sessions: await listSessions(root, view === "motion" ? "motion" : "all"),
-    goals: [],
-  };
+  const sessions = await listSessions(root, view === "motion" ? "motion" : "all");
+  clearUnlisted(
+    view,
+    sessions.map((s) => s.path),
+    marked,
+  );
+  return { root, sessions, goals: [] };
 }
 
 /** Pure: two plain-data values with the same content. */

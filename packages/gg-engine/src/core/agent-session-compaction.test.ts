@@ -1617,6 +1617,26 @@ describe("AgentSession compaction events", () => {
     await session.dispose();
   });
 
+  it.each([true, false])("ends a failed compaction (transient: %s)", async (transient) => {
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system prompt",
+      transient,
+    });
+    await session.initialize();
+    compactMock.mockRejectedValue(new Error("summary unavailable"));
+    const events: unknown[] = [];
+    session.eventBus.on("compaction_end", (event) => events.push(event));
+
+    await expect(session.compact({ accessToken: "token" })).rejects.toThrow("summary unavailable");
+
+    expect(events).toEqual([{ compacted: false, originalCount: 1, newCount: 1 }]);
+    await session.dispose();
+  });
+
   it("emits query-selection token statistics when the compactor ran retrieval", async () => {
     const { AgentSession } = await import("./agent-session.js");
     const session = new AgentSession({

@@ -4082,6 +4082,15 @@ export class AgentSession {
     const originalCount = this.messages.length;
     const contextTokensBefore = estimateConversationTokens(this.messages);
     this.eventBus.emit("compaction_start", { messageCount: originalCount });
+    // Without an end, hosts keep showing it as under way.
+    const failed = (error: unknown): never => {
+      this.eventBus.emit("compaction_end", {
+        compacted: false,
+        originalCount,
+        newCount: this.messages.length,
+      });
+      throw error;
+    };
 
     let contextSelection: CompactionContextSelection | undefined;
     const runCompactor = async () => {
@@ -4105,7 +4114,7 @@ export class AgentSession {
 
     let finalCount = originalCount;
     if (this.opts.transient || !this.conversationId) {
-      const result = await runCompactor();
+      const result = await runCompactor().catch(failed);
       finalCount = result.result.newCount;
       this.messages = result.messages;
       this.lastCompactionCompacted = result.result.compacted;
@@ -4116,7 +4125,8 @@ export class AgentSession {
       }
     } else {
       const conversationId = this.conversationId;
-      await this.sessionManager.withCompactionLease(conversationId, compactionSignal, async () => {
+      const { sessionManager } = this;
+      const run = sessionManager.withCompactionLease(conversationId, compactionSignal, async () => {
         let sourceFingerprint = computeSourceFingerprint(this.messages);
         const canonicalPath = await this.sessionManager.resolveCanonicalSession(
           conversationId,
@@ -4202,6 +4212,7 @@ export class AgentSession {
           throw error;
         }
       });
+      await run.catch(failed);
     }
 
     if (this.lastCompactionCompacted) {

@@ -561,7 +561,8 @@ export async function runAgentHomeMode(options: AgentHomeModeOptions): Promise<v
     );
 
     unsubs.push(
-      bus.on("compaction_end", ({ originalCount, newCount }) => {
+      bus.on("compaction_end", ({ compacted, originalCount, newCount }) => {
+        if (!compacted) return;
         stream.token(`\n\u2713 **Compacted** ${originalCount} \u2192 ${newCount} messages\n`);
       }),
     );
