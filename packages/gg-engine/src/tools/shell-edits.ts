@@ -131,7 +131,10 @@ export function withShellEditTracking<T extends AgentTool>(
     // Checks compare the workspace themselves; crediting them with a file the
     // user saved meanwhile would mark their own result stale.
     const untracked =
-      background || isReadOnlyCommand(command) || check.accepted || check.snapshotEligible;
+      background ||
+      isReadOnlyCommand(command, { posixShell }) ||
+      check.accepted ||
+      check.snapshotEligible;
     const startedAt = Date.now();
     const result = await bash.execute(args, context);
     if (untracked) return result;

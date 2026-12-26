@@ -7,7 +7,7 @@ vi.mock("@kenkaiiii/gg-ai", async (importOriginal) => ({
   stream: (...args: unknown[]) => streamMock(...args),
 }));
 
-const { runChatGPTWebSearch, runSideWebSearch, SIDE_SEARCH_MODEL } =
+const { runChatGPTWebSearch, runSideWebSearch, runSideWebSearchViaClaudeCode, SIDE_SEARCH_MODEL } =
   await import("./side-web-search.js");
 const { createWebSearchTool } = await import("./web-search.js");
 
@@ -114,6 +114,60 @@ describe("runSideWebSearch", () => {
     ]);
 
     await expect(runSideWebSearch(request(), { apiKey: "k" })).rejects.toThrow("too_many_requests");
+  });
+});
+
+describe("runSideWebSearchViaClaudeCode", () => {
+  const search = (toolOutput: unknown) => {
+    const seen: { maxTurns?: number } = {};
+    const query = ({ options }: { options: { maxTurns?: number } }) => {
+      seen.maxTurns = options.maxTurns;
+      const replies = (async function* () {
+        yield {
+          type: "assistant",
+          parent_tool_use_id: null,
+          message: { content: [{ type: "text", text: "Let me look that up." }] },
+        };
+        yield { type: "user", tool_use_result: toolOutput };
+        yield {
+          type: "result",
+          subtype: "error_max_turns",
+          errors: [],
+          usage: { input_tokens: 5, output_tokens: 7 },
+        };
+      })();
+      return Object.assign(replies, { close: () => {} });
+    };
+    const result = runSideWebSearchViaClaudeCode(
+      {
+        query: "node lts",
+        maxResults: 5,
+        includeDomains: [],
+        excludeDomains: [],
+        signal: new AbortController().signal,
+      },
+      { executable: "/bin/claude", cwd: "/tmp", env: {}, query: query as never },
+    );
+    return { result, seen };
+  };
+
+  it("uses the summary the search already wrote instead of paying for a second turn", async () => {
+    const { result, seen } = search({
+      results: [
+        { content: [{ title: "Node 24", url: "https://nodejs.org/24" }] },
+        "Node 24 became LTS in October 2025.",
+      ],
+    });
+    const { text, usage: used } = await result;
+    expect(seen.maxTurns).toBe(1);
+    expect(text).toContain("1. [Node 24](https://nodejs.org/24)");
+    expect(text).toContain("Summary of the results:\nNode 24 became LTS in October 2025.");
+    expect(text).not.toContain("Let me look that up");
+    expect(used).toMatchObject({ inputTokens: 5, outputTokens: 7 });
+  });
+
+  it("throws when the search came back empty, so the tool can fall back", async () => {
+    await expect(search("Error: search unavailable").result).rejects.toThrow("no results");
   });
 });
 

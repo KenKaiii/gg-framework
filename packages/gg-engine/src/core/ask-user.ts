@@ -6,7 +6,10 @@
 import type { AnsweredQuestion } from "@kenkaiiii/gg-protocol";
 import type { ImageContent, TextContent, ToolResultContent, VideoContent } from "@kenkaiiii/gg-ai";
 
-export const ASK_USER_INTERACTIVE_DEADLINE_MS = 5 * 60_000;
+export const ASK_USER_INTERACTIVE_DEADLINE_MS = 30 * 60_000;
+
+/** Play coders work in the background, so a question must not hold up their job for long. */
+export const ASK_USER_PLAY_DEADLINE_MS = 5 * 60_000;
 
 /**
  * Soft deadline when nobody is watching — autopilot (Ken), task run-all
@@ -24,8 +27,9 @@ export const ASK_USER_TIMEOUT_MS = Math.max(
 );
 
 /** Pick the soft deadline for a run, by whether a human is likely watching. */
-export function askSoftDeadlineMs(unattended: boolean): number {
-  return unattended ? ASK_USER_UNATTENDED_DEADLINE_MS : ASK_USER_INTERACTIVE_DEADLINE_MS;
+export function askSoftDeadlineMs(unattended: boolean, play = false): number {
+  if (unattended) return ASK_USER_UNATTENDED_DEADLINE_MS;
+  return play ? ASK_USER_PLAY_DEADLINE_MS : ASK_USER_INTERACTIVE_DEADLINE_MS;
 }
 
 /** One selectable answer. `value` is what the agent gets back; `label` is UI. */

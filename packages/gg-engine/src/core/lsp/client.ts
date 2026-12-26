@@ -95,6 +95,25 @@ const ProjectInfoReply = z.object({
   success: z.literal(true),
   body: z.object({ configFileName: z.string(), languageServiceDisabled: z.boolean().optional() }),
 });
+const TsserverPosition = z.object({ line: z.number(), offset: z.number() });
+const TsserverDiagnosticsReply = z.object({
+  success: z.literal(true),
+  body: z.array(
+    z.object({
+      start: TsserverPosition,
+      end: TsserverPosition,
+      text: z.string(),
+      category: z.string(),
+      code: z.number().optional(),
+      source: z.string().optional(),
+    }),
+  ),
+});
+const TSSERVER_SEVERITY: Readonly<Record<string, number>> = {
+  warning: 2,
+  message: 3,
+  suggestion: 4,
+};
 const PARTIAL_REFERENCE_COVERAGE =
   "Reference coverage is partial: the configless project exceeded its indexing budget or could not be fully read. Use grep to check additional callers.";
 const SHUTDOWN_TIMEOUT_MS = 2000;
@@ -701,6 +720,13 @@ export class LspClient {
     const cancelPush = new AbortController();
     const push = this.waitForPublish(uri, timeoutMs, cancelPush.signal);
     if (!this.hasPullDiagnostics) {
+      const direct = this.spec.id === "typescript" ? await this.askTsserver(uri, timeoutMs) : null;
+      if (direct) {
+        cancelPush.abort();
+        if (this.documentVersion(uri) !== version) return null;
+        this.uncertainDiagnostics.delete(normalizeUri(uri));
+        return direct;
+      }
       const result = await push;
       if (result === null) this.uncertainDiagnostics.add(normalizeUri(uri));
       return this.documentVersion(uri) === version ? result : null;
@@ -802,6 +828,44 @@ export class LspClient {
       signal?.addEventListener("abort", onAbort, { once: true });
       this.waiters.push(waiter);
     });
+  }
+
+  /**
+   * Ask tsserver for its verdict on the synced text. typescript-language-server
+   * publishes nothing when a clean file stays clean, so waiting for a publish
+   * reported every such edit as a timeout. Null means "wait for the publish":
+   * older servers do not have the command.
+   */
+  private async askTsserver(uri: string, timeoutMs: number): Promise<LspDiagnostic[] | null> {
+    const ask = async (command: string): Promise<LspDiagnostic[]> => {
+      const reply = await this.conn.request(
+        "workspace/executeCommand",
+        {
+          command: "typescript.tsserverRequest",
+          arguments: [command, { file: fileURLToPath(uri) }, { executionTarget: 0 }],
+        },
+        timeoutMs,
+      );
+      return TsserverDiagnosticsReply.parse(reply).body.map((item) => ({
+        range: {
+          start: { line: item.start.line - 1, character: item.start.offset - 1 },
+          end: { line: item.end.line - 1, character: item.end.offset - 1 },
+        },
+        severity: TSSERVER_SEVERITY[item.category] ?? 1,
+        message: item.text,
+        source: item.source ?? "typescript",
+        code: item.code,
+      }));
+    };
+    try {
+      const found = await Promise.all([
+        ask("syntacticDiagnosticsSync"),
+        ask("semanticDiagnosticsSync"),
+      ]);
+      return found.flat();
+    } catch {
+      return null;
+    }
   }
 
   private async pullDiagnostics(

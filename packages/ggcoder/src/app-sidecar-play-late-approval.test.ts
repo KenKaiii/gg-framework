@@ -128,11 +128,11 @@ const playState = () => call<PlayStateBody>("GET", "/play");
 beforeEach(async () => {
   heard = [];
   bundle = await bundleFromSource(SIDECAR_SOURCE);
-  // The deadline is five minutes in the app.
+  // The deadline is five minutes in Play.
   const source = await fs.readFile(bundle, "utf8");
-  const deadline = /ASK_USER_INTERACTIVE_DEADLINE_MS = [^;]+;/g;
+  const deadline = /ASK_USER_PLAY_DEADLINE_MS = [^;]+;/g;
   expect(source.match(deadline)).toHaveLength(1);
-  await fs.writeFile(bundle, source.replace(deadline, "ASK_USER_INTERACTIVE_DEADLINE_MS = 500;"));
+  await fs.writeFile(bundle, source.replace(deadline, "ASK_USER_PLAY_DEADLINE_MS = 500;"));
 
   home = await fs.mkdtemp(path.join(os.tmpdir(), "gg-late-home-"));
   const work = path.join(home, "work");

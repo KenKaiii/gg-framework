@@ -102,6 +102,28 @@ describe("LspManager", () => {
     expect(outcome.kind).toBe("diagnostics");
   });
 
+  // typescript-language-server publishes nothing when a clean file stays clean,
+  // which used to report every follow-up edit of a clean file as a timeout.
+  it("asks tsserver directly, so re-editing a clean file is clean, not a timeout", async () => {
+    const manager = makeManager(fakeSpec(["--tsserver"], { id: "typescript" }), { warm: 1500 });
+    const filePath = path.join(tmpDir, "steady.fake");
+    const kinds: string[] = [];
+    for (const text of ["one\n", "one\ntwo\n", "one\nERROR\n", "one\nthree\n"]) {
+      kinds.push((await manager.diagnosticsAfterWriteDetailed(filePath, text)).kind);
+    }
+    expect(kinds).toEqual(["clean", "clean", "diagnostics", "clean"]);
+
+    const broken = await manager.diagnosticsAfterWrite(filePath, "fine\nhas ERROR here\n");
+    expect(broken).toContain("L2:5 fake error on line 2 (typescript)");
+  });
+
+  it("falls back to published diagnostics when the server has no tsserver command", async () => {
+    const manager = makeManager(fakeSpec([], { id: "typescript" }));
+    const filePath = path.join(tmpDir, "older.fake");
+    expect((await manager.diagnosticsAfterWriteDetailed(filePath, "fine\n")).kind).toBe("clean");
+    expect(await manager.diagnosticsAfterWrite(filePath, "ERROR\n")).toContain("fake error");
+  });
+
   it("records clean after indexing progress ends", async () => {
     const manager = makeManager(fakeSpec(["--progress-end"]));
     const outcome = await manager.diagnosticsAfterWriteDetailed(

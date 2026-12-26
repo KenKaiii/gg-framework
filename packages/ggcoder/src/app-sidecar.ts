@@ -1983,6 +1983,7 @@ async function createSession(
           taskRunAll ||
           scheduledRunActive ||
           (fixAll?.active() ?? false),
+        isPlaySession,
       ),
     onTimeout: (prompt) => {
       log("WARN", "app-sidecar", "ask_user deadline passed; agent proceeding", { id: prompt.id });

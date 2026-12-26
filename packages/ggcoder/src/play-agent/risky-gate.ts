@@ -1,7 +1,7 @@
 import type { AgentTool } from "@kenkaiiii/gg-agent";
 import type { PlayRiskyKind } from "@kenkaiiii/gg-protocol";
 import {
-  ASK_USER_TIMEOUT_MS,
+  ASK_USER_PLAY_DEADLINE_MS,
   type AskUserRequest,
   type AskUserResult,
   type LateAskAnswer,
@@ -77,7 +77,7 @@ export function createRiskyGate(deps: RiskyGateDeps): RiskyGate {
     return {
       ...tool,
       // Room for the user's answer on top of the tool's own time.
-      timeoutMs: (tool.timeoutMs ?? 300_000) + ASK_USER_TIMEOUT_MS + 30_000,
+      timeoutMs: (tool.timeoutMs ?? 300_000) + ASK_USER_PLAY_DEADLINE_MS + 30_000,
       execute: async (args, context) => {
         const run = () => calls.run(tool.name, args, () => tool.execute(args, context));
         const found = await calls.check(tool.name, args);
