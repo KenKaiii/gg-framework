@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.163.5",
+    date: "2026-12-27",
+    items: [
+      "Coming back to a chat feels right again. I fixed the little `critter` line that kept saying it was tidying up your chat long after it had finished. Now it does its job once and gets out of your way, even if you switched away halfway through.",
+      "When `GG Coder` says something finished, you can trust it. The dot on `Chat` now clears when you open what's new instead of hanging around forever, and a session that's only tidying itself up in the background no longer tells you it's `Done`.",
+      "Jump back to a chat that's still replying and you land right on its `latest messages`. No more old copy showing up first and then jumping.",
+    ],
+  },
+  {
     version: "0.163.4",
     date: "2026-12-27",
     items: [
