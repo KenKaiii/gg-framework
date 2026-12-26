@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.163.3",
+    date: "2026-12-26",
+    items: [
+      "Stepped away when a coder in `Play` asked to push or merge? Your yes still counts. I kept the question open under `Needs you` until that coder asks something else, so you can answer late. The coder picks the step back up without asking twice, and your captain hears how it went.",
+      "Long `Claude Code` runs finish properly now. I fixed a hang that could leave a run waiting forever once it had taken in more than `64` messages.",
+      "`GG Coder` takes it easier when you're not doing anything. I rebuilt the logo shimmer and the little working animations so an idle window does far less drawing. Same sparkle, less busywork for your machine.",
+    ],
+  },
+  {
     version: "0.163.2",
     date: "2026-12-24",
     items: [
