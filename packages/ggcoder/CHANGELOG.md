@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.7.5
+
+### Patch Changes
+
+- Fix compactions that fail never reporting that they ended, which left hosts showing them as still running, and stop the Telegram and agent-home modes announcing a skipped or failed compaction as done.
+  - @kenkaiiii/gg-ai@8.7.5
+  - @kenkaiiii/gg-agent@8.7.5
+  - @kenkaiiii/gg-core@8.7.5
+  - @kenkaiiii/gg-engine@8.7.5
+  - @kenkaiiii/gg-protocol@8.7.5
+
 ## 8.7.4
 
 ### Patch Changes
