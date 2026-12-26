@@ -335,11 +335,15 @@ export function askResultContent(
   return attachments.length > 0 ? [{ type: "text", text }, ...attachments] : text;
 }
 
+const LATE_ANSWER_NOTE =
+  "You asked this earlier and continued on an assumption. If this answer differs, " +
+  "adjust the affected work; if it matches, carry on.";
+
 /**
  * Frame a late answer as a message to the agent. It names the question it
  * answers, because by now the agent has moved on and may have asked others.
  */
-export function formatLateAnswer(late: LateAskAnswer): string {
+export function formatLateAnswer(late: LateAskAnswer, note = LATE_ANSWER_NOTE): string {
   const body = late.prompt.questions
     .map((q) => {
       const answer = late.answers[q.id];
@@ -347,11 +351,7 @@ export function formatLateAnswer(late: LateAskAnswer): string {
       return `Late answer to: ${q.question}\n→ ${text?.trim() ? text.trim() : "(no answer)"}`;
     })
     .join("\n\n");
-  return (
-    `${body}\n\n` +
-    "(You asked this earlier and continued on an assumption. If this answer differs, " +
-    "adjust the affected work; if it matches, carry on.)"
-  );
+  return `${body}\n\n(${note})`;
 }
 
 /** Where a late answer goes: the host's existing user-message queue. */
@@ -371,8 +371,8 @@ export interface LateAnswerSink {
  * a live run drains it at its next steering boundary; an idle session runs it
  * as the next user turn.
  */
-export function deliverLateAnswer(late: LateAskAnswer, sink: LateAnswerSink): void {
-  sink.queueMessage(formatLateAnswer(late));
+export function deliverLateAnswer(late: LateAskAnswer, sink: LateAnswerSink, note?: string): void {
+  sink.queueMessage(formatLateAnswer(late, note));
   sink.onQueued?.();
   if (!sink.isBusy()) sink.startIdleRun();
 }

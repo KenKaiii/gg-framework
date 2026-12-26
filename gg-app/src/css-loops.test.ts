@@ -120,6 +120,18 @@ describe("looping CSS animations", () => {
   });
 });
 
+// Guard: the logo is on screen in every window, so its loop alone kept an idle
+// window repainting at 60 fps while it moved a background.
+describe("logo shimmer", () => {
+  it("moves by transform only", () => {
+    const css = SHEETS["./Studio.css"] ?? "";
+    expect(/\.app-brand-mark::before \{([^}]*)\}/.exec(css)?.[1]).toContain("brand-sweep");
+    const frames = /@keyframes brand-sweep \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    expect(frames).toContain("transform");
+    expect(frames).not.toContain("background");
+  });
+});
+
 // Guard: the preview/map slot keeps its panel mounted while closed (opacity 0,
 // zero width). Its loops must rest there and play again once it opens.
 describe("closed side panel", () => {

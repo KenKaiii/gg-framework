@@ -3627,7 +3627,8 @@ select {
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: ggshimmer 2.4s linear infinite;
+  /* 30 steps a second: text can't be swept by transform, and every frame here is a repaint. */
+  animation: ggshimmer 2.4s steps(72) infinite;
   animation-play-state: var(--loop-play-state, running);
 }
 @keyframes ggshimmer {

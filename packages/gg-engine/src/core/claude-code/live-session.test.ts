@@ -20,6 +20,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = JSON.parse(
   fs.readFileSync(path.join(here, "__fixtures__", "tool-run.json"), "utf8"),
 ) as SDKMessage[];
+/** The fixture's closing assistant message, as sent right before a result. */
+const finalReply = fixture.slice(
+  fixture.map((m) => m.type).lastIndexOf("user") + 1,
+  fixture.map((m) => m.type).lastIndexOf("result"),
+);
 const SESSION_ID = "cc-live";
 const init = { type: "system", subtype: "init", session_id: SESSION_ID } as unknown as SDKMessage;
 
@@ -363,6 +368,67 @@ describe("ClaudeCodeLiveSession steering", () => {
     expect(live.alive).toBe(true);
     live.close();
   });
+
+  it.each([
+    { reports: true, late: false, name: "reports each message it starts" },
+    { reports: true, late: true, name: "still owes a late message its own turn" },
+    { reports: false, late: false, name: "reports nothing but the full list" },
+  ])(
+    "ends a run with more than 64 messages when Claude Code $name",
+    async ({ reports, late }) => {
+      // Regression: `user_message_uuids` stops at 64, so the run waited forever for the rest.
+      let wake: (() => void) | undefined;
+      const queue: Message[] = [];
+      let lateAnswered = false;
+      const { query } = fakeQuery(async function* (ctx) {
+        const started = (input: SDKUserMessage | undefined) =>
+          ({
+            type: "command_lifecycle",
+            command_uuid: input!.uuid,
+            state: "started",
+          }) as unknown as SDKMessage;
+        yield init;
+        const uuids = [(await ctx.nextInput())!.uuid];
+        queue.push(...Array.from({ length: 73 }, (_, i) => user(`note ${i}`)));
+        wake!();
+        while (uuids.length < 74) {
+          const input = await ctx.nextInput();
+          uuids.push(input!.uuid);
+          if (reports) yield started(input);
+        }
+        if (late) {
+          queue.push(user("late"));
+          wake!();
+        }
+        const missed = late ? await ctx.nextInput() : undefined;
+        yield* finalReply;
+        yield result({ queued_turn_count: 0, user_message_uuids: uuids.slice(0, 64) });
+        if (missed) {
+          yield started(missed);
+          lateAnswered = true;
+          yield result({ queued_turn_count: 0, user_message_uuids: [missed.uuid] });
+        }
+        await ctx.nextInput();
+      });
+      const live = new ClaudeCodeLiveSession();
+      await drain(
+        live,
+        [user("Start")],
+        options(query, {
+          getSteeringMessages: () => (queue.length > 0 ? queue.splice(0) : null),
+          onSteeringAvailable: (listener) => {
+            wake = listener;
+            return () => {};
+          },
+        }),
+      );
+      expect(lateAnswered).toBe(late);
+      await tick();
+      expect(live.alive).toBe(true);
+      live.close();
+    },
+    5_000,
+  );
 
   it("records steering the model already read without sending it again", async () => {
     let wake: (() => void) | undefined;

@@ -383,20 +383,37 @@
   user-select: none;
 }
 .app-brand-mark {
+  position: relative;
+  overflow: hidden;
   flex: none;
   width: 20px;
   height: var(--space-6);
-  background: linear-gradient(
-      100deg,
-      var(--splash-ink) 40%,
-      var(--splash-hot) 50%,
-      var(--splash-ink) 60%
-    )
-    0 0 / 300% 100%;
   -webkit-mask: var(--brand-mask) 0 0 / 100% 100% no-repeat;
   mask: var(--brand-mask) 0 0 / 100% 100% no-repeat;
-  animation: boot-shimmer 2.2s linear infinite;
+}
+/* Always on screen, so it slides by transform: a moving background repaints the window every frame. */
+.app-brand-mark::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 300%;
+  background: linear-gradient(
+    100deg,
+    var(--splash-ink) 40%,
+    var(--splash-hot) 50%,
+    var(--splash-ink) 60%
+  );
+  animation: brand-sweep 2.2s linear infinite;
   animation-play-state: var(--loop-play-state, running);
+}
+@keyframes brand-sweep {
+  from {
+    transform: translateX(calc(-200% / 3));
+  }
+  to {
+    transform: none;
+  }
 }
 /* Every name this spot may show sits in one cell, so it keeps the widest's width. */
 .app-brand-name {
@@ -409,7 +426,7 @@
   visibility: hidden;
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-brand-mark {
+  .app-brand-mark::before {
     animation: none;
     background: var(--splash-ink);
   }

@@ -19,6 +19,9 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
+        # Each gets its own PR, so its breakage can't hold up the group: MCP client 2.6
+        # pins an @opentelemetry/api that vitest can't load, jsdom 31.3 breaks slider tests.
+        exclude-patterns: ["@modelcontextprotocol/client", "jsdom"]
     # These carry version-pinned pnpm patches (pnpm-workspace.yaml
     # patchedDependencies). Bumping one leaves its patch unused and pnpm fails
     # with ERR_PNPM_UNUSED_PATCH, so upgrade them by hand and regenerate the

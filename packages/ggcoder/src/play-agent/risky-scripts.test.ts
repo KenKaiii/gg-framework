@@ -284,7 +284,7 @@ describe("tool calls", () => {
       },
       onAnswered: () => {},
       log: () => {},
-    })({ name: "bash", execute } as unknown as AgentTool);
+    }).wrap({ name: "bash", execute } as unknown as AgentTool);
     for (const command of ["cd apps/api && git push", "pnpm release"]) {
       await gated.execute({ command, persist: true }, {} as ToolContext);
     }

@@ -446,6 +446,64 @@ describe("play mail", () => {
     );
   });
 
+  it("tells the captain what a coder did after its job ended, and corrects the work log", async () => {
+    // Regression: a merge approved late went through, but its captain kept saying it hadn't.
+    const web = channel("web", ["/work/app"]);
+    const { mail, leadOf, finishJob } = setup([web]);
+    const run = {
+      cause: "answer" as const,
+      channelId: "web",
+      project: "/work/app",
+      sessionPath: "/sessions/web-app#1.jsonl",
+    };
+    void mail.followUp({ ...run, outcome: "completed", answer: "**PR #27 is merged.**\n\nLive." });
+    await tick();
+    expect(finishJob).toHaveBeenLastCalledWith(
+      "web",
+      run.sessionPath,
+      "PR #27 is merged.",
+      expect.any(String),
+    );
+    const lead = leadOf("web");
+    expect(lead.prompts[0]).toEqual({
+      text: "Reply from app:\n\nUpdate, replacing this coder's last reply:\n\n**PR #27 is merged.**\n\nLive.",
+      hint: {
+        playReply: {
+          from: "app",
+          messageId: "m1",
+          project: "/work/app",
+          sessionPath: run.sessionPath,
+        },
+      },
+    });
+    lead.finish();
+    // A failed run's last text is the old reply: never pass it on as news.
+    void mail.followUp({ ...run, outcome: "failed", answer: "PR #27 was not merged." });
+    await tick();
+    await tick();
+    expect(lead.prompts[1]?.text).toContain("hit an error before it finished");
+    expect(lead.prompts[1]?.text).not.toContain("was not merged");
+    lead.finish();
+    // A background alert's news reaches the captain but leaves the job's outcome alone.
+    const logged = finishJob.mock.calls.length;
+    void mail.followUp({ ...run, cause: "alert", outcome: "completed", answer: "Server died." });
+    await tick();
+    await tick();
+    expect(lead.prompts[2]?.text).toBe(
+      "Reply from app:\n\nUpdate after its job ended:\n\nServer died.",
+    );
+    expect(finishJob).toHaveBeenCalledTimes(logged);
+    lead.finish();
+    await mail.followUp({ ...run, outcome: "aborted", answer: "Half" });
+    expect(lead.prompts).toHaveLength(3);
+    expect(finishJob).toHaveBeenLastCalledWith(
+      "web",
+      run.sessionPath,
+      "Stopped.",
+      expect.any(String),
+    );
+  });
+
   it("takes a job's outcome from the coder's first line", () => {
     expect(jobOutcome("\n**Fixed** the login redirect.\n\nDetails…")).toBe(
       "Fixed the login redirect.",

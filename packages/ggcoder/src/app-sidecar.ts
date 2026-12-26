@@ -242,7 +242,12 @@ import {
   readerTask,
   type ReaderRun,
 } from "./play-agent/project-reader.js";
-import { createPlayMail, type PlayHint, type PlayMailTarget } from "./app-sidecar/play-mail.js";
+import {
+  createPlayMail,
+  type PlayFollowUp,
+  type PlayHint,
+  type PlayMailTarget,
+} from "./app-sidecar/play-mail.js";
 import { createPlayWatchers } from "./play-agent/watchers.js";
 import { runGh } from "./app-sidecar/git-ship.js";
 import {
@@ -701,6 +706,7 @@ async function main(): Promise<void> {
         playLeadTools,
         playMemoryBlock,
         onPlayChange: announcePlayState,
+        onPlayFollowUp: (run) => void playMail.followUp(run),
         phone: () => phoneBridge,
         // The preview's own session isn't a project window: it gets no map.
         featureMaps: preview ? null : featureMaps,
@@ -1679,6 +1685,8 @@ async function createSession(
     playMemoryBlock: (channelId: string) => Promise<string | undefined>;
     /** A Play session's questions changed: the requests tray updates. */
     onPlayChange: () => void;
+    /** A Play coder ran again after its job ended: its captain hears how it went. */
+    onPlayFollowUp: (run: PlayFollowUp) => void;
   },
   opts: {
     id: string;
@@ -1751,6 +1759,8 @@ async function createSession(
   // True while a Play message (a coder's reply, a GG watch notice) runs: such a turn can't set
   // a captain's rules, preferences or facts about the user.
   let mailTurn = false;
+  // What woke a Play coder after its job ended: its captain is owed a report on that run.
+  let followUpDue: PlayFollowUp["cause"] | null = null;
   // A captain's new conversation re-reads its memory, so the fresh copy goes in its prompt.
   let refreshCaptainTail: (() => void) | null = null;
   // A channel reopens in the conversation it last had, including one started fresh here.
@@ -1985,20 +1995,27 @@ async function createSession(
     },
     onLateAnswer: (late) => {
       log("INFO", "app-sidecar", "ask_user late answer queued", { id: late.prompt.id });
+      const note = riskyGate?.lateAnswer(late);
       // A late "Start the goal now" starts the goal before GG Goals hears it,
       // so the run it wakes into may already hand out work.
       void startGoalFrom({ action: "answer", answers: late.answers }, late.prompt.questions).then(
-        () =>
-          deliverLateAnswer(late, {
-            queueMessage: (text) => session.queueMessage(text),
-            isBusy: () => running || runClaim.active || autopilotActive,
-            onQueued: () =>
-              broadcast("queued", {
-                count: session.getQueuedCount(),
-                messages: session.listQueuedMessages(),
-              }),
-            startIdleRun: () => void runStrandedQueue(),
-          }),
+        () => {
+          followUpDue = "answer";
+          deliverLateAnswer(
+            late,
+            {
+              queueMessage: (text) => session.queueMessage(text),
+              isBusy: () => running || runClaim.active || autopilotActive,
+              onQueued: () =>
+                broadcast("queued", {
+                  count: session.getQueuedCount(),
+                  messages: session.listQueuedMessages(),
+                }),
+              startIdleRun: () => void runStrandedQueue(),
+            },
+            note,
+          );
+        },
       );
     },
   });
@@ -2071,7 +2088,7 @@ async function createSession(
     await startGoalFrom(result, request.questions);
     return result;
   });
-  const gateRiskyStep = playCoder
+  const riskyGate = playCoder
     ? createRiskyGate({
         cwd,
         project: path.basename(playCoder.project),
@@ -2085,6 +2102,7 @@ async function createSession(
         log: (message, data) => log("INFO", "play", message, data),
       })
     : undefined;
+  const gateRiskyStep = riskyGate?.wrap;
 
   let abort = new AbortController();
   const baseSessionOptions = {
@@ -3029,11 +3047,28 @@ async function createSession(
       : null;
   }
 
+  /** The captain only has the job's reply: tell it what a later run changed. */
+  function reportFollowUp(): void {
+    const cause = followUpDue;
+    if (!playCoder || !cause || running || autopilotActive || runClaim.active) return;
+    followUpDue = null;
+    deps.onPlayFollowUp({
+      cause,
+      channelId: playCoder.channel.id,
+      project: playCoder.project,
+      sessionPath: session.getState().sessionPath,
+      outcome: lastRunOutcome,
+      answer: lastAssistantText(session.getMessages()),
+    });
+  }
+
   // Open the Accept / Feedback / Reject box once nothing else will act on the
   // submitted plan. Called at every settle point (turn end, queue drain, task
   // run end). Without it, a plan Ken didn't approve — handed back, review
   // failed, capped, cancelled, or skipped — sat pending with no way to act.
   function offerPendingPlan(): void {
+    // Every turn ends here once it has fully settled.
+    reportFollowUp();
     const plan = pendingPlanForHuman(offeredPlanGeneration);
     if (!plan) return;
     offeredPlanGeneration = planGeneration;
@@ -3756,6 +3791,7 @@ async function createSession(
         if (!runClaim.claim()) return;
         try {
           log("INFO", "app-sidecar", "starting a run for a background alert");
+          followUpDue ??= "alert";
           await runAgent("Background task update", async () => {
             await session.continueFromNotifications();
           });
@@ -4429,6 +4465,8 @@ async function createSession(
       // Messages the user typed meanwhile run as their own turns.
       await runStrandedQueue();
     } finally {
+      // The job's own reply carries whatever a late answer changed while it ran.
+      followUpDue = null;
       runClaim.release();
       offerPendingPlan();
     }
