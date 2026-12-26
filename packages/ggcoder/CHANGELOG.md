@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.7.3
+
+### Patch Changes
+
+- Honor risky-step approvals that arrive after the deadline and tell the captain how the step went, and end Claude Code runs that take in more than 64 messages
+  - @kenkaiiii/gg-ai@8.7.3
+  - @kenkaiiii/gg-agent@8.7.3
+  - @kenkaiiii/gg-core@8.7.3
+  - @kenkaiiii/gg-engine@8.7.3
+  - @kenkaiiii/gg-protocol@8.7.3
+
 ## 8.7.2
 
 ### Patch Changes
