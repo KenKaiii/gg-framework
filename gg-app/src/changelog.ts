@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.163.4",
+    date: "2026-12-27",
+    items: [
+      "`Plan mode` can finally look around properly. I taught it to tell a safe lookup from a risky command, so it reads your files, searches your project and checks GitHub without getting blocked for no reason. Anything that could change something still stays locked out.",
+      "Go make a coffee. When `GG Coder` asks you something mid-task, it now waits `30 minutes` for your answer instead of `5`. `Play` keeps its quicker pace so your coders don't stall.",
+      "Editing the same `TypeScript` file again and again feels snappier. I fixed the check that could sit there for `3 seconds` on a clean file and then give up. Now it gets a real answer, usually in well under a second.",
+      "Huge command outputs don't bury the bad news anymore. I made sure the first errors survive when a long log gets trimmed, so `GG Coder` goes after the real problem sooner.",
+      "Web searches on your `Claude` subscription come back faster. I cut out an extra step, so you spend less time waiting for answers.",
+    ],
+  },
+  {
     version: "0.163.3",
     date: "2026-12-26",
     items: [
