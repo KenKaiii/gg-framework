@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.163.6",
+    date: "2026-12-29",
+    items: [
+      "`TLDR` now sticks. I caught it slipping back into essays in long chats and after big jobs, so now `GG Coder` gets reminded with every message and aims for under `80 words`. You get the answer, what you need to do, and that's it.",
+      "One question, one answer. On a `Claude` subscription, `GG Coder` would sometimes finish a reply and then say it all over again. I tracked down the main cause and fixed it, so there's a lot less to scroll past.",
+    ],
+  },
+  {
     version: "0.163.5",
     date: "2026-12-27",
     items: [
