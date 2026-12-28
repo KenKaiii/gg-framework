@@ -1,5 +1,6 @@
 import type { AgentTool } from "@kenkaiiii/gg-agent";
 import { z } from "zod";
+import { TLDR_REMINDER } from "../system-prompt.js";
 
 const line = z
   .string()
@@ -15,6 +16,7 @@ const params = z.object({
 
 export function createUpdateProgressTool(
   report: (update: z.infer<typeof params>) => void,
+  tldr: () => boolean = () => false,
 ): AgentTool<typeof params> {
   return {
     name: "update_progress",
@@ -23,7 +25,7 @@ export function createUpdateProgressTool(
     parameters: params,
     async execute(update) {
       report(update);
-      return "Status updated.";
+      return tldr() ? `Status updated. ${TLDR_REMINDER}` : "Status updated.";
     },
   };
 }

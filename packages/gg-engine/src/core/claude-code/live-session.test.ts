@@ -430,6 +430,45 @@ describe("ClaudeCodeLiveSession steering", () => {
     5_000,
   );
 
+  it("sends a due reminder while the tool runs, so it can't earn a second reply", async () => {
+    let sentBeforeResult = false;
+    const polls: unknown[] = [];
+    let release: (() => void) | undefined;
+    const slow: AgentTool = {
+      ...readTool,
+      execute: () => new Promise<string>((resolve) => (release = () => resolve("done"))),
+    };
+    const { query } = fakeQuery(async function* (ctx) {
+      await ctx.listTools();
+      yield init;
+      const first = await ctx.nextInput();
+      const call = ctx.callTool("read", { path: "a" }, "toolu_slow");
+      const reminder = await ctx.nextInput();
+      sentBeforeResult = textOf(reminder) === "reminder";
+      release!();
+      await call;
+      yield result({ user_message_uuids: [first!.uuid, reminder!.uuid] });
+      await ctx.nextInput();
+    });
+    const live = new ClaudeCodeLiveSession();
+    const messages = [user("Start")];
+    await drain(
+      live,
+      messages,
+      options(query, {
+        tools: [slow],
+        getSteeringMessages: (context) => {
+          polls.push(context);
+          return context?.toolRunning ? [user("reminder")] : null;
+        },
+      }),
+    );
+    expect(sentBeforeResult).toBe(true);
+    expect(polls).toEqual([{ atStop: false, toolRunning: true }, { atStop: true }]);
+    expect(messages).toEqual([user("Start"), user("reminder")]);
+    live.close();
+  }, 5_000);
+
   it("records steering the model already read without sending it again", async () => {
     let wake: (() => void) | undefined;
     const queue: Message[] = [];

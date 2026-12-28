@@ -83,6 +83,7 @@ it.each([true, false])(
   "nudges only a live progress tool at a continuing boundary (enabled: %s)",
   async (enabled) => {
     const session = await makeSession(enabled);
+    session.setTldr(true);
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     agentLoopMock.mockImplementation(async function* (
       _messages: unknown[],
@@ -99,7 +100,7 @@ it.each([true, false])(
       expect(reminder).toHaveLength(enabled ? 1 : 0);
       if (enabled) {
         expect(reminder[0]).toMatchObject({
-          content: expect.stringContaining("update_progress"),
+          content: expect.stringMatching(/update_progress.*TLDR mode is on/),
           provenance: { visibility: "hidden" },
         });
         expect(await poll()).toEqual([]);

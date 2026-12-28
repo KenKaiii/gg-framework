@@ -232,7 +232,7 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 ## TLDR
 
 - Turn **TLDR** on or off in the **Tools** popover (the **Tools** key on the bottom bar, beside ⋯), right after **Autopilot**. Its tooltip says: **TLDR: GG's replies say only what you need to know, in every Code session**. You'll see "TLDR IS ON" or "TLDR IS OFF" over the chat for a moment.
-- With it on, GG's reply is just the outcome in one line, then a few bullets for anything you must do or decide. Ask for more detail any time.
+- With it on, GG's reply is just the outcome in one line, then a few bullets for anything you must do or decide, aiming for under 80 words in all. Ask for more detail any time.
 - It's one setting for the whole app: turning it on in one window turns it on in every Code window, and it's remembered after a restart. It's off until you turn it on.
 - It doesn't change Goals, Play, Chat or Motion, or Ken's reviews.
 - You can't change the switch during a run.

@@ -2265,14 +2265,17 @@ async function createSession(
         ...(playCoder
           ? []
           : [
-              createUpdateProgressTool((update) => {
-                if (!running) return;
-                broadcast("work_update", {
-                  ...update,
-                  at: Date.now(),
-                  planDone: stepsDoneThrough(approvedPlanMarkers, approvedPlanTotal).length,
-                } satisfies WorkUpdate);
-              }),
+              createUpdateProgressTool(
+                (update) => {
+                  if (!running) return;
+                  broadcast("work_update", {
+                    ...update,
+                    at: Date.now(),
+                    planDone: stepsDoneThrough(approvedPlanMarkers, approvedPlanTotal).length,
+                  } satisfies WorkUpdate);
+                },
+                () => tldrApplies && deps.tldr(),
+              ),
             ]),
       ],
       // A run must not end mid-plan with nothing submitted: nobody could review it.

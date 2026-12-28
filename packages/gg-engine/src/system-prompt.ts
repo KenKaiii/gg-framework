@@ -373,10 +373,15 @@ export function renderKnowledgeSection(index: string): string {
 
 /** TLDR mode's reply rules, told to the model only as an env-delta note. */
 export const TLDR_RULES =
-  "- TLDR mode is on: the user wants only what they need to know. Start with the outcome in one line, " +
-  "then at most 3 short bullets for anything they must do, decide or watch out for. " +
-  "No file lists, check logs or explanations unless they ask. A direct question gets a direct answer in a few lines. " +
-  "This overrides the reply-length guidance in your instructions until TLDR mode is turned off.";
+  "- TLDR mode is on: the user wants only what they need to know. Keep the whole final reply under 80 words, " +
+  "however long the work took or however many things they asked: the outcome in one line, " +
+  "then at most 3 one-line bullets for anything they must do, decide or watch out for. " +
+  "No headings, tables, file lists, check logs or explanations unless they ask for one; then give just that. " +
+  "Never repeat an answer you already gave. " +
+  "This overrides the reply-length and formatting guidance in your instructions until TLDR mode is turned off.";
+
+/** Repeated during long runs, where replies grow as `TLDR_RULES` falls behind. */
+export const TLDR_REMINDER = "TLDR mode is on: keep the final reply under 80 words.";
 
 /** Extra Environment-section facts that vary per session rather than per host. */
 /** Why nobody is watching a run; only ever told to the model as an env-delta note. */

@@ -82,7 +82,7 @@
 
 **User away** — The run has nobody at the screen (scheduled, Play, Goal, Fix all). The model hears it only as an env-delta note, never in the cached prompt. A separate hidden note marks each paired-phone message for automatic Proof, not the whole run.
 
-**TLDR mode** — An app-wide switch in the **Tools popover**, saved as `tldr` in `~/.gg/gg-app.json`. With it on, every Code session (not Goals, Play, Chat or Motion) replies with only what the user needs to know: the outcome in one line, then a few bullets. Like User away, the model hears it only as an env-delta note, never in the cached prompt.
+**TLDR mode** — An app-wide switch in the **Tools popover**, saved as `tldr` in `~/.gg/gg-app.json`. With it on, every Code session (not Goals, Play, Chat or Motion) replies with only what the user needs to know: the outcome in one line, then a few bullets, under 80 words. Like User away, the model hears it only as an env-delta note, never in the cached prompt; the note repeats before every prompt while it is on.
 
 **Tools popover** — GG's own switches in a Code window (Autopilot, TLDR mode, Double-check), floating from the rail's **Tools** key beside ⋯ like the model picker, with the message box live under it (panel id `switches`; `DeckSwitches` in `WorkspaceHeaderActions.tsx`). Each tool keeps its own critter: up and moving while the tool is on, resting while it is off. Not a deck tool (`DeckTool`: Notes, Tasks, Checklist and the rest, opened from the ⋯ keypad, in the message box's place) and not the agent's tools.
 

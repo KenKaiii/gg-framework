@@ -13,3 +13,16 @@ it("reports a short activity without requiring a made-up result or next step", a
   });
   expect(report).toHaveBeenCalledWith({ now: "Running checks" });
 });
+
+it("repeats the TLDR limit in its result only while TLDR mode is on", async () => {
+  let on = true;
+  const tool = createUpdateProgressTool(
+    () => {},
+    () => on,
+  );
+  const run = () =>
+    tool.execute({ now: "Testing" }, { signal: new AbortController().signal, toolCallId: "a" });
+  expect(await run()).toContain("under 80 words");
+  on = false;
+  expect(await run()).toBe("Status updated.");
+});

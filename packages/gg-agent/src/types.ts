@@ -327,6 +327,8 @@ export interface TransformContextOptions {
 export interface SteeringPollContext {
   /** The model ended its turn without tool calls; a non-empty result restarts it. */
   atStop: boolean;
+  /** Claude Code only: a tool just started, so a note sent now joins the turn that reads its result. */
+  toolRunning?: boolean;
 }
 
 export interface AgentOptions {

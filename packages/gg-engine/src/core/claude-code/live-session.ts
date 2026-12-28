@@ -8,7 +8,12 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { AssistantMessage, Message, ThinkingLevel, UserMessage } from "@kenkaiiii/gg-ai";
-import type { AgentEvent, AgentOptions, AgentResult } from "@kenkaiiii/gg-agent";
+import type {
+  AgentEvent,
+  AgentOptions,
+  AgentResult,
+  SteeringPollContext,
+} from "@kenkaiiii/gg-agent";
 import { getRequiredThinkingLevel, log, recordClaudeCodeRateLimit } from "@kenkaiiii/gg-core";
 import {
   SdkMessageMapper,
@@ -296,11 +301,10 @@ export class ClaudeCodeLiveSession {
       unplacedSent = 0;
     };
     /** Takes queued steering; returns how many messages went to Claude Code. */
-    const drainSteering = async (atStop = false): Promise<number> => {
+    const drainSteering = async (context?: SteeringPollContext): Promise<number> => {
       // Handed off (e.g. a submitted plan): queued messages stay queued for the next run.
       if (endRun) return 0;
-      const steering =
-        (await options.getSteeringMessages?.(atStop ? { atStop: true } : undefined)) ?? [];
+      const steering = (await options.getSteeringMessages?.(context)) ?? [];
       let sent = 0;
       for (const message of steering) {
         unplaced.push(message);
@@ -380,7 +384,10 @@ export class ClaudeCodeLiveSession {
             }
             continue;
           case "event":
-            if (!aborted) yield item.event;
+            if (aborted) continue;
+            if (item.event.type === "tool_call_start" && item.event.name !== "update_progress")
+              await drainSteering({ atStop: false, toolRunning: true });
+            yield item.event;
             continue;
           case "end":
             closeReason = this.closedReason ?? "process ended";
@@ -470,7 +477,7 @@ export class ClaudeCodeLiveSession {
           yield* placeSteering();
           continue;
         }
-        const sent = await drainSteering(true);
+        const sent = await drainSteering({ atStop: true });
         yield* placeSteering();
         if (sent > 0) continue;
         const followUps = (await options.getFollowUpMessages?.()) ?? [];

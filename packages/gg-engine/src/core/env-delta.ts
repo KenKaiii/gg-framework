@@ -56,6 +56,24 @@ const AWAY_LABEL: Record<UserAwayReason, string> = {
   fix_all: "a Fix all run",
 };
 
+/** What the TLDR and user-away notes still in the conversation last said. */
+export function toldByNotes(
+  messages: readonly Message[],
+): Pick<SystemPromptEnvironment, "tldr" | "userAway"> {
+  const told: Pick<SystemPromptEnvironment, "tldr" | "userAway"> = {};
+  for (const message of messages) {
+    if (message.role !== "user" || typeof message.content !== "string") continue;
+    const { content, provenance } = message;
+    if (provenance?.source !== "runtime" || provenance.kind !== "notification") continue;
+    if (content.includes("- TLDR mode is on")) told.tldr = true;
+    else if (content.includes("- TLDR mode is off")) told.tldr = false;
+    if (content.includes("- The previous unattended run has ended")) told.userAway = undefined;
+    for (const reason of Object.keys(AWAY_LABEL) as UserAwayReason[])
+      if (content.includes(`- The user is away (${AWAY_LABEL[reason]})`)) told.userAway = reason;
+  }
+  return told;
+}
+
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, i) => value === b[i]);
 }

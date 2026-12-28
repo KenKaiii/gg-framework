@@ -4,6 +4,7 @@ import {
   buildKnowledgeUpdateMessage,
   buildPhonePromptNote,
   fingerprintEnvironment,
+  toldByNotes,
 } from "./env-delta.js";
 
 describe("buildEnvDeltaMessage", () => {
@@ -127,6 +128,7 @@ describe("TLDR note", () => {
     expect(msg?.provenance).toMatchObject({ visibility: "hidden" });
     expect(String(msg?.content)).toContain("TLDR mode is on");
     expect(String(msg?.content)).toContain("outcome in one line");
+    expect(String(msg?.content)).toContain("under 80 words");
   });
 
   it("says normal length is back when it turns off", () => {
@@ -138,6 +140,18 @@ describe("TLDR note", () => {
   it("sends nothing while it stays the same, and treats unset as off", () => {
     expect(buildEnvDeltaMessage({ tldr: true }, { tldr: true })).toBeNull();
     expect(buildEnvDeltaMessage({}, { tldr: false })).toBeNull();
+  });
+
+  it("reads what the notes left in the history last said, never a person's own words", () => {
+    const on = buildEnvDeltaMessage({}, { tldr: true, userAway: "fix_all" })!;
+    const off = buildEnvDeltaMessage({ tldr: true, userAway: "fix_all" }, {})!;
+    expect(toldByNotes([])).toEqual({});
+    expect(toldByNotes([on, { role: "user", content: "hi" }])).toEqual({
+      tldr: true,
+      userAway: "fix_all",
+    });
+    expect(toldByNotes([on, off])).toEqual({ tldr: false, userAway: undefined });
+    expect(toldByNotes([{ role: "user", content: String(on.content) }])).toEqual({});
   });
 });
 

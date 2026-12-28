@@ -1569,6 +1569,107 @@ describe("transient sessions never leak to the session store", () => {
     expect(await listSessionFiles()).toEqual([]);
   });
 
+  it("tells the model about TLDR mode again when a mid-run summary drops the note", async () => {
+    shouldCompactMock.mockReturnValue(false);
+    agentLoopMock.mockImplementation(async function* () {
+      yield { type: "agent_done" };
+    });
+    compactMock.mockImplementation(async (messages: Message[]) =>
+      compactionResult([messages[0]!, { role: "user", content: "[compacted]" }]),
+    );
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system",
+      transient: true,
+    });
+    await session.initialize();
+    const poll = () =>
+      (
+        session as unknown as { getHookSteeringMessages: () => Message[] | null }
+      ).getHookSteeringMessages();
+    try {
+      session.setTldr(true);
+      await session.prompt("go");
+      expect(poll()).toBeNull();
+      await session.compact();
+      expect(JSON.stringify(session.getMessages())).not.toContain("TLDR");
+      expect(poll()?.[0]?.content).toContain("TLDR mode is on");
+      expect(JSON.stringify(poll() ?? [])).not.toContain("TLDR");
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it("still says an unattended run ended when a summary keeps its away note", async () => {
+    shouldCompactMock.mockReturnValue(false);
+    agentLoopMock.mockImplementation(async function* () {
+      yield { type: "agent_done" };
+    });
+    compactMock.mockImplementation(async (messages: Message[]) => compactionResult([...messages]));
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system",
+      transient: true,
+    });
+    await session.initialize();
+    try {
+      session.setUserAway("fix_all");
+      await session.prompt("go");
+      await session.compact();
+      session.setUserAway(null);
+      await session.prompt("back");
+      expect(session.getMessages().at(-2)?.content).toContain("unattended run has ended");
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  // Connecting an MCP server in the background rebuilds the prompt after the chat is loaded.
+  it.each([{ rebuilt: false }, { rebuilt: true }])(
+    "says TLDR mode is off when a reopened chat still carries the rules (prompt rebuilt: $rebuilt)",
+    async ({ rebuilt }) => {
+      shouldCompactMock.mockReturnValue(false);
+      agentLoopMock.mockImplementation(async function* (messages: Message[]) {
+        messages.push({ role: "assistant", content: "ok" });
+        yield { type: "agent_done" };
+      });
+      const { AgentSession } = await import("./agent-session.js");
+      const base = {
+        provider: "anthropic" as const,
+        model: "claude-test",
+        cwd: tmpProject,
+        projectCustomization: false,
+        loadExtensions: false,
+      };
+      const first = new AgentSession(base);
+      await first.initialize();
+      first.setTldr(true);
+      await first.prompt("go");
+      const { sessionPath } = first.getState();
+      await first.dispose();
+
+      const reopened = new AgentSession({ ...base, sessionId: sessionPath });
+      await reopened.initialize();
+      try {
+        if (rebuilt)
+          await (
+            reopened as unknown as { rebuildSystemPromptInPlace: () => Promise<void> }
+          ).rebuildSystemPromptInPlace();
+        await reopened.prompt("again");
+        const contents = reopened.getMessages().map((m) => m.content);
+        expect(contents[contents.indexOf("again") - 1]).toContain("TLDR mode is off");
+      } finally {
+        await reopened.dispose();
+      }
+    },
+  );
+
   it("newSession() on a transient session creates no file and detaches the DAG leaf", async () => {
     shouldCompactMock.mockReturnValue(false);
     agentLoopMock.mockImplementation(async function* (messages: Message[]) {

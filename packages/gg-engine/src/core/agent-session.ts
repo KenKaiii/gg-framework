@@ -129,6 +129,7 @@ import {
   readKnowledgeIndex,
   type SystemPromptEnvironment,
   type UserAwayReason,
+  TLDR_REMINDER,
 } from "../system-prompt.js";
 import {
   createSkillTool,
@@ -238,6 +239,7 @@ import {
 } from "./semantic-loop-check.js";
 import {
   buildEnvDeltaMessage,
+  toldByNotes,
   buildKnowledgeUpdateMessage,
   buildLanguageUpdateMessage,
   buildPhonePromptNote,
@@ -771,6 +773,8 @@ export class AgentSession {
    * delta; anything that changes WITHOUT one is caught by the hook below.
    */
   private renderedEnvironment: SystemPromptEnvironment = {};
+  /** What the system prompt alone states, without later env-delta notes. */
+  private promptedEnvironment: SystemPromptEnvironment = {};
   private userAway: UserAwayReason | undefined;
   private tldr = false;
   /** Project files as of the first prompt build (undefined until then). */
@@ -1951,7 +1955,12 @@ export class AgentSession {
       ...(options.disableTools
         ? {}
         : { resolveTool: (name: string) => this.promoteDeferredBuiltin(name) }),
-      getSteeringMessages: (context) => this.getHookSteeringMessages(context),
+      getSteeringMessages: (context) => {
+        // After the tool result the reminder can miss the final turn and get a reply of its own.
+        if (!context?.toolRunning) return this.collectSteeringMessages(context);
+        const reminder = this.takeProgressReminder();
+        return reminder ? [reminder] : null;
+      },
       steeringAlreadyRead: (message) => this.askAnswerSteering.has(message),
       onSteeringAvailable: (listener) => {
         this.steeringListeners.add(listener);
@@ -2589,19 +2598,20 @@ export class AgentSession {
   private getHookSteeringMessages(context?: SteeringPollContext): Message[] | null {
     const steering = this.collectSteeringMessages(context);
     // Only piggyback on a turn that will run anyway. Never wake an idle or finishing agent.
-    if (!context?.atStop && this.runToolCalls > 0 && Date.now() >= this.progressDueAt) {
-      this.progressDueAt = Date.now() + 60_000;
-      return [
-        ...(steering ?? []),
-        {
-          role: "user",
-          content:
-            "If work remains, call update_progress alongside your next tools. Report the latest confirmed result, current activity and next action. If nothing finished, omit done. Don't delay a final answer.",
-          provenance: { source: "runtime", kind: "notification", visibility: "hidden" },
-        },
-      ];
-    }
-    return steering;
+    const reminder = context?.atStop ? null : this.takeProgressReminder();
+    return reminder ? [...(steering ?? []), reminder] : steering;
+  }
+
+  private takeProgressReminder(): Message | null {
+    if (this.runToolCalls === 0 || Date.now() < this.progressDueAt) return null;
+    this.progressDueAt = Date.now() + 60_000;
+    return {
+      role: "user",
+      content:
+        "If work remains, call update_progress alongside your next tools. Report the latest confirmed result, current activity and next action. If nothing finished, omit done. Don't delay a final answer." +
+        (this.tldr ? ` ${TLDR_REMINDER}` : ""),
+      provenance: { source: "runtime", kind: "notification", visibility: "hidden" },
+    };
   }
 
   private collectSteeringMessages(context?: SteeringPollContext): Message[] | null {
@@ -3777,6 +3787,7 @@ export class AgentSession {
     this.checkoutRecord = latestCheckoutRecord(loaded.entries) ?? this.checkoutRecord;
     this.lastPersistedIndex = this.messages.length;
     this.providerContext = null;
+    this.resyncToldEnvironment();
     await this.subAgentManager?.rebindParentSession(this.sessionId);
     this.notifyCheckpointMove(from);
   }
@@ -4216,6 +4227,7 @@ export class AgentSession {
     }
 
     if (this.lastCompactionCompacted) {
+      this.resyncToldEnvironment();
       this.cacheDiagnostics.noteEdit("compaction");
       this.cacheWatch.noteCompaction();
       this.recordPlanStepCompaction(contextTokensBefore);
@@ -4339,6 +4351,7 @@ export class AgentSession {
     const branchMessages = this.sessionManager.getMessages(loaded.entries, this.currentLeafId);
     const systemMsg = this.messages[0];
     this.messages = [systemMsg, ...branchMessages];
+    this.resyncToldEnvironment();
     this.cacheDiagnostics.reset();
     this.cacheWatch.reset();
     this.lastPersistedIndex = this.messages.length;
@@ -5114,8 +5127,32 @@ export class AgentSession {
     const environment = this.promptEnvironment();
     // The prompt never states whether the user is away, so a rebuild hasn't told the model.
     // Same for TLDR mode: only the env-delta note carries it.
-    this.renderedEnvironment = { ...environment, userAway: undefined, tldr: undefined };
+    this.promptedEnvironment = { ...environment, userAway: undefined, tldr: undefined };
+    this.renderedEnvironment = this.promptedEnvironment;
     return environment;
+  }
+
+  /** The prompt or history was replaced: count as told only what the two still say. */
+  private resyncToldEnvironment(): void {
+    this.renderedEnvironment = { ...this.promptedEnvironment, ...toldByNotes(this.messages) };
+  }
+
+  /**
+   * Environment changes since the last run, placed before the prompt: sent as steering,
+   * a note can miss Claude Code's running turn and get a second reply of its own.
+   * TLDR rules repeat with every prompt, because replies grow as the note ages.
+   */
+  private async announceEnvironment(): Promise<void> {
+    const current = this.promptEnvironment();
+    const note = buildEnvDeltaMessage(
+      this.tldr ? { ...this.renderedEnvironment, tldr: undefined } : this.renderedEnvironment,
+      current,
+    );
+    if (!note) return;
+    this.renderedEnvironment = current;
+    this.messages.push(note);
+    await this.persistMessage(note);
+    this.lastPersistedIndex = this.messages.length;
   }
 
   // Unattended runs use an env-delta note, independent of individual phone messages.
@@ -5123,7 +5160,7 @@ export class AgentSession {
     this.userAway = reason ?? undefined;
   }
 
-  /** TLDR mode (app Tools popover); heard as an env-delta note at the next turn, like `setUserAway`. */
+  /** TLDR mode (app Tools popover); heard as an env-delta note with every prompt while on. */
   setTldr(on: boolean): void {
     this.tldr = on;
   }
@@ -5242,6 +5279,7 @@ export class AgentSession {
       this.lastPersistedIndex = this.messages.length;
       log("INFO", "session", "Appended plan state update instead of rebuilding the prompt");
     }
+    await this.announceEnvironment();
     await this.announceKnowledgeChange();
     if (!this.hasReply()) return; // the next request rebuilds the prompt instead
     this.refreshActiveLanguages();
@@ -5325,6 +5363,7 @@ export class AgentSession {
     // late-arriving MCP tools, or a compacted child loses tools it can call.
     if (this.customSystemPrompt) return;
     const rebuilt = await this.buildBasePrompt(this.planModeRef.current, this.approvedPlanPath);
+    this.resyncToldEnvironment();
     this.baseSystemPrompt = rebuilt;
     this.promptPlanState = {
       planMode: this.planModeRef.current,
@@ -6286,6 +6325,7 @@ export class AgentSession {
     // not fail when Anthropic's stricter many-image limit activates later.
     const systemMsg = this.messages[0]; // Already built
     this.messages = [systemMsg, ...loadedMessages];
+    this.resyncToldEnvironment();
     this.reloadUsedTools(loadedMessages);
     this.claudeCodeSession = parseClaudeCodeSessionState(
       savedClaudeCode?.type === "custom" ? savedClaudeCode.data : null,
