@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.7.6
+
+### Patch Changes
+
+- TLDR mode keeps its rules after compaction, on reopened chats and through long runs, and caps replies at 80 words. On a Claude subscription, hidden progress reminders and setting notes no longer trigger a second reply that repeats the first.
+  - @kenkaiiii/gg-ai@8.7.6
+  - @kenkaiiii/gg-agent@8.7.6
+  - @kenkaiiii/gg-core@8.7.6
+  - @kenkaiiii/gg-engine@8.7.6
+  - @kenkaiiii/gg-protocol@8.7.6
+
 ## 8.7.5
 
 ### Patch Changes
