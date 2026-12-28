@@ -44,6 +44,42 @@ describe("ImageGenCard", () => {
     expect(shown).toBeLessThan(95);
   });
 
+  // Regression: after WebKit's graphics process restarted, the dots were drawn black.
+  it("keeps its dots' colour when the graphics process restarts", () => {
+    // As WebKit does: a colour goes out with the next draw, and only if it differs from the last one sent.
+    const page = { fillStyle: "", globalAlpha: 1 };
+    let sent = "";
+    let gpu = "";
+    let dots: { asked: string; drawn: string }[] = [];
+    const send = (): void => {
+      if (page.fillStyle !== sent) gpu = page.fillStyle;
+      sent = page.fillStyle;
+    };
+    const webkit = Object.assign(page, {
+      setTransform: vi.fn(),
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      clearRect: send,
+      fill: () => {
+        send();
+        dots.push({ asked: page.fillStyle, drawn: gpu });
+      },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(webkit as never);
+    render(<ImageGenCard prompt="x" gif={false} startedAt={Date.now()} />);
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(dots.length).toBeGreaterThan(0);
+    gpu = "black";
+    dots = [];
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(dots.length).toBeGreaterThan(0);
+    expect(dots.filter((d) => d.drawn !== d.asked)).toEqual([]);
+  });
+
   it("starts Snake from the board and stops it with Escape", () => {
     render(<ImageGenCard prompt="x" gif={false} startedAt={Date.now()} />);
     const play = screen.getByRole("button", {

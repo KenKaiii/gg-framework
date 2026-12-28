@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { hotInk, useThemeName } from "./studio-ink";
 import { subscribeTick } from "./studio-ticker";
 import type { SessionStatus } from "./agent";
@@ -44,24 +44,30 @@ const FADE_MS = 260;
 /** The working mark: a ring of dashes that turns, brightest at its head, and the head is warm. */
 function paintRing(g: CanvasRenderingContext2D, size: number, t: number, seed: number): void {
   const n = 11;
+  const c = size / 2;
   const r = size * 0.36;
+  const half = Math.max(1, size * 0.085) / 2;
   const rot = t * 3.2 + seed;
-  g.lineCap = "round";
-  g.lineWidth = Math.max(1, size * 0.085);
   for (let i = 0; i < n; i++) {
     const a0 = rot + (i / n) * Math.PI * 2;
+    const a1 = a0 + ((Math.PI * 2) / n) * 0.45;
     const k = i / (n - 1);
-    g.strokeStyle = hotInk(Math.max(0, (k - 0.45) / 0.55), 0.2 + 0.8 * k);
+    g.fillStyle = hotInk(Math.max(0, (k - 0.45) / 0.55), 0.2 + 0.8 * k);
+    // Filled, not stroked: WebKit's graphics process forgets the line width when it restarts, and is never sent it again.
     g.beginPath();
-    g.arc(size / 2, size / 2, r, a0, a0 + ((Math.PI * 2) / n) * 0.45);
-    g.stroke();
+    g.arc(c, c, r + half, a0, a1);
+    g.arc(c + Math.cos(a1) * r, c + Math.sin(a1) * r, half, a1, a1 + Math.PI);
+    g.arc(c, c, r - half, a1, a0, true);
+    g.arc(c + Math.cos(a0) * r, c + Math.sin(a0) * r, half, a0 + Math.PI, a0 + Math.PI * 2);
+    g.fill();
   }
 }
 
 function Ring({ size }: { readonly size: number }): React.ReactElement {
   const ref = useRef<HTMLCanvasElement>(null);
   const theme = useThemeName();
-  useEffect(() => {
+  // Before the first paint, or a busy window shows the row with an empty canvas.
+  useLayoutEffect(() => {
     const cv = ref.current;
     const g = cv?.getContext("2d");
     if (!cv || !g) return;

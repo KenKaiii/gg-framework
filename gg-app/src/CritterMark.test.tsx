@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ticks = vi.hoisted(() => ({ subscribe: vi.fn(() => () => {}) }));
@@ -136,6 +137,51 @@ describe("StatusGlyph", () => {
     const { container } = render(<StatusGlyph status="run" />);
     expect(container.querySelector("canvas.ring")).not.toBeNull();
     expect(ticks.subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  // Regression: after WebKit's graphics process restarted, working rows had no ring until their status changed.
+  it("keeps its ring when the graphics process restarts", () => {
+    // As WebKit does: a setting goes out with the next draw, and only if it differs from the last one sent.
+    const page = { lineWidth: 1, fillStyle: "" };
+    let sent = { ...page };
+    let gpu = { ...page };
+    let shown = 0;
+    const draw = (visible: () => boolean) => (): void => {
+      if (page.lineWidth !== sent.lineWidth) gpu.lineWidth = page.lineWidth;
+      if (page.fillStyle !== sent.fillStyle) gpu.fillStyle = page.fillStyle;
+      sent = { ...page };
+      if (visible()) shown++;
+    };
+    const webkit = Object.assign(page, {
+      setTransform: vi.fn(),
+      beginPath: vi.fn(),
+      arc: vi.fn(),
+      clearRect: draw(() => false),
+      stroke: draw(() => gpu.lineWidth > 0),
+      fill: draw(() => gpu.fillStyle !== ""),
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(webkit as never);
+    render(<StatusGlyph status="run" size={10} />);
+    const dashes = shown;
+    expect(dashes).toBeGreaterThan(0);
+    const [paint] = ticks.subscribe.mock.calls[0] as unknown as [(t: number) => void];
+    gpu = { lineWidth: 0, fillStyle: "" };
+    shown = 0;
+    paint(1);
+    expect(shown).toBe(dashes);
+  });
+
+  it("draws its ring before the row is first shown", () => {
+    let dashes = 0;
+    ctx.fill.mockClear();
+    function Row(): React.ReactElement {
+      useLayoutEffect(() => {
+        dashes = ctx.fill.mock.calls.length;
+      }, []);
+      return <StatusGlyph status="run" />;
+    }
+    render(<Row />);
+    expect(dashes).toBeGreaterThan(0);
   });
 
   it("speaks the state when labelled", () => {
