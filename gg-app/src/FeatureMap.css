@@ -2,11 +2,6 @@
    calls for. The popover, its rows and the empty state are the app's own (App.css .pop-panel and
    .health-category, AppPreview.css .pv-*); only the map itself is styled here. */
 
-/* ── Map key, left of Live ── */
-.map-key[aria-expanded="true"] {
-  color: var(--bright);
-}
-
 .fm {
   /* Cascadia's line glyphs are 14.8px tall at 12.5px; rows a hair shorter let them join unbroken. */
   --lh: 14.5px;

@@ -627,7 +627,7 @@ export function ShipButton({
           disabled={pending}
           onClick={onOpen}
         >
-          <Icon name="term" size={16} />
+          <Icon name="term" />
           <span className="head-long">{pending ? "Git" : "Changes"}</span>
         </button>
       );

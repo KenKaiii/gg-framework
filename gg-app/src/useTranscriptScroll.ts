@@ -4,7 +4,16 @@ import { flushSync } from "react-dom";
 import type { createChatLayoutMotion } from "./chat-layout-motion";
 import { firstOpenAskId } from "./ask-user";
 import { isHiddenScroller, pinAfterScroll, pinAfterWheel } from "./transcript-pin";
-import { earlierStartId, windowStartIndex } from "./transcript-window";
+import { viewportScale } from "./motion-geometry";
+import { readingInset, readingRow, restoreReadingRow, type ReaderPlace } from "./scroll-anchor";
+import { createBookmarks, type Conversation } from "./transcript-cache";
+import {
+  bookmark,
+  resolveBookmark,
+  type ReadingBookmark,
+  earlierStartId,
+  windowStartIndex,
+} from "./transcript-window";
 import { dissolveInAbove, teleport } from "./transcript-motion";
 import type { Item } from "./transcript-item";
 
@@ -74,7 +83,17 @@ export function useTranscriptScroll({
   // Newest row id the reader had when they scrolled up; anything newer shows
   // the "new chats" pill. Null while following.
   const [seenUpToId, setSeenUpToId] = useState<number | null>(null);
-  const windowStart = useMemo(() => windowStartIndex(items, windowStartId), [items, windowStartId]);
+  const [places] = useState(createBookmarks);
+  const [reveal, setReveal] = useState(false);
+  const readerPlaceRef = useRef<ReaderPlace | null>(null);
+  const intent = useRef(0);
+  const [pending, setPending] = useState<{ place: ReadingBookmark; intent: number } | null>(null);
+  const restored = useMemo(
+    () => (pending && items.length ? resolveBookmark(items, pending.place) : null),
+    [items, pending],
+  );
+  const startId = restored?.start ?? windowStartId;
+  const windowStart = useMemo(() => windowStartIndex(items, startId), [items, startId]);
   const visibleItems = useMemo(
     () => (windowStart === 0 ? items : items.slice(windowStart)),
     [items, windowStart],
@@ -107,6 +126,81 @@ export function useTranscriptScroll({
   const newMarkerRef = useRef<HTMLDivElement>(null);
   const cancelTeleportRef = useRef<(() => void) | null>(null);
 
+  const seen = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    seen.current = seenUpToId;
+  }, [seenUpToId]);
+  const capture = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || stickToBottomRef.current) return null;
+    const row = readingRow(el);
+    const view = windowRef.current;
+    return row && bookmark(view.items, view.start, seen.current, row);
+  }, [scrollRef]);
+  // Settings and pickers temporarily remove the host without switching sessions.
+  const detached = useRef<ReadingBookmark | null>(null);
+  const changing = useRef(false);
+  const onHostChange = useCallback(
+    (attached: boolean) => {
+      if (!attached) {
+        cancelTeleportRef.current?.();
+        if (!changing.current) detached.current = capture();
+        return;
+      }
+      changing.current = false;
+      const place = detached.current;
+      detached.current = null;
+      if (place && !stickToBottomRef.current) setPending({ place, intent: intent.current });
+    },
+    [capture],
+  );
+  const switchReading = (from: Conversation | null, to: Conversation | null) => {
+    cancelTeleportRef.current?.();
+    pendingLoadRef.current = null;
+    setReveal(false);
+    if (from && items.length && (!scrollRef.current || !isHiddenScroller(scrollRef.current))) {
+      const place = detached.current ?? capture();
+      if (place || stickToBottomRef.current) places.save(from, place);
+    }
+    changing.current = true;
+    detached.current = null;
+    const place = to && places.get(to);
+    intent.current++;
+    setPending(place ? { place, intent: intent.current } : null);
+    stickToBottomRef.current = !place;
+    setFollowing(!place);
+    setSeenUpToId(null);
+    setWindowStartId(null);
+  };
+  const preserveReading = useCallback(
+    (session?: Conversation) => {
+      // A picker can supply the destination only in the confirmed snapshot.
+      const empty = windowRef.current.items.length === 0;
+      const place = empty && session ? places.get(session) : capture();
+      if (place) {
+        stickToBottomRef.current = false;
+        setPending({ place, intent: intent.current });
+      }
+    },
+    [capture, places],
+  );
+  useLayoutEffect(() => {
+    if (!pending || !items.length || !scrollRef.current) return;
+    setPending(null);
+    if (pending.intent !== intent.current || stickToBottomRef.current) return;
+    const el = scrollRef.current;
+    if (!restored || !restoreReadingRow(el, restored)) {
+      stickToBottomRef.current = true;
+      scrollToBottom();
+      return;
+    }
+    lastScrollTopRef.current = el.scrollTop;
+    readerPlaceRef.current?.remember();
+    setWindowStartId(restored.start);
+    setSeenUpToId(restored.seen);
+    setFollowing(false);
+  }, [pending, items, restored, scrollRef, scrollToBottom]);
+
   // Read the reader's position after the pin rules ran: follow or hold the
   // window, track what's new, and mount older turns near the top.
   const syncReaderPosition = useCallback((el: HTMLDivElement): void => {
@@ -137,7 +231,10 @@ export function useTranscriptScroll({
     const el = scrollRef.current;
     if (!el) return;
     if (isHiddenScroller(el)) return;
-    if (el.scrollTop !== lastScrollTopRef.current) chatLayout.cancel();
+    if (el.scrollTop !== lastScrollTopRef.current) {
+      intent.current++;
+      chatLayout.cancel();
+    }
     stickToBottomRef.current = pinAfterScroll(
       stickToBottomRef.current,
       lastScrollTopRef.current,
@@ -148,10 +245,11 @@ export function useTranscriptScroll({
     syncReaderPosition(el);
   }, [syncReaderPosition, chatLayout, scrollRef, noteTranscriptViewport]);
   const onTranscriptWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
+    (e: Pick<WheelEvent, "deltaY" | "deltaX" | "ctrlKey">) => {
       const el = scrollRef.current;
       if (!el) return;
       chatLayout.cancel();
+      cancelTeleportRef.current?.();
       stickToBottomRef.current = pinAfterWheel(stickToBottomRef.current, e, el);
       // A chat whose newest page fits on screen can't scroll, so no scroll event
       // will ever ask for older turns: a wheel up is the request.
@@ -170,7 +268,9 @@ export function useTranscriptScroll({
     pendingLoadRef.current = null;
     const el = scrollRef.current;
     if (!pending || !el || !pending.anchor.isConnected) return;
-    el.scrollTop += pending.anchor.getBoundingClientRect().top - pending.top;
+    el.scrollTop +=
+      (pending.anchor.getBoundingClientRect().top - pending.top) /
+      viewportScale(el, el.getBoundingClientRect());
     lastScrollTopRef.current = el.scrollTop;
     dissolveInAbove(el, pending.anchor);
   }, [windowStart, scrollRef]);
@@ -185,18 +285,32 @@ export function useTranscriptScroll({
   // this again: an endless loop that blanked the window.
   useLayoutEffect(() => {
     if (!stickToBottomRef.current) return;
+    if (reveal) setReveal(false);
     if (!following) setFollowing(true);
     if (seenUpToId !== null) setSeenUpToId(null);
     if (windowStartId !== null) setWindowStartId(null);
-  }, [items, following, seenUpToId, windowStartId]);
+  }, [items, following, seenUpToId, windowStartId, reveal]);
 
   useEffect(() => () => cancelTeleportRef.current?.(), []);
   const jumpTo = useCallback(
     (land: (el: HTMLDivElement) => void) => {
       const el = scrollRef.current;
       if (!el) return;
+      intent.current++;
       cancelTeleportRef.current?.();
-      cancelTeleportRef.current = teleport(el, () => land(el));
+      const token = intent.current;
+      const before = windowRef.current.items;
+      cancelTeleportRef.current = teleport(el, () => {
+        if (scrollRef.current !== el || token !== intent.current) return;
+        const now = windowRef.current.items;
+        if (
+          stickToBottomRef.current &&
+          now.length > before.length &&
+          now.slice(before.length).some((it) => it.kind === "user")
+        )
+          return;
+        land(el);
+      });
     },
     [scrollRef],
   );
@@ -253,6 +367,41 @@ export function useTranscriptScroll({
     return () => observer.disconnect();
   }, [openAskPromptId, windowStart, scrollRef]);
 
+  const jumpToRow = useCallback(
+    (id: number, selector: string, inset?: number) => {
+      jumpTo((el) => {
+        const { items: all } = windowRef.current;
+        if (!all.some((item) => item.id === id)) return;
+        stickToBottomRef.current = false;
+        flushSync(() => {
+          setFollowing(false);
+          setSeenUpToId(all[all.length - 1]?.id ?? null);
+          if (!el.querySelector(selector)) {
+            setReveal(true);
+            setWindowStartId(id);
+          }
+        });
+        const row = el.querySelector(selector);
+        if (!row) return;
+        const bounds = el.getBoundingClientRect();
+        el.scrollTop +=
+          (row.getBoundingClientRect().top - bounds.top) / viewportScale(el, bounds) -
+          (inset ?? readingInset(el) + 8);
+        lastScrollTopRef.current = el.scrollTop;
+        readerPlaceRef.current?.remember();
+        if (el.clientHeight && el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
+          stickToBottomRef.current = true;
+          syncReaderPosition(el);
+        }
+      });
+    },
+    [jumpTo, syncReaderPosition],
+  );
+  const jumpToPrompt = useCallback(
+    (id: number) => jumpToRow(id, `[data-prompt-id="${id}"]`),
+    [jumpToRow],
+  );
+
   // "You have a new question": dissolve to the open question (or the one asked
   // as `target`, by its prompt id), with a little room above it, mounting its
   // page of history first if it was unloaded.
@@ -265,27 +414,18 @@ export function useTranscriptScroll({
       const askId = wanted ? wanted.id : openAskId;
       const promptId = typeof target === "string" && wanted ? target : openAskPromptId;
       if (askId === null || promptId === null) return;
-      jumpTo((el) => {
-        const selector = `.ask-band[data-ask-prompt="${CSS.escape(promptId)}"]`;
-        // Reading it means leaving the bottom: stop following, and count what is
-        // below it as already seen, so the "new chats" pill doesn't pop up too.
-        stickToBottomRef.current = false;
-        const { items: all } = windowRef.current;
-        flushSync(() => {
-          setFollowing(false);
-          setSeenUpToId(all[all.length - 1]?.id ?? null);
-          if (!el.querySelector(selector)) setWindowStartId(askId);
-        });
-        const band = el.querySelector(selector);
-        if (!band) return;
-        // The reply the question belongs to sits just above it: keep a line of it.
-        el.scrollTop += band.getBoundingClientRect().top - el.getBoundingClientRect().top - 56;
-        lastScrollTopRef.current = el.scrollTop;
-      });
+      jumpToRow(askId, `.ask-band[data-ask-prompt="${CSS.escape(promptId)}"]`, 56);
     },
-    [jumpTo, openAskId, openAskPromptId],
+    [jumpToRow, openAskId, openAskPromptId],
   );
   return {
+    readerPlaceRef,
+    onHostChange,
+    switchReading,
+    preserveReading,
+    places,
+    restoring: !!pending || reveal,
+    jumpToPrompt,
     stickToBottomRef,
     lastScrollTopRef,
     noteTranscriptViewport,

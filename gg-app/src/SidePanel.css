@@ -1,7 +1,4 @@
-/* The side panel kit, in monocode's structure with the Studio's tokens: a tab
-   row, a tools row under it, folding sections, 28px rows and a main-action
-   strip. Hover is the app's dust fill plus a 5% ink wash; selection is
-   --wash-strong; every rule is --hairline. */
+/* The side panel: tabs, a tools row, folding sections and a main action. */
 
 /* ── Tabs: 36px row, equal-width 24px tabs, a quiet close key at the end ── */
 .sp-tabs {
@@ -475,12 +472,7 @@ button.sp-row {
   display: flex;
   align-items: center;
   min-width: 0;
-  height: var(--head-key-size);
-  padding: var(--space-1);
-  border-radius: var(--radius-pill);
-  background: var(--head-track);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  height: 30px;
 }
 .studio-win[data-workspace] .open-track .sp-tabs {
   flex: 1 1 auto;
@@ -490,6 +482,7 @@ button.sp-row {
   border: 0;
 }
 .open-track .sp-tablist {
+  height: 100%;
   padding: 0;
   gap: var(--space-1);
   background: transparent;
@@ -497,33 +490,70 @@ button.sp-row {
 }
 .open-track .sp-tabs .key.sp-tab,
 .studio .open-track > .ghost {
-  height: calc(var(--head-key-size) - var(--space-2));
-  border-radius: var(--radius-pill);
+  height: 100%;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-button);
   color: var(--text-secondary);
   font-size: var(--fs-base);
+  font-weight: 500;
 }
 .open-track .sp-tabs .key.sp-tab[aria-selected="true"] {
-  background: var(--head-selected);
+  background: transparent;
   color: var(--bright);
-  font-weight: 500;
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    0 1px 2px var(--well);
 }
-.open-track .sp-tablist:has(:nth-child(3)) .sp-tab {
-  flex-basis: auto;
-  padding-inline: var(--space-2);
+.open-track .sp-tab::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: min(72px, 75%);
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  opacity: 0;
+  transition: opacity var(--t-fast);
 }
-.open-track .sp-tab .ui-icon {
+.open-track .sp-tab[aria-selected="true"]::after {
+  opacity: 1;
+}
+.open-track .sp-tab .ui-icon,
+.open-track .sp-tab-n {
   flex: none;
 }
-/* Preserve one-click access to every view as the split narrows. */
-@container open-tabs (max-width: 740px) {
+.open-track .sp-tab-n {
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--wash-strong);
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  line-height: var(--space-8);
+}
+/* Share the space by label, never by the changing count or selection. */
+@container open-tabs (720px < width <= 1160px) {
+  #side-panel-pulls {
+    flex-grow: 1.6;
+  }
+  .sp-tablist:has(:nth-child(6)) #side-panel-app {
+    flex-grow: 0.65;
+  }
+}
+@container open-tabs (max-width: 900px) {
   .sp-tablist:has(:nth-child(6)) .sp-tab .ui-icon {
     display: none;
   }
 }
-@container open-tabs (max-width: 560px) {
+@container open-tabs (max-width: 720px) {
+  .sp-tablist:has(:nth-child(6))
+    :is(#side-panel-changes, #side-panel-branches, #side-panel-issues) {
+    flex-grow: 1.3;
+  }
+  .sp-tablist:has(:nth-child(6)) :is(#side-panel-app, #side-panel-agent) {
+    flex-grow: 0.65;
+  }
+  .open-track .sp-tab-n {
+    padding-inline: 0;
+    background: transparent;
+    color: var(--text-dim);
+  }
   .open-track .sp-tablist:has(:nth-child(5)) .key.sp-tab {
     padding-inline: var(--space-1);
     font-size: var(--fs-sm);
@@ -537,7 +567,8 @@ button.sp-row {
     content: attr(data-compact-label);
   }
 }
-@container open-tabs (max-width: 460px) {
+@container open-tabs (max-width: 500px) {
+  .sp-tablist:has(:nth-child(6)) .sp-tab-n[data-large],
   .sp-tablist:has(:nth-child(3)) .sp-tab .ui-icon {
     display: none;
   }

@@ -14,10 +14,10 @@ import { IconRail, NEW_LABEL, type IconRailProps, type RailPlace } from "./IconR
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
 import type { SidebarView } from "./useWindowSessions";
 import { Icon } from "./Icon";
-import { modKey } from "./SideTop";
+import { modKey, SearchSlot } from "./SideTop";
 import { AppBrand } from "./AppBrand";
 import { workspaceProductName } from "./agent";
-import { focusSidebarSearch, usePeekOpen, type ShellLayout } from "./useShell";
+import { usePeekOpen, type ShellLayout } from "./useShell";
 import { SidebarDivider } from "./SidebarDivider";
 import { ProjectStrip } from "./ProjectStrip";
 import { useSidebarWidth } from "./sidebar-width";
@@ -30,6 +30,7 @@ export interface AppShellProps {
   readonly layout: ShellLayout;
   /** A narrow window's sidebar, open over the panel; the shell's own store (useShell) when left out. */
   readonly peek?: boolean;
+  readonly navigation?: { back?: () => void; forward?: () => void };
   readonly onToggleSidebar: () => void;
   readonly onClosePeek: () => void;
   readonly rail: IconRailProps;
@@ -59,15 +60,16 @@ export interface AppShellProps {
   readonly asideOpen?: boolean;
   /** Narrow window: the aside lies over the main panel instead of beside it. */
   readonly asideOverlay?: boolean;
+  readonly onAsideOverlay?: (overlay: boolean) => void;
   /** The width the user chose for the aside; null for its default share of the room. */
   readonly asideWidth?: number | null;
   /** The aside's divider set a new width. */
   readonly onAsideWidth?: (width: number) => void;
 }
 
-/** The aside never gets narrower than this, nor the chat beside it. */
 export const ASIDE_MIN = 440;
-export const MAIN_MIN = 460;
+// Keep Studio's 760px conversation column plus both gutters and the rail border.
+export const MAIN_MIN = 800;
 /** With no width chosen, the aside takes this share of the room. */
 const ASIDE_SHARE = 0.55;
 
@@ -75,11 +77,12 @@ const ASIDE_SHARE = 0.55;
 export function asideWidthFor(
   room: number,
   chosen: number | null,
-): { width: number; min: number; max: number } {
-  const max = Math.max(ASIDE_MIN, room - MAIN_MIN);
-  const min = Math.min(ASIDE_MIN, max);
+): { width: number; min: number; max: number; overlay: boolean } {
+  const min = ASIDE_MIN;
+  const max = Math.max(min, room - MAIN_MIN);
   const want = chosen ?? Math.round(room * ASIDE_SHARE);
-  return { width: Math.round(Math.min(max, Math.max(min, want))), min, max };
+  const width = Math.round(Math.min(max, Math.max(min, want)));
+  return { width, min, max, overlay: room < MAIN_MIN + min };
 }
 
 function SideToggle({
@@ -171,6 +174,7 @@ export function AppShell({
   layout,
   peek: peekProp,
   onToggleSidebar,
+  navigation,
   onClosePeek,
   rail,
   sidebar,
@@ -190,6 +194,7 @@ export function AppShell({
   asideExpanded = false,
   asideOpen = false,
   asideOverlay = false,
+  onAsideOverlay,
   asideWidth = null,
   onAsideWidth,
 }: AppShellProps): React.ReactElement {
@@ -200,9 +205,17 @@ export function AppShell({
   const winRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLDivElement>(null);
+  const measuredOverlay = useRef<boolean | null>(null);
   const hasAside = aside !== undefined;
   const workspace = !side && !bareHead;
-  const searchLabel = list ? "Search channels and coders" : "Search sessions";
+  const [searchSlot, setSearchSlot] = useState<HTMLSpanElement | null>(null);
+  const search = useMemo(
+    () =>
+      workspace
+        ? { slot: searchSlot, reveal: layout === "open" || peek ? null : onToggleSidebar }
+        : null,
+    [workspace, searchSlot, layout, peek, onToggleSidebar],
+  );
   const expanded = asideOpen && asideExpanded && !asideOverlay;
   const mod = modKey();
 
@@ -216,8 +229,11 @@ export function AppShell({
       if (body.parentElement?.hasAttribute("data-shell-dock")) return;
       const rail = body.querySelector<HTMLElement>(":scope > .rail");
       const room = body.clientWidth - (rail?.offsetWidth ?? 0);
-      const { width, min, max } = asideWidthFor(room, asideWidth);
-      slot.style.setProperty("--aside-w", `${width}px`);
+      const { width, min, max, overlay } = asideWidthFor(room, asideWidth);
+      measuredOverlay.current = room > 0 ? overlay : null;
+      if (room > 0) onAsideOverlay?.(overlay);
+      // In overlay the sliding edge travels the whole chat, but never covers the rail.
+      slot.style.setProperty("--aside-w", `${overlay && room > 0 ? room : width}px`);
       // The title row reads it too: over a side panel it keeps its title to the chat's width.
       body.parentElement?.style.setProperty("--aside-w", `${width}px`);
       Object.assign(slot.dataset, { width: String(width), min: String(min), max: String(max) });
@@ -227,7 +243,7 @@ export function AppShell({
     const ro = new ResizeObserver(measure);
     ro.observe(body);
     return () => ro.disconnect();
-  }, [hasAside, asideWidth, layout]);
+  }, [hasAside, asideWidth, layout, onAsideOverlay]);
 
   useEffect(() => {
     const slot = asideRef.current;
@@ -255,10 +271,12 @@ export function AppShell({
     if (winRef.current) motion.capture(winRef.current);
   }, [motion]);
   const shape = `${layout === "open"} ${expanded}`;
-  // After the aside's width is measured above, before anything paints.
   useLayoutEffect(() => {
+    // Switching between split and overlay needs one more layout pass before paint.
+    const target = measuredOverlay.current;
+    if (hasAside && onAsideOverlay && target !== null && target !== asideOverlay) return;
     if (winRef.current) motion.play(winRef.current);
-  }, [motion, shape]);
+  }, [motion, shape, hasAside, onAsideOverlay, asideOverlay]);
   useEffect(() => motion.cancel, [motion]);
   // Settings' pages or Play's channels in the list's place: they fade in, as another mode's list does.
   const sideKind = side ? "settings" : list ? "play" : "sessions";
@@ -289,22 +307,66 @@ export function AppShell({
   const sessionList = <SessionSidebar {...sidebar} />;
   const open = layout === "open";
   const newLabel = rail.newLabel ?? NEW_LABEL.code;
+  useEffect(() => {
+    if (!workspace || !navigation) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        e.altKey ||
+        e.shiftKey ||
+        !(e.metaKey || e.ctrlKey)
+      )
+        return;
+      const run = e.key === "[" ? navigation.back : e.key === "]" ? navigation.forward : undefined;
+      if (!run || document.querySelector('[aria-modal="true"], dialog[open]')) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest('input, select, [contenteditable="true"], [role="dialog"], [role="menu"]')
+      )
+        return;
+      if (
+        e.target instanceof HTMLTextAreaElement &&
+        (e.target.value || !e.target.closest(".inputrow"))
+      )
+        return;
+      e.preventDefault();
+      run();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [workspace, navigation]);
   const sidebarKeys = !side && (
     <>
       <SideToggle shown={open || peek} onClick={onToggleSidebar} />
+      {workspace && navigation && (
+        <div className="session-nav" role="group" aria-label="Session history">
+          {(["back", "forward"] as const).map((direction) => {
+            const back = direction === "back";
+            const key = back ? "[" : "]";
+            const label = back ? "Back" : "Forward";
+            return (
+              <button
+                key={direction}
+                type="button"
+                className="ghost"
+                aria-label={label}
+                title={`${label} (${mod.glyph}${key})`}
+                aria-keyshortcuts={`${mod.aria}+${key}`}
+                disabled={!navigation[direction]}
+                onClick={navigation[direction]}
+              >
+                <Icon name={back ? "back" : "chevr"} size={14} />
+              </button>
+            );
+          })}
+        </div>
+      )}
       <Brand view={brandView(rail.current, sidebar.view, Boolean(list))} />
       {workspace && (
         <div className="head-keys">
-          <button
-            type="button"
-            className="ghost"
-            aria-label={searchLabel}
-            title={`${searchLabel} (${mod.glyph}K)`}
-            aria-keyshortcuts={`${mod.aria}+K`}
-            onClick={() => focusSidebarSearch(!open && !peek, onToggleSidebar)}
-          >
-            <Icon name="find" size={16} />
-          </button>
+          <span className="search-slot" ref={setSearchSlot} />
           <button
             type="button"
             className="ghost"
@@ -314,7 +376,7 @@ export function AppShell({
             aria-current={rail.current === "new" || undefined}
             onClick={rail.onNewSession}
           >
-            <Icon name="compose" size={18} />
+            <Icon name="compose" />
           </button>
         </div>
       )}
@@ -400,7 +462,12 @@ export function AppShell({
       ) : null}
       <div className="wbody" ref={bodyRef}>
         {layout === "rail" ? <IconRail {...rail} showNew={false} strip={strip} /> : null}
-        <section className="studio-main" aria-label={mainLabel} hidden={expanded}>
+        <section
+          className="studio-main"
+          aria-label={mainLabel}
+          hidden={expanded}
+          inert={asideOpen && asideOverlay}
+        >
           {open && !bareHead ? head : null}
           <ShellHeadContext.Provider value={slots}>{children}</ShellHeadContext.Provider>
         </section>
@@ -427,7 +494,7 @@ export function AppShell({
             className="peek-scrim"
             aria-label="Close sidebar"
             tabIndex={-1}
-            hidden={!peek}
+            inert={!peek}
             onClick={onClosePeek}
           />
           {/* Always mounted while there's no sidebar beside the panel: opening only
@@ -447,7 +514,10 @@ export function AppShell({
         </>
       ) : null}
       {/* After both of its places, so it's in the window before its own effects measure it. */}
-      {createPortal(side ?? list ?? sessionList, sideHost)}
+      {createPortal(
+        <SearchSlot.Provider value={search}>{side ?? list ?? sessionList}</SearchSlot.Provider>,
+        sideHost,
+      )}
       <BeforeChange of={shape} onBefore={captureShell} />
     </div>
   );

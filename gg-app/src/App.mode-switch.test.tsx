@@ -354,7 +354,7 @@ describe("going back to a mode", () => {
     await waitFor(() => expect(finish).toBeTypeOf("function"), slow);
     expect(document.querySelector(".head-title")?.textContent).toContain("Release build");
     const keys = [...document.querySelectorAll(".head-trail button")];
-    expect(keys.map((b) => b.id)).toEqual(["map-key", "live-key", "changes-key", ""]);
+    expect(keys.map((b) => b.id)).toEqual(["changes-key", "side-panel-key"]);
     expect(document.querySelector(".head-trail .git-ship")).toBeNull();
     await act(async () => finish());
     await sessionLoaded();
@@ -426,6 +426,64 @@ describe("going back to a mode", () => {
         "general",
       ),
     );
+  });
+
+  it("only goes Back across modes when this window can own the destination", async () => {
+    const state = openCodeSession("chat", "/s/from-chat.jsonl");
+    let report!: (windows: WindowSession[]) => void;
+    vi.spyOn(agent, "onWindowSessions").mockImplementation(async (cb) => {
+      report = cb;
+      return () => {};
+    });
+    vi.spyOn(agent, "listHistory").mockImplementation(async () => [
+      {
+        role: "user",
+        text: `saved ${state.mode}`,
+        images: [],
+        hook: null,
+        command: false,
+        compacted: false,
+      },
+    ]);
+    const select = vi
+      .spyOn(agent, "selectWorkspace")
+      .mockImplementation(async (mode, cwd, path) => {
+        Object.assign(state, { mode, cwd, sessionPath: path ?? "/s/to-code.jsonl" });
+      });
+    render(<App />);
+    await sessionLoaded();
+    fireEvent.click(rail("Code"));
+    fireEvent.click(await screen.findByRole("button", { name: "Open a project" }));
+    await screen.findByText("saved code", { selector: ".user-msg" }, slow);
+    const back = () =>
+      document.querySelector<HTMLButtonElement>('.session-nav [aria-label="Back"]')!;
+    await waitFor(() => expect(back().disabled).toBe(false));
+    await act(async () =>
+      report([
+        {
+          label: "other",
+          cwd: "/workspaces/app",
+          mode: "chat",
+          status: "idle",
+          title: null,
+          sessionPath: "/s/from-chat.jsonl",
+        },
+      ]),
+    );
+    expect(back().disabled).toBe(true);
+    fireEvent.click(back());
+    expect(select).toHaveBeenCalledTimes(1);
+    await act(async () => report([]));
+    fireEvent.click(back());
+    await waitFor(() =>
+      expect(select).toHaveBeenLastCalledWith(
+        "chat",
+        "/workspaces/app",
+        "/s/from-chat.jsonl",
+        "general",
+      ),
+    );
+    await screen.findByText("saved chat", { selector: ".user-msg" }, slow);
   });
 
   // Regression: from Code, a chat still working opened as finished: its old copy, then a jump.

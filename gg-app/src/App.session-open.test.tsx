@@ -314,6 +314,9 @@ describe("opening a session", () => {
       await act(async () => release());
       if (phase === "ended during load") {
         await screen.findByText("Worked for 1s · ran 1 command");
+        expect(
+          document.querySelectorAll(".tool-block .msg-time, .assistant-text .msg-time"),
+        ).toHaveLength(1);
         expect(document.querySelector(".tool-rows")).toBeNull();
         return;
       }
@@ -510,72 +513,97 @@ describe("clicking a session in the sidebar", () => {
 });
 
 describe("switching back to a session", () => {
-  it("paints the transcript it showed at once, while the fresh copy loads", async () => {
-    let open = "/s/alpha.jsonl";
-    let holdAlpha = false;
-    const said: Record<string, string> = {
-      "/s/alpha.jsonl": "alpha question",
-      "/s/beta.jsonl": "beta question",
-    };
-    const session = (id: string, preview: string) => ({
-      id,
-      path: `/s/${id}.jsonl`,
-      preview,
-      lastActiveDisplay: "now",
-      lastActiveMs: Date.now(),
-      messageCount: 2,
-    });
-    openSession((command, args) => {
-      switch (command) {
-        case "agent_projects":
-          return {
-            projects: [
-              {
-                name: "app",
-                path: state.cwd,
-                lastActiveMs: Date.now(),
-                lastActiveDisplay: "now",
-                sources: ["ggcoder"],
-              },
-            ],
-          };
-        case "agent_sessions":
-          return {
-            sessions: [session("alpha", "Alpha work"), session("beta", "Beta work")],
-            hasMore: false,
-          };
-        // No window report: a row the window already has open would just stay put.
-        case "list_window_sessions":
-          return [];
-        case "select_project":
-          open = (args as { sessionPath: string }).sessionPath;
-          return null;
-        case "agent_state":
-          return { ...state, sessionPath: open };
-        case "agent_history":
-          if (open === "/s/alpha.jsonl" && holdAlpha) return new Promise(() => {});
-          return { history: [row(said[open]!)] };
-        default:
-          return undefined;
-      }
-    });
-    render(<App />);
-    const bubble = () => document.querySelector(".user-msg")?.textContent;
-    const sidebarRow = (title: string): HTMLElement =>
-      document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
-    await waitFor(() => expect(bubble()).toBe("alpha question"));
-    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+  it.each(["reader position", "rendered rows"])(
+    "restores %s before fresh history answers",
+    async (what) => {
+      let open = "/s/alpha.jsonl";
+      let holdAlpha = false;
+      const said: Record<string, string> = {
+        "/s/alpha.jsonl": "alpha question",
+        "/s/beta.jsonl": "beta question",
+      };
+      const session = (id: string, preview: string) => ({
+        id,
+        path: `/s/${id}.jsonl`,
+        preview,
+        lastActiveDisplay: "now",
+        lastActiveMs: Date.now(),
+        messageCount: 2,
+      });
+      openSession((command, args) => {
+        switch (command) {
+          case "agent_projects":
+            return {
+              projects: [
+                {
+                  name: "app",
+                  path: state.cwd,
+                  lastActiveMs: Date.now(),
+                  lastActiveDisplay: "now",
+                  sources: ["ggcoder"],
+                },
+              ],
+            };
+          case "agent_sessions":
+            return {
+              sessions: [session("alpha", "Alpha work"), session("beta", "Beta work")],
+              hasMore: false,
+            };
+          // No window report: a row the window already has open would just stay put.
+          case "list_window_sessions":
+            return [];
+          case "select_project":
+            open = (args as { sessionPath: string }).sessionPath;
+            return null;
+          case "agent_state":
+            return { ...state, sessionPath: open };
+          case "agent_history":
+            if (open === "/s/alpha.jsonl" && holdAlpha) return new Promise(() => {});
+            return { history: [row(said[open]!)] };
+          default:
+            return undefined;
+        }
+      });
+      render(<App />);
+      const bubble = () => document.querySelector(".user-msg")?.textContent;
+      const sidebarRow = (title: string): HTMLElement =>
+        document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+      await waitFor(() => expect(bubble()).toBe("alpha question"));
+      await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
 
-    fireEvent.click(sidebarRow("Beta work"));
-    await waitFor(() => expect(bubble()).toBe("beta question"));
+      const chat = () => document.querySelector<HTMLElement>(".transcript")!;
+      const original = document.querySelector(".user-msg");
+      const rect = HTMLElement.prototype.getBoundingClientRect;
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        return this.parentElement?.matches(".transcript")
+          ? new DOMRect(0, -this.parentElement.scrollTop, 600, 2000)
+          : rect.call(this);
+      });
+      vi.mocked(chat().scrollTo).mockImplementation(function (this: HTMLElement) {
+        this.scrollTop = 1500;
+      });
+      Object.defineProperties(chat(), {
+        scrollHeight: { value: 2000 },
+        clientHeight: { value: 500 },
+      });
+      chat().scrollTop = 700;
+      fireEvent.wheel(chat(), { deltaY: -800 });
+      fireEvent.scroll(chat());
+      fireEvent.click(sidebarRow("Beta work"));
+      await waitFor(() => expect(bubble()).toBe("beta question"));
 
-    holdAlpha = true;
-    fireEvent.click(sidebarRow("Alpha work"));
-    // Its history never answers here: what shows is the copy this window kept.
-    await waitFor(() => expect(open).toBe("/s/alpha.jsonl"));
-    await waitFor(() => expect(bubble()).toBe("alpha question"));
-    expect(document.querySelector(".transcript-skeleton")).toBeNull();
-  });
+      holdAlpha = true;
+      fireEvent.click(sidebarRow("Alpha work"));
+      // Its history never answers here: what shows is the copy this window kept.
+      await waitFor(() => expect(open).toBe("/s/alpha.jsonl"));
+      await waitFor(() => expect(bubble()).toBe("alpha question"));
+      expect(document.querySelector(".transcript-skeleton")).toBeNull();
+      if (what === "reader position") expect(chat().scrollTop).toBe(700);
+      else expect(document.querySelector(".user-msg") === original).toBe(true);
+    },
+  );
 });
 
 describe("reopening a session whose critters are out", () => {
@@ -982,6 +1010,86 @@ describe("while a session switch lands", () => {
   }
   const sidebarRow = (title: string): HTMLElement =>
     document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+
+  it("traverses confirmed visits, leaves a failed move in place and branches after Back", async () => {
+    let path = "/s/a1.jsonl";
+    let reject = false;
+    const selections: string[] = [];
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        const next = (args as { sessionPath: string }).sessionPath;
+        selections.push(next);
+        if (reject) return Promise.reject(new Error("Could not load session"));
+        path = next;
+        return null;
+      }
+      if (command === "agent_state") return { ...state, cwd: "/p/alpha", sessionPath: path };
+      if (command === "agent_history") return { history: [row(path)] };
+      return undefined;
+    });
+    render(<App />);
+    const withinChat = (value: string) =>
+      waitFor(() =>
+        expect(document.querySelector(".transcript .user-msg")?.textContent).toBe(value),
+      );
+    const button = (label: string) =>
+      document.querySelector<HTMLButtonElement>(`.session-nav [aria-label="${label}"]`)!;
+    await withinChat("/s/a1.jsonl");
+    expect(button("Back").disabled).toBe(true);
+    fireEvent.click(sidebarRow("Alpha two"));
+    await withinChat("/s/a2.jsonl");
+    await waitFor(() => expect(button("Back").disabled).toBe(false));
+    reject = true;
+    fireEvent.click(button("Back"));
+    await waitFor(() => expect(selections).toHaveLength(2));
+    await withinChat("/s/a2.jsonl");
+    expect(button("Forward").disabled).toBe(true);
+    reject = false;
+    fireEvent.keyDown(window, { ctrlKey: true, key: "[" });
+    await withinChat("/s/a1.jsonl");
+    await waitFor(() => expect(button("Forward").disabled).toBe(false));
+    fireEvent.click(button("Forward"));
+    await withinChat("/s/a2.jsonl");
+    await waitFor(() => expect(button("Forward").disabled).toBe(true));
+    fireEvent.click(button("Back"));
+    await waitFor(() => expect(button("Forward").disabled).toBe(false));
+    fireEvent.click(sidebarRow("Beta work"));
+    await withinChat("/s/b1.jsonl");
+    await waitFor(() => expect(button("Forward").disabled).toBe(true));
+  });
+
+  it("skips a session removed in another window and forgets it in both directions", async () => {
+    let path = "/s/a1.jsonl";
+    let deleted = false;
+    const selections: string[] = [];
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        const next = (args as { sessionPath: string }).sessionPath;
+        selections.push(next);
+        if (deleted && next === "/s/a2.jsonl") return Promise.reject("Session not found");
+        path = next;
+        return null;
+      }
+      if (command === "agent_state") return { ...state, cwd: "/p/alpha", sessionPath: path };
+      if (command === "agent_history") return { history: [row(path)] };
+      return undefined;
+    });
+    render(<App />);
+    const shown = (value: string) => screen.findByText(value, { selector: ".user-msg" });
+    await shown("/s/a1.jsonl");
+    fireEvent.click(sidebarRow("Alpha two"));
+    await shown("/s/a2.jsonl");
+    fireEvent.click(sidebarRow("Beta work"));
+    await shown("/s/b1.jsonl");
+    deleted = true;
+    fireEvent.click(document.querySelector('.session-nav [aria-label="Back"]')!);
+    await shown("/s/a1.jsonl");
+    const forward = screen.getByRole("button", { name: "Forward" });
+    await waitFor(() => expect(forward.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(forward);
+    await shown("/s/b1.jsonl");
+    expect(selections.slice(2)).toEqual(["/s/a2.jsonl", "/s/a1.jsonl", "/s/b1.jsonl"]);
+  });
 
   it("switches the draft and its attachment with the first rows, not the later session state", async () => {
     const alpha = { ...state, cwd: "/p/alpha", sessionPath: "/drafts/a1.jsonl" };
@@ -1704,7 +1812,7 @@ describe("while a session switch lands", () => {
     expect(screen.getByRole("button", { name: "Checking Git" }).hasAttribute("disabled")).toBe(
       true,
     );
-    expect(document.getElementById("live-key")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show side panel" })).toBeTruthy();
   });
 
   it.each(["First model", "Next model"])(

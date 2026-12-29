@@ -160,6 +160,14 @@ describe("a reply with plan step rows", () => {
 describe("a turn that ends in a tool block", () => {
   const tools = { id: 6, kind: "tools", tools: [], endedAt: AT, turnMs: 2_000 };
 
+  it("keeps a direct scroll anchor after the animated block is restored from history", () => {
+    const { container, rerender } = render(<TranscriptRow {...row(tools, { animateIn: true })} />);
+    const id = container.firstElementChild?.getAttribute("data-row-id");
+    expect(id).toBe(String(tools.id));
+    rerender(<TranscriptRow key="restored" {...row(tools)} />);
+    expect(container.firstElementChild?.getAttribute("data-row-id")).toBe(id);
+  });
+
   it("shows the turn's time after the block", () => {
     const { container } = render(
       <TranscriptRow {...row(tools, { replyTime: true, replyAt: AT })} />,

@@ -19,14 +19,12 @@ function renderTitleBar(
     goalState?: "running" | "paused" | "stopped";
     onPause?: (paused: boolean) => void;
     shipKey?: React.ReactElement;
-    liveKey?: React.ComponentProps<typeof TitleBarActions>["liveKey"];
-    mapKey?: React.ComponentProps<typeof TitleBarActions>["mapKey"];
+    onShowPanel?: () => void;
   } = {},
 ): void {
   render(
     <TitleBarActions
-      liveKey={opts.liveKey}
-      mapKey={opts.mapKey}
+      onShowPanel={opts.onShowPanel}
       workspaceMode="code"
       isGoal={opts.isGoal ?? false}
       goalTally={opts.goalTally ?? null}
@@ -72,43 +70,24 @@ function renderMenu(
 
 afterEach(cleanup);
 
-describe("TitleBarActions Live key", () => {
-  it("sits left of the ship key and opens and closes the preview", () => {
-    const onToggle = vi.fn();
-    renderTitleBar({ liveKey: { state: "live", open: false, onToggle } });
-    const key = screen.getByRole("button", { name: /Live preview, running/ });
-    expect(key.textContent).toBe("Live");
-    expect(key.getAttribute("aria-expanded")).toBe("false");
-    expect(key.getAttribute("aria-label")).toBe("Live preview, running. Show the preview");
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.indexOf(key)).toBeLessThan(
-      buttons.indexOf(screen.getByRole("button", { name: /Commit & push/ })),
-    );
-    fireEvent.click(key);
-    expect(onToggle).toHaveBeenCalled();
-  });
-
-  it("leaves the title row while the preview panel shows: the panel's head carries it", () => {
-    renderTitleBar({ liveKey: { state: "live", open: true, onToggle: vi.fn(), inPanel: true } });
-    expect(screen.queryByRole("button", { name: /Live preview/ })).toBeNull();
-  });
-
-  it("names every state, and stays out of goals", () => {
-    renderTitleBar({ liveKey: { state: "stopped", open: true, onToggle: vi.fn() } });
-    expect(
-      screen.getByRole("button", { name: "Live preview, the dev server stopped. Hide the preview" })
-        .textContent,
-    ).toBe("Stopped");
-    cleanup();
-    renderTitleBar({ liveKey: { state: "none", open: false, onToggle: vi.fn() } });
-    expect(screen.getByRole("button", { name: /nothing to show/ }).textContent).toBe("Preview");
-    cleanup();
-    renderTitleBar({ isGoal: true, liveKey: { state: "live", open: false, onToggle: vi.fn() } });
-    expect(screen.queryByRole("button", { name: /Live preview/ })).toBeNull();
-  });
-});
-
 describe("TitleBarActions", () => {
+  it("keeps only Git and the side panel button in Code", () => {
+    const onShowPanel = vi.fn();
+    renderTitleBar({ onShowPanel });
+    const panel = screen.getByRole("button", { name: "Show side panel" });
+    expect(screen.getAllByRole("button")).toEqual([
+      screen.getByRole("button", { name: /Commit & push/ }),
+      panel,
+    ]);
+    fireEvent.click(panel);
+    expect(onShowPanel).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the Code panel button out of goals", () => {
+    renderTitleBar({ isGoal: true, onShowPanel: vi.fn() });
+    expect(screen.getAllByRole("button")).toEqual([screen.getByRole("button", { name: /Commit/ })]);
+  });
+
   it("shows the ship key in a git repository", () => {
     renderTitleBar();
     expect(screen.getByRole("button", { name: "Commit & push to main" })).toBeDefined();
@@ -260,20 +239,6 @@ describe("DeckMenu", () => {
     renderMenu("code", true);
     const labels = screen.getAllByRole("button").map((b) => b.textContent);
     expect(labels).toEqual(["Goal settings", "Radio", "Arrange"]);
-  });
-});
-
-describe("Feature map keys", () => {
-  it("toggles the map from the title bar, and never in a goal", () => {
-    const onToggle = vi.fn();
-    renderTitleBar({ mapKey: { open: false, onToggle } });
-    const key = screen.getByRole("button", { name: "Feature map. Show the feature map" });
-    expect(key.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(key);
-    expect(onToggle).toHaveBeenCalled();
-    cleanup();
-    renderTitleBar({ isGoal: true, mapKey: { open: true, onToggle } });
-    expect(screen.queryByRole("button", { name: /Feature map/ })).toBeNull();
   });
 });
 

@@ -52,8 +52,9 @@ function scenario(kind, size) {
     // A real saved draft survives a reload; give each typing sample a clean window.
     cold: cold || kind === "type",
     budget: {
-      background_reads: kind === "switch" ? 4 : 2,
+      background_reads: kind === "switch" || kind === "return" ? 4 : 2,
       ...(kind === "idle" ? { replaced_rows: 0 } : {}),
+      ...(kind === "return" ? { replaced_rows: 0, offset_drift_px: 1, blank_frames: 0 } : {}),
     },
     check: (result) => result,
     browser: {
@@ -92,6 +93,11 @@ function scenario(kind, size) {
           ctx.mark("ready");
           await p.waitFor(loaded);
           await p.waitFor(bottom);
+        } else if (kind === "return") {
+          const result = await p.eval(() => window.bench.roundTrip());
+          for (const [name, value] of Object.entries(result)) ctx.metric(name, value);
+          if (result.first_correct_ms < 0 || !result.retained_rows)
+            throw new Error(JSON.stringify(result));
         } else if (kind === "switch") {
           await p.hover('.srow[title^="Gamma work"]');
           await p.click('.srow[title^="Beta work"]');
@@ -179,7 +185,7 @@ function scenario(kind, size) {
   };
 }
 const cases = ["small", "medium"].flatMap((size) =>
-  ["restore", "switch", "type", "scroll", "idle"].map((kind) => scenario(kind, size)),
+  ["restore", "switch", "return", "type", "scroll", "idle"].map((kind) => scenario(kind, size)),
 );
 export default {
   serve: { cmd: "node bench.config.mjs --serve", url },
@@ -193,6 +199,8 @@ export async function runWebKitAction(test, page) {
     metric: (name, value) => measured.set(name, value),
     mark() {},
   });
+  if (test.name.startsWith("return-"))
+    console.log(test.name, JSON.stringify(Object.fromEntries(measured)));
   for (const [name, limit] of Object.entries(test.budget)) {
     const value = measured.get(name);
     if (!Number.isFinite(value) || value > limit)
@@ -201,11 +209,13 @@ export async function runWebKitAction(test, page) {
 }
 
 if (process.argv[2] === "--serve") await serve();
-if (process.argv[2] === "--webkit") {
+if (["--webkit", "--chromium"].includes(process.argv[2])) {
   const server = await serve();
-  const browser = await app("playwright").webkit.launch();
+  const browser = await app("playwright")[process.argv[2].slice(2)].launch();
   try {
-    for (const test of cases) {
+    for (const test of cases.flatMap((t) =>
+      t.name.startsWith("return-") ? Array(5).fill(t) : [t],
+    )) {
       const page = await browser.newPage({ viewport });
       page.setDefaultTimeout(5000);
       const errors = [];

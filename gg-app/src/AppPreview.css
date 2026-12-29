@@ -2,10 +2,7 @@
    open page on top, scaled to fit, every page as a live thumbnail underneath.
    The slot it sits in, and its open/close motion, are in Studio.css. */
 
-/* ── Live key, left of Commit ── */
-.live-key {
-  gap: var(--space-3);
-}
+/* Preview status on the App tab. */
 .lk-dot {
   position: relative;
   flex: none;
@@ -14,34 +11,9 @@
   border-radius: 50%;
   background: var(--text-dim);
 }
-.live-key[data-pv="off"] .lk-dot {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--text-dim);
-}
-.live-key[data-pv="live"] .lk-dot {
-  background: var(--success);
-}
-.live-key[data-pv="starting"] .lk-dot {
-  background: var(--warning);
-}
-.live-key[data-pv="stopped"] .lk-dot {
-  background: var(--error);
-}
-.live-key:is([data-pv="live"], [data-pv="starting"]) .lk-dot::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: inherit;
-  animation: lk-pulse 1.8s var(--ease-out) infinite;
-  animation-play-state: var(--loop-play-state, running);
-}
-.live-key[data-pv="starting"] .lk-dot::after {
-  animation-duration: 1s;
-}
 /* The title row's keys never shrink or clip: the title truncates first, and
    stops short of them by a gap that grows with the window. */
-:is(.head-trail, .wtrail):has(> .live-key, > .map-key, > .git-ship, > .clean-mark) {
+:is(.head-trail, .wtrail):has(> .git-ship, > .clean-mark) {
   flex: none;
   padding-left: clamp(var(--space-6), 4vw, 56px);
 }
@@ -49,22 +21,6 @@
    sits there and the panel's tabs take the strip above the panel. */
 .studio-win[data-overlay-head][data-aside] > .wtop {
   right: var(--aside-w, 560px);
-}
-/* A narrow chat head keeps the Live key as its dot (its name stays in aria-label). */
-@container studio-head (max-width: 520px) {
-  .live-key .lk-label {
-    display: none;
-  }
-}
-@keyframes lk-pulse {
-  from {
-    transform: scale(1);
-    opacity: 0.7;
-  }
-  to {
-    transform: scale(2.8);
-    opacity: 0;
-  }
 }
 
 /* ── The panel ── */
@@ -561,7 +517,6 @@
   .pv-thumb .shot {
     transition: none;
   }
-  .lk-dot::after,
   .pv-progress::before {
     animation: none !important;
   }

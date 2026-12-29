@@ -121,7 +121,7 @@
 
 /* ── The window ──
    Codex geometry: a 52px icon rail always on the left, its 36px buttons
-   centred under the traffic lights; a 50px title strip; one rounded panel. */
+   centred under the traffic lights; a 40px title strip; one rounded panel. */
 .app {
   background: var(--glass);
 }
@@ -135,7 +135,8 @@
   min-height: 0;
   display: flex;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-4) var(--space-4) 0;
+  --title-inset: var(--space-2);
+  padding: var(--title-inset) var(--space-4) var(--space-4) 0;
   font-family: var(--sans);
   font-size: var(--fs-base);
   color: var(--text);
@@ -185,7 +186,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  margin: calc(var(--space-4) * -1) 0;
+  margin: calc(-1 * var(--title-inset)) 0 calc(-1 * var(--space-4));
 }
 .lstrip,
 .wtop {
@@ -1279,6 +1280,7 @@ html.pin-grabbing * {
 /* The panel: a see-through grey a step lighter than the glass. */
 .studio-main {
   --panel-head-height: var(--title-row);
+  --dock-rise: var(--space-12);
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
@@ -1336,7 +1338,7 @@ html.pin-grabbing * {
 }
 /* The open sidebar puts the title inside the inset panel, level with the lights. */
 .studio-win[data-layout="open"] .studio-main {
-  --panel-head-height: 34px;
+  --panel-head-height: calc(var(--title-row) - 2 * var(--title-inset));
 }
 .studio-head {
   flex: none;
@@ -1353,7 +1355,7 @@ html.pin-grabbing * {
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
-  font-size: var(--fs-md);
+  font-size: var(--fs-base);
   font-weight: 500;
   line-height: 1.3;
   color: var(--bright);
@@ -1395,7 +1397,7 @@ html.pin-grabbing * {
   flex-direction: column;
   gap: 0;
   padding: 0 0 0 0;
-  background: linear-gradient(var(--panel), var(--panel)), var(--glass);
+  background: var(--panel);
 }
 .wbody {
   flex: 1 1 auto;
@@ -1411,16 +1413,23 @@ html.pin-grabbing * {
   border-left: 1px solid var(--hairline);
 }
 
-/* Narrow windows: the sidebar slides out over the panel for a moment, as part
-   of the window: its own surface, a hairline edge, nothing dimmed. The scrim
-   only catches the click outside that closes it. */
+/* A narrow window peeks over the chat without moving its reading column. */
 .peek-scrim {
   position: absolute;
   inset: 0;
   z-index: 20;
   padding: 0;
   border: 0;
-  background: transparent;
+  background: var(--peek-shade);
+  color: var(--text);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-slide-out) var(--ease-in-out);
+}
+.studio-win[data-peek] .peek-scrim {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity var(--dur-slide) var(--ease-expo);
 }
 /* The sidebar comes out from behind the rail, its surface running up under
    the title row (no strip of chat above it); this clips it there (with room
@@ -1457,27 +1466,31 @@ html.pin-grabbing * {
   box-shadow:
     1px 0 0 var(--hairline),
     16px 0 32px -24px rgb(0 0 0 / 0.45);
-  /* The preview overlay's slide (.studio-aside[data-overlay]), from the left.
-     Hidden once it's out, so nothing in it takes focus or paints. */
-  transform: translateX(-100%);
+  transform: translateX(calc(-1 * var(--space-6)));
+  opacity: 0;
   visibility: hidden;
   transition:
-    transform var(--dur-slide) var(--ease-slide),
-    visibility 0s linear var(--dur-slide);
+    transform var(--dur-slide-out) var(--ease-in-out),
+    opacity var(--dur-slide-out) var(--ease-in-out),
+    visibility 0s linear var(--dur-slide-out);
 }
 .peek[data-open] {
   transform: none;
+  opacity: 1;
   visibility: visible;
-  transition: transform var(--dur-slide) var(--ease-slide);
+  transition:
+    transform var(--dur-slide) var(--ease-expo),
+    opacity var(--dur-slide) var(--ease-expo);
 }
 @media (prefers-reduced-motion: reduce) {
-  .peek {
+  .studio-win :is(.peek, .peek-scrim),
+  .studio-win[data-peek] :is(.peek, .peek-scrim) {
     transition: none;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .studio-main {
-    background: color-mix(in srgb, #3b3c3d 46%, var(--glass));
+  .studio-win {
+    --panel: var(--panel-solid);
   }
 }
 
@@ -1491,9 +1504,10 @@ html.pin-grabbing * {
 .shell-shade {
   display: none;
 }
+/* .app already paints the glass. Only the panel tint moves between layers. */
 .studio-win[data-shell-dock] {
   isolation: isolate;
-  background: var(--glass);
+  background: transparent;
 }
 /* The chat's grey under the rail and list: it comes and goes with the list. */
 .studio-win[data-shell-dock] > .shell-shade {
@@ -1505,6 +1519,9 @@ html.pin-grabbing * {
 }
 .studio-win[data-shell-dock] .studio-main {
   background: var(--panel);
+}
+.studio-win:is([data-shell-dock], [data-shell-panel]) :is(.head-title, .head-trail, .head-keys) {
+  position: relative;
 }
 /* The row above the list has its full width from the start, over the panel's edge. */
 .studio-win[data-shell-dock="show"] .lcol {
@@ -1529,15 +1546,17 @@ html.pin-grabbing * {
   padding-bottom: 0;
   background: none;
   box-shadow: none;
+  opacity: 1;
   visibility: visible;
 }
-.studio-win[data-shell-dock="hide"] .studio-aside-panel {
+.studio-win[data-shell-dock="hide"] .studio-aside:not([data-overlay]) > .studio-aside-panel {
   background: var(--panel) content-box;
 }
 .studio-aside[data-fit] > .studio-aside-panel,
 .studio-win[data-shell-panel] .studio-aside-panel {
   width: 100%;
 }
+.studio-win[data-shell-dock] .studio-aside[data-open],
 .studio-win[data-shell-panel] .studio-aside {
   transition: none;
 }
@@ -1685,6 +1704,20 @@ html.pin-grabbing * {
   scroll-padding-bottom: var(--dock-h, 0px);
 }
 
+/* Keep the native thumb and its drag target clear of the frost without clipping messages. */
+.studio-main .transcript::-webkit-scrollbar-track:vertical {
+  margin-top: calc(var(--panel-head-height) + var(--space-12));
+  margin-bottom: calc(var(--dock-h, 0px) + var(--dock-rise));
+}
+.studio-main .transcript::-webkit-scrollbar-thumb:vertical {
+  border: 1px solid transparent;
+  background-color: var(--text-dim);
+  background-clip: padding-box;
+}
+.studio-main .transcript::-webkit-scrollbar-thumb:vertical:hover {
+  background-color: var(--text-secondary);
+}
+
 /* Tooltips: one solid fill, no edge. */
 .gg-tooltip {
   border: 0;
@@ -1740,7 +1773,7 @@ html.pin-grabbing * {
 .studio-win[data-overlay-head] > .wtop::after {
   content: "";
   position: absolute;
-  inset: 0 0 -24px;
+  inset: 0 0 calc(-1 * var(--space-12));
   z-index: -1;
   pointer-events: none;
 }
@@ -2406,7 +2439,7 @@ html.pin-grabbing * {
   white-space: pre;
 }
 /* While critters are out, the dock's frost rises higher over the chat. */
-.studio-main > .dock:has(> .lane:not(.closed)) {
+.studio-main:has(> .dock > .lane:not(.closed)) {
   --dock-rise: calc(var(--space-12) * 2);
 }
 .lane .walker {
@@ -5310,9 +5343,7 @@ textarea.modal-input {
   padding: var(--space-3) 0;
 }
 
-/* ── The aside (the app preview), beside the main panel ──
-   The chat must reflow as it opens, so the slot's width animates; the panel
-   inside keeps its final width and slides, so the page never reflows. */
+/* Slide the leading edge. The tools keep their full width inside the growing slot. */
 .wbody {
   position: relative;
 }
@@ -5320,58 +5351,53 @@ textarea.modal-input {
   flex: none;
   position: relative;
   display: flex;
-  justify-content: flex-start;
   min-width: 0;
   width: 0;
-  overflow: hidden;
+  overflow: clip;
   transition: width var(--dur-slide) var(--ease-slide);
 }
 .studio-aside[data-open] {
   width: var(--aside-w, 560px);
 }
+/* Hide only after the exit, never when a closed panel switches layout. */
+.studio-aside:not([data-open]) {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    width var(--dur-slide-out) var(--ease-slide),
+    opacity 0s linear var(--dur-slide-out),
+    visibility 0s linear var(--dur-slide-out);
+  --loop-play-state: paused;
+}
 .studio-aside-panel {
   flex: none;
   width: var(--aside-w, 560px);
   height: 100%;
-  transition:
-    opacity 200ms var(--ease-out),
-    transform var(--dur-slide) var(--ease-slide);
-}
-/* Closing, the panel stays put at the window's edge and fades as the chat
-   grows over it; its nudge back to the opening start waits until it's gone. */
-.studio-aside:not([data-open]) {
-  justify-content: flex-end;
-  /* The closed slot keeps its panel mounted at opacity 0, and a loop in it
-     (the preview's "looking for a dev server" sweep) kept every focused window
-     drawing 60 frames a second for nothing. Unseen loops rest. */
-  --loop-play-state: paused;
-}
-.studio-aside:not([data-open]) > .studio-aside-panel {
-  opacity: 0;
-  transform: translateX(40px);
-  transition:
-    opacity 200ms var(--ease-out),
-    transform 0s linear var(--dur-slide);
+  overflow: hidden;
 }
 /* Sidebar shown: the preview is a second rounded panel on the glass. */
 .studio-win[data-layout="open"] .studio-aside-panel {
   padding-left: var(--space-4);
 }
-.studio-win[data-layout="open"] .studio-aside-panel > .pv {
-  border-radius: 12px;
+.studio-win[data-layout="open"]
+  .studio-aside:not([data-overlay])
+  .studio-aside-panel
+  > :is(.pv, .open-tabs) {
   background: var(--panel);
 }
+.studio-win[data-layout="open"] .studio-aside-panel > .pv {
+  border-radius: 12px;
+}
 .studio-win[data-layout="open"] .studio-aside-panel > .open-tabs {
-  height: 36px;
-  padding-bottom: var(--space-1);
+  height: calc(var(--title-row) - var(--title-inset));
+  padding-bottom: var(--title-inset);
   border-radius: 12px 12px 0 0;
-  background: var(--panel);
 }
 .studio-win[data-layout="open"] .studio-aside-panel > .open-tabs + .pv {
   border-radius: 0 0 12px 12px;
 }
 /* Sidebar hidden: one surface, split by the divider's hairline, under the floating title row. */
-/* Sliding over the chat, the panel starts under the title row; beside it, the
+/* Over the chat, the panel starts under the title row; beside it, the
    panel runs to the top and its tabs sit level with the title row. */
 .studio-win[data-overlay-head]:is([data-layout="rail"], [data-layout="solo"])
   .studio-aside[data-overlay]
@@ -5426,37 +5452,41 @@ textarea.modal-input {
   pointer-events: none;
 }
 
-/* Narrow windows: the preview slides over the chat. */
+/* When the split won't fit, cover only the chat, not the list or rail. */
+.studio-win[data-layout="open"] .studio-aside[data-overlay] {
+  border-radius: 12px;
+}
 .studio-aside[data-overlay] {
   position: absolute;
-  inset: 0;
-  /* Under the floating title row (z-index 6), so the Live key stays in reach. */
+  inset: 0 0 0 auto;
   z-index: 5;
-  width: auto;
-  background: linear-gradient(var(--panel), var(--panel)), var(--glass-solid);
-  transform: translateX(100%);
-  visibility: hidden;
-  transition:
-    transform var(--dur-slide) var(--ease-slide),
-    visibility 0s linear var(--dur-slide);
-}
-.studio-aside[data-overlay][data-open] {
-  transform: none;
-  visibility: visible;
-  transition: transform var(--dur-slide) var(--ease-slide);
+  background: var(--panel-solid);
+  color: var(--text);
 }
 .studio-aside[data-overlay] > .studio-aside-panel {
-  flex: 1 1 auto;
-  width: auto;
-  opacity: 1;
-  transform: none;
+  padding-left: 0;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  /* The full-width title row sits outside the split; follow the moving edge. */
+  .studio-win[data-overlay-head] > .wtop {
+    transition: right var(--dur-slide-out) var(--ease-slide);
+  }
+  .studio-win[data-overlay-head][data-aside] > .wtop {
+    transition-duration: var(--dur-slide);
+  }
+  .studio-win[data-overlay-head]:is(
+      [data-shell-dock],
+      [data-shell-panel],
+      [data-dragging],
+      [data-expanded]
+    )
+    > .wtop {
+    transition: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .studio-aside,
-  .studio-aside-panel,
-  .studio-aside[data-overlay],
-  .studio-aside[data-overlay][data-open] {
+  .studio-win .studio-aside {
     transition: none;
   }
 }
@@ -5883,7 +5913,7 @@ textarea.modal-input {
 
 /* Keep one set of controls on the traffic-light line, inside or outside the inset. */
 .studio-win[data-workspace] {
-  --head-key-size: 32px;
+  --head-key-size: var(--space-12);
 }
 .studio-win[data-workspace] :is(.lstrip, .wtop, .studio-head) {
   gap: var(--space-4);
@@ -5899,7 +5929,8 @@ textarea.modal-input {
 .studio-win[data-workspace] :is(.head-trail, .wtrail) > :is(.git-ship, .git-open) {
   flex: none;
   justify-content: center;
-  min-width: calc(2 * var(--head-key-size) + var(--space-10));
+  min-width: 84px;
+  font-size: var(--fs-sm);
   gap: var(--space-2);
   padding-inline: var(--space-3);
 }
@@ -5961,7 +5992,7 @@ textarea.modal-input {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  min-width: calc(20px + 11px + 2 * var(--space-4));
+  min-width: calc(16px + 11px + 2 * var(--space-4));
   max-width: 40%;
   height: var(--head-key-size);
   font-size: var(--fs-base);
@@ -5980,7 +6011,7 @@ textarea.modal-input {
 }
 @container studio-head (max-width: 460px) {
   .studio-win[data-workspace] .head-link {
-    min-width: 20px;
+    min-width: 16px;
   }
   .studio-win[data-workspace] .head-link :is(.head-folder, .ui-icon) {
     display: none;
@@ -6003,7 +6034,7 @@ textarea.modal-input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-1);
+  padding: 0;
   height: var(--head-key-size);
   border-radius: var(--radius-pill);
   background: var(--head-key);
@@ -6013,24 +6044,18 @@ textarea.modal-input {
 .studio-win[data-workspace] :is(.lstrip, .wtop) > .ghost {
   width: var(--head-key-size);
 }
-.studio-win[data-workspace] :is(.lstrip, .wtop) > .ghost .ui-icon {
-  width: 16px;
-  height: 16px;
-}
 .studio .head-keys :is(.key, .ghost) {
   justify-content: center;
-  height: calc(var(--head-key-size) - var(--space-2));
-  width: calc(var(--head-key-size) - var(--space-2));
+  height: var(--head-key-size);
+  width: var(--head-key-size);
   padding: 0;
   border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text);
 }
-.head-keys :is(.lk-label, .mk-label) {
-  display: none;
-}
 .studio-win[data-workspace] :is(.lstrip, .wtop) > .ghost:hover,
-.studio .head-keys :is(.key, .ghost):is(:hover, [aria-pressed="true"], [aria-current="true"]) {
+.studio .head-keys :is(.key, .ghost):is(:hover, [aria-pressed="true"], [aria-current="true"]),
+.search-slot .ghost[aria-expanded="true"] {
   background: var(--head-selected);
   color: var(--bright);
 }
@@ -6039,19 +6064,40 @@ textarea.modal-input {
   outline: 2px solid var(--bright);
   outline-offset: -2px;
 }
-/* An empty field stays focusable by Cmd/Ctrl+K; its results use the existing list. */
-.studio-win[data-workspace]
-  :is(.lcol, [data-shell-dock="hide"] .peek)
-  .side-top:not(:focus-within):has(input:placeholder-shown) {
-  height: 0;
-  margin: 0;
-  overflow: hidden;
+/* One moving inset keeps the field, list and scroll fade together through a reversal. */
+@property --search-space {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
 }
-.studio-win[data-workspace]
-  :is(.lcol, [data-shell-dock="hide"] .peek)
-  .side-top:not(:focus-within):has(input:placeholder-shown)
-  + .side-scroll {
-  --side-top: 0px;
+.search-slot {
+  display: flex;
+  width: var(--head-key-size);
+}
+.studio-win[data-workspace] .side:has(> .side-top:not([inert])) {
+  --search-space: calc(var(--icon-rail-btn) + var(--space-4));
+}
+.studio-win[data-workspace] .slist > .side-scroll {
+  --side-top: var(--search-space);
+}
+.studio-win[data-workspace] .side-top {
+  height: var(--search-space);
+  margin: 0;
+  overflow: clip;
+}
+.studio-win[data-workspace] .side-top[inert] {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio-win[data-workspace] .side {
+    transition: --search-space var(--dur-enter) var(--ease-fold);
+  }
+  .studio-win[data-workspace] .side-top {
+    transition: opacity var(--dur-enter) var(--ease-fold);
+  }
+  .studio-win[data-workspace] .side-top[inert] {
+    transition-duration: var(--dur-exit);
+  }
 }
 .studio-win[data-workspace] .side-search {
   margin-inline: var(--space-4);
@@ -6097,8 +6143,43 @@ textarea.modal-input {
   right: auto;
 }
 .studio-win[data-workspace][data-expanded][data-layout="rail"] .open-tabs {
-  /* Clear the toggle and two grouped buttons, less the rail already beside the panel. */
+  /* Clear the toggle, history and search/new groups, less the rail beside the panel. */
   margin-left: calc(
-    var(--head-start, var(--space-6)) + 3 * var(--head-key-size) + var(--space-2) - var(--icon-rail)
+    var(--head-start, var(--space-6)) + 5 * var(--head-key-size) + var(--space-8) - var(--icon-rail)
   );
+}
+
+.session-nav {
+  display: inline-flex;
+  flex: none;
+}
+.studio .session-nav .ghost {
+  width: var(--head-key-size);
+  height: var(--head-key-size);
+  justify-content: center;
+  padding: 0;
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+}
+.studio .session-nav .ghost:hover:enabled {
+  background: var(--head-selected);
+  color: var(--bright);
+}
+.studio .session-nav .ghost:disabled {
+  color: var(--text-muted);
+  opacity: 0.55;
+  cursor: default;
+}
+.studio .session-nav .ghost:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+@media (max-width: 440px) {
+  .studio-win[data-workspace] > .wtop:has(.session-nav) {
+    gap: var(--space-1);
+    padding-right: var(--space-2);
+  }
+  .studio-win[data-workspace] .wtop:has(.session-nav) .wtitle {
+    margin-left: 0;
+  }
 }

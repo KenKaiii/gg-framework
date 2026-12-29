@@ -281,7 +281,8 @@ describe("the side panel", () => {
       { timeout: APP_BOOT_MS },
     );
     const header = within(init.parentElement!);
-    expect(init.previousElementSibling?.querySelector("#live-key")).toBeTruthy();
+    const panel = header.getByRole("button", { name: "Show side panel" });
+    expect(header.getAllByRole("button")).toEqual([init, panel]);
     expect(init.classList.contains("git-ship")).toBe(true);
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(init);
@@ -293,7 +294,7 @@ describe("the side panel", () => {
     });
     const commit = await header.findByRole("button", { name: "Commit 3 files" });
     expect(commit.className).toBe(init.className);
-    expect(commit.previousElementSibling?.querySelector("#live-key")).toBeTruthy();
+    expect(header.getAllByRole("button")).toEqual([commit, panel]);
     expect(init.isConnected).toBe(false);
     for (const kind of ["push", "pull", "none"] as const) {
       read.mockResolvedValue({
@@ -313,8 +314,7 @@ describe("the side panel", () => {
         });
       } else fireEvent.focus(window);
       const name = kind === "none" ? "Changes" : kind === "push" ? "Push" : "Pull";
-      // Opening the panel can fold the sidebar and remount the header.
-      const key = await screen.findByRole("button", { name });
+      const key = await header.findByRole("button", { name });
       expect(key.closest(".head-trail, .wtrail")).toBeTruthy();
       expect(key.id).toBe("changes-key");
       if (kind !== "none")
@@ -362,6 +362,7 @@ describe("the side panel", () => {
     ).toBe(true);
     expect(within(tabs).getByRole("tab", { selected: true }).textContent).toBe("Map");
     expect(document.querySelector(".git-pane .git-ship")).toBeNull();
+    expect(header.queryByRole("button", { name: "Show side panel" })).toBeNull();
     expect(screen.getByRole("button", { name: "Commit 3 files" }).id).toBe("changes-key");
     fireEvent.click(within(tabs).getByRole("tab", { name: "App" }));
     expect(await screen.findByRole("region", { name: "App preview" })).toBeTruthy();
@@ -371,7 +372,9 @@ describe("the side panel", () => {
     expect(document.querySelector(".wbody > .studio-main")?.hasAttribute("hidden")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Close the side panel" }));
     await waitFor(() => expect(asideOpen()).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: "Show side panel" }));
+    const panel = screen.getByRole("button", { name: "Show side panel" });
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+    fireEvent.click(panel);
     expect(within(tabs).getByRole("tab", { selected: true }).textContent).toBe("App");
   });
 

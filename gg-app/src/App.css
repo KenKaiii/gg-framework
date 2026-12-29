@@ -284,10 +284,11 @@
      shrink back toward it. */
   --dur-pop-in: 280ms;
   --dur-pop-out: 180ms;
-  /* The sidebar, a side panel or an overlay sliding in or out beside the chat:
-     one speed and one curve (--ease-slide) for all of them (shell-motion.ts
-     mirrors both). */
-  --dur-slide: 320ms;
+  /* The compact drawer and the panel have different travel distances. */
+  --dur-sidebar-in: 200ms;
+  --dur-sidebar-out: 160ms;
+  --dur-slide: 240ms;
+  --dur-slide-out: 200ms;
   /* New transcript rows (your message, the reply, notices) rising into place. */
   --dur-row: 220ms;
   /* Things that resolve out of a blur (transcript rows, swapped labels, the
@@ -401,7 +402,7 @@
      centred under the traffic lights. */
   --icon-rail: 52px;
   --icon-rail-btn: 36px;
-  --title-row: 50px;
+  --title-row: 40px;
   --side-w: 248px;
   /* The conversation column: the transcript and the deck share it, centred.
      It scales with the window: 60% of it, never narrower than 44em of the
@@ -459,10 +460,10 @@
   --panel: color-mix(in srgb, #3b3c3d 46%, transparent);
   /* The panel as it reads on the glass, for frosts that tint toward it. */
   --panel-solid: #27282b;
+  --peek-shade: rgb(0 0 0 / 0.4);
   /* The glass as it reads over a dark desktop, for surfaces that must not show through. */
   --glass-solid: #16171c;
   --head-key: #303136;
-  --head-track: #24252a;
   --head-selected: #43454b;
   --field: rgb(0 0 0 / 0.2);
   /* The message box's field, solid, so the chat never shows through it. */
@@ -529,9 +530,9 @@
   --glass: #e9ecef;
   --panel: color-mix(in srgb, #ffffff 46%, transparent);
   --panel-solid: #f3f5f6;
+  --peek-shade: rgb(0 0 0 / 0.18);
   --glass-solid: #e9ecef;
   --head-key: #d9dde1;
-  --head-track: #dce0e4;
   --head-selected: #ffffff;
   --field: rgb(255 255 255 / 0.55);
   /* A clear step darker than the panel, as in dark, so the message box shows

@@ -160,6 +160,8 @@ When GG needs a decision, the question shows at the top of the message box under
 
 ## Moving around the transcript
 
+- **Back** and **Forward** beside the sidebar toggle revisit saved conversations in this window. Reading partway up a conversation? GG keeps your place when you switch away. If you left at the bottom, you return to the latest reply.
+- With five or more prompts, use the marks at the right to preview and jump to earlier turns. In a narrow window use **Jump to a prompt** instead.
 - **Scroll to bottom** appears after you scroll up.
 - **You have new chats** jumps to new output below.
 

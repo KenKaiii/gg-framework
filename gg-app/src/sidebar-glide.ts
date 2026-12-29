@@ -144,6 +144,8 @@ function measure(
   // DOMRects include zoom; scroll offsets, transforms and ghost styles use layout pixels.
   const bounds = box.getBoundingClientRect();
   const scale = viewportScale(box, bounds);
+  // The Search disclosure moves the whole list; don't replay its inset as a reorder.
+  const inset = Number.parseFloat(getComputedStyle(box).paddingTop) || 0;
   for (const node of box.querySelectorAll<HTMLElement>("[data-glide]")) {
     const key = node.dataset.glide!;
     if (nodes.has(key)) continue;
@@ -154,7 +156,7 @@ function measure(
     const up = oy + (parent !== undefined ? (lift.get(parent) ?? 0) : 0);
     lift.set(key, up);
     const rect = node.getBoundingClientRect();
-    const scopeTop = scope === box ? bounds.top : scope.getBoundingClientRect().top;
+    const scopeTop = scope === box ? bounds.top + inset * scale : scope.getBoundingClientRect().top;
     const top = (rect.top - scopeTop) / scale + scope.scrollTop - oy;
     nodes.set(key, node);
     next.set(key, {

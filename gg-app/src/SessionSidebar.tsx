@@ -464,7 +464,6 @@ export const SessionSidebar = memo(function SessionSidebar({
   newLabel = "New session",
   newCurrent = false,
 }: SessionSidebarProps): React.ReactElement {
-  const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const footRef = useRef<HTMLDivElement>(null);
@@ -1537,13 +1536,6 @@ export const SessionSidebar = memo(function SessionSidebar({
         searchLabel="Search sessions"
         query={query}
         onQuery={onQuery}
-        searchRef={searchRef}
-        onSearchKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.stopPropagation();
-          if (query) onQuery("");
-          else searchRef.current?.blur();
-        }}
       />
       <div className="side-scroll" ref={scrollRef}>
         {home ? (

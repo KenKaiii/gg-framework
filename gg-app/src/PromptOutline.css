@@ -1,0 +1,144 @@
+.prompt-outline {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--title-row) + var(--space-10));
+  bottom: calc(var(--dock-h, 0px) + 56px);
+  right: calc(var(--scrollbar) + var(--space-4));
+  width: var(--space-12);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  pointer-events: none;
+}
+.prompt-outline[data-compact] {
+  justify-content: flex-end;
+  width: 28px;
+}
+.prompt-mark {
+  display: flex;
+  flex: none;
+  width: var(--space-12);
+  height: var(--space-12);
+  padding: 0 var(--space-2);
+  justify-content: flex-end;
+  align-items: center;
+  position: relative;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.prompt-tick {
+  width: var(--space-4);
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  color: inherit;
+  transform-origin: right center;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    color var(--dur-press) var(--ease-out);
+}
+.prompt-mark[data-near="2"] .prompt-tick {
+  transform: scaleX(1.2);
+}
+.prompt-mark[data-near="1"] .prompt-tick {
+  color: var(--text-muted);
+  transform: scaleX(1.5);
+}
+.prompt-mark[aria-current] .prompt-tick,
+.prompt-mark[data-near="0"] .prompt-tick {
+  transform: scaleX(2);
+  color: var(--bright);
+}
+.prompt-mark[aria-current] .prompt-tick {
+  height: 3px;
+}
+.prompt-mark:focus-visible,
+.prompt-picker .dropdown-trigger:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.prompt-preview {
+  position: absolute;
+  right: calc(100% + var(--space-3));
+  display: grid;
+  gap: var(--space-2);
+  width: 290px;
+  padding: var(--space-6);
+  background: var(--panel-solid);
+  color: var(--text-muted);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    var(--shadow-md);
+  border-radius: var(--radius-card);
+  font: var(--fs-sm)/1.4 var(--sans);
+  text-align: left;
+  pointer-events: none;
+}
+.prompt-mark:nth-child(-n + 2) .prompt-preview {
+  top: 0;
+}
+.prompt-mark:nth-last-child(-n + 2) .prompt-preview {
+  bottom: 0;
+}
+.prompt-preview strong {
+  font-size: var(--fs-base);
+  font-weight: 500;
+  color: var(--bright);
+}
+.prompt-preview > * {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.prompt-picker {
+  position: relative;
+  flex: none;
+  width: 100%;
+  pointer-events: auto;
+}
+.prompt-picker > .ui-icon {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
+  color: var(--text-secondary);
+}
+.prompt-picker .dropdown-trigger {
+  justify-content: center;
+  height: var(--space-12);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.prompt-outline[data-compact] .dropdown-trigger {
+  height: 28px;
+  background: var(--panel-solid);
+  color: var(--text);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    var(--shadow-md);
+}
+.prompt-picker .dropdown-trigger > * {
+  display: none;
+}
+.prompt-picker .dropdown-menu {
+  left: auto;
+  width: min(320px, 75vw);
+  max-height: min(264px, calc(var(--pop-room, 304px) - var(--title-row)));
+}
+.prompt-picker .dropdown-option {
+  flex: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .prompt-tick {
+    transition: none;
+  }
+}

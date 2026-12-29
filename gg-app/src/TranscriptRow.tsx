@@ -2,6 +2,7 @@ import { memo, useContext, useLayoutEffect, useRef, useState } from "react";
 import { ModelNamesContext } from "./model-switch";
 import { modelShortName } from "./model-name";
 import { reservedImageProps } from "./image-size";
+import { promptLabel } from "./prompt-outline";
 import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
 import { theme } from "./theme";
@@ -124,7 +125,7 @@ function AssistantReply({
         if (seg.kind === "done")
           return foldTail && i > lastText ? null : stepRow(seg.stepNum, i, i >= mountedSegments);
         return (
-          <div key={i} className="assistant-msg">
+          <div key={i} data-row-id={id} className="assistant-msg">
             <div className="assistant-text">
               <StreamingMarkdown text={seg.text} streaming={streaming} onGrow={onGrow} />
               {foldTail &&
@@ -373,10 +374,11 @@ export const TranscriptRow = memo(function TranscriptRow({
       }
     />
   );
-  if (!animateIn) return row;
+  const [wrapped] = useState(animateIn);
+  if (!wrapped) return row;
   // Keep a stable direct child for transcript anchoring after playback ends.
   return (
-    <div ref={entranceRef} data-kind={item.kind}>
+    <div ref={entranceRef} data-row-id={item.id} data-kind={item.kind}>
       {row}
     </div>
   );
@@ -495,14 +497,19 @@ function queueTag(
 function userBubble(
   item: UserItem,
   tag: React.ReactNode,
-  skin: PlaySkin | null = null,
+  skin: PlaySkin | null,
+  promptId?: number,
 ): React.ReactElement {
   if (item.kenSent) {
     // Sent from a Ken "Send to GG Coder" button: show a shimmering "Sent to GG
     // Coder" in Ken's color (like a slash command shows `/name`), not the
     // full prompt body. The full body still went to GG Coder.
     return (
-      <div className="user-msg command labelled user-ken-sent">
+      <div
+        data-row-id={item.id}
+        data-prompt-id={promptId}
+        className="user-msg command labelled user-ken-sent"
+      >
         <span className="command-shimmer" style={{ color: theme.ken }}>
           Sent to GG Coder
         </span>
@@ -514,7 +521,11 @@ function userBubble(
     // phrase) with a highlight + shimmer sweep. The full expanded prompt
     // was sent to the agent. Labels read as prose, so drop the mono font.
     return (
-      <div className={`user-msg command${item.label ? " labelled" : ""}`}>
+      <div
+        data-row-id={item.id}
+        data-prompt-id={promptId}
+        className={`user-msg command${item.label ? " labelled" : ""}`}
+      >
         <span className="command-shimmer" style={{ color: theme.commandColor }}>
           {item.label ?? item.text}
         </span>
@@ -523,6 +534,8 @@ function userBubble(
   }
   return (
     <div
+      data-row-id={item.id}
+      data-prompt-id={promptId}
       className={`user-msg${queueClass(item)}${item.ken ? " user-ken" : ""}${skin ? " play-bubble" : ""}`}
       // In Play your bubble takes the tint of the agent you're talking to.
       style={
@@ -641,8 +654,12 @@ function TranscriptRowBody({
         (item.skills?.length ?? 0) > 0;
       // Anchor the controls above the first visible content, never between a photo and its caption.
       const tag = queueTag(item, { id: queueId, next: queueNext, actions: queueActions });
-      const bubble = hasBody ? userBubble(item, images ? null : tag, skin) : null;
-      if (!images && item.at === undefined && !timeMarker) return bubble;
+      const promptId = promptLabel(item) ? item.id : undefined;
+      const bare = !images && item.at === undefined && !timeMarker;
+      const bubble = hasBody
+        ? userBubble(item, images ? null : tag, skin, bare ? promptId : undefined)
+        : null;
+      if (bare) return bubble;
       const previews = images && (
         <div className={`user-img-row${queueClass(item)}`}>
           {tag}
@@ -668,7 +685,7 @@ function TranscriptRowBody({
       );
       const last = bubble ?? previews;
       return (
-        <div className="user-turn">
+        <div className="user-turn" data-row-id={item.id} data-prompt-id={promptId}>
           {timeMarker && (
             <TimeMarker long={timeMarker.long} short={timeMarker.short} animateIn={animateIn} />
           )}

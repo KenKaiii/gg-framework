@@ -20,7 +20,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
   }),
 }));
 
-import { AppShell, type AppShellProps } from "./AppShell";
+import { AppShell, asideWidthFor, type AppShellProps } from "./AppShell";
 import { NEW_LABEL } from "./IconRail";
 import { shellLayoutFor, usePeekOpen, useShell } from "./useShell";
 import type { SidebarProject } from "./useWindowSessions";
@@ -327,6 +327,44 @@ describe("AppShell", () => {
     box.focus();
     fireEvent.keyDown(box, { key: "Escape" });
     expect(document.activeElement).not.toBe(box);
+  });
+
+  it("toggles Search without reopening on the button press, even with a filter", () => {
+    const p = props();
+    const { rerender } = render(<AppShell {...p} />);
+    const key = screen.getByRole("button", { name: "Search sessions" });
+    expect(key.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    fireEvent.click(key);
+    const field = screen.getByRole("searchbox");
+    expect(document.activeElement).toBe(field);
+    expect(key.getAttribute("aria-expanded")).toBe("true");
+    expect(fireEvent.mouseDown(key)).toBe(false);
+    fireEvent.click(key);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(document.activeElement).toBe(key);
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(document.activeElement).toBe(field);
+    rerender(<AppShell {...p} sidebar={{ ...p.sidebar, query: "pricing" }} />);
+    fireEvent.click(key);
+    expect(p.sidebar.onQuery).toHaveBeenCalledWith("");
+    rerender(<AppShell {...p} />);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("keeps the row under the pointer until an outside click dismisses empty Search", () => {
+    const p = props();
+    render(<AppShell {...p} />);
+    const key = screen.getByRole("button", { name: "Search sessions" });
+    fireEvent.click(key);
+    const row = screen.getByRole("button", { name: /Pricing table/ });
+    fireEvent.mouseDown(row);
+    fireEvent.blur(screen.getByRole("searchbox"), { relatedTarget: row });
+    expect(key.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.mouseUp(row);
+    fireEvent.click(row);
+    expect(p.sidebar.onSession).toHaveBeenCalledOnce();
+    expect(key.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("lists the picked mode's own rows instead of the projects", () => {
@@ -677,7 +715,7 @@ describe("AppShell aside", () => {
   });
 
   it("keeps the title inside the full-height chat and sizes the panel from the available room", () => {
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
     const view = props({ overlayHead: true, aside: <div>App</div>, openTabs: <div>Views</div> });
     const { rerender } = render(<AppShell {...view} />);
     const chat = screen.getByRole("region", { name: view.mainLabel });
@@ -688,17 +726,29 @@ describe("AppShell aside", () => {
     rerender(<AppShell {...view} asideOpen />);
     expect(document.querySelector(".studio-main")).toBe(chat);
     expect(document.getElementById("app-preview")?.style.getPropertyValue("--aside-w")).toBe(
-      "660px",
+      "600px",
     );
   });
 
-  it("sizes the aside to 55% of the room, leaving the chat room to stay usable", async () => {
-    const { asideWidthFor } = await import("./AppShell");
-    expect(asideWidthFor(1000, null)).toEqual({ width: 540, min: 440, max: 540 });
-    expect(asideWidthFor(1000, 900)).toMatchObject({ width: 540 });
-    expect(asideWidthFor(1000, 100)).toMatchObject({ width: 440 });
-    // Too narrow for both: the aside keeps its minimum (it lies over the chat there).
-    expect(asideWidthFor(600, null)).toEqual({ width: 440, min: 440, max: 440 });
+  it("pins the overlay contents to the chat width, not the moving slot or the rail", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(960);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(52);
+    const view = props({ layout: "rail", aside: <div>Git</div>, asideOverlay: true });
+    const { rerender } = render(<AppShell {...view} />);
+    const slot = document.getElementById("app-preview")!;
+    expect(slot.style.getPropertyValue("--aside-w")).toBe("908px");
+    rerender(<AppShell {...view} asideOpen />);
+    expect(slot.style.getPropertyValue("--aside-w")).toBe("908px");
+    expect(slot.dataset.width).toBe("440");
+  });
+
+  it("keeps the reading column intact, even with a wide saved panel", () => {
+    expect(asideWidthFor(2000, null)).toEqual({ width: 1100, min: 440, max: 1200, overlay: false });
+    expect(asideWidthFor(1400, 900)).toMatchObject({ width: 600, overlay: false });
+    expect(asideWidthFor(1400, 100)).toMatchObject({ width: 440 });
+    expect(asideWidthFor(1240, null)).toMatchObject({ width: 440, overlay: false });
+    expect(asideWidthFor(1239, null)).toMatchObject({ width: 440, overlay: true });
+    expect(asideWidthFor(600, null)).toEqual({ width: 440, min: 440, max: 440, overlay: true });
   });
 
   it("keeps the aside mounted and inert while closed, and passes the divider's width on", () => {
@@ -718,29 +768,49 @@ describe("AppShell aside", () => {
   });
 });
 
-describe("shellLayoutFor with the preview open", () => {
-  it("steps the sidebar aside under 1280px, and lays the preview over the chat under 960px", async () => {
-    const { asideOverlayAt } = await import("./useShell");
-    expect(shellLayoutFor(1279, false, true)).toBe("rail");
-    expect(shellLayoutFor(1280, false, true)).toBe("open");
-    expect(shellLayoutFor(1279, false, false)).toBe("open");
-    expect(shellLayoutFor(600, false, true)).toBe("solo");
-    expect(asideOverlayAt(959)).toBe(true);
-    expect(asideOverlayAt(960)).toBe(false);
+describe("the side panel and session list", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("overlays the chat without folding the list or replacing the thread", () => {
+    vi.stubGlobal("innerWidth", 1200);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(884);
+    const view = props({ aside: <button>Close panel</button> });
+    function Window({ open }: { open: boolean }) {
+      const shell = useShell();
+      return (
+        <AppShell
+          {...view}
+          layout={shell.layout}
+          asideOpen={open}
+          asideOverlay={shell.asideOverlay}
+          onAsideOverlay={shell.setAsideOverlay}
+        />
+      );
+    }
+    const { rerender } = render(<Window open={false} />);
+    const list = screen.getByRole("navigation", { name: "Sessions" });
+    const thread = screen.getByRole("region", { name: view.mainLabel });
+    rerender(<Window open />);
+    expect(document.querySelector(".studio-aside[data-open][data-overlay]")).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Sessions" })).toBe(list);
+    expect(thread.hasAttribute("inert")).toBe(true);
+    rerender(<Window open={false} />);
+    expect(screen.getByRole("region", { name: view.mainLabel })).toBe(thread);
+    expect(thread.hasAttribute("inert")).toBe(false);
   });
 
-  it("opens the sidebar over the panel when the preview has taken its room", () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1100 });
+  it("respects the sidebar toggle when the panel needs to overlay", () => {
+    vi.stubGlobal("innerWidth", 1100);
     const { result } = renderHook(() => ({ ...useShell(), peek: usePeekOpen() }));
+    act(() => result.current.setAsideOverlay(true));
     expect(result.current.layout).toBe("open");
-    act(() => result.current.setAsideOpen(true));
+    act(() => result.current.toggleSidebar());
+    expect(result.current.layout).toBe("rail");
+    expect(result.current.peek).toBe(false);
+    act(() => result.current.setAsideOverlay(false));
     expect(result.current.layout).toBe("rail");
     act(() => result.current.toggleSidebar());
-    expect(result.current.peek).toBe(true);
-    expect(result.current.sidebarHidden).toBe(false);
-    act(() => result.current.setAsideOpen(false));
     expect(result.current.layout).toBe("open");
-    expect(result.current.peek).toBe(false);
   });
 });
 
@@ -879,9 +949,10 @@ describe("AppShell's project strip", () => {
 
 describe("AppShell's moves", () => {
   /** Stands in for the browser's animations (jsdom has none); `finish` ends them all. */
-  function stubAnimations(): { finish: () => void } {
+  function stubAnimations(onStart?: (el: Element) => void): { finish: () => void } {
     const running = new Set<{ onfinish: (() => void) | null }>();
-    Element.prototype.animate = vi.fn(() => {
+    Element.prototype.animate = vi.fn(function (this: Element) {
+      onStart?.(this);
       const flight = {
         onfinish: null as (() => void) | null,
         pause: vi.fn(),
@@ -909,6 +980,10 @@ describe("AppShell's moves", () => {
 
     rerender(<AppShell {...props({ layout: "rail" })} />);
     expect(win().dataset.shellDock).toBe("hide");
+    expect(Element.prototype.animate).toHaveBeenCalledWith(expect.any(Array), {
+      duration: 160,
+      easing: "cubic-bezier(0.4, 0, 1, 1)",
+    });
     expect(list.isConnected).toBe(true);
     expect(scroller.scrollTop).toBe(120);
     act(finish);
@@ -916,6 +991,10 @@ describe("AppShell's moves", () => {
 
     rerender(<AppShell {...props()} />);
     expect(win().dataset.shellDock).toBe("show");
+    expect(Element.prototype.animate).toHaveBeenCalledWith(expect.any(Array), {
+      duration: 200,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    });
     expect(screen.getByRole("navigation", { name: "Sessions" })).toBe(list);
     expect(document.querySelectorAll(".side-scroll")).toHaveLength(1);
     // Hidden again before it has finished: one move, the newest.
@@ -923,6 +1002,37 @@ describe("AppShell's moves", () => {
     expect(win().dataset.shellDock).toBe("hide");
     act(finish);
     expect(win().hasAttribute("data-shell-dock")).toBe(false);
+  });
+
+  it("starts the sidebar move only once the right panel has its final layout, even on reversal", () => {
+    const overlays: boolean[] = [];
+    const { finish } = stubAnimations((el) => {
+      if (el.classList.contains("shell-shade"))
+        overlays.push(Boolean(win().querySelector(".studio-aside[data-overlay]")));
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.closest('[data-layout="open"]') ? 1142 : 1458;
+    });
+    const view = props({ aside: <div>Git</div>, trail: <button>Commit</button> });
+    function Window({ shown }: { shown: boolean }) {
+      const shell = useShell();
+      return (
+        <AppShell
+          {...view}
+          layout={shown ? "open" : "rail"}
+          asideOverlay={shell.asideOverlay}
+          onAsideOverlay={shell.setAsideOverlay}
+        />
+      );
+    }
+    const { rerender } = render(<Window shown={false} />);
+    rerender(<Window shown />);
+    expect(overlays).toEqual([true]);
+    rerender(<Window shown={false} />);
+    expect(overlays).toEqual([true, false]);
+    act(finish);
   });
 
   it("changes at once under reduced motion, and while the window is being resized", () => {
@@ -941,4 +1051,21 @@ describe("AppShell's moves", () => {
     rerender(<AppShell {...props()} />);
     expect(win().hasAttribute("data-shell-dock")).toBe(false);
   });
+});
+
+it("keeps history controls in the title strip and leaves dialogs and editing shortcuts alone", () => {
+  const forward = vi.fn();
+  const page = render(<AppShell {...props({ navigation: { forward } })} />);
+  const back = screen.getByRole("button", { name: "Back" }) as HTMLButtonElement;
+  expect(back.disabled).toBe(true);
+  expect(back.closest(".lstrip")).not.toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Forward" }));
+  fireEvent.keyDown(window, { key: "]", metaKey: true });
+  fireEvent.keyDown(window, { key: "]", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "]", ctrlKey: true, shiftKey: true });
+  const field = page.container.appendChild(document.createElement("textarea"));
+  fireEvent.keyDown(field, { key: "]", ctrlKey: true });
+  field.setAttribute("aria-modal", "true");
+  fireEvent.keyDown(window, { key: "]", ctrlKey: true });
+  expect(forward).toHaveBeenCalledTimes(3);
 });

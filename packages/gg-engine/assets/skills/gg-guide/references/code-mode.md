@@ -125,7 +125,7 @@ A Code-mode window is one session on one project folder. You type in the compose
 
 ### Preview inside the window
 
-- Click the window icon in the title row to show the **App** tab. A dot shows when the preview is live, starting or stopped. The tab row keeps **App**, **GG's view** and **Map** visible beside the available Git tabs. In a narrow panel, **Pull requests** reads **PRs** and **GG's view** reads GG. Switch tabs with the arrow keys. The diagonal arrows expand the panel or restore split view. The rightmost button hides the panel or reopens it on its last tab.
+- Click **Show side panel** at the right of the title row, then select **App**. A dot shows when the preview is live, starting or stopped. The tab row keeps **App**, **GG's view** and **Map** visible beside the available Git tabs. In a narrow panel, **Pull requests** reads **PRs** and **GG's view** reads GG. Switch tabs with the arrow keys. The diagonal arrows expand the panel or restore split view. The rightmost button hides the panel or reopens it on its last tab.
 - Under the tabs, a row shows the page's address on the left and the page's tools on the right.
 - The open page shows on top, scaled to fit. Every page of the project shows underneath as a live thumbnail, read from your framework's page files (Next, SvelteKit, Astro, Nuxt, Remix, or plain `.html`). Pages with a variable in their address, like `/posts/[id]`, aren't listed. Click a thumbnail, or use the arrow keys, to open that page. The page-strip key hides the thumbnails. A project with a single page shows no thumbnails. For a site served from one of its folders, the pages are listed as that server serves them.
 - The panel updates as GG saves. A thumbnail says **Editing** while GG changes its page, then **Updated**.
@@ -134,11 +134,11 @@ A Code-mode window is one session on one project folder. You type in the compose
 - The page's tools sit in the row under the panel's tabs, whether or not the sidebar is hidden. In a narrow window the less-used ones step aside first; the width keys and the pointer key stay.
 - You can move the window by dragging the panel's empty space around the page.
 - If nothing is running, the panel shows the dev command it found and **Start dev server**, which asks GG in this chat to start it. The key follows the project: **Serve its pages** for plain HTML files, and **Preview its UI** for a desktop app built with Electron, Electrobun, Tauri, Wails or Neutralino. That shows the app's windows as web pages; anything that needs the desktop app itself won't work there. If the dev server stops, click **Restart**. A project with no web app says so.
-- In a window narrower than 1280px the sidebar steps aside while the panel is open. Under 960px the panel slides over the chat; the back key or Esc returns to the chat.
+- Opening the panel leaves the sidebar as you set it. If the panel won't fit beside the conversation without narrowing the text, it slides over the chat instead. Close the panel or press Esc to return to the chat.
 
 ## Feature map
 
-- Click the target icon in the title row, or the **Map** tab in the open panel. The tab counts the boxes that need a look.
+- Click **Show side panel** in the title row, then select **Map**. The tab counts the boxes that need a look.
 - The first time, click **Build map**. GG reads the project in this chat and writes the feature list to `.gg-feature-map.json` at the project's root; commit it so everyone shares the same map. Boxes appear as GG writes. Later, **Update map** asks GG to add new features and fix files that moved.
 - Each box is a feature and says in plain words what needs fixing, drawn brighter the more it needs a look. Boxes down the middle are files many features share, and the lines show which features use them. Files no feature lists are placed by their imports, or in **Uncharted**.
 - Click a box to see its findings. Each has a button that sends the exact fix to GG in this chat, and **Explain how it works** asks GG to walk you through the feature.
@@ -310,7 +310,11 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 ## Moving around the transcript
 
-- After you scroll up, **Scroll to bottom** appears in the corner.
+- After five prompts, the marks beside the scrollbar show your sent messages, including images. The longer mark shows where you are. Hover or focus a mark to preview the prompt and its reply. Click it to jump there, even if that part of the chat hasn't loaded onscreen yet.
+- Tab to the marks and use Up or Down to move, Home or End for the first or last prompt, and Enter to jump. In long chats or narrow windows, use **Jump to a prompt** to pick from the whole list. This list opens above the message box.
+- **Back** and **Forward** switch conversations, not prompts. They remember the spot you were reading in each conversation for this window.
+
+- Drag the scrollbar at the right edge of the chat, between the title row and the message box. After you scroll up, **Scroll to bottom** appears in the corner.
 - **You have new chats** jumps to new output that arrived below.
 
 ## Common questions

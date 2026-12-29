@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  bookmark,
+  resolveBookmark,
   earlierStartId,
   TURN_PAGE,
   turnStartIndex,
@@ -76,4 +78,31 @@ describe("earlierStartId", () => {
   it("has nothing earlier once the whole chat is shown", () => {
     expect(earlierStartId(chat(5), 0)).toBeNull();
   });
+});
+
+it("resolves duplicate prompts by context after a prepend, including the previous page and last seen", () => {
+  const messages = (labels: string[], start: number) =>
+    labels.map((text, i) => ({ kind: "user" as const, text, id: i + start }));
+  const original = messages(["first", "again", "context", "again", "last"], 1);
+  const place = bookmark(original, 0, 5, { id: 4, offset: -42, part: 0 })!;
+  expect(resolveBookmark(original, place)).toEqual({
+    id: 4,
+    start: 1,
+    seen: 5,
+    offset: -42,
+    part: 0,
+  });
+  const fresh = messages(["again", "first", "again", "context", "again", "last", "new"], 100);
+  expect(resolveBookmark(fresh, place)).toEqual({
+    id: 104,
+    start: 101,
+    seen: 105,
+    offset: -42,
+    part: 0,
+  });
+  expect(resolveBookmark(messages(["context", "new"], 200), place)).toMatchObject({
+    id: 200,
+    offset: 0,
+  });
+  expect(resolveBookmark(messages(["unrelated"], 300), place)).toBeNull();
 });

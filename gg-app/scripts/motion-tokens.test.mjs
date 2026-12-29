@@ -18,6 +18,7 @@ const FILES = [
   "PlayWorkingLine.css",
   "WorkProgress.css",
   "SidePanel.css",
+  "PromptOutline.css",
 ];
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const sheets = FILES.map((name) => ({
@@ -116,7 +117,12 @@ const MIRRORS = [
   ["animated-height.ts", "EASING", "--ease-out", "equal"],
   ["chat-layout-motion.ts", "DURATION_MS", "--dur-row", "equal"],
   ["chat-layout-motion.ts", "EASING", "--ease-out", "equal"],
-  ["shell-motion.ts", "DURATION_MS", "--dur-slide", "equal"],
+  ["shell-motion.ts", "SIDEBAR_IN_MS", "--dur-sidebar-in", "equal"],
+  ["shell-motion.ts", "SIDEBAR_OUT_MS", "--dur-sidebar-out", "equal"],
+  ["shell-motion.ts", "SIDEBAR_IN", "--ease-out", "equal"],
+  ["shell-motion.ts", "SIDEBAR_OUT", "--ease-in", "equal"],
+  ["shell-motion.ts", "PANEL_IN_MS", "--dur-slide", "equal"],
+  ["shell-motion.ts", "PANEL_OUT_MS", "--dur-slide-out", "equal"],
   ["shell-motion.ts", "EASING", "--ease-slide", "equal"],
   ["sidebar-glide.ts", "DURATION_MS", "--dur-row", "equal"],
   ["sidebar-glide.ts", "DISSOLVE_MS", "--dur-dissolve", "equal"],

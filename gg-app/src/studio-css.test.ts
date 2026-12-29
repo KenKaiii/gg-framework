@@ -99,6 +99,18 @@ describe("Studio window", () => {
     expect(previewCss.match(/^\.pv \{/gm)).toHaveLength(1);
   });
 
+  it("keeps the chat scrollbar between the title frost and the live dock frost", () => {
+    const bar = ".studio-main .transcript::-webkit-scrollbar";
+    const track = ruleBody(studioCss, `${bar}-track:vertical`);
+    expect(track).toContain("margin-top: calc(var(--panel-head-height) + var(--space-12))");
+    expect(track).toContain("margin-bottom: calc(var(--dock-h, 0px) + var(--dock-rise))");
+    expect(ruleBody(studioCss, ".studio-main")).toContain("--dock-rise: var(--space-12)");
+    expect(ruleBody(studioCss, ".studio-main:has(> .dock > .lane:not(.closed))")).toContain(
+      "--dock-rise: calc(var(--space-12) * 2)",
+    );
+    expect(ruleBody(studioCss, `${bar}-thumb:vertical`)).toContain("var(--text-dim)");
+  });
+
   it("insets Search from the rail and keeps the focus edge inside the field", () => {
     const selector = ".studio-win[data-workspace] .side-search";
     const field = ruleBody(studioCss, selector);
@@ -128,7 +140,7 @@ describe("Studio window", () => {
       studioCss,
       ".studio-win[data-workspace] :is(.head-trail, .wtrail) > :is(.git-ship, .git-open)",
     );
-    expect(slot).toContain("min-width: calc(2 * var(--head-key-size) + var(--space-10))");
+    expect(slot).toContain("min-width: 84px");
     expect(slot).toContain("padding-inline: var(--space-3)");
     expect(slot).toContain("gap: var(--space-2)");
   });
@@ -168,7 +180,16 @@ describe("Studio window", () => {
   });
 
   it("shares one control size and spacing across the inset and full-width title rows", () => {
-    expect(ruleBody(studioCss, ".studio-win[data-workspace]")).toContain("--head-key-size: 32px");
+    expect(appCss).toContain("--title-row: 40px");
+    expect(appCss).toContain("--space-12: 24px");
+    expect(ruleBody(studioCss, ".studio-win[data-workspace]")).toContain(
+      "--head-key-size: var(--space-12)",
+    );
+    expect(ruleBody(studioCss, '.studio-win[data-layout="open"] .studio-main')).toContain(
+      "--panel-head-height: calc(var(--title-row) - 2 * var(--title-inset))",
+    );
+    expect(ruleBody(sidePanelCss, ".open-track")).toContain("height: 30px");
+    expect(ruleBody(sidePanelCss, ".open-track .sp-tablist")).toContain("height: 100%");
     expect(studioCss.match(/--head-key-size:/g)).toHaveLength(1);
     expect(
       ruleBody(studioCss, ".studio-win[data-workspace] :is(.lstrip, .wtop, .studio-head)"),
@@ -185,6 +206,44 @@ describe("Studio window", () => {
     );
   });
 
+  it("keeps a closed panel invisible when a sidebar toggle changes it to an overlay", () => {
+    const closed = ruleBody(studioCss, ".studio-aside:not([data-open])");
+    expect(closed).toContain("opacity: 0;");
+    expect(closed).toContain("visibility: hidden;");
+    expect(closed).toContain("visibility 0s linear var(--dur-slide-out)");
+    expect(closed).toContain("opacity 0s linear var(--dur-slide-out)");
+    expect(closed).toContain("width var(--dur-slide-out) var(--ease-slide)");
+    const slot = ruleBody(studioCss, ".studio-aside");
+    expect(slot).toContain("width var(--dur-slide) var(--ease-slide)");
+    expect(slot).toContain("overflow: clip");
+    expect(slot).not.toContain("justify-content: flex-end");
+    expect(ruleBody(studioCss, ".studio-aside[data-overlay]")).toContain("inset: 0 0 0 auto");
+    expect(ruleBody(studioCss, ".studio-aside-panel")).toContain("width: var(--aside-w, 560px)");
+    expect(ruleBody(studioCss, ".studio-aside[data-overlay]")).not.toMatch(
+      /transform|opacity|visibility/,
+    );
+    expect(ruleBody(studioCss, ".studio-aside-panel")).not.toContain("transform");
+  });
+
+  it("shares tab space independently of selection and incoming counts", () => {
+    expect(ruleBody(sidePanelCss, ".sp-tabs .key.sp-tab")).toContain("flex: 1 1 0;");
+    expect(sidePanelCss).not.toMatch(/\.sp-tab\s*\{[^}]*flex-basis:\s*auto/);
+    expect(
+      ruleBody(sidePanelCss, '.open-track .sp-tabs .key.sp-tab[aria-selected="true"]'),
+    ).not.toContain("font-weight");
+  });
+
+  it("paints one panel tint over the app's glass throughout a sidebar toggle", () => {
+    const folded = '.studio-win:is([data-layout="rail"], [data-layout="solo"])';
+    const moving = ".studio-win[data-shell-dock]";
+    expect(ruleBody(studioCss, folded)).toContain("background: var(--panel);");
+    expect(ruleBody(studioCss, moving)).toContain("background: transparent;");
+    expect(ruleBody(studioCss, `${moving} .studio-main`)).toContain("background: var(--panel);");
+    expect(ruleBody(studioCss, ".studio-aside[data-overlay]")).toContain(
+      "background: var(--panel-solid);",
+    );
+  });
+
   it("keeps the frosted title row out of the mount dissolve when the sidebar toggles", () => {
     const heads = ruleBody(
       studioCss,
@@ -198,6 +257,12 @@ describe("Studio window", () => {
   it("opens a narrow window's sidebar on a solid surface", () => {
     // Solid, so the chat can't show through on macOS; the window's own grey, so it reads as part of it.
     expect(ruleBody(studioCss, ".peek")).toMatch(/background:\s*var\(--panel-solid\)/);
+    expect(ruleBody(studioCss, ".peek")).toContain(
+      "opacity var(--dur-slide-out) var(--ease-in-out)",
+    );
+    expect(ruleBody(studioCss, ".peek[data-open]")).toContain(
+      "transform var(--dur-slide) var(--ease-expo)",
+    );
   });
 
   // Regression: "You have a new question" sat on the Studio key, a see-through

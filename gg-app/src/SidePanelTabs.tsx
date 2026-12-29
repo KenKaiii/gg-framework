@@ -5,7 +5,6 @@ import type { GitSection } from "./GitPane";
 import { Icon } from "./Icon";
 import { stepTab } from "./side-panel";
 import { pluralize } from "./workspace-title";
-import type { LiveKeyState } from "./WorkspaceHeaderActions";
 import "./SidePanel.css";
 
 export interface SidePanelTabItem<T extends string> {
@@ -24,7 +23,7 @@ export interface SidePanelTabItem<T extends string> {
 }
 
 /**
- * A side panel's tab row: equal-width tabs (arrow keys move between them and
+ * A side panel's tab row: stable tabs (arrow keys move between them and
  * show the one they land on), then a close key when there's an onClose.
  */
 export function SidePanelTabs<T extends string>({
@@ -84,7 +83,8 @@ export function SidePanelTabs<T extends string>({
       >
         {tabs.map((tab) => {
           const on = tab.id === selected;
-          const counted = tab.count !== null && tab.count !== undefined;
+          const count = tab.count;
+          const counted = count !== null && count !== undefined;
           return (
             <button
               key={tab.id}
@@ -92,11 +92,11 @@ export function SidePanelTabs<T extends string>({
               role="tab"
               id={`${idPrefix}-${tab.id}`}
               className="key sp-tab"
+              data-dust="off"
               aria-selected={on}
               data-compact-label={tab.compactLabel}
               aria-label={
-                tab.ariaLabel ??
-                (counted ? `${tab.label}, ${tab.countLabel ?? tab.count}` : tab.label)
+                tab.ariaLabel ?? (counted ? `${tab.label}, ${tab.countLabel ?? count}` : tab.label)
               }
               aria-controls={panelId}
               tabIndex={on ? 0 : -1}
@@ -105,7 +105,11 @@ export function SidePanelTabs<T extends string>({
             >
               {tab.lead}
               <span className="sp-tab-label">{tab.label}</span>
-              {counted && <span className="sp-tab-n">{tab.count}</span>}
+              {counted && (
+                <span className="sp-tab-n" data-large={count >= 100 || undefined}>
+                  {count}
+                </span>
+              )}
             </button>
           );
         })}
@@ -160,7 +164,7 @@ export function CodePanelTabs({
   onClose,
 }: {
   selected: CodeView;
-  live?: LiveKeyState;
+  live?: "live" | "starting" | "off" | "stopped" | "none";
   mapCount: number | null;
   gitCount: number | null;
   pullCount?: number | null;
@@ -200,13 +204,13 @@ export function CodePanelTabs({
       id,
       label,
       compactLabel,
-      title: title + changed,
+      title: counts[id] ? `${title} (${counts[id].count})` : title + changed,
       ariaLabel: changed ? label + changed : undefined,
       lead:
         id === "app" && live !== "none" && live !== "off" ? (
           <span className="lk-dot" data-pv={live} aria-hidden="true" />
         ) : (
-          <Icon name={icon} size={15} />
+          <Icon name={icon} />
         ),
       ...counts[id],
     };
@@ -278,7 +282,7 @@ export function OpenPanelTabs<T extends string>({
               )
             }
           >
-            <Icon name="add" size={15} />
+            <Icon name="add" />
           </button>
         )}
         {menu}
@@ -305,7 +309,7 @@ export function OpenPanelTabs<T extends string>({
           aria-label={closeLabel}
           onClick={onClose}
         >
-          <Icon name="panel" size={16} />
+          <Icon name="panel" />
         </button>
       </div>
     </div>

@@ -17,10 +17,6 @@ export type ShellLayout =
 export const RAIL_BELOW = 1000;
 /** Below this width the rail goes too, as in tiled windows. */
 export const SOLO_BELOW = 640;
-/** With the preview panel open below this width, the sidebar steps aside for it. */
-export const ASIDE_RAIL_BELOW = 1280;
-/** Below this width the preview panel lies over the chat: there's no room for both (AppShell's minimums). */
-export const ASIDE_OVERLAY_BELOW = 960;
 
 const HIDDEN_KEY = "gg-sidebar-hidden";
 
@@ -32,11 +28,9 @@ function readHidden(): boolean {
   }
 }
 
-/** Pure: the layout for a window width, the user's sidebar choice and whether the preview is open. */
-export function shellLayoutFor(width: number, hidden: boolean, asideOpen = false): ShellLayout {
+export function shellLayoutFor(width: number, hidden: boolean): ShellLayout {
   if (width < SOLO_BELOW) return "solo";
   if (hidden || width < RAIL_BELOW) return "rail";
-  if (asideOpen && width < ASIDE_RAIL_BELOW) return "rail";
   return "open";
 }
 
@@ -60,25 +54,9 @@ const readPeek = (): boolean => peekOpen;
 export const peekIsOpen = readPeek;
 export const usePeekOpen = (): boolean => useSyncExternalStore(subscribePeek, readPeek, readPeek);
 
-/** Pure: whether the preview panel lies over the chat at this width. */
-export const asideOverlayAt = (width: number): boolean => width < ASIDE_OVERLAY_BELOW;
-
-type WidthBand = "solo" | "narrow" | "rail" | "mid" | "wide";
-
-// The lowest width in each band: what the pure rules above are asked with.
-const BAND_FLOOR: Readonly<Record<WidthBand, number>> = {
-  solo: 0,
-  narrow: SOLO_BELOW,
-  rail: ASIDE_OVERLAY_BELOW,
-  mid: RAIL_BELOW,
-  wide: ASIDE_RAIL_BELOW,
-};
-
-function bandOf(width: number): WidthBand {
-  if (width < SOLO_BELOW) return "solo";
-  if (width < ASIDE_OVERLAY_BELOW) return "narrow";
-  if (width < RAIL_BELOW) return "rail";
-  return width < ASIDE_RAIL_BELOW ? "mid" : "wide";
+function bandOf(width: number): number {
+  if (width < SOLO_BELOW) return 0;
+  return width < RAIL_BELOW ? SOLO_BELOW : RAIL_BELOW;
 }
 
 /**
@@ -86,15 +64,15 @@ function bandOf(width: number): WidthBand {
  * breakpoint is crossed, never per resize frame: re-rendering the whole
  * window on every frame of a drag made resizing lag.
  */
-function useWidthBand(): WidthBand {
-  const [band, setBand] = useState<WidthBand>(() => bandOf(window.innerWidth));
+function useWidthBand(): number {
+  const [band, setBand] = useState(() => bandOf(window.innerWidth));
   useEffect(() => {
     if (typeof window.matchMedia !== "function") {
       const onResize = (): void => setBand(bandOf(window.innerWidth));
       window.addEventListener("resize", onResize);
       return () => window.removeEventListener("resize", onResize);
     }
-    const queries = [SOLO_BELOW, ASIDE_OVERLAY_BELOW, RAIL_BELOW, ASIDE_RAIL_BELOW].map((w) =>
+    const queries = [SOLO_BELOW, RAIL_BELOW].map((w) =>
       window.matchMedia(`(max-width: ${w - 0.02}px)`),
     );
     const update = (): void => setBand(bandOf(window.innerWidth));
@@ -104,15 +82,6 @@ function useWidthBand(): WidthBand {
     };
   }, []);
   return band;
-}
-
-export function focusSidebarSearch(hidden: boolean, toggleSidebar: () => void): void {
-  const focus = (): void =>
-    document.querySelector<HTMLInputElement>("nav.side .side-search input")?.focus();
-  if (!hidden) return focus();
-  toggleSidebar();
-  // Wait for the sidebar to lose its inert attribute.
-  requestAnimationFrame(focus);
 }
 
 /**
@@ -135,14 +104,13 @@ export function useShell() {
   const [sidebarHidden, setSidebarHidden] = useState(readHidden);
   // A new window starts with its sidebar closed (the store outlives a remount).
   useEffect(() => setPeekOpen(false), []);
-  // The preview panel is open: under ASIDE_RAIL_BELOW the sidebar steps aside for it.
-  const [asideOpen, setAsideOpen] = useState(false);
+  const [asideOverlay, setAsideOverlay] = useState(false);
   const band = useWidthBand();
-  const layout: ShellLayout = shellLayoutFor(BAND_FLOOR[band], sidebarHidden, asideOpen);
+  const layout = shellLayoutFor(band, sidebarHidden);
+  const widthLayout = shellLayoutFor(band, false);
 
   const toggleSidebar = useCallback(() => {
-    // No room for the sidebar beside the panel: it opens over it for a moment.
-    if (shellLayoutFor(window.innerWidth, false, asideOpen) !== "open") {
+    if (widthLayout !== "open") {
       setPeekOpen(!readPeek());
       return;
     }
@@ -156,39 +124,30 @@ export function useShell() {
       }
       return next;
     });
-  }, [asideOpen]);
+  }, [widthLayout]);
   const closePeek = useCallback(() => setPeekOpen(false), []);
 
-  // Room for the sidebar again (a wider window, or the preview closed) ends a peek.
   useEffect(() => {
-    if (shellLayoutFor(BAND_FLOOR[band], false, asideOpen) === "open") setPeekOpen(false);
-  }, [band, asideOpen]);
+    if (widthLayout === "open") setPeekOpen(false);
+  }, [widthLayout]);
 
-  // Cmd/Ctrl+B shows or hides the sidebar, as in most editors. Cmd/Ctrl+K
-  // goes to its search, bringing a hidden sidebar out first.
+  // Cmd/Ctrl+B shows or hides the sidebar.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-      const key = e.key.toLowerCase();
-      if (key === "k") {
-        e.preventDefault();
-        focusSidebarSearch(layout !== "open" && !readPeek(), toggleSidebar);
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "b")
         return;
-      }
-      if (key !== "b") return;
       e.preventDefault();
       toggleSidebar();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleSidebar, layout]);
+  }, [toggleSidebar]);
 
   return {
     /** The layout the width alone allows: Settings' list can't be hidden. */
-    widthLayout: shellLayoutFor(BAND_FLOOR[band], false),
-    /** The preview panel lies over the chat: the window is too narrow for both. */
-    asideOverlay: asideOverlayAt(BAND_FLOOR[band]),
-    setAsideOpen,
+    widthLayout,
+    asideOverlay,
+    setAsideOverlay,
     needsProject,
     setNeedsProject,
     workspaceMode,

@@ -212,6 +212,9 @@ const GoalSetup = lazy(() =>
 const MemoryModal = lazy(() =>
   import("./MemoryModal").then((module) => ({ default: module.MemoryModal })),
 );
+const PromptOutline = lazy(() =>
+  import("./PromptOutline").then((module) => ({ default: module.PromptOutline })),
+);
 const PlanReviewModal = lazy(() =>
   import("./PlanReviewModal").then((module) => ({ default: module.PlanReviewModal })),
 );
@@ -242,7 +245,15 @@ import { playHiddenSteps } from "./play-steps";
 import { PlayWorkingLine } from "./PlayWorkingLine";
 import { deleteBlocked, type SessionSidebarProps } from "./SessionSidebar";
 import { StatusGlyph } from "./StatusGlyph";
-import { continuesSession } from "./session-continuations";
+import { continuesSession, latestFile, useContinuations } from "./session-continuations";
+import {
+  adjacentVisit,
+  confirmVisit,
+  emptyNavigation,
+  forgetVisits,
+  type LastModeSession,
+  type SessionVisit,
+} from "./session-navigation";
 import {
   bgStatus,
   pendingOpenLanded,
@@ -289,14 +300,19 @@ import { SettingsScreen, type SettingsTabId } from "./SettingsScreen";
 import { markPhoneAppSeen, phoneAppSeen } from "./phone-app";
 import { PromptSendProvider, warmMarkdown } from "./Markdown";
 import { TranscriptSkeleton } from "./Skeleton";
-import {
-  DeleteGoalModal,
-  DeleteSessionModal,
-  DeleteSessionsModal,
-  RenameSessionModal,
-  trashSessions,
-  type DeleteTarget,
-} from "./SessionDialogs";
+import type { DeleteTarget } from "./SessionDialogs";
+
+const sessionDialogs = () => import("./SessionDialogs");
+const DeleteGoalModal = lazy(() => sessionDialogs().then((m) => ({ default: m.DeleteGoalModal })));
+const DeleteSessionModal = lazy(() =>
+  sessionDialogs().then((m) => ({ default: m.DeleteSessionModal })),
+);
+const DeleteSessionsModal = lazy(() =>
+  sessionDialogs().then((m) => ({ default: m.DeleteSessionsModal })),
+);
+const RenameSessionModal = lazy(() =>
+  sessionDialogs().then((m) => ({ default: m.RenameSessionModal })),
+);
 import {
   hideRows,
   hideSessions,
@@ -327,17 +343,13 @@ import type { QueueActions } from "./TranscriptRow";
 import { TranscriptRows } from "./TranscriptRows";
 import { useFinalReplies } from "./TimeMarker";
 import { nextId, lastIssuedId, type Item, type LiveToolEntry } from "./transcript-item";
+import { TranscriptPool } from "./TranscriptPool";
 import { createTranscriptCache } from "./transcript-cache";
 import { useTranscriptScroll } from "./useTranscriptScroll";
 import { useTrayIntents } from "./useTrayIntents";
 import { useAttachments } from "./useAttachments";
 import { useDragOverlay, useWindowFileDrop } from "./useFileDrop";
-import {
-  DeckMenu,
-  DeckSwitches,
-  TitleBarActions,
-  type LiveKeyState,
-} from "./WorkspaceHeaderActions";
+import { DeckMenu, DeckSwitches, TitleBarActions } from "./WorkspaceHeaderActions";
 import { FeatureMapPanel } from "./FeatureMapPanel";
 import { useFeatureMap } from "./useFeatureMap";
 import { FixesPanel } from "./FixesPanel";
@@ -363,7 +375,7 @@ import { railUnread, usePlayUnreadTracking, useUnreadSnapshot } from "./session-
 import { draftKey, useSessionDrafts } from "./session-drafts";
 import { useSessionAttachments, useSessionSelection } from "./session-attachments";
 import { dockGlides, nextDockHeight } from "./dock-height";
-import { createReaderPlace, type ReaderPlace } from "./scroll-anchor";
+import { createReaderPlace } from "./scroll-anchor";
 import { Deck, type DeckPanelId } from "./Deck";
 import { doubleCheckPrompt, hasConversation, setDoubleCheck, useDoubleCheck } from "./double-check";
 import { useChecklist } from "./useChecklist";
@@ -547,20 +559,6 @@ function folderNameOf(cwd: string | undefined): string {
   return name ? ` in ${name}` : "";
 }
 
-/** A mode's last session in a window: where its rail key goes back to. */
-interface LastModeSession {
-  conversationId?: string;
-  sessionLabel?: string;
-  title: string;
-  mode: WorkspaceMode;
-  cwd: string;
-  sessionPath: string;
-  chatAgent?: AgentState["chatAgent"];
-}
-
-/** The last few sessions this window showed, painted at once when switched back to. */
-const transcriptCache = createTranscriptCache<Item>(5);
-
 /**
  * The transcript rows for a session's saved history (the agent's /history, or a
  * preview of it read before the session opens): what reopening shows, 1:1 with live.
@@ -735,6 +733,9 @@ function previewWorkingLine(progress: HistoryPreview["progress"]): WorkingLinePr
 
 function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [transcriptCache] = useState(() => createTranscriptCache<Item>(5));
+  const viewSequence = useRef(0);
+  const [view, setView] = useState({ active: 0, parked: [] as number[], warm: false });
   const liveRegionRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const chatLayout = useMemo(
@@ -1225,6 +1226,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     stickToBottomRef,
     lastScrollTopRef,
     noteTranscriptViewport,
+    readerPlaceRef,
+    onHostChange,
+    switchReading,
+    preserveReading,
+    restoring,
+    places,
+    jumpToPrompt,
     scrollToBottom,
     maybeScrollToBottom,
     following,
@@ -1258,13 +1266,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const el = scrollRef.current;
     return !el || el.clientHeight === 0 || el.scrollHeight >= el.clientHeight * 1.5;
   }, [scrollRef]);
-  const readerPlaceRef = useRef<ReaderPlace | null>(null);
   const holdReader = useCallback(
     (el: HTMLElement) => {
       if (!stickToBottomRef.current && readerPlaceRef.current?.hold())
         lastScrollTopRef.current = el.scrollTop;
     },
-    [lastScrollTopRef, stickToBottomRef],
+    [lastScrollTopRef, stickToBottomRef, readerPlaceRef],
   );
   const mountedItems = useTailFirst(
     visibleItems,
@@ -1275,6 +1282,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       else if (scrollRef.current) holdReader(scrollRef.current);
     },
     transcriptFilled,
+    restoring || (view.warm && !hydrated),
   );
   const opening = state === null && !needsProject && workspaceMode === "code";
   const openingLine = opening && !running ? previewLine : null;
@@ -1284,8 +1292,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     (!hydrated &&
       !state &&
       (previewReadout?.running ?? Boolean(openingHead?.workingStatus || openingLine)));
-  // The turn's lane is the working line's from the first frame, even with no line yet.
-  const finalReplyTimes = useFinalReplies(items, shownRunning);
+  // The preview owns the time lane until history catches up, even if state already says idle.
+  const finalReplyTimes = useFinalReplies(items, shownRunning || openingLine !== null);
   const newestToolsId = useMemo(() => latestToolsId(items), [items]);
   // The chat's last row ends in its own time lane (a finished turn's reply or tool
   // block), so the working line's slot can fold away.
@@ -1368,6 +1376,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const transcriptAnchorOffRef = useRef<(() => void) | null>(null);
   const attachTranscript = useCallback(
     (el: HTMLDivElement | null) => {
+      onHostChange(!!el);
       scrollRef.current = el;
       if (el) {
         lastScrollTopRef.current = el.scrollTop;
@@ -1383,6 +1392,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       const { remember } = (readerPlaceRef.current = createReaderPlace(el));
       el.addEventListener("scroll", remember, { passive: true });
       const ro = new ResizeObserver(() => {
+        if (scrollRef.current !== el) return;
         holdReader(el);
         // Record the new size here too: a resize with no scroll event would
         // otherwise make the reader's next scroll read as layout.
@@ -1394,7 +1404,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       // A row that grows after the pin (a late layout, an effect's render, an
       // image) re-pins before that frame paints, so a chat at the bottom never
       // shows a frame short of it and then slides up.
-      const rows = new ResizeObserver(() => maybeScrollToBottom());
+      const rows = new ResizeObserver(() => {
+        if (scrollRef.current !== el) return;
+        holdReader(el);
+        maybeScrollToBottom();
+      });
       for (const child of el.children) rows.observe(child);
       const added = new MutationObserver((records) => {
         for (const record of records) {
@@ -1409,7 +1423,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         added.disconnect();
       };
     },
-    [maybeScrollToBottom, chatLayout, lastScrollTopRef, noteTranscriptViewport, holdReader],
+    [
+      maybeScrollToBottom,
+      chatLayout,
+      lastScrollTopRef,
+      noteTranscriptViewport,
+      holdReader,
+      readerPlaceRef,
+      onHostChange,
+    ],
   );
 
   // The dock floats over the conversation's bottom edge, so the transcript
@@ -1522,7 +1544,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!hydrated || !el) return;
-    const fromCache = cachedViewRef.current;
+    const fromCache = cachedViewRef.current || !stickToBottomRef.current;
     cachedViewRef.current = false;
     let cancelled = false;
     const fontsReady = document.fonts?.ready;
@@ -1551,7 +1573,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       cancelAnimationFrame(raf1);
       cancelAnimationFrame(raf2);
     };
-  }, [hydrated, hydrateNonce, maybeScrollToBottom]);
+  }, [hydrated, hydrateNonce, maybeScrollToBottom, stickToBottomRef]);
 
   useEffect(() => {
     stateRef.current = state;
@@ -2013,8 +2035,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         // A preview arriving during this read is history too, not a newly sent prompt.
         const historyThrough = Math.max(liveAfter, shown?.through ?? 0);
         if (history.length > 0) {
-          // A reader may already have scrolled up in the preview.
-          if (!cachedViewRef.current) stickToBottomRef.current = true;
           // Seed ↑/↓ recall from the resumed prompts (chronological), so history
           // works after reopening a session — not just within the live one. App-
           // button prompts (shimmer labels) weren't typed by the user, so skip
@@ -2038,6 +2058,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             pendingShellRuns.length === 0 &&
             JSON.stringify(shown.history) === JSON.stringify(history);
           if (!unchanged) {
+            preserveReading(
+              st?.sessionPath
+                ? { path: st.sessionPath, conversationId: st.conversationId }
+                : undefined,
+            );
             const loaded = itemsFromHistory(history, pendingShellRuns, runStart, !!change);
             // A remembered view (another mode's session, say) the load starts the
             // same as keeps its rows mounted, so switching back doesn't redraw it.
@@ -2114,7 +2139,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         });
       }
     }
-  }, [stickToBottomRef, refreshShellTrust, setItems, liveText, trackEndedCalls]);
+  }, [preserveReading, refreshShellTrust, setItems, liveText, trackEndedCalls]);
 
   // A switch underway (its id): the view already shows the session being
   // opened, so the old session's last events are not this view's.
@@ -2207,7 +2232,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       const runStart = st.running ? (parseRunProgress(st.runProgress)?.startedAt ?? null) : null;
       const restored =
         history.length > 0 ? itemsFromHistory(history, pendingShellRuns, runStart, !!change) : null;
-      if (restored) setTranscriptEpoch((epoch) => epoch + 1);
+      if (restored) {
+        preserveReading();
+        setTranscriptEpoch((epoch) => epoch + 1);
+      }
       setItems((prev) => {
         const loaded = restored
           ? withCallsEnded(withLiveRows(restored, prev, liveText, liveAfter, queuedIds), ended)
@@ -2216,7 +2244,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         return withOpenAsks(rows, openAsks, (ask) => askItemFor(ask, nextId()));
       });
     },
-    [liveText, setItems, trackEndedCalls],
+    [liveText, setItems, trackEndedCalls, preserveReading],
   );
   useEffect(() => {
     const unsub = subscribe((event) => {
@@ -3786,7 +3814,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       if (headers.size > 12) headers.delete(headers.keys().next().value!);
     }
     setOpeningHead(opts.head ? { ...opts.head, git: headers.get(opts.head.cwd) } : null);
-    // Cache data, never a React tree with the last session's actions and props.
+    // Only the title and readout travel with an opening session.
     const saved = readouts.current;
     const leaving = state?.sessionPath ?? openingDraft;
     const last = state ? readoutOf(state, contextTokens, tasks) : previewReadout;
@@ -3823,18 +3851,46 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const left = unsentSession;
     if (left && left.sessionPath !== nextSessionPath)
       setParkedNew((p) => (p.some((s) => s.sessionPath === left.sessionPath) ? p : [...p, left]));
-    if (hydrated && state?.sessionPath && items.length > 0)
-      transcriptCache.remember(
-        state.sessionPath,
-        // Under way now, not for good: the session says so again if it still is.
-        items.filter(
-          (it) =>
-            (it.kind !== "shell" || (it.status !== "confirm" && it.status !== "running")) &&
-            (it.kind !== "compaction" || it.status !== "running"),
-        ),
-      );
     const cached =
       opts.preview ?? (nextSessionPath ? transcriptCache.recall(nextSessionPath) : undefined);
+    const warm = path ? transcriptCache.takeView(path, cached) : undefined;
+    const host = scrollRef.current;
+    const settled =
+      hydrated &&
+      !running &&
+      !sending &&
+      !kenRunning &&
+      !queuedMessages.length &&
+      !tailPendingRef.current &&
+      !connectError &&
+      !planReview &&
+      !currentErrorId &&
+      !items.some(
+        (it) =>
+          (it.kind === "shell" && (it.status === "confirm" || it.status === "running")) ||
+          (it.kind === "compaction" && it.status === "running") ||
+          (it.kind === "user" && it.queued) ||
+          (it.kind === "ask" && !it.sent && !it.cancelled) ||
+          it.kind === "generating_image" ||
+          liveText.get(it.id) !== undefined,
+      );
+    if (state?.sessionPath && settled && items.length && state.sessionPath !== path) {
+      transcriptCache.remember(
+        state.sessionPath,
+        items,
+        host
+          ? {
+              key: view.active,
+              nodes: host.getElementsByTagName("*").length,
+            }
+          : undefined,
+      );
+    }
+    setView({
+      active: warm ?? ++viewSequence.current,
+      parked: transcriptCache.parked(),
+      warm: warm !== undefined,
+    });
     cachedViewRef.current = cached !== undefined;
     pendingPreview.current = null;
     shownHistoryRef.current = null;
@@ -3851,7 +3907,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     setChecklistRunId(null);
     setChecklistNotice(null);
     setChecklistLoad({ kind: "loading" });
-    stickToBottomRef.current = true;
+    switchReading(
+      leaving ? { path: leaving, conversationId: outgoing?.conversationId } : null,
+      path ? { path, conversationId: opts.head?.conversationId } : null,
+    );
     setItems(cached ? [...cached] : []);
     // A new project has no previous layout to carry into a transaction.
     updateLiveToolFeed([]);
@@ -4037,9 +4096,54 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     transcriptEpoch,
   ]);
   // Each mode's last session in this window, so its rail key goes back to it.
+  const [navigation, setNavigation] = useState(emptyNavigation);
+  const requestedVisit = useRef<SessionVisit | undefined>(undefined);
+  const continued = useContinuations();
+  const [hiddenSessions, setHiddenSessions] = useState<HiddenSessions>(() => new Map());
   const lastSessions = useRef<Partial<Record<StartMode, LastModeSession>>>({});
   const stateGoal = Boolean(state?.goal);
   const statePlay = Boolean(state?.play);
+  const savedVisit =
+    sessionOpen &&
+    !connectError &&
+    !!state?.sessionPath &&
+    (items.length > 0 || stateGoal || statePlay);
+  useLayoutEffect(() => {
+    if (!sessionOpen || switchingRef.current !== null) return;
+    if (!savedVisit || !state?.sessionPath) {
+      requestedVisit.current = undefined;
+      return;
+    }
+    const visit: SessionVisit = {
+      view: sessionModeOf({ goal: stateGoal, play: statePlay, mode: state.mode }),
+      goalId: state.goal?.id,
+      playAt: state.playAt,
+      title: sessionTitle,
+      sessionLabel: state.sessionLabel,
+      mode: state.mode,
+      cwd: state.cwd,
+      sessionPath: state.sessionPath,
+      conversationId: state.conversationId,
+      chatAgent: state.chatAgent,
+    };
+    const requested = requestedVisit.current;
+    requestedVisit.current = undefined;
+    setNavigation((h) => confirmVisit(h, visit, requested));
+  }, [
+    sessionOpen,
+    savedVisit,
+    state?.sessionPath,
+    state?.conversationId,
+    state?.mode,
+    state?.cwd,
+    state?.chatAgent,
+    state?.sessionLabel,
+    state?.playAt,
+    state?.goal?.id,
+    stateGoal,
+    statePlay,
+    sessionTitle,
+  ]);
   useEffect(() => {
     if (!sessionOpen || !state?.cwd) return;
     // The sidecar's own snapshot, so a half-applied switch never files a session under the wrong mode.
@@ -4131,13 +4235,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     setGitSection("changes");
   // The preview or map opened some other way: Git steps back rather than waiting under them.
   if (gitOpen && (previewShown || mapShown)) setGitOpen(false);
-  const { setAsideOpen } = shell;
   // The panel keeps the last tab it showed, so a closing map doesn't turn into the preview mid-slide.
   const [lastTab, setLastTab] = useState<SidePanelTab | null>(null);
   if (sideTab && sideTab !== lastTab) setLastTab(sideTab);
   const reopenTab = lastTab === "git" && !gitTabReady ? "app" : lastTab;
   const asideTab: SidePanelTab = previewTools ? (sideTab ?? reopenTab ?? "app") : "git";
-  const liveKeyState: LiveKeyState =
+  const previewState =
     appPreview.phase === "starting"
       ? "starting"
       : appPreview.phase === "stopped"
@@ -4184,13 +4287,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     applySide(closePanel(sideOpenRef.current));
     requestAnimationFrame(() => {
       const key =
-        was === "map"
-          ? document.getElementById("map-key")
-          : was === "git"
-            ? document.querySelector<HTMLElement>(
-                "#changes-key, .wtop .git-ship, .head-trail .git-ship",
-              )
-            : document.getElementById("live-key");
+        was === "git"
+          ? document.querySelector<HTMLElement>(
+              "#changes-key, .wtop .git-ship, .head-trail .git-ship",
+            )
+          : document.getElementById("side-panel-key");
       if (key) key.focus({ preventScroll: true });
       else focusComposer();
     });
@@ -4290,6 +4391,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     cwd: string,
     sessionPath: string | undefined,
     playAt?: { channelId: string; project: string | null },
+    navigating = false,
   ): Promise<void> => {
     const seq = ++playAtSeqRef.current;
     leavingPlayRef.current = false;
@@ -4311,6 +4413,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             window.setTimeout(() => resolve(null), PLAY_PREVIEW_WAIT_MS),
           ),
         ]);
+        if (seq !== playAtSeqRef.current) return;
         showScreen(() => {
           setPlayOn(true);
           setPlayPage(null);
@@ -4328,6 +4431,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         });
       })
       .catch((e: unknown) => {
+        if (navigating) throw e;
         if (!isSupersededSelection(e)) enterPlay(e);
         // Another session was opened instead of Play.
         else if (seq === playAtSeqRef.current) setPlayOpening(false);
@@ -4455,42 +4559,64 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       }
     });
   };
-  // The mode's last session in this window, reopened as a sidebar click would.
-  // False when there's none to go back to (or another window has it now).
+  const listedSessions = useMemo(
+    () => [
+      ...sidebarData.projects.flatMap((p) => p.sessions),
+      ...modeList.rows.map((r) => r.session),
+    ],
+    [sidebarData.projects, modeList.rows],
+  );
+  const resolveSession = useCallback(
+    (mode: StartMode, last: LastModeSession) => {
+      // A compaction may have moved it to a new file since.
+      const isLast = (path: string | null): boolean =>
+        path !== null && continuesSession(last.sessionPath, path);
+      const elsewhere = sidebarData.windows.some(
+        (w) => w.label !== windowLabel && isLast(w.sessionPath),
+      );
+      if (elsewhere) return null;
+      // Its row as the sidebar has it: a session still working in the background
+      // must open as working (its row stays "Working", its chat comes fresh).
+      const listed = listedSessions.find(
+        (s) =>
+          isLast(s.path) || (!!last.conversationId && s.conversationId === last.conversationId),
+      );
+      if (listed?.windowLabel && listed.windowLabel !== windowLabel) return null;
+      // The sidebar lists one mode at a time: from another, only this says it's working.
+      const held = sidebarData.background.find((b) => isLast(b.sessionPath));
+      const session: SidebarSession = {
+        key: listed?.key ?? last.sessionPath,
+        conversationId: listed?.conversationId ?? last.conversationId,
+        readout: listed?.readout,
+        title: listed?.title || last.title,
+        sessionLabel: listed?.sessionLabel ?? last.sessionLabel,
+        activeMs: listed?.activeMs,
+        path: latestFile(listed?.path ?? held?.sessionPath ?? last.sessionPath, continued),
+        status: listed?.status ?? (held ? bgStatus(held) : "ok"),
+        windowLabel: null,
+        here: false,
+        mode: last.mode,
+        when: "",
+        chatAgent: last.chatAgent,
+        ...(mode === "goal" ? { goal: true } : {}),
+      };
+      const project: SidebarProject = {
+        name: "",
+        path: last.cwd,
+        sessions: [session],
+        busy: false,
+      };
+      if (!session.path || hiddenSessions.has(sessionKey(session.path))) return null;
+      return { session, project };
+    },
+    [continued, hiddenSessions, listedSessions, sidebarData.windows, sidebarData.background],
+  );
   const reopenLast = (mode: StartMode, fallback: () => void): boolean => {
     const last = lastSessions.current[mode];
     if (!last) return false;
-    // A compaction may have moved it to a new file since.
-    const isLast = (path: string | null): boolean =>
-      path !== null && continuesSession(last.sessionPath, path);
-    const elsewhere = sidebarData.windows.some(
-      (w) => w.label !== windowLabel && isLast(w.sessionPath),
-    );
-    if (elsewhere) return false;
-    // Its row as the sidebar has it: a session still working in the background
-    // must open as working (its row stays "Working", its chat comes fresh).
-    const listed = [
-      ...sidebarData.projects.flatMap((p) => p.sessions),
-      ...modeList.rows.map((r) => r.session),
-    ].find((s) => isLast(s.path));
-    // The sidebar lists one mode at a time: from another, only this says it's working.
-    const held = sidebarData.background.find((b) => isLast(b.sessionPath));
-    const session: SidebarSession = {
-      key: listed?.key ?? last.sessionPath,
-      conversationId: listed?.conversationId ?? last.conversationId,
-      readout: listed?.readout,
-      title: listed?.title || last.title,
-      sessionLabel: listed?.sessionLabel ?? last.sessionLabel,
-      path: listed?.path ?? held?.sessionPath ?? last.sessionPath,
-      status: listed?.status ?? (held ? bgStatus(held) : "ok"),
-      windowLabel: null,
-      here: false,
-      mode: last.mode,
-      when: "",
-      chatAgent: last.chatAgent,
-      ...(mode === "goal" ? { goal: true } : {}),
-    };
-    const project: SidebarProject = { name: "", path: last.cwd, sessions: [session], busy: false };
+    const route = resolveSession(mode, last);
+    if (!route) return false;
+    const { session, project } = route;
     if (mode !== "play") setStartingMode(mode);
     // Marked opening like a sidebar click: its row stays as it is (lit, and
     // "Working" if it works) until the window reports it.
@@ -4576,6 +4702,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     if (items.length > 0) void startNewSession();
   };
   const openAndHighlight = (session: SidebarSession, project: SidebarProject): Promise<void> => {
+    playAtSeqRef.current++;
     const opened = openHere(session, project);
     setPendingOpen({ session, projectPath: project.path, opened });
     return opened;
@@ -4641,7 +4768,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     selecting.catch(() => {});
     pendingPreview.current = null;
     // Start the read during the click highlight, not a frame afterwards.
-    const cached = working ? undefined : transcriptCache.recall(sessionPath);
+    const cached = working ? undefined : transcriptCache.recall(sessionPath, session.activeMs);
     const read = cached ? null : prefetchPreview(sessionPath, project.path, working);
     if (read && !readyPreview(sessionPath, working)) {
       // Give a cold preview the click frame, never hold the old session for a missing readout.
@@ -4657,7 +4784,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       // A working session has moved on since this window showed it: only a fresh preview will do.
       const ahead = readyPreview(sessionPath, working);
       const line = previewWorkingLine(ahead?.progress);
-      const shown = ahead ? itemsFromHistory(ahead.history, [], line?.startedAt ?? null) : cached;
+      const fresh = ahead && itemsFromHistory(ahead.history, [], line?.startedAt ?? null);
+      const shown = fresh && cached ? keepShownRows(fresh, cached) : (fresh ?? cached);
       showScreen(() => {
         setWorkspaceMode(mode);
         setShowPicker(false);
@@ -4817,7 +4945,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   }, [pendingOpen, sidebarData.projects, modeList.rows]);
   const marks = useSessionMarks();
   // Deleted here: hidden from every list at once, not when the lists next load.
-  const [hiddenSessions, setHiddenSessions] = useState<HiddenSessions>(() => new Map());
   useEffect(() => {
     setHiddenSessions((hidden) =>
       pruneHidden(hidden, {
@@ -4921,10 +5048,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   if (expanded && (shell.asideOverlay || !(playShown ? playPaneShown : sideTab)))
     setExpanded(false);
   const onExpand = shell.asideOverlay ? undefined : () => setExpanded(!expanded);
-  useEffect(
-    () => setAsideOpen(previewShown || mapShown || gitShown || playPaneShown),
-    [previewShown, mapShown, gitShown, playPaneShown, setAsideOpen],
-  );
   const closePlayPane = useCallback(() => {
     setPlayPaneOpen(false);
     requestAnimationFrame(() =>
@@ -5022,6 +5145,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           (playThread !== null && playThread.channel.id === id) ||
           (playPage?.kind === "channel" && playPage.id === id);
         await removePlayChannel(id);
+        setNavigation((h) => forgetVisits(h, (v) => v.playAt?.channelId === id));
         // openPlay would stay put: this render's thread is still the removed channel's.
         if (here) landInPlay();
         else play.refresh();
@@ -5184,19 +5308,29 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       if (last && keys.includes(sessionKey(last.sessionPath)))
         delete lastSessions.current[mode as StartMode];
     setHiddenSessions((hidden) => markHidden(hidden, keys, false));
-    void trashSessions(targets, () => leaveSession(new Set(keys))).then(({ deleted, failed }) => {
-      setHiddenSessions((hidden) =>
-        markHidden(
-          markHidden(hidden, deleted.map(sessionKey), true),
-          failed.map((t) => sessionKey(t.path)),
-          null,
-        ),
-      );
-      if (deleted.length === 0) return;
-      // Leaving one parked it as an unsent row; the file is gone now, so is the row.
-      setParkedNew((p) => deleted.reduce(withoutParked, p));
-      setHomeRefreshSignal((n) => n + 1);
-    });
+    void sessionDialogs()
+      .then(({ trashSessions }) => trashSessions(targets, () => leaveSession(new Set(keys))))
+      .then(({ deleted, failed }) => {
+        setHiddenSessions((hidden) =>
+          markHidden(
+            markHidden(hidden, deleted.map(sessionKey), true),
+            failed.map((t) => sessionKey(t.path)),
+            null,
+          ),
+        );
+        if (deleted.length === 0) return;
+        setNavigation((h) =>
+          forgetVisits(h, (v) => deleted.some((path) => continuesSession(v.sessionPath, path))),
+        );
+        for (const path of deleted) {
+          transcriptCache.remember(path, []);
+          places.save({ path }, null);
+        }
+        setView((v) => ({ ...v, parked: transcriptCache.parked() }));
+        // Leaving one parked it as an unsent row; the file is gone now, so is the row.
+        setParkedNew((p) => deleted.reduce(withoutParked, p));
+        setHomeRefreshSignal((n) => n + 1);
+      });
   };
   // The same creation dialogs work over a fresh window, a picker or a live session.
   const closeNewDialog = (): void => setNewDialog(null);
@@ -5241,7 +5375,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         }}
       />
     ) : null;
-  const sessionDialogEl =
+  const dialogContent =
     sessionDialog === null ? null : sessionDialog.kind === "delete-many" ? (
       <DeleteSessionsModal
         sessions={sessionDialog.sessions}
@@ -5254,6 +5388,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         name={sessionDialog.title}
         onClose={() => setSessionDialog(null)}
         onDone={() => {
+          setNavigation((h) => forgetVisits(h, (v) => v.goalId === sessionDialog.path));
           if (sessionDialog.here) leaveDeletedGoal();
           setHomeRefreshSignal((n) => n + 1);
         }}
@@ -5290,6 +5425,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         }
       />
     );
+  const sessionDialogEl = dialogContent && <Suspense fallback={null}>{dialogContent}</Suspense>;
   // Home's sidebar: each mode's latest work, to continue from one place.
   const homeChannels = play.state?.channels;
   const homeChannelHere =
@@ -5507,6 +5643,57 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         onPick: () => fillComposer(starter.prompt),
       });
 
+  const destinations = useMemo(() => {
+    const resolve = (visit: SessionVisit) => resolveSession(visit.view, visit);
+    return {
+      back: adjacentVisit(navigation, -1, resolve),
+      forward: adjacentVisit(navigation, 1, resolve),
+    };
+  }, [navigation, resolveSession]);
+  const destination = (step: -1 | 1, target: typeof destinations.back) => {
+    if (!target) return undefined;
+    const open = (history: typeof navigation, next: typeof destinations.back): void => {
+      if (!next || requestedVisit.current) return;
+      const {
+        visit,
+        route: { session, project },
+      } = next;
+      requestedVisit.current = visit;
+      shell.closePeek();
+      setHomeBrowsing(false);
+      leavingPlayRef.current = playOn && visit.view !== "play";
+      const opened =
+        visit.view === "play"
+          ? openPlayAt(project.path, session.path!, visit.playAt ?? undefined, true)
+          : openAndHighlight(session, project);
+      void opened.catch((error: unknown) => {
+        if (requestedVisit.current !== visit) return;
+        requestedVisit.current = undefined;
+        if (isSupersededSelection(error)) return;
+        leavingPlayRef.current = false;
+        if ((error instanceof Error ? error.message : String(error)) === "Session not found") {
+          const missing = (v: SessionVisit) =>
+            v === visit || continuesSession(v.sessionPath, session.path!);
+          setNavigation((h) => forgetVisits(h, missing));
+          const remaining = forgetVisits(history, missing);
+          open(
+            remaining,
+            adjacentVisit(remaining, step, (v) => resolveSession(v.view, v)),
+          );
+          return;
+        }
+        toast(
+          `Couldn't open that session: ${error instanceof Error ? error.message : String(error)}`,
+          "error",
+        );
+      });
+    };
+    return () => open(navigation, target);
+  };
+  const navigationKeys = useStableProps({
+    back: destination(-1, destinations.back),
+    forward: destination(1, destinations.forward),
+  });
   const shellView = (
     view: {
       className?: string;
@@ -5532,7 +5719,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     <AppShell
       layout={view.side ? shell.widthLayout : shell.layout}
       onToggleSidebar={shell.toggleSidebar}
+      navigation={navigationKeys}
       onClosePeek={shell.closePeek}
+      onAsideOverlay={shell.setAsideOverlay}
       rail={railProps}
       sidebar={sidebarProps}
       {...view}
@@ -5786,7 +5975,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             aria-label={`${titleSub}. Open the ${gitState?.ggWorktreeOf ? "worktree" : "folder"}`}
             onClick={() => void openProjectPath(headCwd)}
           >
-            <DotCritter critter={dotLookFor(headProject)} size={20} seed={headProject} fill />
+            <DotCritter critter={dotLookFor(headProject)} size={16} seed={headProject} fill />
             <span className="head-folder">
               {titleSub}
               {gitState?.ggWorktreeOf && " (Worktree)"}
@@ -5826,7 +6015,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       <CodePanelTabs
         key={headProject}
         selected={asideTab === "git" ? gitSection : asideTab}
-        live={previewTools ? liveKeyState : undefined}
+        live={previewTools ? previewState : undefined}
         mapCount={mapSnapshot?.state === "ready" ? needsALook(mapSnapshot.features) : null}
         gitCount={gitState?.gitDirtyFileCount ?? null}
         pullCount={gitState?.gitHubPRs}
@@ -5899,27 +6088,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                   ) : null
                 }
                 onShowPanel={
-                  previewTools
+                  previewTools && !sideShown
                     ? () => selectSideTab(reopenTab ?? (gitTabReady ? "git" : "app"))
-                    : undefined
-                }
-                mapKey={
-                  previewTools
-                    ? {
-                        open: mapShown,
-                        onToggle: () => selectView("map"),
-                        inPanel: sideShown,
-                      }
-                    : undefined
-                }
-                liveKey={
-                  previewTools
-                    ? {
-                        state: liveKeyState,
-                        open: appPreview.open,
-                        onToggle: () => selectView("app"),
-                        inPanel: sideShown,
-                      }
                     : undefined
                 }
               />
@@ -6039,11 +6209,35 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                     onDone={() => setTldrBanner(null)}
                   />
                 ) : null}
-                <div
-                  className="transcript"
-                  ref={attachTranscript}
+                <TranscriptPool
+                  active={view.active}
+                  parked={view.parked}
+                  attach={attachTranscript}
                   onScroll={onTranscriptScroll}
                   onWheel={onTranscriptWheel}
+                  footer={
+                    (hydrated || items.length > 0 || openingEmpty) &&
+                    (playSkin && !(!running && !sending && kenWorking) ? (
+                      <PlayWorkingLine
+                        // Another thread never inherits this one's done beat.
+                        key={openSessionPath ?? "play"}
+                        active={running || sending}
+                        face={playSkin.agent}
+                        items={items}
+                        startedAt={barActivity.startedAt ?? runStartedAt}
+                        state={workingState}
+                        sending={running ? barActivity.startedAt === null : sending}
+                      />
+                    ) : (
+                      <WorkingLineSlot
+                        key={openingDraft}
+                        active={running || sending || kenWorking || openingLine !== null}
+                        // Play's bubbles keep their time in their own foot: there the lane stays as air.
+                        folded={tailHasTimeLane && !playSkin && !shownRunning && !shownKen}
+                        {...workingLine}
+                      />
+                    ))
+                  }
                 >
                   {!hydrated && items.length === 0 && !openingEmpty ? (
                     <TranscriptSkeleton />
@@ -6122,31 +6316,21 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                           </LiveTextContext.Provider>
                         </PromptSendProvider>
                       </PlaySkinContext.Provider>
-                      {/* Under the reply being written: GG's, or a manual @Ken reply's
-                        (an automatic review stays GG's). Play's agent acts it out. */}
-                      {playSkin && !(!running && !sending && kenWorking) ? (
-                        <PlayWorkingLine
-                          // Another thread never inherits this one's done beat.
-                          key={openSessionPath ?? "play"}
-                          active={running || sending}
-                          face={playSkin.agent}
-                          items={items}
-                          startedAt={barActivity.startedAt ?? runStartedAt}
-                          state={workingState}
-                          sending={running ? barActivity.startedAt === null : sending}
-                        />
-                      ) : (
-                        <WorkingLineSlot
-                          key={openingDraft}
-                          active={running || sending || kenWorking || openingLine !== null}
-                          // Play's bubbles keep their time in their own foot: there the lane stays as air.
-                          folded={tailHasTimeLane && !playSkin && !shownRunning && !shownKen}
-                          {...workingLine}
-                        />
-                      )}
                     </>
                   )}
-                </div>
+                </TranscriptPool>
+                {items.length >= 5 && (
+                  <Suspense fallback={null}>
+                    <PromptOutline
+                      key={view.active}
+                      items={items}
+                      hidden={playHidden}
+                      scroller={scrollRef}
+                      onJump={jumpToPrompt}
+                    />
+                  </Suspense>
+                )}
+
                 {items.length > 0 && (
                   <TranscriptJumpControls
                     away={!following}
@@ -6166,6 +6350,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           title bar's, mirrored). The transcript reserves the dock's height as
           padding (--dock-h, kept current by a ResizeObserver). */}
             <SelectionActions
+              key={view.active}
               rootRef={scrollRef}
               onQuote={quoteSelection}
               onAttach={attachSelection}

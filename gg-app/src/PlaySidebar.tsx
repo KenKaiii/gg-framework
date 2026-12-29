@@ -232,12 +232,6 @@ export function PlaySidebar({
         searchLabel="Search channels and coders"
         query={query}
         onQuery={setQuery}
-        onSearchKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.stopPropagation();
-          if (query) setQuery("");
-          else e.currentTarget.blur();
-        }}
       />
       <div className="side-scroll play-list">
         {state === null && loadError ? (

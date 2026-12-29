@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import { useLayoutEffect } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { TranscriptPool } from "./TranscriptPool";
+
+afterEach(cleanup);
+
+it("parks direct children, suspends their effects and replaces only the live controls", () => {
+  const events = vi.fn();
+  const attach = vi.fn();
+  const scroll = vi.fn();
+  const wheel = vi.fn();
+  function Row({ name }: { name: string }) {
+    useLayoutEffect(() => {
+      const onChunk = () => events(name);
+      window.addEventListener("chunk", onChunk);
+      return () => window.removeEventListener("chunk", onChunk);
+    }, [name]);
+    return <button onClick={() => events(name)}>{name}</button>;
+  }
+  const show = (active: number, parked: number[], name: string) => (
+    <TranscriptPool
+      active={active}
+      parked={parked}
+      attach={attach}
+      onScroll={scroll}
+      onWheel={wheel}
+      footer={<span>{name} footer</span>}
+    >
+      <Row name={name} />
+    </TranscriptPool>
+  );
+  const page = render(show(1, [], "A"));
+  const button = page.getByText("A");
+  const host = button.parentElement!;
+  expect(host.className).toBe("transcript");
+  page.rerender(show(2, [1], "B"));
+  expect(host.isConnected).toBe(false);
+  expect(host.textContent).not.toContain("footer");
+  expect(document.querySelectorAll(".transcript")).toHaveLength(1);
+  fireEvent.scroll(host);
+  fireEvent.click(button);
+  expect(scroll).not.toHaveBeenCalled();
+  expect(events).not.toHaveBeenCalled();
+  window.dispatchEvent(new Event("chunk"));
+  expect(events.mock.calls).toEqual([["B"]]);
+  page.rerender(show(1, [2], "fresh A"));
+  expect(page.getByText("fresh A")).toBe(button);
+  expect(button.parentElement).toBe(host);
+  fireEvent.click(button);
+  expect(events.mock.calls).toEqual([["B"], ["fresh A"]]);
+  page.rerender(show(3, [], "C"));
+  expect(host.childElementCount).toBe(0);
+  page.unmount();
+  expect(attach).toHaveBeenLastCalledWith(null);
+  window.dispatchEvent(new Event("chunk"));
+  expect(events).toHaveBeenCalledTimes(2);
+});

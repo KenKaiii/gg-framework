@@ -159,9 +159,6 @@
   z-index: -1;
   pointer-events: none;
 }
-.studio-main > .dock {
-  --dock-rise: var(--space-12);
-}
 /* Blur only, no tint: a tint darker than the see-through panel read as a dark band. */
 .studio-main > .dock::before {
   -webkit-backdrop-filter: blur(2px) saturate(140%);

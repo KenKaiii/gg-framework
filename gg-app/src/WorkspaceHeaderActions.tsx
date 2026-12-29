@@ -5,78 +5,6 @@ import { WindowLayoutButton } from "./WindowLayoutButton";
 import { describeTally, tallyParts, type GoalRunState, type GoalTally } from "./goal-progress";
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
 import { Icon } from "./Icon";
-import "./AppPreview.css";
-import "./FeatureMap.css";
-
-/** What the Live key shows: the window's preview at a glance. */
-export type LiveKeyState = "live" | "starting" | "off" | "stopped" | "none";
-
-const LIVE_KEY: Readonly<Record<LiveKeyState, [label: string, aria: string]>> = {
-  live: ["Live", "Live preview, running"],
-  starting: ["Starting", "Live preview, starting"],
-  off: ["Preview", "Preview, app not running"],
-  stopped: ["Stopped", "Live preview, the dev server stopped"],
-  none: ["Preview", "Preview, nothing to show in this project"],
-};
-
-/** Opens and closes the window's preview panel; its dot pulses green while the app runs. */
-export function LiveKey({
-  state,
-  open,
-  onToggle,
-}: {
-  state: LiveKeyState;
-  open: boolean;
-  onToggle: () => void;
-}): React.ReactElement {
-  const [label, aria] = LIVE_KEY[state];
-  const action = open ? "Hide the preview" : "Show the preview";
-  return (
-    <button
-      type="button"
-      id="live-key"
-      className="key key-sm live-key"
-      data-pv={state}
-      aria-expanded={open}
-      aria-controls="app-preview"
-      aria-label={`${aria}. ${action}`}
-      title={action}
-      onClick={onToggle}
-    >
-      {state === "none" || state === "off" ? (
-        <Icon name="window" size={16} />
-      ) : (
-        <span className="lk-dot" aria-hidden="true" />
-      )}
-      <span className="lk-label">{label}</span>
-    </button>
-  );
-}
-
-/** Opens and closes the window's Feature map panel. */
-export function MapKey({
-  open,
-  onToggle,
-}: {
-  open: boolean;
-  onToggle: () => void;
-}): React.ReactElement {
-  const action = open ? "Hide the feature map" : "Show the feature map";
-  return (
-    <button
-      type="button"
-      id="map-key"
-      className="key key-sm map-key"
-      aria-expanded={open}
-      aria-label={`Feature map. ${action}`}
-      title={action}
-      onClick={onToggle}
-    >
-      <Icon name="goal" size={16} />
-      <span className="mk-label">Map</span>
-    </button>
-  );
-}
 
 /** What the goal's play/pause control says, by what the goal is doing. */
 const GOAL_STATE_LABEL: Readonly<Record<"running" | "paused" | "stopped", string>> = {
@@ -98,8 +26,6 @@ export function TitleBarActions({
   needsGitInit,
   onInitGit,
   shipKey,
-  liveKey,
-  mapKey,
   onShowPanel,
 }: {
   onShowPanel?: () => void;
@@ -114,16 +40,6 @@ export function TitleBarActions({
   onInitGit: () => void;
   /** The ship key (commit, push, PR, pull), shown once the folder is a git repo. */
   shipKey: React.ReactElement | null;
-  /** Code windows: the preview panel's key, left of the ship key, and where its page tools go. */
-  liveKey?: React.ComponentProps<typeof LiveKey> & {
-    /** The panel shows, and its head carries the key: none here. */
-    inPanel?: boolean;
-  };
-  /** Code windows: the Feature map panel's key, left of the Live key. */
-  mapKey?: React.ComponentProps<typeof MapKey> & {
-    /** The panel shows, and its head carries the key: none here. */
-    inPanel?: boolean;
-  };
 }): React.ReactElement | null {
   const showGit = workspaceMode === "code" || isGoal;
   const gitKey =
@@ -140,43 +56,26 @@ export function TitleBarActions({
     ) : (
       shipKey
     );
-  const { inPanel = false, ...liveKeyProps } = liveKey ?? {};
-  const { inPanel: mapInPanel = false, ...mapKeyProps } = mapKey ?? {};
-  if (onShowPanel && !isGoal && liveKey && mapKey) {
-    if (inPanel) return gitKey;
-    return (
-      <>
-        <div className="head-keys">
-          <MapKey open={mapKey.open} onToggle={mapKey.onToggle} />
-          <LiveKey state={liveKey.state} open={liveKey.open} onToggle={liveKey.onToggle} />
-        </div>
-        {gitKey}
-        <div className="head-keys">
-          <button
-            type="button"
-            className="ghost"
-            aria-label="Show side panel"
-            title="Show side panel"
-            onClick={onShowPanel}
-          >
-            <Icon name="panel" size={16} />
-          </button>
-        </div>
-      </>
-    );
-  }
   return (
     <>
       {isGoal && goalTally && (
         <GoalReadout tally={goalTally} state={goalState} onPauseChange={onGoalPauseChange} />
       )}
-      {mapKey && !isGoal && !mapInPanel && (
-        <MapKey {...(mapKeyProps as React.ComponentProps<typeof MapKey>)} />
-      )}
-      {liveKey && !isGoal && !inPanel && (
-        <LiveKey {...(liveKeyProps as React.ComponentProps<typeof LiveKey>)} />
-      )}
       {showGit && gitKey}
+      {workspaceMode === "code" && !isGoal && onShowPanel && (
+        <div className="head-keys">
+          <button
+            type="button"
+            id="side-panel-key"
+            className="ghost"
+            aria-label="Show side panel"
+            title="Show side panel"
+            onClick={onShowPanel}
+          >
+            <Icon name="panel" />
+          </button>
+        </div>
+      )}
     </>
   );
 }

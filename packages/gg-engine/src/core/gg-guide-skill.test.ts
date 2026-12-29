@@ -150,6 +150,8 @@ const COVERAGE: Record<string, string> = {
   WorkspaceHeaderActions: "sessions-and-history.md",
   TranscriptRow: "sessions-and-history.md",
   TranscriptRows: "sessions-and-history.md",
+  TranscriptPool: "sessions-and-history.md",
+  PromptOutline: "sessions-and-history.md",
   TranscriptJumpControls: "sessions-and-history.md",
   ReferencedFiles: "sessions-and-history.md",
   ImageCard: "sessions-and-history.md",

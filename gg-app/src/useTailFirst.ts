@@ -25,12 +25,14 @@ export function useTailFirst<T>(
   epoch: number,
   onExpand: () => void,
   fills: () => boolean = () => true,
+  immediate = false,
 ): readonly T[] {
   // How many of the newest rows of load `epoch` are mounted (Infinity: all).
   const [shown, setShown] = useState({ epoch, count: Number.POSITIVE_INFINITY });
   let count = shown.count;
-  if (shown.epoch !== epoch) {
-    count = items.length > TAIL_FIRST_MIN ? TAIL_FIRST_ROWS : Number.POSITIVE_INFINITY;
+  if (shown.epoch !== epoch || (immediate && Number.isFinite(count))) {
+    count =
+      !immediate && items.length > TAIL_FIRST_MIN ? TAIL_FIRST_ROWS : Number.POSITIVE_INFINITY;
     setShown({ epoch, count });
   }
   const partial = count < items.length;

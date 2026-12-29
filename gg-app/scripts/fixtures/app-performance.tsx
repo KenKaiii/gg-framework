@@ -6,7 +6,8 @@ import "../../src/App.css";
 import { onAppReady } from "../../src/boot";
 import { installMotionAttribute } from "../../src/window-motion";
 
-const count = new URLSearchParams(location.search).get("size") === "medium" ? 40 : 12;
+const size = new URLSearchParams(location.search).get("size");
+const count = size === "long" ? 112 : size === "medium" ? 40 : 12;
 const cwd = "/fictional/bench";
 const session = (id: string) => ({
   id,
@@ -38,6 +39,8 @@ const windows = () => [{ ...target, label: "main", title: null, status: "idle" }
 bridge.override = (command, payload) => {
   calls[command] = (calls[command] ?? 0) + 1;
   switch (command) {
+    case "live_preview_start":
+      return { running: false, url: null, target: null, needsUrl: true };
     case "window_restore_target":
       return target;
     case "agent_state":
@@ -107,6 +110,59 @@ const bench = {
   calls,
   inputTimes,
   ready: 0,
+  async roundTrip() {
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const select = (name: string) =>
+      document.querySelector<HTMLElement>(`.srow[title^="${name} work"]`)!.click();
+    const chat = document.querySelector<HTMLElement>(".transcript")!;
+    chat.scrollTop = Math.max(0, chat.scrollHeight - chat.clientHeight - 800);
+    await frame();
+    await frame();
+    const nodes = Array.from(
+      chat.querySelectorAll(":scope > :is(.user-msg, .assistant-msg, .user-turn)"),
+    );
+    const top =
+      chat.getBoundingClientRect().top + (parseFloat(getComputedStyle(chat).scrollPaddingTop) || 0);
+    const anchor = nodes.find((node) => node.getBoundingClientRect().bottom > top)!;
+    const y = anchor.getBoundingClientRect().top;
+    const text = anchor.textContent;
+    const deadline = performance.now() + 5000;
+    select("Beta");
+    while (!bench.complete("Beta")) {
+      if (performance.now() > deadline) throw Error("Beta did not load");
+      await frame();
+    }
+    const reads = calls.agent_history!;
+    const start = performance.now();
+    select("Alpha");
+    let first: number | undefined;
+    let hydrated: number | undefined;
+    let blank = 0;
+    let drift = Infinity;
+    do {
+      await frame();
+      const elapsed = performance.now() - start;
+      const rows = Array.from(
+        document.querySelectorAll(".transcript > :is(.user-msg, .assistant-msg, .user-turn)"),
+      );
+      if (!rows.length) blank++;
+      const row = rows.find((node) => node.textContent === text);
+      if (row) {
+        drift = Math.abs(row.getBoundingClientRect().top - y);
+        if (drift <= 1) first ??= elapsed;
+      }
+      if (calls.agent_history! > reads && bench.complete("Alpha")) hydrated ??= elapsed;
+      if (performance.now() > deadline) throw Error("Alpha did not refresh");
+    } while (hydrated === undefined || performance.now() - start < hydrated + 80);
+    return {
+      first_correct_ms: first ?? -1,
+      hydration_ms: hydrated,
+      blank_frames: blank,
+      offset_drift_px: drift,
+      retained_rows: nodes.filter((node) => node.isConnected).length,
+      replaced_rows: nodes.filter((node) => !node.isConnected).length,
+    };
+  },
   complete(id: string) {
     const rows = document.querySelectorAll(".transcript .user-msg");
     return (

@@ -12,7 +12,7 @@ const TABS = [
 ] as const;
 
 describe("SidePanelTabs", () => {
-  it("draws dust keys with tooltips, the selected one in the tab order", () => {
+  it("draws tabs with tooltips, the selected one in the tab order", () => {
     render(
       <SidePanelTabs
         label="Things"
@@ -151,6 +151,16 @@ describe("CodePanelTabs", () => {
     expect(screen.getByRole("tab", { name: "Issues, 12 open issues" })).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Branches" }));
     expect(props.onSelect).toHaveBeenLastCalledWith("branches");
+  });
+
+  it("keeps the full total available when the narrow tab strip hides a large count", () => {
+    const { rerender } = render(<CodePanelTabs {...props} selected="branches" />);
+    const pulls = screen.getByRole("tab", { name: "Pull requests" });
+    rerender(<CodePanelTabs {...props} selected="pulls" pullCount={120} />);
+    expect(screen.getByRole("tab", { name: "Pull requests, 120 open pull requests" })).toBe(pulls);
+    expect(pulls.title).toContain("120");
+    expect(pulls.querySelector(".sp-tab-n[data-large]")?.textContent).toBe("120");
+    expect(pulls.dataset.dust).toBe("off");
   });
 
   it("offers only available views and drops zero counts", () => {
