@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.163.7",
+    date: "2026-12-29",
+    items: [
+      "Sorry, this one's on me. With `TLDR` on, some of your session titles turned into `Environment update` instead of what you asked for. I fixed it, and the messed up ones go back to normal.",
+      "Leave a busy chat and come back to the real picture. Your running `!` commands, images still being made and `critters` are all there when you return, and each one tells you honestly if it's working, done or failed.",
+      "The little working spinners stay alive now. I fixed a graphics hiccup that could leave them blank and turn the dots on image cards black.",
+    ],
+  },
+  {
     version: "0.163.6",
     date: "2026-12-29",
     items: [
