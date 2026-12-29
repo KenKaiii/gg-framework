@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.7.9
+
+### Patch Changes
+
+- Update the bundled GG Coder guide to explain Back and Forward, returning to your reading position, jumping to earlier prompts and opening the side panel.
+  - @kenkaiiii/gg-ai@8.7.9
+  - @kenkaiiii/gg-agent@8.7.9
+  - @kenkaiiii/gg-core@8.7.9
+  - @kenkaiiii/gg-engine@8.7.9
+  - @kenkaiiii/gg-protocol@8.7.9
+
 ## 8.7.8
 
 ### Patch Changes
