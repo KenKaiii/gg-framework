@@ -20,6 +20,7 @@ import {
   parsePlanProgress,
   playBubbleOf,
   useAgentEvents,
+  withCallsEnded,
   type AgentEventsDeps,
 } from "./useAgentEvents";
 import { createLiveTextStore } from "./live-text";
@@ -27,6 +28,7 @@ import * as planSteps from "./plan-steps";
 import type { Item } from "./App";
 import type { AgentState, SidecarEvent } from "./agent";
 import type { LiveToolEntry } from "./transcript-item";
+import type { SubAgentLine } from "./SubAgentFeed";
 import { collectFloorAgents, type CritterGroup } from "./floor-agents";
 import { EMPTY_TALLY, floorPhase, tallyGoal } from "./goal-progress";
 
@@ -922,7 +924,7 @@ describe("useAgentEvents", () => {
     const { hook, getItems } = setup();
     act(() => {
       hook.result.current.handleEvent(ev("compaction_start", { messageCount: 40 }));
-      hook.result.current.forgetCompaction();
+      hook.result.current.forgetSession();
       hook.result.current.handleEvent(ev("ready", { running: true, compacting: true }));
     });
     expect(getItems()).toHaveLength(2);
@@ -1770,6 +1772,109 @@ describe("useAgentEvents", () => {
       "Reading auth.ts",
       "Searching token refresh",
     ]);
+  });
+
+  it("settles only the loaded rows whose call ended", () => {
+    const tool = (toolCallId: string, status: "running" | "done", result?: string) => ({
+      toolCallId,
+      name: "bash",
+      args: {},
+      status,
+      ...(result ? { result } : {}),
+    });
+    const items: Item[] = [
+      { kind: "tools", id: 1, tools: [tool("a", "running"), tool("b", "done", "saved")] },
+      { kind: "tools", id: 2, tools: [tool("c", "running")] },
+    ];
+    const ended = new Map([
+      ["a", { isError: true, result: "boom" }],
+      ["b", { isError: false, result: "live" }],
+    ]);
+    expect(withCallsEnded(items, ended)).toMatchObject([
+      {
+        tools: [
+          { status: "done", isError: true, result: "boom" },
+          { status: "done", result: "saved" },
+        ],
+      },
+      { tools: [{ status: "running" }] },
+    ]);
+    expect(withCallsEnded(items, new Map())).toBe(items);
+  });
+
+  describe("sub-agents restored from history", () => {
+    const state = (agentId: string, now: string) => ({
+      agent_id: agentId,
+      task_name: agentId,
+      state: now,
+      started_at: 1,
+      updated_at: 2,
+      elapsed_ms: 10,
+      turn_count: 0,
+      tool_use_count: 0,
+      token_usage: { input: 0, output: 0 },
+    });
+    const restore = (deps: AgentEventsDeps, ...agents: SubAgentLine[]): void =>
+      deps.setItems([{ kind: "subagent_group", id: deps.nextId(), agents }]);
+    const line = (toolCallId: string, async?: boolean): SubAgentLine => ({
+      toolCallId,
+      status: "running",
+      activities: [],
+      toolUseCount: 0,
+      ...(async ? { async } : {}),
+    });
+
+    it("updates the restored row instead of adding a second one", async () => {
+      const { hook, deps, getItems } = setup();
+      restore(deps, line("old-agent", true));
+      act(() =>
+        hook.result.current.handleEvent(ev("subagent_state", state("old-agent", "completed"))),
+      );
+      await flushSubagents();
+      expect(getItems()).toMatchObject([
+        { kind: "subagent_group", agents: [{ toolCallId: "old-agent", status: "idle" }] },
+      ]);
+
+      // A new agent still gets its row after that.
+      act(() =>
+        hook.result.current.handleEvent(
+          ev("tool_call_start", { toolCallId: "t9", name: "subagent" }),
+        ),
+      );
+      expect(getItems()).toMatchObject([
+        { agents: [{ toolCallId: "old-agent" }] },
+        { agents: [{ toolCallId: "t9", status: "running" }] },
+      ]);
+    });
+
+    it("finishes a blocking one from its call, and calls workers back when stopped", () => {
+      const { hook, deps, getItems } = setup();
+      restore(deps, line("t1"), line("worker", true));
+      act(() => hook.result.current.handleEvent(ev("tool_call_end", { toolCallId: "t1" })));
+      expect(getItems()).toMatchObject([{ agents: [{ status: "done" }, { status: "running" }] }]);
+      act(() => hook.result.current.handleEvent(ev("run_end", {})));
+      expect(getItems()).toMatchObject([{ agents: [{ status: "done" }, { status: "running" }] }]);
+      act(() => hook.result.current.handleEvent(ev("run_end", { cancelled: true })));
+      expect(getItems()).toMatchObject([{ aborted: true }]);
+    });
+
+    it("keeps how an agent ended when its idle process closes later", async () => {
+      const { hook, deps, getItems } = setup();
+      restore(deps, { ...line("worker", true), status: "interrupted" });
+      act(() => hook.result.current.handleEvent(ev("subagent_state", state("worker", "closed"))));
+      await flushSubagents();
+      expect(getItems()).toMatchObject([{ agents: [{ status: "interrupted" }] }]);
+    });
+
+    it("never carries one session's late update into the next", async () => {
+      const { hook, getItems } = setup();
+      act(() => {
+        hook.result.current.handleEvent(ev("subagent_state", state("old-agent", "running")));
+        hook.result.current.forgetSession();
+      });
+      await flushSubagents();
+      expect(getItems()).toEqual([]);
+    });
   });
 
   it("keeps late async snapshots attached to their original run group", async () => {

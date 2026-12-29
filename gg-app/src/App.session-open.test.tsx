@@ -4,6 +4,7 @@ import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AgentState, HistoryEntry } from "./agent";
 import { digitalSand } from "./digital-sand";
+import { CRITTER_LINES } from "./SubAgentFeed";
 import { DOUBLE_CHECK_PROMPT, setDoubleCheck } from "./double-check";
 import { TAIL_FIRST_ROWS } from "./useTailFirst";
 
@@ -574,6 +575,139 @@ describe("switching back to a session", () => {
     await waitFor(() => expect(open).toBe("/s/alpha.jsonl"));
     await waitFor(() => expect(bubble()).toBe("alpha question"));
     expect(document.querySelector(".transcript-skeleton")).toBeNull();
+  });
+});
+
+describe("reopening a session whose critters are out", () => {
+  it("shows them still working, then finishes the same row from their live update", async () => {
+    const worker = {
+      agent_id: "aaaa1111",
+      task_name: "scout",
+      state: "running" as const,
+      started_at: 1,
+      updated_at: 2,
+      elapsed_ms: 1,
+      turn_count: 1,
+      tool_use_count: 1,
+      token_usage: { input: 1, output: 1 },
+    };
+    const history: HistoryEntry[] = [
+      row("look into it"),
+      {
+        ...row("", "assistant"),
+        subagentGroup: [
+          { id: worker.agent_id, agentName: "scout", status: "done", toolUseCount: 1, worker },
+        ],
+      },
+    ];
+    openSession((command) => (command === "agent_history" ? { history } : undefined));
+    const emit = sessionEvents();
+    render(<App />);
+    const shown = (lines: readonly string[]) =>
+      screen.queryAllByText((text) => lines.includes(text)).length;
+    await waitFor(() => expect(shown(CRITTER_LINES.launched.one)).toBe(1));
+    expect(shown(CRITTER_LINES.succeeded.one)).toBe(0);
+
+    act(() =>
+      emit({ type: "subagent_state", data: { ...worker, state: "completed", updated_at: 3 } }),
+    );
+    await waitFor(() => expect(shown(CRITTER_LINES.succeeded.one)).toBe(1));
+    expect(shown(CRITTER_LINES.launched.one)).toBe(0);
+  });
+});
+
+describe("reopening a session with work under way", () => {
+  it("shows the image being generated and the command still running, and finishes both", async () => {
+    const history: HistoryEntry[] = [
+      row("draw a fox"),
+      {
+        ...row("", "assistant"),
+        generatingImage: { toolCallId: "g1", prompt: "a fox", gif: false, startedAt: Date.now() },
+      },
+      {
+        ...row("", "assistant"),
+        shell: {
+          runId: "sh-1",
+          command: "pnpm test",
+          cwd: state.cwd,
+          exitCode: null,
+          durationMs: 0,
+          cancelled: false,
+          output: "first",
+          truncated: false,
+          running: { startedAt: Date.now(), outputEnd: 5 },
+        },
+      },
+    ];
+    openSession((command) => {
+      if (command === "agent_history") return { history };
+      if (command === "agent_state") return { ...state, running: true };
+      return undefined;
+    });
+    const emit = sessionEvents();
+    render(<App />);
+    const command = () => screen.queryByRole("group", { name: "Command: pnpm test" })?.textContent;
+    await waitFor(() => expect(command()).toContain("first"));
+    expect(document.querySelectorAll(".img-grid")).toHaveLength(1);
+
+    act(() => {
+      emit({ type: "shell_output", data: { id: "sh-1", chunk: " second", end: 12 } });
+      emit({ type: "shell_end", data: { id: "sh-1", exitCode: 0, durationMs: 5 } });
+      emit({ type: "tool_call_end", data: { toolCallId: "g1", isError: true } });
+    });
+    await waitFor(() => expect(command()).toContain("exit 0"));
+    expect(command()).toContain("first second");
+    expect(document.querySelectorAll(".img-grid")).toHaveLength(0);
+  });
+});
+
+describe("work that ends while its session loads", () => {
+  it("doesn't leave a failed image, a command or a critter looking busy", async () => {
+    let answer!: () => void;
+    const history: HistoryEntry[] = [
+      row("draw a fox"),
+      {
+        ...row("", "assistant"),
+        tools: {
+          calls: [
+            { id: "t1", name: "bash", args: { command: "ls" }, isError: false, running: true },
+          ],
+        },
+      },
+      {
+        ...row("", "assistant"),
+        generatingImage: { toolCallId: "g1", prompt: "a fox", gif: false, startedAt: Date.now() },
+      },
+      {
+        ...row("", "assistant"),
+        generatingImage: { toolCallId: "g2", prompt: "an owl", gif: false, startedAt: Date.now() },
+      },
+      {
+        ...row("", "assistant"),
+        subagentGroup: [{ id: "s1", agentName: "scout", status: "running", toolUseCount: 0 }],
+      },
+    ];
+    openSession((command) => {
+      if (command === "agent_state") return { ...state, running: true };
+      if (command === "agent_history")
+        return new Promise((resolve) => (answer = () => resolve({ history })));
+      return undefined;
+    });
+    const emit = sessionEvents();
+    render(<App />);
+    await waitFor(() => expect(answer).toBeTypeOf("function"));
+    act(() => {
+      emit({ type: "tool_call_end", data: { toolCallId: "g1", isError: true } });
+      emit({ type: "tool_call_end", data: { toolCallId: "t1", isError: false, result: "a.ts" } });
+      emit({ type: "tool_call_end", data: { toolCallId: "s1", isError: false } });
+    });
+    await act(async () => answer());
+
+    const critters = (lines: readonly string[]) =>
+      screen.queryAllByText((text) => lines.includes(text)).length;
+    await waitFor(() => expect(critters(CRITTER_LINES.succeeded.one)).toBe(1));
+    // The other image is still on its way.
+    expect(document.querySelectorAll(".img-grid")).toHaveLength(1);
   });
 });
 

@@ -2,8 +2,8 @@ import type http from "node:http";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import type { ToolResultContent } from "@kenkaiiii/gg-ai";
-import type { PlayBubble } from "@kenkaiiii/gg-protocol";
+import type { ImageContent, Message, ToolResult, ToolResultContent } from "@kenkaiiii/gg-ai";
+import type { HistorySubAgent, PlayBubble, SubAgentStatePayload } from "@kenkaiiii/gg-protocol";
 import { restoredAskAnswer } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
 import { restoreAppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import type {
@@ -38,33 +38,94 @@ import { type HistoryEntryForWire, type HistoryToolCall, detectHookKind } from "
 import type { SessionRouteContext } from "./route-context.js";
 import type { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 import { parsePrAnswer, prRefFromUrl } from "./pr-card.js";
+import type { LiveShellRun } from "./shell-runs.js";
+import { workerOutcomes, type WorkerOutcome } from "./worker-outcomes.js";
+
+type TrackedWorker = ReturnType<AgentSession["listSubAgents"]>[number];
+
+const isActiveWorker = (worker: TrackedWorker): boolean =>
+  worker.state === "starting" || worker.state === "running";
+
+/** A worker's state for its row; its report and paths stay home. */
+function workerState(worker: TrackedWorker, outcome?: WorkerOutcome): SubAgentStatePayload {
+  return {
+    agent_id: worker.agent_id,
+    task_name: worker.task_name,
+    // Closing an idle worker hides how its turn ended.
+    state: isActiveWorker(worker) ? worker.state : (outcome ?? worker.state),
+    started_at: worker.started_at,
+    updated_at: worker.updated_at,
+    elapsed_ms: worker.elapsed_ms,
+    current_activity: worker.current_activity,
+    turn_count: worker.turn_count,
+    tool_use_count: worker.tool_use_count,
+    token_usage: worker.token_usage,
+    error: worker.error,
+  };
+}
+
+/** Per task of a spawn's saved result: its agent id, null if it never started, undefined if unknown. */
+function spawnedAgentIds(content: ToolResultContent): Array<string | null | undefined> {
+  try {
+    const parsed: unknown = JSON.parse(resultTexts(content).join("\n"));
+    return (Array.isArray(parsed) ? parsed : [parsed]).map((entry: unknown) => {
+      if (typeof entry !== "object" || entry === null) return undefined;
+      const { agent_id: id, error } = entry as Record<string, unknown>;
+      if (typeof id === "string") return id;
+      return typeof error === "string" ? null : undefined;
+    });
+  } catch {
+    return [];
+  }
+}
 
 /**
  * The restored worker rows for one delegation call, as the transcript shows
- * them on reopen (`resultIsError`: null when no result was saved). Async
- * workers are intentionally non-resumable; restored rows are historical.
+ * them on reopen (`result`: null when none is saved). The call's result only
+ * says a worker started, so how it is doing comes from the session's workers,
+ * and from its saved outcome once the session no longer tracks it.
  */
 export function restoredWorkerRows(
-  call: { readonly name: string; readonly args: Record<string, unknown> },
-  resultIsError: boolean | null,
-): Array<{ agentName: string | undefined; status: "done" | "error"; toolUseCount: number }> {
-  const status = resultIsError ? ("error" as const) : ("done" as const);
+  call: { readonly id: string; readonly name: string; readonly args: Record<string, unknown> },
+  result: { readonly content: ToolResultContent; readonly isError: boolean } | null,
+  running = false,
+  workers: readonly TrackedWorker[] = [],
+  outcomes: ReadonlyMap<string, WorkerOutcome> = new Map(),
+): HistorySubAgent[] {
   if (call.name === "spawn_agent") {
     // A refused call started no worker (live bug: a spawn blocked during a
     // goal's briefing came back after a restart as "3 critters didn't make
     // it back").
-    if (resultIsError) return [];
+    if (result?.isError) return [];
+    const ids = result ? spawnedAgentIds(result.content) : [];
     // One row per child: a batch call starts several.
-    return spawnedTasks(call.args).map((spawn) => ({
-      agentName: spawn.task_name ?? spawn.agent,
-      status,
-      toolUseCount: 0,
-    }));
+    return spawnedTasks(call.args).flatMap((spawn, i): HistorySubAgent[] => {
+      const agentId = ids[i];
+      if (agentId === null) return [];
+      // Mid-launch there is no id yet, but active workers never share a name.
+      const worker = result
+        ? workers.find((w) => w.agent_id === agentId)
+        : workers.find((w) => isActiveWorker(w) && w.task_name === spawn.task_name);
+      // Not started yet: its first live update adds the row.
+      if (!result && running && !worker) return [];
+      const id = worker?.agent_id ?? agentId ?? `${call.id}:${i}`;
+      const outcome = outcomes.get(id);
+      return [
+        {
+          id,
+          agentName: spawn.task_name ?? spawn.agent,
+          status: outcome === "failed" ? "error" : outcome === "interrupted" ? outcome : "done",
+          toolUseCount: worker?.tool_use_count ?? 0,
+          ...(worker ? { worker: workerState(worker, outcome) } : {}),
+        },
+      ];
+    });
   }
   return [
     {
+      id: call.id,
       agentName: typeof call.args.agent === "string" ? call.args.agent : undefined,
-      status,
+      status: result?.isError ? "error" : !result && running ? "running" : "done",
       toolUseCount: 0,
     },
   ];
@@ -335,7 +396,7 @@ export function handleHistoryRoutes(
     // event-only and never persisted — we reconstruct from the raw
     // ImageContent in the tool result, downsampling on the sidecar side and
     // extracting the path from the text block ("Generated image → /path").
-    void buildHistory(ctx.session, ctx.running).then(
+    void buildHistory(ctx.session, ctx.running, ctx.shell.live(), ctx.unsavedResults).then(
       (history) => json(res, 200, { history }),
       (error: unknown) => json(res, 500, { error: String(error) }),
     );
@@ -355,17 +416,59 @@ export type HistorySource = Pick<
   | "getAppMarkers"
   | "getMessageTime"
 > &
-  Partial<Pick<AgentSession, "getDisplayHistory">>;
+  Partial<Pick<AgentSession, "getDisplayHistory" | "listSubAgents">>;
+
+/** Results of calls that ended while others in their step still run, by call id. */
+export type UnsavedResults = ReadonlyMap<string, Pick<ToolResult, "content" | "isError">>;
+
+/** A call's result as its end event told it, shaped like the one saved later. */
+export function endedCallResult(event: {
+  readonly result: string;
+  readonly isError: boolean;
+  readonly details?: unknown;
+}): Pick<ToolResult, "content" | "isError"> {
+  const { result, isError } = event;
+  const previews = (event.details as { imagePreviews?: unknown } | undefined)?.imagePreviews;
+  if (!Array.isArray(previews) || previews.length === 0) return { content: result, isError };
+  const images = (previews as Array<{ base64: string; mediaType: string }>).map(
+    ({ base64, mediaType }): ImageContent => ({ type: "image", mediaType, data: base64 }),
+  );
+  return { content: [{ type: "text", text: result }, ...images], isError };
+}
+
+/** A step's results are saved together once its last call ends: add the ones already in. */
+function withUnsavedResults(messages: Message[], unsaved: UnsavedResults): Message[] {
+  if (unsaved.size === 0) return messages;
+  const open = new Set<string>();
+  for (const msg of messages) {
+    if (msg.role === "assistant" && typeof msg.content !== "string") {
+      for (const c of msg.content) if (c.type === "tool_call") open.add(c.id);
+    } else if (msg.role === "tool") {
+      for (const tr of msg.content) open.delete(tr.toolCallId);
+    }
+  }
+  const results = [...unsaved].flatMap(([toolCallId, result]): ToolResult[] =>
+    open.has(toolCallId) ? [{ type: "tool_result", toolCallId, ...result }] : [],
+  );
+  return results.length > 0 ? [...messages, { role: "tool", content: results }] : messages;
+}
 
 /** The transcript rows a session reopens with, 1:1 with what the live stream showed. */
 export async function buildHistory(
   source: HistorySource,
   /** The session is mid-run: a call with no result yet is still running, not finished. */
   running = false,
+  /** Read before the call: one that ends meanwhile is saved, and isn't shown twice. */
+  shells: readonly LiveShellRun[] = [],
+  unsavedResults: UnsavedResults = new Map(),
 ): Promise<HistoryEntryForWire[]> {
+  // Copied before the first await: saving the step clears them.
+  const unsaved = new Map(unsavedResults);
   const commandCandidates = [...PROMPT_COMMANDS, ...(await source.loadCustomCommands())];
   const transcript = (await source.getDisplayHistory?.()) ?? source;
-  const messages = transcript.getMessages();
+  const messages = withUnsavedResults(transcript.getMessages(), unsaved);
+  const workers = source.listSubAgents?.() ?? [];
+  const outcomes = workerOutcomes(transcript.getAppMarkers());
 
   // An Ideal hook is injected immediately after the assistant's candidate
   // no-tool response. That response is review scratch, not a user-visible
@@ -771,6 +874,21 @@ export async function buildHistory(
             turnLastTools = entry;
           }
         }
+        // Its image isn't saved yet, so the live placeholder stands in for it.
+        for (const c of msg.content) {
+          if (c.type !== "tool_call" || c.name !== "generate_image") continue;
+          if (!running || toolResultMap.has(c.id)) continue;
+          history.push({
+            role: "assistant",
+            text: "",
+            generatingImage: {
+              toolCallId: c.id,
+              prompt: typeof c.args?.prompt === "string" ? c.args.prompt : "generating image…",
+              gif: typeof c.args?.gif === "object" && c.args.gif !== null,
+              startedAt: at ?? turnLastAt ?? Date.now(),
+            },
+          });
+        }
         const subagentCalls = msg.content.filter(
           (
             c,
@@ -783,7 +901,7 @@ export async function buildHistory(
         );
         if (subagentCalls.length > 0) {
           const agents = subagentCalls.flatMap((c) =>
-            restoredWorkerRows(c, toolResultMap.get(c.id)?.isError ?? null),
+            restoredWorkerRows(c, toolResultMap.get(c.id) ?? null, running, workers, outcomes),
           );
           if (agents.length > 0) {
             history.push({
@@ -811,6 +929,25 @@ export async function buildHistory(
   for (const count of [...kenByCount.keys()].sort((a, b) => a - b)) flushKen(count);
   for (const count of [...autopilotByCount.keys()].sort((a, b) => a - b)) flushAutopilot(count);
   for (const count of [...appMarkersByCount.keys()].sort((a, b) => a - b)) flushAppMarkers(count);
+
+  for (const { runId, command, cwd, output, startedAt, outputEnd } of shells) {
+    if (history.some((row) => row.shell?.runId === runId)) continue;
+    history.push({
+      role: "assistant",
+      text: "",
+      shell: {
+        runId,
+        command,
+        cwd,
+        exitCode: null,
+        durationMs: 0,
+        cancelled: false,
+        output,
+        truncated: false,
+        running: { startedAt, outputEnd },
+      },
+    });
+  }
 
   return history;
 }

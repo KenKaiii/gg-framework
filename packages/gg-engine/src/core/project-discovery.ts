@@ -3,7 +3,7 @@ import { createReadStream, realpathSync } from "node:fs";
 import readline from "node:readline";
 import os from "node:os";
 import path from "node:path";
-import type { Message } from "@kenkaiiii/gg-ai";
+import type { Message, MessageProvenance } from "@kenkaiiii/gg-ai";
 import { estimateMessageTokens } from "./compaction/token-estimator.js";
 import { SessionModelReader, savedReadout } from "./session-model.js";
 import { getAppPaths } from "../config.js";
@@ -867,6 +867,8 @@ function recentIndex(dir: string): SessionSummaryIndex<RecentSummary> {
     index = new SessionSummaryIndex<RecentSummary>(key, {
       file: SESSION_RECENT_INDEX_FILE,
       validate: isRecentSummary,
+      // 2: version 1 could hold a hidden runtime note as a session's title.
+      version: 2,
     });
     recentIndexes.set(key, index);
   }
@@ -1187,7 +1189,7 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
             preview?: unknown;
             timestamp?: string;
             label?: unknown;
-            message?: { role?: string; content?: unknown };
+            message?: { role?: string; content?: unknown; provenance?: MessageProvenance };
             kind?: string;
             data?: { version?: number; generation?: number; outcome?: unknown };
           };
@@ -1236,7 +1238,7 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
             messageCount += 1;
             if (entry.timestamp) lastActivity = entry.timestamp;
             if (!preview && entry.message?.role === "user") {
-              const text = getUserSessionPrompt(entry.message.content);
+              const text = getUserSessionPrompt(entry.message.content, entry.message.provenance);
               if (text) preview = text.replace(/\s+/g, " ").trim().slice(0, 80);
             }
           }

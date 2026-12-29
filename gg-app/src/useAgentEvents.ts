@@ -85,7 +85,13 @@ export function parseQueued(value: unknown): { count: number; messages: QueuedMe
 /** Recent tool calls kept for the live views (the floating current-tool line
  *  and a goal's tally of GG Goals' own hands-on work). */
 const LIVE_TOOL_PANEL_ROWS = 3;
-import { type SubAgentLine } from "./SubAgentFeed";
+import { isWorking, type SubAgentLine } from "./SubAgentFeed";
+import {
+  withAgentsSettled,
+  withAgentState,
+  withAgentUpdate,
+  withNewAgent,
+} from "./subagent-groups";
 import { playSound } from "./sounds";
 import { takeNewSecurityNotices, withSecurityRow } from "./security-notices";
 import { toast } from "./toast";
@@ -163,6 +169,33 @@ export function withToolEnd(
     return next;
   }
   return prev;
+}
+
+/** How a tool call ended. */
+export interface EndedCall {
+  isError: boolean;
+  result?: string;
+}
+
+/**
+ * Pure: settle rows a loaded transcript still shows as going, though their call ended while it
+ * was read. No later event would: a failed image's placeholder stayed until the run ended.
+ */
+export function withCallsEnded(items: Item[], ended: ReadonlyMap<string, EndedCall>): Item[] {
+  let next = items;
+  for (const [id, { isError, result }] of ended) {
+    if (next.some((it) => it.kind === "generating_image" && it.toolCallId === id))
+      next = next.filter((it) => it.kind !== "generating_image" || it.toolCallId !== id);
+    const going = next.some(
+      (it) =>
+        it.kind === "tools" && it.tools.some((t) => t.toolCallId === id && t.status === "running"),
+    );
+    if (going) next = withToolEnd(next, id, isError, result);
+    next = withAgentUpdate(next, id, (agent) =>
+      isWorking(agent) ? { ...agent, status: isError ? "error" : "done" } : agent,
+    );
+  }
+  return next;
 }
 
 /**
@@ -273,8 +306,8 @@ export interface AgentEvents {
   pushItem: (item: Item) => void;
   /** Flush buffered assistant text + end the streaming section (used by App too). */
   endStreamingText: () => void;
-  /** The window left this session: its compaction isn't the next one's. */
-  forgetCompaction: () => void;
+  /** The window left this session: its compaction and sub-agents aren't the next one's. */
+  forgetSession: () => void;
 }
 
 export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
@@ -327,8 +360,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   const pendingChunksRef = useRef<string>("");
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Transcript id of the active sub-agent group for this run (null until the
-  // first subagent spawns). The per-agent map keeps late async lifecycle events
-  // attached to their original transcript group after a newer run starts.
+  // first subagent spawns). Only new agents join it: a known agent's updates
+  // find its row by agent id, in an earlier run's group or a restored one.
   // Queued-message texts the sidecar has actually acknowledged, with the highest
   // pending count seen for each. A bubble is marked queued optimistically before
   // that ack arrives, and clearing the flag is one-way, so this gates the clear
@@ -336,7 +369,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   const ackedQueueTextsRef = useRef<Map<string, number>>(new Map());
   const queueSnapshotRef = useRef<QueuedMessage[]>([]);
   const subagentGroupIdRef = useRef<number | null>(null);
-  const subagentGroupByAgentRef = useRef<Map<string, number>>(new Map());
   // subagent_state snapshots arrive per tool/turn event PER AGENT — with
   // several parallel agents that's a steady burst of full-transcript setItems,
   // which saturates the main thread and makes scrolling janky mid-run. Buffer
@@ -353,10 +385,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   const compactionIdRef = useRef<number | null>(null);
   // The stream said this session's latest compaction ended, so an older state read can't reopen it.
   const compactionEndedRef = useRef(false);
-  const forgetCompaction = useCallback(() => {
-    compactionIdRef.current = null;
-    compactionEndedRef.current = false;
-  }, []);
   const runStartRef = useRef<number>(0);
   // Whether a run is open, and whether it hit an error frame. A run that
   // errored ends with the error sound instead of the done sound; an error
@@ -622,88 +650,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   // flushed in the same tick batch into a single React render.
   const applySubagentSnapshot = useCallback(
     (snapshot: SubAgentStatePayload, bufferedActivities: readonly string[]): void => {
-      const status: SubAgentLine["status"] =
-        snapshot.state === "starting"
-          ? "starting"
-          : snapshot.state === "running"
-            ? "running"
-            : snapshot.state === "completed"
-              ? "idle"
-              : snapshot.state === "interrupted"
-                ? "interrupted"
-                : snapshot.state === "closed" && !snapshot.error
-                  ? "done"
-                  : "error";
-      const appendActivities = (existing: readonly string[]): string[] => {
-        const next = [...existing];
-        for (const activity of bufferedActivities) {
-          if (activity !== next[next.length - 1]) next.push(activity);
-        }
-        return next.slice(-12);
-      };
-      const updateAgent = (agent: SubAgentLine): SubAgentLine => ({
-        ...agent,
-        status,
-        toolUseCount: snapshot.tool_use_count,
-        tokenUsage: snapshot.token_usage,
-        durationMs: snapshot.elapsed_ms,
-        activities: appendActivities(agent.activities),
-      });
-      const mappedGroupId = subagentGroupByAgentRef.current.get(snapshot.agent_id);
-      const activeGroupId = subagentGroupIdRef.current;
-      const shouldCreateGroup = mappedGroupId === undefined && activeGroupId === null;
-      const groupId = mappedGroupId ?? activeGroupId ?? nextId();
-      if (mappedGroupId === undefined) {
-        subagentGroupByAgentRef.current.set(snapshot.agent_id, groupId);
-        if (shouldCreateGroup) subagentGroupIdRef.current = groupId;
-      }
-      if (shouldCreateGroup) {
-        pushItem({
-          kind: "subagent_group",
-          id: groupId,
-          agents: [
-            {
-              toolCallId: snapshot.agent_id,
-              agentName: snapshot.task_name,
-              status,
-              async: true,
-              activities: appendActivities([]),
-              toolUseCount: snapshot.tool_use_count,
-              tokenUsage: snapshot.token_usage,
-              durationMs: snapshot.elapsed_ms,
-            },
-          ],
-        });
-      } else {
-        setItems((previous) =>
-          previous.map((item) => {
-            if (item.kind !== "subagent_group" || item.id !== groupId) return item;
-            const found = item.agents.some((agent) => agent.toolCallId === snapshot.agent_id);
-            return {
-              ...item,
-              agents: found
-                ? item.agents.map((agent) =>
-                    agent.toolCallId === snapshot.agent_id ? updateAgent(agent) : agent,
-                  )
-                : [
-                    ...item.agents,
-                    {
-                      toolCallId: snapshot.agent_id,
-                      agentName: snapshot.task_name,
-                      status,
-                      async: true,
-                      activities: appendActivities([]),
-                      toolUseCount: snapshot.tool_use_count,
-                      tokenUsage: snapshot.token_usage,
-                      durationMs: snapshot.elapsed_ms,
-                    },
-                  ],
-            };
-          }),
-        );
-      }
+      const groupId = (subagentGroupIdRef.current ??= nextId());
+      setItems((prev) => withAgentState(prev, groupId, snapshot, bufferedActivities));
     },
-    [nextId, pushItem, setItems],
+    [nextId, setItems],
   );
 
   const SUBAGENT_FLUSH_MS = 150;
@@ -732,6 +682,13 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     }
     pendingSubagentRef.current.clear();
   }, []);
+
+  const forgetSession = useCallback(() => {
+    compactionIdRef.current = null;
+    compactionEndedRef.current = false;
+    dropPendingSubagentSnapshots();
+    subagentGroupIdRef.current = null;
+  }, [dropPendingSubagentSnapshots]);
 
   // No timer may outlive the hook (window close / project switch).
   useEffect(
@@ -1081,21 +1038,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
               toolUseCount: 0,
               tokenUsage: { input: 0, output: 0 },
             };
-            const groupId = subagentGroupIdRef.current;
-            if (groupId !== null) {
-              setItems((prev) =>
-                prev.map((it) =>
-                  it.kind === "subagent_group" && it.id === groupId
-                    ? { ...it, agents: [...it.agents, newAgent] }
-                    : it,
-                ),
-              );
-            } else {
-              const id = nextId();
-              subagentGroupIdRef.current = id;
-              endStreamingText();
-              pushItem({ kind: "subagent_group", id, agents: [newAgent] });
-            }
+            const groupId = (subagentGroupIdRef.current ??= nextId());
+            setItems((prev) => withNewAgent(prev, groupId, newAgent));
           }
           // Image generation: show a shimmering square placeholder while the
           // tool runs. It gets replaced by the real image on tool_call_end.
@@ -1124,42 +1068,32 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                 tokenUsage?: SubAgentLine["tokenUsage"];
               }
             | undefined;
-          const groupId = subagentGroupIdRef.current;
-          if (!update || groupId === null) break;
+          // Most updates are progress from some other tool (every stdout chunk of
+          // a shell command is one): those leave the transcript alone.
+          if (
+            !update ||
+            (update.toolUseCount === undefined &&
+              update.currentActivity === undefined &&
+              update.tokenUsage === undefined)
+          )
+            break;
           const activity = update.currentActivity;
-          setItems((prev) => {
-            const index = prev.findIndex((it) => it.kind === "subagent_group" && it.id === groupId);
-            if (index === -1) return prev;
-            const group = prev[index];
-            if (group.kind !== "subagent_group") return prev;
-            const agentIndex = group.agents.findIndex((a) => a.toolCallId === id);
-            if (agentIndex === -1) return prev;
-            const agent = group.agents[agentIndex];
-            const last = agent.activities[agent.activities.length - 1];
-            const activities =
-              activity && activity !== last ? [...agent.activities, activity] : agent.activities;
-            const toolUseCount = update.toolUseCount ?? agent.toolUseCount;
-            const tokenUsage = update.tokenUsage ?? agent.tokenUsage;
-            // Most updates are progress from some other tool (every stdout
-            // chunk of a shell command is one). One that changes nothing leaves
-            // the transcript as it is, so React has nothing to render.
-            const unchanged =
-              toolUseCount === agent.toolUseCount &&
-              tokenUsage === agent.tokenUsage &&
-              activities === agent.activities &&
-              agent.activities.length <= 12;
-            if (unchanged) return prev;
-            const next = [...prev];
-            next[index] = {
-              ...group,
-              agents: group.agents.map((a, i) =>
-                i === agentIndex
-                  ? { ...a, toolUseCount, tokenUsage, activities: activities.slice(-12) }
-                  : a,
-              ),
-            };
-            return next;
-          });
+          setItems((prev) =>
+            withAgentUpdate(prev, id, (agent) => {
+              const last = agent.activities[agent.activities.length - 1];
+              const activities =
+                activity && activity !== last
+                  ? [...agent.activities, activity].slice(-12)
+                  : agent.activities;
+              const toolUseCount = update.toolUseCount ?? agent.toolUseCount;
+              const tokenUsage = update.tokenUsage ?? agent.tokenUsage;
+              const unchanged =
+                toolUseCount === agent.toolUseCount &&
+                tokenUsage === agent.tokenUsage &&
+                activities === agent.activities;
+              return unchanged ? agent : { ...agent, toolUseCount, tokenUsage, activities };
+            }),
+          );
           break;
         }
         case "tool_call_end": {
@@ -1168,34 +1102,16 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           const result = typeof d.result === "string" ? d.result : undefined;
           const details = d.details;
           // Finalize a sub-agent's in-chat row: flip status + record duration.
-          const groupId = subagentGroupIdRef.current;
-          if (groupId !== null) {
-            const endDetails = details as
-              { durationMs?: number; tokenUsage?: SubAgentLine["tokenUsage"] } | undefined;
-            const durationMs = endDetails?.durationMs;
-            const finalTokens = endDetails?.tokenUsage;
-            setItems((prev) =>
-              prev.map((it) => {
-                // Only the active group, and only when the ended tool is actually
-                // one of its agents (tool_call_end carries no name to filter on).
-                if (it.kind !== "subagent_group" || it.id !== groupId) return it;
-                if (!it.agents.some((a) => a.toolCallId === id)) return it;
-                return {
-                  ...it,
-                  agents: it.agents.map((a) =>
-                    a.toolCallId === id
-                      ? {
-                          ...a,
-                          status: isError ? ("error" as const) : ("done" as const),
-                          durationMs: durationMs ?? a.durationMs,
-                          tokenUsage: finalTokens ?? a.tokenUsage,
-                        }
-                      : a,
-                  ),
-                };
-              }),
-            );
-          }
+          const endDetails = details as
+            { durationMs?: number; tokenUsage?: SubAgentLine["tokenUsage"] } | undefined;
+          setItems((prev) =>
+            withAgentUpdate(prev, id, (agent) => ({
+              ...agent,
+              status: isError ? "error" : "done",
+              durationMs: endDetails?.durationMs ?? agent.durationMs,
+              tokenUsage: endDetails?.tokenUsage ?? agent.tokenUsage,
+            })),
+          );
           setItems((prev) => withToolEnd(prev, id, isError, result));
           // The goal board's feed: the entry flips to done in place.
           setLiveToolFeed((prev) =>
@@ -1220,6 +1136,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             pushItem({
               kind: "images",
               id: nextId(),
+              toolCallId: id,
               images: previews.map((p) => ({
                 src: `data:${p.mediaType};base64,${p.base64}`,
                 path: p.path,
@@ -1397,24 +1314,9 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // Safety: clear any lingering image-generation placeholders in case
           // tool_call_end didn't fire (e.g. hard cancel mid-fetch).
           setItems((prev) => prev.filter((it) => it.kind !== "generating_image"));
-          // Mark any still-running sub-agents in this run's group as aborted.
-          const saGroupId = subagentGroupIdRef.current;
-          if (saGroupId !== null) {
-            setItems((prev) =>
-              prev.map((it) =>
-                it.kind === "subagent_group" && it.id === saGroupId
-                  ? {
-                      ...it,
-                      aborted: d.cancelled ? true : it.aborted,
-                      agents: it.agents.map((a) =>
-                        a.status === "running" && !a.async
-                          ? { ...a, status: d.cancelled ? ("error" as const) : ("done" as const) }
-                          : a,
-                      ),
-                    }
-                  : it,
-              ),
-            );
+          {
+            const runGroupId = subagentGroupIdRef.current;
+            setItems((prev) => withAgentsSettled(prev, runGroupId, runCancelled));
           }
           onRunEnd?.({
             startedAt: runStartRef.current || Date.now(),
@@ -1912,7 +1814,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           }
           endStreamingText();
           subagentGroupIdRef.current = null;
-          subagentGroupByAgentRef.current.clear();
           break;
         case "models_change":
           // The set of usable models changed: local-model discovery landed
@@ -2025,7 +1926,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     ],
   );
 
-  return { handleEvent, pushItem, endStreamingText, forgetCompaction };
+  return { handleEvent, pushItem, endStreamingText, forgetSession };
 }
 
 function isPlayState(value: unknown): value is PlayState {

@@ -115,6 +115,7 @@ import type {
   StoppedDraft,
   AnsweredQuestion,
   PhoneStatus,
+  HistorySubAgent,
 } from "@kenkaiiii/gg-protocol";
 export type {
   PlayAskQuestionView,
@@ -226,25 +227,7 @@ export function setWindowTitle(title: string): void {
   void appWindow.setTitle(title).catch(() => {});
 }
 
-export interface SubAgentStatePayload {
-  agent_id: string;
-  task_name: string;
-  state: "starting" | "running" | "completed" | "failed" | "interrupted" | "closed";
-  started_at: number;
-  updated_at: number;
-  elapsed_ms: number;
-  current_activity?: string;
-  turn_count: number;
-  tool_use_count: number;
-  token_usage: {
-    input: number;
-    output: number;
-    cacheRead?: number;
-    cacheWrite?: number;
-  };
-  output?: string;
-  error?: string;
-}
+export type { HistorySubAgent, SubAgentStatePayload } from "@kenkaiiii/gg-protocol";
 
 export interface SidecarEvent {
   type: string;
@@ -1399,6 +1382,8 @@ export interface HistoryEntry {
     output: string;
     truncated: boolean;
     error?: string;
+    /** Still running: `output` is what it printed so far, up to `outputEnd`. */
+    running?: { startedAt: number; outputEnd: number };
   };
   /** Where the conversation reopened for its branch. */
   checkoutNotice?: string;
@@ -1415,6 +1400,8 @@ export interface HistoryEntry {
   /** Tool-produced images rendered inline (same as live `images` items),
    *  reconstructed from ImageContent blocks in persisted tool results. */
   toolImages?: Array<{ src: string; path?: string }>;
+  /** An image being generated right now (same as live `generating_image` items). */
+  generatingImage?: { toolCallId: string; prompt: string; gif: boolean; startedAt: number };
   /** Recordings a browser/device call saved (same as live `videos` items). */
   toolVideos?: VisualMedia[];
   /** A Proof card as its proof.json stands now (same as live `proof` items). */
@@ -1435,11 +1422,7 @@ export interface HistoryEntry {
     turnMs?: number;
   };
   /** Sub-agent delegation group (same as live `subagent_group` items). */
-  subagentGroup?: Array<{
-    agentName?: string;
-    status: "done" | "error";
-    toolUseCount: number;
-  }>;
+  subagentGroup?: HistorySubAgent[];
 }
 
 /** Fetch the resumed session's prior messages so the transcript can hydrate. */

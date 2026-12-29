@@ -32,6 +32,7 @@ import type { McpReadyProbe } from "./mcp-sync.js";
 import type { ServeController } from "../modes/serve-mode.js";
 import type { GitHubCI } from "@kenkaiiii/gg-engine/internal/utils/github-ci.js";
 import type { ShellRunner } from "./shell-runs.js";
+import type { UnsavedResults } from "./history-routes.js";
 import type { PrCardQueue } from "./pr-card.js";
 import type { HfPullState } from "@kenkaiiii/gg-protocol";
 import type { PhoneControl } from "./phone-bridge/routes.js";
@@ -72,6 +73,8 @@ export interface SessionRouteContext {
   };
   /** Commands the user runs themselves (`!cmd`). */
   readonly shell: ShellRunner;
+  /** Tool results the transcript doesn't have yet: the rest of their step still runs. */
+  readonly unsavedResults: UnsavedResults;
   /** PR cards owed to the transcript, shown when the run ends. */
   readonly prCards: PrCardQueue;
   readonly memoryStore: MemoryStore;

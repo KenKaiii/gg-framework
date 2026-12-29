@@ -264,7 +264,9 @@ export interface AppMarkerPayload extends RecordedPosition {
     /** A PR card; `data` carries { owner, repo, number, url, after? }. */
     | "pr_card"
     /** The user stopped a run; `data` carries { source } (esc, button, goal_pause, live_preview). */
-    | "run_stopped";
+    | "run_stopped"
+    /** A background sub-agent's turn ended; `data` carries { agentId, outcome }. Not a row: it words the sub-agents' own. */
+    | "agent_end";
   afterMessageCount: number;
   /** Kind-specific display fields (reason/title/headline/kenSent/counts/…). */
   data: Record<string, unknown>;
@@ -1819,7 +1821,8 @@ export class SessionManager {
             kind === "shell" ||
             kind === "checkout" ||
             kind === "pr_card" ||
-            kind === "run_stopped")
+            kind === "run_stopped" ||
+            kind === "agent_end")
         ) {
           return [
             {

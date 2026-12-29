@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Item } from "./App";
 import { createLiveTextStore } from "./live-text";
 import { keepShownRows, withLiveRows } from "./live-rows";
+import type { SubAgentLine } from "./SubAgentFeed";
 
 const reply = (id: number, text: string): Item => ({ kind: "assistant", id, text });
 const tools = (id: number, ...calls: string[]): Item => ({
@@ -74,6 +75,66 @@ describe("withLiveRows", () => {
     const saved = [reply(1, "the other half")];
     expect(withLiveRows(saved, [reply(9, "")], store)).toBe(saved);
     expect(withLiveRows(saved, [reply(4, "x"), tools(3)], createLiveTextStore())).toBe(saved);
+  });
+});
+
+describe("sub-agents across a load", () => {
+  const agent = (toolCallId: string, status: SubAgentLine["status"], updatedAt: number) => ({
+    toolCallId,
+    status,
+    async: true,
+    activities: [],
+    toolUseCount: 0,
+    updatedAt,
+  });
+  const group = (id: number, ...agents: SubAgentLine[]): Item => ({
+    kind: "subagent_group",
+    id,
+    agents,
+  });
+  const store = createLiveTextStore();
+
+  it("keeps the later news when an agent finished while the history was read", () => {
+    const loaded = [group(10, agent("a", "running", 5), agent("b", "running", 9))];
+    // `b` was put back to work after the remembered view last saw it finish.
+    const shown = [group(1, agent("a", "idle", 6), agent("b", "idle", 3))];
+    expect(withLiveRows(loaded, shown, store, 4)).toEqual([
+      group(10, agent("a", "idle", 6), agent("b", "running", 9)),
+    ]);
+  });
+
+  it("keeps an agent that started during the read, once", () => {
+    const loaded = [group(10, agent("a", "running", 5))];
+    const shown = [group(6, agent("a", "running", 5), agent("b", "starting", 6))];
+    expect(withLiveRows(loaded, shown, store, 4)).toEqual([
+      ...loaded,
+      group(6, agent("b", "starting", 6)),
+    ]);
+    expect(withLiveRows(loaded, shown, store, 6)).toEqual(loaded);
+  });
+});
+
+describe("images being generated across a load", () => {
+  const placeholder = (id: number, toolCallId: string): Item => ({
+    kind: "generating_image",
+    id,
+    toolCallId,
+    prompt: "a fox",
+    gif: false,
+    startedAt: 1,
+  });
+  const store = createLiveTextStore();
+
+  it("puts an image that arrived during the read where its placeholder was", () => {
+    const done: Item = { kind: "images", id: 6, toolCallId: "g1", images: [{ src: "data:," }] };
+    const after = reply(11, "next");
+    expect(withLiveRows([placeholder(10, "g1"), after], [done], store, 4)).toEqual([done, after]);
+  });
+
+  it("keeps one that started during the read, once", () => {
+    const loaded = [placeholder(10, "g1")];
+    const shown = [placeholder(5, "g1"), placeholder(6, "g2")];
+    expect(withLiveRows(loaded, shown, store, 4)).toEqual([...loaded, placeholder(6, "g2")]);
   });
 });
 

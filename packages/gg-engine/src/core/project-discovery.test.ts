@@ -9,6 +9,7 @@ import { encodeCwd } from "./encode-cwd.js";
 import { discoverProjects, isAbsoluteCwd, listRecentSessions } from "./project-discovery.js";
 import { SessionManager } from "./session-manager.js";
 import { archiveColdSession, archiveSessionPath } from "./session-storage.js";
+import { SESSION_RECENT_INDEX_FILE } from "./session-summary-index.js";
 
 // Holder the hoisted mock reads at call time (vi.mock is hoisted above imports,
 // so it can't close over a value assigned later without this indirection).
@@ -415,6 +416,50 @@ describe("discoverProjects (ggcoder store)", () => {
       model: "claude-opus-5-6",
       thinkingLevel: null,
     });
+  });
+
+  // Regression: with TLDR mode on, sessions were titled "Environment update. These facts…".
+  it("titles a session by its prompt, not a hidden note saved before it", async () => {
+    const project = path.join(tmp, "projects", "hidden-note");
+    const note = "Environment update. These facts changed after your instructions were written";
+    const timestamp = "2026-07-10T10:00:00.000Z";
+    const message = (id: string, content: string, provenance: object) => ({
+      type: "message",
+      id,
+      timestamp,
+      message: { role: "user", content, provenance },
+    });
+    const file = await writeSessionRecords(project, "session.jsonl", {
+      id: "hidden-note",
+      timestamp,
+      records: [
+        message("note", note, { source: "runtime", kind: "notification", visibility: "hidden" }),
+        message("ask", "Fix the login bug", {
+          source: "human",
+          kind: "prompt",
+          visibility: "transcript",
+        }),
+      ],
+    });
+    // An index written before the fix still holds the note as the title.
+    const { size, mtimeMs } = await fs.stat(file);
+    const summary = {
+      id: "hidden-note",
+      conversationId: "hidden-note",
+      path: file,
+      preview: note,
+      lastActiveMs: Date.parse(timestamp),
+      createdMs: Date.parse(timestamp),
+      messageCount: 2,
+      activeContextTokens: 0,
+      recorded: null,
+    };
+    await fs.writeFile(
+      path.join(path.dirname(file), SESSION_RECENT_INDEX_FILE),
+      JSON.stringify({ version: 1, entries: { "session.jsonl": { size, mtimeMs, summary } } }),
+    );
+
+    expect((await listRecentSessions(project))[0]?.preview).toBe("Fix the login bug");
   });
 
   // Regression: every saved session showed ✓, even one whose run was stopped.

@@ -11,3 +11,4 @@ export type * from "./proof.js";
 export type * from "./phone.js";
 export type * from "./pr.js";
 export type * from "./session.js";
+export type * from "./subagents.js";

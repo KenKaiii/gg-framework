@@ -161,6 +161,7 @@ import { createUsageService } from "./app-sidecar/usage.js";
 import { daemonReadBody, daemonJson, json } from "./app-sidecar/http.js";
 import { runJsonModeIfRequested } from "./app-sidecar/json-mode.js";
 import { createDetachedSessions } from "./app-sidecar/detached-sessions.js";
+import { createWorkerOutcomeRecorder } from "./app-sidecar/worker-outcomes.js";
 import {
   type SseClient,
   type WorkspaceMode,
@@ -257,7 +258,11 @@ import {
   type PlayRoutesDeps,
 } from "./app-sidecar/play-routes.js";
 import { handleWorkspaceRoutes } from "./app-sidecar/workspace-routes.js";
-import { buildHistory, handleHistoryRoutes } from "./app-sidecar/history-routes.js";
+import {
+  buildHistory,
+  endedCallResult,
+  handleHistoryRoutes,
+} from "./app-sidecar/history-routes.js";
 import { readHistorySource, samePath } from "./app-sidecar/history-preview.js";
 import { handlePromptRoutes } from "./app-sidecar/prompt-routes.js";
 import { handleTaskRoutes } from "./app-sidecar/task-routes.js";
@@ -753,7 +758,8 @@ async function main(): Promise<void> {
           play: () => !!ctx.playChannelId,
           title: () => ctx.session.getSessionPreview(),
           hasLiveProcesses: () =>
-            ctx.session.listBackgroundProcesses().some((p) => p.exitCode === null),
+            ctx.session.listBackgroundProcesses().some((p) => p.exitCode === null) ||
+            ctx.liveShells().length > 0,
         }
       );
     },
@@ -1347,6 +1353,8 @@ async function main(): Promise<void> {
         let running = false;
         let liveReadout: SessionContext["previewReadout"] | undefined;
         let progress: SessionContext["previewProgress"] | undefined;
+        let shells: ReturnType<SessionContext["liveShells"]> = [];
+        let unsaved: SessionContext["unsavedResults"] | undefined;
         const source = await readHistorySource(
           sessionPath,
           query.get("cwd") ?? path.dirname(sessionPath),
@@ -1358,6 +1366,8 @@ async function main(): Promise<void> {
             });
             running = open?.isBusy() ?? false;
             progress = open?.previewProgress;
+            shells = open?.liveShells() ?? [];
+            unsaved = open?.unsavedResults;
             liveReadout = open?.previewReadout;
             return open?.session;
           },
@@ -1366,7 +1376,7 @@ async function main(): Promise<void> {
           daemonJson(res, 404, { error: "this session can't be previewed" });
           return;
         }
-        const history = await buildHistory(source, running);
+        const history = await buildHistory(source, running, shells, unsaved);
         // Read after the transcript: the run may have finished while it loaded.
         const snapshot = progress?.();
         const readout = liveReadout?.() ?? source.readout;
@@ -2679,6 +2689,7 @@ async function createSession(
   // failures (e.g. repeated invalid-argument errors) instead of leaving the
   // fatal-abort path with no forensic trail.
   const toolCallNames = new Map<string, string>();
+  const unsavedResults = new Map<string, ReturnType<typeof endedCallResult>>();
   // Code windows keep the project's Feature map live: edits only queue a debounced re-check.
   const featureMap =
     mode === "code" && featureMaps
@@ -2809,6 +2820,7 @@ async function createSession(
   );
   // A fresh/loaded session must not receive late answers to the old one's questions.
   session.eventBus.on("session_start", () => {
+    unsavedResults.clear();
     asks.closeDeferred();
     prCards.clear();
   });
@@ -2820,10 +2832,12 @@ async function createSession(
     featureMap?.noteToolStart(d.toolCallId, d.name, d.args);
   });
   session.eventBus.on("tool_call_update", (d) => broadcast("tool_call_update", d));
+  session.eventBus.on("checkpoint", () => unsavedResults.clear());
   session.eventBus.on("tool_call_end", (d) => {
     const name = toolCallNames.get(d.toolCallId) ?? "unknown";
     toolCallNames.delete(d.toolCallId);
     if (name === "update_progress") return;
+    unsavedResults.set(d.toolCallId, endedCallResult(d));
     // A steer cutting a tool short is the user's choice, not a failure.
     const level = !d.isError ? "INFO" : isSteerInterrupted(d.result) ? "DEBUG" : "ERROR";
     log(level, "tool", `Tool call ended: ${name}`, {
@@ -2887,7 +2901,12 @@ async function createSession(
   // text back while armed, so an injected follow-up supersedes a draft that was never
   // painted instead of deleting one the user already started reading.
   session.eventBus.on("hook_armed", (d) => broadcast("hook_armed", d));
+  const recordWorkerOutcome = createWorkerOutcomeRecorder({
+    markers: () => session.getAppMarkers(),
+    save: (data) => void session.persistAppMarker("agent_end", data).catch(() => {}),
+  });
   session.eventBus.on("subagent_state", (d) => {
+    recordWorkerOutcome(d);
     broadcast("subagent_state", d);
     prCards.noteAgent(d.agent_id, d.pull_requests, d.recovered === true);
     // A worker can finish after its run ended.
@@ -4047,6 +4066,7 @@ async function createSession(
     selectionQueue: Promise.resolve(),
     phone: deps.phone,
     shell,
+    unsavedResults,
     prCards,
     get session() {
       return session;
@@ -4500,6 +4520,8 @@ async function createSession(
     stopBackgroundProcesses,
     isBusy,
     previewProgress: () => (isPlaySession ? undefined : previewProgress(routeCtx)),
+    liveShells: () => shell.live(),
+    unsavedResults,
     previewReadout: () => {
       const { provider, model, planMode } = session.getState();
       const { used, size } = session.getContextUsage();

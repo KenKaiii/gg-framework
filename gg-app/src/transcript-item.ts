@@ -112,7 +112,14 @@ export type Item =
   // rendered as a working critter row with critter-themed wording.
   | { kind: "hook"; id: number; hook: HookKind; verificationReason?: VerificationReason }
   // Images produced by a tool (screenshot / read of an image file).
-  | { kind: "images"; id: number; images: TranscriptImage[]; caption?: string }
+  | {
+      kind: "images";
+      id: number;
+      images: TranscriptImage[];
+      caption?: string;
+      /** The live call that made them. */
+      toolCallId?: string;
+    }
   // Recordings a browser or device call saved (annotated reels), by file path.
   | { kind: "videos"; id: number; videos: VisualMedia[] }
   // A Proof: plan, steps, verdict and evidence; one card per Proof, updated in place.
@@ -210,6 +217,8 @@ export type ShellItem = {
   /** confirm: waiting for Run/Cancel. declined: the user said no. failed: never started. */
   status: "confirm" | "declined" | "running" | "done" | "failed";
   output: string;
+  /** Restored while running: how far `output` reaches (see LiveShellRun). */
+  outputEnd?: number;
   startedAt?: number;
   exitCode?: number | null;
   durationMs?: number;

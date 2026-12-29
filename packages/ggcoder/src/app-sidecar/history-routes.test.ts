@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { parsePlayBubble, restoredGifPreview, restoredWorkerRows } from "./history-routes.js";
 
 const spawn = {
+  id: "call-1",
   name: "spawn_agent",
   args: {
     tasks: [
@@ -15,23 +16,100 @@ const spawn = {
   },
 };
 
+const spawned = (...entries: unknown[]) => ({ content: JSON.stringify(entries), isError: false });
+type Workers = NonNullable<Parameters<typeof restoredWorkerRows>[3]>;
+const worker = (agent_id: string, task_name: string, state: Workers[number]["state"]) =>
+  ({
+    agent_id,
+    task_name,
+    state,
+    started_at: 1,
+    updated_at: 2,
+    elapsed_ms: 1,
+    turn_count: 1,
+    tool_use_count: 4,
+    token_usage: { input: 10, output: 2 },
+    output: "a long report",
+  }) satisfies Workers[number];
+
 describe("restoredWorkerRows", () => {
-  it("shows one row per worker a spawn started", () => {
-    expect(restoredWorkerRows(spawn, false).map((row) => row.agentName)).toEqual([
-      "heat-pumps",
-      "ev-batteries",
+  it("reports each worker as it stands now, not as finished because its launch returned", () => {
+    const rows = restoredWorkerRows(
+      spawn,
+      spawned(
+        { agent_id: "aaaa1111", task_name: "heat-pumps", state: "running" },
+        { agent_id: "bbbb2222", task_name: "ev-batteries", state: "running" },
+      ),
+      false,
+      [worker("aaaa1111", "heat-pumps", "running"), worker("bbbb2222", "ev-batteries", "failed")],
+    );
+    expect(rows.map((row) => [row.id, row.worker?.state])).toEqual([
+      ["aaaa1111", "running"],
+      ["bbbb2222", "failed"],
     ]);
+    expect(rows[0]).toMatchObject({ toolUseCount: 4 });
+    expect(rows[0]?.worker).not.toHaveProperty("output");
+  });
+
+  it("still says how a worker ended once the session forgot or closed it", () => {
+    const rows = restoredWorkerRows(
+      spawn,
+      spawned({ agent_id: "aaaa1111" }, { agent_id: "bbbb2222" }),
+      false,
+      [worker("bbbb2222", "ev-batteries", "closed")],
+      new Map([
+        ["aaaa1111", "failed"],
+        ["bbbb2222", "interrupted"],
+      ] as const),
+    );
+    expect(rows[0]).toMatchObject({ id: "aaaa1111", status: "error" });
+    expect(rows[1]?.worker?.state).toBe("interrupted");
+  });
+
+  it("leaves out a task that never started", () => {
+    const rows = restoredWorkerRows(
+      spawn,
+      spawned(
+        { agent_id: "aaaa1111", task_name: "heat-pumps", state: "running" },
+        { task_name: "ev-batteries", error: "Agent limit reached" },
+      ),
+    );
+    expect(rows.map((row) => row.agentName)).toEqual(["heat-pumps"]);
+  });
+
+  it("finds the workers of a launch still in flight, and waits for the rest", () => {
+    const rows = restoredWorkerRows(spawn, null, true, [
+      worker("cccc3333", "heat-pumps", "completed"),
+      worker("aaaa1111", "heat-pumps", "starting"),
+    ]);
+    expect(rows.map((row) => row.id)).toEqual(["aaaa1111"]);
+  });
+
+  it("shows a blocking subagent as running until its result, only while the session runs", () => {
+    const call = { id: "call-2", name: "subagent", args: { agent: "scout" } };
+    expect(restoredWorkerRows(call, null, true)[0]).toMatchObject({
+      id: "call-2",
+      status: "running",
+    });
+    expect(restoredWorkerRows(call, null, false)[0]?.status).toBe("done");
+  });
+
+  it("shows one row per worker a spawn started", () => {
+    expect(
+      restoredWorkerRows(spawn, { content: "", isError: false }).map((row) => row.agentName),
+    ).toEqual(["heat-pumps", "ev-batteries"]);
   });
 
   it("shows no workers for a refused spawn, which started none", () => {
     // Live bug: a spawn blocked during a goal's briefing came back after a
     // restart as "critters didn't make it back".
-    expect(restoredWorkerRows(spawn, true)).toEqual([]);
+    expect(restoredWorkerRows(spawn, { content: "refused", isError: true })).toEqual([]);
   });
 
   it("keeps a failed synchronous subagent, which did run", () => {
-    expect(restoredWorkerRows({ name: "subagent", args: { agent: "scout" } }, true)).toEqual([
-      { agentName: "scout", status: "error", toolUseCount: 0 },
+    const call = { id: "call-2", name: "subagent", args: { agent: "scout" } };
+    expect(restoredWorkerRows(call, { content: "boom", isError: true })).toEqual([
+      { id: "call-2", agentName: "scout", status: "error", toolUseCount: 0 },
     ]);
   });
 });
@@ -87,6 +165,7 @@ describe("/history PR cards", () => {
       data,
     });
     const ctx = {
+      shell: { live: () => [] },
       session: {
         getMessages: () => messages,
         getMessageTime: () => undefined,
@@ -141,6 +220,7 @@ describe("/history times", () => {
       [messages[2], 3_000],
     ]);
     const ctx = {
+      shell: { live: () => [] },
       session: {
         getMessages: () => messages,
         getMessageTime: (msg: unknown) => times.get(msg),
@@ -184,6 +264,7 @@ describe("/history image previews", () => {
   async function getHistory(messages: unknown[]): Promise<string> {
     const { handleHistoryRoutes } = await import("./history-routes.js");
     const ctx = {
+      shell: { live: () => [] },
       session: {
         getMessages: () => messages,
         getMessageTime: () => undefined,
@@ -330,6 +411,7 @@ describe("/history stopped runs", () => {
       { role: "assistant", content: [{ type: "text", text: "Measuring now." }] },
     ];
     const ctx = {
+      shell: { live: () => [] },
       session: {
         getMessages: () => messages,
         getMessageTime: () => undefined,
@@ -373,6 +455,7 @@ describe("/history model switches", () => {
       { role: "user", content: "go on" },
     ];
     const ctx = {
+      shell: { live: () => [] },
       session: {
         getMessages: () => messages,
         getMessageTime: () => undefined,
@@ -572,6 +655,155 @@ describe("/history tool blocks", () => {
       (await buildHistory(source, running)).find((row) => row.tools)!.tools!.calls[0]!;
     expect((await call(true)).running).toBe(true);
     expect((await call(false)).running).toBeUndefined();
+  });
+
+  it("restores a session's background workers with their own state", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const history = await buildHistory({
+      getMessages: () => [
+        { role: "user", content: "go" },
+        { role: "assistant", content: [{ type: "tool_call", ...spawn }] },
+        {
+          role: "tool",
+          content: [
+            {
+              toolCallId: spawn.id,
+              ...spawned({ agent_id: "aaaa1111" }, { agent_id: "bbbb2222" }),
+            },
+          ],
+        },
+      ],
+      listSubAgents: () => [
+        worker("aaaa1111", "heat-pumps", "running"),
+        worker("bbbb2222", "ev-batteries", "completed"),
+      ],
+      getMessageTime: () => undefined,
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0]);
+    const group = history.find((row) => row.subagentGroup)?.subagentGroup;
+    expect(group?.map((row) => row.worker?.state)).toEqual(["running", "completed"]);
+  });
+
+  it("restores an image still being generated, only while the session runs", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const source = {
+      getMessages: () => [
+        { role: "user", content: "draw" },
+        {
+          role: "assistant",
+          content: [
+            { type: "tool_call", id: "g1", name: "generate_image", args: { prompt: "a fox" } },
+          ],
+        },
+      ],
+      getMessageTime: () => 5_000,
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0];
+    const placeholder = async (running: boolean) =>
+      (await buildHistory(source, running)).find((row) => row.generatingImage)?.generatingImage;
+    expect(await placeholder(true)).toEqual({
+      toolCallId: "g1",
+      prompt: "a fox",
+      gif: false,
+      startedAt: 5_000,
+    });
+    expect(await placeholder(false)).toBeUndefined();
+  });
+
+  it("shows calls that ended as done while the rest of their step still runs", async () => {
+    const { buildHistory, endedCallResult } = await import("./history-routes.js");
+    const image = (id: string) => ({
+      type: "tool_call",
+      id,
+      name: "generate_image",
+      args: { prompt: id },
+    });
+    const source = {
+      getMessages: () => [
+        { role: "user", content: "draw" },
+        {
+          role: "assistant",
+          content: [
+            image("g1"),
+            image("g2"),
+            { type: "tool_call", id: "s1", name: "subagent", args: { agent: "scout" } },
+            { type: "tool_call", id: "s2", name: "subagent", args: { agent: "scout" } },
+            { type: "tool_call", id: "b1", name: "bash", args: { command: "ls" } },
+          ],
+        },
+      ],
+      getMessageTime: () => undefined,
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0];
+    const png = await sharp({
+      create: { width: 2, height: 2, channels: 3, background: "red" },
+    })
+      .png()
+      .toBuffer();
+    const unsaved = new Map([
+      [
+        "g1",
+        endedCallResult({
+          result: "Generated image",
+          isError: false,
+          details: { imagePreviews: [{ base64: png.toString("base64"), mediaType: "image/png" }] },
+        }),
+      ],
+      ["s1", endedCallResult({ result: "boom", isError: true })],
+      ["b1", endedCallResult({ result: "a.ts", isError: false })],
+    ]);
+    const building = buildHistory(source, true, [], unsaved);
+    unsaved.clear();
+    const history = await building;
+    expect(history.flatMap((row) => row.generatingImage?.toolCallId ?? [])).toEqual(["g2"]);
+    expect(history.flatMap((row) => row.toolImages ?? [])).toHaveLength(1);
+    expect(
+      history.flatMap((row) => row.subagentGroup ?? []).map((row) => [row.id, row.status]),
+    ).toEqual([
+      ["s1", "error"],
+      ["s2", "running"],
+    ]);
+    const bash = history.find((row) => row.tools)?.tools?.calls[0];
+    expect(bash).toMatchObject({ id: "b1", result: "a.ts" });
+    expect(bash?.running).toBeUndefined();
+  });
+
+  it("restores a command still running, but not one saved while the history was read", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const source = {
+      getMessages: () => [{ role: "user", content: "go" }],
+      getMessageTime: () => undefined,
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [
+        { version: 1, kind: "shell", afterMessageCount: 1, data: { runId: "r1", command: "ls" } },
+      ],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0];
+    const live = (runId: string) => ({
+      runId,
+      command: "pnpm test",
+      cwd: "/p",
+      startedAt: 1,
+      output: "ok",
+      outputEnd: 2,
+    });
+    const shells = (await buildHistory(source, false, [live("r1"), live("r2")])).flatMap((row) =>
+      row.shell ? [row.shell] : [],
+    );
+    expect(shells.map((shell) => [shell.runId, shell.running])).toEqual([
+      ["r1", undefined],
+      ["r2", { startedAt: 1, outputEnd: 2 }],
+    ]);
   });
 });
 

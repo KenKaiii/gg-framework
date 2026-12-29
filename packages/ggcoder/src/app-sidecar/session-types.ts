@@ -11,6 +11,8 @@ import type {
   WorkspaceMode,
 } from "@kenkaiiii/gg-protocol";
 import type { FixAllRunner } from "./fix-all-runner.js";
+import type { LiveShellRun } from "./shell-runs.js";
+import type { UnsavedResults } from "./history-routes.js";
 import type { AskUserBridge } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
 import type { PlayCoderControl, PlayHint } from "./play-mail.js";
 
@@ -50,6 +52,10 @@ export interface SessionContext extends PlayCoderControl {
   /** Working right now: a run in progress, or a worker still on a task. */
   isBusy: () => boolean;
   previewProgress: () => SessionPreviewProgress | undefined;
+  /** The user's own `!` commands still running here. */
+  liveShells: () => LiveShellRun[];
+  /** Tool results the transcript doesn't have yet: the rest of their step still runs. */
+  unsavedResults: UnsavedResults;
   previewReadout: () => SessionPreviewReadout;
   /** How the latest run ended; null before any run, or while one is in progress. */
   lastRunOutcome: () => RunOutcome | null;

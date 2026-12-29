@@ -144,6 +144,7 @@ import { TranscriptJumpControls } from "./TranscriptJumpControls";
 import { createLiveTextStore, LiveTextContext } from "./live-text";
 import { resumedQueue, withQueuedRows } from "./queued-bubble";
 import { keepShownRows, withLiveRows } from "./live-rows";
+import { groupFromHistory } from "./subagent-groups";
 import { mergeProofRows } from "./proof-items";
 import { LatestToolsContext, latestToolsId } from "./ToolActivity";
 import { WorkingLineSlot, type WorkingLineProps, type WorkingState } from "./WorkingLine";
@@ -151,7 +152,13 @@ import { useTaskActivity } from "./useTaskActivity";
 import { useKenMentor } from "./useKenMentor";
 import { useAutopilot } from "./useAutopilot";
 import { parseRunProgress, runStepLabel } from "./task-activity";
-import { parsePlanProgress, parseQueued, useAgentEvents } from "./useAgentEvents";
+import {
+  parsePlanProgress,
+  parseQueued,
+  useAgentEvents,
+  withCallsEnded,
+  type EndedCall,
+} from "./useAgentEvents";
 import { collectFloorAgents, type CritterGroup } from "./floor-agents";
 import { AsciiLane } from "./AsciiLane";
 import { DigitalSand } from "./DigitalSand";
@@ -557,7 +564,8 @@ function itemsFromHistory(
   runChanged = false,
 ): Item[] {
   const rows = collapseSecurityRows(
-    history.map((h): Item => {
+    // A run that ended since the read finished its images too.
+    (runChanged ? history.filter((h) => !h.generatingImage) : history).map((h): Item => {
       // Tool-produced images (screenshots, generate_image) — reconstructed
       // from persisted ImageContent blocks, downsampled by the sidecar.
       if (h.toolImages && h.toolImages.length > 0)
@@ -566,6 +574,8 @@ function itemsFromHistory(
           id: nextId(),
           images: h.toolImages.map((img) => ({ src: img.src, path: img.path })),
         };
+      if (h.generatingImage)
+        return { kind: "generating_image", id: nextId(), ...h.generatingImage };
       if (h.toolVideos && h.toolVideos.length > 0)
         return { kind: "videos", id: nextId(), videos: h.toolVideos };
       if (h.proof) return { kind: "proof", id: nextId(), proof: h.proof };
@@ -594,22 +604,9 @@ function itemsFromHistory(
           ...(h.tools.turnMs !== undefined ? { turnMs: h.tools.turnMs } : {}),
         };
       }
-      // Sub-agent delegation group — reconstructed from persisted tool_call
-      // + tool_result pairing. toolUseCount/activities aren't persisted, so
-      // the resumed feed shows agent name + status only.
+      // Sub-agents restore as they stand now, under the ids their live updates use.
       if (h.subagentGroup && h.subagentGroup.length > 0)
-        return {
-          kind: "subagent_group",
-          id: nextId(),
-          agents: h.subagentGroup.map((a, i) => ({
-            toolCallId: `history-${i}`,
-            agentName: a.agentName,
-            status: a.status,
-            activities: [],
-            toolUseCount: a.toolUseCount,
-            tokenUsage: { input: 0, output: 0 },
-          })),
-        };
+        return groupFromHistory(nextId(), h.subagentGroup, runChanged);
       if (
         h.ask &&
         isAskUserPrompt(h.ask.prompt) &&
@@ -1793,12 +1790,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const {
     shellTrusted,
     detachShellRuns,
+    adoptShellRuns,
     refreshShellTrust,
     revokeShellTrust,
     submitShell,
     markShellShared,
     handleShellEvent,
   } = shellRuns;
+  // Before paint, so a restored command's row never misses an output frame.
+  useLayoutEffect(() => adoptShellRuns(items), [items, adoptShellRuns]);
   const shellActions = useMemo(
     () => ({ confirm: shellRuns.confirm, stop: shellRuns.stop }),
     [shellRuns.confirm, shellRuns.stop],
@@ -1830,7 +1830,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       if (hydrateGenerationRef.current === generation && cmds.length > 0) setCommands(cmds);
     });
   }, []);
-  const { handleEvent, pushItem, endStreamingText, forgetCompaction } = useAgentEvents({
+  const { handleEvent, pushItem, endStreamingText, forgetSession } = useAgentEvents({
     setItems,
     nextId,
     handleKenEvent,
@@ -1877,6 +1877,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   useLayoutEffect(() => {
     handleEventRef.current = handleEvent;
   }, [handleEvent]);
+
+  // Calls that ended during each history read under way: that history may still show them going.
+  const endedCallsRef = useRef(new Set<Map<string, EndedCall>>());
+  const trackEndedCalls = useCallback(() => {
+    const ended = new Map<string, EndedCall>();
+    endedCallsRef.current.add(ended);
+    return ended;
+  }, []);
 
   // Run the connect/ready flow against the current sidecar and hydrate state,
   // models, and commands. Re-invoked after a project switch respawns the
@@ -1940,10 +1948,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           set((current) => (current === initial ? list : current));
         });
       }
+      const ended = trackEndedCalls();
       const transcript = listHistory();
       preload(listCommands, setCommands);
       preload(listTasks, setProjectTasks);
       const [snapshot, history] = await Promise.all([session, transcript]);
+      endedCallsRef.current.delete(ended);
       if (hydrateGenerationRef.current !== generation) return;
       const change = runAtStart !== runBoundaryRef.current ? runBoundaryRef.current : null;
       const st = snapshot && reconcileRun(snapshot, change);
@@ -2014,7 +2024,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             // header's tally starts again from it (see tallySource).
             if (!reuses) setTranscriptEpoch((epoch) => epoch + 1);
             setItems((prev) => {
-              const next = withLiveRows(loaded, prev, liveText, historyThrough);
+              const next = withCallsEnded(
+                withLiveRows(loaded, prev, liveText, historyThrough),
+                ended,
+              );
               return keepView ? keepShownRows(next, prev) : next;
             });
           }
@@ -2076,7 +2089,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         });
       }
     }
-  }, [stickToBottomRef, refreshShellTrust, setItems, liveText]);
+  }, [stickToBottomRef, refreshShellTrust, setItems, liveText, trackEndedCalls]);
 
   // A switch underway (its id): the view already shows the session being
   // opened, so the old session's last events are not this view's.
@@ -2147,7 +2160,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           .map((item) => item.id),
       );
       const runAtStart = runBoundaryRef.current;
+      const ended = trackEndedCalls();
       const [snapshot, history] = await Promise.all([getState().catch(() => null), listHistory()]);
+      endedCallsRef.current.delete(ended);
       if (seq !== resyncSeq.current || hydrateGenerationRef.current !== generation) return;
       streamLostRef.current = null;
       if (!snapshot) return;
@@ -2163,13 +2178,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       if (restored) setTranscriptEpoch((epoch) => epoch + 1);
       setItems((prev) => {
         const loaded = restored
-          ? withLiveRows(restored, prev, liveText, liveAfter, queuedIds)
+          ? withCallsEnded(withLiveRows(restored, prev, liveText, liveAfter, queuedIds), ended)
           : prev;
         const rows = queue ? withQueuedRows(loaded, queue.messages, nextId) : loaded;
         return withOpenAsks(rows, openAsks, (ask) => askItemFor(ask, nextId()));
       });
     },
-    [liveText, setItems],
+    [liveText, setItems, trackEndedCalls],
   );
   useEffect(() => {
     const unsub = subscribe((event) => {
@@ -2182,6 +2197,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             : null;
         runBoundaryRef.current = { startedAt };
         setOpeningReadout((current) => current && { ...current, running: startedAt !== null });
+      }
+      if (event.type === "tool_call_end") {
+        const { toolCallId, isError, result } = event.data as Record<string, unknown>;
+        for (const ended of endedCallsRef.current)
+          ended.set(String(toolCallId ?? ""), {
+            isError: Boolean(isError),
+            ...(typeof result === "string" ? { result } : {}),
+          });
       }
       if (event.type === "connection_lost") {
         resyncSeq.current++;
@@ -3715,7 +3738,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     setOpeningDraft(nextOwner);
     setCheckoutDraft(null);
     detachShellRuns();
-    forgetCompaction();
+    forgetSession();
     streamLostRef.current = null;
     queueUpdateRef.current = null;
     hydrateGenerationRef.current++;

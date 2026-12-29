@@ -612,6 +612,45 @@ describe("returning to Chat from Code", () => {
   });
 });
 
+describe("leaving a session while a `!` command runs", () => {
+  it("keeps the command going and shows it again on return", async () => {
+    // Live bug: an otherwise idle session closed as its window switched away, killing the command.
+    const root = path.join(tmpHome, ".gg", "sessions");
+    const connected = await request("POST", "/auth/apikey", {
+      session: await createSession(),
+      body: { provider: "anthropic", key: "sk-test-key" },
+    });
+    expect(connected.status).toBe(200);
+    const saved = await new SessionManager(root).create(tmpProject, "anthropic", "claude-sonnet-5");
+    const open = async (): Promise<string> => {
+      const opened = await request("POST", "/session", {
+        body: { mode: "code", cwd: tmpProject, sessionPath: saved.path },
+      });
+      expect(opened.status).toBe(200);
+      return opened.json.sessionId as string;
+    };
+    const session = await open();
+    const run = await request("POST", "/shell/run", {
+      session,
+      body: { id: "sh-1", command: 'node -e "setTimeout(() => {}, 60000)"', confirmed: true },
+    });
+    expect(run.status).toBe(202);
+
+    const left = await request("DELETE", `/session/${session}?detach=1`);
+    expect(left.json.detached).toBe(true);
+    expect(await open()).toBe(session);
+    const { json } = await request("GET", "/history", { session });
+    expect(json.history).toContainEqual(
+      expect.objectContaining({
+        shell: expect.objectContaining({ runId: "sh-1", running: expect.anything() }),
+      }),
+    );
+    const stopped = await request("POST", "/shell/cancel", { session, body: { id: "sh-1" } });
+    expect(stopped.json.cancelled).toBe(true);
+    await request("DELETE", `/session/${session}`);
+  });
+});
+
 describe("a window whose saved conversation is gone", () => {
   it("opens a fresh session instead of failing", async () => {
     // Live bug: after a restart the app asked to resume a deleted session
