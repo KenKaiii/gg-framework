@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.164.0",
+    date: "2026-12-30",
+    items: [
+      "I added `Back` and `Forward` for your conversations. Hop from Code to Chat and back, and you're right on the line you left, even if new replies came in.",
+      "No more scrolling through a mile of chat to find that one question. I added little marks beside the scrollbar. Hover to preview your prompt and the reply, click to jump there, or use `Jump to a prompt` for the full list.",
+      "I gave your chat some breathing room. Click `Show side panel` to reach `App` or `Map` without losing your sidebar. If there isn't room for both, the panel slides over the chat instead of squeezing your text.",
+    ],
+  },
+  {
     version: "0.163.8",
     date: "2026-12-29",
     items: [
