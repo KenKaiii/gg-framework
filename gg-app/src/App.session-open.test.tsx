@@ -1707,6 +1707,90 @@ describe("while a session switch lands", () => {
     expect(document.getElementById("live-key")).toBeTruthy();
   });
 
+  it.each(["First model", "Next model"])(
+    "switches directly to %s without flashing a generic model label",
+    async (destination) => {
+      const leavingPreview = destination === "First model";
+      let selected = false;
+      let finish!: () => void;
+      twoProjects((command) => {
+        if (command === "agent_history" && !selected && leavingPreview)
+          return new Promise(() => {});
+        if (command === "agent_models")
+          return {
+            models: [
+              { id: "first", provider: "anthropic", name: "First model" },
+              { id: "next", provider: "openai", name: "Next model" },
+            ],
+          };
+        if (command === "agent_state")
+          return selected
+            ? {
+                ...state,
+                cwd: "/p/beta",
+                sessionPath: "/handoff/b1.jsonl",
+                model: destination === "First model" ? "first" : "next",
+              }
+            : {
+                ...state,
+                cwd: "/p/alpha",
+                sessionPath: "/handoff/a1.jsonl",
+                model: "first",
+                supportedThinkingLevels: ["high"],
+                thinkingLevel: "high",
+              };
+        if (command === "agent_history_preview") return { history: [row("Beta work")] };
+        if (command === "select_project") {
+          selected = true;
+          return new Promise((resolve) => (finish = () => resolve(null)));
+        }
+        return undefined;
+      }, "/handoff");
+      render(<App />);
+      const label = await screen.findByText("First model", { selector: ".model-key .well" });
+      const key = label.closest(".model-key")!;
+      await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+      await waitFor(() => expect(Boolean(key.closest("[inert]"))).toBe(leavingPreview));
+      await act(async () => {
+        fireEvent.click(sidebarRow("Beta work"));
+      });
+      expect(head().title).toBe("Beta work");
+      expect(key.closest("[inert]")).not.toBeNull();
+      expect(key.getAttribute("aria-label")).toBe("Model");
+      expect(key.textContent).toBe("First model");
+      expect(key.querySelector(".model-effort")).toBeNull();
+      await act(async () => finish());
+      await waitFor(() => expect(key.closest("[inert]")).toBeNull());
+      expect(label.isConnected).toBe(true);
+      expect(label.textContent).toBe(destination);
+    },
+  );
+
+  it("shows a cold selection on the click frame without blanking the model key", async () => {
+    twoProjects((command) => {
+      if (command === "agent_state")
+        return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl", sessionTitle: "Alpha one" };
+      if (command === "select_project" || command === "agent_history_preview")
+        return new Promise(() => {});
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(head().title).toBe("Alpha one"));
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    const key = document.querySelector<HTMLElement>(".model-key")!;
+    await act(async () => {
+      fireEvent.click(sidebarRow("Beta work"));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    expect(head().title).toBe("Beta work");
+    expect(key.isConnected).toBe(true);
+    expect(key.style.visibility).not.toBe("hidden");
+    expect(key.textContent).toBe(state.model);
+    expect(key.closest("[inert]")).not.toBeNull();
+    await waitFor(() => expect(key.textContent).toBe("Model"));
+    expect(key.closest("[inert]")).not.toBeNull();
+  });
+
   it("shows the clicked session's folder and title before its state loads", async () => {
     // Regression: the folder emptied and the title read "New session" until the
     // switch landed, so the row flashed through states on every click.
@@ -1722,6 +1806,188 @@ describe("while a session switch lands", () => {
 
     fireEvent.click(sidebarRow("Beta work"));
     await waitFor(() => expect(head()).toEqual({ folder: "beta", title: "Beta work" }));
+  });
+
+  // Regression: opened from Home, the old screen held until the switch landed, then an empty one.
+  it("paints a session opened from Home before the switch lands, and returns if it fails", async () => {
+    let fail!: (error: Error) => void;
+    twoProjects((command) => {
+      if (command === "window_restore_target") return null;
+      if (command === "agent_history_preview") return { history: [row("Beta work")] };
+      if (command === "select_project") return new Promise((_, reject) => (fail = reject));
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    expect(document.querySelector(".transcript")).toBeNull();
+
+    fireEvent.click(sidebarRow("Beta work"));
+    const shown = (): string => document.querySelector(".transcript")?.textContent ?? "";
+    await waitFor(() => expect(shown()).toContain("Beta work"));
+    expect(head()).toEqual({ folder: "beta", title: "Beta work" });
+    await act(async () => fail(new Error("disk on fire")));
+    await waitFor(() => expect(document.querySelector(".transcript")).toBeNull());
+    expect(shown()).toBe("");
+  });
+
+  // Regression: a running session's working line arrived after its rows, and moved them.
+  it("keeps the working line's room from the first rows of a running session", async () => {
+    twoProjects((command) => {
+      if (command === "agent_history_preview")
+        return {
+          history: [row("Beta request"), { ...row("On it", "assistant"), turnMs: 4_000 }],
+          readout: {
+            provider: "anthropic",
+            model: "claude-sonnet-4-6",
+            thinkingLevel: null,
+            supportedThinkingLevels: [],
+            planMode: false,
+            running: true,
+            contextTokens: 0,
+            contextWindow: 200_000,
+          },
+        };
+      if (command === "agent_state")
+        return { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+      if (command === "select_project") return new Promise(() => {});
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    fireEvent.click(sidebarRow("Beta work"));
+    await screen.findByText("On it");
+    await waitFor(() => expect(screen.getByTitle("Stop the run")).toBeTruthy());
+    expect(document.querySelector(".turn-lane")?.hasAttribute("data-folded")).toBe(false);
+  });
+
+  it.each([
+    { chip: "/review", entry: { ...row("/review"), command: true } },
+    {
+      chip: "Checking Git",
+      entry: row(
+        "# Checklist: Git\n\nCheck this project for one item of its health checklist and report in plain words. Hidden instructions",
+      ),
+    },
+  ])(
+    "keeps a rename over $chip in preview, loaded history and a reopened window",
+    async ({ chip, entry }) => {
+      let selected = false;
+      let finish!: () => void;
+      let name = "Beta work";
+      let booting = false;
+      let resume!: () => void;
+      twoProjects((command, args) => {
+        if (command === "window_restore_target" && selected)
+          return { mode: "code", cwd: "/p/beta", sessionPath: "/s/b1.jsonl" };
+        if (command === "agent_sessions" && (args as { cwd: string }).cwd === "/p/beta") {
+          return {
+            sessions: [
+              {
+                id: "b1",
+                path: "/s/b1.jsonl",
+                preview: name,
+                sessionLabel: name,
+                lastActiveDisplay: "now",
+                messageCount: 1,
+              },
+            ],
+          };
+        }
+        if (command === "select_project") {
+          selected = true;
+          return new Promise((resolve) => (finish = () => resolve(null)));
+        }
+        if (command === "agent_history_preview") return { history: [entry], sessionLabel: name };
+        if (command === "agent_history" && selected) return { history: [entry] };
+        if (command === "agent_state" && booting) {
+          return new Promise((resolve) => {
+            resume = () =>
+              resolve({
+                ...state,
+                cwd: "/p/beta",
+                sessionPath: "/s/b1.jsonl",
+                sessionTitle: name,
+                sessionLabel: name,
+              });
+          });
+        }
+        if (command === "agent_state")
+          return selected
+            ? {
+                ...state,
+                cwd: "/p/beta",
+                sessionPath: "/s/b1.jsonl",
+                sessionTitle: name,
+                sessionLabel: name,
+              }
+            : { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl" };
+        if (command === "agent_session_rename") {
+          name = (args as { title: string }).title;
+          return { title: name };
+        }
+        return undefined;
+      });
+      const first = render(<App />);
+      await waitFor(() => expect(sidebarRow(name)).not.toBeNull());
+      fireEvent.click(sidebarRow(name));
+      await screen.findByText(chip, { selector: ".command-shimmer" });
+      expect(head().title).toBe(name);
+      await act(async () => finish());
+      expect(head().title).toBe(name);
+      fireEvent.keyDown(sidebarRow(name), { key: "F2" });
+      const field = await screen.findByLabelText(/^Title/);
+      fireEvent.change(field, { target: { value: "Login audit" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      await waitFor(() => expect(head().title).toBe("Login audit"));
+      first.unmount();
+      booting = true;
+      render(<App />);
+      await screen.findByText(chip, { selector: ".command-shimmer" });
+      expect(head().title).toBe("Login audit");
+      await act(async () => resume());
+      expect(head()).toEqual({ folder: "beta", title: "Login audit" });
+      expect(document.body.textContent).not.toContain("Hidden instructions");
+    },
+  );
+
+  it("keeps a renamed session's title through preview, load and a further rename", async () => {
+    let selected = false;
+    let finish!: () => void;
+    const reports: string[] = [];
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        selected = true;
+        return new Promise((resolve) => (finish = () => resolve(null)));
+      }
+      if (command === "agent_history_preview" || (command === "agent_history" && selected))
+        return { history: [row("The original prompt")] };
+      if (command === "agent_state")
+        return selected
+          ? { ...state, cwd: "/p/beta", sessionPath: "/s/b1.jsonl", sessionTitle: "Beta work" }
+          : { ...state, cwd: "/p/alpha", sessionPath: "/s/a1.jsonl", sessionTitle: "Alpha one" };
+      if (command === "report_window_session") {
+        const { report } = args as { report: { sessionPath: string; title: string } };
+        if (report.sessionPath === "/s/b1.jsonl") reports.push(report.title);
+        return null;
+      }
+      if (command === "agent_session_rename") return { title: "New name" };
+      return undefined;
+    });
+    render(<App />);
+    await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
+    fireEvent.click(sidebarRow("Beta work"));
+    await screen.findByText("The original prompt", { selector: ".user-msg" });
+    expect(head().title).toBe("Beta work");
+    await act(async () => finish());
+    await waitFor(() => expect(reports).toContain("Beta work"));
+    expect(head().title).toBe("Beta work");
+    expect(reports).not.toContain("The original prompt");
+    fireEvent.keyDown(sidebarRow("Beta work"), { key: "F2" });
+    const field = await screen.findByLabelText(/^Title/);
+    fireEvent.change(field, { target: { value: "New name" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(head().title).toBe("New name"));
+    expect(reports[reports.length - 1]).toBe("New name");
   });
 
   it("keeps the row's title for a session with none of its own once it loads", async () => {

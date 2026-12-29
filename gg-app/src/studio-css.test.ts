@@ -4,6 +4,7 @@ import sidePanelCss from "./SidePanel.css?raw";
 import previewCss from "./AppPreview.css?raw";
 import appCss from "./App.css?raw";
 import playCss from "./Play.css?raw";
+import appSource from "./App.tsx?raw";
 
 function ruleBody(css: string, selector: string): string | undefined {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -27,6 +28,13 @@ describe("Studio window", () => {
       /--panel-solid:\s*#2d2d2f/,
     );
     expect(ruleBody(studioCss, ".modal")).toMatch(/background:\s*var\(--panel-solid\)/);
+  });
+
+  // Regression: the title's folder button clipped its critter, which draws past its box.
+  it("lets the title's critter draw past its button", () => {
+    expect(appSource).toContain('className="sub head-link"');
+    expect(ruleBody(studioCss, ".studio-win[data-workspace] .head-link")).not.toMatch(/overflow/);
+    expect(ruleBody(studioCss, ".head-folder")).toMatch(/overflow:\s*hidden/);
   });
 
   // Regression: Play's coders were the captain's size, not Code's session rows.

@@ -357,7 +357,9 @@ export interface AgentState {
   cwd: string;
   mode: WorkspaceMode;
   chatAgent?: ChatAgentId;
-  /** The session's first user prompt; a chat window's title. Absent until there is one. */
+  /** A rename, never an automatic prompt preview. Absent on older sidecars. */
+  sessionLabel?: string;
+  /** The session's label or first prompt. Absent until there is one. */
   sessionTitle?: string;
   /** Stable across checkpoint files. Older sidecars only supply the path. */
   conversationId?: string;
@@ -1438,6 +1440,7 @@ export async function listHistory(): Promise<HistoryEntry[]> {
 
 export interface HistoryPreview {
   history: HistoryEntry[];
+  sessionLabel?: string;
   progress?: SessionPreviewProgress;
   // Older sidecars omit this: use the session's last readout until /state arrives.
   readout?: SessionPreviewReadout;
@@ -1477,9 +1480,12 @@ export async function previewHistory(
       cwd,
     });
     if (!Array.isArray(res.history)) return null;
-    return res.readout && validReadout(res.readout)
-      ? res
-      : { history: res.history, progress: res.progress };
+    return {
+      history: res.history,
+      progress: res.progress,
+      sessionLabel: typeof res.sessionLabel === "string" ? res.sessionLabel : undefined,
+      readout: res.readout && validReadout(res.readout) ? res.readout : undefined,
+    };
   } catch {
     return null;
   }

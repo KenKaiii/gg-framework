@@ -105,20 +105,34 @@ function rowShape(item: Item): string {
   }
 }
 
+/** The same tool block or reply, further along than when it was shown. */
+function movedOn(loaded: Item, shown: Item): boolean {
+  if (loaded.kind === "tools" && shown.kind === "tools")
+    return loaded.tools[0]?.toolCallId === shown.tools[0]?.toolCallId;
+  return (
+    loaded.kind === "assistant" && shown.kind === "assistant" && loaded.text.startsWith(shown.text)
+  );
+}
+
 /**
  * The loaded transcript, keeping the shown rows it starts with: rows that look the same keep the
  * object (and id, so React's key) already on screen, so a remembered view that the fresh load
- * matches doesn't redraw. Returns `shown` itself when nothing differs.
+ * matches doesn't redraw; one that moved on changes in place, under the same id. Returns `shown`
+ * itself when nothing differs.
  */
 export function keepShownRows(loaded: Item[], shown: readonly Item[]): Item[] {
-  let same = 0;
-  while (
-    same < loaded.length &&
-    same < shown.length &&
-    (loaded[same] === shown[same] || rowShape(loaded[same]) === rowShape(shown[same]))
-  )
-    same++;
-  if (same === 0) return loaded;
-  if (same === loaded.length && same === shown.length) return shown as Item[];
-  return [...shown.slice(0, same), ...loaded.slice(same)];
+  const kept: Item[] = [];
+  let changed = loaded.length !== shown.length;
+  for (let i = 0; i < loaded.length && i < shown.length; i++) {
+    if (loaded[i] === shown[i] || rowShape(loaded[i]) === rowShape(shown[i])) kept.push(shown[i]);
+    else if (movedOn(loaded[i], shown[i])) {
+      kept.push({ ...loaded[i], id: shown[i].id });
+      changed = true;
+    } else {
+      changed = true;
+      break;
+    }
+  }
+  if (kept.length === 0) return loaded;
+  return changed ? [...kept, ...loaded.slice(kept.length)] : (shown as Item[]);
 }

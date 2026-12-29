@@ -324,6 +324,7 @@ describe("AgentSession compaction persistence", () => {
     });
     await session.initialize();
     await session.prompt("Do the task.");
+    await session.renameSession("Task tracker");
     const { sessionPath: preCompactPath, conversationId } = session.getState();
     expect(conversationId).toBeTruthy();
 
@@ -331,6 +332,8 @@ describe("AgentSession compaction persistence", () => {
     expect(compactMock).toHaveBeenCalledTimes(1);
     const postCompactPath = session.getState().sessionPath;
     expect(session.getState().conversationId).toBe(conversationId);
+    await session.loadSession(postCompactPath);
+    expect(session.getState().sessionLabel).toBe("Task tracker");
     await session.dispose();
 
     // The compacted branch is a NEW session file...

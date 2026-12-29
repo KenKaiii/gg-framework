@@ -20,7 +20,9 @@ export interface RecentSession {
   conversationId?: string;
   /** Absolute resumable path to a plain or gzip GG Coder session. */
   path: string;
-  /** Legacy saved label, falling back to the first real user prompt. */
+  /** Only a user-chosen name. Absent for automatic previews and on older sidecars. */
+  sessionLabel?: string;
+  /** Saved label, falling back to the first real user prompt. */
   preview: string;
   /** Relative "3h ago" string from last activity. */
   lastActiveDisplay: string;

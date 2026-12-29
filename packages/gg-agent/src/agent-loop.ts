@@ -722,6 +722,13 @@ export async function* agentLoop(
     "text above is what was already delivered to the user. Continue exactly " +
     "from where it stopped — do not repeat or restart it.]";
   let maxTokensContinuations = 0;
+  // Reasoning alone can use the whole output limit. Replaying the same request
+  // then tends to fail the same way, so its retries ask for less reasoning.
+  const SHORTER_REASONING_PROMPT =
+    "[Your previous response used its whole output limit on reasoning, so no " +
+    "answer or tool call was delivered. Keep the reasoning short and go " +
+    "straight to the next tool call or the answer.]";
+  let reasoningHitLimit = false;
   // Non-streaming fallback usage, aggregated per session (see "stream_call").
   let providerCalls = 0;
   let nonStreamingCalls = 0;
@@ -1119,7 +1126,11 @@ export async function* agentLoop(
               // (identity when nothing has been learned).
               maxTokens: clampOutputTokens(ceilingKey, options.maxTokens),
               temperature: options.temperature,
-              thinking: options.thinking,
+              // Local servers all accept "low"; elsewhere a changed effort drops the cache.
+              thinking:
+                reasoningHitLimit && options.provider === "local" && options.thinking
+                  ? "low"
+                  : options.thinking,
               thinkingLevels: options.thinkingLevels,
               apiKey: liveApiKey,
               baseUrl: options.baseUrl,
@@ -1816,7 +1827,20 @@ export async function* agentLoop(
             provider: options.provider,
             model: options.model,
             contentTypes: contentArr?.map((p) => p.type).join(",") ?? "empty",
+            stopReason: response.stopReason,
           });
+          if (response.stopReason === "max_tokens" && !reasoningHitLimit) {
+            reasoningHitLimit = true;
+            messages.push({
+              role: "user" as const,
+              content: SHORTER_REASONING_PROMPT,
+              provenance: {
+                source: "runtime" as const,
+                kind: "continuation" as const,
+                visibility: "hidden" as const,
+              },
+            });
+          }
           yield {
             type: "retry" as const,
             reason: "empty_response" as const,
@@ -1835,6 +1859,7 @@ export async function* agentLoop(
       const emptyExhausted = !hasActionableContent;
       emptyResponseRetries = 0;
       splitToolCallHintAdded = false;
+      reasoningHitLimit = false;
       runawayToolcallRetries = 0;
 
       // Only clear the non-streaming fallback after an actionable response —
@@ -1972,7 +1997,12 @@ export async function* agentLoop(
             model: options.model,
             stopReason: response.stopReason,
           });
-          yield { type: "truncated" as const, reason: "empty_response" as const, continued: false };
+          yield {
+            type: "truncated" as const,
+            reason: "empty_response" as const,
+            continued: false,
+            ...(response.stopReason === "max_tokens" ? { outputLimit: true } : {}),
+          };
         } else if (response.stopReason === "max_tokens") {
           if (maxTokensContinuations < MAX_OUTPUT_CONTINUATIONS) {
             maxTokensContinuations++;

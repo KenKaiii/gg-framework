@@ -1809,7 +1809,15 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             const conversationId =
               typeof d.conversationId === "string" ? d.conversationId : undefined;
             setState((s) =>
-              s ? { ...s, sessionTitle: keptTitle, sessionPath: nextPath, conversationId } : s,
+              s
+                ? {
+                    ...s,
+                    sessionTitle: keptTitle,
+                    sessionLabel: typeof d.planTotal === "number" ? s.sessionLabel : undefined,
+                    sessionPath: nextPath,
+                    conversationId,
+                  }
+                : s,
             );
           }
           endStreamingText();

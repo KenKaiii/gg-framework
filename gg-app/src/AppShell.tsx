@@ -1,4 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { ShellHeadContext } from "./shell-head";
 import { IconRail, NEW_LABEL, type IconRailProps, type RailPlace } from "./IconRail";
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
@@ -12,6 +22,9 @@ import { SidebarDivider } from "./SidebarDivider";
 import { ProjectStrip } from "./ProjectStrip";
 import { useSidebarWidth } from "./sidebar-width";
 import { useDust } from "./useDust";
+import { createShellMotion } from "./shell-motion";
+import { LIST_FADE_MS } from "./sidebar-glide";
+import { prefersReducedMotion } from "./transcript-motion";
 
 export interface AppShellProps {
   readonly layout: ShellLayout;
@@ -134,6 +147,20 @@ function Brand({
   );
 }
 
+/** Calls `onBefore` when `of` changes, before the DOM does: only a class component gets that moment. */
+class BeforeChange extends Component<{ readonly of: string; readonly onBefore: () => void }> {
+  getSnapshotBeforeUpdate(prev: { readonly of: string }): null {
+    if (prev.of !== this.props.of) this.props.onBefore();
+    return null;
+  }
+  componentDidUpdate(): void {
+    // React asks for this beside getSnapshotBeforeUpdate; AppShell's layout effect does the work.
+  }
+  render(): null {
+    return null;
+  }
+}
+
 /**
  * The Studio window: an icon rail and the session sidebar on the glass, and
  * one rounded panel for the screen. With the sidebar hidden the title row runs
@@ -170,6 +197,7 @@ export function AppShell({
   const sideWidth = useSidebarWidth();
   const peekStore = usePeekOpen();
   const peek = (peekProp ?? peekStore) && layout !== "open";
+  const winRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLDivElement>(null);
   const hasAside = aside !== undefined;
@@ -184,6 +212,8 @@ export function AppShell({
     const slot = asideRef.current;
     if (!hasAside || !body || !slot) return;
     const measure = (): void => {
+      // Mid-slide the room is still changing: the final width was set as it started.
+      if (body.parentElement?.hasAttribute("data-shell-dock")) return;
       const rail = body.querySelector<HTMLElement>(":scope > .rail");
       const room = body.clientWidth - (rail?.offsetWidth ?? 0);
       const { width, min, max } = asideWidthFor(room, asideWidth);
@@ -206,6 +236,40 @@ export function AppShell({
     slot.addEventListener("gg-aside-width", onWidth);
     return () => slot.removeEventListener("gg-aside-width", onWidth);
   }, [hasAside, onAsideWidth]);
+
+  // The list is one DOM node that moves between the sidebar and the peek, so
+  // showing or hiding the sidebar never rebuilds it.
+  const [sideHost] = useState(() => {
+    const el = document.createElement("div");
+    el.className = "side-host";
+    return el;
+  });
+  const holdSide = useCallback(
+    (slot: HTMLElement | null) => {
+      slot?.appendChild(sideHost);
+    },
+    [sideHost],
+  );
+  const [motion] = useState(createShellMotion);
+  const captureShell = useCallback(() => {
+    if (winRef.current) motion.capture(winRef.current);
+  }, [motion]);
+  const shape = `${layout === "open"} ${expanded}`;
+  // After the aside's width is measured above, before anything paints.
+  useLayoutEffect(() => {
+    if (winRef.current) motion.play(winRef.current);
+  }, [motion, shape]);
+  useEffect(() => motion.cancel, [motion]);
+  // Settings' pages or Play's channels in the list's place: they fade in, as another mode's list does.
+  const sideKind = side ? "settings" : list ? "play" : "sessions";
+  const shownKind = useRef(sideKind);
+  useLayoutEffect(() => {
+    if (shownKind.current === sideKind) return;
+    shownKind.current = sideKind;
+    const el = sideHost.firstElementChild;
+    if (typeof el?.animate === "function" && !prefersReducedMotion())
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LIST_FADE_MS });
+  }, [sideKind, sideHost]);
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
   const [trailSlot, setTrailSlot] = useState<HTMLElement | null>(null);
   const slots = useMemo(
@@ -264,7 +328,7 @@ export function AppShell({
       <div className="lbody">
         {/* The rail stays in every screen, so there's always a way back. */}
         <IconRail {...rail} showNew={false} />
-        {side ?? list ?? sessionList}
+        <div className="side-slot" ref={holdSide} />
       </div>
       <SidebarDivider />
     </div>
@@ -303,6 +367,7 @@ export function AppShell({
   // and animations stay put).
   return (
     <div
+      ref={winRef}
       className={`studio studio-win${className ? ` ${className}` : ""}`}
       data-layout={layout}
       data-workspace={workspace || undefined}
@@ -312,6 +377,7 @@ export function AppShell({
       data-aside={(asideOpen && !asideOverlay) || undefined}
       style={{ "--side-w": `${sideWidth}px` } as React.CSSProperties}
     >
+      <div className="shell-shade" aria-hidden="true" />
       {open ? left : null}
       {!open ? (
         <div className="wtop" data-tauri-drag-region>
@@ -375,11 +441,14 @@ export function AppShell({
               aria-hidden={!peek || undefined}
             >
               {layout === "rail" ? null : <IconRail {...rail} showNew={false} />}
-              {side ?? list ?? sessionList}
+              <div className="side-slot" ref={holdSide} />
             </div>
           </div>
         </>
       ) : null}
+      {/* After both of its places, so it's in the window before its own effects measure it. */}
+      {createPortal(side ?? list ?? sessionList, sideHost)}
+      <BeforeChange of={shape} onBefore={captureShell} />
     </div>
   );
 }

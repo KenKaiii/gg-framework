@@ -876,3 +876,69 @@ describe("AppShell's project strip", () => {
     expect(screen.queryByRole("group", { name: "Projects" })).toBeNull();
   });
 });
+
+describe("AppShell's moves", () => {
+  /** Stands in for the browser's animations (jsdom has none); `finish` ends them all. */
+  function stubAnimations(): { finish: () => void } {
+    const running = new Set<{ onfinish: (() => void) | null }>();
+    Element.prototype.animate = vi.fn(() => {
+      const flight = {
+        onfinish: null as (() => void) | null,
+        pause: vi.fn(),
+        play: vi.fn(),
+        cancel: () => running.delete(flight),
+      };
+      running.add(flight);
+      return flight as unknown as Animation;
+    });
+    return { finish: () => [...running].forEach((flight) => flight.onfinish?.()) };
+  }
+  const win = (): HTMLElement => document.querySelector<HTMLElement>(".studio-win")!;
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, "animate");
+    vi.unstubAllGlobals();
+  });
+
+  // Regression: hiding or showing the sidebar rebuilt its list at the top, in one frame.
+  it("slides the sidebar, keeping its list and the list's place", () => {
+    const { finish } = stubAnimations();
+    const { rerender } = render(<AppShell {...props()} />);
+    const list = screen.getByRole("navigation", { name: "Sessions" });
+    const scroller = list.querySelector<HTMLElement>(".side-scroll")!;
+    scroller.scrollTop = 120;
+
+    rerender(<AppShell {...props({ layout: "rail" })} />);
+    expect(win().dataset.shellDock).toBe("hide");
+    expect(list.isConnected).toBe(true);
+    expect(scroller.scrollTop).toBe(120);
+    act(finish);
+    expect(win().hasAttribute("data-shell-dock")).toBe(false);
+
+    rerender(<AppShell {...props()} />);
+    expect(win().dataset.shellDock).toBe("show");
+    expect(screen.getByRole("navigation", { name: "Sessions" })).toBe(list);
+    expect(document.querySelectorAll(".side-scroll")).toHaveLength(1);
+    // Hidden again before it has finished: one move, the newest.
+    rerender(<AppShell {...props({ layout: "rail" })} />);
+    expect(win().dataset.shellDock).toBe("hide");
+    act(finish);
+    expect(win().hasAttribute("data-shell-dock")).toBe(false);
+  });
+
+  it("changes at once under reduced motion, and while the window is being resized", () => {
+    stubAnimations();
+    const { rerender } = render(<AppShell {...props()} />);
+    document.documentElement.setAttribute("data-resizing", "");
+    rerender(<AppShell {...props({ layout: "rail" })} />);
+    document.documentElement.removeAttribute("data-resizing");
+    expect(win().hasAttribute("data-shell-dock")).toBe(false);
+
+    vi.stubGlobal("matchMedia", (q: string) => ({
+      matches: q.includes("reduce"),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    rerender(<AppShell {...props()} />);
+    expect(win().hasAttribute("data-shell-dock")).toBe(false);
+  });
+});

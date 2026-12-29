@@ -988,6 +988,9 @@ html.pin-grabbing * {
 .proj-tree {
   --tree-x: 20px;
   --tree-bend: 6px;
+  /* Room for the first bend's reach, which a fold would otherwise clip. */
+  margin-top: calc(-1 * var(--space-2));
+  padding-top: var(--space-2);
 }
 .proj-tree > .srow {
   padding-left: calc(var(--tree-x) + var(--space-10));
@@ -1459,13 +1462,13 @@ html.pin-grabbing * {
   transform: translateX(-100%);
   visibility: hidden;
   transition:
-    transform 300ms var(--ease-out),
-    visibility 0s linear 300ms;
+    transform var(--dur-slide) var(--ease-slide),
+    visibility 0s linear var(--dur-slide);
 }
 .peek[data-open] {
   transform: none;
   visibility: visible;
-  transition: transform 300ms var(--ease-out);
+  transition: transform var(--dur-slide) var(--ease-slide);
 }
 @media (prefers-reduced-motion: reduce) {
   .peek {
@@ -1476,6 +1479,97 @@ html.pin-grabbing * {
   .studio-main {
     background: color-mix(in srgb, #3b3c3d 46%, var(--glass));
   }
+}
+
+/* ── The shell's own moves (shell-motion.ts) ──
+   `data-shell-dock` while the sidebar slides, `data-shell-panel` while a side
+   panel takes or gives back the whole room. At rest none of this applies. */
+.side-slot,
+.side-host {
+  display: contents;
+}
+.shell-shade {
+  display: none;
+}
+.studio-win[data-shell-dock] {
+  isolation: isolate;
+  background: var(--glass);
+}
+/* The chat's grey under the rail and list: it comes and goes with the list. */
+.studio-win[data-shell-dock] > .shell-shade {
+  display: block;
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  background: var(--panel);
+}
+.studio-win[data-shell-dock] .studio-main {
+  background: var(--panel);
+}
+/* The row above the list has its full width from the start, over the panel's edge. */
+.studio-win[data-shell-dock="show"] .lcol {
+  z-index: 5;
+}
+.studio-win[data-shell-dock="show"] .lstrip {
+  width: calc(var(--icon-rail) + var(--side-w));
+  margin-right: calc(-1 * var(--side-w));
+}
+.studio-win[data-shell-dock="show"] .side-slot {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  min-height: 0;
+  overflow: hidden;
+}
+.studio-win[data-shell-dock] .peek {
+  transition: none;
+}
+/* On its way out it's still the sidebar, not the peek: no surface of its own. */
+.studio-win[data-shell-dock="hide"] .peek {
+  padding-bottom: 0;
+  background: none;
+  box-shadow: none;
+  visibility: visible;
+}
+.studio-win[data-shell-dock="hide"] .studio-aside-panel {
+  background: var(--panel) content-box;
+}
+.studio-aside[data-fit] > .studio-aside-panel,
+.studio-win[data-shell-panel] .studio-aside-panel {
+  width: 100%;
+}
+.studio-win[data-shell-panel] .studio-aside {
+  transition: none;
+}
+/* The row's and the dock's frosts blur what's behind them: under a fade they only show as bands. */
+.studio-win[data-shell-panel] :is(.studio-head, .wtop, .dock)::before,
+.studio-win[data-shell-panel] :is(.studio-head, .wtop, .dock)::after {
+  display: none;
+}
+.studio-win[data-shell-panel="expand"] .studio-main[hidden] {
+  display: flex;
+  position: absolute;
+  pointer-events: none;
+}
+/* Shown again only to leave: its parts don't arrive a second time. */
+.studio-win[data-shell-panel="expand"]
+  .studio-main
+  :is(.studio-head, .transcript-frame, .liveregion, .deck) {
+  animation: none;
+}
+.studio-win[data-workspace][data-expanded][data-shell-panel="expand"] > .wtop {
+  right: 0;
+  width: auto;
+}
+.studio-win[data-workspace][data-expanded][data-shell-panel="expand"] .wtop :is(.wtitle, .wtrail) {
+  display: flex;
+}
+.studio-win[data-shell-panel="collapse"] .studio-aside {
+  flex: none;
+}
+.studio-win[data-shell-panel="reveal"] .studio-aside {
+  position: absolute;
+  z-index: 1;
 }
 
 /* ── Keys: flat, faint fills that blend into the glass; hover and press are
@@ -5230,7 +5324,7 @@ textarea.modal-input {
   min-width: 0;
   width: 0;
   overflow: hidden;
-  transition: width 280ms var(--ease-out);
+  transition: width var(--dur-slide) var(--ease-slide);
 }
 .studio-aside[data-open] {
   width: var(--aside-w, 560px);
@@ -5241,7 +5335,7 @@ textarea.modal-input {
   height: 100%;
   transition:
     opacity 200ms var(--ease-out),
-    transform 280ms var(--ease-out);
+    transform var(--dur-slide) var(--ease-slide);
 }
 /* Closing, the panel stays put at the window's edge and fades as the chat
    grows over it; its nudge back to the opening start waits until it's gone. */
@@ -5257,7 +5351,7 @@ textarea.modal-input {
   transform: translateX(40px);
   transition:
     opacity 200ms var(--ease-out),
-    transform 0s linear 280ms;
+    transform 0s linear var(--dur-slide);
 }
 /* Sidebar shown: the preview is a second rounded panel on the glass. */
 .studio-win[data-layout="open"] .studio-aside-panel {
@@ -5343,13 +5437,13 @@ textarea.modal-input {
   transform: translateX(100%);
   visibility: hidden;
   transition:
-    transform 300ms var(--ease-out),
-    visibility 0s linear 300ms;
+    transform var(--dur-slide) var(--ease-slide),
+    visibility 0s linear var(--dur-slide);
 }
 .studio-aside[data-overlay][data-open] {
   transform: none;
   visibility: visible;
-  transition: transform 300ms var(--ease-out);
+  transition: transform var(--dur-slide) var(--ease-slide);
 }
 .studio-aside[data-overlay] > .studio-aside-panel {
   flex: 1 1 auto;
@@ -5691,6 +5785,7 @@ textarea.modal-input {
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
+  animation: fade-in var(--dur-slide) var(--ease-out) backwards;
 }
 .strip-tile {
   position: relative;
@@ -5861,10 +5956,12 @@ textarea.modal-input {
     display: none;
   }
 }
+/* Never clips: its critter draws past its box. The folder's name truncates itself. */
 .studio-win[data-workspace] .head-link {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
+  min-width: calc(20px + 11px + 2 * var(--space-4));
   max-width: 40%;
   height: var(--head-key-size);
   font-size: var(--fs-base);
@@ -5882,6 +5979,9 @@ textarea.modal-input {
   flex: none;
 }
 @container studio-head (max-width: 460px) {
+  .studio-win[data-workspace] .head-link {
+    min-width: 20px;
+  }
   .studio-win[data-workspace] .head-link :is(.head-folder, .ui-icon) {
     display: none;
   }
@@ -5940,13 +6040,15 @@ textarea.modal-input {
   outline-offset: -2px;
 }
 /* An empty field stays focusable by Cmd/Ctrl+K; its results use the existing list. */
-.studio-win[data-workspace] .lcol .side-top:not(:focus-within):has(input:placeholder-shown) {
+.studio-win[data-workspace]
+  :is(.lcol, [data-shell-dock="hide"] .peek)
+  .side-top:not(:focus-within):has(input:placeholder-shown) {
   height: 0;
   margin: 0;
   overflow: hidden;
 }
 .studio-win[data-workspace]
-  .lcol
+  :is(.lcol, [data-shell-dock="hide"] .peek)
   .side-top:not(:focus-within):has(input:placeholder-shown)
   + .side-scroll {
   --side-top: 0px;

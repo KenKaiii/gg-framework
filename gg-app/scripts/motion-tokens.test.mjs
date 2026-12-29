@@ -116,6 +116,8 @@ const MIRRORS = [
   ["animated-height.ts", "EASING", "--ease-out", "equal"],
   ["chat-layout-motion.ts", "DURATION_MS", "--dur-row", "equal"],
   ["chat-layout-motion.ts", "EASING", "--ease-out", "equal"],
+  ["shell-motion.ts", "DURATION_MS", "--dur-slide", "equal"],
+  ["shell-motion.ts", "EASING", "--ease-slide", "equal"],
   ["sidebar-glide.ts", "DURATION_MS", "--dur-row", "equal"],
   ["sidebar-glide.ts", "DISSOLVE_MS", "--dur-dissolve", "equal"],
   ["sidebar-glide.ts", "EASING", "--ease-out", "equal"],

@@ -219,6 +219,7 @@
      --ease-glow    the slow ambient window-glow crossfade.
      --ease-spring  the Settings tab bar's spring (with --duration-spring).
      --ease-fold    a sidebar group folding open or shut (ease-out cubic).
+     --ease-slide   big surfaces (the sidebar, side panels): a soft start, a long settle.
 
      Colour feedback (duration + curve shorthands, no movement):
      --t-fast       plain state changes (glass controls, switches, links).
@@ -226,7 +227,7 @@
                     out so it settles rather than snaps back.
 
      Durations: --dur-press (press dips), --dur-enter/--dur-exit (surfaces),
-     --dur-row, --dur-dissolve, --dur-strip-*, --dur-toast-*,
+     --dur-slide, --dur-row, --dur-dissolve, --dur-strip-*, --dur-toast-*,
      --dur-enhance-dissolve, --dur-plan-out, --dur-fold-*, --dur-xfade. */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -235,6 +236,7 @@
   --ease-hover: cubic-bezier(0.32, 0, 0.24, 1);
   --ease-glow: cubic-bezier(0.33, 0, 0.15, 1);
   --ease-fold: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-slide: cubic-bezier(0.32, 0.72, 0, 1);
   --t-fast: 0.15s ease;
   --t-in: 0.12s var(--ease-hover);
   --t-out: 0.24s var(--ease-hover);
@@ -282,6 +284,10 @@
      shrink back toward it. */
   --dur-pop-in: 280ms;
   --dur-pop-out: 180ms;
+  /* The sidebar, a side panel or an overlay sliding in or out beside the chat:
+     one speed and one curve (--ease-slide) for all of them (shell-motion.ts
+     mirrors both). */
+  --dur-slide: 320ms;
   /* New transcript rows (your message, the reply, notices) rising into place. */
   --dur-row: 220ms;
   /* Things that resolve out of a blur (transcript rows, swapped labels, the

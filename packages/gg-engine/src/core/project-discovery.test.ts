@@ -632,6 +632,7 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(sessions).toHaveLength(1);
     expect(sessions[0]?.path).toBe(newestPath);
     expect(sessions[0]?.preview).toBe("Legacy session title");
+    expect(sessions[0]?.sessionLabel).toBe("Legacy session title");
     expect(sessions[0]?.conversationId).toBe("conversation-root");
   });
 
@@ -732,6 +733,38 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(sessions[0]?.preview).toBe("Archived request");
     expect((await discoverProjects()).some((project) => project.path === projectPath)).toBe(true);
   });
+  it("lists the first command or checklist chip, not its instructions or a later command", async () => {
+    const project = path.join(tmp, "projects", "command-previews");
+    const timestamp = new Date().toISOString();
+    const hint = (afterMessageCount: number, command: string) => ({
+      type: "custom",
+      kind: "app_transcript_marker",
+      data: { version: 1, kind: "user_hint", afterMessageCount, data: { command } },
+    });
+    const user = (content: string) => ({
+      type: "message",
+      timestamp,
+      message: { role: "user", content },
+    });
+    await writeSessionRecords(project, "command.jsonl", {
+      id: "command",
+      timestamp,
+      records: [user("Hidden template"), hint(1, "/review"), hint(2, "/later"), user("Later")],
+    });
+    await writeSessionRecords(project, "check.jsonl", {
+      id: "check",
+      timestamp,
+      records: [
+        user(
+          "# Checklist: Tests\n\nCheck this project for one item of its health checklist and report in plain words. Instructions",
+        ),
+      ],
+    });
+    const sessions = await listRecentSessions(project);
+    expect(sessions.map((s) => s.preview).sort()).toEqual(["/review", "Checking Tests"]);
+    expect(sessions.every((s) => !s.sessionLabel)).toBe(true);
+  });
+
   it("uses the first user prompt when a new session has no saved label", async () => {
     const projectPath = path.join(tmp, "projects", "prompt-preview");
     await fs.mkdir(projectPath, { recursive: true });

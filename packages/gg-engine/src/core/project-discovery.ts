@@ -867,8 +867,8 @@ function recentIndex(dir: string): SessionSummaryIndex<RecentSummary> {
     index = new SessionSummaryIndex<RecentSummary>(key, {
       file: SESSION_RECENT_INDEX_FILE,
       validate: isRecentSummary,
-      // 2: version 1 could hold a hidden runtime note as a session's title.
-      version: 2,
+      // Older previews didn't distinguish a rename from the first prompt.
+      version: 3,
     });
     recentIndexes.set(key, index);
   }
@@ -892,6 +892,7 @@ function isRecentSummary(value: unknown, directory: string): value is RecentSumm
     typeof v.path === "string" &&
     path.dirname(path.resolve(v.path)) === directory &&
     typeof v.preview === "string" &&
+    (v.sessionLabel === undefined || v.sessionLabel === v.preview) &&
     typeof v.lastActiveMs === "number" &&
     // Required, so entries cached before it existed are parsed again once.
     typeof v.createdMs === "number" &&
@@ -1165,6 +1166,8 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
     let created = "";
     let headerPreview = "";
     let preview = "";
+    let previewAt = 0;
+    let command: { at: number; text: string } | undefined;
     let label = "";
     let valid = false;
     // The run journal (session-manager's run_started / run_finished): how the
@@ -1191,7 +1194,14 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
             label?: unknown;
             message?: { role?: string; content?: unknown; provenance?: MessageProvenance };
             kind?: string;
-            data?: { version?: number; generation?: number; outcome?: unknown };
+            data?: {
+              version?: number;
+              generation?: number;
+              outcome?: unknown;
+              kind?: string;
+              afterMessageCount?: number;
+              data?: { command?: unknown };
+            };
           };
           if (!valid || entry.type !== "session") model.add(entry);
           if (!valid) {
@@ -1216,6 +1226,16 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
           if (!leaf) activeContextTokens += tokens;
           else if (entry.id) branch.set(entry.id, { parent: entry.parentId, tokens });
           if (entry.type === "custom" && entry.data?.version === 1) {
+            // A command hint can be appended before or after the user message it names.
+            if (
+              entry.kind === "app_transcript_marker" &&
+              entry.data.kind === "user_hint" &&
+              typeof entry.data.afterMessageCount === "number" &&
+              typeof entry.data.data?.command === "string" &&
+              (!previewAt || entry.data.afterMessageCount === previewAt)
+            ) {
+              command = { at: entry.data.afterMessageCount, text: entry.data.data.command.trim() };
+            }
             const generation = entry.data.generation;
             if (entry.kind === "run_started" && typeof generation === "number") {
               openRun = generation;
@@ -1233,13 +1253,16 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
             typeof entry.label === "string" &&
             entry.label.trim()
           ) {
-            label = entry.label.replace(/\s+/g, " ").trim().slice(0, 80);
+            label = Array.from(entry.label.replace(/\s+/g, " ").trim()).slice(0, 80).join("");
           } else if (entry.type === "message") {
             messageCount += 1;
             if (entry.timestamp) lastActivity = entry.timestamp;
             if (!preview && entry.message?.role === "user") {
               const text = getUserSessionPrompt(entry.message.content, entry.message.provenance);
-              if (text) preview = text.replace(/\s+/g, " ").trim().slice(0, 80);
+              if (text) {
+                previewAt = messageCount;
+                preview = text.replace(/\s+/g, " ").trim().slice(0, 80);
+              }
             }
           }
         } catch {
@@ -1259,6 +1282,9 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
       activeContextTokens += node.tokens;
       leaf = node.parent ?? undefined;
     }
+    if (command?.at === previewAt && command.text) {
+      preview = command.text.replace(/\s+/g, " ").slice(0, 80);
+    }
     const prefs = model.result();
     return valid
       ? {
@@ -1274,6 +1300,7 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
           conversationId: conversationId || id,
           path: resolvedPath,
           preview: label || headerPreview || preview,
+          ...(label ? { sessionLabel: label } : {}),
           lastActiveMs: Date.parse(lastActivity) || 0,
           createdMs: Date.parse(created) || 0,
           messageCount,

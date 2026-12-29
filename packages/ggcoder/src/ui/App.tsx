@@ -197,6 +197,7 @@ import {
   TRUNCATED_CONTINUING_NOTICE_TEXT,
   TRUNCATED_INCOMPLETE_NOTICE_TEXT,
   TRUNCATED_EMPTY_RESPONSE_NOTICE_TEXT,
+  TRUNCATED_OUTPUT_LIMIT_NOTICE_TEXT,
   TRUNCATED_PROVIDER_ERROR_NOTICE_TEXT,
   TRUNCATED_REFUSAL_NOTICE_TEXT,
   lastVisibleTranscriptItem,
@@ -1829,6 +1830,7 @@ export function App(props: AppProps) {
         (
           reason: "max_tokens" | "refusal" | "provider_error" | "empty_response",
           continued: boolean,
+          outputLimit?: boolean,
         ) => {
           const text =
             reason === "max_tokens"
@@ -1838,7 +1840,9 @@ export function App(props: AppProps) {
               : reason === "refusal"
                 ? TRUNCATED_REFUSAL_NOTICE_TEXT
                 : reason === "empty_response"
-                  ? TRUNCATED_EMPTY_RESPONSE_NOTICE_TEXT
+                  ? outputLimit
+                    ? TRUNCATED_OUTPUT_LIMIT_NOTICE_TEXT
+                    : TRUNCATED_EMPTY_RESPONSE_NOTICE_TEXT
                   : TRUNCATED_PROVIDER_ERROR_NOTICE_TEXT;
           setLiveItems((prev) => [
             ...prev,

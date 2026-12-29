@@ -713,11 +713,13 @@ describe("useAgentEvents", () => {
   it("drops the old session's title and file on a new session, and learns the new file", () => {
     const { hook, getState } = setup(undefined, {
       sessionTitle: "hi there",
+      sessionLabel: "hi there",
       sessionPath: "/s/old.jsonl",
     });
 
     act(() => hook.result.current.handleEvent(ev("session_reset")));
     expect(getState()?.sessionTitle).toBeUndefined();
+    expect(getState()?.sessionLabel).toBeUndefined();
     expect(getState()?.sessionPath).toBe("");
 
     act(() => hook.result.current.handleEvent(ev("extras", { sessionPath: "/s/new.jsonl" })));
@@ -740,6 +742,7 @@ describe("useAgentEvents", () => {
   it("keeps the conversation and title when an accepted plan's build resets the context", () => {
     const { hook, deps, getItems, pushUserItem, getState } = setup(undefined, {
       sessionTitle: "plan the thing",
+      sessionLabel: "plan the thing",
       sessionPath: "/s/plan.jsonl",
     });
     pushUserItem("plan the thing", false);
@@ -759,6 +762,7 @@ describe("useAgentEvents", () => {
       { kind: "plan_decision", decision: "accepted" },
     ]);
     expect(getState()?.sessionTitle).toBe("plan the thing");
+    expect(getState()?.sessionLabel).toBe("plan the thing");
     // Regression: the build's file only arrived at the run's end, so the sidebar listed it twice.
     expect(getState()?.sessionPath).toBe("/s/build.jsonl");
   });

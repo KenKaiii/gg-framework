@@ -4,7 +4,6 @@ import type { IconName } from "./icons";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { GeneralPage, type GeneralUpdates } from "./GeneralPage";
-import { LoginScreen } from "./LoginScreen";
 import { McpPage } from "./McpPage";
 import { SettingsReadyProvider, useSettingsPageGate } from "./settings-ready";
 import { toast } from "./toast";
@@ -19,7 +18,16 @@ const RemotePage = lazy(() =>
   import("./RemotePage").then((module) => ({ default: module.RemotePage })),
 );
 
-const LAZY_TABS: ReadonlySet<SettingsTabId> = new Set(["about", "remote"]);
+// Provider setup includes the sign-in and local model dialogs, not needed on workspace startup.
+const LoginScreen = lazy(() =>
+  import("./LoginScreen").then((module) => ({ default: module.LoginScreen })),
+);
+
+const LAZY_PAGES: Partial<Record<SettingsTabId, React.ComponentType>> = {
+  about: AboutPage,
+  remote: RemotePage,
+  providers: LoginScreen,
+};
 
 export type SettingsTabId = "general" | "providers" | "remote" | "mcp" | "about";
 
@@ -239,19 +247,15 @@ export function SettingsScreen({
   // first read lands (see AboutPage, RemotePage), so the screen's hold below
   // covers only the download.
   const [mountedChunks, setMountedChunks] = useState<ReadonlySet<SettingsTabId>>(new Set());
-  const chunkMounted = useCallback(
-    (id: SettingsTabId) => setMountedChunks((prev) => new Set(prev).add(id)),
-    [],
-  );
-  const aboutChunkMounted = useCallback(() => chunkMounted("about"), [chunkMounted]);
-  const remoteChunkMounted = useCallback(() => chunkMounted("remote"), [chunkMounted]);
+  const LazyPage = LAZY_PAGES[tab];
+  const chunkMounted = useCallback(() => setMountedChunks((prev) => new Set(prev).add(tab)), [tab]);
   const { hold } = gate;
   useLayoutEffect(() => {
-    if (!LAZY_TABS.has(tab) || mountedChunks.has(tab)) return;
+    if (!LazyPage || mountedChunks.has(tab)) return;
     // From opening a lazy page until its chunk arrives, so the tab never paints
     // empty and then fills in.
     return hold();
-  }, [tab, mountedChunks, hold]);
+  }, [tab, LazyPage, mountedChunks, hold]);
 
   const current = TABS.find((t) => t.id === tab) ?? TABS[0];
 
@@ -285,18 +289,11 @@ export function SettingsScreen({
                   updates={updates}
                 />
               )}
-              {tab === "providers" && <LoginScreen />}
-              {tab === "remote" && (
-                <Suspense fallback={null}>
-                  <RemotePage />
-                  <ChunkMounted onMounted={remoteChunkMounted} />
-                </Suspense>
-              )}
               {tab === "mcp" && <McpPage />}
-              {tab === "about" && (
+              {LazyPage && (
                 <Suspense fallback={null}>
-                  <AboutPage />
-                  <ChunkMounted onMounted={aboutChunkMounted} />
+                  <LazyPage />
+                  <ChunkMounted onMounted={chunkMounted} />
                 </Suspense>
               )}
             </div>

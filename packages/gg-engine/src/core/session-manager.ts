@@ -100,6 +100,26 @@ export interface LabelEntry extends BaseEntry {
   label: string;
 }
 
+export function latestSessionLabel(entries: readonly SessionEntry[]): string | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry?.type !== "label" || typeof entry.label !== "string") continue;
+    const name = entry.label.replace(/\s+/g, " ").trim();
+    if (name) return Array.from(name).slice(0, 80).join("");
+  }
+  return undefined;
+}
+
+export function labelEntry(title: string): LabelEntry {
+  return {
+    type: "label",
+    id: crypto.randomUUID(),
+    parentId: null,
+    timestamp: new Date().toISOString(),
+    label: title,
+  };
+}
+
 export interface CustomEntry extends BaseEntry {
   type: "custom";
   kind: string;

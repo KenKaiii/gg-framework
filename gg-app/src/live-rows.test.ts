@@ -152,7 +152,19 @@ describe("keepShownRows", () => {
     const loaded = [user(11, "hi"), tools(12, "a", "b"), reply(13, "more")];
     const kept = keepShownRows(loaded, shown);
     expect(kept[0]).toBe(shown[0]);
-    expect(kept.slice(1)).toEqual(loaded.slice(1));
+    expect(kept[2]).toBe(loaded[2]);
+  });
+
+  // Regression: a running chat's preview had its last turn's tools as finished, so
+  // loading it swapped that row and drew every row after it again.
+  it("updates a row that moved on in place, and keeps the rows after it", () => {
+    const shown = [user(1, "hi"), tools(2, "a"), reply(3, "Reading"), user(4, "ok")];
+    const loaded = [user(11, "hi"), tools(12, "a", "b"), reply(13, "Reading on"), user(14, "ok")];
+    const kept = keepShownRows(loaded, shown);
+    expect(kept.map((row) => row.id)).toEqual([1, 2, 3, 4]);
+    expect(kept[1]).toEqual({ ...loaded[1], id: 2 });
+    expect(kept[2]).toEqual({ ...loaded[2], id: 3 });
+    expect(kept[3]).toBe(shown[3]);
   });
 
   it("uses the load as is when it starts differently", () => {

@@ -47,7 +47,7 @@ describe("session dialogs", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.renameSession).toHaveBeenCalledWith("/s/a.jsonl", "Voice mode");
-    expect(onDone).toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledWith("Voice mode");
   });
 
   // Regression: Delete waited on the trash with the dialog up ("Deleting…"),

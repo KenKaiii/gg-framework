@@ -27,3 +27,33 @@ export function restoreAnchor(scroller: HTMLElement, anchor: ScrollAnchor | null
   scroller.scrollTop += delta;
   return true;
 }
+
+export interface ReaderPlace {
+  /** After a scroll: this is where the reader is now. */
+  remember: () => void;
+  /** After a reflow: back to where the reader was. Returns whether it scrolled. */
+  hold: () => boolean;
+}
+
+/**
+ * The reader's place, kept until they scroll themselves. A slide reflows the text every frame;
+ * reading the place again after each one would add their small errors up.
+ */
+export function createReaderPlace(scroller: HTMLElement): ReaderPlace {
+  let anchor = captureAnchor(scroller);
+  let heldTop: number | null = null;
+  return {
+    remember() {
+      // The scroll event of `hold` itself.
+      if (scroller.scrollTop === heldTop) return;
+      heldTop = null;
+      anchor = captureAnchor(scroller);
+    },
+    hold() {
+      if (!anchor?.el.isConnected) anchor = captureAnchor(scroller);
+      const moved = restoreAnchor(scroller, anchor);
+      heldTop = scroller.scrollTop;
+      return moved;
+    },
+  };
+}

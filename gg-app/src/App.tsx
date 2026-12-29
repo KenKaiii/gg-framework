@@ -76,6 +76,7 @@ import {
   focusWindowByOffset,
   arrangeAllWindows,
   restoreTarget,
+  type RestoreTarget,
   acceptPlan as acceptPlanIPC,
   subscribe,
   windowLabel,
@@ -362,7 +363,7 @@ import { railUnread, usePlayUnreadTracking, useUnreadSnapshot } from "./session-
 import { draftKey, useSessionDrafts } from "./session-drafts";
 import { useSessionAttachments, useSessionSelection } from "./session-attachments";
 import { dockGlides, nextDockHeight } from "./dock-height";
-import { captureAnchor, restoreAnchor, type ScrollAnchor } from "./scroll-anchor";
+import { createReaderPlace, type ReaderPlace } from "./scroll-anchor";
 import { Deck, type DeckPanelId } from "./Deck";
 import { doubleCheckPrompt, hasConversation, setDoubleCheck, useDoubleCheck } from "./double-check";
 import { useChecklist } from "./useChecklist";
@@ -480,6 +481,7 @@ function reconcileRun(state: AgentState, change: RunBoundary | null): AgentState
 /** What the title row shows of a clicked session before its state loads. */
 interface OpeningHead {
   conversationId?: string;
+  sessionLabel?: string;
   cwd: string;
   sessionPath: string | null;
   title: string | null;
@@ -522,12 +524,17 @@ function gitHeaderOf({
   };
 }
 
-function openingHeadOf(session: SidebarSession, project: SidebarProject): OpeningHead {
+function openingHeadOf(
+  session: SidebarSession,
+  project: SidebarProject,
+  preview?: HistoryPreview,
+): OpeningHead {
   return {
     cwd: project.path,
     conversationId: session.conversationId,
     sessionPath: session.path,
     title: session.title || null,
+    sessionLabel: session.sessionLabel ?? preview?.sessionLabel,
     workingStatus: isWorking(session.status) ? session.status : undefined,
     readout: session.readout,
     chatAgent: session.chatAgent,
@@ -543,6 +550,7 @@ function folderNameOf(cwd: string | undefined): string {
 /** A mode's last session in a window: where its rail key goes back to. */
 interface LastModeSession {
   conversationId?: string;
+  sessionLabel?: string;
   title: string;
   mode: WorkspaceMode;
   cwd: string;
@@ -1036,7 +1044,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // shows, so every mode's work stays one click away; a rail mode leaves Home.
   const [homeBrowsing, setHomeBrowsing] = useState(false);
   const homeKept = homeBrowsing && (needsProject ? entryView === "play" : !showPicker);
-  const homeList = homeShown || homeKept;
+  // The mode a rail key is opening: its key and list show at once, before its session lands.
+  const [startingMode, setStartingMode] = useState<SidebarView | null>(null);
+  const homeList = !startingMode && (homeShown || homeKept);
   // Switch drafts with the preview, before the session's history is ready.
   const [openingDraft, setOpeningDraft] = useState<string | null>(null);
   // An unsaved conversation has no file key yet. Keep its original draft through a checkout move.
@@ -1137,6 +1147,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [openingReadout, setOpeningReadout] = useState<OpeningReadout | null>(null);
   const readouts = useRef(new Map<string, OpeningReadout>());
   const previewReadout = !hydrated && !state ? openingReadout : null;
+  // Bridge a short gap in the inert footer, never a slow or superseded switch.
+  const [outgoingModel, setOutgoingModel] =
+    useState<Pick<ModelOption, "name" | "provider" | "endpoint">>();
+  const heldCaption = !hydrated && !state && !previewReadout?.model ? outgoingModel : undefined;
+  useEffect(() => {
+    if (!heldCaption) return;
+    const timer = window.setTimeout(() => setOutgoingModel(undefined), 250);
+    return () => window.clearTimeout(timer);
+  }, [heldCaption]);
   const listedModel = openingHead?.readout;
   const previewName =
     previewReadout?.modelName ??
@@ -1239,10 +1258,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const el = scrollRef.current;
     return !el || el.clientHeight === 0 || el.scrollHeight >= el.clientHeight * 1.5;
   }, [scrollRef]);
-  const readerAnchorRef = useRef<ScrollAnchor | null>(null);
+  const readerPlaceRef = useRef<ReaderPlace | null>(null);
   const holdReader = useCallback(
     (el: HTMLElement) => {
-      if (!stickToBottomRef.current && restoreAnchor(el, readerAnchorRef.current))
+      if (!stickToBottomRef.current && readerPlaceRef.current?.hold())
         lastScrollTopRef.current = el.scrollTop;
     },
     [lastScrollTopRef, stickToBottomRef],
@@ -1259,8 +1278,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   );
   const opening = state === null && !needsProject && workspaceMode === "code";
   const openingLine = opening && !running ? previewLine : null;
-  // The preview's working line already occupies the turn's time lane.
-  const finalReplyTimes = useFinalReplies(items, running || openingLine !== null);
+  // Until the session's state arrives, its preview says whether a turn is going.
+  const shownRunning =
+    running ||
+    (!hydrated &&
+      !state &&
+      (previewReadout?.running ?? Boolean(openingHead?.workingStatus || openingLine)));
+  // The turn's lane is the working line's from the first frame, even with no line yet.
+  const finalReplyTimes = useFinalReplies(items, shownRunning);
   const newestToolsId = useMemo(() => latestToolsId(items), [items]);
   // The chat's last row ends in its own time lane (a finished turn's reply or tool
   // block), so the working line's slot can fold away.
@@ -1352,13 +1377,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       transcriptRoRef.current = null;
       transcriptAnchorOffRef.current?.();
       transcriptAnchorOffRef.current = null;
-      readerAnchorRef.current = null;
+      readerPlaceRef.current = null;
       if (!el || typeof ResizeObserver === "undefined") return;
       // WebKit has no CSS scroll anchoring for reflows or prepends.
-      const remember = (): void => {
-        readerAnchorRef.current = captureAnchor(el);
-      };
-      remember();
+      const { remember } = (readerPlaceRef.current = createReaderPlace(el));
       el.addEventListener("scroll", remember, { passive: true });
       const ro = new ResizeObserver(() => {
         holdReader(el);
@@ -1366,7 +1388,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         // otherwise make the reader's next scroll read as layout.
         noteTranscriptViewport(el);
         if (chatLayout.resized()) maybeScrollToBottom();
-        remember();
       });
       ro.observe(el);
       transcriptRoRef.current = ro;
@@ -1560,12 +1581,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       addFiles,
     });
 
-  // A chat is titled by its first prompt: the saved one survives compaction,
-  // the transcript's covers a new chat before the next state refresh.
+  // Preview rows can arrive before state. Keep the name the user clicked until then.
+  const savedTitle = state ? state.sessionTitle : (openedTitle ?? undefined);
+  const sessionLabel = state ? state.sessionLabel : openingHead?.sessionLabel;
+  const chatTitle =
+    workspaceMode === "chat" ? (sessionLabel ?? savedTitle ?? firstUserPrompt(items)) : null;
   const chatHeaderTitle =
-    workspaceMode === "chat"
-      ? sessionTitleOf(state?.sessionTitle ?? firstUserPrompt(items) ?? openedTitle, "New chat")
-      : null;
+    workspaceMode === "chat" ? sessionTitleOf(chatTitle ?? openedTitle, "New chat") : null;
 
   // Keep the native window title aligned with the visible title-bar context.
   useEffect(() => {
@@ -1821,6 +1843,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         setPlayOn(false);
         setPlayPage(null);
       }
+      setStartingMode(null);
       update();
     });
   }, []);
@@ -1935,6 +1958,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             cwd: next.cwd,
             sessionPath: next.sessionPath ?? null,
             title: next.sessionTitle ?? null,
+            sessionLabel: next.sessionLabel,
             git,
           };
         });
@@ -2019,7 +2043,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             // same as keeps its rows mounted, so switching back doesn't redraw it.
             const keepView = cachedViewRef.current;
             const now = shownItemsRef.current;
-            const reuses = keepView && now.length > 0 && keepShownRows(loaded, now)[0] === now[0];
+            const reuses =
+              keepView && now.length > 0 && keepShownRows(loaded, now)[0]?.id === now[0].id;
             // A reloaded transcript gives every worker a new row key; the goal
             // header's tally starts again from it (see tallySource).
             if (!reuses) setTranscriptEpoch((epoch) => epoch + 1);
@@ -2117,13 +2142,20 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     };
     setPreviewLine(line);
   }
-  function showPendingPreview(read: Promise<HistoryPreview | null>, boot = false): void {
+  function showPendingPreview(read: Promise<HistoryPreview | null>, boot?: RestoreTarget): void {
     pendingPreview.current = read;
     void read.then((preview) => {
       if (pendingPreview.current !== read) return;
       pendingPreview.current = null;
       if (!preview) return;
-      const { readout } = preview;
+      const { readout, sessionLabel } = preview;
+      // A restored window has no clicked row to supply the name before /state arrives.
+      if (sessionLabel) {
+        setOpeningHead((head) => {
+          if (head) return head.sessionLabel ? head : { ...head, sessionLabel };
+          return boot ? { ...boot, sessionLabel, title: sessionLabel } : null;
+        });
+      }
       // A late transcript preview must never replace a newer /state readout.
       if (readout)
         setOpeningReadout((current) =>
@@ -2251,7 +2283,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           // Its chat shows as soon as the daemon can read it, before the
           // window's own session has started.
           const restored = target.sessionPath;
-          if (restored) showPendingPreview(prefetchPreview(restored, target.cwd, false), true);
+          if (restored) showPendingPreview(prefetchPreview(restored, target.cwd, false), target);
         }
       })
       .finally(() => setRestoreChecked(true));
@@ -2259,12 +2291,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A session on screen from its preview while the switch to it is under way: its
+  // load waits for that. `home`: opened from a start screen, so a failed switch goes back there.
+  const deferredLoadRef = useRef<{ home: boolean } | null>(null);
   useEffect(() => {
     // Only the main window auto-connects to its default project. Secondary
     // (project-*) windows show the picker first and connect on selection.
     // hydrateNonce forces a re-run when re-selecting a session in an already-
     // connected window (needsProject stays false there).
-    if (!needsProject) void hydrate();
+    if (!needsProject && deferredLoadRef.current === null) void hydrate();
   }, [needsProject, hydrate, hydrateNonce]);
 
   const refreshProjectTasks = useCallback((read: Promise<ProjectTask[]>) => {
@@ -3019,11 +3054,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   }, [items]);
   const doubleCheckOn = useDoubleCheck();
   const goalHeader = state ? Boolean(state.goal) : opening && loadingView === "goal";
-  const shownRunning =
-    running ||
-    (!hydrated &&
-      !state &&
-      (previewReadout?.running ?? Boolean(openingHead?.workingStatus || openingLine)));
   const shownKen = hydrated || state ? kenRunning : previewReadout?.kenRunning === true;
   const shownReview =
     hydrated || state ? autopilotReviewing : previewReadout?.reviewPending === true;
@@ -3775,6 +3805,18 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     }
     const remembered = nextOwner ? saved.get(nextOwner) : undefined;
     const initial = remembered ?? opts.head?.readout;
+    if (last?.model && nextOwner && !initial?.model && !opts.readout?.model) {
+      const model = models.find((m) => m.id === last.model);
+      setOutgoingModel({
+        name:
+          model?.name ??
+          last.modelName ??
+          (listedModel?.model === last.model ? listedModel.modelName : undefined) ??
+          last.model,
+        provider: model?.provider ?? last.provider,
+        endpoint: model?.endpoint,
+      });
+    } else setOutgoingModel(undefined);
     setOpeningReadout(
       opts.readout ? { ...opts.readout, taskCount: remembered?.taskCount } : (initial ?? null),
     );
@@ -3858,6 +3900,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     updateQueuedMessages([]);
     setHydrated(false);
     setNeedsProject(false);
+    deferredLoadRef.current = opts.deferLoad
+      ? { home: deferredLoadRef.current?.home ?? needsProject }
+      : null;
     if (!opts.deferLoad) setHydrateNonce((n) => n + 1);
   }
 
@@ -3886,7 +3931,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         : pickerFor
       : null;
   const sidebarView = sidebarViewFor({
-    picked: pickedMode,
+    picked: startingMode ?? pickedMode,
     needsProject,
     loaded: state !== null,
     loadingView,
@@ -3952,23 +3997,17 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               ? "stop"
               : "ok"
             : "idle";
-  const firstPrompt = firstPromptTitle(items, state?.sessionTitle);
+  const fullTitle =
+    workspaceMode === "chat"
+      ? chatTitle
+      : (firstPromptTitle(items, savedTitle, sessionLabel) ?? savedTitle);
   const sessionTitle = goalHeader
     ? (state?.goal?.name ?? openedTitle ?? "New goal")
-    : workspaceMode === "chat"
-      ? (chatHeaderTitle ?? "New chat")
-      : // The conversation's own first prompt wins: the saved title can lag a
-        // new session.
-        sessionTitleOf(firstPrompt ?? state?.sessionTitle ?? openedTitle);
+    : (chatHeaderTitle ?? sessionTitleOf(fullTitle ?? openedTitle));
   // The sidebar truncates the full title to its own row width.
   const reportTitle = state?.goal
     ? state.goal.name
-    : (workspaceMode === "chat"
-        ? (state?.sessionTitle ?? firstUserPrompt(items))
-        : (firstPrompt ?? state?.sessionTitle)
-      )
-        ?.replace(/\s+/g, " ")
-        .trim() || sessionTitle;
+    : fullTitle?.replace(/\s+/g, " ").trim() || sessionTitle;
   // A Play session is reported as Play's: Code's, Chat's and Motion's lists all skip it.
   const reportMode: WindowSessionMode = state?.goal ? "goal" : state?.play ? "play" : workspaceMode;
   const sessionOpen = !needsProject && restoreChecked && hydrated;
@@ -4008,6 +4047,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     if (state.sessionPath)
       lastSessions.current[view] = {
         title: sessionTitle,
+        sessionLabel: state.sessionLabel,
         mode: state.mode,
         cwd: state.cwd,
         sessionPath: state.sessionPath,
@@ -4019,6 +4059,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   }, [
     sessionOpen,
     sessionTitle,
+    state?.sessionLabel,
     stateGoal,
     statePlay,
     state?.cwd,
@@ -4201,6 +4242,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     // Opening a draft needs a folder, not a model. Check the provider on send.
     if (setup.checked && !setup.folderSet && !gateSetup()) return;
     const agent = mode === "chat" ? (state?.chatAgent ?? "general") : "general";
+    setStartingMode(mode);
     void getSettings()
       .then((settings) => {
         const root = settings?.projectsRoot.trim() ?? "";
@@ -4221,6 +4263,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       )
       .catch((e: unknown) => {
         if (isSupersededSelection(e)) return;
+        setStartingMode(null);
         toast(
           `Couldn't start a new ${mode === "motion" ? "video" : "chat"}: ${e instanceof Error ? e.message : String(e)}`,
           "error",
@@ -4437,6 +4480,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       conversationId: listed?.conversationId ?? last.conversationId,
       readout: listed?.readout,
       title: listed?.title || last.title,
+      sessionLabel: listed?.sessionLabel ?? last.sessionLabel,
       path: listed?.path ?? held?.sessionPath ?? last.sessionPath,
       status: listed?.status ?? (held ? bgStatus(held) : "ok"),
       windowLabel: null,
@@ -4447,10 +4491,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       ...(mode === "goal" ? { goal: true } : {}),
     };
     const project: SidebarProject = { name: "", path: last.cwd, sessions: [session], busy: false };
+    if (mode !== "play") setStartingMode(mode);
     // Marked opening like a sidebar click: its row stays as it is (lit, and
     // "Working" if it works) until the window reports it.
     void openAndHighlight(session, project).catch((e: unknown) => {
       if (isSupersededSelection(e)) return;
+      setStartingMode(null);
       // Gone since (deleted or moved): forget it and start as usual.
       if (lastSessions.current[mode] === last) delete lastSessions.current[mode];
       fallback();
@@ -4563,13 +4609,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
    * Open a saved session with its chat on screen at once: a preview read ahead
    * of the click, or this window's own copy of a finished session; else the
    * skeleton until the preview lands. The session itself opens behind it and
-   * then loads as usual. False when it can't (not on a session view, a goal,
-   * an imported transcript): the caller opens it the usual way.
+   * then loads as usual. False when it can't (a goal, an imported transcript):
+   * the caller opens it the usual way.
    */
   const openAtOnce = async (session: SidebarSession, project: SidebarProject): Promise<boolean> => {
     const sessionPath = session.path;
     if (
-      needsProject ||
       !sessionPath ||
       session.goal ||
       (session.source !== undefined && session.source !== "ggcoder")
@@ -4583,6 +4628,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const load = (): void => {
       if (switchingRef.current !== id) return;
       switchingRef.current = null;
+      deferredLoadRef.current = null;
       setHydrateNonce((n) => n + 1);
     };
     // Start selecting immediately. A warm session can paint with the row highlight.
@@ -4598,22 +4644,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const cached = working ? undefined : transcriptCache.recall(sessionPath);
     const read = cached ? null : prefetchPreview(sessionPath, project.path, working);
     if (read && !readyPreview(sessionPath, working)) {
-      // Unindexed sessions can get a readout from the preview before selection finishes.
-      if (!session.readout && !readouts.current.has(sessionKey(sessionPath))) {
-        let timer: number | undefined;
-        readyRef.current = false;
-        setAwaitingPreview(true);
-        await Promise.race([
-          read,
-          selecting.catch(() => null),
-          new Promise<void>((resolve) => {
-            timer = window.setTimeout(resolve, 200);
-          }),
-        ]);
-        window.clearTimeout(timer);
-      } else {
-        await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-      }
+      // Give a cold preview the click frame, never hold the old session for a missing readout.
+      readyRef.current = false;
+      setAwaitingPreview(true);
+      await Promise.race([
+        read,
+        selecting.catch(() => null),
+        new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+      ]);
     }
     if (switchingRef.current === id) {
       // A working session has moved on since this window showed it: only a fresh preview will do.
@@ -4628,7 +4666,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           preview: shown ?? [],
           readout: ahead?.readout,
           deferLoad: true,
-          head: openingHeadOf(session, project),
+          head: openingHeadOf(session, project, ahead),
         });
         if (ahead) trackPreview(ahead.history, line);
         if (ahead?.history.length === 0) setOpeningEmpty(true);
@@ -4640,8 +4678,17 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     try {
       await selecting;
     } catch (e) {
+      if (switchingRef.current === id) {
+        pendingPreview.current = null;
+        if (deferredLoadRef.current?.home) {
+          // Opened from a start screen: there's no earlier session to load, so back to it.
+          switchingRef.current = null;
+          deferredLoadRef.current = null;
+          showScreen(() => setNeedsProject(true));
+          throw e;
+        }
+      }
       // Still on the session it had (or a newer click's): load what's there.
-      if (switchingRef.current === id) pendingPreview.current = null;
       load();
       throw e;
     }
@@ -4718,6 +4765,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             key: latest.path,
             conversationId: latest.conversationId,
             title: latest.preview,
+            sessionLabel: latest.sessionLabel,
             path: latest.path,
             status: "ok",
             windowLabel: null,
@@ -4999,17 +5047,19 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const railProps = useStableProps<IconRailProps>({
     unread: unreadViews,
     // The mode whose list the sidebar shows stays lit, an open session's too.
-    current: settingsShown
-      ? "settings"
-      : homeKept
-        ? "home"
-        : playOn || playOpening
-          ? "play"
-          : homeShown
-            ? "home"
-            : needsProject && entryView === "code-home"
-              ? "new"
-              : sidebarView,
+    current: startingMode
+      ? startingMode
+      : settingsShown
+        ? "settings"
+        : homeKept
+          ? "home"
+          : playOn || playOpening
+            ? "play"
+            : homeShown
+              ? "home"
+              : needsProject && entryView === "code-home"
+                ? "new"
+                : sidebarView,
     onHome: showHome,
     newLabel: playOn ? NEW_LABEL.play : NEW_LABEL[sidebarView],
     onNewSession: () => {
@@ -5213,7 +5263,16 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         path={sessionDialog.path}
         title={sessionDialog.title}
         onClose={() => setSessionDialog(null)}
-        onDone={() => setHomeRefreshSignal((n) => n + 1)}
+        onDone={(title) => {
+          const path = sessionKey(sessionDialog.path);
+          forgetPreview(sessionDialog.path);
+          setState((s) =>
+            s?.sessionPath && sessionKey(s.sessionPath) === path
+              ? { ...s, sessionTitle: title, sessionLabel: title }
+              : s,
+          );
+          setHomeRefreshSignal((n) => n + 1);
+        }}
       />
     ) : (
       <DeleteSessionModal
@@ -5712,7 +5771,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         (workspaceMode === "code" && !goalHeader && headCwd && headProject ? (
           <button
             type="button"
-            className="sub trunc head-link"
+            className="sub head-link"
             title={
               formatWorkspaceTitle(
                 headProject,
@@ -6081,7 +6140,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                           key={openingDraft}
                           active={running || sending || kenWorking || openingLine !== null}
                           // Play's bubbles keep their time in their own foot: there the lane stays as air.
-                          folded={tailHasTimeLane && !playSkin}
+                          folded={tailHasTimeLane && !playSkin && !shownRunning && !shownKen}
                           {...workingLine}
                         />
                       )}
@@ -6125,6 +6184,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                     ? {
                         ...previewReadout,
                         modelName: previewName,
+                        heldCaption,
                         cwd: openingHead?.cwd,
                         ...openingHead?.git,
                       }

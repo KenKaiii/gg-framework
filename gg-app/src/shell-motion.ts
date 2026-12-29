@@ -1,0 +1,396 @@
+import { viewportScale } from "./motion-geometry";
+import { prefersReducedMotion } from "./transcript-motion";
+
+// The shell's own moves: the sidebar sliding in or out beside the panel, and a
+// side panel taking the whole room or giving it back. The new layout is
+// committed at once; each part then starts from where it was last seen.
+
+// Mirrored by scripts/motion-tokens.test.mjs: the side panel's slide (Studio.css).
+const DURATION_MS = 320;
+const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+const LATE_MS = 400;
+const TIMING: KeyframeAnimationOptions = { duration: DURATION_MS, easing: EASING };
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Parts that only change place: each keeps the edges it's aligned to. */
+const MARKS: readonly { sel: string; right?: boolean; top?: boolean }[] = [
+  { sel: ":is(.lstrip, .wtop) > .ghost" },
+  { sel: ":is(.lstrip, .wtop) > .head-keys" },
+  { sel: ".head-title, .wtitle" },
+  { sel: ".head-trail, .wtrail", right: true },
+  { sel: ".studio-aside-panel > .open-tabs" },
+  { sel: ".studio-aside-panel > .pv", top: true },
+];
+/** What the panel shows, for fading it without fading the panel: a faded box loses the blurs inside it. */
+const CHAT = [
+  ".studio-main > :is(.transcript-frame, .dock, .play-page)",
+  ".head-title, .wtitle",
+  ".head-trail, .wtrail",
+];
+const FADE_OUT: Keyframe[] = [{ opacity: 1 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }];
+const SCROLLERS = ".studio-main :is(.transcript, .picker-list)";
+
+interface Shot {
+  docked: boolean;
+  expanded: boolean;
+  asideOpen: boolean;
+  main: Box | null;
+  aside: Box | null;
+  marks: (Box | null)[];
+  /** How much of the list shows beside the rail, in px. */
+  list: number;
+  /** How solid the chat's grey is under the rail and list: 0 beside the list, 1 without it. */
+  shade: number;
+  radius: string;
+  asidePad: string;
+  scrollerPad: string;
+  chatScroll: number;
+  /** Moving the list to its other place resets these. */
+  listScroll: number;
+  focused: HTMLElement | null;
+  /** The hidden list's projects in the rail, and where: they leave with the rail they're in. */
+  strip: { el: HTMLElement; at: Box } | null;
+}
+
+export interface ShellMotion {
+  /** Just before the DOM changes: where everything is now, mid-move included. */
+  capture: (win: HTMLElement) => void;
+  /** Just after, before paint: move there from the captured places. */
+  play: (win: HTMLElement) => void;
+  cancel: () => void;
+}
+
+const part = (win: HTMLElement, sel: string): HTMLElement | null =>
+  win.querySelector<HTMLElement>(sel);
+const listOf = (win: HTMLElement): HTMLElement | null => part(win, ".side-host > *");
+const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
+const inFlow = (el: HTMLElement): boolean => getComputedStyle(el).position !== "absolute";
+
+export function createShellMotion(): ShellMotion {
+  let shot: Shot | null = null;
+  // The sidebar's move and the side panel's own can overlap: each ends its own.
+  const ends: { dock: (() => void) | null; panel: (() => void) | null } = {
+    dock: null,
+    panel: null,
+  };
+
+  const reader = (win: HTMLElement): ((el: HTMLElement | null) => Box | null) => {
+    const scale = viewportScale(win, win.getBoundingClientRect());
+    return (el) => {
+      if (!el?.getClientRects().length) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        left: r.left / scale,
+        top: r.top / scale,
+        right: r.right / scale,
+        bottom: r.bottom / scale,
+      };
+    };
+  };
+  const shadeOf = (win: HTMLElement): number =>
+    win.dataset.shellDock
+      ? Number(getComputedStyle(part(win, ".shell-shade") ?? win).opacity)
+      : win.dataset.layout === "open"
+        ? 0
+        : 1;
+
+  const read = (win: HTMLElement): Shot => {
+    const box = reader(win);
+    const main = part(win, ".studio-main");
+    const list = listOf(win);
+    const listBox = box(list);
+    const docked = win.dataset.layout === "open";
+    const edge = box(docked ? part(win, ".lcol .rail") : part(win, ".peek-clip"));
+    const railEdge = docked ? edge?.right : edge?.left;
+    const panel = part(win, ".studio-aside-panel");
+    const scroller = part(win, SCROLLERS);
+    const active = document.activeElement;
+    const strip = part(win, ".rail > .proj-strip");
+    const stripBox = box(strip);
+    return {
+      docked,
+      expanded: win.hasAttribute("data-expanded"),
+      asideOpen: part(win, ".studio-aside")?.hasAttribute("data-open") ?? false,
+      main: box(main),
+      aside: box(part(win, ".studio-aside")),
+      marks: MARKS.map(({ sel }) => box(part(win, sel))),
+      list:
+        listBox && railEdge !== undefined
+          ? Math.min(listBox.right - listBox.left, Math.max(0, listBox.right - railEdge))
+          : 0,
+      shade: shadeOf(win),
+      radius: main ? getComputedStyle(main).borderTopLeftRadius : "0px",
+      asidePad: panel ? getComputedStyle(panel).paddingLeft : "0px",
+      scrollerPad: scroller ? getComputedStyle(scroller).paddingTop : "",
+      chatScroll: scroller?.scrollTop ?? 0,
+      listScroll: list?.querySelector(".side-scroll")?.scrollTop ?? 0,
+      focused: active instanceof HTMLElement && list?.contains(active) ? active : null,
+      strip: strip && stripBox ? { el: strip, at: stripBox } : null,
+    };
+  };
+
+  /** Run one move: `data-shell-<kind>` is on for as long as its animations are. */
+  const run = (
+    win: HTMLElement,
+    kind: "dock" | "panel",
+    name: string,
+    begin: (add: (el: Element | null, frames: Keyframe[]) => void) => void,
+    undo?: () => void,
+  ): void => {
+    const attr = `data-shell-${kind}`;
+    const flights: Animation[] = [];
+    win.setAttribute(attr, name);
+    begin((el, frames) => {
+      if (el) flights.push(el.animate(frames, TIMING));
+    });
+    let frame = 0;
+    let late = 0;
+    const end = (): void => {
+      if (ends[kind] !== end) return;
+      ends[kind] = null;
+      cancelAnimationFrame(frame);
+      window.clearTimeout(late);
+      const scroller = part(win, SCROLLERS);
+      const top = scroller?.scrollTop ?? 0;
+      // Settled with every transition still off, so none starts from where the move ended.
+      win.setAttribute(attr, "end");
+      for (const flight of flights) flight.cancel();
+      undo?.();
+      for (const el of [part(win, ".peek"), part(win, ".studio-aside")])
+        if (el) void getComputedStyle(el).width;
+      if (scroller) scroller.scrollTop = top;
+      win.removeAttribute(attr);
+    };
+    ends[kind] = end;
+    const clock = flights[0];
+    if (!clock) return end();
+    clock.onfinish = end;
+    // The frame that paints the new layout is the slow one: hold still through it,
+    // or the move's first step is a leap.
+    for (const flight of flights) flight.pause();
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        for (const flight of flights) flight.play();
+      });
+    });
+    // A window hidden mid-move draws no frames.
+    late = window.setTimeout(end, DURATION_MS + LATE_MS);
+  };
+
+  const playDock = (win: HTMLElement, from: Shot, to: Shot): void => {
+    const box = reader(win);
+    const main = part(win, ".studio-main");
+    const aside = part(win, ".studio-aside");
+    const panel = part(win, ".studio-aside-panel");
+    const scroller = part(win, SCROLLERS);
+    const list = box(listOf(win));
+    const fullList = list ? list.right - list.left : 0;
+    const railBox = box(part(win, ".rail"));
+    const rail = railBox ? railBox.right : 0;
+    const items = [
+      { el: main, was: from.main, is: to.main },
+      { el: aside, was: from.aside, is: to.aside },
+    ].flatMap(({ el, was, is }) => (el && was && is && inFlow(el) ? [{ el, was, is }] : []));
+    const fit = from.asideOpen && to.asideOpen;
+    // Its own node, already out of React's hands, so its canvases keep their picture.
+    const strip = from.strip && !from.strip.el.isConnected ? from.strip : null;
+    run(
+      win,
+      "dock",
+      to.docked ? "show" : "hide",
+      (add) => {
+        add(part(win, ".shell-shade"), [
+          { width: px(rail + from.list), opacity: from.shade },
+          { width: px(rail + (to.docked ? fullList : 0)), opacity: to.docked ? 0 : 1 },
+        ]);
+        if (fit) aside?.setAttribute("data-fit", "");
+        if (strip) {
+          strip.el.inert = true;
+          Object.assign(strip.el.style, {
+            position: "absolute",
+            left: px(strip.at.left),
+            top: px(strip.at.top),
+            animation: "none",
+          });
+          win.append(strip.el);
+          add(strip.el, FADE_OUT);
+        }
+        if (to.docked)
+          add(part(win, ".side-slot"), [{ width: px(from.list) }, { width: px(fullList) }]);
+        else
+          add(part(win, ".peek"), [
+            { transform: `translateX(${px(from.list - fullList)})` },
+            { transform: `translateX(${px(-fullList)})` },
+          ]);
+        // What the list has given up of its room so far already moved the panel's edge.
+        const given = to.docked ? fullList - from.list : 0;
+        items.forEach(({ el, was, is }, i) => {
+          const left = i === 0 ? was.left - is.left + given : 0;
+          const right = i === items.length - 1 ? is.right - was.right : 0;
+          add(el, [
+            {
+              margin: [was.top - is.top, right, is.bottom - was.bottom, left].map(px).join(" "),
+            },
+            { margin: "0px" },
+          ]);
+        });
+        if (from.radius !== to.radius)
+          add(main, [{ borderRadius: from.radius }, { borderRadius: to.radius }]);
+        if (panel && from.asidePad !== to.asidePad)
+          add(panel, [{ paddingLeft: from.asidePad }, { paddingLeft: to.asidePad }]);
+        if (scroller && from.scrollerPad && from.scrollerPad !== to.scrollerPad)
+          add(scroller, [{ paddingTop: from.scrollerPad }, { paddingTop: to.scrollerPad }]);
+        moveMarks(win, from, add);
+      },
+      () => {
+        aside?.removeAttribute("data-fit");
+        strip?.el.remove();
+      },
+    );
+  };
+
+  /** Read with everything else already at its start, so a part that rides on a moving one isn't moved twice. */
+  const moveMarks = (
+    win: HTMLElement,
+    from: Shot,
+    add: (el: Element | null, frames: Keyframe[]) => void,
+  ): void => {
+    const box = reader(win);
+    const moves = MARKS.map(({ sel, right, top }, i) => {
+      const el = part(win, sel);
+      const was = from.marks[i];
+      const is = box(el);
+      if (!el || !was || !is) return null;
+      const x = right ? was.right - is.right : was.left - is.left;
+      const y = top ? was.top - is.top : (was.top + was.bottom - is.top - is.bottom) / 2;
+      return Math.abs(x) < 0.5 && Math.abs(y) < 0.5 ? null : { el, x, y };
+    });
+    for (const move of moves)
+      if (move)
+        add(move.el, [{ translate: `${px(move.x)} ${px(move.y)}` }, { translate: "0px 0px" }]);
+  };
+
+  const playPanel = (win: HTMLElement, from: Shot, to: Shot): void => {
+    const main = part(win, ".studio-main");
+    const aside = part(win, ".studio-aside");
+    const body = reader(win)(part(win, ".wbody"));
+    if (!main || !aside || !body || !from.aside) {
+      win.removeAttribute("data-shell-panel");
+      return;
+    }
+    const was = from.aside;
+    /** Hold one of the two at a size while the other takes the room. */
+    const hold = (el: HTMLElement, at: Box): void => {
+      Object.assign(el.style, {
+        left: px(at.left - body.left),
+        top: px(at.top - body.top),
+        width: px(at.right - at.left),
+        height: px(at.bottom - at.top),
+      });
+    };
+    const release = (el: HTMLElement) => (): void => {
+      for (const key of ["left", "top", "width", "height"]) el.style.removeProperty(key);
+    };
+    const chat = CHAT.flatMap((sel) => [...win.querySelectorAll<HTMLElement>(sel)]);
+    /** The chat keeps its size and is cut at the side panel's edge, wherever that is. */
+    const cutAt = (at: Box, edge: number, radius: string): Keyframe => ({
+      clipPath: `inset(0px ${px(Math.max(0, at.right - edge))} 0px 0px round ${radius})`,
+    });
+    if (to.expanded && from.main && to.aside) {
+      const { left } = to.aside;
+      hold(main, from.main);
+      run(
+        win,
+        "panel",
+        "expand",
+        (add) => {
+          add(aside, [{ marginLeft: px(was.left - left) }, { marginLeft: "0px" }]);
+          if (from.main)
+            add(main, [
+              cutAt(from.main, was.left, from.radius),
+              cutAt(from.main, left, from.radius),
+            ]);
+          for (const el of chat) add(el, FADE_OUT);
+          moveMarks(win, from, add);
+        },
+        release(main),
+      );
+    } else if (to.asideOpen && to.aside) {
+      const is = to.aside;
+      run(win, "panel", "collapse", (add) => {
+        add(aside, [
+          { marginLeft: px(was.left - is.left), width: px(was.right - was.left) },
+          { marginLeft: "0px", width: px(is.right - is.left) },
+        ]);
+        if (to.main)
+          add(main, [cutAt(to.main, was.left, to.radius), cutAt(to.main, is.left, to.radius)]);
+        for (const el of chat) add(el, [{ opacity: 0 }, { opacity: 1 }]);
+        moveMarks(win, from, add);
+      });
+    } else {
+      hold(aside, was);
+      run(
+        win,
+        "panel",
+        "reveal",
+        (add) => {
+          add(main, [{ backgroundColor: "transparent" }, {}]);
+          for (const el of chat) add(el, [{ opacity: 0 }, { opacity: 1 }]);
+        },
+        release(aside),
+      );
+    }
+  };
+
+  const cancel = (): void => {
+    ends.dock?.();
+    ends.panel?.();
+  };
+  return {
+    cancel,
+    capture(win) {
+      shot = read(win);
+    },
+    play(win) {
+      const from = shot;
+      shot = null;
+      if (!from) return;
+      const docking = from.docked !== (win.dataset.layout === "open");
+      if (docking) {
+        ends.dock?.();
+        const list = listOf(win);
+        const scroll = list?.querySelector(".side-scroll");
+        if (scroll) scroll.scrollTop = from.listScroll;
+        if (from.focused && list?.contains(from.focused) && !from.focused.closest("[inert]"))
+          from.focused.focus({ preventScroll: true });
+      }
+      const expanding = from.expanded !== win.hasAttribute("data-expanded");
+      if (expanding) ends.panel?.();
+      if (
+        (!docking && !expanding) ||
+        typeof win.animate !== "function" ||
+        document.hidden ||
+        prefersReducedMotion() ||
+        // A window crossing a breakpoint under the pointer just follows it.
+        document.documentElement.hasAttribute("data-resizing")
+      )
+        return;
+      // The side panel's own slide would have it still at its old width here.
+      if (expanding) win.setAttribute("data-shell-panel", "wait");
+      const to = read(win);
+      if (docking) {
+        playDock(win, from, to);
+        // Measuring wrapped the chat at its new width, which can scroll it; it's back at the old one.
+        const scroller = part(win, SCROLLERS);
+        if (scroller) scroller.scrollTop = from.chatScroll;
+      }
+      if (expanding) playPanel(win, from, to);
+    },
+  };
+}

@@ -70,12 +70,10 @@ import {
   AuthStorage,
   dualAuthProvider,
   discoverLocalModels,
-  findProbedModel,
   isLocalModelId,
   formatLocalModelId,
   parseLocalModelId,
   probeEndpoint,
-  ollamaServedContext,
   resolveClaudeCodeBinary,
   toModelInfo as localModelInfo,
   type LocalEndpoint,
@@ -367,6 +365,7 @@ import {
   type FixAllLaunchRequest,
   type FixAllRunner,
 } from "./app-sidecar/fix-all-runner.js";
+import { createServedContextLearner, withServedContexts } from "./app-sidecar/served-contexts.js";
 
 /** Limit for re-reading git state in the background when git missed the usual 2 s. */
 const SLOW_GIT_READ_TIMEOUT_MS = 15_000;
@@ -1380,9 +1379,11 @@ async function main(): Promise<void> {
         // Read after the transcript: the run may have finished while it loaded.
         const snapshot = progress?.();
         const readout = liveReadout?.() ?? source.readout;
+        const sessionLabel = source.getSessionLabel?.();
         const secrets = environmentSecrets(process.env);
         daemonJson(res, 200, {
           history,
+          sessionLabel: sessionLabel && redactValue(sessionLabel, { secrets }),
           readout: readout && redactValue(readout, { secrets }),
           progress: snapshot && redactValue(snapshot, { secrets }),
         });
@@ -2116,6 +2117,8 @@ async function createSession(
   const gateRiskyStep = riskyGate?.wrap;
 
   let abort = new AbortController();
+  const prepareModel = (modelId: string, signal?: AbortSignal): Promise<void> =>
+    ensureServedContext(modelId, signal);
   const baseSessionOptions = {
     provider,
     model,
@@ -2131,6 +2134,7 @@ async function createSession(
     // window (project picker, session list) — whenever a resumed session was
     // over the context threshold. First prompt compacts instead, with UI events.
     deferLoadCompaction: true,
+    prepareModel,
     // Refuse a branch switch in a checkout another window also uses.
     getCheckoutSharers: async (root: string) =>
       describeOtherWindows(await otherWindowsOnCheckout(root, opts.id)),
@@ -2385,58 +2389,17 @@ async function createSession(
   // frame when it lands.
   let localProbes: LocalEndpointProbe[] = [];
 
-  // Context Ollama served each model with, learned when it was last loaded
-  // ("<endpointId>/<rawId>"). A model Ollama has since unloaded keeps its size.
-  const servedContexts = new Map<string, number>();
-
-  function withServedContexts(probe: LocalEndpointProbe): LocalEndpointProbe {
-    if (probe.endpoint.kind !== "ollama") return probe;
-    return {
-      ...probe,
-      models: probe.models.map((m) => {
-        const served = servedContexts.get(`${m.endpointId}/${m.rawId}`);
-        return served === undefined || m.contextWindowKnown
-          ? m
-          : { ...m, contextWindow: served, contextWindowKnown: true };
-      }),
-    };
-  }
-
-  /**
-   * Learn the context an Ollama model really runs with and use it everywhere.
-   * `load` (on an explicit pick) loads the model first; after a run it's
-   * already loaded and `/api/ps` alone answers.
-   */
-  async function learnServedContext(modelId: string, load: boolean): Promise<void> {
-    const parsed = parseLocalModelId(modelId);
-    const probe = localProbes.find((p) => p.endpoint.id === parsed?.endpointId);
-    if (!parsed || !probe || probe.endpoint.kind !== "ollama") return;
-    const served = await ollamaServedContext(probe.endpoint, parsed.rawId, { load });
-    if (served === undefined) return;
-    const known = probe.models.find((m) => m.rawId === parsed.rawId);
-    if (known?.contextWindowKnown && known.contextWindow === served) return;
-    servedContexts.set(`${parsed.endpointId}/${parsed.rawId}`, served);
-    localProbes = localProbes.map((p) =>
-      p.endpoint.id !== parsed.endpointId
-        ? p
-        : {
-            ...p,
-            models: p.models.map((m) =>
-              m.rawId === parsed.rawId
-                ? { ...m, contextWindow: served, contextWindowKnown: true }
-                : m,
-            ),
-          },
-    );
-    const updated = findProbedModel(localProbes, modelId);
-    if (updated) registerRuntimeModels([localModelInfo(updated.model, updated.endpoint)]);
-    log("INFO", "app-sidecar", "learned served context", {
-      model: modelId,
-      contextWindow: String(served),
-    });
-    broadcast("extras", footerExtras());
-    broadcast("models_change", { local: localStatePayload() });
-  }
+  const { learn: learnServedContext, ensure: ensureServedContext } = createServedContextLearner({
+    probes: () => localProbes,
+    setProbes: (probes) => {
+      localProbes = probes;
+    },
+    scanned: () => initialLocalScan,
+    onLearned: () => {
+      broadcast("extras", footerExtras());
+      broadcast("models_change", { local: localStatePayload() });
+    },
+  });
 
   async function scanLocalModels(force: boolean): Promise<LocalEndpointProbe[]> {
     const endpoints = await listAllEndpoints();
@@ -2881,7 +2844,11 @@ async function createSession(
       broadcastError(
         "error",
         "empty response",
-        new Error("The model returned an empty response after retries — try sending again."),
+        new Error(
+          d.outputLimit
+            ? "The model used up its whole reply on thinking and never got to an answer. Set a lower reasoning level, then send again."
+            : "The model returned an empty response after retries — try sending again.",
+        ),
       );
       return;
     }
@@ -3187,6 +3154,7 @@ async function createSession(
       allowedTools: KEN_ALLOWED_TOOLS,
       transient: true,
       signal: kenAbort.signal,
+      prepareModel,
       // Ken belongs to THIS window, so its window is where an MCP prompt
       // should appear. Passing the bridge also keeps every session in the
       // daemon uniformly interactive, which is what lets them share ONE pooled
@@ -3266,6 +3234,7 @@ async function createSession(
       allowedTools: KEN_ALLOWED_TOOLS,
       transient: true,
       signal: kenAutoAbort.signal,
+      prepareModel,
       // Same as Ken chat: this reviewer belongs to a window, so route prompts
       // there, and keep the daemon's sessions uniformly interactive so they
       // share one pooled MCP connection.

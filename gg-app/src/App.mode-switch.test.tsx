@@ -361,6 +361,26 @@ describe("going back to a mode", () => {
     expect(keys.every((b) => b.isConnected)).toBe(true);
   });
 
+  // Regression: from Home, the sidebar showed the open Code session's list until the chat came in.
+  it("lights the picked mode and shows its list at once, and goes back if it can't open", async () => {
+    openCodeSession();
+    render(<App />);
+    await sessionLoaded();
+    let fail!: (error: Error) => void;
+    vi.spyOn(agent, "selectWorkspace").mockImplementation(
+      () => new Promise((_, reject) => (fail = reject)),
+    );
+    fireEvent.click(rail("GG Home"));
+    await waitFor(() => expect(rail("GG Home").getAttribute("aria-current")).toBe("true"));
+
+    fireEvent.click(rail("Chat"));
+    expect(rail("Chat").getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("navigation", { name: "Sessions" }).textContent).toContain("Chats");
+    await waitFor(() => expect(fail).toBeTypeOf("function"));
+    await act(async () => fail(new Error("disk on fire")));
+    await waitFor(() => expect(rail("GG Home").getAttribute("aria-current")).toBe("true"));
+  });
+
   // Regression: Chat on the rail started a new chat instead of the one left for Code.
   it("reopens the chat this window was last in, not a new one", async () => {
     const state = openCodeSession("chat", "/s/chat.jsonl");

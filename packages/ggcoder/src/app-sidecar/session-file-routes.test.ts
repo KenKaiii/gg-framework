@@ -84,6 +84,7 @@ describe("session file routes", () => {
     expect(res).toEqual({ status: 200, body: { title: "Voice mode" } });
     const listed = await listRecentSessions(projectDir, 5, path.join(agentDir, "sessions"));
     expect(listed[0]?.preview).toBe("Voice mode");
+    expect(listed[0]?.sessionLabel).toBe("Voice mode");
   });
 
   it("renames an open session through the session itself", async () => {

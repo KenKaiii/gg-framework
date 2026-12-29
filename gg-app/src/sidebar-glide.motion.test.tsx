@@ -13,10 +13,15 @@ interface Made {
 }
 
 let made: Made[] = [];
+/** The closing group has reached no height (its rows go right after). */
+let shut = false;
+let zoom = 1;
 const ROW = 30;
 
 beforeEach(() => {
   made = [];
+  shut = false;
+  zoom = 1;
   HTMLElement.prototype.animate = function (this: HTMLElement, keyframes, options) {
     const a = {
       el: this,
@@ -29,14 +34,15 @@ beforeEach(() => {
     made.push(a);
     return a as unknown as Animation;
   };
-  // Each glide item sits one row under the one before it; a shutting group takes no room.
+  // Each glide item sits one row under the one before it; a shutting group's rows until it's shut,
+  // and an opening one's not yet.
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     const all = [...document.querySelectorAll("[data-glide]:not([data-ghost])")].filter(
-      (el) => !el.closest('[data-folding="closing"]'),
+      (el) => !el.closest(shut ? "[data-folding]" : '[data-folding="opening"]'),
     );
     const i = all.indexOf(this);
-    const top = this.dataset.glide ? i * ROW : 0;
-    return { top, left: 0, width: 200, height: ROW, right: 200, bottom: top + ROW } as DOMRect;
+    const top = this.dataset.glide ? i * ROW * zoom : 0;
+    return new DOMRect(0, top, 200 * zoom, ROW * zoom);
   };
 });
 afterEach(() => {
@@ -47,7 +53,7 @@ function List({ rows, open = true }: { rows: string[]; open?: boolean }): React.
   const ref = useRef<HTMLDivElement>(null);
   useSidebarGlide(ref, true);
   return (
-    <div ref={ref}>
+    <div ref={ref} style={{ boxSizing: "border-box", width: 200 }}>
       <FoldGroup open={open} id="g">
         {rows
           .filter((r) => r.startsWith("in"))
@@ -74,8 +80,23 @@ describe("sidebar glide with folds and exits", () => {
     expect(glided()).toEqual([]);
     expect(made.filter((a) => a.el.hasAttribute("data-ghost"))).toEqual([]);
     // The fold ends: the list takes its new layout as is.
+    shut = true;
     act(() => made.filter((a) => a.el.id === "g").forEach((a) => a.onfinish?.()));
     rerender(<List rows={[...rows]} open={false} />);
+    expect(glided()).toEqual([]);
+  });
+
+  // Regression: a project folding shut as its last session moved to Recents dropped the list a row at once.
+  it("still glides what else moved as a fold starts, and leaves the rest of the fold alone", () => {
+    const { rerender } = render(<List rows={["in1", "a", "b"]} />);
+    rerender(<List rows={["in1", "new", "a", "b"]} open={false} />);
+    expect(glided().map((a) => [a.el.dataset.glide, a.keyframes[0].transform])).toEqual([
+      ["a", `translateY(${-ROW}px)`],
+      ["b", `translateY(${-ROW}px)`],
+      ["new", undefined],
+    ]);
+    made = [];
+    rerender(<List rows={["in1", "a", "b"]} open={false} />);
     expect(glided()).toEqual([]);
   });
 
@@ -88,6 +109,19 @@ describe("sidebar glide with folds and exits", () => {
     const move = glided().find((a) => a.el.dataset.glide === "c");
     expect(move?.keyframes[0]).toEqual({ transform: `translateY(${ROW}px)` });
     expect(move?.options).toMatchObject({ delay: 90, fill: "backwards" });
+  });
+
+  it("keeps glides and exits in layout pixels across a zoom change", () => {
+    const rows = ["a", "b", "c"];
+    const { rerender } = render(<List rows={rows} />);
+    zoom = 1.5;
+    rerender(<List rows={rows} />);
+    expect(glided()).toEqual([]);
+    rerender(<List rows={["a", "c"]} />);
+    const ghost = made.find((a) => a.el.hasAttribute("data-ghost"))!.el;
+    expect(ghost.style.top).toBe(`${ROW}px`);
+    expect(ghost.style.width).toBe("200px");
+    expect(glided()[0].keyframes[0].transform).toBe(`translateY(${ROW}px)`);
   });
 
   it("glides at once when nothing left", () => {

@@ -3075,6 +3075,68 @@ describe("agentLoop truncation handling", () => {
     expect(messages.filter((m) => m.role === "assistant")).toEqual([]);
   });
 
+  const thinkingOnly = () =>
+    ({
+      ...mockStopResult("", "max_tokens"),
+      response: Promise.resolve({
+        ...makeResponse("", "max_tokens"),
+        message: {
+          role: "assistant" as const,
+          content: [{ type: "thinking" as const, text: "hmm" }],
+        },
+      }),
+    }) as unknown as ReturnType<typeof stream>;
+
+  it.each([
+    ["local", ["high", "low", "high"]],
+    ["anthropic", ["high", "high", "high"]],
+  ] as const)(
+    "asks %s for shorter reasoning after it used the whole output limit (#206)",
+    async (provider, efforts) => {
+      mockStream
+        .mockReset()
+        .mockReturnValueOnce(thinkingOnly())
+        .mockReturnValueOnce(
+          mockToolCallResult("echo", { inputTokens: 1, outputTokens: 1 }) as unknown as ReturnType<
+            typeof stream
+          >,
+        )
+        .mockReturnValueOnce(mockOkResult("Done.") as unknown as ReturnType<typeof stream>);
+      const echo: AgentTool = {
+        name: "echo",
+        description: "echo",
+        parameters: z.object({}),
+        execute: vi.fn().mockResolvedValue("ok"),
+      };
+      const messages: Message[] = [{ role: "user", content: "go" }];
+      const { events } = await collectLoop(messages, {
+        provider,
+        model: "test",
+        thinking: "high",
+        tools: [echo],
+      });
+
+      // The user's level comes back once the model has replied.
+      expect(mockStream.mock.calls.map(([request]) => request.thinking)).toEqual(efforts);
+      expect(truncatedEvents(events)).toEqual([]);
+      const hints = messages.filter((m) => m.provenance?.kind === "continuation");
+      expect(hints).toHaveLength(1);
+      expect(hints[0]).toMatchObject({ role: "user", provenance: { visibility: "hidden" } });
+    },
+  );
+
+  it("says the output limit was the cause when every retry only reasoned (#206)", async () => {
+    mockStream.mockReset().mockImplementation(thinkingOnly);
+    const messages: Message[] = [{ role: "user", content: "go" }];
+    const { events } = await collectLoop(messages, { provider: "local", model: "test" });
+
+    expect(truncatedEvents(events)).toEqual([
+      { type: "truncated", reason: "empty_response", continued: false, outputLimit: true },
+    ]);
+    expect(messages.filter((m) => m.role === "assistant")).toEqual([]);
+    expect(messages.filter((m) => m.provenance?.kind === "continuation")).toHaveLength(1);
+  });
+
   it("terminates on exhausted empty responses even with a tool_use stop reason", async () => {
     // Degenerate edge: empty content but stopReason "tool_use". Must still hit
     // the terminal branch — falling into the tool path would push an unpaired

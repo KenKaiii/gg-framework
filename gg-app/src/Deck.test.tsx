@@ -332,6 +332,26 @@ describe("Deck — the model picker", () => {
 });
 
 describe("Deck — the model key", () => {
+  it("holds the model key in place across a cold selection without showing stale values", () => {
+    const { container, rerender } = render(<Deck {...props} />);
+    const key = container.querySelector<HTMLElement>(".model-key")!;
+    const mark = key.querySelector(".pmark")!;
+    const ring = screen.getByRole("meter", { name: "Context" });
+    vi.spyOn(key, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 0, 140, 24));
+    vi.spyOn(ring, "getBoundingClientRect").mockReturnValue(new DOMRect(244, 0, 12, 12));
+    rerender(<Deck {...props} models={[{ id: "m", provider: "anthropic", name: "Live model" }]} />);
+    rerender(<Deck {...props} state={null} hydrated={false} context={null} />);
+    expect(key.style.width).toBe("140px");
+    expect(key.style.marginInlineEnd).toBe("16px");
+    expect(key.textContent).toBe("Model");
+    expect(key.querySelector(".pmark")).toBe(mark);
+    expect(ring.isConnected).toBe(false);
+    rerender(<Deck {...props} />);
+    expect(key.style.width).toBe("");
+    expect(key.style.marginInlineEnd).toBe("");
+    expect(key.querySelector(".pmark")).toBe(mark);
+  });
+
   it("shows the reasoning level as a gauge and a word in its colour", () => {
     const levelled = {
       ...state,

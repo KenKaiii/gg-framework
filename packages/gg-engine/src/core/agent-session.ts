@@ -87,6 +87,8 @@ import {
 import {
   SessionManager,
   type SessionHeader,
+  labelEntry,
+  latestSessionLabel,
   messageTime,
   processIsAlive,
   stampMessage,
@@ -452,6 +454,11 @@ export interface AgentSessionOptions {
    */
   deferLoadCompaction?: boolean;
   /**
+   * Awaited before each API run sizes its context, so a host can correct the
+   * model's registered limits first (a cold local model's are a guess).
+   */
+  prepareModel?: (modelId: string, signal?: AbortSignal) => Promise<void>;
+  /**
    * Plan-mode callbacks. When provided, the `enter_plan`/`exit_plan` tools are
    * registered and the session manages plan-mode restrictions + system-prompt
    * rebuilds. Hosts (e.g. the gg-app sidecar) use these to surface plan-mode
@@ -607,6 +614,7 @@ export interface AgentSessionState {
   sessionId: string;
   conversationId: string;
   sessionPath: string;
+  sessionLabel?: string;
   messageCount: number;
   planMode: boolean;
   supportsVideo: boolean;
@@ -930,7 +938,6 @@ export class AgentSession {
   /** The branch and checkout this conversation is on (core/checkout-record.ts). */
   private checkoutRecord: CheckoutRecord | null = null;
   private baseUrl?: string;
-  private maxTokens: number;
   private thinkingLevel?: ThinkingLevel;
   private readonly thinkingDisplay?: "summarized" | "omitted";
   private customSystemPrompt?: string;
@@ -971,6 +978,7 @@ export class AgentSession {
   private conversationId = "";
   /** Original user-authored prompt, retained when internal messages replace history. */
   private sessionPreview = "";
+  private sessionLabel?: string;
   /** Runtime conversation identity for provider transport headers. Transient
    *  children need one even though they intentionally have no persisted session. */
   private transportSessionId = crypto.randomUUID();
@@ -1017,7 +1025,6 @@ export class AgentSession {
     this.model = options.model;
     this.cwd = options.cwd;
     this.baseUrl = options.baseUrl;
-    this.maxTokens = this.resolveMaxTokens(options.model);
     this.thinkingLevel = options.thinkingLevel ?? getRequiredThinkingLevel(options.model);
     this.thinkingDisplay = options.thinkingDisplay;
     this.customSystemPrompt = options.systemPrompt;
@@ -1030,10 +1037,11 @@ export class AgentSession {
    * 256K) doesn't carry that cap to a smaller one (e.g. Opus's 128K) after a
    * model switch — that mismatch surfaces from the provider as
    * `max_tokens: 262144 > 128000, which is the maximum allowed …`. An explicit
-   * `maxTokens` override is honored but clamped to the model's ceiling.
+   * `maxTokens` override is honored but clamped to the model's ceiling. Read
+   * live: a local model's ceiling changes once its real context is known.
    */
-  private resolveMaxTokens(modelId: string): number {
-    const modelInfo = getModel(modelId);
+  private get maxTokens(): number {
+    const modelInfo = getModel(this.model);
     if (this.opts.maxTokens) {
       return modelInfo
         ? Math.min(this.opts.maxTokens, modelInfo.maxOutputTokens)
@@ -1937,7 +1945,7 @@ export class AgentSession {
       loopMessages = await this.prepareDynamicContext();
     }
     let sessionId = resume;
-    const title = this.sessionPreview?.trim().slice(0, 80);
+    const title = this.getSessionPreview().trim().slice(0, 80);
     const thinking =
       this.planModeRef.current || options.capThinking
         ? clampThinkingForPlanMode(this.thinkingLevel)
@@ -2245,7 +2253,9 @@ export class AgentSession {
     await this.adoptDeferredCheckpointBeforePrompt();
     const slash = await this.resolveSlashInput(content);
     if (slash?.kind === "template") {
-      // Prompt templates remain human-originated: the user invoked the command.
+      // Keep the invocation as the preview, not the expanded template sent to the model.
+      if (provenance.source === "human" && !this.sessionPreview)
+        this.sessionPreview = content.trim();
       const userMessage: Message = { role: "user", content: slash.fullPrompt, provenance };
       await this.announceNewLanguages();
       if (provenance.source === "human") await this.deliverUserShellContext();
@@ -3224,6 +3234,16 @@ export class AgentSession {
     // 401 handler must name the token that was actually rejected.
     let lastResolvedAccessToken = creds.accessToken;
 
+    try {
+      await this.opts.prepareModel?.(this.model, this.opts.signal);
+    } catch (err) {
+      log("WARN", "session", "prepareModel failed", {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    if (this.opts.signal?.aborted) return null;
+
     // Auto-compact if needed. This must happen after credential resolution so
     // OpenAI OAuth/Codex sessions use the Codex product context window instead
     // of the public API model window.
@@ -3652,11 +3672,6 @@ export class AgentSession {
     this.opts.provider = this.provider;
     this.opts.model = this.model;
     setEstimatorModel(model);
-    // maxTokens must follow the active model — it was frozen at the boot
-    // model's `maxOutputTokens` in the constructor, so without this a session
-    // booted on e.g. Kimi (256K) keeps sending that cap after switching to a
-    // smaller model (Opus 128K), which the provider rejects.
-    this.maxTokens = this.resolveMaxTokens(model);
     if (changed) this.preconnect();
     this.eventBus.emit("model_change", {
       provider: this.provider,
@@ -3784,6 +3799,7 @@ export class AgentSession {
     this.currentLeafId = loaded.header.leafId;
     this.setSessionPath(loaded.path, loaded.header);
     this.markers.restore(loaded.entries, loaded.header.leafId);
+    this.sessionLabel = latestSessionLabel(loaded.entries) ?? this.sessionLabel;
     this.checkoutRecord = latestCheckoutRecord(loaded.entries) ?? this.checkoutRecord;
     this.lastPersistedIndex = this.messages.length;
     this.providerContext = null;
@@ -3825,7 +3841,8 @@ export class AgentSession {
       parentSessionId,
       sourceFingerprint,
       retainedMessageCount: visibleRetainedCount(this.messages, result.retainedCount),
-      preview: this.sessionPreview || undefined,
+      preview: this.getSessionPreview() || undefined,
+      initialEntries: this.sessionLabel ? [labelEntry(this.sessionLabel)] : undefined,
     });
     this.sessionId = session.id;
     this.checkpointGeneration = session.header.generation ?? 0;
@@ -4269,6 +4286,7 @@ export class AgentSession {
       this.conversationId = "";
       this.checkpointGeneration = 0;
       this.sessionPreview = "";
+      this.sessionLabel = undefined;
     }
     // A fresh session drops any in-flight plan state so its prompt is clean.
     this.planModeRef.current = false;
@@ -4298,6 +4316,7 @@ export class AgentSession {
       this.conversationId = "";
       this.checkpointGeneration = 0;
       this.sessionPreview = "";
+      this.sessionLabel = undefined;
       this.setSessionPath("");
       this.lastPersistedIndex = this.messages.length;
     } else {
@@ -4378,9 +4397,13 @@ export class AgentSession {
     return this.sessionManager.listBranches(loaded.entries);
   }
 
-  /** The session's first user-authored prompt, or "" before there is one. */
+  /** The chosen name, otherwise the first prompt, or "" before there is one. */
   getSessionPreview(): string {
-    return this.sessionPreview;
+    return this.sessionLabel ?? this.sessionPreview;
+  }
+
+  getSessionLabel(): string | undefined {
+    return this.sessionLabel;
   }
 
   /**
@@ -4389,15 +4412,10 @@ export class AgentSession {
    * session writes later.
    */
   async renameSession(title: string): Promise<void> {
-    this.sessionPreview = title;
-    if (!this.sessionPath) return;
-    await this.sessionManager.appendEntry(this.sessionPath, {
-      type: "label",
-      id: crypto.randomUUID(),
-      parentId: null,
-      timestamp: new Date().toISOString(),
-      label: title,
-    });
+    if (this.sessionPath) {
+      await this.sessionManager.appendEntry(this.sessionPath, labelEntry(title), { strict: true });
+    }
+    this.sessionLabel = title;
   }
 
   /**
@@ -4560,6 +4578,7 @@ export class AgentSession {
       sessionId: this.sessionId,
       conversationId: this.conversationId,
       sessionPath: this.sessionPath,
+      sessionLabel: this.sessionLabel,
       messageCount: this.messages.length,
       planMode: this.planModeRef.current,
       supportsVideo: this.currentMedia().supportsVideo,
@@ -6231,7 +6250,8 @@ export class AgentSession {
       thinkingLevel: this.thinkingLevel ?? null,
       parentSessionId: continuingConversation ? this.sessionId : undefined,
       retainedMessageCount: continuingConversation ? 0 : undefined,
-      preview: this.sessionPreview || undefined,
+      preview: this.getSessionPreview() || undefined,
+      initialEntries: this.sessionLabel ? [labelEntry(this.sessionLabel)] : undefined,
     });
     this.sessionId = session.id;
     this.checkpointGeneration = session.header.generation ?? 0;
@@ -6297,14 +6317,6 @@ export class AgentSession {
     }
     this.checkpointGeneration = loaded.header.generation ?? 0;
     this.conversationId = loaded.header.conversationId ?? loaded.header.id;
-    const legacyLabel = [...loaded.entries]
-      .reverse()
-      .find((entry) => entry.type === "label")
-      ?.label.replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 80);
-    this.sessionPreview =
-      legacyLabel || loaded.header.preview || findUserSessionPrompt(loadedMessages);
     // Restore Ken's advisory turns (custom entries, not on the message branch) so
     // they reappear in the transcript and survive into the continuation file.
     // The leaf is passed so each marker also carries its FILE-order position,
@@ -6312,6 +6324,9 @@ export class AgentSession {
     // RecordedPosition).
     // Autopilot verdicts, app markers and turn metrics are restored the same way.
     this.markers.restore(loaded.entries, loaded.header.leafId);
+    this.sessionLabel = latestSessionLabel(loaded.entries);
+    this.sessionPreview =
+      loaded.header.preview || findUserSessionPrompt(loadedMessages, this.getAppMarkers());
     // A run that opened the journal and never closed it died mid-flight. Read
     // it here, before anything rewrites the file, and report it once the
     // transcript is in place.

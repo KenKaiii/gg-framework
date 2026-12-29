@@ -95,6 +95,8 @@ describe("SettingsScreen", () => {
     await renderScreen({ initialTab: "providers" });
 
     expect(heading()).toBe("AI Providers");
+    expect(await screen.findByText("providers page")).toBeTruthy();
+    expect(waiting()).toBe(false);
     expect(screen.getByRole("tab", { name: "AI Providers" }).getAttribute("aria-selected")).toBe(
       "true",
     );

@@ -196,6 +196,8 @@ export interface AgentTruncatedEvent {
   reason: "max_tokens" | "refusal" | "provider_error" | "empty_response";
   /** True when the loop injected a continuation and will keep going. */
   continued: boolean;
+  /** `empty_response` only: reasoning used the whole output limit, leaving no reply. */
+  outputLimit?: boolean;
 }
 
 export interface AgentRetryEvent {

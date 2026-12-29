@@ -16,6 +16,7 @@ import { Icon } from "./Icon";
 import { ProviderMark } from "./ProviderMark";
 import { modelDisplayName, shortModelName } from "./model-name";
 import { ModelPanel, type SecondAgent } from "./ModelPanel";
+import { viewportScale } from "./motion-geometry";
 import { FloatingSurface } from "./FloatingSurface";
 import { useAnchoredPopover } from "./popover";
 import { thinkingLabel } from "./thinking-display";
@@ -77,6 +78,7 @@ export interface DeckProps {
   preview?: Partial<NonNullable<HistoryPreview["readout"]>> &
     Partial<Pick<AgentState, "cwd" | "ggWorktreeOf" | "gitBranch" | "gitDirtyFileCount">> & {
       taskCount?: number;
+      heldCaption?: Pick<ModelOption, "name" | "provider" | "endpoint">;
     };
   /** The ⋯ keypad's keys; null leaves the ⋯ key off the rail. */
   menu: ReactNode | null;
@@ -346,12 +348,37 @@ function Rail({
     currentModel?.name ??
     (preview?.model === state?.model ? preview?.modelName : undefined) ??
     state?.model ??
-    "\u2026";
+    "Model";
   // A model that spends real money (Claude fast mode) says so on the rail, not
   // just in the picker, for as long as it's active.
   const modelBilling = currentModel?.billing;
   const paid = modelBilling?.paid === true;
   const usage = useSubscriptionUsage(state?.provider ?? "");
+  // Reserve the meters’ space without carrying their values or the previous model’s controls.
+  const keyRoom = useRef<{ width: number; after: number } | null>(null);
+  const missingModel = !hydrated && !state?.model;
+  const caption = missingModel ? preview?.heldCaption : undefined;
+  const hasContext = context !== null;
+  const level = state?.thinkingLevel;
+  useLayoutEffect(() => {
+    const button = modelKeyRef.current;
+    if (!button) return;
+    if (missingModel) {
+      const room = keyRoom.current;
+      if (!room) return;
+      button.style.width = `${room.width}px`;
+      button.style.marginInlineEnd = `${room.after}px`;
+      return () => {
+        button.style.removeProperty("width");
+        button.style.removeProperty("margin-inline-end");
+      };
+    }
+    const rect = button.getBoundingClientRect();
+    if (!rect.width) return;
+    const scale = viewportScale(button, rect);
+    const end = button.parentElement?.lastElementChild?.getBoundingClientRect().right ?? rect.right;
+    keyRoom.current = { width: rect.width / scale, after: Math.max(0, end - rect.right) / scale };
+  }, [modelKeyRef, missingModel, modelName, paid, level, hasContext, usage.snapshot]);
 
   return (
     <div className="deck-rail" aria-label="Readouts" inert={!hydrated}>
@@ -444,12 +471,11 @@ function Rail({
       <span className="deck-spacer" />
       <button
         ref={modelKeyRef}
-        style={!hydrated && !state?.model ? { visibility: "hidden" } : undefined}
         type="button"
         className="key rail-key model-key"
         aria-haspopup="dialog"
         title={[
-          state?.model ? modelName : "Model",
+          modelName,
           levels.length ? `Thinking ${thinkingLabel(state?.thinkingLevel).toLowerCase()}` : "",
           modelBilling?.detail ?? "",
           second
@@ -459,16 +485,20 @@ function Rail({
           .filter(Boolean)
           .join("\n")}
         data-tip="split"
-        aria-label={`Model ${modelName}${levels.length ? `, thinking ${thinkingLabel(state?.thinkingLevel)}` : ""}${paid ? `, ${modelBilling?.label}` : ""}. Change`}
+        aria-label={
+          state?.model
+            ? `Model ${modelName}${levels.length ? `, thinking ${thinkingLabel(state?.thinkingLevel)}` : ""}${paid ? `, ${modelBilling?.label}` : ""}. Change`
+            : "Model"
+        }
         data-paid={paid || undefined}
         data-think={levels.length > 0 ? thinkingKey(state?.thinkingLevel) : undefined}
         {...key("model")}
       >
         <ProviderMark
-          provider={currentModel?.provider ?? state?.provider ?? ""}
-          endpoint={currentModel?.endpoint}
+          provider={caption?.provider ?? currentModel?.provider ?? state?.provider ?? ""}
+          endpoint={caption?.endpoint ?? currentModel?.endpoint}
         />
-        <span className="well trunc">{shortModelName(modelName)}</span>
+        <span className="well trunc">{shortModelName(caption?.name ?? modelName)}</span>
         {levels.length > 0 && (
           <>
             <span className="model-gauge" aria-hidden="true">

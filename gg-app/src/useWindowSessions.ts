@@ -87,6 +87,7 @@ export interface SidebarSession {
   key: string;
   readout?: RecentSession["readout"];
   conversationId?: string;
+  sessionLabel?: string;
   title: string;
   /** The session file; null for a window that hasn't saved one yet. */
   path: string | null;
@@ -416,6 +417,7 @@ export function mergeSidebar(
         conversationId: s.conversationId,
         readout: s.readout,
         title: rowTitle(s),
+        sessionLabel: s.sessionLabel,
         path: s.path,
         status: savedStatus(s),
         windowLabel: null,
@@ -1210,6 +1212,7 @@ export function mergeModeSessions(
       conversationId: s.conversationId,
       readout: s.readout,
       title: rowTitle(s),
+      sessionLabel: s.sessionLabel,
       path: s.path,
       status: savedStatus(s),
       windowLabel: null,
