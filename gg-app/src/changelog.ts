@@ -22,6 +22,16 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.163.8",
+    date: "2026-12-29",
+    items: [
+      "Ever gone to click a chat and had it duck out from under you? I made `Recents` hold still while you move your pointer. Live and unread chats stay in sight, even past the first `8`.",
+      "Jump between sessions and you'll see the one you picked right away. I smoothed out the `sidebar` and `side panel` too, so you can slide them in and out without losing your place in a reply.",
+      "Call a chat what you like. I fixed `Rename` so your title sticks when you come back, even if you started with a slash command or a `Checklist` item.",
+      "More room for answers from `Ollama`. I made GG check how much your model can handle before it starts. If it spends the whole reply thinking, GG tries again and asks it to get straight to the answer.",
+    ],
+  },
+  {
     version: "0.163.7",
     date: "2026-12-29",
     items: [
