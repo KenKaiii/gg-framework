@@ -6,11 +6,13 @@ import path from "node:path";
 import { execFileSync, spawn, type ChildProcessByStdio } from "node:child_process";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { bundleFromSource } from "./test-support/source-bundle.js";
+import { keepAliveWhileOwnerLives } from "@kenkaiiii/gg-engine/internal/test-support/keep-alive.js";
 import { realpathNative } from "@kenkaiiii/gg-engine/internal/utils/git.js";
 import {
   APP_MARKER_CUSTOM_KIND,
+  processIsAlive,
   SessionManager,
 } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import { chatAgentSessionsDir, chatWorkspaceDir } from "./chat-agents/shared.js";
@@ -630,9 +632,14 @@ describe("leaving a session while a `!` command runs", () => {
       return opened.json.sessionId as string;
     };
     const session = await open();
+    await fs.writeFile(
+      path.join(tmpProject, "hold.cjs"),
+      `require('fs').writeFileSync('shell.pid', String(process.pid));
+${keepAliveWhileOwnerLives(daemon!.pid)}`,
+    );
     const run = await request("POST", "/shell/run", {
       session,
-      body: { id: "sh-1", command: 'node -e "setTimeout(() => {}, 60000)"', confirmed: true },
+      body: { id: "sh-1", command: "node hold.cjs", confirmed: true },
     });
     expect(run.status).toBe(202);
 
@@ -645,8 +652,25 @@ describe("leaving a session while a `!` command runs", () => {
         shell: expect.objectContaining({ runId: "sh-1", running: expect.anything() }),
       }),
     );
+    // A 202 can precede Node starting, and a cancel reply can precede it releasing the Windows cwd.
+    const pid = await vi.waitFor(
+      async () => {
+        const child = Number(await fs.readFile(path.join(tmpProject, "shell.pid"), "utf8"));
+        expect(child).toBeGreaterThan(0);
+        return child;
+      },
+      { timeout: 15_000 },
+    );
+    expect(processIsAlive(pid)).toBe(true);
+    const { frames } = await openEventStream(session);
     const stopped = await request("POST", "/shell/cancel", { session, body: { id: "sh-1" } });
     expect(stopped.json.cancelled).toBe(true);
+    await waitFor(() =>
+      frames.some(
+        ({ type, data }) => type === "shell_end" && data?.id === "sh-1" && data.cancelled === true,
+      ),
+    );
+    await waitFor(() => !processIsAlive(pid));
     await request("DELETE", `/session/${session}`);
   });
 });
