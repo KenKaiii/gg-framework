@@ -30,6 +30,7 @@ export type {
 } from "./embed-types.js";
 
 // Provider registry
+export { ProviderConnection } from "./utils/provider-fetch.js";
 export { providerRegistry } from "./provider-registry.js";
 export { PROVIDER_CACHE_CONTRACTS, providerCacheContract } from "./providers/cache-contract.js";
 export type { ProviderCacheContract, ProviderCaching } from "./providers/cache-contract.js";

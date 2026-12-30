@@ -3,6 +3,9 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PROVIDER_TRANSPORT_TIMEOUT_MS,
+  ProviderConnection,
+  providerFetch,
+  withBodyActivity,
   createProviderFetch,
   nodeUsesEnvProxy,
 } from "./provider-fetch.js";
@@ -60,6 +63,42 @@ afterEach(async () => {
   server = undefined;
 });
 
+describe("ProviderConnection", () => {
+  it("keeps a live shared stream and its pool intact across session renewals", async () => {
+    let finish!: () => void;
+    server = await serve((req, res) => {
+      if (req.url === "/active") {
+        finish = () => res.end("done");
+        res.write("running ");
+      } else {
+        res.end(String(req.socket.remotePort));
+      }
+    });
+    const { url } = server;
+    const connection = new ProviderConnection();
+    const active = await providerFetch(`${url}active`);
+    const port = async (fetch = providerFetch) => (await fetch(url)).text();
+    try {
+      expect(connection.fetch).toBeUndefined();
+      const shared = await port();
+      connection.renew();
+      const first = connection.fetch!;
+      expect(await port(first)).not.toBe(shared);
+      connection.renew();
+      await expect(first(url)).rejects.toMatchObject({ cause: { code: "UND_ERR_CLOSED" } });
+      const next = connection.fetch!;
+      expect(await port(next)).not.toBe(shared);
+      connection.dispose();
+      await expect(next(url)).rejects.toMatchObject({ cause: { code: "UND_ERR_CLOSED" } });
+      expect(await port()).toBe(shared);
+      finish();
+      expect(await active.text()).toBe("running done");
+    } finally {
+      connection.dispose();
+    }
+  });
+});
+
 describe("createProviderFetch", () => {
   it("applies its own header timeout instead of undici's default", async () => {
     server = await serve(lateHeaders(2_000));
@@ -112,7 +151,14 @@ describe("createProviderFetch", () => {
     });
     const form = new FormData();
     form.append("file", new File([new Uint8Array(1_000)], "clip.mp4", { type: "video/mp4" }));
-    await createProviderFetch(5_000)(server.url, { method: "POST", body: form });
+    const connection = new ProviderConnection();
+    connection.renew();
+    const upload = connection.fetch!;
+    await (await upload(server.url, { method: "POST", body: form })).text();
+    connection.dispose();
+    await expect(upload(server.url, { method: "POST", body: form })).rejects.toMatchObject({
+      cause: { code: expect.stringMatching(/^UND_ERR_(CLOSED|DESTROYED)$/) },
+    });
     expect(received.type).toMatch(/^multipart\/form-data; boundary=/);
     expect(received.bytes).toBeGreaterThan(1_000);
   });
@@ -133,7 +179,7 @@ describe("createProviderFetch", () => {
     const client = new OpenAI({
       apiKey: "test",
       baseURL: `${server.url}v1`,
-      fetch: createProviderFetch(5_000),
+      fetch: withBodyActivity(createProviderFetch(5_000), vi.fn()),
     });
     const file = await toFile(new Uint8Array(1_000), "clip.mp4", { type: "video/mp4" });
     await client.files.create({ file, purpose: "user_data" });
@@ -196,7 +242,6 @@ describe("createProviderFetch", () => {
 
 describe("withBodyActivity", () => {
   it("reports every SSE body chunk (pings included) and passes bytes through", async () => {
-    const { withBodyActivity } = await import("./provider-fetch.js");
     const sse = 'event: ping\ndata: {"type":"ping"}\n\n';
     const body = new ReadableStream<Uint8Array>({
       start(c) {
@@ -215,7 +260,6 @@ describe("withBodyActivity", () => {
   });
 
   it("leaves non-SSE responses untouched", async () => {
-    const { withBodyActivity } = await import("./provider-fetch.js");
     const original = new Response("{}", { headers: { "content-type": "application/json" } });
     let hits = 0;
     const res = await withBodyActivity(

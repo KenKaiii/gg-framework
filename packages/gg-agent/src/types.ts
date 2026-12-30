@@ -8,6 +8,7 @@ import type {
   ToolResultContent,
   Usage,
   StreamOptions,
+  ProviderConnection,
 } from "@kenkaiiii/gg-ai";
 import type { StreamRulesConfig } from "./stream-rules.js";
 
@@ -389,6 +390,8 @@ export interface AgentOptions {
   providerOptions?: StreamOptions["providerOptions"];
   /** Custom fetch implementation forwarded to the provider transport. */
   fetch?: StreamOptions["fetch"];
+  // A session can retain its recovered connection across runs and dispose it on close.
+  providerConnection?: ProviderConnection;
   /** OpenAI service tier for latency-sensitive first-party API requests. */
   serviceTier?: StreamOptions["serviceTier"];
   /** OpenAI strict tool schema override (see StreamOptions). */

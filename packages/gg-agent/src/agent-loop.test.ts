@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { z } from "zod";
-import { GGAIError, ProviderError, ResponseStalledError, formatChatError } from "@kenkaiiii/gg-ai";
+import {
+  GGAIError,
+  ProviderConnection,
+  ProviderError,
+  ResponseStalledError,
+  formatChatError,
+} from "@kenkaiiii/gg-ai";
 import {
   agentLoop,
   setStreamDiagnostic,
@@ -1317,6 +1323,85 @@ describe("agentLoop", () => {
     expect(mockStream).toHaveBeenCalledTimes(2);
     // The failed attempt kept the user waiting 90s, so the retry is shown.
     expect(retry?.type === "retry" ? retry.silent : undefined).toBe(false);
+  });
+
+  it("renews only the failing session after two drops and keeps its pool on the next prompt", async () => {
+    vi.useFakeTimers();
+    const diagnostic = vi.fn();
+    setStreamDiagnostic(diagnostic);
+    const connection = new ProviderConnection();
+    const other = new ProviderConnection();
+    const prompt = (providerConnection: ProviderConnection) =>
+      collectLoop([{ role: "user", content: "hi" }], {
+        provider: "openai",
+        model: "test",
+        providerConnection,
+      });
+    const failure = new TypeError("fetch failed", {
+      cause: new AggregateError([{ code: "ECONNRESET", message: "private details" }]),
+    });
+    mockStream
+      .mockReturnValueOnce(mockErrorResult(failure) as unknown as ReturnType<typeof stream>)
+      .mockReturnValueOnce(mockErrorResult(failure) as unknown as ReturnType<typeof stream>)
+      .mockReturnValue(mockOkResult("ok") as unknown as ReturnType<typeof stream>);
+    try {
+      const run = prompt(connection);
+      await vi.advanceTimersByTimeAsync(3_000);
+      const { events } = await run;
+      expect(events.filter((event) => event.type === "retry")).toHaveLength(2);
+      expect(connection.fetch).toBeTypeOf("function");
+      await prompt(other);
+      await prompt(connection);
+      expect(mockStream.mock.calls.map(([options]) => options.fetch)).toEqual([
+        undefined,
+        undefined,
+        connection.fetch,
+        undefined,
+        connection.fetch,
+      ]);
+      expect(diagnostic).toHaveBeenCalledWith(
+        "stream_error",
+        expect.objectContaining({ networkCode: "ECONNRESET" }),
+      );
+      expect(JSON.stringify(diagnostic.mock.calls)).not.toContain("private details");
+    } finally {
+      connection.dispose();
+      other.dispose();
+      setStreamDiagnostic(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["custom fetch", "intervening activity"])("does not renew with %s", async (scenario) => {
+    vi.useFakeTimers();
+    const providerConnection = new ProviderConnection();
+    const fetch = scenario === "custom fetch" ? globalThis.fetch : undefined;
+    let attempts = 0;
+    mockStream.mockImplementation((opts) => {
+      attempts++;
+      if (attempts === 2 && !fetch) opts.onTransportActivity?.();
+      if (attempts <= 3)
+        return mockErrorResult(new TypeError("fetch failed")) as unknown as ReturnType<
+          typeof stream
+        >;
+      return mockOkResult("ok") as unknown as ReturnType<typeof stream>;
+    });
+    try {
+      const run = collectLoop([{ role: "user", content: "hi" }], {
+        provider: "openai",
+        model: "test",
+        fetch,
+        providerConnection,
+      });
+      await vi.advanceTimersByTimeAsync(7_000);
+      await run;
+      expect(mockStream).toHaveBeenCalledTimes(4);
+      expect(mockStream.mock.calls.every(([opts]) => opts.fetch === fetch)).toBe(true);
+      expect(providerConnection.fetch).toBeUndefined();
+    } finally {
+      providerConnection.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it("flips to non-streaming fallback after repeated stream stalls", async () => {

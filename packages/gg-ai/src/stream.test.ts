@@ -59,6 +59,38 @@ describe("local provider", () => {
 });
 
 describe("provider wire boundary", () => {
+  it.each(["openai", "gemini", "deepseek", "xai"] as const)(
+    "counts raw SSE pings before %s filters them out",
+    async (provider) => {
+      const terminal =
+        provider === "gemini"
+          ? { candidates: [{ content: { parts: [{ text: "ok" }] }, finishReason: "STOP" }] }
+          : provider === "deepseek"
+            ? { choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] }
+            : { type: "response.completed", response: {} };
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const encoder = new TextEncoder();
+          controller.enqueue(encoder.encode(": ping\n\n"));
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(terminal)}\n\n`));
+          controller.close();
+        },
+      });
+      let activity = 0;
+      await stream({
+        provider,
+        model: "test",
+        apiKey: "test",
+        messages: [{ role: "user", content: "hi" }],
+        fetch: async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+        onTransportActivity: () => {
+          activity++;
+        },
+      }).response;
+      expect(activity).toBe(2);
+    },
+  );
+
   it("strips provenance without cloning unrelated messages", () => {
     let captured: StreamOptions | undefined;
     const sentinel = new Error("captured");

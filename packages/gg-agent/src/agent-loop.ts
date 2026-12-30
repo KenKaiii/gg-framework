@@ -4,6 +4,7 @@ import {
   usesOpenAIResponses,
   EventStream,
   GGAIError,
+  ProviderConnection,
   ProviderError,
   ResponseStalledError,
   type Message,
@@ -438,6 +439,50 @@ function isBareTimeout(e: { name?: unknown; message?: unknown }): boolean {
   return TIMEOUT_MESSAGES.some((re) => re.test(e.message as string));
 }
 
+const TRANSPORT_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ECONNABORTED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_RESPONSE_STATUS_CODE",
+  "UND_ERR_REQ_CONTENT_LENGTH_MISMATCH",
+  "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
+]);
+
+// Only log known error codes: nested fetch errors can include credentials and URLs.
+const NETWORK_DIAGNOSTIC_CODES = new Set([
+  ...TRANSPORT_CODES,
+  "EAI_AGAIN",
+  "EMFILE",
+  "ENFILE",
+  "EADDRNOTAVAIL",
+  "ENOBUFS",
+  "UND_ERR_CLOSED",
+  "UND_ERR_DESTROYED",
+  "CERT_HAS_EXPIRED",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+]);
+
+function networkErrorCode(err: unknown): string | undefined {
+  for (let depth = 0; depth < 8 && err && typeof err === "object"; depth++) {
+    const { code, cause } = err as { code?: unknown; cause?: unknown };
+    if (typeof code === "string" && NETWORK_DIAGNOSTIC_CODES.has(code)) return code;
+    err = cause ?? (err instanceof AggregateError ? err.errors[0] : undefined);
+  }
+  return undefined;
+}
+
 /**
  * Detect socket-level transport failures — the remote peer (or an
  * intermediary) closed the TCP connection mid-stream before the response
@@ -448,23 +493,6 @@ function isBareTimeout(e: { name?: unknown; message?: unknown }): boolean {
  * request, optionally as non-streaming.
  */
 export function isTransportFailure(err: unknown): boolean {
-  const codes = new Set([
-    "ECONNRESET",
-    "ECONNREFUSED",
-    "ECONNABORTED",
-    "ETIMEDOUT",
-    "EPIPE",
-    "EHOSTUNREACH",
-    "ENETUNREACH",
-    "ENOTFOUND",
-    "UND_ERR_SOCKET",
-    "UND_ERR_CONNECT_TIMEOUT",
-    "UND_ERR_HEADERS_TIMEOUT",
-    "UND_ERR_BODY_TIMEOUT",
-    "UND_ERR_RESPONSE_STATUS_CODE",
-    "UND_ERR_REQ_CONTENT_LENGTH_MISMATCH",
-    "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
-  ]);
   const messages = [
     /^terminated$/i,
     /\bother side closed\b/i,
@@ -485,7 +513,7 @@ export function isTransportFailure(err: unknown): boolean {
       name?: unknown;
       status?: unknown;
     };
-    if (typeof e.code === "string" && codes.has(e.code)) return true;
+    if (typeof e.code === "string" && TRANSPORT_CODES.has(e.code)) return true;
     if (typeof e.message === "string") {
       for (const re of messages) if (re.test(e.message)) return true;
     }
@@ -652,6 +680,8 @@ export async function* agentLoop(
   let overloadRetries = 0;
   let emptyResponseRetries = 0;
   let stallRetries = 0;
+  const connection = options.providerConnection ?? new ProviderConnection();
+  let connectionFailures = 0;
   let splitToolCallHintAdded = false;
   // Sticky across the stall retries of one logical turn: any attempt died while
   // a tool call's input was still open. Feeds the exhausted-retries error.
@@ -930,6 +960,9 @@ export async function* agentLoop(
 
       // Stream event counters — declared here so timeout callbacks can access them
       let streamEventCount = 0;
+      let receivedBytes = false;
+      const previousFailures = connectionFailures;
+      connectionFailures = 0;
       let lastEventTime = Date.now();
       let streamCallStart = Date.now();
       // Track event types for diagnostics — shows what arrived before a stall
@@ -1149,10 +1182,11 @@ export async function* agentLoop(
               clearToolUses: options.clearToolUses,
               defaultHeaders: options.defaultHeaders,
               providerOptions: options.providerOptions,
-              fetch: options.fetch,
+              fetch: options.fetch ?? connection.fetch,
               // Raw bytes (incl. SSE pings) prove the connection is alive during
               // silent thinking; only re-arm an armed timer, never mid-yield.
               onTransportActivity: () => {
+                receivedBytes = true;
                 if (idleTimer && !streamController.signal.aborted) resetIdleTimer();
               },
               // Flip to non-streaming fallback after repeated stream stalls.
@@ -1407,7 +1441,9 @@ export async function* agentLoop(
         if (firstProviderEventAt === undefined) firstProviderEventAt = Date.now();
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
+        const networkCode = networkErrorCode(err);
         diag("stream_error", {
+          ...(networkCode ? { networkCode } : {}),
           error: errMsg.slice(0, 200),
           events: streamEventCount,
           totalMs: Date.now() - streamCallStart,
@@ -1639,6 +1675,24 @@ export async function* agentLoop(
         if (transportFailure && streamEventCount > 0) stalledAfterConnecting = true;
         if (transportFailure && stallRetries < MAX_STALL_RETRIES) {
           stallRetries++;
+          if (
+            socketDrop &&
+            !malformed &&
+            !idleTimedOut &&
+            !receivedBytes &&
+            streamEventCount === 0 &&
+            !options.fetch
+          ) {
+            connectionFailures = previousFailures + 1;
+            if (connectionFailures === 2) {
+              connection.renew();
+              diag("session_connection_renewed", {
+                provider: options.provider,
+                model: options.model,
+                stallRetries,
+              });
+            }
+          }
           const cause = malformed
             ? "malformed_stream"
             : socketDrop
@@ -2243,6 +2297,7 @@ export async function* agentLoop(
       }
     }
   } finally {
+    if (!options.providerConnection) connection.dispose();
     // Sanitize orphaned server_tool_use blocks on abort.
     // When a stream is aborted mid-server-tool (e.g. web_search), the
     // assistant message containing the server_tool_use may already be in

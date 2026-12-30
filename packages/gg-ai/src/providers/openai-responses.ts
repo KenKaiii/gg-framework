@@ -358,9 +358,13 @@ async function* runStream(
   const results = search ? new WebSearchResults() : undefined;
   let outputStarted = false;
   let retrySearch = false;
-  const events = parseSSE(response.body, () => {
-    outputStarted = true;
-  });
+  const events = parseSSE(
+    response.body,
+    () => {
+      outputStarted = true;
+    },
+    options.onTransportActivity,
+  );
   let result: StreamResponse;
   try {
     result = yield* consumeResponsesEvents(events, {
@@ -491,8 +495,9 @@ class WebSearchResults {
 async function* parseSSE(
   body: ReadableStream<Uint8Array>,
   onOutput: () => void,
+  onActivity?: () => void,
 ): AsyncGenerator<Record<string, unknown>> {
-  for await (const event of readSseStream(body)) {
+  for await (const event of readSseStream(body, onActivity)) {
     const data = event.data.trim();
     if (!data || data === "[DONE]") continue;
     try {

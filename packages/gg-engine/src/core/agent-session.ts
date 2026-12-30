@@ -11,6 +11,7 @@ import {
   type ToolExecuteResult,
 } from "@kenkaiiii/gg-agent";
 import {
+  ProviderConnection,
   ProviderError,
   resolveToolSchema,
   stream,
@@ -982,6 +983,7 @@ export class AgentSession {
   /** Runtime conversation identity for provider transport headers. Transient
    *  children need one even though they intentionally have no persisted session. */
   private transportSessionId = crypto.randomUUID();
+  private providerConnection = new ProviderConnection();
   private sessionPath = "";
   private sessionHeader?: SessionHeader;
   private lastPersistedIndex = 0;
@@ -2864,6 +2866,7 @@ export class AgentSession {
         accountId: creds.accountId,
         baseUrl,
         signal,
+        fetch: this.providerConnection.fetch,
         transportSessionId: this.sessionId || this.transportSessionId,
         supportsImages: true,
       });
@@ -2910,6 +2913,7 @@ export class AgentSession {
       model: this.model,
       messages: [{ role: "user", content: prompt }],
       maxTokens: 500,
+      fetch: this.providerConnection.fetch,
       apiKey: creds.accessToken,
       accountId: creds.accountId,
       baseUrl: this.baseUrl ?? creds.baseUrl,
@@ -3258,6 +3262,7 @@ export class AgentSession {
       const modelInfo = getModel(this.model);
       const effectiveBaseUrl = this.baseUrl ?? creds.baseUrl;
       const generator = agentLoop(loopMessages, {
+        providerConnection: this.providerConnection,
         ...(streamRules.length > 0 ? { streamRules: { rules: streamRules } } : {}),
         provider: this.provider,
         model: this.model,
@@ -4123,6 +4128,7 @@ export class AgentSession {
     let contextSelection: CompactionContextSelection | undefined;
     const runCompactor = async () => {
       const output = await compact(this.messages, {
+        fetch: this.providerConnection.fetch,
         provider: this.provider,
         model: this.model,
         apiKey: creds.accessToken,
@@ -4268,6 +4274,12 @@ export class AgentSession {
     });
   }
 
+  private resetProviderConnection(): void {
+    this.providerConnection.dispose();
+    this.providerConnection = new ProviderConnection();
+    this.preconnectedAt.clear();
+  }
+
   async newSession(preserveConversation = false): Promise<void> {
     // A background post-turn compaction replaces `this.messages` when it
     // lands. Letting it finish after the reset would swap the old history back
@@ -4281,6 +4293,7 @@ export class AgentSession {
     // Approved-plan execution is a clean checkpoint of the same conversation;
     // explicit new sessions reset the conversation identity.
     if (!preserveConversation) {
+      this.resetProviderConnection();
       this.verificationGate.reset();
       this.verificationTracker.clearBackground();
       this.conversationId = "";
@@ -4333,6 +4346,7 @@ export class AgentSession {
 
   async loadSession(sessionPath: string): Promise<void> {
     this.closeClaudeCodeLive("session loaded");
+    this.resetProviderConnection();
     await this.loadExistingSession(sessionPath);
     this.cacheDiagnostics.reset();
     this.cacheWatch.newChat();
@@ -5894,6 +5908,7 @@ export class AgentSession {
           baseUrl: this.baseUrl ?? creds.baseUrl,
           accountId: creds.accountId,
           warmedAt: this.preconnectedAt,
+          fetch: this.providerConnection.fetch,
         });
       })
       .catch(() => {});
@@ -6107,6 +6122,7 @@ export class AgentSession {
         supportsVideo: getModelMedia(this.model, creds.accountId, this.baseUrl ?? creds.baseUrl)
           .supportsVideo,
         prewarm: true,
+        fetch: this.providerConnection.fetch,
         signal: controller.signal,
       });
       const response = await result.response;
@@ -6213,6 +6229,7 @@ export class AgentSession {
         await settleWithin(pending, DISPOSE_COMPACTION_ABORT_GRACE_MS);
       }
     }
+    this.providerConnection.dispose();
     this.cacheDiagnostics.reset();
     this.diagnosticsRecorder?.finalize();
     this.managerAbortSignal?.removeEventListener("abort", this.managerAbortHandler);
