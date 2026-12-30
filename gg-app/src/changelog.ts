@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.165.0",
+    date: "2026-12-31",
+    items: [
+      "I gave `More` a menu of its own. Now you can browse project tools and session shortcuts side by side without putting your draft away.",
+      "I put your pull request right under the reply. Hit `Ship it` without adding another chat bubble. Once GitHub confirms the merge, you can head back to your default branch right from that row.",
+      "Working in a narrow window? I moved `Jump to a prompt` down beside the model picker so you can still hop straight to any question.",
+      "I tucked passed `Proof` checks and screenshots behind the step count. Click it to see the evidence. Failed checks stay in plain sight.",
+      "I trimmed successful command output to the last `3 lines`. Expand it for the full story, or hit `Copy` to grab it all.",
+    ],
+  },
+  {
     version: "0.164.2",
     date: "2026-12-31",
     items: [
