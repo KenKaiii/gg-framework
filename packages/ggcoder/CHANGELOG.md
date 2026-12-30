@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.7.11
+
+### Patch Changes
+
+- Keep live preview edits in sync when apps have their own WebSockets, and retry interrupted OpenAI replies without losing the text already received.
+  - @kenkaiiii/gg-ai@8.7.11
+  - @kenkaiiii/gg-agent@8.7.11
+  - @kenkaiiii/gg-core@8.7.11
+  - @kenkaiiii/gg-engine@8.7.11
+  - @kenkaiiii/gg-protocol@8.7.11
+
 ## 8.7.10
 
 ### Patch Changes
