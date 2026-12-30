@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Message } from "@kenkaiiii/gg-ai";
+import { GGAIError, ResponseStalledError, type Message } from "@kenkaiiii/gg-ai";
 import type * as GgAgentModule from "@kenkaiiii/gg-agent";
 import type * as McpModule from "./mcp/index.js";
 import { useFakeHome } from "../test-support/fake-home.js";
@@ -199,6 +199,39 @@ describe("step-boundary persistence", () => {
     expect(await persistedRoles(sessionPath)).toEqual(["user", "assistant", "tool"]);
     await session.dispose();
   }, 15_000);
+
+  it.each([
+    new GGAIError("connection lost", { source: "network" }),
+    new ResponseStalledError("response stalled", { inToolCall: false }),
+  ])(
+    "finishes and saves a failed step before rejecting once: %s",
+    async (failure) => {
+      const { AgentSession } = await import("./agent-session.js");
+      const session = new AgentSession({
+        provider: "anthropic",
+        model: "claude-test",
+        cwd: tmpProject,
+        systemPrompt: "test system prompt",
+      });
+      await session.initialize();
+      try {
+        const events: string[] = [];
+        session.eventBus.on("error", () => events.push("error"));
+        session.eventBus.on("agent_done", () => events.push("done"));
+        agentLoopMock.mockImplementation(async function* (messages: Message[]) {
+          messages.push({ role: "assistant", content: "partial reply" });
+          yield { type: "error", error: failure };
+          yield { type: "agent_done", totalTurns: 1, totalUsage: usage };
+        });
+        await expect(session.prompt("do the thing")).rejects.toBe(failure);
+        expect(events).toEqual(["done"]);
+        expect(await persistedRoles(session.getState().sessionPath)).toEqual(["user", "assistant"]);
+      } finally {
+        await session.dispose();
+      }
+    },
+    15_000,
+  );
 
   it("persists the messages of an aborted final step", async () => {
     const { AgentSession } = await import("./agent-session.js");

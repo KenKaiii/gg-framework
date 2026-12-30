@@ -2,6 +2,7 @@ import type { QueuedMessage } from "@kenkaiiii/gg-protocol";
 import {
   agentLoop,
   isAbortError,
+  isTerminalTransportError,
   isUsageLimitError,
   repairToolPairingAdjacent,
   type AgentEvent,
@@ -3504,10 +3505,17 @@ export class AgentSession {
 
       this.activeLoopMessages = loopMessages;
       try {
+        let transportError: Error | undefined;
         for await (const event of generator as AsyncIterable<AgentEvent>) {
           await this.trackHookEvent(event);
+          // Drain through agent_done, then let the caller report the rejection once.
+          if (event.type === "error" && isTerminalTransportError(event.error)) {
+            transportError = event.error;
+            continue;
+          }
           this.eventBus.forwardAgentEvent(event);
         }
+        if (transportError) throw transportError;
       } finally {
         this.activeLoopMessages = null;
         this.settleDeliveredMessages(() => true);

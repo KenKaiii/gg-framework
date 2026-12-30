@@ -6,6 +6,7 @@ import {
   GGAIError,
   ProviderConnection,
   ProviderError,
+  IncompleteStreamError,
   ResponseStalledError,
   type Message,
   type ToolCall,
@@ -351,7 +352,7 @@ export function isThinkingBlockError(err: unknown): boolean {
 export function classifyOverload(
   err: unknown,
 ): "rate_limit" | "overloaded" | "provider_error" | null {
-  if (!(err instanceof Error)) return null;
+  if (!(err instanceof Error) || err instanceof IncompleteStreamError) return null;
   if (isBillingError(err)) return null;
   // Usage-window exhaustion is not retriable — keep it out of the backoff bucket.
   if (isUsageLimitError(err)) return null;
@@ -448,6 +449,12 @@ const TRANSPORT_CODES = new Set([
   "EHOSTUNREACH",
   "ENETUNREACH",
   "ENOTFOUND",
+  "ERR_HTTP2_GOAWAY_SESSION",
+  "ERR_HTTP2_INVALID_SESSION",
+  "ERR_HTTP2_INVALID_STREAM",
+  "ERR_HTTP2_SESSION_ERROR",
+  "ERR_HTTP2_STREAM_ERROR",
+  "ERR_STREAM_PREMATURE_CLOSE",
   "UND_ERR_SOCKET",
   "UND_ERR_CONNECT_TIMEOUT",
   "UND_ERR_HEADERS_TIMEOUT",
@@ -493,6 +500,7 @@ function networkErrorCode(err: unknown): string | undefined {
  * request, optionally as non-streaming.
  */
 export function isTransportFailure(err: unknown): boolean {
+  if (err instanceof IncompleteStreamError) return true;
   const messages = [
     /^terminated$/i,
     /\bother side closed\b/i,
@@ -644,6 +652,25 @@ export function assessCacheHealth(
   };
 }
 
+export function isTerminalTransportError(error: Error): boolean {
+  return error instanceof GGAIError && error.source === "network";
+}
+
+// History already contains the preserved segments. Join them only for the caller.
+function resumedReply(message: AssistantMessage, prefix: string): AssistantMessage {
+  if (!prefix) return message;
+  const { content } = message;
+  if (typeof content === "string") return { ...message, content: prefix + content };
+  const [first, ...rest] = content;
+  return {
+    ...message,
+    content:
+      first?.type === "text"
+        ? [{ ...first, text: prefix + first.text }, ...rest]
+        : [{ type: "text", text: prefix }, ...content],
+  };
+}
+
 export async function* agentLoop(
   messages: Message[],
   options: AgentOptions,
@@ -680,6 +707,7 @@ export async function* agentLoop(
   let overloadRetries = 0;
   let emptyResponseRetries = 0;
   let stallRetries = 0;
+  let preservedText = "";
   const connection = options.providerConnection ?? new ProviderConnection();
   let connectionFailures = 0;
   let splitToolCallHintAdded = false;
@@ -1444,6 +1472,7 @@ export async function* agentLoop(
         const networkCode = networkErrorCode(err);
         diag("stream_error", {
           ...(networkCode ? { networkCode } : {}),
+          receivedBytes,
           error: errMsg.slice(0, 200),
           events: streamEventCount,
           totalMs: Date.now() - streamCallStart,
@@ -1662,7 +1691,11 @@ export async function* agentLoop(
           };
           break;
         }
-        // Broken SSE often recovers when replayed as plain HTTP.
+        const responses = usesOpenAIResponses({
+          provider: options.provider,
+          baseUrl: options.baseUrl,
+          accountId: liveAccountId,
+        });
         const malformed = isMalformedStream(err);
         const socketDrop = isTransportFailure(err);
         const transportFailure =
@@ -1672,33 +1705,40 @@ export async function* agentLoop(
         // The provider answered and then went quiet — as opposed to never
         // answering at all. Non-streamed attempts carry no events, so this
         // stays sticky from the streamed attempts that preceded them.
-        if (transportFailure && streamEventCount > 0) stalledAfterConnecting = true;
-        if (transportFailure && stallRetries < MAX_STALL_RETRIES) {
-          stallRetries++;
+        if (transportFailure && (receivedBytes || streamEventCount > 0))
+          stalledAfterConnecting = true;
+        // Responses always streams. Discard failed pools even on the last attempt so manual retry is fresh.
+        if (!options.fetch && transportFailure) {
           if (
             socketDrop &&
             !malformed &&
             !idleTimedOut &&
             !receivedBytes &&
-            streamEventCount === 0 &&
-            !options.fetch
+            streamEventCount === 0
           ) {
             connectionFailures = previousFailures + 1;
-            if (connectionFailures === 2) {
-              connection.renew();
-              diag("session_connection_renewed", {
-                provider: options.provider,
-                model: options.model,
-                stallRetries,
-              });
-            }
           }
+          if (responses || (connectionFailures === 2 && stallRetries < MAX_STALL_RETRIES)) {
+            connection.renew();
+            diag("session_connection_renewed", {
+              provider: options.provider,
+              model: options.model,
+              stallRetries: Math.min(stallRetries + 1, MAX_STALL_RETRIES),
+            });
+          }
+        }
+        if (transportFailure && stallRetries < MAX_STALL_RETRIES) {
+          stallRetries++;
           const cause = malformed
             ? "malformed_stream"
             : socketDrop
               ? "socket_drop"
               : "stream_stall";
-          if (!useNonStreamingFallback && stallRetries >= STALL_RETRIES_BEFORE_NON_STREAMING) {
+          if (
+            !responses &&
+            !useNonStreamingFallback &&
+            stallRetries >= STALL_RETRIES_BEFORE_NON_STREAMING
+          ) {
             useNonStreamingFallback = true;
             diag("non_streaming_fallback_enabled", {
               stallRetries,
@@ -1730,6 +1770,7 @@ export async function* agentLoop(
                 visibility: "hidden" as const,
               },
             });
+            preservedText += attemptText;
             preservedChars = attemptText.length;
           }
           const splitHint =
@@ -1910,6 +1951,8 @@ export async function* agentLoop(
         // Exhausted retries — fall through and let the agent finish, but flag
         // it so the terminal branch warns instead of ending silently.
       }
+      const replyPrefix = preservedText;
+      preservedText = "";
       const emptyExhausted = !hasActionableContent;
       emptyResponseRetries = 0;
       splitToolCallHintAdded = false;
@@ -2118,7 +2161,7 @@ export async function* agentLoop(
           totalUsage: { ...totalUsage },
         };
         return {
-          message: response.message,
+          message: resumedReply(response.message, replyPrefix),
           totalTurns: turn,
           totalUsage: { ...totalUsage },
         };

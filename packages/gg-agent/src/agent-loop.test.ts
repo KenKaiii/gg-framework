@@ -1325,7 +1325,7 @@ describe("agentLoop", () => {
     expect(retry?.type === "retry" ? retry.silent : undefined).toBe(false);
   });
 
-  it("renews only the failing session after two drops and keeps its pool on the next prompt", async () => {
+  it("renews the failing Responses session on every drop and keeps the recovered pool", async () => {
     vi.useFakeTimers();
     const diagnostic = vi.fn();
     setStreamDiagnostic(diagnostic);
@@ -1352,13 +1352,20 @@ describe("agentLoop", () => {
       expect(connection.fetch).toBeTypeOf("function");
       await prompt(other);
       await prompt(connection);
-      expect(mockStream.mock.calls.map(([options]) => options.fetch)).toEqual([
+      const pools = mockStream.mock.calls.map(([options]) => options.fetch);
+      expect(pools).toEqual([
         undefined,
-        undefined,
+        expect.any(Function),
         connection.fetch,
         undefined,
         connection.fetch,
       ]);
+      expect(pools[1]).not.toBe(pools[2]);
+      expect(mockStream.mock.calls.every(([options]) => options.streaming !== false)).toBe(true);
+      expect(diagnostic).not.toHaveBeenCalledWith(
+        "non_streaming_fallback_enabled",
+        expect.anything(),
+      );
       expect(diagnostic).toHaveBeenCalledWith(
         "stream_error",
         expect.objectContaining({ networkCode: "ECONNRESET" }),
@@ -1372,34 +1379,147 @@ describe("agentLoop", () => {
     }
   });
 
-  it.each(["custom fetch", "intervening activity"])("does not renew with %s", async (scenario) => {
+  it.each(["custom fetch", "intervening activity"])(
+    "respects %s on compatible routes",
+    async (scenario) => {
+      vi.useFakeTimers();
+      const providerConnection = new ProviderConnection();
+      const fetch = scenario === "custom fetch" ? globalThis.fetch : undefined;
+      let attempts = 0;
+      mockStream.mockImplementation((opts) => {
+        attempts++;
+        if (attempts === 2 && !fetch) opts.onTransportActivity?.();
+        if (attempts <= 3)
+          return mockErrorResult(new TypeError("fetch failed")) as unknown as ReturnType<
+            typeof stream
+          >;
+        return mockOkResult("ok") as unknown as ReturnType<typeof stream>;
+      });
+      try {
+        const run = collectLoop([{ role: "user", content: "hi" }], {
+          provider: "openai",
+          model: "test",
+          baseUrl: fetch ? undefined : "https://compatible.test/v1",
+          fetch,
+          providerConnection,
+        });
+        await vi.advanceTimersByTimeAsync(7_000);
+        await run;
+        expect(mockStream).toHaveBeenCalledTimes(4);
+        expect(mockStream.mock.calls.every(([opts]) => opts.fetch === fetch)).toBe(true);
+        expect(providerConnection.fetch).toBeUndefined();
+        expect(mockStream.mock.calls[2]![0].streaming).toBe(fetch ? undefined : false);
+      } finally {
+        providerConnection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("keeps the Responses idle timer armed after two drops and replaces the stalled pool", async () => {
     vi.useFakeTimers();
-    const providerConnection = new ProviderConnection();
-    const fetch = scenario === "custom fetch" ? globalThis.fetch : undefined;
-    let attempts = 0;
-    mockStream.mockImplementation((opts) => {
-      attempts++;
-      if (attempts === 2 && !fetch) opts.onTransportActivity?.();
-      if (attempts <= 3)
-        return mockErrorResult(new TypeError("fetch failed")) as unknown as ReturnType<
-          typeof stream
-        >;
-      return mockOkResult("ok") as unknown as ReturnType<typeof stream>;
-    });
+    const diagnostic = vi.fn();
+    setStreamDiagnostic(diagnostic);
+    const drop = new TypeError("fetch failed", { cause: { code: "ERR_HTTP2_STREAM_ERROR" } });
+    mockStream
+      .mockReturnValueOnce(mockErrorResult(drop) as unknown as ReturnType<typeof stream>)
+      .mockReturnValueOnce(mockErrorResult(drop) as unknown as ReturnType<typeof stream>)
+      .mockImplementationOnce(({ signal }) => {
+        const response = new Promise<never>((_, reject) => {
+          signal!.addEventListener("abort", () => reject(signal!.reason), { once: true });
+        });
+        return {
+          response,
+          async *[Symbol.asyncIterator]() {
+            yield { type: "text_delta", text: "partial" };
+            await response;
+          },
+        } as unknown as ReturnType<typeof stream>;
+      })
+      .mockReturnValueOnce(mockOkResult("ok") as unknown as ReturnType<typeof stream>);
     try {
       const run = collectLoop([{ role: "user", content: "hi" }], {
         provider: "openai",
         model: "test",
-        fetch,
-        providerConnection,
+        accountId: "plan",
+        baseUrl: "https://plan.test/v1",
       });
-      await vi.advanceTimersByTimeAsync(7_000);
-      await run;
+      await vi.advanceTimersByTimeAsync(100_000);
       expect(mockStream).toHaveBeenCalledTimes(4);
-      expect(mockStream.mock.calls.every(([opts]) => opts.fetch === fetch)).toBe(true);
-      expect(providerConnection.fetch).toBeUndefined();
+      expect(diagnostic).toHaveBeenCalledWith(
+        "stream_error",
+        expect.objectContaining({ networkCode: "ERR_HTTP2_STREAM_ERROR" }),
+      );
+      expect(diagnostic).toHaveBeenCalledWith(
+        "idle_timeout_fired",
+        expect.objectContaining({ events: 1 }),
+      );
+      expect(new Set(mockStream.mock.calls.map(([opts]) => opts.fetch)).size).toBe(4);
+      expect(mockStream.mock.calls.every(([opts]) => opts.streaming !== false)).toBe(true);
+      expect((await run).result.totalTurns).toBe(1);
     } finally {
-      providerConnection.dispose();
+      setStreamDiagnostic(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it("rotates after clean early EOF instead of retrying the same Responses stream as a gateway error", async () => {
+    const real = await vi.importActual<{ stream: typeof stream }>("@kenkaiiii/gg-ai");
+    const fetch = vi.fn(
+      async () =>
+        new Response('data: {"type":"response.created"}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    vi.useFakeTimers();
+    mockStream
+      .mockImplementationOnce(real.stream)
+      .mockReturnValueOnce(mockOkResult("ok") as unknown as ReturnType<typeof stream>);
+    try {
+      const run = collectLoop([{ role: "user", content: "test" }], {
+        provider: "openai",
+        model: "test",
+        apiKey: "test",
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(mockStream).toHaveBeenCalledTimes(2);
+      expect(mockStream.mock.calls[1]![0].fetch).toBeTypeOf("function");
+      expect((await run).events).toContainEqual(
+        expect.objectContaining({ type: "retry", reason: "stream_stall" }),
+      );
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("leaves a fresh Responses pool for a manual retry after all automatic attempts fail", async () => {
+    const connection = new ProviderConnection();
+    vi.useFakeTimers();
+    const send = () =>
+      collectLoop([{ role: "user", content: "hi" }], {
+        provider: "openai",
+        model: "test",
+        providerConnection: connection,
+      });
+    mockStream.mockImplementation(
+      () => mockErrorResult(new TypeError("fetch failed")) as unknown as ReturnType<typeof stream>,
+    );
+    try {
+      const run = send();
+      await vi.advanceTimersByTimeAsync(24_000);
+      const { events } = await run;
+      expect(events.filter((event) => event.type === "retry")).toHaveLength(5);
+      expect(events.some((event) => event.type === "error")).toBe(true);
+      const fresh = connection.fetch;
+      expect(fresh).toBeTypeOf("function");
+      expect(new Set([...mockStream.mock.calls.map(([opts]) => opts.fetch), fresh]).size).toBe(7);
+      mockStream.mockReturnValueOnce(mockOkResult("ok") as unknown as ReturnType<typeof stream>);
+      await send();
+      expect(mockStream.mock.calls[6]![0].fetch).toBe(fresh);
+    } finally {
+      connection.dispose();
       vi.useRealTimers();
     }
   });

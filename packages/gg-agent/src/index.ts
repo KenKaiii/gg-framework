@@ -13,6 +13,7 @@ export {
   PREEMPT_GRACE_MS,
   STEER_INTERRUPTED_TEXT,
   isSteerInterrupted,
+  isTerminalTransportError,
   isUsageLimitError,
   repairToolPairingAdjacent,
   setStreamDiagnostic,
