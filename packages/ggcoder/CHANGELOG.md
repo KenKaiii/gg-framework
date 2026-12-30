@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.7.10
+
+### Patch Changes
+
+- Retry repeated connection failures on a fresh connection for the affected chat without interrupting other sessions, and log the underlying network error code when available.
+  - @kenkaiiii/gg-ai@8.7.10
+  - @kenkaiiii/gg-agent@8.7.10
+  - @kenkaiiii/gg-core@8.7.10
+  - @kenkaiiii/gg-engine@8.7.10
+  - @kenkaiiii/gg-protocol@8.7.10
+
 ## 8.7.9
 
 ### Patch Changes
