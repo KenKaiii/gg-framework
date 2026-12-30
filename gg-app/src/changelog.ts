@@ -22,6 +22,13 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.164.1",
+    date: "2026-12-30",
+    items: [
+      "One stuck chat shouldn't make you restart `GG Coder`. After `2` failed attempts to connect, I made GG try a fresh connection for just that chat. Your other chats keep running.",
+    ],
+  },
+  {
     version: "0.164.0",
     date: "2026-12-30",
     items: [
