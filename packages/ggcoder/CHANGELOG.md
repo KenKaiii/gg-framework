@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 8.7.12
+
+### Patch Changes
+
+- Keep queued pull request answers attached to the right message when a session reopens, and distinguish standalone Git actions from the agent's replies.
+  - @kenkaiiii/gg-ai@8.7.12
+  - @kenkaiiii/gg-agent@8.7.12
+  - @kenkaiiii/gg-core@8.7.12
+  - @kenkaiiii/gg-engine@8.7.12
+  - @kenkaiiii/gg-protocol@8.7.12
+
 ## 8.7.11
 
 ### Patch Changes
