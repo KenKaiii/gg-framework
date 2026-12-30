@@ -143,6 +143,127 @@ describe("AppPreview live", () => {
     }
   });
 
+  it("unloads offscreen thumbnails after scrolling, even if one is still loading", () => {
+    vi.useFakeTimers();
+    let report!: (shown: string[], hidden: string[]) => void;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {
+          report = (shown, hidden) =>
+            callback(
+              [...shown, ...hidden].map((route) => ({
+                target: document.querySelector(`[data-route="${route}"]`)!,
+                isIntersecting: shown.includes(route),
+              })),
+            );
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      show(live());
+      const thumbs = () =>
+        Array.from(document.querySelectorAll(".pv-thumb iframe"), (node) =>
+          node.getAttribute("src"),
+        );
+      act(() => report(["/", "/cart"], []));
+      expect(thumbs()).toEqual([LIVE_STATUS.url]);
+      fireEvent.scroll(document.getElementById("pv-strip")!);
+      act(() => report(["/checkout"], ["/", "/cart"]));
+      expect(thumbs()).toEqual([LIVE_STATUS.url]);
+      act(() => vi.advanceTimersByTime(300));
+      expect(thumbs()).toEqual([LIVE_STATUS.url + "checkout"]);
+      act(() => report(["/cart"], ["/checkout"]));
+      expect(thumbs()).toEqual([LIVE_STATUS.url + "cart"]);
+      fireEvent.click(screen.getByRole("button", { name: "Hide the page strip" }));
+      act(() => {
+        report(["/"], []);
+        vi.advanceTimersByTime(9000);
+      });
+      expect(thumbs()).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Show the page strip" }));
+      act(() => report(["/"], []));
+      expect(thumbs()).toEqual([LIVE_STATUS.url]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("refreshes edited thumbnails without a page script but keeps connected ones", () => {
+    vi.useFakeTimers();
+    try {
+      const view = (revision: number) => (
+        <AppPreview
+          preview={live({ updates: { "/": revision } })}
+          project="shop"
+          overlay={false}
+          onClose={vi.fn()}
+          onPick={vi.fn()}
+        />
+      );
+      const { rerender } = render(view(0));
+      const thumb = () => document.querySelector<HTMLIFrameElement>(".pv-thumb iframe")!;
+      const first = thumb();
+      const post = vi.spyOn(first.contentWindow!, "postMessage");
+      rerender(view(1));
+      expect(post).toHaveBeenCalledWith("gg-embed:check-live", "http://localhost:4100", [
+        expect.anything(),
+      ]);
+      act(() => vi.advanceTimersByTime(300));
+      expect(thumb()).not.toBe(first);
+      const connected = thumb();
+      const port = { onmessage: null as (() => void) | null, close: vi.fn() };
+      vi.stubGlobal(
+        "MessageChannel",
+        class {
+          port1 = port;
+          port2 = {};
+        },
+      );
+      rerender(view(2));
+      port.onmessage!();
+      act(() => vi.advanceTimersByTime(300));
+      expect(thumb()).toBe(connected);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the app mounted across edits and closing the panel, but stops picking and thumbnails", () => {
+    const view = (open: boolean, updates: Record<string, number> = {}) => (
+      <AppPreview
+        preview={live({ open, updates })}
+        project="shop"
+        overlay={false}
+        onClose={vi.fn()}
+        onPick={vi.fn()}
+      />
+    );
+    const { rerender } = render(view(true));
+    const frame = document.querySelector<HTMLIFrameElement>(".pv-frame")!;
+    const post = vi.spyOn(frame.contentWindow!, "postMessage");
+    const thumb = document.querySelector(".pv-thumb iframe");
+    expect(thumb).toBeTruthy();
+    rerender(view(true, { "/": 1 }));
+    expect(document.querySelector(".pv-thumb iframe")).toBe(thumb);
+    const pick = screen.getByRole("button", { name: "Pick an element" });
+    fireEvent.click(pick);
+    rerender(view(false));
+    expect(post).toHaveBeenLastCalledWith(
+      { type: "gg-embed:picking", on: false },
+      "http://localhost:4100",
+    );
+    expect(document.querySelector(".pv-thumb iframe")).toBeNull();
+    rerender(view(true));
+    expect(pick.getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector(".pv-frame")).toBe(frame);
+    expect(document.querySelector(".pv-thumb iframe")).toBeTruthy();
+  });
+
   // Regression: rescaled on every frame of a window resize, WebKit left a stale
   // strip of the page (a line through it) until the scale changed again.
   it("repaints the page once at its final scale when a resize settles", () => {

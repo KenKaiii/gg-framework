@@ -223,6 +223,18 @@ function keepOnTop(host: HTMLElement): void {
   });
 }
 
+export function watchPageUrl(check: () => void): void {
+  const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+  if (navigation && "oncurrententrychange" in navigation) {
+    navigation.addEventListener("currententrychange", check);
+  } else {
+    addEventListener("popstate", check);
+    addEventListener("hashchange", check);
+    // Older webviews have no event for pushState or replaceState.
+    setInterval(check, 500);
+  }
+}
+
 function mount(frameOrigin: string): void {
   const docStyle = document.createElement("style");
   docStyle.textContent = DOC_CSS;
@@ -450,8 +462,7 @@ function mount(frameOrigin: string): void {
     post({ type: "gg-live:url", url: lastUrl });
     sync(false);
   };
-  addEventListener("popstate", checkUrl);
-  setInterval(checkUrl, 500);
+  watchPageUrl(checkUrl);
 
   // ── Messages from the frame ──
   const hello = () => {
@@ -673,20 +684,23 @@ export function createEmbeddedPicker(post: (msg: PageToApp) => void): EmbeddedPi
 
 function mountEmbedded(): void {
   const parent = window.parent;
-  // Learned from the app's hello: nothing is sent before an allowed origin says it's there.
-  let appOrigin: string | null = null;
-  const picker = createEmbeddedPicker((msg) => {
-    if (appOrigin) parent.postMessage(msg, appOrigin);
-  });
+  // Only the main page receives hello. Thumbnails need no picker or navigation listeners.
+  let picker: EmbeddedPicker | undefined;
   addEventListener("message", (e) => {
     if (!isAppMessage(e.source, e.origin, parent)) return;
+    if (e.data === "gg-embed:check-live" && typeof EventSource === "function") {
+      e.ports[0]?.postMessage(true);
+      return;
+    }
     const msg = parseAppMessage(e.data);
     if (!msg) return;
-    if (msg.type === "gg-embed:hello") appOrigin = e.origin;
-    picker.receive(msg);
+    if (msg.type === "gg-embed:hello" && !picker) {
+      const origin = e.origin;
+      picker = createEmbeddedPicker((reply) => parent.postMessage(reply, origin));
+      watchPageUrl(picker.checkUrl);
+    }
+    picker?.receive(msg);
   });
-  addEventListener("popstate", picker.checkUrl);
-  setInterval(picker.checkUrl, 500);
 }
 
 // ── Staying current: GG's reload channel, scroll restore and error reports ──
@@ -807,6 +821,24 @@ export interface LiveChannelDeps {
  * connection and passes reloads on to the others through a BroadcastChannel.
  */
 export function connectLiveChannel(deps: LiveChannelDeps): () => void {
+  let disconnect: (() => void) | null = openLiveChannel(deps);
+  const hide = () => {
+    disconnect?.();
+    disconnect = null;
+  };
+  const show = (event: PageTransitionEvent) => {
+    if (event.persisted && !disconnect) disconnect = openLiveChannel(deps);
+  };
+  addEventListener("pagehide", hide);
+  addEventListener("pageshow", show);
+  return () => {
+    removeEventListener("pagehide", hide);
+    removeEventListener("pageshow", show);
+    hide();
+  };
+}
+
+function openLiveChannel(deps: LiveChannelDeps): () => void {
   const ES = deps.EventSourceCtor;
   if (!ES) return () => {};
   const BC = deps.BroadcastChannelCtor;
@@ -814,12 +846,23 @@ export function connectLiveChannel(deps: LiveChannelDeps): () => void {
   let source: EventSource | null = null;
   let release: (() => void) | null = null;
   let closed = false;
+  let leaving = false;
+  let resume: ReturnType<typeof setTimeout> | undefined;
   channel?.addEventListener("message", (e: MessageEvent) => {
-    if (e.data === "reload") deps.reload();
+    if (closed || e.data !== "reload") return;
+    // A canceled beforeunload leaves this page subscribed and eligible to lead.
+    leaving = true;
+    clearTimeout(resume);
+    resume = setTimeout(() => {
+      leaving = false;
+      if (release && !source && !closed) open();
+    }, 250);
+    deps.reload();
   });
   const open = () => {
     source = new ES(LIVE_EVENTS_PATH);
     source.addEventListener("reload", () => {
+      if (closed) return;
       channel?.postMessage("reload");
       deps.reload();
     });
@@ -835,7 +878,7 @@ export function connectLiveChannel(deps: LiveChannelDeps): () => void {
               return;
             }
             release = resolve;
-            open();
+            if (!leaving) open();
           }),
       )
       .catch(() => {
@@ -846,6 +889,7 @@ export function connectLiveChannel(deps: LiveChannelDeps): () => void {
   }
   return () => {
     closed = true;
+    clearTimeout(resume);
     source?.close();
     channel?.close();
     release?.();

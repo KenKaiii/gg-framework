@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { createPortal } from "react-dom";
@@ -384,6 +384,12 @@ function LiveView({
     [origin],
   );
 
+  useEffect(() => {
+    if (preview.open || !picking) return;
+    setPicking(false);
+    post({ type: "gg-embed:picking", on: false });
+  }, [preview.open, picking, post]);
+
   const togglePick = (): void => {
     const next = !picking;
     setPicking(next);
@@ -706,6 +712,7 @@ function LiveView({
       {pages.length > 1 && (
         <PageStrip
           hidden={!strip}
+          open={preview.open}
           pages={pages}
           base={base}
           selected={current?.route ?? null}
@@ -725,110 +732,124 @@ function LiveView({
  * strip is still: each one boots the whole app on the thread that paints the
  * strip, so starting one mid-scroll made the scroll stutter.
  */
-function useThumbQueue(routes: readonly string[], stripRef: React.RefObject<HTMLElement | null>) {
+function useThumbQueue(
+  routes: readonly string[],
+  stripRef: React.RefObject<HTMLElement | null>,
+  enabled: boolean,
+) {
   const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
-  const nodes = useRef(new Map<string, Element>());
-  const observer = useRef<IntersectionObserver | null>(null);
-  const queue = useRef({
-    routes,
-    visible: new Set<string>(),
-    loaded: new Set<string>(),
-    started: new Set<string>(),
-    moving: false,
-  });
-  const timers = useRef({ settle: 0, wait: 0 });
-
-  const pump = useCallback(function pump(): void {
-    const q = queue.current;
-    if (q.moving) return;
-    for (const r of q.started) if (!q.loaded.has(r)) return;
-    const next = q.routes.find((r) => q.visible.has(r) && !q.started.has(r));
-    if (!next) return;
-    q.started.add(next);
-    setStarted(new Set(q.started));
-    // A page that never finishes loading doesn't hold up the rest.
-    window.clearTimeout(timers.current.wait);
-    timers.current.wait = window.setTimeout(() => {
-      q.loaded.add(next);
-      pump();
-    }, THUMB_WAIT_MS);
-  }, []);
-  const done = useCallback(
-    (route: string): void => {
-      const q = queue.current;
-      if (q.loaded.has(route)) return;
-      q.loaded.add(route);
-      pump();
-    },
-    [pump],
-  );
-  useLayoutEffect(() => {
-    queue.current.routes = routes;
-  }, [routes]);
-
-  useEffect(() => {
-    const q = queue.current;
-    if (typeof IntersectionObserver === "undefined") {
-      for (const r of routes) q.visible.add(r);
-      queueMicrotask(pump);
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          const route = (e.target as HTMLElement).dataset.route;
-          if (route && e.isIntersecting) q.visible.add(route);
-        }
-        pump();
-      },
-      { rootMargin: "0px 120px" },
-    );
-    observer.current = io;
-    for (const el of nodes.current.values()) io.observe(el);
-    return () => {
-      io.disconnect();
-      observer.current = null;
-    };
-  }, [routes, pump]);
-
-  // Scrolling holds the queue; it picks up again once the strip settles.
+  const mounted = useRef(new Set<string>());
   useEffect(() => {
     const strip = stripRef.current;
-    if (!strip) return;
-    const t = timers.current;
-    const onScroll = (): void => {
-      queue.current.moving = true;
-      window.clearTimeout(t.settle);
-      t.settle = window.setTimeout(() => {
-        queue.current.moving = false;
+    const frames = mounted.current;
+    if (!strip || !enabled) {
+      frames.clear();
+      setStarted(new Set());
+      return;
+    }
+    const visible = new Set<string>();
+    let active = true;
+    let loading: string | undefined;
+    let wait = 0;
+    let settle = 0;
+    const pump = () => {
+      if (!active || settle) return;
+      let changed = false;
+      for (const route of frames) {
+        if (visible.has(route)) continue;
+        frames.delete(route);
+        changed = true;
+        if (loading === route) {
+          window.clearTimeout(wait);
+          loading = undefined;
+        }
+      }
+      if (!loading) {
+        loading = routes.find((r) => visible.has(r) && !frames.has(r));
+        if (loading) {
+          frames.add(loading);
+          changed = true;
+          wait = window.setTimeout(done, THUMB_WAIT_MS);
+        }
+      }
+      if (changed) setStarted(new Set(frames));
+    };
+    function done(event?: Event) {
+      if (event && (event.target as HTMLElement).dataset.route !== loading) return;
+      window.clearTimeout(wait);
+      loading = undefined;
+      pump();
+    }
+    const onScroll = () => {
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => {
+        settle = 0;
         pump();
       }, THUMB_SETTLE_MS);
     };
+    strip.addEventListener("load", done, true);
     strip.addEventListener("scroll", onScroll, { passive: true });
+    let io: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver === "undefined") {
+      for (const r of routes) visible.add(r);
+      pump();
+    } else {
+      io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            const route = (e.target as HTMLElement).dataset.route!;
+            if (e.isIntersecting) visible.add(route);
+            else visible.delete(route);
+          }
+          pump();
+        },
+        { root: strip, rootMargin: "0px 100px" },
+      );
+      for (const el of strip.querySelectorAll(".pv-thumb")) io.observe(el);
+    }
     return () => {
+      active = false;
+      io?.disconnect();
       strip.removeEventListener("scroll", onScroll);
-      window.clearTimeout(t.settle);
+      strip.removeEventListener("load", done, true);
+      window.clearTimeout(settle);
+      window.clearTimeout(wait);
     };
-  }, [stripRef, pump]);
-  useEffect(() => {
-    const t = timers.current;
-    return () => window.clearTimeout(t.wait);
-  }, []);
-
-  const watch = useCallback((route: string, el: Element | null) => {
-    const old = nodes.current.get(route);
-    if (old && old !== el) observer.current?.unobserve(old);
-    if (el) {
-      nodes.current.set(route, el);
-      observer.current?.observe(el);
-    } else nodes.current.delete(route);
-  }, []);
-
-  return { watch, shows: (r: string) => started.has(r), done };
+  }, [enabled, routes, stripRef]);
+  return started;
 }
 
-function PageStrip({
+function Thumbnail({
+  revision,
+  ...props
+}: React.IframeHTMLAttributes<HTMLIFrameElement> & { revision: number }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [version, setVersion] = useState(revision);
+  useEffect(() => {
+    if (version === revision || !frame.current?.contentWindow) return;
+    // A bare HTML fragment has no injected script. Reload only if it doesn't answer.
+    const { port1, port2 } = new MessageChannel();
+    const timer = setTimeout(() => setVersion(revision), 250);
+    port1.onmessage = () => {
+      clearTimeout(timer);
+      port1.close();
+    };
+    frame.current.contentWindow.postMessage(
+      "gg-embed:check-live",
+      new URL(frame.current.src).origin,
+      [port2],
+    );
+    return () => {
+      clearTimeout(timer);
+      port1.close();
+    };
+  }, [revision, version]);
+  return <iframe {...props} ref={frame} key={version} />;
+}
+
+const PageStrip = memo(function PageStrip({
   hidden,
+  open,
   pages,
   base,
   selected,
@@ -839,6 +860,7 @@ function PageStrip({
   onOpen,
 }: {
   hidden: boolean;
+  open: boolean;
   pages: readonly LivePreviewPage[];
   base: string;
   selected: string | null;
@@ -851,7 +873,7 @@ function PageStrip({
   const groups = useMemo(() => groupPages(pages), [pages]);
   const order = useMemo(() => groups.flatMap((g) => g.pages.map((p) => p.route)), [groups]);
   const stripRef = useRef<HTMLDivElement>(null);
-  const queue = useThumbQueue(order, stripRef);
+  const queue = useThumbQueue(order, stripRef, open && !hidden);
   const thumb = thumbSize(size, short);
   const focusable = selected && order.includes(selected) ? selected : order[0];
 
@@ -904,7 +926,6 @@ function PageStrip({
               return (
                 <button
                   key={p.route}
-                  ref={(el) => queue.watch(p.route, el)}
                   type="button"
                   role="tab"
                   className="pv-thumb"
@@ -924,10 +945,10 @@ function PageStrip({
                   onClick={() => onOpen(p.route)}
                 >
                   <span className="shot" aria-hidden="true">
-                    {queue.shows(p.route) && (
-                      <iframe
-                        // A new version reloads the thumbnail if its page has no hot reload.
-                        key={updates[p.route] ?? 0}
+                    {open && !hidden && queue.has(p.route) && (
+                      <Thumbnail
+                        revision={updates[p.route] ?? 0}
+                        data-route={p.route}
                         src={new URL(p.route, base).href}
                         title=""
                         tabIndex={-1}
@@ -937,7 +958,6 @@ function PageStrip({
                           height: size.height,
                           transform: `scale(${thumb.scale})`,
                         }}
-                        onLoad={() => queue.done(p.route)}
                       />
                     )}
                   </span>
@@ -953,7 +973,7 @@ function PageStrip({
       ))}
     </div>
   );
-}
+});
 
 /** The edge between chat and preview: drag it, or use the arrow keys. */
 export function PreviewDivider({

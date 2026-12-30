@@ -31,7 +31,7 @@ export interface PreviewProxyOptions {
 }
 
 export interface HmrActivity {
-  /** Open websockets to the dev server (its hot-reload channel, usually). */
+  /** Recognised hot-reload connections, excluding the app's own websockets. */
   sockets: number;
   /** When the dev server last sent bytes on any of them (epoch ms, 0 for never). */
   lastBytesAt: number;
@@ -297,6 +297,67 @@ export function cleanReport(raw: unknown): PageReport | null {
   };
 }
 
+// TCP reads may split or combine the upgrade response, control frames and updates.
+export function observeHotReload(hot: boolean, onGreeting: () => void, onUpdate: () => void) {
+  let upgrading = true;
+  let tail = "";
+  let greeting = "";
+  const header = Buffer.alloc(10);
+  let have = 0;
+  let remaining = 0;
+  let data = false;
+  return (chunk: Buffer): boolean => {
+    let at = 0;
+    if (upgrading) {
+      const end = (tail + chunk.toString("latin1", 0, 4)).indexOf("\r\n\r\n");
+      if (end >= 0) at = end + 4 - tail.length;
+      else {
+        const boundary = chunk.indexOf("\r\n\r\n");
+        if (boundary < 0) {
+          tail = (tail + chunk.toString("latin1", Math.max(0, chunk.length - 3))).slice(-3);
+          return true;
+        }
+        at = boundary + 4;
+      }
+      upgrading = false;
+    }
+    while (at < chunk.length) {
+      if (!remaining) {
+        header[have++] = chunk[at++]!;
+        if (have < 2) continue;
+        const length = header[1]!;
+        // Server frames are unmasked. Leave non-WebSocket streams untouched.
+        if (length >= 128) return false;
+        if ((length === 126 && have < 4) || (length === 127 && have < 10)) continue;
+        remaining =
+          length === 126
+            ? header.readUInt16BE(2)
+            : length === 127
+              ? Number(header.readBigUInt64BE(2))
+              : length;
+        if (!Number.isSafeInteger(remaining)) return false;
+        data = (header[0]! & 0x08) === 0;
+        have = 0;
+        if (!remaining) continue;
+        if (data && hot) onUpdate();
+      }
+      const take = Math.min(remaining, chunk.length - at);
+      if (data && !hot) {
+        // Webpack can use any path. Inspect only a bounded prefix, never buffer whole frames.
+        greeting += chunk.toString("latin1", at, at + Math.min(take, 4096 - greeting.length));
+        if (/\{"type":"(?:hot|liveReload)"[},]/.test(greeting)) {
+          hot = true;
+          greeting = "";
+          onGreeting();
+        } else if (greeting.length === 4096) return false;
+      }
+      at += take;
+      remaining -= take;
+    }
+    return true;
+  };
+}
+
 export function createPreviewProxy(opts: PreviewProxyOptions): PreviewProxy {
   const { target } = opts;
   const roots = opts.roots && opts.roots.length > 0 ? opts.roots : null;
@@ -494,14 +555,20 @@ export function createPreviewProxy(opts: PreviewProxyOptions): PreviewProxy {
     req.pipe(up);
   });
 
-  // Hot-reload websockets (Vite, Next, etc.) pass straight through.
+  // Forward all sockets, but only dev-server traffic can stand in for a reload.
   server.on("upgrade", (req: http.IncomingMessage, socket: net.Socket, head: Buffer) => {
     if (!hostOk(req.headers.host) || roots) {
       socket.destroy();
       return;
     }
     const proxyHost = req.headers.host;
-    hmrSockets.add(socket);
+    const route = (req.url ?? "").split("?")[0]!;
+    const protocols = req.headers["sec-websocket-protocol"]?.split(/\s*,\s*/);
+    const hot =
+      protocols?.includes("vite-hmr") ||
+      /\/(?:hmr|webpack-hmr|__webpack_hmr|livereload)\/?$/.test(route) ||
+      route.includes("/sockjs-node/");
+    if (hot) hmrSockets.add(socket);
     // The page hanging up half-closes the socket: it no longer counts.
     socket.on("end", () => hmrSockets.delete(socket));
     socket.on("close", () => hmrSockets.delete(socket));
@@ -514,9 +581,20 @@ export function createPreviewProxy(opts: PreviewProxyOptions): PreviewProxy {
       }
       up.write(`${lines.join("\r\n")}\r\n\r\n`);
       if (head?.length) up.write(head);
-      up.on("data", () => {
-        lastHmrBytesAt = Date.now();
-      });
+      const observe = observeHotReload(
+        hot,
+        () => {
+          if (socket.destroyed || socket.readableEnded) return;
+          hmrSockets.add(socket);
+        },
+        () => {
+          if (hmrSockets.has(socket)) lastHmrBytesAt = Date.now();
+        },
+      );
+      const track = (chunk: Buffer) => {
+        if (!observe(chunk)) up.off("data", track);
+      };
+      up.on("data", track);
       up.pipe(socket).pipe(up);
     });
     up.on("error", () => socket.destroy());
