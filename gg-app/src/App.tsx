@@ -192,7 +192,6 @@ import { LivePreviewPanel } from "./LivePreviewPanel";
 import { livePreviewAvailable } from "./livePreviewAvailable";
 import { previewStart } from "./preview-start";
 import { useLivePreview } from "./useLivePreview";
-import { GoalSettingsModal } from "./GoalSettingsModal";
 import { isHiddenScroller } from "./transcript-pin";
 import { emptyTranscriptStatus } from "./transcript-status";
 import { MOTION_STARTERS } from "./motion-starters";
@@ -204,9 +203,12 @@ import { ProjectPicker } from "./ProjectPicker";
 import { type DraftEnhancement, followDraftEdit, rebaseSegments } from "./PromptEnhancement";
 import { chatWorkspacePath, motionWorkspacePath } from "./motion-workspace";
 
-// Load the form only when the New goal dialog opens.
+// Both goal forms share a file picker that other workspaces never need.
 const GoalSetup = lazy(() =>
   import("./GoalSetup").then((module) => ({ default: module.GoalSetup })),
+);
+const GoalSettingsModal = lazy(() =>
+  import("./GoalSettingsModal").then((module) => ({ default: module.GoalSettingsModal })),
 );
 // Brain and plan review only open on demand, so they stay out of the first load.
 const MemoryModal = lazy(() =>
@@ -6600,19 +6602,21 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                     ? {
                         title: "Goal settings",
                         body: (
-                          <GoalSettingsModal
-                            context={state.goal.context ?? []}
-                            instructions={state.goal.instructions ?? ""}
-                            busy={running}
-                            onClose={() => closeDeckPanel("goal")}
-                            onSaved={(next) => {
-                              setState((s) =>
-                                s?.goal ? { ...s, goal: { ...s.goal, ...next } } : s,
-                              );
-                              // Newly attached repos bring their own slash commands.
-                              refreshCommands();
-                            }}
-                          />
+                          <Suspense fallback={null}>
+                            <GoalSettingsModal
+                              context={state.goal.context ?? []}
+                              instructions={state.goal.instructions ?? ""}
+                              busy={running}
+                              onClose={() => closeDeckPanel("goal")}
+                              onSaved={(next) => {
+                                setState((s) =>
+                                  s?.goal ? { ...s, goal: { ...s.goal, ...next } } : s,
+                                );
+                                // Newly attached repos bring their own slash commands.
+                                refreshCommands();
+                              }}
+                            />
+                          </Suspense>
                         ),
                       }
                     : undefined,
