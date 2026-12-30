@@ -22,6 +22,14 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.164.2",
+    date: "2026-12-31",
+    items: [
+      "Your edits now show up in `Live preview` even when your app has its own live chat or data feed. I also made the address bar keep up as you click around and stopped hidden thumbnails from slowing you down.",
+      "Lost the connection halfway through an `OpenAI` reply? I made GG reconnect and pick up where it left off, without losing or repeating the words you already got.",
+    ],
+  },
+  {
     version: "0.164.1",
     date: "2026-12-30",
     items: [
