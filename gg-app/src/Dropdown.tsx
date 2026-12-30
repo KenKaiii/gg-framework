@@ -136,7 +136,8 @@ export function Dropdown({
     const menu = list?.parentElement;
     if (!open || !trigger || !list || !menu) return;
     const fit = () => {
-      const rect = trigger.getBoundingClientRect();
+      // The compact prompt list opens above the whole deck, not above its footer key.
+      const rect = (menu.offsetParent ?? trigger).getBoundingClientRect();
       // An in-tree menu is clipped by the scrollport as well as the window.
       let top = 0;
       let bottom = window.innerHeight;

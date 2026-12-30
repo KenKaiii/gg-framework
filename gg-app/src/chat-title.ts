@@ -21,7 +21,14 @@ export function sessionTitleOf(
 /** The first prompt the user typed themselves (not an @Ken question). */
 export function firstUserPrompt(items: readonly Item[]): string | null {
   for (const item of items) {
-    if (item.kind === "user" && !item.ken && !item.kenSent && item.text.trim()) return item.text;
+    if (
+      item.kind === "user" &&
+      !item.ken &&
+      !item.kenSent &&
+      item.prAnswer?.answer !== "ship" &&
+      item.text.trim()
+    )
+      return item.text;
   }
   return null;
 }
@@ -48,6 +55,7 @@ export function firstPromptTitle(
       continue;
     }
     if (item.kind === "user" && !item.ken && !item.kenSent && item.text.trim()) {
+      if (item.prAnswer?.answer === "ship") return saved && saved !== item.text ? saved : "Ship it";
       // A saved name wins over ordinary history. Never expose an expanded command as its title.
       if (item.command || item.label) return item.label?.trim() || item.text;
       return saved || item.text;

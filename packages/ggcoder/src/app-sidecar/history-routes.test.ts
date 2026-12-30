@@ -174,7 +174,7 @@ describe("/history PR cards", () => {
         getAppMarkers: () => [
           marker(2, "pr_card", { owner: "acme", repo: "app", number: 9, url }),
           marker(3, "user_hint", { prAnswer: { url, answer: "ship" } }),
-          marker(4, "pr_card", { owner: "acme", repo: "app", number: 9, url, after: "ship" }),
+          marker(4, "pr_card", { url, after: "ship", afterReply: true }),
           marker(4, "pr_card", { url: "https://example.com/a/b/pull/1" }),
         ],
         loadCustomCommands: async () => [],
@@ -202,6 +202,7 @@ describe("/history PR cards", () => {
     ).toEqual(["open a PR", "Opened #9.", "card", "Merge it please", "Merge failed.", "card:ship"]);
     expect(rows[2]?.prCard).toEqual({ owner: "acme", repo: "app", number: 9, url });
     expect(rows[3]?.prAnswer).toEqual({ url, answer: "ship" });
+    expect(rows[5]?.prCard).toMatchObject({ afterReply: true });
   });
 });
 

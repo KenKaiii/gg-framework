@@ -13,6 +13,12 @@ it("only indexes displayed, sent prompts and never exposes command bodies", () =
     { id: 7, kind: "info", text: "system" },
     { id: 8, kind: "user", text: "/review internal", command: true },
     { id: 9, kind: "assistant", text: "a".repeat(10000) },
+    {
+      id: 10,
+      kind: "user",
+      text: "Ship it: merge acme/app#9.",
+      prAnswer: { url: "https://github.com/acme/app/pull/9", answer: "ship" },
+    },
   ];
   const prompts = promptOutline(items, new Set([3]));
   expect(prompts.map((p) => p.label)).toEqual([

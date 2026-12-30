@@ -215,8 +215,10 @@ export function handlePromptRoutes(
         }
         // `runClaim` covers the gap before `runAgent` flips `running`: a
         // prompt arriving in that window must queue, not start a second run.
-        // Sent from a PR card: that card moves after this run's reply.
-        if (prAnswer) ctx.prCards.note(prAnswer.url, prAnswer.answer);
+        // A cancelled or held message must not move the card to this run's reply.
+        const noteAnswer = prAnswer
+          ? () => ctx.prCards.note(prAnswer.url, prAnswer.answer)
+          : undefined;
         const { userAway, fromPhone } = promptContextFor(meta, ctx.awayReason());
         if (ctx.running || ctx.runClaim.active || ctx.autopilotActive) {
           // Queue prompts as mid-run steering (mirrors the CLI). Also queue while
@@ -231,6 +233,7 @@ export function handlePromptRoutes(
           const count = ctx.session.queueMessage(text, prepared, {
             answeredAsk: answersAsk,
             fromPhone,
+            ...(prAnswer ? { prAnswer, onDispatch: noteAnswer } : {}),
           });
           announcePrompt(true);
           ctx.broadcast("queued", { count, messages: ctx.session.listQueuedMessages() });
@@ -240,6 +243,7 @@ export function handlePromptRoutes(
         // Claim the run NOW, synchronously. Everything below this line may
         // yield, and `running` does not flip until runAgent begins.
         claimedStart = ctx.runClaim.claim();
+        noteAnswer?.();
         // A scheduled prompt has nobody watching: short ask deadline.
         ctx.scheduledRunActive = meta?.scheduled === true;
         // The model hears this as an env-delta note at its first turn.
@@ -261,36 +265,14 @@ export function handlePromptRoutes(
         // later bubble with the wrong `/name`.
         const expandsToTemplate =
           attachments.length === 0 && (await ctx.session.willExpandPromptTemplate(text));
-        // Webview display hint for this prompt's user bubble (kenSent shimmer
-        // label / enhancer highlight segments / the `/name` a command was typed
-        // as). Anchored +1 so it attaches to the user message the prompt below
-        // is about to push. Queued prompts skip this (their position in the run
-        // is unpredictable).
-        //
-        // Recording the invocation matters because the agent persists the
-        // EXPANDED template as the user message. Resume used to recover
-        // `/name` by matching that body against the current templates, which
-        // silently fails the moment a template is edited or reworded — the
-        // reopened session then rendered the raw multi-KB prompt instead of
-        // the command chip.
-        if (
-          expandsToTemplate ||
-          prAnswer ||
-          (meta && (meta.kenSent === true || Array.isArray(meta.enhancements)))
-        ) {
-          void ctx.session
-            .persistAppMarker(
-              "user_hint",
-              {
-                ...(expandsToTemplate ? { command: text.trim() } : {}),
-                ...(meta?.kenSent === true ? { kenSent: true } : {}),
-                ...(Array.isArray(meta?.enhancements) ? { enhancements: meta.enhancements } : {}),
-                ...(prAnswer ? { prAnswer } : {}),
-              },
-              1,
-            )
-            .catch(() => {});
-        }
+        // Anchor the display hint when the user message lands, after any hidden context.
+        const userHint = {
+          ...(expandsToTemplate ? { command: text.trim() } : {}),
+          ...(meta?.kenSent === true ? { kenSent: true } : {}),
+          ...(Array.isArray(meta?.enhancements) ? { enhancements: meta.enhancements } : {}),
+          ...(prAnswer ? { prAnswer } : {}),
+        };
+        const options = { fromPhone, ...(Object.keys(userHint).length ? { userHint } : {}) };
         // Fresh user turn: clear any cancel flag left from a prior cycle so this
         // turn's autopilot review can run.
         ctx.autopilotCancelled = false;
@@ -310,13 +292,13 @@ export function handlePromptRoutes(
               // Persist each attachment under .gg/uploads so files are inspectable
               // by the agent's tools, then prompt with the media as native blocks.
               const prepared = await prepareAttachments(ctx.cwd, attachments);
-              await ctx.session.promptWithAttachments(text, prepared, { fromPhone });
+              await ctx.session.promptWithAttachments(text, prepared, options);
             } else {
               // Pass the raw text straight through. AgentSession.prompt() is the
               // single source of truth for slash-command expansion (built-in +
               // `.gg/commands/*.md` custom), so the agent gets the right body
               // while the webview keeps showing the short `/name`.
-              await ctx.session.prompt(text, undefined, { fromPhone });
+              await ctx.session.prompt(text, undefined, options);
             }
           },
           () => ctx.autopilot,

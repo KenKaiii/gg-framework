@@ -46,6 +46,7 @@ function renderMenu(
     onRemoveFolder?: () => void;
     onOpenLivePreview?: () => void;
     livePreviewRunning?: boolean;
+    onExport?: () => void;
   } = {},
 ): void {
   render(
@@ -64,6 +65,8 @@ function renderMenu(
       onOpenGoalSettings={isGoal ? vi.fn() : undefined}
       onAddFolder={extra.onAddFolder ?? vi.fn()}
       onRemoveFolder={extra.onRemoveFolder}
+      onExport={extra.onExport}
+      canExport
     />,
   );
 }
@@ -168,10 +171,19 @@ describe("TitleBarActions", () => {
 });
 
 describe("DeckMenu", () => {
+  function actionLabels(): (string | null)[] {
+    return screen
+      .getAllByRole("button")
+      .map((b) => b.querySelector(".pop-item-main")?.textContent ?? b.textContent);
+  }
+
   it("holds the full project toolset in a code window", () => {
     renderMenu("code");
-    const labels = screen.getAllByRole("button").map((b) => b.textContent);
-    for (const label of ["Checklist", "Notes", "Tasks1", "Radio", "Arrange"]) {
+    const labels = actionLabels();
+    const tasks = screen.getByRole("button", { name: "Tasks, 1 pending" });
+    expect(tasks.querySelector(".well")?.textContent).toBe("1");
+    expect(tasks.querySelector(".pop-item-meta")?.id).toBe(tasks.getAttribute("aria-describedby"));
+    for (const label of ["Checklist", "Notes", "Tasks", "Radio", "Arrange"]) {
       expect(labels).toContain(label);
     }
     // The sidebar's New row, ⌘N and the rail's + start a session.
@@ -179,7 +191,7 @@ describe("DeckMenu", () => {
     // The side panel's Map tab and the sidebar's project list cover these.
     expect(labels).not.toContain("Feature map");
     expect(labels).not.toContain("All sessions");
-    // GG's own switches live in the Tools panel.
+    // GG's own switches live in the Tools popover.
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
@@ -206,13 +218,48 @@ describe("DeckMenu", () => {
     expect(screen.queryByRole("button", { name: "All sessions" })).toBeNull();
   });
 
-  it("offers Add folder second in a code window, and runs it from the button", () => {
+  it("keeps project actions together before session actions in keyboard order", () => {
     const onAddFolder = vi.fn();
-    renderMenu("code", false, { onAddFolder });
-    const keys = [...document.querySelectorAll("button")].map((b) => b.textContent);
-    expect(keys.slice(0, 3)).toEqual(["Checklist", "Add folder", "Notes"]);
+    renderMenu("code", false, {
+      onAddFolder,
+      onRemoveFolder: vi.fn(),
+      onOpenLivePreview: vi.fn(),
+      onExport: vi.fn(),
+    });
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "Project",
+      "Session",
+    ]);
+    expect(actionLabels()).toEqual([
+      "Tasks",
+      "Checklist",
+      "Live preview",
+      "Add folder",
+      "Remove folder",
+      "Notes",
+      "Export chat",
+      "Radio",
+      "Arrange",
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
     expect(onAddFolder).toHaveBeenCalledOnce();
+  });
+
+  it("groups Chat actions before workspace controls and keeps the shorter Motion list together", () => {
+    renderMenu("chat", false, { onExport: vi.fn() });
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Chat", "Workspace"]);
+    expect(actionLabels()).toEqual([
+      "Brain",
+      "Notes",
+      "Export chat",
+      "Add folder",
+      "Radio",
+      "Arrange",
+    ]);
+    cleanup();
+    renderMenu("motion", false, { onExport: vi.fn() });
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(actionLabels()).toEqual(["Notes", "Export chat", "Radio", "Arrange"]);
   });
 
   it("offers Remove folder right after Add folder only once a folder is added", () => {
@@ -221,7 +268,7 @@ describe("DeckMenu", () => {
     cleanup();
     const onRemoveFolder = vi.fn();
     renderMenu("chat", false, { onRemoveFolder });
-    const keys = [...document.querySelectorAll("button")].map((b) => b.textContent);
+    const keys = actionLabels();
     expect(keys[keys.indexOf("Add folder") + 1]).toBe("Remove folder");
     fireEvent.click(screen.getByRole("button", { name: "Remove folder" }));
     expect(onRemoveFolder).toHaveBeenCalledOnce();
@@ -237,7 +284,7 @@ describe("DeckMenu", () => {
 
   it("keeps a Goal window to its settings, radio, layout and the way back", () => {
     renderMenu("code", true);
-    const labels = screen.getAllByRole("button").map((b) => b.textContent);
+    const labels = actionLabels();
     expect(labels).toEqual(["Goal settings", "Radio", "Arrange"]);
   });
 });

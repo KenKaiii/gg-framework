@@ -646,7 +646,11 @@ export async function buildHistory(
           history.push({
             role: "assistant",
             text: "",
-            prCard: { ...ref, ...(after ? { after } : {}) },
+            prCard: {
+              ...ref,
+              ...(after ? { after } : {}),
+              ...(d.afterReply === true ? { afterReply: true } : {}),
+            },
           });
       } else if (marker.kind === "run_stopped") {
         history.push({

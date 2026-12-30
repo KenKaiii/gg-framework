@@ -83,17 +83,17 @@ The row at the top of the window names the project and session.
 
 ## The More panel
 
-The deck runs along the bottom of the window. Its **More** key (shown as ⋯) opens the **More** panel, which holds these keys (which ones appear depends on the window):
+The deck runs along the bottom of the window. Its **More** key (shown as ⋯) opens a popover above the key, leaving your draft in place. In Code, project actions come before session actions; in Chat, chat actions come before workspace controls. These groups sit side by side in wide windows and stack in narrow ones. Which actions appear depends on the window:
 
-- **Checklist** (Code): the project health checklist.
-- **Notes**: your notes.
 - **Tasks** (Code): the project's tasks, with a count of pending ones.
+- **Checklist** (Code): the project health checklist.
 - **Live preview** (Code): open your running app in the browser with GG's chat on it. See `code-mode.md`.
 - **Add folder** / **Remove folder** (Code and Chat): let GG work in another folder too, or drop one. See `code-mode.md`.
 - **Brain** (Chat): memories and Jiwa. See `chat-motion-goals.md`.
 - **Goal settings** (Goals).
-- **Radio**: internet radio.
+- **Notes**: your notes.
 - **Export chat**: save the conversation as Markdown.
+- **Radio**: internet radio.
 - **Arrange**: tidy the open windows on screen.
 
 In a Code window, the **Tools** key beside the ⋯ key opens the **Tools** popover: the **Autopilot**, **TLDR** and **Double-check** switches. See `code-mode.md`.

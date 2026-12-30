@@ -4597,9 +4597,7 @@ textarea.modal-input {
   color: var(--bright);
 }
 
-/* ── Chat cards: a PR the agent opened, a prompt Ken suggests. Shaped like a
-   command's result: what it is up top (Cascadia), the content, then a foot
-   with the state on the left and the actions on the right. ── */
+/* ── Suggested prompts and Proofs share a heading and status line. ── */
 .chat-card {
   margin: var(--space-4) 0 var(--space-3);
   border-radius: var(--radius-card);
@@ -4608,31 +4606,31 @@ textarea.modal-input {
   overflow: hidden;
   white-space: normal;
 }
-:is(.pr-card, .proof-card) {
+.proof-card {
+  margin-block: var(--space-2);
   max-width: 36em;
   overflow-wrap: anywhere;
-}
-:is(.pr-card, .proof-card) .chat-card-head {
-  padding-block: var(--space-2);
+  white-space: normal;
+  font: var(--fs-sm) / 1.45 var(--sans);
   color: var(--text-muted);
 }
-:is(.pr-card, .proof-card) .chat-card-link {
+.proof-card .chat-card-head {
+  padding: 0;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.proof-card .chat-card-link {
   min-height: var(--space-12);
 }
-:is(.pr-card, .proof-card) .chat-card-title {
-  padding-block: var(--space-4);
+.proof-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
 }
-:is(.pr-card, .proof-card) .chat-card-foot {
-  padding-inline: var(--space-6);
-  row-gap: var(--space-1);
-}
-:is(.pr-card, .proof-card) .chat-card-state {
+.proof-card .chat-card-state {
   min-height: var(--space-12);
-}
-/* PR actions stay together when a long status needs its own line. */
-.pr-card .key-group {
-  gap: var(--space-3);
-  margin-inline-start: auto;
+  flex-wrap: wrap;
 }
 .chat-card-head {
   display: flex;
@@ -4668,7 +4666,6 @@ textarea.modal-input {
 }
 .chat-card-title {
   margin: 0;
-  padding: var(--space-5) var(--space-6) var(--space-4);
   font-size: var(--fs-md);
   font-weight: 500;
   line-height: 1.4;
@@ -4709,41 +4706,107 @@ textarea.modal-input {
   font-weight: 600;
   color: var(--text-secondary);
 }
-/* Resolved: one line in the status column the sidebar uses. */
-.chat-card-line {
+/* A PR uses the reply's time lane, even while its title and branch are loading. */
+.pr-card {
+  container: pr / inline-size;
+  margin-block: var(--space-2);
+  color: var(--text-muted);
+  font: var(--fs-sm) / 1.45 var(--sans);
+  white-space: nowrap;
+}
+.pr-line,
+.pr-summary {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
   min-width: 0;
-  margin: var(--space-3) 0;
-  font-size: var(--fs-base);
-  line-height: 1.45;
-  white-space: nowrap;
-  color: var(--text-muted);
+  min-height: var(--turn-lane);
+  gap: var(--space-3);
 }
-.chat-card-line-word {
+.pr-summary {
+  flex: 1;
+}
+.pr-mark {
+  display: inline-flex;
   flex: none;
   color: var(--text-secondary);
 }
-/* Truncate the repository, never the PR number or the GitHub link. */
-.pr-card .chat-card-ref,
-.chat-card-line .chat-card-ref {
+.pr-card .pr-ref {
   display: inline-flex;
   align-items: center;
+  min-height: var(--space-12);
   min-width: 0;
-  flex: none;
   max-width: 40%;
-  white-space: nowrap;
-}
-.chat-card-line .chat-card-ref {
+  flex: none;
   font-family: var(--ascii);
-  font-size: var(--fs-sm);
   color: var(--text-secondary);
 }
-.chat-card-line-title {
+.pr-state {
+  color: var(--text-secondary);
+}
+.pr-branches {
+  display: none;
+}
+.pr-card .key-group {
+  align-items: center;
+  flex: none;
+  max-width: 50%;
+  gap: var(--space-3);
+  margin-inline-start: auto;
+}
+/* Switch and dismiss share one silhouette in the reply and the message box. */
+.key-group.branch-return {
+  gap: 1px;
+}
+.branch-return > .btn {
+  min-height: var(--space-12);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.branch-return .ui-icon {
+  flex: none;
+}
+.branch-return > .btn:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.branch-return > .btn:last-child {
+  flex: none;
+  width: var(--space-12);
+  padding: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.branch-return > .btn:focus-visible {
+  outline-offset: -2px;
+}
+.pr-card:is(:hover, :focus-within) .msg-time {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pr-mark,
+  .pr-card .key-group {
+    animation: fade-in var(--dur-enter) var(--ease-out) backwards;
+  }
+}
+:is(.pr-card, [data-kind="pr_card"]) + .turn-lane[data-folded] .working-line[data-leaving] {
+  visibility: hidden;
+}
+@container pr (max-width: 510px) {
+  .pr-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: repeat(2, var(--turn-lane));
+    row-gap: 0;
+  }
+  .pr-summary {
+    grid-column: 1 / -1;
+  }
+  .pr-branches {
+    display: block;
+  }
+  .pr-line .key-group {
+    grid-column: 2;
+    max-width: 64cqi;
+  }
 }
 
 /* "Show more" under code and command output: one quiet link, in the row's ink. */
@@ -4784,7 +4847,7 @@ textarea.modal-input {
   margin: 0 var(--space-6) var(--space-3);
 }
 
-/* `!` commands: terminal output in Cascadia, inside one ring. */
+/* `!` commands keep the live terminal framed, then settle into the transcript. */
 .shell-run {
   border: 0;
   background: var(--wash);
@@ -4799,7 +4862,47 @@ textarea.modal-input {
   font-family: var(--ascii);
 }
 .shell-run-prompt {
-  color: var(--text-dim);
+  color: var(--text-muted);
+}
+.shell-run-cwd {
+  max-width: 36%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell-run[data-done] {
+  margin-block: var(--space-2);
+  background: transparent;
+  color: var(--text);
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+}
+.shell-run[data-done] .shell-run-head {
+  padding: 0;
+  box-shadow: none;
+}
+.shell-run[data-done] .shell-run-cmd {
+  font-size: var(--fs-base);
+  font-weight: 500;
+}
+.shell-run[data-done] .shell-run-out {
+  margin-block: var(--space-2);
+  padding: 0 0 0 var(--space-6);
+  border-inline-start: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--text-secondary);
+  mask-image: none;
+}
+.shell-run[data-done] .shell-run-more {
+  margin: 0 0 0 var(--space-6);
+  min-height: var(--space-12);
+}
+.shell-run[data-done] .shell-run-foot {
+  padding: 0;
+  gap: var(--space-1) var(--space-4);
+  border: 0;
+  min-height: var(--space-12);
 }
 .shell-confirm-cmd {
   border: 0;
@@ -5096,24 +5199,10 @@ textarea.modal-input {
   background: var(--text-secondary);
 }
 
-/* Arrange in the ⋯ keypad: a key like its neighbours (it's a menu button or
-   a native select underneath, so it borrows the key's look). */
-.deck-pad .winlayout :is(.btn, .winlayout-icon-btn) {
-  width: 100%;
-  height: 32px;
-  justify-content: space-between;
-  padding: 0 var(--space-5);
-  border: 0;
-  border-radius: var(--radius-button);
+/* On macOS the transparent native select receives the hover. */
+.tools-list .winlayout:has(.winlayout-select:enabled):hover .more-action {
   background: var(--wash);
-  box-shadow: none;
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-.deck-pad .winlayout:hover :is(.btn, .winlayout-icon-btn) {
-  background: var(--wash-strong);
-  color: var(--bright);
+  color: var(--text);
 }
 
 /* Plan review: the chat's own grey, the decision in bright ink. */
@@ -5574,11 +5663,9 @@ textarea.modal-input {
   font-size: var(--fs-sm);
 }
 
-/* ── Proof: a chat card with its steps on the status column and the
-   evidence under them. ── */
+/* ── Proof details ── */
 .proof-summary {
-  margin: 0;
-  padding: 0 var(--space-6) var(--space-4);
+  margin: var(--space-2) 0 var(--space-4);
   font-size: var(--fs-base);
   line-height: 1.5;
   color: var(--text-secondary);
@@ -5587,7 +5674,7 @@ textarea.modal-input {
   display: grid;
   gap: var(--space-3);
   margin: 0;
-  padding: 0 var(--space-6) var(--space-5);
+  padding: var(--space-2) 0 var(--space-4);
   list-style: none;
 }
 .proof-step {
@@ -5617,7 +5704,7 @@ textarea.modal-input {
   color: var(--text-muted);
 }
 .proof-evidence {
-  padding: 0 var(--space-6) var(--space-5);
+  padding-bottom: var(--space-4);
 }
 .proof-evidence .img-card .img-thumb {
   --img-max-h: 220px;

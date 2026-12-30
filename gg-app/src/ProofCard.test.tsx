@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { openProjectPath, proofMediaUrl, type Proof } from "./agent";
+import { forgetChoices } from "./remembered-toggle";
 import { ProofCard } from "./ProofCard";
 import { VideoCard } from "./VideoCard";
 import {
@@ -22,6 +23,7 @@ vi.mock("./agent", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  forgetChoices();
 });
 
 const proof = (over: Partial<Proof> = {}): Proof => ({
@@ -57,6 +59,13 @@ describe("ProofCard", () => {
   it("shows the verdict, steps and evidence, and opens the report", async () => {
     render(<ProofCard proof={proof({ summary: "Signed in." })} />);
     expect(screen.getByRole("group", { name: "Proof: Login works, Passed" })).toBeTruthy();
+    const toggle = screen.getByRole("button", { name: /Passed.*2 captures/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Form shows")).toBeNull();
+    expect(proofMediaUrl).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Open report" })).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("Signed in.")).toBeTruthy();
     expect(screen.getByText("Form shows")).toBeTruthy();
     expect(screen.getByText(/2\/2 steps · 2 captures/)).toBeTruthy();
@@ -64,6 +73,16 @@ describe("ProofCard", () => {
     expect(screen.getByRole("button", { name: "Play video.mp4, 0:12" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open report" }));
     expect(openProjectPath).toHaveBeenCalledWith("/proj/.gg/proof/p1/report.html");
+  });
+
+  it("keeps live and partial checks visible and folds the steps only on pass", () => {
+    const { rerender } = render(<ProofCard proof={proof({ stage: "running", evidence: [] })} />);
+    expect(screen.getByText("Form shows")).toBeTruthy();
+    rerender(<ProofCard proof={proof({ stage: "partial", evidence: [] })} />);
+    expect(screen.getByText("Form shows")).toBeTruthy();
+    rerender(<ProofCard proof={proof()} />);
+    expect(screen.queryByText("Form shows")).toBeNull();
+    expect(screen.getByText("Login works")).toBeTruthy();
   });
 
   it("says how many steps failed", () => {

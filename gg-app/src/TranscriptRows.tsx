@@ -12,6 +12,11 @@ import type { ShellActions } from "./useShellRuns";
 
 const chatView = { visible: true };
 
+// Older cards only recorded the run association for answers to a previous card.
+function sharesReplyTime(item: Item | undefined): boolean {
+  return item?.kind === "pr_card" && Boolean(item.afterReply || item.after);
+}
+
 interface Props {
   items: readonly Item[];
   mountedItems: readonly Item[];
@@ -28,6 +33,8 @@ interface Props {
   queueActions: QueueActions;
   shellActions: ShellActions;
   running: boolean;
+  mergedRowId?: number;
+  branchActions?: React.ReactElement | null;
   shipPr: (pr: PrRef) => void;
   requestPrChanges: (pr: PrRef) => void;
   firstNewId: number | null;
@@ -51,6 +58,8 @@ export const TranscriptRows = memo(function TranscriptRows({
   queueActions,
   shellActions,
   running,
+  mergedRowId,
+  branchActions,
   shipPr,
   requestPrChanges,
   firstNewId,
@@ -65,7 +74,7 @@ export const TranscriptRows = memo(function TranscriptRows({
     [items, queuedMessages],
   );
 
-  return mountedItems.flatMap((it) => {
+  return mountedItems.flatMap((it, index) => {
     const rows = [];
     // Keep one flat keyed list so moving the marker never remounts a row.
     if (it.id === firstNewId) {
@@ -79,6 +88,11 @@ export const TranscriptRows = memo(function TranscriptRows({
       );
     }
     if (playHidden.has(it.id)) return rows;
+    // Keep the command in turn history, not as a second visible copy of the button.
+    if (it.kind === "user" && it.prAnswer?.answer === "ship" && !it.queued) return rows;
+    // The PR takes the hover time, but a final tool block still owns its summary.
+    const beforePr = sharesReplyTime(mountedItems[index + 1]);
+    const previous = mountedItems[index - 1];
     const time = timeMarkerById.get(it.id);
     const queued = queuedBubbleIds.get(it.id);
     rows.push(
@@ -92,8 +106,14 @@ export const TranscriptRows = memo(function TranscriptRows({
         planOutcome={it.kind === "plan" ? planOutcomeById.get(it.id) : undefined}
         timeMarkerLong={time?.long}
         timeMarkerShort={time?.short}
-        replyTime={finalReplyTimes.has(it.id)}
-        replyAt={finalReplyTimes.get(it.id)}
+        replyTime={finalReplyTimes.has(it.id) && (!beforePr || it.kind === "tools")}
+        replyAt={
+          sharesReplyTime(it) && previous
+            ? finalReplyTimes.get(previous.id)
+            : beforePr
+              ? undefined
+              : finalReplyTimes.get(it.id)
+        }
         worked={workedById.get(it.id)}
         playContinues={playRuns.has(it.id)}
         errorActive={it.id === currentErrorId}
@@ -110,6 +130,7 @@ export const TranscriptRows = memo(function TranscriptRows({
         {...(it.kind === "pr_card"
           ? {
               prAnswer: prAnswerById.get(it.id),
+              branchActions: it.id === mergedRowId ? branchActions : undefined,
               running,
               onPrShip: shipPr,
               onPrRequestChanges: requestPrChanges,

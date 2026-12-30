@@ -288,6 +288,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   queueActions,
   shellActions,
   prAnswer,
+  branchActions,
   running,
   onPrShip,
   onPrRequestChanges,
@@ -315,6 +316,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   queueActions?: QueueActions;
   shellActions?: ShellActions;
   prAnswer?: PrReply;
+  branchActions?: React.ReactElement | null;
   running?: boolean;
   onPrShip?: (pr: PrRef) => void;
   onPrRequestChanges?: (pr: PrRef) => void;
@@ -358,6 +360,7 @@ export const TranscriptRow = memo(function TranscriptRow({
       queueActions={queueActions}
       shellActions={shellActions}
       prAnswer={prAnswer}
+      branchActions={branchActions}
       running={running}
       onPrShip={onPrShip}
       onPrRequestChanges={onPrRequestChanges}
@@ -587,6 +590,7 @@ function TranscriptRowBody({
   queueActions,
   shellActions,
   prAnswer,
+  branchActions,
   running,
   onPrShip,
   onPrRequestChanges,
@@ -612,6 +616,7 @@ function TranscriptRowBody({
   shellActions?: ShellActions;
   /** A PR card's answer, read from the user's later replies. */
   prAnswer?: PrReply;
+  branchActions?: React.ReactElement | null;
   /** A run is going (a PR card re-reads GitHub when it ends). */
   running?: boolean;
   onPrShip?: (pr: PrRef) => void;
@@ -867,6 +872,8 @@ function TranscriptRowBody({
         <PrCard
           pr={item.pr}
           answer={prAnswer}
+          at={replyAt}
+          branchActions={branchActions}
           after={item.after}
           running={running ?? false}
           onShip={(pr) => onPrShip?.(pr)}

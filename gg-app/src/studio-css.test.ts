@@ -159,8 +159,8 @@ describe("Studio window", () => {
     );
   });
 
-  it("gives Proof and PR cards the same measure, contrast and link target", () => {
-    const cards = ":is(.pr-card, .proof-card)";
+  it("keeps the Proof card's measure, contrast and link target", () => {
+    const cards = ".proof-card";
     expect(ruleBody(studioCss, cards)).toContain("max-width: 36em");
     expect(ruleBody(studioCss, `${cards} .chat-card-head`)).toContain("color: var(--text-muted)");
     expect(ruleBody(studioCss, `${cards} .chat-card-link`)).toContain(
@@ -171,8 +171,25 @@ describe("Studio window", () => {
     );
   });
 
+  it("reserves the same inline lane for pending, actionable and settled PRs", () => {
+    expect(ruleBody(studioCss, ".pr-card")).toContain("color: var(--text-muted)");
+    expect(ruleBody(studioCss, ".pr-line,\n.pr-summary")).toContain("min-height: var(--turn-lane)");
+    expect(studioCss).toContain("grid-template-rows: repeat(2, var(--turn-lane))");
+  });
+
+  it("joins the branch keys without shrinking either hit target", () => {
+    expect(ruleBody(studioCss, ".key-group.branch-return")).toContain("gap: 1px");
+    expect(ruleBody(studioCss, ".branch-return > .btn")).toContain("min-height: var(--space-12)");
+    expect(ruleBody(studioCss, ".branch-return .ui-icon")).toContain("flex: none");
+    expect(ruleBody(studioCss, ".branch-return > .btn:last-child")).toContain(
+      "width: var(--space-12)",
+    );
+  });
+
   it("keeps the GitHub link visible beside a long repository name", () => {
-    const ref = ruleBody(studioCss, ".pr-card .chat-card-ref,\n.chat-card-line .chat-card-ref");
+    const ref = ruleBody(studioCss, ".pr-card .pr-ref");
+    expect(ref).toContain("min-height: var(--space-12)");
+    expect(ref).toContain("flex: none");
     expect(ref).toContain("min-width: 0");
     expect(ref).toContain("max-width: 40%");
     expect(ruleBody(studioCss, ".chat-card-head .chat-card-link")).toContain("flex: none");

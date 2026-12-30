@@ -52,6 +52,7 @@ export function withQueuedRows(
       : [];
     rows[index] = {
       ...row,
+      ...(m.prAnswer ? { prAnswer: m.prAnswer } : {}),
       ...(images.length && !row.images?.length ? { images } : {}),
       ...(attachments.length && !row.attachments?.length ? { attachments } : {}),
     };

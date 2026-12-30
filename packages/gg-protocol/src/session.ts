@@ -1,8 +1,11 @@
 import type { ChatAgentId } from "./chat.js";
+import type { PrAnswer } from "./pr.js";
 
 export interface QueuedMessage {
   id: string;
   text: string;
+  // Keep the card answer if the window rejoins while the message is still queued.
+  prAnswer?: PrAnswer;
   delivering?: boolean;
   next?: boolean;
   // Resume snapshots include the bubble media; ordinary queue updates stay small.

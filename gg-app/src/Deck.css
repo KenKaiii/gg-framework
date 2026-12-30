@@ -774,6 +774,16 @@
 .rail-key {
   flex: none;
 }
+.prompt-slot:empty {
+  display: none;
+}
+.prompt-slot {
+  flex: none;
+  width: 28px;
+}
+.deck-rail:has(.prompt-picker) .branch-key {
+  flex-shrink: 1;
+}
 .rail-label {
   max-width: 16ch;
   overflow: hidden;
@@ -782,16 +792,16 @@
 .merged-branch {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding: var(--space-3) var(--space-4) var(--space-3) var(--space-7);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--hairline);
   font-size: var(--fs-sm);
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
-.merged-branch .ilink {
-  margin-left: auto;
-  flex-shrink: 0;
-  max-width: 50%;
+.merged-branch .branch-return {
+  flex: none;
+  margin-inline-start: auto;
+  max-width: 55%;
 }
 /* project › branch: the place quiet, the branch in ink. */
 .branch-key {
@@ -1111,8 +1121,12 @@
 .model-pop .deck-group {
   background: var(--panel-solid);
 }
-/* Tools floats from its key the same way: one row per tool, with its critter,
-   what it does and its switch. The message box stays live under it. */
+/* Tools and More share the same anchored surface and row geometry. */
+.rail-menus {
+  display: flex;
+  flex: none;
+  gap: inherit;
+}
 .tools-pop {
   width: min(320px, calc(100vw - 16px));
   min-width: 0;
@@ -1124,7 +1138,8 @@
 .tools-list:focus {
   outline: none;
 }
-.tool-switch {
+.tool-switch,
+.more-action {
   --critter-size: 22px;
   width: 100%;
   border: 0;
@@ -1134,19 +1149,22 @@
   text-align: left;
   cursor: pointer;
 }
-.tool-switch:disabled {
+.tool-switch:disabled,
+.more-action:disabled {
   opacity: 0.45;
   cursor: default;
 }
-.tool-switch:disabled:hover {
+.tool-switch:disabled:hover,
+.more-action:disabled:hover {
   background: transparent;
 }
-.tool-switch:focus-visible {
+.tool-switch:focus-visible,
+.more-action:focus-visible {
   outline: 2px solid rgb(var(--ink-rgb) / 0.55);
   outline-offset: -2px;
 }
 /* What it does may take two lines; it never hides behind an ellipsis. */
-.tool-switch .pop-item-meta {
+.tools-list .pop-item-meta {
   white-space: normal;
 }
 .tool-switch[aria-checked="true"] .key-switch {
@@ -1342,30 +1360,60 @@
   max-width: 14ch;
 }
 
-/* ⋯ keypad. */
-.deck-pad {
+/* Keep each group in keyboard order as the columns stack. */
+.more-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: var(--space-3);
-  padding: var(--space-5) var(--space-6);
 }
-.deck-pad > .key,
-.deck-pad .winlayout .btn {
-  justify-content: space-between;
-  height: 32px;
-  font-size: var(--fs-sm);
+.more-group {
+  min-width: 0;
 }
-.deck-pad .winlayout {
-  display: grid;
+.more-group h3 {
+  margin: 0;
+  padding: var(--space-3) var(--space-5) var(--space-2);
+  font: 500 var(--fs-sm) / 1.35 var(--sans);
+  color: var(--text-muted);
 }
-.deck-pad .winlayout svg {
-  display: none;
+.more-group + .more-group {
+  border-top: 1px solid var(--hairline);
 }
-.deck-pad .winlayout .btn {
-  width: 100%;
-  padding: 0 var(--space-5);
-  font-weight: 500;
+.tools-pop:has(.more-columns) {
+  container: more-menu / inline-size;
+  width: clamp(320px, var(--pop-inline-room), 568px);
+  max-width: calc(100vw - 16px);
+  max-height: min(70vh, 560px, var(--pop-room));
+}
+@container more-menu (min-width: 500px) {
+  .more-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .more-group + .more-group {
+    border-top: 0;
+    border-inline-start: 1px solid var(--hairline);
+    padding-inline-start: var(--space-3);
+  }
+}
+
+/* Centre each More glyph in the same column as the Tools critters. */
+.more-action > .ui-icon {
+  flex: none;
+  width: calc(var(--critter-size) + var(--space-2));
+  height: var(--space-8);
   color: var(--text-secondary);
+}
+.more-action .well {
+  margin-inline-start: auto;
+}
+.tools-list .winlayout {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-1);
+}
+/* Keep every option in the scrollable area, even in the short Goal menu. */
+.tools-list .winlayout-menu {
+  position: relative;
+  top: auto;
+  flex: none;
 }
 
 /* Background tasks. */
@@ -1774,6 +1822,12 @@
   }
 }
 @container deck (max-width: 420px) {
+  .deck-rail:has(.prompt-picker) .model-key {
+    min-width: min-content;
+  }
+  .deck-rail:has(.prompt-picker) :is(.branch-key, .more-key, .tools-key) {
+    padding-inline: var(--space-3);
+  }
   .branch-key .rail-label {
     max-width: 6ch;
   }

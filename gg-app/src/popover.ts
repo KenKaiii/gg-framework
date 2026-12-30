@@ -60,6 +60,7 @@ export interface PopoverPlace {
   originX: number;
   /** Height left on the chosen side, for the panel's max-height. */
   room: number;
+  inlineRoom: number;
 }
 
 /** The app's Cmd +/- level: CSS `zoom` on <html> (ZoomController). */
@@ -118,6 +119,11 @@ export function placePopover(
     originX: Math.round((anchor.left + anchor.right) / 2 - left),
     // The panel never runs off-screen: its list scrolls instead.
     room: Math.max(120, Math.floor(chosen === "below" ? roomBelow : roomAbove)),
+    // Measure from the anchor, not the clamped panel, so changing columns cannot move the anchor.
+    inlineRoom: Math.max(
+      0,
+      Math.floor((align === "end" ? anchor.right : viewport.width - anchor.left) - VIEWPORT_MARGIN),
+    ),
   };
 }
 
@@ -128,7 +134,8 @@ function samePlace(a: PopoverPlace | null, b: PopoverPlace): boolean {
     a.left === b.left &&
     a.edge === b.edge &&
     a.originX === b.originX &&
-    a.room === b.room
+    a.room === b.room &&
+    a.inlineRoom === b.inlineRoom
   );
 }
 
@@ -223,13 +230,15 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
 
   const edge = place?.edge ?? 0;
   const shown: PopoverSide = place?.side ?? (side === "below" ? "below" : "above");
-  const style: React.CSSProperties & Record<"--pop-origin-x" | "--pop-room", string> = {
+  const style: React.CSSProperties &
+    Record<"--pop-origin-x" | "--pop-room" | "--pop-inline-room", string> = {
     left: place?.left ?? 0,
     top: shown === "below" ? edge : undefined,
     bottom: shown === "above" ? edge : undefined,
     visibility: place ? "visible" : "hidden",
     "--pop-origin-x": `${place?.originX ?? 24}px`,
     "--pop-room": place ? `${place.room}px` : "100vh",
+    "--pop-inline-room": `${place?.inlineRoom ?? 0}px`,
   };
   return { anchorRef, popoverRef, style, side: shown };
 }

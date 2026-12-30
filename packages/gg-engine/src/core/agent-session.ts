@@ -1,4 +1,4 @@
-import type { QueuedMessage } from "@kenkaiiii/gg-protocol";
+import type { PrAnswer, QueuedMessage } from "@kenkaiiii/gg-protocol";
 import {
   agentLoop,
   isAbortError,
@@ -337,9 +337,17 @@ export interface SessionAttachment {
   path?: string;
 }
 
-/** Per-prompt run controls. */
+interface QueueOptions {
+  answeredAsk?: boolean;
+  next?: boolean;
+  fromPhone?: boolean;
+  prAnswer?: PrAnswer;
+  onDispatch?: () => void;
+}
+
 export interface PromptRunOptions {
   fromPhone?: boolean;
+  userHint?: Record<string, unknown>;
   /** Offer the model no tools for this prompt. */
   disableTools?: boolean;
   /** Hold reasoning effort at the plan-mode ceiling for this prompt. */
@@ -865,15 +873,15 @@ export class AgentSession {
   // message by identity. Index-based removal would race: the queue drains at
   // every turn boundary, so an index captured by the UI can point at a
   // different message (or past the end) by the time the cancel arrives.
-  private userQueue: Array<{
-    id: string;
-    text: string;
-    attachments: SessionAttachment[];
-    answeredAsk?: boolean;
-    fromPhone?: boolean;
-    // Held for the next turn: never steered into the running one.
-    next?: true;
-  }> = [];
+  private userQueue: Array<
+    QueueOptions & {
+      id: string;
+      text: string;
+      attachments: SessionAttachment[];
+    }
+  > = [];
+  // Match the delivered object, not its text: a typed prompt may say the very same thing.
+  private steeringAnswers = new WeakMap<Message, PrAnswer>();
   // Steering whose text the model already read in an ask_user result.
   private askAnswerSteering = new WeakSet<Message>();
   // Taken into the run but not yet in the transcript. Claude Code takes queued
@@ -883,6 +891,7 @@ export class AgentSession {
     text: string;
     content: unknown;
     attachments: SessionAttachment[];
+    prAnswer?: PrAnswer;
   }> = [];
   private queueSeq = 0;
   /** Monotonic count of human-originated prompts; idle-wake budgets reset on it. */
@@ -1907,7 +1916,7 @@ export class AgentSession {
     // nothing here, but this still catches messages appended after the last
     // checkpoint — an aborted final step, or a flush that failed mid-run.
     for (let i = this.lastPersistedIndex; i < this.messages.length; i++) {
-      await this.persistMessage(this.messages[i]);
+      await this.persistTurnMessage(this.messages, i);
     }
     this.lastPersistedIndex = this.messages.length;
   }
@@ -2262,9 +2271,7 @@ export class AgentSession {
       const userMessage: Message = { role: "user", content: slash.fullPrompt, provenance };
       await this.announceNewLanguages();
       if (provenance.source === "human") await this.deliverUserShellContext();
-      this.messages.push(userMessage);
-      await this.persistMessage(userMessage);
-      this.lastPersistedIndex = this.messages.length;
+      await this.appendPrompt(userMessage, options);
       await this.runLoop(options);
       return;
     }
@@ -2281,9 +2288,7 @@ export class AgentSession {
     const userMessage: Message = { role: "user", content, provenance };
     await this.announceNewLanguages();
     if (provenance.source === "human") await this.deliverUserShellContext();
-    this.messages.push(userMessage);
-    await this.persistMessage(userMessage);
-    this.lastPersistedIndex = this.messages.length;
+    await this.appendPrompt(userMessage, options);
     if (provenance.source === "human" && !options.disableTools)
       this.attachWebSearchIfAsked(content);
 
@@ -2316,9 +2321,7 @@ export class AgentSession {
     };
     await this.announceNewLanguages();
     await this.deliverUserShellContext();
-    this.messages.push(userMessage);
-    await this.persistMessage(userMessage);
-    this.lastPersistedIndex = this.messages.length;
+    await this.appendPrompt(userMessage, options);
     await this.runLoop(options);
   }
 
@@ -2592,7 +2595,7 @@ export class AgentSession {
     const target = messages.length;
     try {
       for (let i = this.lastPersistedIndex; i < target; i++) {
-        await this.persistMessage(messages[i], { strict: true });
+        await this.persistTurnMessage(messages, i, { strict: true });
         this.lastPersistedIndex = i + 1;
       }
     } catch (err) {
@@ -2718,9 +2721,12 @@ export class AgentSession {
         return { role: "user", content: parts, provenance };
       });
       const delivery = steeringMessages.flatMap((message, index) => {
-        const { id, text, attachments, answeredAsk, fromPhone } = queued[index]!;
+        const { id, text, attachments, answeredAsk, fromPhone, prAnswer, onDispatch } =
+          queued[index]!;
+        onDispatch?.();
         if (answeredAsk) this.askAnswerSteering.add(message);
-        this.deliveringQueue.push({ id, text, content: message.content, attachments });
+        if (prAnswer) this.steeringAnswers.set(message, prAnswer);
+        this.deliveringQueue.push({ id, text, content: message.content, attachments, prAnswer });
         return fromPhone ? [message, buildPhonePromptNote()] : [message];
       });
       const userShell = this.takeUserShellContext();
@@ -4687,16 +4693,14 @@ export class AgentSession {
   queueMessage(
     text: string,
     attachments: SessionAttachment[] = [],
-    opts: { answeredAsk?: boolean; next?: boolean; fromPhone?: boolean } = {},
+    opts: QueueOptions = {},
   ): number {
     this.queueSeq += 1;
     this.userQueue.push({
       id: `q${this.queueSeq}`,
       text,
       attachments,
-      ...(opts.answeredAsk ? { answeredAsk: true } : {}),
-      fromPhone: opts.fromPhone,
-      ...(opts.next ? { next: true as const } : {}),
+      ...opts,
     });
     if (!opts.next) this.fireSteeringListeners();
     return this.userQueue.length;
@@ -4767,8 +4771,12 @@ export class AgentSession {
       id,
       text,
       attachments,
-    }: Pick<(typeof this.userQueue)[number], "id" | "text" | "attachments">): QueuedMessage => {
-      const row: QueuedMessage = { id, text };
+      prAnswer,
+    }: Pick<
+      (typeof this.userQueue)[number],
+      "id" | "text" | "attachments" | "prAnswer"
+    >): QueuedMessage => {
+      const row: QueuedMessage = { id, text, ...(prAnswer ? { prAnswer } : {}) };
       if (includeMedia) {
         for (const a of attachments) {
           if (a.kind === "image") (row.images ??= []).push(`data:${a.mediaType};base64,${a.data}`);
@@ -4807,9 +4815,11 @@ export class AgentSession {
     text: string;
     attachments: SessionAttachment[];
     fromPhone?: boolean;
+    prAnswer?: PrAnswer;
   } | null {
     const next = this.userQueue.shift();
     if (next === undefined) return null;
+    next.onDispatch?.();
     // Strip the internal queue id: it exists only so clients can cancel a
     // specific pending message, and callers here feed the result straight into
     // a run.
@@ -4817,6 +4827,7 @@ export class AgentSession {
       text: next.text,
       attachments: next.attachments,
       ...(next.fromPhone ? { fromPhone: true } : {}),
+      ...(next.prAnswer ? { prAnswer: next.prAnswer } : {}),
     };
   }
 
@@ -6479,6 +6490,28 @@ export class AgentSession {
 
   private async prepareDynamicContext(_latestUserPrompt?: string): Promise<Message[]> {
     return this.messages;
+  }
+
+  private async appendPrompt(message: Message, options: PromptRunOptions): Promise<void> {
+    this.messages.push(message);
+    await this.persistMessage(message);
+    this.lastPersistedIndex = this.messages.length;
+    if (options.userHint)
+      await this.persistAppMarker("user_hint", options.userHint).catch(() => {});
+  }
+
+  private async persistTurnMessage(
+    messages: Message[],
+    index: number,
+    options?: { strict: boolean },
+  ): Promise<void> {
+    const message = messages[index];
+    await this.persistMessage(message, options);
+    const prAnswer = this.steeringAnswers.get(message);
+    if (!prAnswer) return;
+    this.steeringAnswers.delete(message);
+    const count = messages.slice(0, index + 1).filter((m) => m.role !== "system").length;
+    await this.markers.recordAppMarker("user_hint", { prAnswer }, count).catch(() => {});
   }
 
   private async persistMessage(message: Message, options?: { strict: boolean }): Promise<void> {

@@ -62,6 +62,18 @@ describe("firstPromptTitle", () => {
     }
   });
 
+  it("doesn't title a session with the internal merge command", () => {
+    const ship = {
+      kind: "user",
+      id: 1,
+      text: "Ship it: merge acme/app#9.",
+      prAnswer: { url: "https://github.com/acme/app/pull/9", answer: "ship" },
+    } as const;
+    expect(firstUserPrompt([ship])).toBeNull();
+    expect(firstPromptTitle([ship], ship.text)).toBe("Ship it");
+    expect(firstPromptTitle([ship], "Fix login")).toBe("Fix login");
+  });
+
   it("skips Accept's implement prompt", () => {
     const items = [
       { kind: "user", id: 1, text: IMPLEMENT_PLAN_PROMPT },

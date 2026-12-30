@@ -7,6 +7,11 @@ function ruleBody(css: string, selector: string): string | undefined {
 }
 
 describe("Deck tool panels", () => {
+  it("keeps the Arrange choices in the More scroll area even with only two rows above", () => {
+    expect(ruleBody(deckCss, ".tools-list .winlayout-menu")).toContain("position: relative");
+    expect(ruleBody(deckCss, ".tools-list .winlayout")).toContain("flex-direction: column");
+  });
+
   it("fit dialogs with a fixed width to the panel, so text wraps inside it", () => {
     for (const dialog of [".notes-modal", ".goal-modal"]) {
       expect(ruleBody(deckCss, `.tool-body > ${dialog}`)).toMatch(/width:\s*auto/);
@@ -25,6 +30,16 @@ describe("Send key", () => {
 });
 
 describe("Deck model key", () => {
+  it("makes room for the prompt picker without squeezing the model icon", () => {
+    expect(ruleBody(deckCss, ".prompt-slot:empty")).toContain("display: none");
+    expect(ruleBody(deckCss, ".deck-rail:has(.prompt-picker) .branch-key")).toContain(
+      "flex-shrink: 1",
+    );
+    expect(deckCss).toMatch(
+      /\.deck-rail:has\(\.prompt-picker\) \.model-key \{\s*min-width: min-content;/,
+    );
+  });
+
   it("folds by width: the level's word goes first, then the model's name", () => {
     const narrow =
       /@container deck \(max-width: 560px\) \{[\s\S]*?\.model-key \.model-effort \{\s*display: none;/;

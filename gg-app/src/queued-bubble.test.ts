@@ -10,6 +10,12 @@ const bubble = (id: number, text: string, queued = true): Item => ({
 });
 
 describe("queue resume", () => {
+  it("retains a button merge while restoring its queued bubble", () => {
+    const prAnswer = { url: "https://github.com/acme/app/pull/9", answer: "ship" as const };
+    const messages = [{ id: "a", text: "Ship it: merge acme/app#9.", prAnswer }];
+    expect(withQueuedRows([], messages, () => 1)).toMatchObject([{ queued: true, prAnswer }]);
+  });
+
   it("uses the latest queue membership with the matching snapshots' images, even for identical captions", () => {
     const a = { id: "a", text: "", images: ["data:image/png;base64,AAAA"] };
     const b = { id: "b", text: "", images: ["data:image/png;base64,BBBB"] };

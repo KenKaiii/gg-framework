@@ -226,7 +226,7 @@ describe("Deck — background tasks", () => {
   });
 });
 
-describe("Deck — the Tools key", () => {
+describe("Deck — Tools and More", () => {
   const switches = (
     <button role="switch" aria-checked="false">
       Autopilot
@@ -234,37 +234,64 @@ describe("Deck — the Tools key", () => {
   );
   const withTools = { ...props, menu: <button>Notes</button>, switches };
 
-  it("sits beside the More key and floats GG's switches from it, the message box still live", () => {
+  it("floats both menus from the rail and keeps the draft live while switching", () => {
     const onPanelChange = vi.fn();
     const { rerender } = render(<Deck {...withTools} onPanelChange={onPanelChange} />);
+    const message = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(message, { target: { value: "Unsent" } });
     const key = screen.getByRole("button", { name: "Tools" });
-    expect(key.nextElementSibling).toBe(screen.getByRole("button", { name: "More" }));
+    const more = screen.getByRole("button", { name: "More" });
+    expect(key.nextElementSibling).toBe(more);
     fireEvent.click(key);
     expect(onPanelChange).toHaveBeenCalledWith("switches");
     rerender(<Deck {...withTools} panel="switches" onPanelChange={onPanelChange} />);
     expect(key.getAttribute("aria-expanded")).toBe("true");
-    const pop = screen.getByRole("dialog", { name: "Tools" });
-    expect(pop.classList.contains("pop-panel")).toBe(true);
-    expect(pop.contains(screen.getByRole("switch", { name: "Autopilot" }))).toBe(true);
-    // Portaled out of the deck, not in the message box's place.
-    expect(document.querySelector(".deck")?.contains(pop)).toBe(false);
+    const tools = screen.getByRole("dialog", { name: "Tools" });
+    expect(tools.classList.contains("tools-pop")).toBe(true);
+    expect(tools.closest(".deck")).toBeNull();
+    expect(tools.contains(screen.getByRole("switch", { name: "Autopilot" }))).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole("switch"));
+    expect(message.closest("[data-away], [inert]")).toBeNull();
+    onPanelChange.mockClear();
+    fireEvent.pointerDown(more);
+    expect(onPanelChange).not.toHaveBeenCalled();
+    fireEvent.click(more);
+    expect(onPanelChange).toHaveBeenLastCalledWith("more");
+    rerender(<Deck {...withTools} panel="more" onPanelChange={onPanelChange} />);
+    expect(screen.queryByRole("dialog", { name: "Tools" })).toBeNull();
+    const actions = screen.getByRole("dialog", { name: "More" });
+    expect(actions).toBe(tools);
+    expect(actions.closest(".deck")).toBeNull();
+    expect(actions.contains(screen.getByRole("button", { name: "Notes" }))).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Notes" }));
     expect(document.querySelector(".deck-panel-host")).toBeNull();
-    const message = screen.getByRole("textbox", { name: "Message" });
+    expect(message.closest("[data-away], [inert]")).toBeNull();
+    fireEvent.keyDown(actions, { key: "Escape" });
+    expect(onPanelChange).toHaveBeenLastCalledWith(null);
+    rerender(<Deck {...withTools} onPanelChange={onPanelChange} />);
+    expect(document.activeElement).toBe(more);
     expect(message.closest("[inert]")).toBeNull();
-    expect(message.closest("[data-away]")).toBeNull();
+    expect(screen.getByDisplayValue("Unsent")).toBe(message);
   });
 
-  it("closes on Escape and on a press outside it, but not on a press inside", () => {
-    const onPanelChange = vi.fn();
-    render(<Deck {...withTools} panel="switches" onPanelChange={onPanelChange} />);
-    fireEvent.pointerDown(screen.getByRole("switch", { name: "Autopilot" }));
-    expect(onPanelChange).not.toHaveBeenCalled();
-    fireEvent.keyDown(screen.getByRole("switch", { name: "Autopilot" }), { key: "Escape" });
-    expect(onPanelChange).toHaveBeenLastCalledWith(null);
-    onPanelChange.mockClear();
-    fireEvent.pointerDown(screen.getByRole("textbox", { name: "Message" }));
-    expect(onPanelChange).toHaveBeenCalledWith(null);
-  });
+  it.each(["switches", "more"] as const)(
+    "closes %s on Escape and outside presses, not inside presses",
+    (panel) => {
+      const onPanelChange = vi.fn();
+      render(<Deck {...withTools} panel={panel} onPanelChange={onPanelChange} />);
+      const control =
+        panel === "switches"
+          ? screen.getByRole("switch")
+          : screen.getByRole("button", { name: "Notes" });
+      fireEvent.pointerDown(control);
+      expect(onPanelChange).not.toHaveBeenCalled();
+      fireEvent.keyDown(control, { key: "Escape" });
+      expect(onPanelChange).toHaveBeenLastCalledWith(null);
+      onPanelChange.mockClear();
+      fireEvent.pointerDown(screen.getByRole("textbox", { name: "Message" }));
+      expect(onPanelChange).toHaveBeenCalledWith(null);
+    },
+  );
 
   it("stays off the rail where there are no switches", () => {
     render(<Deck {...props} menu={<button>Notes</button>} />);

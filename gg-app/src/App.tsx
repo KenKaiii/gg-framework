@@ -1300,6 +1300,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const lastItemId = items[items.length - 1]?.id;
   const tailHasTimeLane =
     items.length === 0 ||
+    lastItem?.kind === "pr_card" ||
     (lastItemId !== undefined && finalReplyTimes.get(lastItemId) !== undefined);
 
   const setDragOverActive = useDragOverlay({ isFileDragOver, setIsFileDragOver });
@@ -1443,6 +1444,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // A callback ref, like the transcript's: the dock unmounts whenever a picker
   // takes over the window, and must be observed afresh when it comes back.
   const transcriptFrameRef = useRef<HTMLDivElement>(null);
+  const [promptSlot, setPromptSlot] = useState<HTMLDivElement | null>(null);
   const dockElRef = useRef<HTMLDivElement | null>(null);
   const dockRoRef = useRef<ResizeObserver | null>(null);
   // A session opening grows the dock as its live run lands (tool feed, activity
@@ -2838,9 +2840,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     dismissOpenAsks();
     // A user send always re-pins to the bottom — they want to see their message.
     stickToBottomRef.current = true;
+    const id = nextId();
     pushItem({
       kind: "user",
-      id: nextId(),
+      id,
       text: trimmed,
       at: Date.now(),
       command: label !== undefined || isWorkflowCommand(trimmed),
@@ -2865,7 +2868,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           }
         : undefined,
     );
-    if (opts?.onError) void sent.catch(opts.onError);
+    if (opts?.prAnswer?.answer === "ship") {
+      const epoch = switchEpochRef.current;
+      void sent.catch(() => {
+        if (epoch === switchEpochRef.current) setItems((prev) => prev.filter((it) => it.id !== id));
+        toast("Couldn't send the merge request. Check GitHub before retrying.", "error");
+      });
+    } else if (opts?.onError) void sent.catch(opts.onError);
     else void sent;
     return true;
   }
@@ -4270,13 +4279,60 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     (tab: SidePanelTab) => applySide(openTab(sideOpenRef.current, tab)),
     [applySide],
   );
-  const selectView = (view: CodeView): void => {
-    if (view === "agent" || view === "app" || view === "map") selectSideTab(view);
-    else {
-      setGitSection(view);
-      selectSideTab("git");
-    }
-  };
+  const selectView = useCallback(
+    (view: CodeView): void => {
+      if (view === "agent" || view === "app" || view === "map") selectSideTab(view);
+      else {
+        setGitSection(view);
+        selectSideTab("git");
+      }
+    },
+    [selectSideTab],
+  );
+  const mergedUrl =
+    merged && state?.gitHubRepoUrl
+      ? `${state.gitHubRepoUrl}/pull/${merged.number}`.toLowerCase()
+      : null;
+  // Match the project as well as the number, before a restored page finishes mounting.
+  const mergedRow = useMemo(
+    () =>
+      mergedUrl
+        ? visibleItems.find((it) => it.kind === "pr_card" && it.pr.url.toLowerCase() === mergedUrl)
+        : undefined,
+    [visibleItems, mergedUrl],
+  );
+  const returnTarget =
+    merged &&
+    !shownRunning &&
+    mergeKey !== dismissedMerge &&
+    !(gitShown && gitSection === "branches")
+      ? merged.target
+      : null;
+  const branchActions = useMemo(() => {
+    if (!returnTarget) return null;
+    return (
+      <div className="key-group branch-return" role="group" aria-label="Branch suggestion">
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          title={`Currently on ${state?.gitBranch}. Switch to ${returnTarget}…`}
+          onClick={() => selectView("branches")}
+        >
+          <Icon name="branch" size={12} />
+          <span className="trunc">Switch to {returnTarget}…</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          aria-label="Dismiss branch suggestion"
+          title="Dismiss branch suggestion"
+          onClick={() => setDismissedMerge(mergeKey)}
+        >
+          <Icon name="close" size={12} />
+        </button>
+      </div>
+    );
+  }, [returnTarget, state?.gitBranch, selectView, mergeKey]);
   const toggleGit = useCallback(() => {
     setGitSection("changes");
     applySide(toggleTab(sideOpenRef.current, "git"));
@@ -6306,7 +6362,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                                 queuedMessages={queuedMessages}
                                 queueActions={queueActions}
                                 shellActions={shellActions}
-                                running={running}
+                                running={running || sending}
+                                mergedRowId={mergedRow?.id}
+                                branchActions={branchActions}
                                 shipPr={shipPr}
                                 requestPrChanges={requestPrChanges}
                                 firstNewId={firstNewId}
@@ -6326,6 +6384,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                       items={items}
                       hidden={playHidden}
                       scroller={scrollRef}
+                      compactSlot={promptSlot}
                       onJump={jumpToPrompt}
                     />
                   </Suspense>
@@ -6391,29 +6450,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                       }
                       onView={viewPlayRequest}
                     />
-                  ) : merged &&
-                    !shownRunning &&
-                    mergeKey !== dismissedMerge &&
-                    !(gitShown && gitSection === "branches") ? (
+                  ) : hydrated && merged && !mergedRow && branchActions ? (
                     <div className="merged-branch">
+                      <StatusGlyph status="ok" />
                       <span className="trunc" title={state?.gitBranch ?? undefined}>
                         PR #{merged.number} merged. Still on {state?.gitBranch}.
                       </span>
-                      <button
-                        type="button"
-                        className="ilink trunc"
-                        onClick={() => selectView("branches")}
-                      >
-                        Switch to {merged.target}…
-                      </button>
-                      <button
-                        type="button"
-                        className="key key-sm key-icon"
-                        aria-label="Dismiss branch suggestion"
-                        onClick={() => setDismissedMerge(mergeKey)}
-                      >
-                        <Icon name="close" />
-                      </button>
+                      {branchActions}
                     </div>
                   ) : null
                 }
@@ -6422,6 +6465,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                 onOpenGit={gitTabReady ? toggleGit : undefined}
                 gitOpen={gitShown}
                 panel={deckPanel}
+                promptSlotRef={items.length >= 5 ? setPromptSlot : undefined}
                 onPanelChange={setDeckPanel}
                 running={shownRunning}
                 context={context}

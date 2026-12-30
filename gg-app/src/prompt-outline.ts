@@ -13,7 +13,7 @@ function excerpt(text: string): string {
 }
 
 export function promptLabel(item: Extract<Item, { kind: "user" }>): string {
-  if (item.queued || item.play) return "";
+  if (item.queued || item.play || item.prAnswer?.answer === "ship") return "";
   if (item.kenSent) return "Sent to GG Coder";
   if (item.label) return excerpt(item.label);
   if (item.command) return item.text.match(/^\s*(\/[^\s]+)/)?.[1] ?? "Command";

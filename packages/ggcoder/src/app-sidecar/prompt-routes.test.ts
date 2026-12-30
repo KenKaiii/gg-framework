@@ -95,3 +95,29 @@ describe("POST /tldr", () => {
     expect(setTldr).not.toHaveBeenCalled();
   });
 });
+
+it("queues a PR answer without advancing the card until the message is dispatched", async () => {
+  const prAnswer = { url: "https://github.com/acme/app/pull/9", answer: "ship" };
+  const text = "Ship it: merge acme/app#9.";
+  const queueMessage = vi.fn(
+    (_text: string, _attachments: unknown[], _options: { onDispatch: () => void }) => 1,
+  );
+  const note = vi.fn();
+  const ctx = {
+    fixAllHolds: async () => false,
+    startGoalFromMessage: async () => {},
+    asks: { pendingCount: 0, cancelAll: vi.fn() },
+    running: true,
+    runLifecycle: { running: true, isCancellationRequested: () => false },
+    awayReason: () => null,
+    prCards: { note },
+    session: { queueMessage, listQueuedMessages: () => [] },
+    broadcast: vi.fn(),
+  };
+  const reply = await post(ctx, "/prompt", JSON.stringify({ text, meta: { prAnswer } }));
+  expect(reply.status).toBe(202);
+  expect(queueMessage).toHaveBeenCalledWith(text, [], expect.objectContaining({ prAnswer }));
+  expect(note).not.toHaveBeenCalled();
+  queueMessage.mock.calls[0]![2].onDispatch();
+  expect(note).toHaveBeenCalledWith(prAnswer.url, "ship");
+});

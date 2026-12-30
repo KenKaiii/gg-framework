@@ -239,10 +239,39 @@ export function DeckSwitches({
   );
 }
 
-/**
- * The deck's ⋯ keypad: every tool that used to sit in the second header row.
- * Plain words, no icons; the label already says what each does.
- */
+function MoreAction({
+  icon,
+  children,
+  status,
+  detail,
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  icon: React.ComponentProps<typeof Icon>["name"];
+  children: string;
+  detail: string;
+  status?: React.ReactNode;
+}): React.ReactElement {
+  const id = useId();
+  return (
+    <button
+      type="button"
+      className="pop-item more-action"
+      aria-label={children}
+      aria-describedby={id}
+      {...props}
+    >
+      <Icon name={icon} />
+      <span className="pop-item-text">
+        <span className="pop-item-main">{children}</span>
+        <span className="pop-item-meta" id={id}>
+          {detail}
+        </span>
+      </span>
+      {status}
+    </button>
+  );
+}
+
 export function DeckMenu({
   workspaceMode,
   isGoal = false,
@@ -286,101 +315,122 @@ export function DeckMenu({
 }): React.ReactElement {
   const pending = projectTasks.filter((t) => t.status !== "done").length;
   const code = workspaceMode === "code" && !isGoal;
-  return (
+  const folders = (
     <>
-      {code && (
-        <button
-          type="button"
-          className="key"
-          aria-pressed={showChecklist}
-          title="Check this project's health: tests, CI, security, design and more"
-          onClick={onOpenChecklist}
-        >
-          Checklist
-        </button>
-      )}
-      {code && onOpenLivePreview && (
-        <button
-          type="button"
-          className="key"
-          title="Open your running app in the browser, with GG Coder's chat on it"
-          aria-label={livePreviewRunning ? "Live preview, running" : "Live preview"}
-          onClick={onOpenLivePreview}
-        >
-          Live preview
-          {livePreviewRunning && (
-            <span className="key-state" aria-hidden="true">
-              On
-            </span>
-          )}
-        </button>
-      )}
-      {onAddFolder && !isGoal && (workspaceMode === "code" || workspaceMode === "chat") && (
-        <button
-          type="button"
-          className="key"
-          title="Add another folder GG can work in"
-          onClick={onAddFolder}
-        >
+      {onAddFolder && (
+        <MoreAction icon="folder" detail="Let GG work in another folder" onClick={onAddFolder}>
           Add folder
-        </button>
+        </MoreAction>
       )}
-      {onRemoveFolder && !isGoal && (workspaceMode === "code" || workspaceMode === "chat") && (
-        <button
-          type="button"
-          className="key"
-          title="Remove a folder you added"
-          onClick={onRemoveFolder}
-        >
+      {onRemoveFolder && (
+        <MoreAction icon="unlink" detail="Stop sharing an added folder" onClick={onRemoveFolder}>
           Remove folder
-        </button>
+        </MoreAction>
       )}
-      {!isGoal && (
-        <button type="button" className="key" title="Your notes" onClick={onOpenNotes}>
-          Notes
-        </button>
-      )}
-      {code && (
-        <button
-          type="button"
-          className="key"
-          title="View and run this project's tasks"
-          onClick={onOpenTasks}
-        >
-          Tasks
-          {pending > 0 && <span className="well">{pending}</span>}
-        </button>
-      )}
-      {workspaceMode === "chat" && !isGoal && (
-        <button
-          type="button"
-          className="key"
-          title="View and curate chat memories and Jiwa"
-          onClick={onOpenMemories}
-        >
-          Brain
-        </button>
-      )}
-      {onOpenGoalSettings && (
-        <button type="button" className="key" title="Goal settings" onClick={onOpenGoalSettings}>
-          Goal settings
-        </button>
-      )}
-      <button type="button" className="key" title="Internet radio" onClick={onOpenRadio}>
-        Radio
-      </button>
-      {onExport && !isGoal && (
-        <button
-          type="button"
-          className="key"
+    </>
+  );
+  const conversation = (
+    <>
+      <MoreAction icon="pen" detail="Keep private notes as you work" onClick={onOpenNotes}>
+        Notes
+      </MoreAction>
+      {onExport && (
+        <MoreAction
+          icon="download"
           disabled={!canExport || exporting}
-          title="Save this conversation as a Markdown file"
+          detail="Save this chat as Markdown"
           onClick={onExport}
         >
           {exporting ? "Exporting\u2026" : "Export chat"}
-        </button>
+        </MoreAction>
       )}
+    </>
+  );
+  const utilities = (
+    <>
+      <MoreAction icon="sound" detail="Listen to internet stations" onClick={onOpenRadio}>
+        Radio
+      </MoreAction>
       <WindowLayoutButton label="Arrange" />
     </>
+  );
+  if (isGoal || workspaceMode === "motion") {
+    return (
+      <>
+        {onOpenGoalSettings && (
+          <MoreAction
+            icon="goal"
+            detail="Edit instructions and attached files"
+            onClick={onOpenGoalSettings}
+          >
+            Goal settings
+          </MoreAction>
+        )}
+        {!isGoal && conversation}
+        {utilities}
+      </>
+    );
+  }
+  return (
+    <div className="more-columns">
+      <div className="more-group">
+        <h3>{code ? "Project" : "Chat"}</h3>
+        {code ? (
+          <>
+            <MoreAction
+              icon="tasks"
+              aria-label={pending > 0 ? `Tasks, ${pending} pending` : "Tasks"}
+              detail="View and run project tasks"
+              onClick={onOpenTasks}
+              status={pending > 0 && <span className="well">{pending}</span>}
+            >
+              Tasks
+            </MoreAction>
+            <MoreAction
+              icon="checked"
+              aria-pressed={showChecklist}
+              detail="Check tests, CI, security and design"
+              onClick={onOpenChecklist}
+            >
+              Checklist
+            </MoreAction>
+            {onOpenLivePreview && (
+              <MoreAction
+                icon="globe"
+                detail="Open your app with GG’s chat"
+                aria-label={livePreviewRunning ? "Live preview, running" : "Live preview"}
+                onClick={onOpenLivePreview}
+                status={
+                  livePreviewRunning && (
+                    <span className="key-state" aria-hidden="true">
+                      On
+                    </span>
+                  )
+                }
+              >
+                Live preview
+              </MoreAction>
+            )}
+            {folders}
+          </>
+        ) : (
+          <>
+            <MoreAction
+              icon="chat-dots"
+              detail="Manage chat memories and Jiwa"
+              onClick={onOpenMemories}
+            >
+              Brain
+            </MoreAction>
+            {conversation}
+          </>
+        )}
+      </div>
+      <div className="more-group">
+        <h3>{code ? "Session" : "Workspace"}</h3>
+        {code ? conversation : folders}
+        {utilities}
+      </div>
+    </div>
   );
 }

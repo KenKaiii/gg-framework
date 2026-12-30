@@ -167,7 +167,7 @@ export type Item =
   // A PR the agent opened or found: shown after the run's reply, with Ship it /
   // Request changes. Its answer is read from the user's later replies. `after`
   // marks the card that moved to the end once the run its answer started ended.
-  | { kind: "pr_card"; id: number; pr: PrRef; after?: "ship" | "changes" }
+  | { kind: "pr_card"; id: number; pr: PrRef; after?: "ship" | "changes"; afterReply?: true }
   // A task kicked off from the Tasks modal (shown at the top of its session).
   | { kind: "task"; id: number; title: string }
   // Sub-agents delegated in a turn — a live, in-chat feed of each one's tools.

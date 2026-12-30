@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Dropdown } from "./Dropdown";
 import { Icon } from "./Icon";
 import { viewportScale } from "./motion-geometry";
@@ -11,6 +12,7 @@ interface Props {
   items: readonly Item[];
   hidden: ReadonlySet<number>;
   scroller: RefObject<HTMLDivElement | null>;
+  compactSlot: HTMLDivElement | null;
   onJump: (id: number) => void;
 }
 
@@ -18,6 +20,7 @@ export const PromptOutline = memo(function PromptOutline({
   items,
   hidden,
   scroller,
+  compactSlot,
   onJump,
 }: Props) {
   const prompts = useMemo(() => promptOutline(items, hidden), [items, hidden]);
@@ -97,12 +100,25 @@ export const PromptOutline = memo(function PromptOutline({
   }, [focus]);
   if (!show) return null;
   const preview = hover ?? focus;
+  const picker = more && (
+    <div className="prompt-picker" title="Jump to a prompt">
+      <Dropdown
+        options={options}
+        label="Jump to a prompt"
+        value={String(prompts[active].id)}
+        preferAbove
+        allowReselect
+        onChange={(value) => onJump(Number(value))}
+      />
+      <Icon name="list" size={14} />
+    </div>
+  );
   return (
     <nav
       className="prompt-outline"
       aria-label="Prompt outline"
       ref={rail}
-      data-compact={!count || undefined}
+      aria-hidden={!count || undefined}
     >
       {prompts.slice(start, start + count).map((prompt, i) => {
         const index = start + i;
@@ -163,19 +179,7 @@ export const PromptOutline = memo(function PromptOutline({
           </button>
         );
       })}
-      {more && (
-        <div className="prompt-picker" title="Jump to a prompt">
-          <Dropdown
-            options={options}
-            label="Jump to a prompt"
-            value={String(prompts[active].id)}
-            preferAbove
-            allowReselect
-            onChange={(value) => onJump(Number(value))}
-          />
-          <Icon name="list" size={14} />
-        </div>
-      )}
+      {count ? picker : compactSlot && createPortal(picker, compactSlot)}
     </nav>
   );
 });

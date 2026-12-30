@@ -13,14 +13,21 @@ const hidden = new Set<number>();
 function show(gutter: number) {
   const scroller = createRef<HTMLDivElement>();
   const jump = vi.fn();
+  const slot = render(<div />).container.querySelector("div")!;
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(240);
   render(
     <>
       <div style={{ paddingRight: gutter }} ref={scroller} />
-      <PromptOutline items={items} hidden={hidden} scroller={scroller} onJump={jump} />
+      <PromptOutline
+        items={items}
+        hidden={hidden}
+        scroller={scroller}
+        compactSlot={slot}
+        onJump={jump}
+      />
     </>,
   );
-  return jump;
+  return { jump, slot };
 }
 afterEach(() => {
   cleanup();
@@ -28,7 +35,8 @@ afterEach(() => {
 });
 
 it("previews on hover and moves focus across the mounted range with the keyboard", () => {
-  const jump = show(80);
+  const { jump, slot } = show(80);
+  expect(slot.childElementCount).toBe(0);
   const end = screen.getByRole("button", { name: /Prompt 60 of 60/ });
   expect(end.getAttribute("aria-current")).toBe("location");
   fireEvent.mouseEnter(end);
@@ -46,7 +54,8 @@ it("previews on hover and moves focus across the mounted range with the keyboard
 });
 
 it("keeps all prompts available in a narrow panel even before older rows mount", () => {
-  const jump = show(8);
+  const { jump, slot } = show(8);
+  expect(slot.contains(screen.getByRole("button", { name: "Jump to a prompt" }))).toBe(true);
   expect(document.querySelector(".prompt-mark")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Jump to a prompt" }));
   expect(screen.getAllByRole("option")).toHaveLength(60);

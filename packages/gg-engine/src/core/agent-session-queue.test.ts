@@ -432,3 +432,69 @@ describe("AgentSession queue — next-turn mode", () => {
     }
   }, 15_000);
 });
+
+describe("PR answers in the queue", () => {
+  const prAnswer = { url: "https://github.com/acme/app/pull/9", answer: "ship" as const };
+  const text = "Ship it: merge acme/app#9.";
+
+  it("anchors the hint to delivered steering, not an identical typed message or hidden context", async () => {
+    const session = await makeSession();
+    const onDispatch = vi.fn();
+    agentLoopMock.mockImplementation(async function* (
+      messages: unknown[],
+      opts: GgAgentModule.AgentOptions,
+    ) {
+      session.queueMessage(text);
+      session.queueMessage(text, [], { prAnswer, onDispatch });
+      expect(session.listQueuedMessages()[1]?.prAnswer).toEqual(prAnswer);
+      session.addUserShellContext("one", "output");
+      const batch = (await opts.getSteeringMessages?.()) ?? [];
+      expect(session.listQueuedMessages()[1]?.prAnswer).toEqual(prAnswer);
+      for (const message of batch) {
+        yield { type: "steering_message", content: message.content };
+        messages.push(message);
+      }
+      yield { type: "checkpoint" };
+      messages.push({ role: "assistant", content: "done" });
+      yield { type: "agent_done", totalTurns: 1, totalUsage: { inputTokens: 0, outputTokens: 0 } };
+    });
+    try {
+      await session.prompt("start");
+      expect(onDispatch).toHaveBeenCalledOnce();
+      const transcript = session.getMessages().filter((m) => m.role !== "system");
+      expect(transcript.at(-2)?.content).toContain(text);
+      expect(transcript.at(-3)?.content).toContain(text);
+      expect(session.getAppMarkers().filter((m) => m.kind === "user_hint")).toEqual([
+        expect.objectContaining({ afterMessageCount: transcript.length - 1, data: { prAnswer } }),
+      ]);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it("doesn't act on cancelled answers and keeps held answers for their own turn", async () => {
+    const session = await makeSession();
+    const onDispatch = vi.fn();
+    agentLoopMock.mockImplementation(async function* () {
+      yield { type: "agent_done", totalTurns: 1, totalUsage: { inputTokens: 0, outputTokens: 0 } };
+    });
+    try {
+      session.queueMessage(text, [], { prAnswer, onDispatch });
+      session.cancelQueuedMessage(session.listQueuedMessages()[0]!.id);
+      session.queueMessage(text, [], { prAnswer, onDispatch, next: true });
+      expect(onDispatch).not.toHaveBeenCalled();
+      const next = session.takeNextQueuedMessage()!;
+      expect(next.prAnswer).toEqual(prAnswer);
+      expect(onDispatch).toHaveBeenCalledOnce();
+      session.addUserShellContext("one", "output");
+      await session.prompt(next.text, undefined, { userHint: { prAnswer: next.prAnswer } });
+      const transcript = session.getMessages().filter((m) => m.role !== "system");
+      expect(transcript.at(-1)?.content).toBe(text);
+      expect(session.getAppMarkers().filter((m) => m.kind === "user_hint")).toEqual([
+        expect.objectContaining({ afterMessageCount: transcript.length, data: { prAnswer } }),
+      ]);
+    } finally {
+      await session.dispose();
+    }
+  });
+});

@@ -11,10 +11,6 @@
   align-items: center;
   pointer-events: none;
 }
-.prompt-outline[data-compact] {
-  justify-content: flex-end;
-  width: 28px;
-}
 .prompt-mark {
   display: flex;
   flex: none;
@@ -118,13 +114,22 @@
   background: transparent;
   color: var(--text-secondary);
 }
-.prompt-outline[data-compact] .dropdown-trigger {
+/* The compact list opens above the deck, not over a transcript action or the draft. */
+.prompt-slot .prompt-picker {
+  display: grid;
+  position: static;
+}
+.prompt-slot .prompt-picker > * {
+  position: static;
+  grid-area: 1 / 1;
+}
+.prompt-slot .dropdown-trigger {
   height: 28px;
-  background: var(--panel-solid);
-  color: var(--text);
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    var(--shadow-md);
+  box-shadow: none;
+}
+.prompt-slot .dropdown-trigger:is(:hover, [aria-expanded="true"]) {
+  background: var(--wash-strong);
+  color: var(--bright);
 }
 .prompt-picker .dropdown-trigger > * {
   display: none;
@@ -133,6 +138,9 @@
   left: auto;
   width: min(320px, 75vw);
   max-height: min(264px, calc(var(--pop-room, 304px) - var(--title-row)));
+}
+.prompt-slot .dropdown-menu {
+  width: min(320px, 100cqw);
 }
 .prompt-picker .dropdown-option {
   flex: none;

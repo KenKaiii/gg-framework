@@ -191,9 +191,9 @@ function harness(
 }
 
 /**
- * The project tools live in the deck's ⋯ keypad, which closes once a tool is
+ * The project tools live in the deck's ⋯ popover, which closes once a tool is
  * picked. `findTool` waits for the window to be ready; `clickTool` opens the
- * keypad (when it isn't already) and presses the named key.
+ * popover (when it isn't already) and presses the named key.
  */
 /** Queries inside the conversation, not the title row that names it. */
 function transcriptView(): ReturnType<typeof within> {
@@ -207,7 +207,7 @@ async function findTool(name: string): Promise<string> {
   return name;
 }
 function clickTool(name: string): void {
-  if (!screen.queryByRole("region", { name: "More" })) {
+  if (!screen.queryByRole("dialog", { name: "More" })) {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
   }
   fireEvent.click(screen.getByRole("button", { name }));

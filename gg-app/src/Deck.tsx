@@ -18,7 +18,7 @@ import { modelDisplayName, shortModelName } from "./model-name";
 import { ModelPanel, type SecondAgent } from "./ModelPanel";
 import { viewportScale } from "./motion-geometry";
 import { FloatingSurface } from "./FloatingSurface";
-import { useAnchoredPopover } from "./popover";
+import { useAnchoredPopover, useScrollEdges } from "./popover";
 import { thinkingLabel } from "./thinking-display";
 import { levelPosition, miniField, thinkingKey } from "./reasoning-field";
 import { useSubscriptionUsage } from "./TitleUsageMeter";
@@ -37,8 +37,7 @@ import { basename } from "./tool-format";
 /**
  * What can take the message box's place. One at a time. "bg" is background
  * processes; "todo" is the project's task list; "brain" is chat memory.
- * "model" and "switches" (the Tools popover) are the exceptions: each floats
- * over the chat from its key, and the message box stays live under it.
+ * The model picker, Tools and More float above the live message box.
  */
 export type DeckPanelId =
   | "model"
@@ -80,8 +79,9 @@ export interface DeckProps {
       taskCount?: number;
       heldCaption?: Pick<ModelOption, "name" | "provider" | "endpoint">;
     };
-  /** The ⋯ keypad's keys; null leaves the ⋯ key off the rail. */
+  /** The More popover's actions; null leaves the ⋯ key off the rail. */
   menu: ReactNode | null;
+  promptSlotRef?: React.Ref<HTMLDivElement>;
   /** The Tools popover's switches (Autopilot, TLDR, Double-check); none leaves the Tools key off the rail. */
   switches?: ReactNode | null;
   running: boolean;
@@ -111,11 +111,8 @@ export interface DeckProps {
 /**
  * The deck: the one block at the bottom of a workspace window. Top to bottom:
  * the field (the message box, or whatever panel replaced it), then a quiet
- * footer of readouts below it. A readout (or a tool from ⋯) opens IN PLACE of
- * the message box rather than floating above the chat, so a tiny window never
- * loses its conversation to a pop-over. The draft survives: the composer stays
- * mounted, just hidden. The model picker is the one exception: a small panel
- * that floats from its key (it opens folded), with the message box live below.
+ * footer of readouts below it. The pickers float from their keys. Opening a
+ * tool from More takes the field instead, keeping the draft mounted but hidden.
  *
  * Switching is instant in layout: the deck takes its new height in the same
  * frame, so every row is already where it ends up and only opacity changes.
@@ -167,9 +164,7 @@ export function Deck(props: DeckProps): React.ReactElement {
 
   const planMode = (state ?? props.preview)?.planMode === true;
   const modelOpen = panel === "model";
-  const toolsOpen = panel === "switches";
-  // Only the panels that take the field; the model picker and Tools float instead.
-  const fieldPanel = modelOpen || toolsOpen ? null : panel;
+  const fieldPanel = modelOpen || panel === "switches" || panel === "more" ? null : panel;
   const {
     anchorRef: modelKeyRef,
     popoverRef: modelPopRef,
@@ -180,16 +175,6 @@ export function Deck(props: DeckProps): React.ReactElement {
     () => onPanelChange(null),
     "auto",
     { align: "end" },
-  );
-  const {
-    anchorRef: toolsKeyRef,
-    popoverRef: toolsPopRef,
-    style: toolsPopStyle,
-    side: toolsPopSide,
-  } = useAnchoredPopover<HTMLButtonElement, HTMLDivElement>(
-    toolsOpen,
-    () => onPanelChange(null),
-    "auto",
   );
 
   return (
@@ -226,13 +211,7 @@ export function Deck(props: DeckProps): React.ReactElement {
           <div className="deck-compose">{props.composer}</div>
         </div>
       </div>
-      <Rail
-        {...props}
-        radio={radio}
-        toggle={toggle}
-        modelKeyRef={modelKeyRef}
-        toolsKeyRef={toolsKeyRef}
-      />
+      <Rail {...props} radio={radio} toggle={toggle} modelKeyRef={modelKeyRef} />
       {createPortal(
         <FloatingSurface>
           {modelOpen && (
@@ -254,28 +233,6 @@ export function Deck(props: DeckProps): React.ReactElement {
                 onClose={() => onPanelChange(null)}
                 compact
               />
-            </div>
-          )}
-        </FloatingSurface>,
-        document.body,
-      )}
-      {createPortal(
-        <FloatingSurface>
-          {toolsOpen && (
-            <div
-              ref={toolsPopRef}
-              className="studio pop-panel tools-pop"
-              data-side={toolsPopSide}
-              role="dialog"
-              aria-label={PANEL_NAMES.switches}
-              style={toolsPopStyle}
-            >
-              <header className="pop-head">
-                <h2 className="pop-title">Tools</h2>
-              </header>
-              <div className="tools-list" tabIndex={-1} data-pop-focus>
-                {props.switches}
-              </div>
             </div>
           )}
         </FloatingSurface>,
@@ -306,6 +263,7 @@ function Rail({
   preview,
   showGit,
   panel,
+  onPanelChange,
   context,
   models,
   second,
@@ -315,7 +273,7 @@ function Rail({
   radio,
   toggle,
   modelKeyRef,
-  toolsKeyRef,
+  promptSlotRef,
   menu,
   switches = null,
   fixes,
@@ -327,12 +285,26 @@ function Rail({
   radio: Radio;
   toggle: (id: DeckPanelId, event: React.MouseEvent<HTMLElement>) => void;
   modelKeyRef: RefObject<HTMLButtonElement | null>;
-  toolsKeyRef: RefObject<HTMLButtonElement | null>;
 }): React.ReactElement {
   const key = (id: DeckPanelId) => ({
     "aria-expanded": panel === id,
     onClick: (event: React.MouseEvent<HTMLElement>) => toggle(id, event),
   });
+  // One anchor lets the other key switch lists without an outside press closing the surface.
+  const menuOpen = panel === "switches" || panel === "more";
+  const { anchorRef, popoverRef, style, side } = useAnchoredPopover<HTMLDivElement, HTMLDivElement>(
+    menuOpen,
+    () => onPanelChange(null),
+    "auto",
+  );
+  const list = useRef<HTMLDivElement>(null);
+  const onScroll = useScrollEdges(list, menuOpen);
+  useLayoutEffect(() => {
+    // The first measurement hides the popover; focus only once it is positioned.
+    if (!menuOpen || style.visibility !== "visible") return;
+    const first = list.current?.querySelector<HTMLElement>("button:enabled, select:enabled");
+    (first ?? list.current)?.focus({ preventScroll: true });
+  }, [menuOpen, panel, style.visibility]);
   const state = live ?? preview;
   const branch = state?.gitBranch ?? null;
   const folder = state?.ggWorktreeOf ?? state?.cwd;
@@ -445,30 +417,63 @@ function Rail({
         </button>
       )}
       {fixes && <FixesKey badge={fixes} open={fixesOpen} onOpen={onOpenFixes} />}
-      {switches !== null && (
-        <button
-          ref={toolsKeyRef}
-          type="button"
-          className="key rail-key tools-key"
-          aria-haspopup="dialog"
-          title="Tools: Autopilot, TLDR and Double-check"
-          {...key("switches")}
-        >
-          <span className="rail-label">Tools</span>
-        </button>
+      {(switches !== null || menu !== null) && (
+        <div className="rail-menus" ref={anchorRef}>
+          {switches !== null && (
+            <button
+              type="button"
+              className="key rail-key tools-key"
+              aria-haspopup="dialog"
+              title="Tools: Autopilot, TLDR and Double-check"
+              {...key("switches")}
+            >
+              <span className="rail-label">Tools</span>
+            </button>
+          )}
+          {menu !== null && (
+            <button
+              type="button"
+              className="key rail-key more-key"
+              aria-haspopup="dialog"
+              title="More: notes, tasks, radio and more"
+              aria-label="More"
+              {...key("more")}
+            >
+              <Icon name="more" size={16} />
+            </button>
+          )}
+        </div>
       )}
-      {menu !== null && (
-        <button
-          type="button"
-          className="key rail-key more-key"
-          title="More: notes, tasks, radio and more"
-          aria-label="More"
-          {...key("more")}
-        >
-          <Icon name="more" size={16} />
-        </button>
+      {createPortal(
+        <FloatingSurface>
+          {menuOpen && (
+            <div
+              ref={popoverRef}
+              className="studio pop-panel tools-pop"
+              data-side={side}
+              role="dialog"
+              aria-label={PANEL_NAMES[panel]}
+              style={style}
+            >
+              <header className="pop-head">
+                <h2 className="pop-title">{PANEL_NAMES[panel]}</h2>
+              </header>
+              <div
+                key={panel}
+                ref={list}
+                className="tools-list pop-scroll"
+                tabIndex={-1}
+                onScroll={onScroll}
+              >
+                {panel === "switches" ? switches : menu}
+              </div>
+            </div>
+          )}
+        </FloatingSurface>,
+        document.body,
       )}
       <span className="deck-spacer" />
+      {promptSlotRef && <div className="prompt-slot" ref={promptSlotRef} />}
       <button
         ref={modelKeyRef}
         type="button"
@@ -578,24 +583,14 @@ function PanelBody(
   const close = (): void => props.onPanelChange(null);
   switch (props.panel) {
     case "model":
+    case "more":
+    case "switches":
       // Floats from its key instead (see Deck).
       return null;
     case "bg":
       return <TasksPanel tasks={props.tasks} onEmpty={close} onClose={close} />;
     case "radio":
       return <RadioPanel radio={props.radio} onClose={close} />;
-    case "more":
-      return (
-        <div className="deck-panel">
-          <PanelHead title="More" onClose={close} />
-          <div className="deck-pad" role="group" aria-label="More">
-            {props.menu}
-          </div>
-        </div>
-      );
-    case "switches":
-      // Floats from its key too.
-      return null;
     case "notes":
     case "todo":
     case "brain":

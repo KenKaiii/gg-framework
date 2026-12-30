@@ -211,6 +211,7 @@ import {
 import type {
   PlayChannel,
   PlayMemory,
+  PrCardData,
   WorkUpdate,
   SessionContinuation,
 } from "@kenkaiiii/gg-protocol";
@@ -307,7 +308,7 @@ import { createDeviceHandler } from "./app-sidecar/live-preview/device-handler.j
 import { createDeviceTool, DeviceState } from "@kenkaiiii/gg-engine/internal/tools/device.js";
 import { syncMcpServerAcross } from "./app-sidecar/mcp-sync.js";
 import type { SessionRouteContext } from "./app-sidecar/route-context.js";
-import { PrCardQueue } from "./app-sidecar/pr-card.js";
+import { PrCardQueue, prRefFromUrl } from "./app-sidecar/pr-card.js";
 import { createHfPullManager } from "./app-sidecar/hf-pull-manager.js";
 import { keepAwake } from "./app-sidecar/keep-awake.js";
 import { AUTOMATION_PROVENANCE, createAutopilotRunner } from "./app-sidecar/autopilot-runner.js";
@@ -2659,17 +2660,14 @@ async function createSession(
       ? featureMaps.acquire(cwd, (snapshot) => broadcast("feature_map", snapshot))
       : null;
 
-  // PR cards owed to the transcript: noted as the agent, its sub-agents and the
-  // ship key open PRs; shown and persisted when the run ends (at once when idle).
+  // The ship key and idle workers open standalone rows, not part of the last reply.
   const prCards = new PrCardQueue();
-  function flushPrCards(): void {
-    for (const card of prCards.flush()) {
-      void session.persistAppMarker("pr_card", { ...card }).catch(() => {});
-      broadcast("pr_card", card);
-    }
+  function showPrCard(card: PrCardData): void {
+    void session.persistAppMarker("pr_card", { ...card }).catch(() => {});
+    broadcast("pr_card", card);
   }
   function flushPrCardsWhenIdle(): void {
-    if (!running && !runClaim.active) flushPrCards();
+    if (!running && !runClaim.active) prCards.flush().forEach(showPrCard);
   }
 
   // Approved-plan progress belongs beside the plan file, not in the webview.
@@ -3395,7 +3393,7 @@ async function createSession(
         }
       }
       // Cards for the PRs this run opened go after its reply.
-      flushPrCards();
+      for (const card of prCards.flush()) showPrCard({ ...card, afterReply: true });
       if (ownsGeneration) {
         finishOwnedGeneration(
           generation,
@@ -4312,8 +4310,8 @@ async function createSession(
     setupRunningIn: (worktreePath) => worktreeSetups.stillRunning(worktreePath),
     writeCommitMessage: (diff) => session.writeCommitMessage(diff),
     onPrOpened: (url) => {
-      prCards.note(url);
-      flushPrCardsWhenIdle();
+      const card = prRefFromUrl(url);
+      if (card) showPrCard(card);
     },
     onShipped: (note) => {
       session.notify("git-ship", note);
