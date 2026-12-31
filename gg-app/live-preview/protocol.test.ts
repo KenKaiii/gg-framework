@@ -108,3 +108,22 @@ describe("embedded zoom message", () => {
     expect(parseEmbedMessage({ type: "gg-embed:zoom", factor: 1, x: "1", y: 0 })).toBeNull();
   });
 });
+
+it("limits page marks to geometry and element data", () => {
+  const box = { x: 10, y: 12, width: 0, height: 0 };
+  const data = {
+    type: "gg-live:mark",
+    url: "http://localhost/",
+    element: { selector: "b", tag: "b", text: "Hi", html: "" },
+    placement: { box, anchor: box },
+  };
+  expect(parsePageMessage({ ...data, note: "send", command: "x" })).toEqual(data);
+  for (const x of [-1, NaN, Infinity, 100001])
+    expect(
+      parsePageMessage({ ...data, placement: { box: { ...box, x }, anchor: box } }),
+    ).toBeNull();
+  expect(parsePageMessage({ ...data, url: "javascript:alert(1)" })).toBeNull();
+  expect(
+    parseAppMessage({ type: "gg-embed:marks", pins: Array(13).fill({}), active: null }),
+  ).toBeNull();
+});

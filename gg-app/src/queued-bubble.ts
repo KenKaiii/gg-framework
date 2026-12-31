@@ -15,7 +15,7 @@ export function resumedQueue(
     count: latest.count,
     messages: latest.messages.map((m) => {
       const saved = media.get(m.id);
-      if (!saved || saved.text !== m.text) return m;
+      if (!saved) return m;
       return { ...m, images: saved.images, attachments: saved.attachments };
     }),
   };
@@ -27,16 +27,11 @@ export function withQueuedRows(
   nextId: () => number,
 ): Item[] {
   if (!queue.length) return items;
-  const waiting = new Map<string, number[]>();
-  items.forEach((it, index) => {
-    if (it.kind !== "user" || !it.queued) return;
-    const same = waiting.get(it.text);
-    if (same) same.push(index);
-    else waiting.set(it.text, [index]);
-  });
+  const matches = matchQueue(items, queue);
+  const positions = new Map(items.map((it, i) => [matches.get(it.id)?.id, i]));
   const rows = [...items];
   for (const m of queue) {
-    const index = waiting.get(m.text)?.shift() ?? rows.length;
+    const index = positions.get(m.id) ?? rows.length;
     const current = rows[index];
     const row =
       current?.kind === "user"
@@ -52,6 +47,8 @@ export function withQueuedRows(
       : [];
     rows[index] = {
       ...row,
+      queueId: m.id,
+      ...editedText(row, m),
       ...(m.prAnswer ? { prAnswer: m.prAnswer } : {}),
       ...(images.length && !row.images?.length ? { images } : {}),
       ...(attachments.length && !row.attachments?.length ? { attachments } : {}),
@@ -64,35 +61,89 @@ export function withQueuedRows(
 export interface QueuedBubble {
   id: string;
   next: boolean;
+  model?: string;
+  modelError?: string;
 }
 
-/**
- * The sidecar queue entry behind each queued bubble, for acting on it from the
- * bubble. Bubbles carry no queue id, so they are matched the way queue events
- * clear them (useAgentEvents): by text, in order, so the n-th queued bubble
- * with a text is the n-th queue entry with that text. An entry already handed
- * to the agent can't be cancelled and gets no id.
- */
+// Bind optimistic rows in FIFO order once. Later edits and drains follow the id,
+// even when two captions are identical or a later steering message drains first.
+export function matchQueue(items: readonly Item[], queue: readonly QueuedMessage[]) {
+  const matches = new Map<number, QueuedMessage>();
+  if (!queue.length) return matches;
+  const available = new Map(queue.map((m) => [m.id, m]));
+  for (const it of items) {
+    if (it.kind !== "user" || !it.queued || !it.queueId) continue;
+    const m = available.get(it.queueId);
+    if (m) matches.set(it.id, m);
+    available.delete(it.queueId);
+  }
+  const byText = new Map<string, QueuedMessage[]>();
+  for (const m of available.values()) {
+    const same = byText.get(m.text);
+    if (same) same.push(m);
+    else byText.set(m.text, [m]);
+  }
+  for (const it of items) {
+    if (it.kind !== "user" || !it.queued || it.queueId) continue;
+    const m = byText.get(it.queueText ?? it.text)?.shift();
+    if (m) matches.set(it.id, m);
+  }
+  return matches;
+}
+
+function editedText(row: Extract<Item, { kind: "user" }>, m: QueuedMessage) {
+  if ((row.queueText ?? row.text) === m.text) return {};
+  const suffix = row.queueText?.startsWith(row.text) ? row.queueText.slice(row.text.length) : "";
+  const text = suffix && m.text.endsWith(suffix) ? m.text.slice(0, -suffix.length) : m.text;
+  return { text, queueText: m.text, enhancements: undefined };
+}
+
+export function reconcileQueue(
+  items: Item[],
+  previous: QueuedMessage[],
+  queue: QueuedMessage[],
+  removed: Set<unknown>,
+): Item[] {
+  const before = matchQueue(items, previous);
+  const pending = new Map(queue.map((m) => [m.id, m]));
+  // A refreshed snapshot can replace a queue id without a new local bubble.
+  const bound = new Set([...matchQueue(items, queue).values()].map((m) => m.id));
+  const replacements = queue.filter((m) => !bound.has(m.id));
+  const rows: Item[] = [];
+  for (const it of items) {
+    const old = before.get(it.id);
+    if (it.kind !== "user" || !old) rows.push(it);
+    else if (!removed.has(old.id)) {
+      let m = pending.get(old.id);
+      if (!m) {
+        const index = replacements.findIndex((candidate) => candidate.text === old.text);
+        if (index >= 0) m = replacements.splice(index, 1)[0];
+      }
+      if (!m) rows.push({ ...it, queued: false, promoted: true });
+      else if (it.queueId === m.id && old.text === m.text) rows.push(it);
+      else rows.push({ ...it, queueId: m.id, ...editedText(it, m) });
+    }
+  }
+  const matches = matchQueue(rows, queue);
+  return rows.map((it) => {
+    const m = matches.get(it.id);
+    return it.kind === "user" && m && !it.queueId ? { ...it, queueId: m.id } : it;
+  });
+}
+
 export function queueIdsForBubbles(
   items: readonly Item[],
   queue: readonly QueuedMessage[],
 ): ReadonlyMap<number, QueuedBubble> {
   const ids = new Map<number, QueuedBubble>();
-  if (queue.length === 0) return ids;
-  const byText = new Map<string, QueuedMessage[]>();
-  for (const message of queue) {
-    const same = byText.get(message.text);
-    if (same) same.push(message);
-    else byText.set(message.text, [message]);
-  }
-  const seen = new Map<string, number>();
-  for (const item of items) {
-    if (item.kind !== "user" || !item.queued) continue;
-    const index = seen.get(item.text) ?? 0;
-    seen.set(item.text, index + 1);
-    const message = byText.get(item.text)?.[index];
-    if (message && !message.delivering)
-      ids.set(item.id, { id: message.id, next: message.next === true });
+  for (const [id, m] of matchQueue(items, queue)) {
+    if (!m.delivering)
+      ids.set(id, {
+        id: m.id,
+        next: m.next === true,
+        ...(typeof m.model === "string" ? { model: m.model } : {}),
+        ...(typeof m.modelError === "string" ? { modelError: m.modelError } : {}),
+      });
   }
   return ids;
 }

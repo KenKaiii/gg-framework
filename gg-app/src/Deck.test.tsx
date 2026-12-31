@@ -80,7 +80,7 @@ describe("Deck", () => {
     expect(key.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(key);
     expect(onOpenGit).toHaveBeenCalledOnce();
-    // Git is no longer a panel in the message box's place.
+    // Git opens the side panel, not a deck popover.
     expect(onPanelChange).not.toHaveBeenCalled();
     rerender(<Deck {...props} onPanelChange={onPanelChange} onOpenGit={onOpenGit} gitOpen />);
     expect(key.getAttribute("aria-expanded")).toBe("true");
@@ -138,6 +138,24 @@ describe("Deck — background tasks", () => {
     expect(screen.queryByRole("button", { name: /background task/ })).toBeNull();
   });
 
+  it("switches from background tasks to More on one click without starting an exit first", () => {
+    const onPanelChange = vi.fn();
+    render(
+      <Deck
+        {...props}
+        panel="bg"
+        tasks={[dev]}
+        menu={<button>Notes</button>}
+        onPanelChange={onPanelChange}
+      />,
+    );
+    const more = screen.getByRole("button", { name: "More" });
+    fireEvent.pointerDown(more);
+    expect(onPanelChange).not.toHaveBeenCalled();
+    fireEvent.click(more);
+    expect(onPanelChange).toHaveBeenCalledExactlyOnceWith("more");
+  });
+
   it("lists running tasks first, each with its tool's icon and its state", () => {
     vi.spyOn(Date, "now").mockReturnValue(now);
     render(
@@ -152,7 +170,12 @@ describe("Deck — background tasks", () => {
         ]}
       />,
     );
-    const panel = screen.getByRole("region", { name: "Background tasks" });
+    const panel = screen.getByRole("dialog", { name: "Background tasks" });
+    expect(panel.matches(".floating-surface > .pop-panel")).toBe(true);
+    expect(panel.closest(".deck")).toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: "Message" }).closest("[inert], [data-away]"),
+    ).toBeNull();
     expect(panel.textContent).toContain("2 running \u00b7 1 finished \u00b7 1 failed");
     expect(rows()).toEqual([
       "npm run dev1:05Stop",
@@ -292,6 +315,86 @@ describe("Deck — Tools and More", () => {
       expect(onPanelChange).toHaveBeenCalledWith(null);
     },
   );
+
+  it.each(["notes", "todo", "checklist", "brain", "folders", "goal", "preview", "radio"] as const)(
+    "opens %s from More without replacing the draft and returns to the keyboard opener",
+    (id) => {
+      function Workspace(): React.ReactElement {
+        const [panel, setPanel] = useState<DeckPanelId | null>(null);
+        return (
+          <Deck
+            {...props}
+            panel={panel}
+            onPanelChange={setPanel}
+            menu={<button onClick={() => setPanel(id)}>Open tool</button>}
+            tools={{ [id]: { title: id, body: <textarea aria-label="Tool field" /> } }}
+          />
+        );
+      }
+      render(<Workspace />);
+      const draft = screen.getByRole("textbox", { name: "Message" });
+      fireEvent.change(draft, { target: { value: "Unsaved draft" } });
+      const more = screen.getByRole("button", { name: "More" });
+      fireEvent.click(more);
+      fireEvent.click(screen.getByRole("button", { name: "Open tool" }));
+      const panel = screen.getByRole("dialog");
+      expect(panel.matches(".floating-surface > .pop-panel.deck-pop")).toBe(true);
+      expect(panel.closest(".deck")).toBeNull();
+      expect(panel.getAttribute("data-panel")).toBe(id);
+      expect(document.activeElement).toBe(
+        id === "radio" ? panel : screen.getByLabelText("Tool field"),
+      );
+      expect(screen.getByDisplayValue("Unsaved draft")).toBe(draft);
+      expect(draft.closest("[data-away], [inert]")).toBeNull();
+      fireEvent.pointerDown(panel);
+      fireEvent.keyDown(panel, { key: "Escape", isComposing: true });
+      expect(screen.getByRole("dialog")).toBe(panel);
+      fireEvent.keyDown(panel, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(more);
+    },
+  );
+
+  it("closes a floating tool on outside press or composer Escape without cancelling a run", () => {
+    const onPanelChange = vi.fn();
+    const onKeyDown = vi.fn();
+    render(
+      <Deck
+        {...withTools}
+        panel="todo"
+        running
+        tools={{ todo: { title: "Tasks", body: "List" } }}
+        composer={<textarea aria-label="Message" onKeyDown={onKeyDown} />}
+        onPanelChange={onPanelChange}
+      />,
+    );
+    const message = screen.getByLabelText("Message");
+    fireEvent.keyDown(message, { key: "Escape" });
+    expect(onKeyDown).not.toHaveBeenCalled();
+    expect(onPanelChange).toHaveBeenCalledExactlyOnceWith(null);
+    onPanelChange.mockClear();
+    fireEvent.pointerDown(message);
+    expect(onPanelChange).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it("lets the keyboard reach stations and browse before choosing one", async () => {
+    vi.spyOn(agent, "getRadioState").mockResolvedValue({
+      current: null,
+      volume: 50,
+      stations: ["First", "Second"].map((id) => ({ id, name: id, description: "", url: "" })),
+    });
+    render(<Deck {...withTools} panel="radio" />);
+    const first = await screen.findByRole("option", { name: "First" });
+    const second = screen.getByRole("option", { name: "Second" });
+    expect(first.tabIndex).toBe(0);
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(second);
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(second, { key: "Enter" });
+    expect(second.getAttribute("aria-selected")).toBe("true");
+    expect(second.tabIndex).toBe(0);
+  });
 
   it("stays off the rail where there are no switches", () => {
     render(<Deck {...props} menu={<button>Notes</button>} />);

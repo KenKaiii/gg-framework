@@ -90,18 +90,22 @@ export function ModelPanel({
   modelsFailed,
   running,
   onSelectModel,
+  onCompare,
   second,
   onClose,
   compact = false,
+  sendNext,
 }: {
   state: AgentState | null;
   models: readonly ModelOption[];
   modelsFailed: boolean;
   running: boolean;
   onSelectModel: (modelId: string, options?: { confirmPaid?: boolean }) => void;
+  onCompare?: () => void;
   second: SecondAgent | null;
   onClose: () => void;
   compact?: boolean;
+  sendNext?: { editing: boolean; model?: string; clear?: () => void };
 }): React.ReactElement {
   const [target, setTarget] = useState<ModelTarget>("gg");
   const [query, setQuery] = useState("");
@@ -120,7 +124,7 @@ export function ModelPanel({
   const currentRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
   // Compact opens folded: the current model and Reasoning, nothing to scroll.
-  const [expanded, setExpanded] = useState(!compact);
+  const [expanded, setExpanded] = useState(!compact || !!sendNext);
   const captureHeight = useAnimatedHeight(rootRef, expanded);
   const onListScroll = useScrollEdges(listRef, compact && expanded);
 
@@ -144,8 +148,8 @@ export function ModelPanel({
   }, [onOpenAI]);
 
   const forSecond = target === "second" && second !== null;
-  const currentId = forSecond ? second.model : (state?.model ?? "");
-  const locked = forSecond ? second.disabled : running;
+  const currentId = forSecond ? second.model : (sendNext?.model ?? state?.model ?? "");
+  const locked = forSecond ? second.disabled : running && !sendNext;
 
   const tabs = useMemo(() => groupByProvider(models), [models]);
   const starred = useMemo(
@@ -277,7 +281,7 @@ export function ModelPanel({
 
   function choose(option: Option | undefined): void {
     if (!option || option.disabled || locked) return;
-    if (!forSecond && option.paid && option.id !== currentId) {
+    if (!forSecond && option.paid && (sendNext || option.id !== currentId)) {
       setPendingPaid(option);
       return;
     }
@@ -322,7 +326,7 @@ export function ModelPanel({
       event.preventDefault();
       event.stopPropagation();
       if (query) setQuery("");
-      else if (compact) fold();
+      else if (compact && !sendNext) fold();
       else onClose();
     }
   }
@@ -344,6 +348,20 @@ export function ModelPanel({
       onKeyDown={onFoldedKeyDown}
     >
       {!compact && <PanelHead title="Model" onClose={onClose} />}
+      {sendNext && !pendingPaid && (
+        <div className="deck-prow">
+          <p className="deck-note">
+            <strong>Send next:</strong>{" "}
+            {sendNext.editing ? "Change the model" : "Choose a model to queue this draft"} for one
+            turn only.
+          </p>
+          {sendNext.clear && (
+            <button type="button" className="key key-sm" onClick={sendNext.clear}>
+              Use session model
+            </button>
+          )}
+        </div>
+      )}
       {second && (
         <div className="deck-prow model-head">
           {
@@ -418,6 +436,7 @@ export function ModelPanel({
       {pendingPaid && (
         <PaidConfirm
           option={pendingPaid}
+          oneTurn={!!sendNext}
           onConfirm={() => confirmPaid(pendingPaid)}
           onCancel={cancelPaid}
         />
@@ -436,7 +455,7 @@ export function ModelPanel({
           </a>
         </p>
       )}
-      {currentBilling && !pendingPaid && (
+      {currentBilling && !pendingPaid && !sendNext && (
         <p className="deck-note" data-paid={currentBilling.paid || undefined}>
           {currentBilling.detail}
         </p>
@@ -446,13 +465,8 @@ export function ModelPanel({
           Can't switch models while the agent is working. Stop it or wait.
         </p>
       )}
-      {expanded && tabs.length > 0 && (
-        <div
-          className="model-tabs"
-          role="tablist"
-          aria-label="Providers"
-          hidden={pendingPaid !== null}
-        >
+      {showList && tabs.length > 0 && (
+        <div className="model-tabs" role="tablist" aria-label="Providers">
           {starred.length > 0 && (
             <button
               type="button"
@@ -492,8 +506,8 @@ export function ModelPanel({
           ))}
         </div>
       )}
-      {expanded && (
-        <label className="deck-field model-search" hidden={pendingPaid !== null}>
+      {showList && (
+        <label className="deck-field model-search">
           <Icon name="search" size={15} />
           <input
             ref={inputRef}
@@ -525,14 +539,15 @@ export function ModelPanel({
         ) : (
           <RowsSkeleton rows={4} label="Loading models…" />
         ))}
-      {expanded && (
+      {showList && (
         <div
           ref={listRef}
           id={listId}
-          hidden={!showList}
           className={compact ? "deck-list model-list pop-scroll" : "deck-list model-list"}
           role="listbox"
-          aria-label={forSecond ? `${second.name}'s model` : "GG's model"}
+          aria-label={
+            sendNext ? "Send next model" : forSecond ? `${second.name}'s model` : "GG's model"
+          }
           onScroll={compact ? onListScroll : undefined}
         >
           {groups.map((group) =>
@@ -608,7 +623,7 @@ export function ModelPanel({
           )}
         </div>
       )}
-      {!forSecond && currentModel && levels.length > 0 && pendingPaid === null && (
+      {!sendNext && !forSecond && currentModel && levels.length > 0 && pendingPaid === null && (
         <ReasoningSlider
           key={currentId}
           allowOff={!currentModel.requiresThinking}
@@ -623,6 +638,11 @@ export function ModelPanel({
             });
           }}
         />
+      )}
+      {onCompare && !forSecond && !pendingPaid && (
+        <button type="button" className="key key-sm" onClick={onCompare}>
+          Compare proofs
+        </button>
       )}
       {thinkingError && !forSecond && (
         <p className="deck-note" role="alert">
@@ -639,10 +659,12 @@ export function ModelPanel({
  * Cancel focused so Enter never pays by accident, and Escape backs out.
  */
 function PaidConfirm({
+  oneTurn,
   option,
   onConfirm,
   onCancel,
 }: {
+  oneTurn: boolean;
   option: Option;
   onConfirm: () => void;
   onCancel: () => void;
@@ -664,8 +686,14 @@ function PaidConfirm({
         <strong id={titleId}>{option.name} spends real money.</strong> {option.billingDetail}
       </p>
       <p className="deck-note">
-        It stays on for this session only. New sessions, restarts and new windows go back to{" "}
-        {option.standardName || "a standard model"}, and Ken and helper agents never use it.
+        {oneTurn ? (
+          "Only this queued turn uses your selection. It won’t change the session model."
+        ) : (
+          <>
+            It stays on for this session only. New sessions, restarts and new windows go back to{" "}
+            {option.standardName || "a standard model"}, and Ken and helper agents never use it.
+          </>
+        )}
       </p>
       <div className="deck-prow">
         <span className="deck-spacer" />

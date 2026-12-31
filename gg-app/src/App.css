@@ -3090,6 +3090,9 @@ select {
    on a scrolled-down existing session would render far above the visible
    messages). `.transcript` itself just fills this frame and scrolls. */
 .transcript-frame {
+  --jump-right: calc(var(--scrollbar) + var(--space-4));
+  --jump-bottom: calc(var(--dock-h, 0px) + var(--space-6));
+  --jump-size: var(--space-12);
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
@@ -3134,8 +3137,7 @@ select {
    transition (delayed on the way out, instant on the way in) so a hidden
    control is fully inert rather than an invisible click target. Each one
    slides in from its own edge via `--float-x` / `--float-y`. */
-.transcript-new-pill,
-.transcript-to-bottom {
+:is(.transcript-new-pill, .transcript-to-bottom) {
   position: absolute;
   z-index: 3;
   display: inline-flex;
@@ -3175,7 +3177,7 @@ select {
 }
 .transcript-new-pill {
   /* Above the dock, which floats over the frame's bottom edge. */
-  bottom: calc(var(--dock-h, 0px) + 12px);
+  bottom: var(--jump-bottom);
   left: 50%;
   --float-x: -50%;
 }
@@ -3189,13 +3191,16 @@ select {
   color: var(--bright);
 }
 .transcript-to-bottom {
-  right: 16px;
-  bottom: calc(var(--dock-h, 0px) + 12px);
-  /* Square key, at the pill's height. */
-  width: 28px;
-  height: 28px;
+  right: var(--jump-right);
+  bottom: var(--jump-bottom);
+  width: var(--jump-size);
+  height: var(--jump-size);
   padding: 0;
   justify-content: center;
+}
+.transcript-to-bottom:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
 }
 /* Where "You have new chats" lands. Takes no space, so rows never shift. */
 .transcript-new-marker {
@@ -3216,8 +3221,7 @@ select {
     box-shadow var(--t-fast),
     visibility 0s;
 }
-.transcript-new-pill.visible:hover,
-.transcript-to-bottom.visible:hover {
+.transcript-new-pill.visible:hover {
   background: var(--surface-3);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3573,6 +3577,30 @@ select {
   color: inherit;
   cursor: pointer;
   transition: color var(--t-fast);
+}
+.next-turn-tag {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font: var(--fs-sm) var(--sans);
+  color: var(--text);
+}
+.next-turn-tag [role="alert"] {
+  flex-basis: 100%;
+  text-align: right;
+  color: var(--bright);
+}
+.next-turn-tag button {
+  min-height: var(--space-12);
+  min-width: var(--space-12);
+  color: var(--text);
+}
+.next-turn-tag button:focus-visible {
+  outline: 2px solid var(--bright);
 }
 .queued-action:hover {
   color: var(--bright);
@@ -7001,4 +7029,40 @@ img.user-img[data-sized] {
   height: 1px;
   background: var(--border);
   transform: translateY(calc(0.5px - 0.5ex));
+}
+
+.reply-actions,
+.ken-thread form {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.ken-thread:has(section) {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ken-thread form input {
+  font: var(--fs-base)/1.5 var(--sans);
+  color: var(--text);
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-button);
+  min-width: 0;
+  flex: 1;
+}
+.ken-thread form {
+  margin-block: var(--space-3);
+  align-items: center;
+}
+.ken-thread form input:focus-visible {
+  outline: 2px solid var(--bright);
+}
+.ken-thread form input::placeholder {
+  color: var(--text-secondary);
+}
+.ken-thread:has(section) {
+  order: 1;
 }

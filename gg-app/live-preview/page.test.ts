@@ -332,3 +332,23 @@ describe("staying current", () => {
     await released;
   });
 });
+
+it("marks by keyboard and rejects a replaced target at the same selector", () => {
+  document.body.innerHTML = "<button>Save</button>";
+  const sent: PageToApp[] = [];
+  const picker = createEmbeddedPicker((m) => sent.push(m));
+  picker.receive({ type: "gg-embed:picking", on: true });
+  const button = document.querySelector("button")!;
+  button.focus();
+  for (const key of ["ArrowRight", "ArrowDown", "Enter"])
+    button.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey: true, bubbles: true }));
+  picker.receive({ type: "gg-embed:picking", on: false });
+  const msg = sent[0];
+  if (msg.type !== "gg-embed:picked" || !msg.placement) throw Error("no mark");
+  expect(msg.placement.box).toMatchObject({ width: 12, height: 12 });
+  const pins = [{ ...msg.element, ...msg.placement, id: 1 }];
+  button.textContent = "Delete";
+  picker.receive({ type: "gg-embed:marks", pins, active: 1, reveal: false });
+  expect(sent[1]).toEqual({ type: "gg-embed:checked", checks: [{ id: 1, moved: true }] });
+  picker.receive({ type: "gg-embed:marks", pins: [], active: null, reveal: false });
+});

@@ -294,7 +294,8 @@ describe("the side panel", () => {
     });
     const commit = await header.findByRole("button", { name: "Commit 3 files" });
     expect(commit.className).toBe(init.className);
-    expect(header.getAllByRole("button")).toEqual([commit, panel]);
+    const branches = header.getByRole("button", { name: "Branches: main" });
+    expect(header.getAllByRole("button")).toEqual([branches, commit, panel]);
     expect(init.isConnected).toBe(false);
     for (const kind of ["push", "pull", "none"] as const) {
       read.mockResolvedValue({
@@ -393,4 +394,40 @@ describe("the side panel", () => {
     fireEvent.click(branch);
     await waitFor(() => expect(asideOpen()).toBe(false));
   });
+});
+
+it("opens Compare proofs from the desktop controls without switching or editing the draft", async () => {
+  harness({ conversationId: "chat" });
+  const read = vi
+    .spyOn(agent, "getWorkspaceRun")
+    .mockResolvedValue({ state: "idle", reason: "None" });
+  const change = vi.spyOn(agent, "selectProject");
+  const switchModel = vi.spyOn(agent, "switchModel");
+  render(<App />);
+  const box = await screen.findByRole("combobox", {}, { timeout: APP_BOOT_MS });
+  await waitFor(() => expect(screen.getByLabelText("Readouts").hasAttribute("inert")).toBe(false));
+  fireEvent.change(box, { target: { value: "Unsent message" } });
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  const more = await screen.findByRole("dialog", { name: "More" });
+  expect(within(more).getByText("Arrange")).toBeTruthy();
+  expect(within(more).queryByRole("button", { name: "Session tiles" })).toBeNull();
+  fireEvent.keyDown(more, { key: "Escape" });
+  expect((box as HTMLTextAreaElement).value).toBe("Unsent message");
+  for (const name of [/^Model .*Change$/, /^Show side panel$/]) {
+    fireEvent.click(screen.getByRole("button", { name }));
+    if (name.test("Show side panel"))
+      fireEvent.click(await screen.findByRole("tab", { name: "App" }));
+    const host = name.test("Show side panel")
+      ? await screen.findByRole("region", { name: "App preview" })
+      : await screen.findByRole("dialog", { name: "Model and thinking" });
+    fireEvent.click(within(host).getByRole("button", { name: "Compare proofs" }));
+    const dialog = await screen.findByRole("dialog", { name: "Compare proofs" });
+    expect(((await within(dialog).findByRole("textbox")) as HTMLTextAreaElement).value).toBe("");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(box.isConnected).toBe(true);
+    expect((box as HTMLTextAreaElement).value).toBe("Unsent message");
+  }
+  expect(read.mock.calls).toEqual([["chat"], ["chat"]]);
+  expect(change).not.toHaveBeenCalled();
+  expect(switchModel).not.toHaveBeenCalled();
 });

@@ -22,7 +22,7 @@ interface ChatRequest {
 type Reply = { text: string } | { tool: string; args: Record<string, unknown> };
 interface PlayStateBody {
   channels: Array<{ dir: string; folders: string[] }>;
-  requests: Array<{ sessionId: string; askId: string }>;
+  requests: Array<{ sessionId: string; askId: string; requestAt?: number }>;
 }
 
 let home: string;
@@ -216,6 +216,7 @@ it("runs a step approved late without asking again, and tells the captain", asyn
   await waitFor(() => heard.length === 1, "the job's reply");
   expect(heard[0]).toContain("Push is waiting.");
   const [open, ...others] = (await playState()).requests;
+  expect(open?.requestAt).toBeGreaterThan(0);
   expect(others).toEqual([]);
   await call("POST", "/play/answer", {
     sessionId: open?.sessionId,

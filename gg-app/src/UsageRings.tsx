@@ -85,13 +85,27 @@ export function PlanRing({
 }): React.ReactElement | null {
   const windows = snapshot?.windows ?? [];
   if (!snapshot || windows.length === 0) return null;
+  const elapsed = windows.map(({ durationMs, resetsAt }) => {
+    if (
+      snapshot.stale ||
+      !snapshot.connected ||
+      !durationMs ||
+      !resetsAt ||
+      !Number.isFinite(durationMs) ||
+      !Number.isFinite(resetsAt) ||
+      !Number.isFinite(now)
+    )
+      return null;
+    const left = resetsAt - now;
+    return left > 0 && left <= durationMs ? Math.round(100 * (1 - left / durationMs)) : null;
+  });
   const top = Math.max(...windows.map((w) => clamp(w.usedPercent)));
   const tone: Tone = top >= 95 ? "full" : top >= 80 ? "warn" : undefined;
   const title = `${snapshot.displayName} plan`;
   const spoken = windows
     .map(
-      (w) =>
-        `${w.label} ${Math.round(clamp(w.usedPercent))}% used, ${fullResetLabel(w.resetsAt, now).toLowerCase()}`,
+      (w, i) =>
+        `${w.label} ${Math.round(clamp(w.usedPercent))}% used,${elapsed[i] === null ? "" : ` ${elapsed[i]}% elapsed,`} ${fullResetLabel(w.resetsAt, now).toLowerCase()}`,
     )
     .join("; ");
   return (
@@ -107,7 +121,7 @@ export function PlanRing({
         {snapshot.stale && <span className="uring-stale">Last known</span>}
       </div>
       <div className="uring-rows">
-        {windows.map((w) => {
+        {windows.map((w, i) => {
           const p = clamp(w.usedPercent);
           const rowTone: Tone = p >= 95 ? "full" : p >= 80 ? "warn" : undefined;
           return (
@@ -117,9 +131,16 @@ export function PlanRing({
                 className="uring-bar"
                 data-tone={rowTone}
                 style={{ "--p": p } as React.CSSProperties}
-              />
+              >
+                {elapsed[i] !== null && (
+                  <span className="uring-tick" style={{ left: `${elapsed[i]}%` }} />
+                )}
+              </span>
               <span className="uring-num">{Math.round(p)}%</span>
               <span className="uring-reset uring-num">{fullResetLabel(w.resetsAt, now)}</span>
+              {elapsed[i] !== null && (
+                <span className="uring-elapsed uring-num">{elapsed[i]}% elapsed</span>
+              )}
             </div>
           );
         })}

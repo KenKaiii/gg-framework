@@ -18,6 +18,11 @@ import { restoreDisplayHistory } from "@kenkaiiii/gg-engine/internal/core/sessio
 import type { HistorySource } from "./history-routes.js";
 
 type PreviewSource = HistorySource & {
+  savedIdentity?: {
+    cwd: string;
+    conversationId: string;
+    entryId: (message: object) => string | undefined;
+  };
   readout?: SessionPreviewReadout;
   getSessionLabel?: () => string | undefined;
 };
@@ -65,7 +70,21 @@ export async function readHistorySource(
     ...interruptedMarkers(manager, loaded.entries, messages),
   ];
   const prefs = sessionModelPrefs(loaded);
+  let ids: WeakMap<object, string> | undefined;
   const source: PreviewSource = {
+    savedIdentity: {
+      cwd: loaded.header.cwd,
+      conversationId: loaded.header.conversationId ?? loaded.header.id,
+      entryId(message) {
+        if (!ids) {
+          ids = new WeakMap();
+          for (const entry of loaded.entries) {
+            if (entry.type === "message") ids.set(entry.message, entry.id);
+          }
+        }
+        return ids.get(message);
+      },
+    },
     getSessionLabel: () => latestSessionLabel(loaded.entries),
     readout: prefs && savedReadout(prefs, calculateActiveContextTokens(messages)),
     getDisplayHistory: () => restoreDisplayHistory(manager, loaded.path, loaded.header, source),

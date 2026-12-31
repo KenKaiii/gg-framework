@@ -1,4 +1,9 @@
-import type { PrAnswer, QueuedMessage } from "@kenkaiiii/gg-protocol";
+import type {
+  ConversationTurn,
+  PrAnswer,
+  QueuedMessage,
+  QueuedNextEdit,
+} from "@kenkaiiii/gg-protocol";
 import {
   agentLoop,
   isAbortError,
@@ -338,11 +343,22 @@ export interface SessionAttachment {
 }
 
 interface QueueOptions {
+  // Keep validated context separate so queue edits cannot replace it or expose it as draft text.
+  conversationContext?: { turns: ConversationTurn[]; text: string };
   answeredAsk?: boolean;
   next?: boolean;
+  model?: string;
+  confirmPaid?: boolean;
   fromPhone?: boolean;
   prAnswer?: PrAnswer;
   onDispatch?: () => void;
+}
+
+interface QueuedEntry extends QueueOptions {
+  modelError?: string;
+  id: string;
+  text: string;
+  attachments: SessionAttachment[];
 }
 
 export interface PromptRunOptions {
@@ -354,7 +370,14 @@ export interface PromptRunOptions {
   capThinking?: boolean;
 }
 
+export const PROJECT_READER_TOOLS = ["read", "ls", "find", "grep"] as const;
+
+export function isIssueConversation(id?: string): boolean {
+  return !!id?.startsWith("github-issue-");
+}
+
 export interface AgentSessionOptions {
+  investigationId?: string;
   provider: Provider;
   model: string;
   cwd: string;
@@ -873,13 +896,7 @@ export class AgentSession {
   // message by identity. Index-based removal would race: the queue drains at
   // every turn boundary, so an index captured by the UI can point at a
   // different message (or past the end) by the time the cancel arrives.
-  private userQueue: Array<
-    QueueOptions & {
-      id: string;
-      text: string;
-      attachments: SessionAttachment[];
-    }
-  > = [];
+  private userQueue: QueuedEntry[] = [];
   // Match the delivered object, not its text: a typed prompt may say the very same thing.
   private steeringAnswers = new WeakMap<Message, PrAnswer>();
   // Steering whose text the model already read in an ask_user result.
@@ -892,6 +909,7 @@ export class AgentSession {
     content: unknown;
     attachments: SessionAttachment[];
     prAnswer?: PrAnswer;
+    conversationContext?: QueueOptions["conversationContext"];
   }> = [];
   private queueSeq = 0;
   /** Monotonic count of human-originated prompts; idle-wake budgets reset on it. */
@@ -1027,6 +1045,25 @@ export class AgentSession {
   private opts: AgentSessionOptions;
 
   constructor(options: AgentSessionOptions) {
+    if (options.investigationId) {
+      if (!isIssueConversation(options.investigationId)) throw new Error("Invalid investigation");
+      options = {
+        ...options,
+        allowedTools: [...PROJECT_READER_TOOLS],
+        agentContext: "none",
+        allowedMcpServers: [],
+        additionalTools: [],
+        skills: [],
+        subAgents: [],
+        projectCustomization: false,
+        loadExtensions: false,
+        coderSlashCommands: false,
+        orchestrationPrompt: false,
+        selfCorrectionHooks: false,
+        maxTurns: 12,
+        maxTurnExtensions: 0,
+      };
+    }
     this.opts = options;
     this.verificationTracker = new VerificationTracker(
       this.verificationGate,
@@ -1240,7 +1277,7 @@ export class AgentSession {
       // A persistent child is already the single allowed fan-out level. Blocking
       // `subagent` here created a timeout sandwich: the nested call could consume
       // the child's entire 10-minute turn budget, discarding all nested results.
-      disableSubagents: this.opts.subagentWorker,
+      disableSubagents: !!this.opts.investigationId || this.opts.subagentWorker,
       onSubAgentState: (snapshot) => this.eventBus.emit("subagent_state", snapshot),
       notifications: this.notifications,
       getSessionPath: () => this.sessionPath || undefined,
@@ -1791,6 +1828,7 @@ export class AgentSession {
   }
 
   private nativeWebSearchOn(): boolean {
+    if (this.opts.investigationId) return false;
     if (this.provider === "openai") {
       return (
         !!this.lastAccountId &&
@@ -2263,6 +2301,8 @@ export class AgentSession {
     if (provenance.source === "human") this.humanPromptSeq += 1;
     await this.settlePostTurnCompaction();
     await this.adoptDeferredCheckpointBeforePrompt();
+    if (this.opts.investigationId && /^\s*[!/]/.test(content))
+      throw new Error("Read-only investigation");
     const slash = await this.resolveSlashInput(content);
     if (slash?.kind === "template") {
       // Keep the invocation as the preview, not the expanded template sent to the model.
@@ -2709,14 +2749,15 @@ export class AgentSession {
           kind: "steering",
           visibility: "transcript",
         };
+        const text = m.text + (m.conversationContext?.text ?? "");
         if (m.attachments.length === 0) {
-          return { role: "user", content: wrapSteeringText(m.text), provenance };
+          return { role: "user", content: wrapSteeringText(text), provenance };
         }
         // Queued attachments ride the same native-block path as a non-queued
         // attachment prompt, prefixed with the steering framing.
         const parts: Array<TextContent | ImageContent | VideoContent> = [
           { type: "text", text: STEERING_PREFIX },
-          ...this.buildAttachmentParts(m.text, m.attachments),
+          ...this.buildAttachmentParts(text, m.attachments),
         ];
         return { role: "user", content: parts, provenance };
       });
@@ -3704,7 +3745,9 @@ export class AgentSession {
     // video-capable model mid-session needs a fresh tool object — mirrors
     // the TUI's rebuildReadTool call on model switch.
     if (this.rebuildReadTool) {
-      const newReadTool = this.rebuildReadTool(model);
+      const fresh = this.rebuildReadTool(model);
+      const newReadTool =
+        this.opts.investigationId && this.opts.wrapTool ? this.opts.wrapTool(fresh) : fresh;
       this.tools = this.tools.map((t) => (t.name === "read" ? newReadTool : t));
     }
 
@@ -4295,6 +4338,7 @@ export class AgentSession {
   }
 
   async newSession(preserveConversation = false): Promise<void> {
+    if (this.opts.investigationId) throw new Error("Read-only investigation");
     // A background post-turn compaction replaces `this.messages` when it
     // lands. Letting it finish after the reset would swap the old history back
     // into the fresh session (e.g. an accepted plan's build would inherit the
@@ -4695,6 +4739,11 @@ export class AgentSession {
     attachments: SessionAttachment[] = [],
     opts: QueueOptions = {},
   ): number {
+    if (this.opts.investigationId) throw new Error("Read-only investigation");
+    if (opts.model !== undefined) {
+      if (!opts.next) throw new Error("A queued model requires Send next");
+      this.checkQueuedModel(opts.model, opts.confirmPaid);
+    }
     this.queueSeq += 1;
     this.userQueue.push({
       id: `q${this.queueSeq}`,
@@ -4704,6 +4753,14 @@ export class AgentSession {
     });
     if (!opts.next) this.fireSteeringListeners();
     return this.userQueue.length;
+  }
+
+  private checkQueuedModel(model: string, confirmPaid?: boolean): void {
+    const target = getModel(model);
+    if (!target) throw new Error("Unknown queued model");
+    if (target.billing?.paid && confirmPaid !== true) {
+      throw new PaidModelConfirmationError(target.name, target.billing.detail);
+    }
   }
 
   /** Instant interrupt: preempt running tools so the steer lands right away. */
@@ -4719,13 +4776,35 @@ export class AgentSession {
   setQueuedMessageMode(
     id: string,
     mode: "steer" | "next",
-    opts: { front?: boolean } = {},
+    opts: { front?: boolean; edit?: QueuedNextEdit } = {},
   ): boolean {
     const index = this.userQueue.findIndex((m) => m.id === id);
     if (index === -1) return false;
-    const entry = this.userQueue[index]!;
+    // Replace rather than mutate: an in-flight availability check owns the old identity.
+    const entry = { ...this.userQueue[index]! };
+    if (mode === "steer" && (entry.model || opts.edit)) return false;
+    if (opts.front && (entry.model || this.userQueue[0]?.modelError)) return false;
+    if (opts.edit && entry.answeredAsk) return false;
     if (mode === "next") entry.next = true;
     else delete entry.next;
+    const edit = opts.edit;
+    if (edit) {
+      if (edit.text !== undefined) {
+        if (!edit.text.trim() && !entry.attachments.length) return false;
+        entry.text = edit.text;
+      }
+      if (edit.model !== undefined) {
+        delete entry.model;
+        delete entry.confirmPaid;
+        if (edit.model !== null) {
+          this.checkQueuedModel(edit.model, edit.confirmPaid);
+          entry.model = edit.model;
+          entry.confirmPaid = edit.confirmPaid === true;
+        }
+      }
+      delete entry.modelError;
+    }
+    this.userQueue[index] = entry;
     if (opts.front && index > 0) {
       this.userQueue.splice(index, 1);
       this.userQueue.unshift(entry);
@@ -4772,9 +4851,10 @@ export class AgentSession {
       text,
       attachments,
       prAnswer,
+      conversationContext,
     }: Pick<
       (typeof this.userQueue)[number],
-      "id" | "text" | "attachments" | "prAnswer"
+      "id" | "text" | "attachments" | "prAnswer" | "conversationContext"
     >): QueuedMessage => {
       const row: QueuedMessage = { id, text, ...(prAnswer ? { prAnswer } : {}) };
       if (includeMedia) {
@@ -4782,12 +4862,23 @@ export class AgentSession {
           if (a.kind === "image") (row.images ??= []).push(`data:${a.mediaType};base64,${a.data}`);
           else (row.attachments ??= []).push({ kind: a.kind, name: a.name });
         }
+        for (const turn of conversationContext?.turns ?? []) {
+          (row.attachments ??= []).push({
+            kind: "file",
+            name: `Conversation: ${turn.text.slice(0, 48)}`,
+          });
+        }
       }
       return row;
     };
     return [
       ...this.deliveringQueue.map((m) => ({ ...bubble(m), delivering: true as const })),
-      ...this.userQueue.map((m) => ({ ...bubble(m), ...(m.next ? { next: true as const } : {}) })),
+      ...this.userQueue.map((m) => ({
+        ...bubble(m),
+        ...(m.next ? { next: true as const } : {}),
+        ...(m.model ? { model: m.model } : {}),
+        ...(m.modelError ? { modelError: m.modelError } : {}),
+      })),
     ];
   }
 
@@ -4807,16 +4898,28 @@ export class AgentSession {
     return this.userQueue.length;
   }
 
+  peekNextQueuedMessage(): Readonly<QueuedEntry> | undefined {
+    return this.userQueue[0];
+  }
+
+  pauseQueuedMessage(head: Readonly<QueuedEntry>, reason: string): boolean {
+    if (this.userQueue[0] !== head) return false;
+    this.userQueue[0] = { ...head, modelError: reason };
+    return true;
+  }
+
   /** Remove and return the oldest queued message (text + attachments), or null.
    *  Used by the sidecar to run a message that queued while autopilot was
    *  reviewing (no run in flight to steer it into) — unlike {@link drainQueue},
    *  attachments survive so queued media isn't silently dropped. */
-  takeNextQueuedMessage(): {
+  takeNextQueuedMessage(expected?: Readonly<QueuedEntry>): {
     text: string;
     attachments: SessionAttachment[];
     fromPhone?: boolean;
     prAnswer?: PrAnswer;
   } | null {
+    const head = this.userQueue[0];
+    if (head?.modelError || ((expected || head?.model) && head !== expected)) return null;
     const next = this.userQueue.shift();
     if (next === undefined) return null;
     next.onDispatch?.();
@@ -4824,16 +4927,22 @@ export class AgentSession {
     // specific pending message, and callers here feed the result straight into
     // a run.
     return {
-      text: next.text,
+      text: next.text + (next.conversationContext?.text ?? ""),
       attachments: next.attachments,
       ...(next.fromPhone ? { fromPhone: true } : {}),
       ...(next.prAnswer ? { prAnswer: next.prAnswer } : {}),
     };
   }
 
-  drainQueue(collect?: (id: string, attachments: SessionAttachment[]) => void): string {
+  drainQueue(
+    collect?: (id: string, attachments: SessionAttachment[], turns?: ConversationTurn[]) => void,
+  ): string {
     const pending = this.userQueue.splice(0);
-    for (const entry of pending) collect?.(entry.id, entry.attachments);
+    for (const entry of pending) {
+      if (entry.conversationContext)
+        collect?.(entry.id, entry.attachments, entry.conversationContext.turns);
+      else collect?.(entry.id, entry.attachments);
+    }
     return pending
       .map((m) => m.text)
       .filter(Boolean)
@@ -4953,7 +5062,7 @@ export class AgentSession {
     command: string,
     cwd = this.cwd,
   ): Promise<{ id: string; pid: number } | null> {
-    if (!this.processManager) return null;
+    if (this.opts.investigationId || !this.processManager) return null;
     const started = await this.processManager.start(command, cwd);
     return { id: started.id, pid: started.pid };
   }
@@ -5597,8 +5706,12 @@ export class AgentSession {
    * sessions (kept in memory only). Best-effort: a write failure is swallowed by
    * appendEntry's own handling.
    */
-  async persistKenTurn(question: string, reply: string): Promise<void> {
-    await this.markers.recordKenTurn(question, reply, this.persistedTranscriptCount());
+  async persistKenTurn(
+    question: string,
+    reply: string,
+    source?: KenTurnPayload["source"],
+  ): Promise<void> {
+    await this.markers.recordKenTurn(question, reply, this.persistedTranscriptCount(), source);
   }
 
   /**
@@ -6281,7 +6394,7 @@ export class AgentSession {
   private async createNewSession(): Promise<void> {
     const continuingConversation = Boolean(this.conversationId && this.sessionId);
     const session = await this.sessionManager.create(this.cwd, this.provider, this.model, {
-      conversationId: this.conversationId || undefined,
+      conversationId: this.conversationId || this.opts.investigationId,
       generation: continuingConversation ? this.checkpointGeneration + 1 : 0,
       thinkingLevel: this.thinkingLevel ?? null,
       parentSessionId: continuingConversation ? this.sessionId : undefined,
@@ -6308,6 +6421,12 @@ export class AgentSession {
   }
 
   private async restoreSession(loaded: Awaited<ReturnType<SessionManager["load"]>>): Promise<void> {
+    const identity = loaded.header.conversationId ?? loaded.header.id;
+    if (
+      (this.opts.investigationId || isIssueConversation(identity)) &&
+      this.opts.investigationId !== identity
+    )
+      throw new Error("Open this read-only investigation in GG Coder.");
     // Use the leaf from the header to walk the correct branch
     const loadedMessages = this.sessionManager.getMessages(loaded.entries, loaded.header.leafId);
     // One backward scan for both latest host checkpoints (no full copies).

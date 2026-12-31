@@ -49,6 +49,8 @@ A Code-mode window is one session on one project folder. You type in the compose
 
 ## Mentioning files with @
 
+- In Code, type `@` and choose **Conversation…** to browse saved conversations in this project. Use **Earlier** or **Later** to preview one message, then **Attach turn**. Only that turn goes with your message. Use the chip’s × to remove it. If the turn changed, pick it again.
+
 - Type `@` and part of a file name to open the file picker. With nothing typed after `@`, it shows recent files.
 - Picking a file adds it as a chip above the input. GG gets the list under **Referenced files:** when you send. Remove a chip to drop that file.
 - Skills work the same way: type `$` and part of a skill's name, pick it, and it becomes a chip beside the file chips. GG is told to use those skills when you send. `$` followed by a digit is a price, not a skill.
@@ -66,13 +68,15 @@ A Code-mode window is one session on one project folder. You type in the compose
 ## Sending while GG is busy
 
 - You can keep typing during a run. Enter queues the message instead of interrupting.
+- To choose a model before sending, type a draft or attach a file and click **Send next** beside Stop. Choosing a model queues the draft for one separate turn without steering the current run or changing the session model. A paid choice asks first. If the queue refuses it, the draft stays in the box.
+- On a held message, use **Choose model** or **Change model**, or **Use session model** to clear the choice. For a message with a model or attachments, **Edit** saves in place with queue order intact. If the model is unavailable, the queue pauses: **Retry**, change the model or cancel the message to continue.
 - A queued message goes to GG at the next turn boundary, not after the whole run ends. It shows in the chat dimmed, with a **queued** label above it. For images, the label and controls sit above the previews, even without a caption.
 - To cancel a queued message, click the x next to its label (**Cancel this queued message**). Each queued message has its own x. A message that is already being delivered can't be cancelled.
 - Point at a queued message to see its buttons (on a touch screen they always show):
   - **Send now** stops the run and sends this message straight away as a new turn. The chat notes that you stopped the run to send it.
-  - **Send next** holds it until GG finishes, then sends it as its own turn instead of steering the current one. Its label changes to **next turn**. **Steer** switches it back.
-  - **Edit** takes it off the queue and puts its text back in the message box. It isn't offered for a message with attachments.
-- If you press Stop, queued messages and their attachments, including held ones, go back into the message box alongside your draft. Messages already being delivered stay in the chat.
+  - **Send next** holds it until GG finishes, then sends it as its own turn instead of steering the current one. Its label changes to **next turn**. **Steer** switches it back if no model is pinned.
+  - For plain text with no model choice, **Edit** takes it off the queue and puts its text back in the message box. It isn't offered for a message with attachments.
+- If you press Stop, queued messages, attachments and attached conversation turns go back into the message box alongside your draft. A paused queue stays with its conversation when you switch away. Messages already being delivered stay in the chat.
 
 ## Quoting or attaching text from the chat
 
@@ -83,9 +87,11 @@ A Code-mode window is one session on one project folder. You type in the compose
 
 ## Background tasks
 
-- While GG has processes running in the background (a dev server, a watcher), a key under the message box shows how many. Click it to open the **Background tasks** list in the message box's place.
+- On longer completed Code replies, open **Next steps** to pick actions written in that reply. Looking costs no model usage. **Run here** sends the selection as one message and keeps your draft. For **Run in background**, include required steps and confirm extra usage. Each independent task gets a GG worktree at the current commit, without uncommitted changes. Dependent tasks wait in the same worktree and stop if a prerequisite fails. Reopen the picker to check progress. GG does not merge the branches. The picker only remembers recent replies in this live session.
+
+- While GG has processes running in the background (a dev server, a watcher), a key under the message box shows how many. Click it to open the **Background tasks** list floating above the key. Click outside or press Esc to close it.
 - Running ones come first, each with its tool's icon, its command and how long it has run. Ones that ended sit under them as **Finished**, **Stopped** (you stopped it) or "Exit N" (it failed with that code).
-- **Stop** stops one. **Stop all** shows when more than one is running and stops them all. Stopping the last running one takes you back to the message box.
+- **Stop** stops one. **Stop all** shows when more than one is running and stops them all. Stopping the last running one closes the list.
 - The key goes away once nothing is running.
 
 ## Stopping a run
@@ -221,7 +227,7 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 ## Tools
 
 - The **Tools** key on the bottom bar, beside ⋯, opens GG's own switches: **Autopilot**, **TLDR** and **Double-check**. It shows in Code windows.
-- Like **More**, it floats above its key and leaves the message box in place. Click outside or press Esc to close it.
+- Like **More** and its panels, it floats above the bottom bar and leaves the message box and your draft in place. Click outside or press Esc to close it.
 - Each tool has its own critter. It's up and moving while its tool is on, and rests, dimmed, while it's off.
 
 ## Autopilot
@@ -239,8 +245,8 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 ## Double-check
 
-- Turn **Double-check** on or off in the **Tools** popover (the **Tools** key on the bottom bar, beside ⋯), right after **TLDR**. Its tooltip says: **Double-check: press Enter in an empty message box to ask GG if everything is clear and done, in every Code session**.
-- With it on, once the session has messages and is idle, the empty composer's placeholder reads **Is everything clear? Have you done everything I've asked for in this conversation?** Press Enter or click send without typing anything, and that question goes to GG as a normal message.
+- Turn **Double-check** on or off in the **Tools** popover (the **Tools** key on the bottom bar, beside ⋯), right after **TLDR**. Its tooltip says: **Double-check: press Enter in an empty message box to check whether the work meets every request and fits your overall goal**.
+- With it on, once the session has messages and is idle, the empty composer's placeholder reads **Did you meet every request? Does it all fit together and serve the bigger goal?** Press Enter or click send without typing anything, and that prompt goes to GG as a normal message.
 - Type something, or attach, mention or pick something, and the composer works as usual: only what you wrote is sent.
 - A new session with no messages yet keeps the normal placeholder, and Enter in its empty composer does nothing.
 - It waits while GG, Ken or an Autopilot review is working, or while a question is open: the placeholder goes back to normal and Enter in an empty composer does nothing. During a run the send button is Stop.
@@ -249,14 +255,14 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 
 ## Tasks
 
-- **Tasks** in the deck lists the project's tasks. Each shows **Pending**, **Running** or **Done**.
+- **More** → **Tasks** opens a floating list of the project's tasks. Each shows **Pending**, **Running** or **Done**.
 - You don't type tasks in yourself. Ask GG to add tasks, for example "add a task to fix the login bug". With none yet, the list says **No tasks yet. Ask the agent to add tasks, then run them here.**
 - **Run** starts that task in a fresh session. **Run all** runs every pending task, one fresh session each. Both are disabled while GG is running.
 - The x (**Delete task**) removes a task.
 
 ## Notes
 
-- **Notes** opens **Your notes**, a free-text notepad kept per project on this computer. GG never sees it, and it saves as you type.
+- **More** → **Notes** opens **Your notes**, a floating notepad kept per project on this computer. GG never sees it, and it saves as you type.
 
 ## Checklist
 
@@ -272,12 +278,23 @@ Custom commands: each Markdown file in the project's `.gg/commands/` folder beco
 - The title row shows the Git key while a session opens. It shows **Commit** with the changed-file count, **Push** (up arrow) for unpushed commits, **Pull** (down arrow) when the remote is ahead, or **Changes** with the code brackets when clean. Narrow windows show just the brackets for **Changes**. Click to open **Changes** without running the action. The branch under the message box also toggles the Git view.
 - When there is nothing to ship, the panel shows **Clean**.
 - **Initialize Git** is disabled while GG is running.
-- **Changes** shows the branch, uncommitted count, CI progress, **Open on GitHub** and the ship key above the changed files. Each file shows its folder, lines added and removed, and status letter. Click **Branches** in the same tab row. GitHub projects also show **Pull requests** and **Issues** with their open counts when available. The last two list 50 at a time, newest first. Use **Previous page** and **Next page** at the bottom to browse, or click an item to open it on GitHub.
+- **Changes** shows the branch, uncommitted count, CI progress, **Open on GitHub** and the ship key above the changed files. Each file shows its folder, lines added and removed, and status letter. Click **Branches** in the same tab row. GitHub projects also show **Pull requests** and **Issues** with their open counts when available. The last two list 50 at a time, newest first. Use **Previous page** and **Next page** at the bottom to browse, or click an item to open it on GitHub. **Investigate** beside an issue opens its existing conversation or asks before using extra model usage for a read-only background investigation. Click **Open investigation** to read it. Plain follow-up questions work there, not commands or edits.
+- Select files in the ship menu or open one file under **Staged** in Git review. Click **Merge impact** to compare the current commit and that staged patch against each sibling worktree without merging. New conflicts are separate from existing conflicts and files both sides touched that merge cleanly. Unavailable snapshots or unsupported merges say **Not checked**. Recheck after edits.
 - The ship key offers the next step for the repo, with the changed-file count inside it, or **Clean** when there's nothing to do. Clicking it opens a menu: choose **Review & commit** to have GG go over the changes first, or type a commit message (leave it blank and GG writes one) and click the action below it, which names the branch: "Commit & push to main" on the default branch, "Commit & push to feat/x, open PR" on another branch (without the PR part when one is already open, or `gh` isn't signed in), "Push to …" (optionally with "open PR") for unpushed commits, "Pull from …" when only the remote moved (runs at once, fast-forward only), or "Commit to …" without a remote. The message's first line becomes the PR title. On the default branch, **Open a PR instead** commits on a new `gg/…` branch and opens a PR (needs `gh` signed in, and no other window on the folder). When the project has a recent Proof, **Add the Proof to the pull request** (off by default, remembered per project) puts its verdict, steps and screenshots in the PR description; the screenshots and clip go to a `gg-proof` branch on GitHub (up to about 10 MB per PR), never into your branch. It waits while the agent works, runs the repo's hooks, and never force-pushes. If the branches have diverged, click `Can't push` in the Git panel to see why. A detached HEAD shows `Can't ship`. Both explanations and Git errors offer **Ask GG to fix**.
 - A GitHub pull request gets a row below the reply, with its title and a link (`owner/repo#N`, **Open on GitHub**). This covers PRs opened by the agent (`gh pr create`, including one that says the PR already exists, `gh api` to `/pulls`, or a GitHub MCP tool), its sub-agents and background workers, and the ship key's "open PR". A worker finishing later adds its row at once. PRs opened with `gh pr create --web` or on other hosts get no row. **Ship it** tells the agent to merge without adding a chat bubble. **Request changes** starts "Changes for owner/repo#N: " in the message box; rewrite it freely. The row follows the new reply. A check means **Shipped**; if the PR is still open, **Not merged yet** keeps both actions available. When the current branch's merge is verified, **Switch to** followed by the default branch opens **Branches** for confirmation. In a session without that PR, the same shortcut appears above the message box. Open PRs refresh when you return to the window and every couple of minutes while idle. Reopened sessions keep the rows in place.
 - Each window can be on its own branch. The **Branches** tab filters, creates and picks branches. If no other window uses the folder, picking a branch switches it there. If other windows share the folder, this window moves to its own git worktree for that branch (under `~/.gg/worktrees`, with ignored `.env` files copied over) and keeps its conversation; the project's setup (for example its install) runs there once as a background task. To switch the shared folder for every window instead, choose **This folder** rather than **Own worktree** above the list. A branch marked **Open worktree** is already checked out in another folder; picking it moves this window there.
 - A reopened conversation comes back where its branch is checked out. If the branch isn't checked out anywhere, the chat says so; pick the branch in the **Branches** section to continue on it.
 - A project's session list (right-click the project in the sidebar and choose **All sessions**) lists its worktrees with their branch and status. You can open one, or remove one GG made (the branch stays). GG asks first when removing would lose uncommitted changes or commits no branch has, and waits for a setup that is still running.
+
+## Reviewing a turn
+
+- Open the file count after a reply for **This turn**. Switch to **All changes** or **Staged** for current Git changes. Choose a file and a line, then Shift-select another line for a range. The private note field stays below the diff. **Add note** keeps a note private until you send the batch. Hover over a saved note or tab to it to edit or remove it. Editing reuses the note field and restores any unfinished draft when you save or cancel. Use **Back to files** or Escape to return to the list without losing an unfinished note. **Explain changes** walks the highlighted diffs file by file. It does not run checks.
+- **Undo this turn** requires a complete snapshot in an idle, unshared GG worktree. Review the reverse patch before **Confirm undo**. A recovery copy is saved first. Changed files, branch or staging can block undo. Turn snapshots expire; use current changes if a snapshot is missing.
+- Stage in Git first. In the ship menu, choose the staged files and review the patch. The commit uses only those staged versions, including for generated messages and commit and push. If anything changes, refresh and select again.
+- Under **Issues**, **Investigate** reopens earlier work or asks before spending usage on a read-only background conversation. The issue link still opens GitHub.
+- From the reply or Git review, **Share review** lists available diffs and Proof evidence. Nothing starts checked. Filter by file or folder, use **Select matches** for those results or **Select all** for one group, then **Preview selection**. You can include up to 100 items. Inspect images and text for secrets. **Save HTML** writes a new standalone local file; it does not upload it. Evidence over 12 MB or unavailable after reopening cannot be included.
+- In live preview, mark individual elements or regions and edit or remove the numbered notes before sending together. Recheck moved targets after reload.
+- **Compare proofs** starts two runs from the same commit in separate worktrees, not from unstaged changes. Confirm the prompt, models and extra usage. Review each side's actual evidence, errors and checks. **Keep** opens that session without merging or deleting either worktree.
 
 ## CI indicator
 
@@ -376,7 +393,7 @@ A: Click **Live preview** in the **More** panel (the ⋯ key). If your dev serve
 Q: How do I work on two folders at once?
 A: Click **Add folder** in the **More** panel (the ⋯ key on the bottom bar) and pick the folder. To drop it, click **Remove folder** and then **Remove** next to it.
 Q: GG missed something I asked for. Is there a quick way to check?
-A: Turn on **Double-check** in the **Tools** popover (the **Tools** key on the bottom bar). Then press Enter in an empty composer and GG is asked whether everything is clear and done.
+A: Turn on **Double-check** in the **Tools** popover (the **Tools** key on the bottom bar). Press Enter in an empty composer to ask GG whether it met every request and whether the work fits together and serves your overall goal.
 Q: Where can I keep private notes?
 A: Open **Notes** in the deck. GG never sees them.
 Q: How do I fix everything on the Feature map at once?

@@ -546,6 +546,9 @@ mod tests {
             title: title.map(Into::into),
             status,
             gg_worktree_of: None,
+            request_at: None,
+            caption: None,
+            branch: None,
             unverified: false,
         }
     }

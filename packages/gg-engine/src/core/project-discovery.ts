@@ -8,6 +8,7 @@ import { estimateMessageTokens } from "./compaction/token-estimator.js";
 import { SessionModelReader, savedReadout } from "./session-model.js";
 import { getAppPaths } from "../config.js";
 import { encodeCwd, stripExtendedLengthPrefix } from "./encode-cwd.js";
+import { CHECKOUT_RECORD_KIND, parseCheckoutRecord } from "./checkout-record.js";
 import { getUserSessionPrompt } from "./session-preview.js";
 import { isSessionPath, openSessionReadStream, resolveSessionPath } from "./session-storage.js";
 import { parseForeignTranscript } from "./foreign-session-import.js";
@@ -867,8 +868,8 @@ function recentIndex(dir: string): SessionSummaryIndex<RecentSummary> {
     index = new SessionSummaryIndex<RecentSummary>(key, {
       file: SESSION_RECENT_INDEX_FILE,
       validate: isRecentSummary,
-      // Older previews didn't distinguish a rename from the first prompt.
-      version: 3,
+      // Rebuild cached rows once to include branch and issue metadata.
+      version: 4,
     });
     recentIndexes.set(key, index);
   }
@@ -906,6 +907,11 @@ function isRecentSummary(value: unknown, directory: string): value is RecentSumm
         "thinkingLevel" in v.recorded &&
         (v.recorded.thinkingLevel === null || typeof v.recorded.thinkingLevel === "string"))) &&
     typeof v.messageCount === "number" &&
+    (v.recordedBranch === undefined || typeof v.recordedBranch === "string") &&
+    (v.references === undefined ||
+      (Array.isArray(v.references) &&
+        v.references.length <= 64 &&
+        v.references.every(Number.isSafeInteger))) &&
     (v.lastRun === undefined || LAST_RUNS.has(v.lastRun))
   );
 }
@@ -1172,6 +1178,17 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
     let valid = false;
     // The run journal (session-manager's run_started / run_finished): how the
     // last run ended, for the sidebar's mark.
+    let recordedBranch: string | undefined;
+    const references = new Set<number>();
+    const noteReference = (number: unknown) => {
+      if (
+        typeof number === "number" &&
+        Number.isSafeInteger(number) &&
+        number > 0 &&
+        references.size < 64
+      )
+        references.add(number);
+    };
     let lastRun: RecentSession["lastRun"];
     let openRun: number | null = null;
     const model = new SessionModelReader();
@@ -1200,7 +1217,7 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
               outcome?: unknown;
               kind?: string;
               afterMessageCount?: number;
-              data?: { command?: unknown };
+              data?: { command?: unknown; number?: unknown };
             };
           };
           if (!valid || entry.type !== "session") model.add(entry);
@@ -1225,7 +1242,12 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
               : 0;
           if (!leaf) activeContextTokens += tokens;
           else if (entry.id) branch.set(entry.id, { parent: entry.parentId, tokens });
+          if (entry.type === "custom" && entry.kind === CHECKOUT_RECORD_KIND) {
+            recordedBranch = parseCheckoutRecord(entry.data)?.branch ?? recordedBranch;
+          }
           if (entry.type === "custom" && entry.data?.version === 1) {
+            if (entry.kind === "app_transcript_marker" && entry.data.kind === "pr_card")
+              noteReference(entry.data.data?.number);
             // A command hint can be appended before or after the user message it names.
             if (
               entry.kind === "app_transcript_marker" &&
@@ -1257,9 +1279,15 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
           } else if (entry.type === "message") {
             messageCount += 1;
             if (entry.timestamp) lastActivity = entry.timestamp;
-            if (!preview && entry.message?.role === "user") {
+            if (entry.message?.role === "user" && (!preview || references.size < 64)) {
               const text = getUserSessionPrompt(entry.message.content, entry.message.provenance);
-              if (text) {
+              for (const m of (text ?? "")
+                .slice(0, 8192)
+                .matchAll(
+                  /(?:#|github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/)([1-9]\d{0,9})\b/gi,
+                ))
+                noteReference(Number(m[1]));
+              if (text && !preview) {
                 previewAt = messageCount;
                 preview = text.replace(/\s+/g, " ").trim().slice(0, 80);
               }
@@ -1304,6 +1332,8 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
           lastActiveMs: Date.parse(lastActivity) || 0,
           createdMs: Date.parse(created) || 0,
           messageCount,
+          ...(recordedBranch ? { recordedBranch } : {}),
+          ...(references.size ? { references: [...references] } : {}),
           ...(lastRun ? { lastRun } : {}),
         }
       : null;

@@ -131,7 +131,8 @@ export function SideTop({
           <input
             ref={searchRef}
             type="search"
-            placeholder="Search"
+            placeholder="Title, branch, status, #"
+            title="Search by title, branch, working, waiting, failed or #number"
             value={query}
             aria-keyshortcuts={`${mod.aria}+K`}
             onChange={(e) => onQuery(e.target.value)}

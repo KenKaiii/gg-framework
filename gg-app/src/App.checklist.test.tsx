@@ -420,7 +420,7 @@ describe("checklist workspace navigation", () => {
     expect(await screen.findByText("Git initialized · Not reviewed")).toBeTruthy();
     expect(screen.queryByText("Reading project setup…")).toBeNull();
   });
-  it("opens in the deck over the message box, keeps the chat and draft, and refetches on open", async () => {
+  it("floats above the rail, keeps the chat and draft live, and refetches on open", async () => {
     const { fetches } = harness();
     render(<App />);
     const open = await findTool("Checklist");
@@ -429,14 +429,14 @@ describe("checklist workspace navigation", () => {
     clickTool(open);
     const checklist = await screen.findByRole("region", { name: "Project checklist" });
     await within(checklist).findByText("Git initialized · Not reviewed");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    // A deck tool: inside the deck, with the conversation still on screen and
-    // the message box stepped aside (inert) rather than unmounted.
-    expect(checklist.closest(".deck")).not.toBeNull();
+    const panel = screen.getByRole("dialog", { name: "Checklist" });
+    expect(checklist.closest(".pop-panel")).toBe(panel);
+    expect(panel.closest(".deck")).toBeNull();
     expect(document.querySelector<HTMLElement>(".transcript-frame")?.style.display).not.toBe(
       "none",
     );
-    expect(draft.closest(".deck-main")?.hasAttribute("inert")).toBe(true);
+    expect(draft.closest("[inert], [data-away]")).toBeNull();
+    expect(screen.getByRole("combobox")).toBe(draft);
     fireEvent.click(screen.getByRole("button", { name: "Close Checklist" }));
     expect(screen.queryByRole("region", { name: "Project checklist" })).toBeNull();
     expect(draft.value).toBe("Keep this unfinished thought");
@@ -471,4 +471,40 @@ describe("checklist workspace navigation", () => {
     fireEvent.click(check);
     expect(sends).toHaveBeenCalledOnce();
   });
+});
+
+it("opens next steps only on completion and keeps the composer draft on a here send", async () => {
+  const source = { conversationId: "chat", runId: "completed" };
+  const { emit, sends } = harness([], { conversationId: source.conversationId });
+  const call = vi.spyOn(agent, "nextSteps").mockResolvedValue({
+    ...source,
+    steps: [{ id: 1, text: "Run login checks", status: "available" }],
+  });
+  render(<App />);
+  await screen.findByRole("button", { name: "More" });
+  const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+  fireEvent.change(input, { target: { value: "unsent draft" } });
+  act(() => {
+    emit({ type: "run_start", data: {} });
+    emit({
+      type: "text_delta",
+      data: { text: "Review complete. ".repeat(12) + "\nRun login checks" },
+    });
+  });
+  expect(screen.queryByText("Next steps")).toBeNull();
+  act(() => emit({ type: "run_end", data: { completedReply: source } }));
+  const open = await screen.findByRole("button", { name: "Next steps" });
+  expect(call).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  fireEvent.click(await screen.findByRole("checkbox", { name: /Run login checks/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Run here" }));
+  await waitFor(() =>
+    expect(call).toHaveBeenLastCalledWith({ ...source, action: "here", selected: [1] }),
+  );
+  act(() => emit({ type: "next_steps_prompt", data: { text: "Selected login checks" } }));
+  expect(
+    await transcriptView().findByText("Selected login checks", { selector: ".user-msg" }),
+  ).toBeTruthy();
+  expect(input.value).toBe("unsent draft");
+  expect(sends).not.toHaveBeenCalled();
 });

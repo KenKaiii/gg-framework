@@ -1,3 +1,4 @@
+import type { NextStepsSource, TurnReview } from "@kenkaiiii/gg-protocol";
 import type { AnsweredQuestion, HistorySubAgent, Proof, VisualMedia } from "@kenkaiiii/gg-protocol";
 import type { AppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import type { ToolDetail } from "@kenkaiiii/gg-engine/internal/core/session-export.js";
@@ -22,6 +23,8 @@ export interface HistoryEntryForWire {
    *  question, an `assistant` row is Ken's reply. The webview renders these in
    *  Ken's color (user bubble tinted; assistant as a Ken bubble). */
   ken?: boolean;
+  kenSource?: NextStepsSource;
+  completedReply?: NextStepsSource;
   /** Present when this entry is a persisted autopilot verdict marker (an
    *  `assistant` row with empty `text`). The webview renders it exactly like
    *  the live `autopilot` item — never the raw verdict keyword the model
@@ -71,6 +74,7 @@ export interface HistoryEntryForWire {
   /** The model changed here (persisted `model_switch` marker). */
   modelSwitch?: { from: string; to: string };
   /** A PR card, at the place the live card went (persisted `pr_card` marker). */
+  turnReview?: TurnReview;
   prCard?: PrCardData;
   /** On a user row: the PR card this message answered (persisted `user_hint`). */
   prAnswer?: PrAnswer;

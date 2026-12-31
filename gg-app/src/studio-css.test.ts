@@ -3,6 +3,7 @@ import studioCss from "./Studio.css?raw";
 import sidePanelCss from "./SidePanel.css?raw";
 import previewCss from "./AppPreview.css?raw";
 import appCss from "./App.css?raw";
+import outlineCss from "./PromptOutline.css?raw";
 import playCss from "./Play.css?raw";
 import appSource from "./App.tsx?raw";
 
@@ -288,6 +289,19 @@ describe("Studio window", () => {
     const body = ruleBody(studioCss, ".transcript-new-pill,\n.transcript-to-bottom");
     expect(body).toMatch(/--float-fill:\s*var\(--panel-solid\)/);
     expect(body).toMatch(/background:\s*var\(--float-fill\)/);
+  });
+
+  it("lines up the bottom arrow with the prompt picker, without a floating shadow", () => {
+    const rail = ruleBody(outlineCss, ".prompt-outline");
+    expect(rail).toContain("right: var(--jump-right)");
+    expect(rail).toContain("width: var(--jump-size)");
+    const arrow = ruleBody(appCss, ".transcript-to-bottom");
+    expect(arrow).toContain("right: var(--jump-right)");
+    expect(arrow).toContain("width: var(--jump-size)");
+    expect(arrow).toContain("height: var(--jump-size)");
+    expect(ruleBody(studioCss, ".dropdown-trigger,\n.transcript-to-bottom")).toContain(
+      "box-shadow: inset 0 0 0 1px var(--border-strong);",
+    );
   });
 
   // Regression: the dust rule's `position: relative` would pull floating controls out of place.

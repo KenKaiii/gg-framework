@@ -1,5 +1,6 @@
 import {
   Component,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -21,6 +22,7 @@ import { usePeekOpen, type ShellLayout } from "./useShell";
 import { SidebarDivider } from "./SidebarDivider";
 import { ProjectStrip } from "./ProjectStrip";
 import { useSidebarWidth } from "./sidebar-width";
+import { RowsSkeleton } from "./Skeleton";
 import { useDust } from "./useDust";
 import { createShellMotion } from "./shell-motion";
 import { LIST_FADE_MS } from "./sidebar-glide";
@@ -482,7 +484,7 @@ export function AppShell({
           >
             <div className="studio-aside-panel">
               {openTabs}
-              {aside}
+              <Suspense fallback={<RowsSkeleton label="Opening panel…" />}>{aside}</Suspense>
             </div>
           </div>
         ) : null}

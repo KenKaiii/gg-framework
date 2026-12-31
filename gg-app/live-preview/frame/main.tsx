@@ -53,7 +53,8 @@ import {
 } from "../../src/attachments";
 import { useAttachments } from "../../src/useAttachments";
 import type { DraftEnhancement } from "../../src/PromptEnhancement";
-import { chipName, toDevUrl, type PickedElement } from "../protocol";
+import { usePreviewNotes, noteMeta, noteText } from "../../src/preview-notes";
+import { previewUrl, chipName, toDevUrl, type PickedElement } from "../protocol";
 import { createParentBridge } from "./bridge";
 import { streamEvents } from "./events";
 import { LIVE_HEADER } from "./shims/invoke";
@@ -208,6 +209,19 @@ function LiveApp() {
 
   // ── The page: its address, viewport and picked element ──
   const [pageUrl, setPageUrl] = useState("");
+  const notes = usePreviewNotes(state?.conversationId ?? state?.sessionPath ?? null, !state);
+  const notesRef = useRef(notes);
+  useLayoutEffect(() => {
+    notesRef.current = notes;
+  });
+  const { revisit, view } = notes;
+  const viewed = useRef<typeof revisit>(null);
+  useEffect(() => {
+    if (!pageUrl) return;
+    const reveal = !!revisit && viewed.current !== revisit;
+    viewed.current = revisit;
+    bridge.post({ type: "gg-live:marks", ...view(pageUrl, reveal) });
+  }, [pageUrl, view, revisit]);
   const [picked, setPicked] = useState<PickedElement | null>(null);
   const [pickMissing, setPickMissing] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -215,7 +229,11 @@ function LiveApp() {
   const focusInput = () =>
     requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   useEffect(() => {
+    let origins: readonly string[] = [];
+    let current = "";
     const off = bridge.onMessage((msg) => {
+      if ("url" in msg && !previewUrl(msg.url, origins)) return;
+      if (msg.type === "gg-live:hello" || msg.type === "gg-live:url") current = msg.url;
       switch (msg.type) {
         case "gg-live:hello":
         case "gg-live:viewport": {
@@ -227,6 +245,15 @@ function LiveApp() {
         }
         case "gg-live:url":
           setPageUrl(msg.url);
+          break;
+        case "gg-live:mark":
+          if (msg.url === current) {
+            notesRef.current.add(msg.url, msg.element, msg.placement);
+            setPicked(null);
+          }
+          break;
+        case "gg-live:checked":
+          notesRef.current.check(msg.checks, current);
           break;
         case "gg-live:picked":
           setPicked(msg.element);
@@ -246,6 +273,7 @@ function LiveApp() {
       .then((r) => (r.ok ? (r.json() as Promise<FrameConfig>) : Promise.reject(r.status)))
       .then((c) => {
         setConfig(c);
+        origins = c.proxyOrigins;
         bridge.setOrigins(c.proxyOrigins);
         bridge.post({ type: "gg-live:ready" });
       })
@@ -377,7 +405,13 @@ function LiveApp() {
   const submit = () => {
     const text = input.trim();
     const files = pasted.attachments;
-    if ((!text && files.length === 0) || !config || pasted.attachmentsLoading) return;
+    if (
+      (!text && files.length === 0 && !notes.hasText) ||
+      notes.blocked ||
+      !config ||
+      pasted.attachmentsLoading
+    )
+      return;
     const wire = files.map(toWire);
     const totalBytes = attachmentBytes(wire);
     if (totalBytes > MAX_ATTACHMENT_BYTES) {
@@ -393,7 +427,12 @@ function LiveApp() {
         : null;
     const url = toDevUrl(pageUrl || config.devUrl, config.devUrl, config.proxyOrigins);
     setSendError(null);
-    void sendPrompt(text, wire, { livePreview: { url, element } }).catch((err: unknown) => {
+    const livePreview = notes.draft.length
+      ? noteMeta(notes.draft, (u) => toDevUrl(u, config.devUrl, config.proxyOrigins))
+      : { url, element };
+    notes.sent();
+    void sendPrompt(noteText(text, notes.draft), wire, { livePreview }).catch((err: unknown) => {
+      notes.restore();
       setSendError(typeof err === "string" ? err : String(err));
       setInput(text);
       pasted.setAttachments((now) => [...files, ...now]);
@@ -621,8 +660,10 @@ function LiveApp() {
                 kenRunning={false}
                 autopilotReviewing={false}
                 cancelling={cancelling}
+                previewNotes={notes}
                 sendDisabled={
-                  (!input.trim() && pasted.attachments.length === 0) ||
+                  notes.blocked ||
+                  (!input.trim() && pasted.attachments.length === 0 && !notes.hasText) ||
                   !config ||
                   pasted.attachmentsLoading
                 }
@@ -689,7 +730,7 @@ function LiveApp() {
                     aria-label={picking ? "Stop picking" : "Pick an element on the page"}
                     title={
                       picking
-                        ? "Picking: click elements on the page. Esc or click here to stop"
+                        ? "Click or drag a region. Arrows move, Shift+arrows select, Enter marks. Esc stops."
                         : "Pick an element"
                     }
                     // Keep focus in the text box, so Esc never leaves a focus ring on this button.

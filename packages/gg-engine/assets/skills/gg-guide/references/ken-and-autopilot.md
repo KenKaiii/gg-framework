@@ -31,6 +31,10 @@ Ken is GG Coder's second agent in a Code window. GG does the building; Ken is a 
 - Ken can answer while GG is in the middle of a run; the two work at the same time.
 - An `@Ken` message with nothing after it isn't sent.
 
+## Asking about one reply
+
+On a completed Code reply, choose **Ask Ken**. Type inside the thread and send. Fold the thread to return to the main response. Ken works independently while GG builds; his answer stays on the original reply. The buttons on proposed prompts still send to GG Coder. Older unanchored @Ken exchanges stay in the main transcript.
+
 ## Ken's working line
 
 - While Ken is answering, the working line under his reply shows "Ken is thinking…" (then "Ken is writing…") in Ken's colour, with the time so far.

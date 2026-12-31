@@ -149,7 +149,13 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 - Progress is shown. **Hide** closes the window without stopping the download; **Cancel download** stops it.
 - When it finishes it says it is installed in Ollama and ready to pick. **Download another** starts a new search.
 
+## Choosing a model for one queued turn
+
+While GG works, use **Send next** and pick the model for the queued draft. Confirm paid usage when prompted. This leaves the active run alone. If the model becomes unavailable, choose an available model or retry before the queue can continue.
+
 ## Usage rings
+
+When the provider supplies the duration and next reset, the plan bar marks the percentage of the window already elapsed. Focus the ring to hear elapsed time alongside usage. This is not a prediction. Last-known or incomplete readings omit the time marker.
 
 - Two small rings sit at the right end of the bar under the message box, after the model name. Hover one, or Tab to it, for its card.
 - The plan ring shows on a Claude sign-in or a Kimi Code plan key. It fills to whichever limit is most used. Its card is headed with the plan (for example "Anthropic plan") and has a row per limit (5-hour and weekly): a bar, the percentage and when it resets ("Resets in 2h 14m"). It turns amber from 80% and red from 95%.

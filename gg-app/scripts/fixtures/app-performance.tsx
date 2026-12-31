@@ -55,6 +55,8 @@ bridge.override = (command, payload) => {
       return { commands: [] };
     case "agent_skills":
       return { skills: [] };
+    case "agent_play_state":
+      return { channels: [], requests: [] };
     case "app_auth_status":
       return { providers: [], localConnected: true };
     case "agent_projects":

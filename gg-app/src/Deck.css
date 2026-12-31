@@ -285,10 +285,9 @@
   outline-offset: 1px;
 }
 
-/* ── The deck: the field (message box or a panel), its footer below ── */
+/* ── The deck: the message box and its footer ── */
 .deck {
-  /* One leading gutter for every row in the field (notices, message box,
-     panels), and one 8px column for each row's marker (notice dot), so their
+  /* One leading gutter for every row in the field (notices, message box), and one 8px column for each row's marker (notice dot), so their
      left edges line up down the deck. */
   --deck-gutter: var(--space-6);
   position: relative;
@@ -323,22 +322,6 @@
 }
 .deck-spacer {
   flex: 1 1 auto;
-}
-
-/* The message box. Away (a panel is up), it leaves the flow but keeps its
-   width and state; back, it fades in where it already is. */
-.deck-main {
-  transition: opacity var(--dur-pop-in) var(--ease-out);
-}
-.deck-main[data-away] {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  visibility: hidden;
-  opacity: 0;
-  pointer-events: none;
-  transition: none;
 }
 
 /* The plan review's footer: the mode and where the decision stands, one row. */
@@ -461,6 +444,20 @@
   border-radius: var(--radius-pill);
   overflow: hidden;
   background: var(--border-strong);
+}
+.uring-elapsed {
+  grid-column: 2 / -1;
+  color: var(--text-secondary);
+}
+.uring-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--space-1);
+  transform: translateX(-50%);
+  background: var(--text);
+  color: var(--bg);
+  z-index: 1;
 }
 .uring-bar::before {
   content: "";
@@ -902,10 +899,28 @@
   font-size: var(--fs-sm);
 }
 
-/* ── Panels: in place of the message box ── */
-.deck-panel-host {
-  border-bottom: 1px dashed var(--border-strong);
-  animation: fade-in var(--dur-pop-in) var(--ease-out) backwards;
+/* Fixed panels size against the zoomed window: 100vw would scale twice. */
+.deck-pop {
+  container: deck-pop / inline-size;
+  width: 568px;
+  min-width: 0;
+  max-width: calc(100% - 16px);
+  max-height: min(70vh, 560px, var(--pop-room));
+}
+.deck-pop:is([data-panel="bg"], [data-panel="folders"], [data-panel="preview"]) {
+  width: 520px;
+}
+.deck-pop[data-panel="radio"] {
+  width: 420px;
+}
+.deck-pop:focus {
+  outline: none;
+}
+.deck-pop > .deck-panel {
+  min-height: 0;
+}
+.deck-pop :is(.tool-head, .player, .deck-note) {
+  flex: none;
 }
 .deck-panel {
   display: flex;
@@ -1094,7 +1109,7 @@
    folded it's the current model and Reasoning; unfolded its list scrolls
    inside the room the window leaves it. */
 .model-pop {
-  width: min(320px, calc(100vw - 16px));
+  width: min(320px, calc(100% - 16px));
   min-width: 0;
   max-height: min(560px, var(--pop-room, 100vh));
 }
@@ -1128,7 +1143,7 @@
   gap: inherit;
 }
 .tools-pop {
-  width: min(320px, calc(100vw - 16px));
+  width: min(320px, calc(100% - 16px));
   min-width: 0;
 }
 .tools-list {
@@ -1380,7 +1395,7 @@
 .tools-pop:has(.more-columns) {
   container: more-menu / inline-size;
   width: clamp(320px, var(--pop-inline-room), 568px);
-  max-width: calc(100vw - 16px);
+  max-width: calc(100% - 16px);
   max-height: min(70vh, 560px, var(--pop-room));
 }
 @container more-menu (min-width: 500px) {
@@ -1416,6 +1431,23 @@
   flex: none;
 }
 
+/* The Tasks list shares Settings controls, not its full-page spacing. */
+.deck-pop[data-panel="todo"] .settings-panel {
+  gap: 0;
+}
+.deck-pop[data-panel="todo"] .cs-row {
+  gap: var(--space-5);
+  min-height: 0;
+  padding-block: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.deck-pop[data-panel="todo"] .cs-txt b {
+  font-size: var(--fs-base);
+}
+.deck-pop[data-panel="todo"] .cs-form-actions {
+  margin-top: var(--space-5);
+}
+
 /* Background tasks. */
 .deck-rows {
   display: grid;
@@ -1444,6 +1476,18 @@
 }
 .row-end.bad {
   color: var(--error);
+}
+@container deck-pop (max-width: 460px) {
+  .deck-pop[data-panel="bg"] .deck-prow.tool-head {
+    height: auto;
+    padding-block: var(--space-3);
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .deck-pop[data-panel="bg"] .tool-head .deck-pm {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 /* Background tasks read like the Git pane's file rows: the tool's icon, the
    command in mono, then its state. One shared column grid, so every row's
@@ -1510,6 +1554,10 @@
 /* Radio player. */
 .radio-list .deck-option {
   grid-template-columns: auto minmax(0, 1fr);
+}
+.radio-list .deck-option:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
 }
 .player {
   flex-wrap: nowrap;
@@ -1581,7 +1629,7 @@
   text-align: right;
 }
 
-/* ── Tools (Notes, Tasks, Brain): in the message box's place, taller ── */
+/* ── Tool headers and scrollable bodies ── */
 /* A 36px header over a hairline: the name on the body's 12px gutter, a dim
    status after it, a quiet close key at the end (SidePanel.css .sp-icon). */
 .deck-prow.tool-head {
@@ -1607,9 +1655,6 @@
   font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.tool-body:focus {
-  outline: none;
 }
 .tool-body {
   /* Named, so a sticky bar inside (the checklist's tabs) can cancel exactly
@@ -1646,6 +1691,7 @@
    off sideways instead of wrapping. */
 .tool-body > .notes-modal {
   width: auto;
+  height: 100%;
 }
 .tool-body .notes-input {
   flex: 1 1 auto;
@@ -1777,8 +1823,7 @@
 /* Small actions that were outlined pills become keys. */
 .pop-item-action,
 .schedule-preset,
-.motion-starter,
-.transcript-to-bottom {
+.motion-starter {
   border: 0;
   border-radius: var(--radius-button);
   background: var(--key);
@@ -1845,11 +1890,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .deck-main,
-  .deck-panel-host {
-    animation: none;
-    transition: none;
-  }
   .onair-key .eq i {
     animation: none;
   }
@@ -1892,6 +1932,126 @@
 .ship-menu {
   width: 320px;
 }
+.ship-menu[data-commit] {
+  width: 704px;
+  min-width: 0;
+  max-width: calc(100vw - var(--space-8));
+  max-height: min(700px, var(--pop-room, 100vh));
+}
+.ship-menu[data-commit] .pop-head {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: var(--space-1);
+  padding-block: var(--space-5);
+  font-size: var(--fs-sm);
+}
+.ship-menu .ship-count {
+  margin-right: auto;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.ship-menu .ilink {
+  min-height: var(--space-12);
+  color: var(--text-secondary);
+}
+.ship-selection {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: clamp(180px, 34vh, 340px);
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.ship-files,
+.ship-patch,
+.ship-hint {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-radius: var(--radius-button);
+}
+.ship-file {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-button);
+  font: var(--fs-sm) / 1.45 var(--ascii);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ship-file input {
+  flex: none;
+  margin: 0;
+  align-self: center;
+  accent-color: var(--bright);
+}
+.ship-file:hover,
+.ship-file:has(:checked) {
+  background: var(--wash);
+  color: var(--bright);
+}
+.ship-file:has(:focus-visible),
+.ship-patch:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.ship-patch,
+.ship-hint {
+  background: var(--field-solid);
+  color: var(--text);
+  padding: var(--space-5) var(--space-6);
+}
+.ship-hint {
+  display: grid;
+  align-items: center;
+  text-align: center;
+}
+.merge-impact {
+  grid-column: 1 / -1;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.merge-impact [role="status"]:not(:empty) {
+  max-height: 20vh;
+  overflow: auto;
+  padding-block: var(--space-3);
+  user-select: text;
+}
+.merge-impact :focus-visible {
+  outline: 1px solid var(--bright);
+  outline-offset: -1px;
+}
+.merge-impact p {
+  margin: 0 0 var(--space-2);
+}
+.merge-impact [role="status"] > div + div {
+  margin-top: var(--space-3);
+}
+.ship-patch pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--fs-sm) / 1.5 var(--ascii);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.ship-patch pre + pre {
+  margin-top: var(--space-5);
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--space-5);
+}
+@media (max-width: 620px) {
+  .ship-selection {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto clamp(132px, 24vh, 230px);
+  }
+  .ship-files {
+    max-height: 18vh;
+  }
+}
 .ship-rows {
   display: flex;
   flex-direction: column;
@@ -1903,6 +2063,7 @@
   flex: none;
 }
 .ship-menu .pop-count {
+  margin-left: 0;
   font-size: var(--fs-sm);
 }
 .ship-row {
@@ -1988,7 +2149,8 @@
 }
 .ship-note {
   margin: 0;
-  padding: 0 var(--space-5) var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   color: var(--text-secondary);
 }
@@ -2049,4 +2211,53 @@
   color: var(--text-secondary);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.preview-notes {
+  max-height: min(30vh, 180px);
+  overflow: auto;
+  padding: var(--space-2) var(--space-4);
+  color: var(--bright);
+  font: var(--fs-sm) var(--sans);
+}
+.preview-notes input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+.preview-notes-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.preview-note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+.preview-note span {
+  grid-column: 1 / -1;
+}
+.preview-notes button:not(.key),
+.preview-notes input {
+  font: inherit;
+  background: var(--field-solid);
+  color: var(--bright);
+  min-width: 26px;
+  min-height: 26px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+.preview-notes button {
+  cursor: pointer;
+}
+.preview-note[data-active] button:first-child,
+.preview-notes button:not(.key):hover {
+  background: var(--bright);
+  color: var(--on-bright);
+}
+.preview-notes :is(input, button):focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 1px;
 }

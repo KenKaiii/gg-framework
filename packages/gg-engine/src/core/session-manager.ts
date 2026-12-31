@@ -205,6 +205,7 @@ interface DisplayItemPayload {
 export const KEN_TURN_CUSTOM_KIND = "ken_turn";
 
 export interface KenTurnPayload {
+  source?: { conversationId: string; runId: string };
   version: 1;
   question: string;
   reply: string;
@@ -282,6 +283,8 @@ export interface AppMarkerPayload extends RecordedPosition {
     /** The conversation opened somewhere new for its branch; `data` carries { text }. */
     | "checkout"
     /** A PR card; `data` carries { owner, repo, number, url, after? }. */
+    | "completed_reply"
+    | "turn_review"
     | "pr_card"
     /** The user stopped a run; `data` carries { source } (esc, button, goal_pause, live_preview). */
     | "run_stopped"
@@ -1805,6 +1808,9 @@ export class SessionManager {
             {
               version: 1,
               question: p.question,
+              ...(typeof p.source?.conversationId === "string" && typeof p.source.runId === "string"
+                ? { source: { conversationId: p.source.conversationId, runId: p.source.runId } }
+                : {}),
               reply: p.reply,
               afterMessageCount: typeof p.afterMessageCount === "number" ? p.afterMessageCount : 0,
               recordedAfterMessageCount,
@@ -1840,6 +1846,8 @@ export class SessionManager {
             kind === "security" ||
             kind === "shell" ||
             kind === "checkout" ||
+            kind === "completed_reply" ||
+            kind === "turn_review" ||
             kind === "pr_card" ||
             kind === "run_stopped" ||
             kind === "agent_end")

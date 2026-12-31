@@ -1,4 +1,4 @@
-import { queueIdsForBubbles } from "./queued-bubble";
+import { matchQueue, reconcileQueue } from "./queued-bubble";
 import { proofFromDetails, upsertProof, videosFromDetails } from "./proof-items";
 import { stoppedText } from "./run-stopped";
 import { useCallback, useEffect, useRef } from "react";
@@ -362,11 +362,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   // Transcript id of the active sub-agent group for this run (null until the
   // first subagent spawns). Only new agents join it: a known agent's updates
   // find its row by agent id, in an earlier run's group or a restored one.
-  // Queued-message texts the sidecar has actually acknowledged, with the highest
-  // pending count seen for each. A bubble is marked queued optimistically before
-  // that ack arrives, and clearing the flag is one-way, so this gates the clear
-  // to messages we know really entered the queue.
-  const ackedQueueTextsRef = useRef<Map<string, number>>(new Map());
   const queueSnapshotRef = useRef<QueuedMessage[]>([]);
   const subagentGroupIdRef = useRef<number | null>(null);
   // subagent_state snapshots arrive per tool/turn event PER AGENT — with
@@ -756,13 +751,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         setQueuedCount(queue.count);
         setQueuedMessages(queue.messages);
         queueSnapshotRef.current = queue.messages;
-        // The window rebuilds these bubbles from the same list, so they
-        // clear as the agent takes them, like ones sent from here.
-        for (const m of queue.messages) {
-          const seen = queue.messages.filter((q) => q.text === m.text).length;
-          if (seen > (ackedQueueTextsRef.current.get(m.text) ?? 0))
-            ackedQueueTextsRef.current.set(m.text, seen);
-        }
       }
     },
     [
@@ -858,6 +846,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         case "run_stopped":
           pushItem({ kind: "info", id: nextId(), text: stoppedText(d.source as string | null) });
           break;
+        case "next_steps_prompt":
         case "live_preview_prompt":
         case "phone_prompt": {
           // Sent from the live preview chat on the running web app, or from a
@@ -1281,9 +1270,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           );
           endStreamingText();
           finalizeThinking();
-          // The queue drained into this run — un-dim any messages that were
-          // waiting, since the agent has now consumed them.
-          //
+          // Held messages survive run_end, including a model waiting for retry.
+          const remaining = queueSnapshotRef.current;
           // A question band closes ONLY on a cancelled run, which is the case
           // the sidecar answers with `asks.cancelAll()`. A plain run_end must
           // leave it live: autopilot emits one per injected round while the
@@ -1294,22 +1282,45 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           const runErrored = runErroredRef.current || d.failed === true;
           runOpenRef.current = false;
           runErroredRef.current = false;
-          setItems((prev) =>
-            prev.map((it) => {
-              if (it.kind === "user" && it.queued) return { ...it, queued: false };
+          setItems((prev) => {
+            const pending = matchQueue(prev, remaining);
+            return prev.map((it) => {
+              if (it.kind === "user" && it.queued && !pending.has(it.id) && !it.pendingNext)
+                return { ...it, queued: false };
               if (runCancelled && it.kind === "ask" && !it.sent && !it.cancelled) {
                 return { ...it, cancelled: true };
               }
               return it;
-            }),
-          );
+            });
+          });
           // Exit the tool panel (mirrors ggcoder).
           setLiveToolFeed([]);
           {
             const endedAt = Date.now();
             const turnMs = runStartRef.current ? endedAt - runStartRef.current : 0;
             const fromItemId = runFromItemRef.current;
-            setItems((prev) => withToolsClosed(prev, fromItemId, endedAt, turnMs));
+            const source = d.completedReply as
+              { conversationId?: unknown; runId?: unknown } | undefined;
+            const completedReply =
+              !runCancelled &&
+              !runErrored &&
+              !d.unverified &&
+              typeof source?.conversationId === "string" &&
+              typeof source.runId === "string"
+                ? { conversationId: source.conversationId, runId: source.runId }
+                : undefined;
+            setItems((prev) => {
+              const closed = withToolsClosed(prev, fromItemId, endedAt, turnMs);
+              if (!completedReply) return closed;
+              for (let i = closed.length - 1; i >= 0; i--) {
+                const last = closed[i];
+                if (last.id <= fromItemId || last.kind !== "assistant") continue;
+                const next = closed.slice();
+                next[i] = { ...last, completedReply };
+                return next;
+              }
+              return closed;
+            });
           }
           // Safety: clear any lingering image-generation placeholders in case
           // tool_call_end didn't fire (e.g. hard cancel mid-fetch).
@@ -1467,7 +1478,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                 answers[key] = value as string[];
               }
             }
-            setItems((prev) => completeAskFromSidecar(prev, promptId, answers, nextId));
+            const by = d.by === "ken" ? "ken" : "user";
+            setItems((prev) => completeAskFromSidecar(prev, promptId, answers, nextId, by));
           }
           break;
         case "ask_user_left":
@@ -1567,79 +1579,35 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           const list = Array.isArray(d.messages) ? (d.messages as QueuedMessage[]) : [];
           setQueuedMessages(list);
           const previousQueue = queueSnapshotRef.current;
-          const returned = new Set(Array.isArray(d.returnedIds) ? d.returnedIds : []);
-          const cancelled = previousQueue.find((m) => m.id === d.cancelledId);
-          const cancelledIndex = cancelled
-            ? previousQueue
-                .filter((m) => m.text === cancelled.text)
-                .findIndex((m) => m.id === cancelled.id)
-            : -1;
+          const removed = new Set<unknown>(Array.isArray(d.returnedIds) ? d.returnedIds : []);
+          if (typeof d.cancelledId === "string") removed.add(d.cancelledId);
           queueSnapshotRef.current = list;
-          // This event also fires when the agent CONSUMES queued steering at a
-          // turn boundary (the sidecar re-broadcasts `queue_drained` here), so
-          // drop the pending affordance from bubbles that have left the queue.
-          // Waiting for run_end instead would keep a message marked "queued" for
-          // minutes after the agent already acted on it, which reads as though it
-          // were still waiting and prompts a needless cancel.
-          //
-          // Matching is by COUNT per text, not set membership, because bubbles
-          // carry no queue id: with two identical queued messages and one
-          // consumed, the text is still present and a set test would clear
-          // neither. Comparing counts clears exactly one.
-          const pendingByText = new Map<string, number>();
-          for (const m of list) pendingByText.set(m.text, (pendingByText.get(m.text) ?? 0) + 1);
-
-          // A bubble is marked queued optimistically, before the sidecar acks the
-          // enqueue. Clearing one that has never appeared in a pending list would
-          // be permanent (nothing ever re-sets the flag), so only texts we have
-          // actually seen queued are eligible.
-          for (const [text, count] of pendingByText) {
-            const seen = ackedQueueTextsRef.current.get(text) ?? 0;
-            if (count > seen) ackedQueueTextsRef.current.set(text, count);
-          }
-
-          setItems((prev) => {
-            if (returned.size > 0) {
-              const ids = queueIdsForBubbles(prev, previousQueue);
-              prev = prev.filter((it) => !returned.has(ids.get(it.id)?.id));
-            }
-            // Remove only a server-confirmed cancellation, before counting drains.
-            // Match its ordinal in the previous queue so duplicate text is safe.
-            if (cancelled && cancelledIndex >= 0) {
-              let index = 0;
-              prev = prev.filter((it) => {
-                if (it.kind !== "user" || !it.queued || it.text !== cancelled.text) return true;
-                return index++ !== cancelledIndex;
-              });
-            }
-            // How many queued bubbles exist per text, so the number the agent has
-            // taken is (bubbles - still pending).
-            const bubbleCount = new Map<string, number>();
-            for (const it of prev) {
-              if (it.kind !== "user" || !it.queued) continue;
-              if (!ackedQueueTextsRef.current.has(it.text)) continue;
-              bubbleCount.set(it.text, (bubbleCount.get(it.text) ?? 0) + 1);
-            }
-            const toClear = new Map<string, number>();
-            for (const [text, bubbles] of bubbleCount) {
-              const consumed = bubbles - (pendingByText.get(text) ?? 0);
-              if (consumed > 0) toClear.set(text, consumed);
-            }
-            if (toClear.size === 0) return prev;
-
-            // Clear from the FRONT: the queue is FIFO, so the earliest matching
-            // bubble is the one the agent just consumed. `promoted` marks the
-            // bubble for one animation beat so it morphs into a normal one
-            // instead of snapping out of the dim/dashed queued look.
-            return prev.map((it) => {
-              if (it.kind !== "user" || !it.queued) return it;
-              const left = toClear.get(it.text) ?? 0;
-              if (left <= 0) return it;
-              toClear.set(it.text, left - 1);
-              return { ...it, queued: false, promoted: true };
-            });
-          });
+          setItems((prev) => reconcileQueue(prev, previousQueue, list, removed));
           schedulePromotionEnd();
+          break;
+        }
+        case "turn_review": {
+          if (
+            typeof d.runId !== "string" ||
+            typeof d.conversationId !== "string" ||
+            typeof d.count !== "number" ||
+            !Number.isSafeInteger(d.count) ||
+            d.count < 0
+          )
+            break;
+          const turn = {
+            runId: d.runId,
+            conversationId: d.conversationId,
+            count: d.count,
+            uncertain: d.uncertain !== false,
+            omitted: typeof d.omitted === "string" ? d.omitted : undefined,
+          };
+          const id = nextId();
+          setItems((prev) =>
+            prev.some((it) => it.kind === "turn_review" && it.turn.runId === turn.runId)
+              ? prev
+              : [...prev, { kind: "turn_review", id, turn }],
+          );
           break;
         }
         case "pr_card": {
@@ -1749,8 +1717,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // Buffered sub-agent snapshots are dropped, not flushed: a late
           // flush would recreate a stale group in the fresh transcript.
           dropPendingSubagentSnapshots();
-          // Old queue acknowledgements must not gate clears in the new context.
-          ackedQueueTextsRef.current.clear();
           queueSnapshotRef.current = [];
           armedHooksRef.current.clear();
           heldTextRef.current = "";

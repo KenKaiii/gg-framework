@@ -354,7 +354,8 @@ describe("going back to a mode", () => {
     await waitFor(() => expect(finish).toBeTypeOf("function"), slow);
     expect(document.querySelector(".head-title")?.textContent).toContain("Release build");
     const keys = [...document.querySelectorAll(".head-trail button")];
-    expect(keys.map((b) => b.id)).toEqual(["changes-key", "side-panel-key"]);
+    expect(keys.map((b) => b.id)).toEqual(["branch-key", "changes-key", "side-panel-key"]);
+    expect(keys[0].getAttribute("aria-label")).toBe("Branches: main");
     expect(document.querySelector(".head-trail .git-ship")).toBeNull();
     await act(async () => finish());
     await sessionLoaded();

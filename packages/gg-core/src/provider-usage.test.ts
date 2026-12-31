@@ -47,12 +47,14 @@ describe("fetchSubscriptionUsage", () => {
           kind: "current",
           label: "5-hour",
           usedPercent: 69.5,
+          durationMs: 18000000,
           resetsAt: Date.parse("2030-01-06T13:33:02.717479433Z"),
         },
         {
           kind: "weekly",
           label: "Weekly",
           usedPercent: (214 / 2048) * 100,
+          durationMs: 604800000,
           resetsAt: Date.parse("2030-01-09T15:23:13.716839300Z"),
         },
       ],
@@ -107,6 +109,7 @@ describe("fetchSubscriptionUsage", () => {
         kind: "current",
         label: "24-hour",
         usedPercent: 10,
+        durationMs: 86400000,
         resetsAt: Date.parse("2030-01-02T00:00:00Z"),
       },
     ]);

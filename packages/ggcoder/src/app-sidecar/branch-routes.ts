@@ -1,3 +1,6 @@
+import { handleMergeImpact } from "./merge-impact.js";
+import { handleUndo } from "./turn-undo.js";
+import { claimCheckout, handleReviewRoute, ReviewError, selectionOf } from "./review-routes.js";
 import type http from "node:http";
 import type { CheckoutRecord } from "@kenkaiiii/gg-engine/internal/core/checkout-record.js";
 import { log } from "@kenkaiiii/gg-core";
@@ -39,6 +42,7 @@ import {
 
 /** What the branch routes need from their window session. */
 export interface BranchRouteContext {
+  conversationId?: () => string;
   /** The folder this window reads git state from. */
   gitDir: () => string;
   /** The project's latest Proof for new pull requests (opt-in per project). */
@@ -124,6 +128,12 @@ export function handleBranchRoutes(
   url: string,
   method: string,
 ): boolean {
+  const owner = ctx.sessionPath() ?? "";
+  if (method === "POST" && url === "/git/merge-impact")
+    return handleMergeImpact(req, res, ctx.gitDir(), owner);
+  if (method === "POST" && url === "/git/undo") return handleUndo(ctx, req, res);
+  if (method === "POST" && url === "/git/review")
+    return handleReviewRoute(req, res, ctx.gitDir(), owner, ctx.conversationId?.());
   // A PR card's live title and state. Only GitHub PR links reach `gh`.
   if (method === "GET" && url.startsWith("/pr-status?")) {
     const target = new URLSearchParams(url.slice("/pr-status?".length)).get("url") ?? "";
@@ -168,6 +178,7 @@ export function handleBranchRoutes(
     void (async () => {
       const raw = await readBody(req, res);
       if (raw === null) return;
+      let release: (() => void) | undefined;
       let body: { branch?: unknown; create?: unknown; placement?: unknown } = {};
       try {
         body = raw ? (JSON.parse(raw) as typeof body) : {};
@@ -185,6 +196,7 @@ export function handleBranchRoutes(
           json(res, 400, { error: "This folder isn't a git repository." });
           return;
         }
+        release = claimCheckout(root);
         const shared = await ctx.sharedWith(root);
         const locked = lockReason(ctx, shared);
         if (locked) {
@@ -255,12 +267,15 @@ export function handleBranchRoutes(
         }
         json(res, 200, { kind: outcome.kind, branch: outcome.branch });
       } catch (error) {
+        if (error instanceof ReviewError) return json(res, 409, { error: error.message });
         if (error instanceof BranchSwitchError) {
           json(res, 409, { error: error.message });
           return;
         }
         log("WARN", "app-sidecar", "branch switch failed", { error: String(error) });
         json(res, 500, { error: "Couldn't switch branches." });
+      } finally {
+        release?.();
       }
     })();
     return true;
@@ -308,10 +323,22 @@ export function handleBranchRoutes(
   if (method === "POST" && url === "/git/ship/message") {
     void (async () => {
       const dir = ctx.gitDir();
-      let changes = 0;
+      const raw = await readBody(req, res);
+      if (raw === null) return;
+      let changes: number;
+      let diff: string;
       try {
-        changes = await changeCount(dir);
-        const diff = await shipDiffForMessage(dir);
+        const selection = selectionOf(JSON.parse(raw)?.selection);
+        const root = await checkoutRoot(dir);
+        if (!root || ctx.isBusy() || (await ctx.othersBusyIn(root)))
+          throw new ReviewError(SHIP_BUSY);
+        changes = selection.paths.length;
+        diff = await shipDiffForMessage(dir, selection, owner);
+      } catch {
+        json(res, 409, { error: "Checkout busy or staged files changed. Refresh the selection." });
+        return;
+      }
+      try {
         const written = diff ? await ctx.writeCommitMessage(diff) : null;
         const body: GitCommitMessage = written
           ? { ...written, generated: true }
@@ -330,7 +357,9 @@ export function handleBranchRoutes(
     void (async () => {
       const raw = await readBody(req, res);
       if (raw === null) return;
-      let body: { kind?: unknown; message?: unknown; newBranch?: unknown } = {};
+      let release: (() => void) | undefined;
+      let body: { kind?: unknown; message?: unknown; newBranch?: unknown; selection?: unknown } =
+        {};
       try {
         body = raw ? (JSON.parse(raw) as typeof body) : {};
       } catch {
@@ -355,7 +384,7 @@ export function handleBranchRoutes(
           json(res, 400, { error: "This folder isn't a git repository." });
           return;
         }
-        // `add -A` would sweep up another agent's half-finished edits.
+        release = claimCheckout(root);
         if (await ctx.othersBusyIn(root)) {
           json(res, 409, {
             error: "Another window's agent is working in this folder. Wait for it to finish.",
@@ -388,6 +417,13 @@ export function handleBranchRoutes(
           previous = state.branch;
         }
         const result = await ship({
+          owner,
+          selection: action.kind.startsWith("commit") ? selectionOf(body.selection) : undefined,
+          available: async () =>
+            !ctx.isBusy() &&
+            (ctx.sessionPath() ?? "") === owner &&
+            ctx.gitDir() === dir &&
+            !(await ctx.othersBusyIn(root)),
           dir,
           state,
           kind: action.kind,
@@ -409,6 +445,7 @@ export function handleBranchRoutes(
         const ok: GitShipResponse = { ok: true, result };
         json(res, 200, ok);
       } catch (error) {
+        if (error instanceof ReviewError) return json(res, 409, { error: error.message });
         if (error instanceof GitShipError) {
           if (created && error.stage !== "branch") ctx.onSwitched(created, previous);
           if (error.done.length > 0) ctx.onShipped(partialShipNote(error));
@@ -418,6 +455,8 @@ export function handleBranchRoutes(
         }
         log("WARN", "app-sidecar", "ship failed", { error: String(error) });
         json(res, 500, { error: "Couldn't commit or push." });
+      } finally {
+        release?.();
       }
     })();
     return true;

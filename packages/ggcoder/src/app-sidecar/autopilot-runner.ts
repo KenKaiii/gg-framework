@@ -38,7 +38,13 @@ import {
   getNextPendingTask,
   markTaskInProgress,
 } from "@kenkaiiii/gg-engine/internal/core/tasks-store.js";
-import { log } from "@kenkaiiii/gg-core";
+import {
+  getModel,
+  getNextThinkingLevel,
+  getSupportedThinkingLevels,
+  isThinkingLevelSupported,
+  log,
+} from "@kenkaiiii/gg-core";
 import { lastAssistantText } from "./ken-context.js";
 
 export const AUTOMATION_PROVENANCE: MessageProvenance = {
@@ -91,6 +97,7 @@ export interface AutopilotRunnerContext {
     emitCancelledFallback: boolean,
     outcome?: RunOutcome,
   ) => boolean;
+  readonly queuedModelAvailable: (id: string, confirmPaid: boolean) => Promise<boolean>;
   drainingStrandedQueue: boolean;
   running: boolean;
   readonly offerPendingPlan: () => void;
@@ -390,44 +397,117 @@ export function createAutopilotRunner(ctx: AutopilotRunnerContext): AutopilotRun
       queueMicrotask(() => void runStrandedQueue());
     }
   }
+  function publishQueue(): void {
+    ctx.broadcast("queued", {
+      count: ctx.session.getQueuedCount(),
+      messages: ctx.session.listQueuedMessages(),
+    });
+  }
+
+  function showThinking(provider: Provider, model: string): void {
+    ctx.broadcast("thinking_change", {
+      thinkingLevel: ctx.session.getThinkingLevel() ?? null,
+      supportedThinkingLevels: getSupportedThinkingLevels(provider, model),
+    });
+  }
+
   async function runStrandedQueue(): Promise<void> {
     if (ctx.drainingStrandedQueue) return;
     ctx.drainingStrandedQueue = true;
+    // A retry can start idle; a normal drain already has the parent run's claim.
+    const claimed = ctx.runClaim.claim();
     try {
       for (;;) {
         if (ctx.running || ctx.autopilotActive) return;
-        const next = ctx.session.takeNextQueuedMessage();
-        if (!next) return;
-        ctx.broadcast("queued", {
-          count: ctx.session.getQueuedCount(),
-          messages: ctx.session.listQueuedMessages(),
-        });
-        if (!next.text.trim() && next.attachments.length === 0) continue;
-        // A queued message draining as a fresh turn supersedes any pending
-        // plan and clears a stale Stop, exactly like a direct POST /prompt
-        // turn — otherwise an earlier Stop silently disables Ken for this turn.
-        ctx.clearPendingPlan();
-        ctx.autopilotCancelled = false;
-        const workflowCommand =
-          next.attachments.length === 0 &&
-          isWorkflowCommandText(next.text, await ctx.loadWorkflowCommandSpecs());
-        const assistantsBefore = countAssistantMessages(ctx.session.getMessages());
-        const messagesBefore = ctx.session.getMessages().length;
-        await ctx.runAgent(
-          next.text,
-          async () => {
-            const options = {
-              fromPhone: next.fromPhone,
-              ...(next.prAnswer ? { userHint: { prAnswer: next.prAnswer } } : {}),
-            };
-            if (next.attachments.length > 0) {
-              await ctx.session.promptWithAttachments(next.text, next.attachments, options);
-            } else {
-              await ctx.session.prompt(next.text, undefined, options);
+        const session = ctx.session;
+        const head = session.peekNextQueuedMessage();
+        if (!head || head.modelError) return;
+        let restore: (() => Promise<void>) | undefined;
+        let workflowCommand: boolean;
+        let assistantsBefore: number;
+        let messagesBefore: number;
+        try {
+          if (head.model) {
+            const target = getModel(head.model);
+            const confirmed = head.confirmPaid === true;
+            const available =
+              target &&
+              (!target.billing?.paid || confirmed) &&
+              (await ctx.queuedModelAvailable(head.model, confirmed).catch(() => false));
+            if (ctx.session !== session || ctx.running || ctx.autopilotActive) return;
+            if (session.peekNextQueuedMessage() !== head) continue;
+            if (!available || !target) {
+              session.pauseQueuedMessage(head, "Model unavailable. Retry or choose another model.");
+              publishQueue();
+              return;
             }
-          },
-          () => ctx.autopilot,
-        );
+            const previous = session.getState();
+            const level = session.getThinkingLevel();
+            if (previous.model !== target.id || previous.provider !== target.provider) {
+              // Restore only the already-active selection, never a pick from the queue.
+              const wasPaid = getModel(previous.model)?.billing?.paid === true;
+              restore = async () => {
+                await session.switchModel(previous.provider, previous.model, {
+                  confirmPaid: wasPaid,
+                });
+                session.setThinkingLevel(level);
+                showThinking(previous.provider, previous.model);
+              };
+              try {
+                await session.switchModel(target.provider, target.id, { confirmPaid: confirmed });
+                if (level && !isThinkingLevelSupported(target.provider, target.id, level)) {
+                  session.setThinkingLevel(
+                    getNextThinkingLevel(target.provider, target.id, undefined),
+                  );
+                }
+                showThinking(target.provider, target.id);
+              } catch {
+                if (
+                  !session.pauseQueuedMessage(
+                    head,
+                    "Couldn't switch models. Retry or choose another model.",
+                  )
+                )
+                  continue;
+                publishQueue();
+                return;
+              }
+            }
+          }
+          if (ctx.session !== session || ctx.running || ctx.autopilotActive) return;
+          const next = session.takeNextQueuedMessage(head);
+          if (!next) continue;
+          publishQueue();
+          if (!next.text.trim() && next.attachments.length === 0) continue;
+          // A queued message draining as a fresh turn supersedes any pending
+          // plan and clears a stale Stop, exactly like a direct POST /prompt
+          // turn — otherwise an earlier Stop silently disables Ken for this turn.
+          ctx.clearPendingPlan();
+          ctx.autopilotCancelled = false;
+          workflowCommand =
+            next.attachments.length === 0 &&
+            isWorkflowCommandText(next.text, await ctx.loadWorkflowCommandSpecs());
+          assistantsBefore = countAssistantMessages(ctx.session.getMessages());
+          messagesBefore = ctx.session.getMessages().length;
+          await ctx.runAgent(
+            next.text,
+            async () => {
+              const options = {
+                fromPhone: next.fromPhone,
+                ...(next.prAnswer ? { userHint: { prAnswer: next.prAnswer } } : {}),
+              };
+              if (next.attachments.length > 0) {
+                await ctx.session.promptWithAttachments(next.text, next.attachments, options);
+              } else {
+                await ctx.session.prompt(next.text, undefined, options);
+              }
+            },
+            () => ctx.autopilot,
+          );
+        } finally {
+          // Neither Autopilot nor the following message inherits this choice.
+          if (restore) await restore();
+        }
         const decision = shouldStartAutopilotCycle({
           enabled: ctx.autopilot,
           cancelled: ctx.autopilotCancelled,
@@ -450,7 +530,7 @@ export function createAutopilotRunner(ctx: AutopilotRunnerContext): AutopilotRun
           log("INFO", "app-sidecar", "autopilot cycle starting (queued turn)", {
             kind: decision.kind,
           });
-          await runAutopilotCycle(next.text);
+          await runAutopilotCycle(head.text);
         } else {
           ctx.broadcast("autopilot_ignored", { reason: decision.reason });
           if (decision.reason !== "disabled") {
@@ -460,7 +540,10 @@ export function createAutopilotRunner(ctx: AutopilotRunnerContext): AutopilotRun
           }
         }
       }
+    } catch (err) {
+      ctx.broadcastError("error", "queued turn failed", err);
     } finally {
+      if (claimed) ctx.runClaim.release();
       ctx.drainingStrandedQueue = false;
       ctx.offerPendingPlan();
     }

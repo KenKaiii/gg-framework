@@ -71,6 +71,10 @@ export function appZoom(): number {
 export interface PopoverOptions {
   /** Line the panel up with the trigger's left ("start") or right ("end") edge. */
   align?: "start" | "end";
+  /** Re-measure and observe a replacement surface before its first paint. */
+  surfaceKey?: string | null;
+  /** Sibling triggers switch surfaces on click; an exit snapshot on pointerdown can swallow it. */
+  switchTriggers?: string;
 }
 
 /**
@@ -204,7 +208,7 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
       window.removeEventListener("resize", measure);
       if (popover?.contains(document.activeElement)) anchor?.focus();
     };
-  }, [open, side, align]);
+  }, [open, side, align, options.surfaceKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -212,10 +216,17 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (anchorRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      if (
+        target instanceof Element &&
+        options.switchTriggers &&
+        target.closest(options.switchTriggers)
+      )
+        return;
       closeRef.current();
     };
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
       event.stopPropagation();
       closeRef.current();
       anchorRef.current?.focus();
@@ -226,7 +237,7 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
       document.removeEventListener("pointerdown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, options.switchTriggers]);
 
   const edge = place?.edge ?? 0;
   const shown: PopoverSide = place?.side ?? (side === "below" ? "below" : "above");

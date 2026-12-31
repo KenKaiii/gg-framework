@@ -125,6 +125,13 @@ describe("returning after a merge", () => {
   });
 });
 
+async function reviewed() {
+  git(path.join(root, "app"), "add", "a.txt");
+  const preview = await call("/git/review", { scope: "staged", paths: ["a.txt"] });
+  expect(preview.status).toBe(200);
+  return (preview.json as { selection: unknown }).selection;
+}
+
 describe("ship routes", () => {
   it("reports a local commit for a repo without a remote, locked while the agent works", async () => {
     busy = true;
@@ -139,9 +146,15 @@ describe("ship routes", () => {
   });
 
   it("commits and tells the agent", async () => {
-    const { json } = await call("/git/ship", { kind: "commit", message: "Change a" });
+    expect((await call("/git/ship", { kind: "commit", message: "unreviewed" })).status).toBe(409);
+    const { json } = await call("/git/ship", {
+      kind: "commit",
+      message: "Change a",
+      selection: await reviewed(),
+    });
     expect(json).toMatchObject({ ok: true, result: { kind: "commit", pushed: false } });
     expect(onShipped).toHaveBeenCalledWith(expect.stringContaining('("Change a")'));
+    expect(onShipped).toHaveBeenCalledWith(expect.stringContaining("selected staged changes"));
   });
 
   it("refuses an action that no longer matches the repo", async () => {
@@ -151,13 +164,13 @@ describe("ship routes", () => {
 
   it("falls back to a plain message when the model fails", async () => {
     writeCommitMessage.mockRejectedValueOnce(new Error("no credentials"));
-    expect((await call("/git/ship/message", {})).json).toEqual({
+    expect((await call("/git/ship/message", { selection: await reviewed() })).json).toEqual({
       subject: "Update 1 file",
       body: "",
       generated: false,
     });
     writeCommitMessage.mockResolvedValueOnce({ subject: "Change a", body: "Why." });
-    expect((await call("/git/ship/message", {})).json).toEqual({
+    expect((await call("/git/ship/message", { selection: await reviewed() })).json).toEqual({
       subject: "Change a",
       body: "Why.",
       generated: true,
@@ -172,5 +185,126 @@ describe("pr status route", () => {
       `/pr-status?url=${encodeURIComponent("https://example.com/a/b/pull/1")}`,
     );
     expect(res.status).toBe(400);
+  });
+});
+
+describe("on-demand merge impact", () => {
+  async function select(paths: string[]) {
+    const result = await call("/git/review", { scope: "staged", paths });
+    expect(result.status).toBe(200);
+    return (result.json as { selection: { paths: string[]; fingerprint: string } }).selection;
+  }
+
+  it("compares the selected index entries only, preserving both checkouts, indexes, objects and refs", async () => {
+    const repo = path.join(root, "app");
+    const sibling = path.join(root, "sibling");
+    const write = (dir: string, file: string, text: string) =>
+      fs.writeFileSync(path.join(dir, file), text);
+    write(repo, "existing", "base\n");
+    write(repo, "overlap", "base\n");
+    git(repo, "add", "existing", "overlap");
+    git(repo, "commit", "-qm", "base");
+    git(repo, "worktree", "add", "-qb", "task", sibling);
+    write(repo, "existing", "main\n");
+    git(repo, "commit", "-qm", "main", "existing");
+    write(sibling, "existing", "task\n");
+    git(sibling, "commit", "-qm", "task", "existing");
+    write(sibling, "a.txt", "sibling unstaged\n");
+    write(sibling, "unrelated", "not selected\n");
+    write(sibling, "overlap", "both\n");
+    git(sibling, "add", "overlap");
+    write(sibling, "new file", "not tracked\n");
+    write(repo, "unrelated", "excluded\n");
+    write(repo, "overlap", "both\n");
+    write(repo, "new file", "tracked\n");
+    git(repo, "add", "-A");
+    write(repo, "a.txt", "sibling unstaged\n");
+    const selection = await select(["a.txt", "overlap", "new file"]);
+    const state = () => {
+      const output = (dir: string, ...args: string[]) =>
+        execFileSync("git", ["--no-optional-locks", ...args], { cwd: dir, encoding: "utf8" });
+      return {
+        refs: output(repo, "show-ref"),
+        objects: output(repo, "count-objects", "-v"),
+        checkouts: [repo, sibling].map((dir) => ({
+          head: output(dir, "rev-parse", "HEAD"),
+          index: fs.readFileSync(
+            path.resolve(dir, output(dir, "rev-parse", "--git-path", "index").trim()),
+          ),
+          files: fs
+            .readdirSync(dir)
+            .filter((f) => f !== ".git")
+            .map((f) => [f, fs.readFileSync(path.join(dir, f))]),
+        })),
+      };
+    };
+    const before = state();
+    const result = await call("/git/merge-impact", { selection });
+    expect(state()).toEqual(before);
+    expect(result).toEqual({
+      status: 200,
+      json: {
+        fingerprint: selection.fingerprint,
+        tasks: [
+          {
+            task: "task",
+            status: "checked",
+            uncommitted: true,
+            newConflicts: ["a.txt", "new file"],
+            existingConflicts: ["existing"],
+            overlapOnly: ["overlap"],
+            resolvedConflicts: [],
+          },
+        ],
+      },
+    });
+  });
+
+  it("checks the main checkout from a linked worktree, refusing an incomplete sibling snapshot", async () => {
+    const { gitReview } = await import("./review-routes.js");
+    const { mergeImpact } = await import("./merge-impact.js");
+    const repo = path.join(root, "app");
+    const linked = path.join(root, "linked");
+    git(repo, "worktree", "add", "-qb", "task", linked);
+    git(linked, "rm", "a.txt");
+    const { selection } = await gitReview(linked, "staged", ["a.txt"], "owner");
+    await expect(mergeImpact(linked, "another", selection)).rejects.toThrow(/selection changed/);
+    const impact = await mergeImpact(linked, "owner", selection);
+    expect(impact.tasks).toMatchObject([{ task: "main", newConflicts: ["a.txt"] }]);
+    git(repo, "add", "a.txt");
+    fs.writeFileSync(path.join(repo, "a.txt"), "a\n");
+    expect((await mergeImpact(linked, "owner", selection)).tasks).toMatchObject([
+      { task: "main", status: "not-checked" },
+    ]);
+  });
+
+  it("distinguishes clear and unavailable siblings and refuses stale selections", async () => {
+    const repo = path.join(root, "app");
+    git(repo, "add", "a.txt");
+    const selection = await select(["a.txt"]);
+    git(repo, "worktree", "add", "-qb", "clean", path.join(root, "clean"));
+    git(repo, "worktree", "add", "-qb", "missing", path.join(root, "missing"));
+    fs.renameSync(path.join(root, "missing"), path.join(root, "moved"));
+    const result = await call("/git/merge-impact", { selection });
+    expect(result.json).toMatchObject({
+      tasks: [
+        {
+          task: "clean",
+          status: "checked",
+          uncommitted: false,
+          newConflicts: [],
+          existingConflicts: [],
+          overlapOnly: [],
+        },
+        { task: "missing", status: "not-checked" },
+      ],
+    });
+    expect(
+      (await call("/git/merge-impact", { selection: { ...selection, paths: ["../a.txt"] } }))
+        .status,
+    ).toBe(409);
+    fs.writeFileSync(path.join(repo, "a.txt"), "changed");
+    git(repo, "add", "a.txt");
+    expect((await call("/git/merge-impact", { selection })).status).toBe(409);
   });
 });

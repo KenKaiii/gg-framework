@@ -765,3 +765,26 @@ describe("SessionSidebar section order", () => {
     expect(headings()).toEqual(["Chat", "Play"]);
   });
 });
+
+it("shows the latest activity only for a running recent", () => {
+  const renderRow = (status: SidebarSession["status"]) => (
+    <SessionSidebar
+      projects={[
+        {
+          ...projects[0]!,
+          sessions: [row("Layout", { status, caption: "Testing narrow windows" })],
+        },
+      ]}
+      loading={false}
+      onSession={vi.fn()}
+      onProject={vi.fn()}
+      onAddProject={vi.fn()}
+      query=""
+      onQuery={vi.fn()}
+    />
+  );
+  const view = render(renderRow("run"));
+  expect(screen.getByText("Testing narrow windows")).toBeTruthy();
+  view.rerender(renderRow("ok"));
+  expect(document.querySelector('.srow[data-state="ok"] .srow-caption')).toBeNull();
+});

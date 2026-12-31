@@ -9,8 +9,10 @@ import {
   parseFrameMessage,
   type AppToPage,
   type PageToApp,
+  type MarkPin,
+  type MarkBox,
+  type PinView,
   type PageToFrame,
-  type PickedElement,
 } from "./protocol";
 
 export interface Picked {
@@ -107,6 +109,10 @@ const MARKS_CSS = `:host { --pick: #4c5bf0; --pick-rgb: 76 91 240; --ease: cubic
 .label span { overflow: hidden; text-overflow: ellipsis; opacity: 0.86; }
 .label.below { bottom: auto; top: calc(100% + 6px); }
 .label:empty { display: none; }
+:host { --pin-ink: #fff; --pin-font: system-ui, sans-serif; }
+.pin { position:absolute; box-sizing:border-box; border:2px solid var(--pick); border-radius:4px; box-shadow:0 0 0 1px var(--pin-ink); }
+.pin.active { outline: 3px solid var(--pick); outline-offset: 2px; }
+.pin b { position:absolute; left:-2px; top:-2px; border-radius:50%; min-width:24px; text-align:center; font: bold 14px/24px var(--pin-font); background: var(--pick); color: var(--pin-ink); box-shadow:0 0 0 1px var(--pin-ink); }
 @media (prefers-reduced-motion: reduce) { .outline, .pulse { transition: none; animation: none; } }`;
 
 // The frame and the page must agree on color-scheme, or the browser paints the
@@ -115,7 +121,6 @@ const MARKS_CSS = `:host { --pick: #4c5bf0; --pick-rgb: 76 91 240; --ease: cubic
 // draw it blank for a frame, a clip never does, and the clipped-out part takes no clicks.
 const HOST_CSS = `iframe { display: block; border: 0; width: 100%; height: 100%; background: transparent; color-scheme: dark; pointer-events: auto; clip-path: inset(100% 0 0 0); }`;
 
-const PICK_KEY = "__gg_live_pick";
 // Open or minimised, kept by the page (first-party storage): browsers may drop
 // or partition what the cross-origin frame stores.
 const OPEN_KEY = "__gg_live_open";
@@ -236,20 +241,6 @@ export function watchPageUrl(check: () => void): void {
 }
 
 function mount(frameOrigin: string): void {
-  const docStyle = document.createElement("style");
-  docStyle.textContent = DOC_CSS;
-  document.head.appendChild(docStyle);
-
-  // Outlines stay in the page (not the top layer) so the page's own scrolling carries them.
-  const marksHost = document.createElement("gg-live-marks");
-  const marks = marksHost.attachShadow({ mode: "open" });
-  const marksStyle = document.createElement("style");
-  marksStyle.textContent = MARKS_CSS;
-  marks.appendChild(marksStyle);
-  document.documentElement.appendChild(marksHost);
-  const pickedOutline = outline(marks, "picked");
-  const hoverOutline = outline(marks, "hovering");
-
   const host = document.createElement("gg-live-preview");
   const shadow = host.attachShadow({ mode: "open" });
   const hostStyle = document.createElement("style");
@@ -281,194 +272,40 @@ function mount(frameOrigin: string): void {
     iframe.style.clipPath = `inset(${top}px 0px 0px ${left}px)`;
   };
 
-  // ── Picked element ──
-  let picked: Picked | null = null;
-  try {
-    picked = JSON.parse(sessionStorage.getItem(PICK_KEY) || "null") as Picked | null;
-  } catch {
-    picked = null;
-  }
-  let pickedEl: Element | null = picked ? findPicked(picked) : null;
-  let chatOpen = false;
-  let lastSent = "";
-  const sendPicked = () => {
-    const el = pickedEl?.isConnected ? pickedEl : null;
-    const element: PickedElement | null = picked
-      ? {
-          selector: picked.selector,
-          tag: picked.tag,
-          text: picked.text,
-          html: el ? el.outerHTML.slice(0, 1500) : "",
-        }
-      : null;
-    const msg: PageToFrame = { type: "gg-live:picked", element, missing: Boolean(picked && !el) };
-    const key = JSON.stringify([element, msg.missing]);
-    if (key === lastSent) return;
-    lastSent = key;
-    post(msg);
-  };
-  const savePick = () => {
-    try {
-      if (picked) sessionStorage.setItem(PICK_KEY, JSON.stringify(picked));
-      else sessionStorage.removeItem(PICK_KEY);
-    } catch {
-      /* storage off: the pick lasts for this page only */
-    }
-  };
-  let lastFind = 0;
-  const sync = (snap: boolean) => {
-    if (!picked) {
-      pickedOutline.show(null);
-      sendPicked();
-      return;
-    }
-    let el = pickedEl;
-    if (el && (!el.isConnected || picked.path !== location.pathname)) el = pickedEl = null;
-    // Searching the page is the costly part: at most every 250ms while it's missing.
-    if (!el && performance.now() - lastFind > 250) {
-      lastFind = performance.now();
-      el = pickedEl = findPicked(picked);
-    }
-    pickedOutline.show(chatOpen && el ? boxOf(el) : null, { snap });
-    if (el) {
-      const label = labelFor(el);
-      if (label.tag !== picked.tag || label.text !== picked.text) {
-        picked = { ...picked, ...label };
-        savePick();
-      }
-    }
-    sendPicked();
-  };
-  const choose = (el: Element) => {
-    pickedEl = el;
-    picked = pickedFrom(el);
-    savePick();
-    lastSent = "";
-    sync(false);
-    pickedOutline.pulse();
-    setPicking(false);
-    iframe.focus();
-    post({ type: "gg-live:focus" });
-  };
-
-  // ── Pick mode: hover outlines elements, a click picks one instead of reaching the page ──
-  let picking = false;
-  let hovered: Element | null = null;
-  const pickable = (t: EventTarget | null): t is Element =>
-    t instanceof Element &&
-    t !== host &&
-    t !== marksHost &&
-    t !== document.body &&
-    t !== document.documentElement;
-  const showHover = (el: Element | null, snap: boolean) => {
-    hovered = el;
-    hoverOutline.show(el && el !== pickedEl ? boxOf(el) : null, {
-      snap,
-      ...(el ? { label: labelFor(el) } : {}),
-    });
-  };
-  const onMove = (e: PointerEvent) => {
-    const el = pickable(e.target) ? e.target : null;
-    if (el !== hovered) showHover(el, false);
-  };
-  const block = (e: Event) => {
-    if (!(e.target instanceof Element) || e.target === host) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (e.type === "click" && pickable(e.target)) choose(e.target);
-  };
-  const BLOCKED = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"];
-  function setPicking(on: boolean, fromFrame = false) {
-    if (on === picking) return;
-    picking = on;
-    document.documentElement.classList.toggle("gg-live-picking", on);
-    if (on) {
-      addEventListener("pointermove", onMove, true);
-      for (const k of BLOCKED) addEventListener(k, block, true);
-    } else {
-      removeEventListener("pointermove", onMove, true);
-      for (const k of BLOCKED) removeEventListener(k, block, true);
-      showHover(null, false);
-    }
-    if (!fromFrame) post({ type: "gg-live:picking", on });
-  }
-
-  // Right-click picks too; Shift+right-click keeps the browser's menu.
-  document.addEventListener(
-    "contextmenu",
-    (e) => {
-      if (e.shiftKey || !pickable(e.target)) return;
-      e.preventDefault();
-      choose(e.target);
-    },
-    true,
-  );
-  // Esc on the page: with an element picked, drops it and goes back to picking another; in pick
-  // mode, leaves it.
-  addEventListener(
-    "keydown",
-    (e) => {
-      if (e.key !== "Escape") return;
-      if (picking) {
-        e.preventDefault();
-        e.stopPropagation();
-        setPicking(false);
+  const picker = createEmbeddedPicker((msg) => {
+    switch (msg.type) {
+      case "gg-embed:url":
+        post({ type: "gg-live:url", url: msg.url });
+        break;
+      case "gg-embed:checked":
+        post({ type: "gg-live:checked", checks: msg.checks });
+        break;
+      case "gg-embed:picking":
+        post({ type: "gg-live:picking", on: msg.on });
+        break;
+      case "gg-embed:picked":
+        if (!msg.placement) return;
+        post({
+          type: "gg-live:mark",
+          element: msg.element,
+          url: msg.url,
+          placement: msg.placement,
+        });
+        picker.receive({ type: "gg-embed:picking", on: false });
+        post({ type: "gg-live:picking", on: false });
         iframe.focus();
         post({ type: "gg-live:focus" });
-      } else if (picked && chatOpen) {
-        e.preventDefault();
-        e.stopPropagation();
-        picked = null;
-        pickedEl = null;
-        savePick();
-        sync(false);
-        setPicking(true);
-      }
-    },
-    true,
-  );
-
-  // ── Layout tracking ──
-  let frame = 0;
-  new MutationObserver((records) => {
-    // Our own outline/host changes aren't page changes.
-    if (records.every((r) => r.target === host || r.target === marksHost)) return;
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => sync(false));
-  }).observe(document.body, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    attributes: true,
-  });
-  addEventListener(
-    "scroll",
-    () => {
-      sync(true);
-      if (picking && hovered) showHover(hovered, true);
-    },
-    true,
-  );
+        break;
+    }
+  }, host);
+  watchPageUrl(picker.checkUrl);
   addEventListener("resize", () => {
     clipToChat();
-    sync(true);
     post({ type: "gg-live:viewport", viewport: viewport() });
   });
-  // Client-side navigation doesn't reload the frame: tell it the page moved.
-  let lastUrl = location.href;
-  const checkUrl = () => {
-    if (location.href === lastUrl) return;
-    lastUrl = location.href;
-    post({ type: "gg-live:url", url: lastUrl });
-    sync(false);
-  };
-  watchPageUrl(checkUrl);
-
   // ── Messages from the frame ──
   const hello = () => {
     post({ type: "gg-live:hello", url: location.href, viewport: viewport() });
-    lastSent = "";
-    sendPicked();
   };
   iframe.addEventListener("load", hello);
   addEventListener("message", (e) => {
@@ -484,23 +321,21 @@ function mount(frameOrigin: string): void {
         clipToChat();
         break;
       case "gg-live:picking":
-        setPicking(msg.on, true);
+        picker.receive({ type: "gg-embed:picking", on: msg.on });
+        break;
+      case "gg-live:marks":
+        picker.receive({ ...msg, type: "gg-embed:marks" });
         break;
       case "gg-live:clear-pick":
-        picked = null;
-        pickedEl = null;
-        savePick();
-        sync(false);
+        picker.receive({ type: "gg-embed:clear-pick" });
         break;
       case "gg-live:open":
-        chatOpen = msg.open;
         try {
           sessionStorage.setItem(OPEN_KEY, msg.open ? "1" : "0");
         } catch {
           /* the frame still remembers it where it can */
         }
-        if (!chatOpen) setPicking(false);
-        sync(false);
+        if (!msg.open) picker.receive({ type: "gg-embed:picking", on: false });
         break;
     }
   });
@@ -513,6 +348,29 @@ export const isAppMessage = (
   parent: Window,
 ): boolean => source === parent && APP_ORIGINS.includes(origin);
 
+function anchorOf(el: Element): MarkBox {
+  const b = boxOf(el);
+  return { x: Math.max(0, b.x), y: Math.max(0, b.y), width: b.w, height: b.h };
+}
+
+export function markTarget(pin: MarkPin): Element | null {
+  try {
+    const matches = document.querySelectorAll(pin.selector);
+    if (matches.length !== 1) return null;
+    const el = matches[0];
+    const label = labelFor(el);
+    if (label.tag !== pin.tag || label.text !== pin.text) return null;
+    const now = anchorOf(el);
+    return (Object.keys(now) as (keyof MarkBox)[]).every(
+      (k) => Math.abs(now[k] - pin.anchor[k]) <= 3,
+    )
+      ? el
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface EmbeddedPicker {
   receive: (msg: AppToPage) => void;
   /** Tell the app when client-side navigation moved the page. */
@@ -523,7 +381,10 @@ export interface EmbeddedPicker {
  * The picker for a page shown in the app's preview panel: hover outlines,
  * a click picks instead of reaching the page, and the element goes to the app.
  */
-export function createEmbeddedPicker(post: (msg: PageToApp) => void): EmbeddedPicker {
+export function createEmbeddedPicker(
+  post: (msg: PageToApp) => void,
+  host?: HTMLElement,
+): EmbeddedPicker {
   const docStyle = document.createElement("style");
   docStyle.textContent = DOC_CSS;
   document.head.appendChild(docStyle);
@@ -536,11 +397,62 @@ export function createEmbeddedPicker(post: (msg: PageToApp) => void): EmbeddedPi
   const pickedOutline = outline(marks, "picked");
   const hoverOutline = outline(marks, "hovering");
 
+  const layer = document.createElement("div");
+  layer.setAttribute("aria-hidden", "true");
+  marks.append(layer);
+  let view: PinView = { pins: [], active: null, reveal: false };
+  let lastCheck = "";
+  const draw = () => {
+    const checks = view.pins.map((pin) => {
+      const el = markTarget(pin);
+      if (el) {
+        const node = document.createElement("div");
+        const { x, y, width, height } = pin.box;
+        node.className = pin.id === view.active ? "pin active" : "pin";
+        if (!width) node.style.borderRadius = "50%";
+        Object.assign(node.style, {
+          left: `${x}px`,
+          top: `${y}px`,
+          width: `${width || 24}px`,
+          height: `${height || 24}px`,
+        });
+        const badge = document.createElement("b");
+        badge.textContent = String(pin.id);
+        node.append(badge);
+        layer.append(node);
+        if (view.reveal && pin.id === view.active)
+          node.scrollIntoView?.({ block: "center", inline: "center" });
+      }
+      return { id: pin.id, moved: !el };
+    });
+    view.reveal = false;
+    const key = JSON.stringify(checks);
+    if (checks.length && key !== lastCheck) post({ type: "gg-embed:checked", checks });
+    lastCheck = key;
+  };
+  let scheduled = 0;
+  const refresh = () => {
+    if (scheduled || !view.pins.length) return;
+    scheduled = requestAnimationFrame(() => {
+      scheduled = 0;
+      layer.replaceChildren();
+      draw();
+    });
+  };
+  new MutationObserver(refresh).observe(document.body, {
+    attributes: true,
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+  addEventListener("resize", refresh);
+  addEventListener("scroll", refresh, true);
   let pickedEl: Element | null = null;
   let hovered: Element | null = null;
   let picking = false;
   const pickable = (t: EventTarget | null): t is Element =>
     t instanceof Element &&
+    t !== host &&
     t !== marksHost &&
     t !== document.body &&
     t !== document.documentElement;
@@ -555,12 +467,34 @@ export function createEmbeddedPicker(post: (msg: PageToApp) => void): EmbeddedPi
     if (pickedEl && !pickedEl.isConnected) pickedEl = null;
     pickedOutline.show(pickedEl ? boxOf(pickedEl) : null, { snap });
   };
-  const onMove = (e: PointerEvent) => {
-    const el = pickable(e.target) ? e.target : null;
-    if (el !== hovered) showHover(el, false);
+  type Point = { x: number; y: number };
+  let start: (Point & { el: Element }) | null = null;
+  let cursor: Point | null = null;
+  const area = (p: Point): MarkBox => {
+    const a = start ?? p;
+    const w = Math.abs(p.x - a.x),
+      h = Math.abs(p.y - a.y);
+    return w >= 4 && h >= 4
+      ? { x: Math.min(a.x, p.x) + scrollX, y: Math.min(a.y, p.y) + scrollY, width: w, height: h }
+      : { x: p.x + scrollX, y: p.y + scrollY, width: 0, height: 0 };
   };
-  // Pick mode stays on after a pick, so picking another doesn't mean pressing the key again.
-  const choose = (el: Element) => {
+  const track = (el: Element | null, p: Point) => {
+    const b = area(p);
+    if (b.width || cursor) {
+      hovered = null;
+      hoverOutline.show(
+        { x: b.x, y: b.y, w: b.width, h: b.height, viewTop: b.y - scrollY },
+        { snap: true, label: { tag: b.width ? "Region" : "Point", text: "Enter to mark" } },
+      );
+    } else if (el !== hovered) showHover(el, false);
+  };
+  const onMove = (e: PointerEvent) => {
+    cursor = null;
+    track(pickable(e.target) ? e.target : null, { x: e.clientX, y: e.clientY });
+  };
+  const choose = (el: Element, p: Point) => {
+    const box = area(p);
+    start = cursor = null;
     pickedEl = el;
     syncPicked(false);
     pickedOutline.pulse();
@@ -570,23 +504,55 @@ export function createEmbeddedPicker(post: (msg: PageToApp) => void): EmbeddedPi
       type: "gg-embed:picked",
       element: { selector, tag, text, html: el.outerHTML.slice(0, 1500) },
       url: location.href,
+      placement: { box, anchor: anchorOf(el) },
     });
   };
   const block = (e: Event) => {
-    if (!(e.target instanceof Element)) return;
+    if (!(e.target instanceof Element) || e.target === host) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (e.type === "click" && pickable(e.target)) choose(e.target);
+    const mouse = e as MouseEvent;
+    const p = { x: mouse.clientX, y: mouse.clientY };
+    if (e.type === "pointerdown") start = pickable(e.target) ? { ...p, el: e.target } : null;
+    if (e.type === "pointercancel") start = null;
+    if (e.type === "click") {
+      const el = start?.el ?? e.target;
+      if (pickable(el)) choose(el, p);
+    }
   };
-  const BLOCKED = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"];
+  if (host)
+    document.addEventListener(
+      "contextmenu",
+      (e) => {
+        if (e.shiftKey || !pickable(e.target)) return;
+        e.preventDefault();
+        start = null;
+        choose(e.target, { x: e.clientX, y: e.clientY });
+      },
+      true,
+    );
+  const BLOCKED = [
+    "pointerdown",
+    "pointercancel",
+    "mousedown",
+    "pointerup",
+    "mouseup",
+    "click",
+    "dblclick",
+  ];
   function setPicking(on: boolean, fromApp = false) {
     if (on === picking) return;
     picking = on;
     document.documentElement.classList.toggle("gg-live-picking", on);
     if (on) {
+      if (host) {
+        marksHost.tabIndex = -1;
+        marksHost.focus({ preventScroll: true });
+      }
       addEventListener("pointermove", onMove, true);
       for (const k of BLOCKED) addEventListener(k, block, true);
     } else {
+      start = cursor = null;
       removeEventListener("pointermove", onMove, true);
       for (const k of BLOCKED) removeEventListener(k, block, true);
       showHover(null, false);
@@ -596,7 +562,54 @@ export function createEmbeddedPicker(post: (msg: PageToApp) => void): EmbeddedPi
   addEventListener(
     "keydown",
     (e) => {
-      if (e.key !== "Escape" || !picking) return;
+      if (!picking || e.target === host) return;
+      if (e.key === "Enter" || e.key === " " || e.key.startsWith("Arrow")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.repeat && !e.key.startsWith("Arrow")) return;
+        const focused = document.activeElement;
+        const rect = pickable(focused) ? focused.getBoundingClientRect() : null;
+        const p: Point = cursor ?? {
+          x: rect ? rect.left + rect.width / 2 : innerWidth / 2,
+          y: rect ? rect.top + rect.height / 2 : innerHeight / 2,
+        };
+        const at = (pos: Point) => document.elementFromPoint?.(pos.x, pos.y) ?? focused;
+        const el = !cursor && pickable(focused) ? focused : at(p);
+        if (!e.key.startsWith("Arrow")) {
+          const target = start?.el ?? el;
+          if (pickable(target)) choose(target, p);
+          return;
+        }
+        if (!e.shiftKey) start = null;
+        else if (!start && pickable(el)) start = { ...p, el };
+        const d = e.altKey ? 1 : 12;
+        cursor = {
+          x: Math.min(
+            innerWidth - 1,
+            Math.max(0, p.x + (e.key === "ArrowLeft" ? -d : e.key === "ArrowRight" ? d : 0)),
+          ),
+          y: Math.min(
+            innerHeight - 1,
+            Math.max(0, p.y + (e.key === "ArrowUp" ? -d : e.key === "ArrowDown" ? d : 0)),
+          ),
+        };
+        track(at(cursor), cursor);
+        return;
+      }
+      if (e.key === "Tab") {
+        start = cursor = null;
+        if (document.activeElement === marksHost) {
+          const first = document.querySelector<HTMLElement>(
+            "button:not(:disabled), a[href], input:not(:disabled), [tabindex='0']",
+          );
+          if (first) {
+            e.preventDefault();
+            first.focus();
+            showHover(first, true);
+          }
+        }
+      }
+      if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
       setPicking(false);
@@ -665,6 +678,14 @@ export function createEmbeddedPicker(post: (msg: PageToApp) => void): EmbeddedPi
           break;
         case "gg-embed:picking":
           setPicking(msg.on, true);
+          break;
+        case "gg-embed:marks":
+          view = { ...msg };
+          pickedEl = null;
+          syncPicked(true);
+          layer.replaceChildren();
+          lastCheck = "";
+          draw();
           break;
         case "gg-embed:clear-pick":
           pickedEl = null;

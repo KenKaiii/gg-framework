@@ -18,6 +18,8 @@ import { TranscriptRow, type QueueActions } from "./TranscriptRow";
 
 type RowProps = Parameters<typeof TranscriptRow>[0];
 const actions = (): QueueActions => ({
+  chooseModel: vi.fn(),
+  update: vi.fn(),
   cancel: vi.fn(),
   setMode: vi.fn(),
   sendNow: vi.fn(),

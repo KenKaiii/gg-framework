@@ -8,7 +8,7 @@ const listeners = new Set<() => void>();
 
 /** What an empty message box sends while Double-check is on. */
 export const DOUBLE_CHECK_PROMPT =
-  "Is everything clear? Have you done everything I've asked for in this conversation?";
+  "Did you meet every request? Does it all fit together and serve the bigger goal?";
 
 function read(): boolean {
   if (cache !== null) return cache;

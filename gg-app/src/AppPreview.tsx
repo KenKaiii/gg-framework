@@ -2,7 +2,14 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { createPortal } from "react-dom";
-import { parseEmbedMessage, type AppToPage, type PickedElement } from "../live-preview/protocol";
+import type { PreviewNotes } from "./preview-notes";
+import {
+  parseEmbedMessage,
+  previewUrl,
+  type Placement,
+  type AppToPage,
+  type PickedElement,
+} from "../live-preview/protocol";
 import { openUrl, type LivePreviewActivity, type LivePreviewPage } from "./agent";
 import {
   clampZoom,
@@ -24,6 +31,7 @@ import "./SidePanel.css";
 import { previewStart } from "./preview-start";
 
 export interface PickedOnPage {
+  placement?: Placement;
   element: PickedElement;
   url: string;
   page: LivePreviewPage | null;
@@ -139,8 +147,11 @@ export function AppPreview({
   toolsHost = null,
   tabs = null,
   onClose,
+  onCompare,
   onPick,
+  notes,
 }: {
+  notes?: PreviewNotes;
   preview: Preview;
   /** The project's name, for the empty states. */
   project: string;
@@ -154,6 +165,7 @@ export function AppPreview({
   /** The side panel's tab row, over everything else. */
   tabs?: React.ReactNode;
   onClose: () => void;
+  onCompare?: () => void;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
   const { phase, open } = preview;
@@ -198,10 +210,24 @@ export function AppPreview({
           preview={preview}
           short={short}
           toolsTarget={headTarget}
+          compareKey={
+            onCompare && (
+              <button
+                type="button"
+                className="key key-sm key-icon"
+                aria-label="Compare proofs"
+                title="Compare proofs"
+                onClick={onCompare}
+              >
+                <Icon name="diff" />
+              </button>
+            )
+          }
           onPick={onPick}
+          notes={notes}
         />
       ) : (
-        <EmptyState preview={preview} project={project} onClose={onClose} />
+        <EmptyState preview={preview} project={project} onClose={onClose} onCompare={onCompare} />
       )}
     </section>
   );
@@ -257,7 +283,9 @@ function EmptyState({
   preview,
   project,
   onClose,
+  onCompare,
 }: {
+  onCompare?: () => void;
   preview: Preview;
   project: string;
   onClose: () => void;
@@ -337,7 +365,16 @@ function EmptyState({
           </p>
         )}
         {extra}
-        {actions && <div className="pv-acts">{actions}</div>}
+        {(actions || onCompare) && (
+          <div className="pv-acts">
+            {actions}
+            {onCompare && (
+              <button type="button" className="key" onClick={onCompare}>
+                Compare proofs
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -347,12 +384,16 @@ function LiveView({
   preview,
   short,
   toolsTarget,
+  compareKey,
   onPick,
+  notes,
 }: {
+  notes?: PreviewNotes;
   preview: Preview;
   short: boolean;
   /** Where the tools go: a row of their own, the title row, or nowhere (panel closed). */
   toolsTarget: HeadTarget;
+  compareKey?: React.ReactNode;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
   const { pages, status, marks, updates } = preview;
@@ -511,6 +552,21 @@ function LiveView({
   }, []);
   const percent = Math.round(scale * 100);
 
+  const visit = notes?.revisit;
+  const viewed = useRef<typeof visit>(null);
+  const noteView = notes?.view;
+  const target = notes?.draft.find((m) => m.id === visit?.id)?.url;
+  useEffect(() => {
+    if (!noteView || !origin) return;
+    const reveal = Boolean(visit && visit !== viewed.current);
+    if (reveal && target && target !== shownUrl && previewUrl(target, [origin])) {
+      go(target);
+      return;
+    }
+    viewed.current = visit;
+    post({ type: "gg-embed:marks", ...noteView(shownUrl, reveal) });
+  }, [visit, noteView, origin, target, shownUrl, go, post]);
+
   // Messages from the framed page: only its own window, only from the proxy's origin.
   const pagesRef = useRef(pages);
   const onPickRef = useRef(onPick);
@@ -522,17 +578,21 @@ function LiveView({
     const onMessage = (e: MessageEvent): void => {
       if (!origin || e.origin !== origin || e.source !== frameRef.current?.contentWindow) return;
       const msg = parseEmbedMessage(e.data);
-      if (!msg) return;
+      if (!msg || ("url" in msg && !previewUrl(msg.url, [origin]))) return;
       if (msg.type === "gg-embed:url") setShownUrl(msg.url);
-      else if (msg.type === "gg-embed:picking") setPicking(msg.on);
-      else if (msg.type === "gg-embed:zoom") {
+      else if (msg.type === "gg-embed:checked") notes?.check(msg.checks, shownUrl);
+      else if (msg.type === "gg-embed:picking") {
+        if (!msg.on) setPicking(false);
+      } else if (msg.type === "gg-embed:zoom") {
         // The page's own coordinates, unscaled: where they sit in the window now.
         const r = frameRef.current?.getBoundingClientRect();
         const s = scaleRef.current;
         if (r) zoomAtRef.current(msg.factor, r.left + msg.x * s, r.top + msg.y * s);
       } else {
         // Pick mode stays on: the page keeps picking until the key or Esc turns it off.
+        if (!picking || !preview.open || (msg.placement && msg.url !== shownUrl)) return;
         onPickRef.current({
+          ...(msg.placement ? { placement: msg.placement } : {}),
           element: msg.element,
           url: msg.url,
           page: pageForUrl(pagesRef.current, msg.url),
@@ -541,7 +601,7 @@ function LiveView({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [origin]);
+  }, [origin, notes, shownUrl, picking, preview.open]);
 
   // The open page's file changed: a soft ring says so as it hot-reloads.
   const currentUpdates = current ? (updates[current.route] ?? 0) : 0;
@@ -620,11 +680,12 @@ function LiveView({
         className="key key-sm key-icon"
         aria-pressed={picking}
         aria-label="Pick an element"
-        title="Pick an element to ask about"
+        title="Click for a point or drag a region. Use arrows, Shift+arrows for a region, then Enter. Esc stops picking."
         onClick={togglePick}
       >
         <Icon name="cursor" />
       </button>
+      {compareKey}
       {pages.length > 1 && (
         <button
           type="button"
@@ -700,6 +761,11 @@ function LiveView({
                 style={{ width: size.width, height: size.height, transform: `scale(${scale})` }}
                 onLoad={() => {
                   post({ type: "gg-embed:hello" });
+                  if (noteView)
+                    post({
+                      type: "gg-embed:marks",
+                      ...noteView(shownUrl, Boolean(visit && target === shownUrl)),
+                    });
                   if (picking) post({ type: "gg-embed:picking", on: true });
                 }}
               />

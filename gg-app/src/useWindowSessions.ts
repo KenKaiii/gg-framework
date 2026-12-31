@@ -83,6 +83,9 @@ const placedOut = (path: string, marks: SessionMarks): boolean =>
 
 /** One session row in the sidebar. */
 export interface SidebarSession {
+  references?: number[];
+  recordedBranch?: string;
+  caption?: string;
   /** Stable row key. */
   key: string;
   readout?: RecentSession["readout"];
@@ -423,6 +426,8 @@ export function mergeSidebar(
         windowLabel: null,
         here: false,
         mode: "code",
+        ...(s.references ? { references: s.references } : {}),
+        ...(s.recordedBranch ? { recordedBranch: s.recordedBranch } : {}),
         ...(s.branch ? { branch: s.branch } : {}),
         when: s.lastActiveDisplay,
         ...(s.lastActiveMs !== undefined ? { activeMs: s.lastActiveMs } : {}),
@@ -471,6 +476,8 @@ export function mergeSidebar(
     const live: SidebarSession = {
       key: w.sessionPath ?? `window:${w.label}`,
       title: liveTitle(w, row, "New session"),
+      ...(w.caption ? { caption: w.caption } : {}),
+      ...(w.branch ? { branch: w.branch } : {}),
       path: w.sessionPath,
       status,
       windowLabel: w.label,
@@ -673,14 +680,15 @@ export function markBackground(
 ): void {
   if (background.length === 0) return;
   const held = new Map(
-    background.flatMap((b) =>
-      b.sessionPath ? [[sessionKey(b.sessionPath), bgStatus(b)] as const] : [],
-    ),
+    background.flatMap((b) => (b.sessionPath ? [[sessionKey(b.sessionPath), b] as const] : [])),
   );
   for (const row of rows) {
     const status =
       row.windowLabel === null && row.path ? held.get(sessionKey(row.path)) : undefined;
-    if (status) row.status = status;
+    if (status) {
+      row.status = bgStatus(status);
+      if (status.caption) row.caption = status.caption;
+    }
   }
 }
 
@@ -1110,7 +1118,7 @@ export function withPage<
 }
 
 /** How many matches a search lists per project. */
-const SEARCH_RESULTS = 20;
+const SEARCH_RESULTS = 100;
 /** Typing settles this long before a search goes to the daemon. */
 const SEARCH_DEBOUNCE_MS = 200;
 
@@ -1128,12 +1136,12 @@ function useProjectSearch(
     query: string;
     results: ReadonlyMap<string, RecentSession[]>;
   } | null>(null);
-  const q = query.trim();
+  const q = query.trim().toLowerCase();
   useEffect(() => {
     if (!q || !projects) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      const lower = q.toLowerCase();
+      const lower = q;
       const targets = sidebarProjectList(projects, pinnedProjects).filter(
         (p) => !p.name.toLowerCase().includes(lower),
       );

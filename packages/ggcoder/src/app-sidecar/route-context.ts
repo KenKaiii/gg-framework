@@ -1,3 +1,4 @@
+import type { NextStepsSource } from "@kenkaiiii/gg-protocol";
 import type { UserAwayReason } from "@kenkaiiii/gg-engine/internal/system-prompt.js";
 import type { RunProgress, StoppedDraft } from "@kenkaiiii/gg-protocol";
 import type { JiwaStore } from "../chat-agents/jiwa.js";
@@ -45,7 +46,11 @@ import type { Provider } from "@kenkaiiii/gg-ai";
 export interface SessionRouteContext {
   session: AgentSession;
   selectionQueue: Promise<void>;
+  readonly drainingStrandedQueue: boolean;
+  pendingSendNext?: Promise<void>;
+  sendNextEpoch?: number;
   readonly mode: WorkspaceMode;
+  readonly allowConversationReferences?: boolean;
   chatAgent: "general" | "therapist" | "research";
   running: boolean;
   readonly runLifecycle: RunLifecycle;
@@ -121,6 +126,7 @@ export interface SessionRouteContext {
   readonly runStrandedQueue: () => Promise<void>;
   readonly offerPendingPlan: () => void;
   kenRunning: boolean;
+  kenThread?: { source: NextStepsSource; text: string };
   readonly ensureKenSession: () => Promise<AgentSession>;
   gitBranch: string | null;
   injectedAutopilotPrompts: string[];

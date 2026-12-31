@@ -11,6 +11,7 @@ import { Pill } from "./settings-ui";
 import { useContextMenu, type MenuEntry } from "./ContextMenu";
 import { DotCritter, moodFor } from "./DotCritter";
 import { Icon } from "./Icon";
+import { matchesSession } from "./session-search";
 import { SideTop } from "./SideTop";
 import { NEW_LABEL } from "./IconRail";
 import { StatusGlyph } from "./StatusGlyph";
@@ -99,7 +100,10 @@ type Dialog =
   | { kind: "remove"; channel: PlayChannelState }
   | null;
 
+import { NeedsYou, type Inbox } from "./NeedsYou";
+
 export interface PlaySidebarProps {
+  readonly inbox?: Inbox;
   readonly state: PlayState | null;
   readonly current: PlayPlace;
   /** Open a channel: its captain's conversation. */
@@ -131,6 +135,7 @@ export function PlaySidebar({
   onOpenProjects,
   loadError = null,
   onRetry,
+  inbox,
   footer,
   onNewChannel,
 }: PlaySidebarProps): React.ReactElement {
@@ -155,11 +160,30 @@ export function PlaySidebar({
     ),
   );
   const groups = channels.flatMap((c) => {
-    const hit = !q || `${c.name} ${c.lead.name} team lead`.toLowerCase().includes(q);
+    const name = `${c.name} ${c.lead.name} team lead`;
+    const hit = !q || name.toLowerCase().includes(q);
     const leadCount = leadUnread(c, requests);
-    const showLead = hit;
+    const showLead =
+      hit ||
+      matchesSession(
+        {
+          title: name,
+          status:
+            leadCount || c.status === "asking" ? "ask" : c.status === "working" ? "run" : "idle",
+        },
+        q,
+      );
     const coders = c.coders.filter(
-      (k) => hit || `${folderName(k.project)} coder`.toLowerCase().includes(q),
+      (k) =>
+        hit ||
+        matchesSession(
+          {
+            title: `${folderName(k.project)} coder ${k.title} ${k.status}`,
+            status: k.status === "working" ? "run" : k.status === "asking" ? "ask" : "idle",
+          },
+          q,
+        ) ||
+        (k.status === "queued" && q === "waiting"),
     );
     return showLead || coders.length > 0 ? [{ c, leadCount, showLead, coders }] : [];
   });
@@ -234,6 +258,7 @@ export function PlaySidebar({
         onQuery={setQuery}
       />
       <div className="side-scroll play-list">
+        {inbox && <NeedsYou {...inbox} />}
         {state === null && loadError ? (
           <div className="side-note play-load-error" role="alert">
             <p>Couldn't load the channels: {loadError}</p>

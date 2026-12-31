@@ -331,3 +331,24 @@ describe("ModelPanel — compact (the floating picker)", () => {
     expect(screen.getByText("Claude Fable 5.2 Fast spends real money.")).toBeTruthy();
   });
 });
+
+it("requires fresh consent even for the currently active paid model on Send next", () => {
+  const onSelectModel = vi.fn();
+  render(
+    <ModelPanel
+      state={{ ...STATE, model: MODELS[1].id }}
+      models={MODELS}
+      modelsFailed={false}
+      running
+      sendNext={{ editing: false }}
+      onSelectModel={onSelectModel}
+      second={null}
+      onClose={vi.fn()}
+    />,
+  );
+  fireEvent.click(option(/Claude Fable 5\.2 Fast/));
+  expect(onSelectModel).not.toHaveBeenCalled();
+  expect(screen.getByText(/Only this queued turn/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Use it and pay"));
+  expect(onSelectModel).toHaveBeenCalledWith(MODELS[1].id, { confirmPaid: true });
+});

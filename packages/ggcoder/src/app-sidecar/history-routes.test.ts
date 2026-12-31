@@ -890,3 +890,29 @@ describe("restored recordings and Proofs", () => {
     }
   });
 });
+
+it("restores a Ken thread by run ID, not the newer build at the end of the file", async () => {
+  const { buildHistory } = await import("./history-routes.js");
+  const source = { conversationId: "c", runId: "r" };
+  const history = await buildHistory({
+    getMessages: () => [
+      { role: "assistant", content: "First" },
+      { role: "assistant", content: "Second" },
+    ],
+    getMessageTime: () => undefined,
+    loadCustomCommands: async () => [],
+    getAutopilotMarkers: () => [],
+    getAppMarkers: () => [
+      { version: 1, kind: "completed_reply", afterMessageCount: 1, data: source },
+    ],
+    getKenTurns: () => [
+      { version: 1, question: "Why?", reply: "Because", source, afterMessageCount: 2 },
+    ],
+  } as unknown as Parameters<typeof buildHistory>[0]);
+  expect(history).toMatchObject([
+    { text: "First", completedReply: source },
+    { text: "Second" },
+    { kenSource: source },
+    { kenSource: source },
+  ]);
+});

@@ -6,6 +6,31 @@ import { describeTally, tallyParts, type GoalRunState, type GoalTally } from "./
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
 import { Icon } from "./Icon";
 
+/** The title row's Space key: opens the channel's Space pane; it steps aside while the pane shows. */
+export function PlayProjectsKey({
+  open,
+  onToggle,
+}: {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}): React.ReactElement {
+  const action = open ? "Hide the space" : "Show the space";
+  return (
+    <button
+      type="button"
+      id="play-projects-key"
+      className="key key-sm"
+      aria-expanded={open}
+      aria-label={`Space. ${action}`}
+      title={action}
+      onClick={onToggle}
+    >
+      <Icon name="panel" />
+      Space
+    </button>
+  );
+}
+
 /** What the goal's play/pause control says, by what the goal is doing. */
 const GOAL_STATE_LABEL: Readonly<Record<"running" | "paused" | "stopped", string>> = {
   running: "Pause the goal",
@@ -17,6 +42,8 @@ const GOAL_STATE_LABEL: Readonly<Record<"running" | "paused" | "stopped", string
  * The window's actions when the panel is open or closed, plus a running goal's readout.
  */
 export function TitleBarActions({
+  branch,
+  onBranches,
   workspaceMode,
   isGoal = false,
   goalTally = null,
@@ -28,6 +55,8 @@ export function TitleBarActions({
   shipKey,
   onShowPanel,
 }: {
+  branch?: string | null;
+  onBranches?: () => void;
   onShowPanel?: () => void;
   workspaceMode: WorkspaceMode;
   isGoal?: boolean;
@@ -60,6 +89,19 @@ export function TitleBarActions({
     <>
       {isGoal && goalTally && (
         <GoalReadout tally={goalTally} state={goalState} onPauseChange={onGoalPauseChange} />
+      )}
+      {showGit && branch && onBranches && (
+        <button
+          type="button"
+          id="branch-key"
+          className="key key-sm head-branch"
+          onClick={onBranches}
+          title={`Branches: ${branch}`}
+          aria-label={`Branches: ${branch}`}
+        >
+          <Icon name="branch" size={13} />
+          <span className="trunc">{branch}</span>
+        </button>
       )}
       {showGit && gitKey}
       {workspaceMode === "code" && !isGoal && onShowPanel && (
@@ -230,8 +272,8 @@ export function DeckSwitches({
       <ToolSwitch
         critter="owl"
         name="Double-check"
-        detail="Empty Enter asks if everything is done"
-        title="Double-check: press Enter in an empty message box to ask GG if everything is clear and done, in every Code session"
+        detail="Enter checks the work against your goal"
+        title="Double-check: press Enter in an empty message box to check whether the work meets every request and fits your overall goal"
         on={doubleCheck}
         onChange={onDoubleCheckChange}
       />

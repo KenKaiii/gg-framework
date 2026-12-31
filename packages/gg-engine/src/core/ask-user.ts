@@ -63,6 +63,7 @@ export interface AskUserRequest {
 
 /** The frame a host broadcasts so its UI can render the band. */
 export interface AskUserPrompt extends AskUserRequest {
+  requestAt?: number;
   id: string;
 }
 

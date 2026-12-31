@@ -324,6 +324,7 @@ async function fallbackChecks(page, url, traces) {
     await page.goto(url);
     const input = page.locator("textarea.input");
     await input.fill(Array.from({ length: 18 }, () => "Fictional fallback draft").join("\n"));
+    await page.locator(".send-key[data-armed]:enabled").waitFor();
     await input.press("Enter");
     assert.equal(await input.inputValue(), "");
     assert(Math.abs((await chatGeometry(page)).bottom) <= 2, `${mode}: send settles pinned`);
@@ -628,20 +629,33 @@ try {
             traces,
             1100,
           );
-          // Steps in the dock's own height that no state setter announces: a
-          // Deck panel taking the message box's place, and a draft deleted.
-          await dockGlide(
-            page,
-            "deck-panel-open-glide",
-            () => page.getByRole("button", { name: "More", exact: true }).click(),
-            traces,
-          );
-          await dockGlide(
-            page,
-            "deck-panel-close-glide",
-            () => page.keyboard.press("Escape"),
-            traces,
-          );
+          const beforeMenu = await chatGeometry(page);
+          const stationary = ".transcript > :last-child, .deck-box";
+          const radio = page.getByRole("button", { name: "Radio", exact: true });
+          for (const [name, act] of [
+            ["more-open", () => page.getByRole("button", { name: "More", exact: true }).click()],
+            ["deck-panel-open", () => radio.click()],
+            ["deck-panel-close", () => page.keyboard.press("Escape")],
+          ]) {
+            await trace(page, name, act, stationary, traces);
+            const { before, frames } = traces.at(-1);
+            assert.equal(before.length, 2, `${name}: chat and composer present`);
+            assert(
+              frames.every(({ elements }) =>
+                before.every((el, i) => Math.abs(elements[i]?.top - el.top) <= 2),
+              ),
+              `${name}: chat and composer stay in place throughout`,
+            );
+            assert(await input.isVisible(), `${name}: draft stays visible`);
+            assert.equal(
+              await page.getByRole("dialog", { name: "Radio" }).isVisible(),
+              name === "deck-panel-open",
+            );
+            assert(
+              Math.abs((await chatGeometry(page)).bottom - beforeMenu.bottom) <= 2,
+              `${name}: chat stays pinned`,
+            );
+          }
           await input.fill(Array.from({ length: 6 }, (_, i) => `Fictional draft ${i}`).join("\n"));
           await page.waitForTimeout(400);
           await dockGlide(page, "draft-cleared-glide", () => input.fill(""), traces);

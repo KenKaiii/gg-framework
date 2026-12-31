@@ -34,6 +34,7 @@ import { FoldGroup } from "./FoldGroup";
 import { PlayNameModal } from "./PlayDialogs";
 import { StatusGlyph, STATUS_LONG, STATUS_WORD } from "./StatusGlyph";
 import { useUnreadSessions } from "./session-unread";
+import { matchesSession } from "./session-search";
 import { needsYou, tileStatus } from "./session-status";
 import { useSidebarFrost } from "./sidebar-frost";
 import { Icon } from "./Icon";
@@ -76,7 +77,10 @@ import {
   useSidebarDepths,
 } from "./sidebar-depth";
 
+import { NeedsYou, type Inbox } from "./NeedsYou";
+
 export interface SessionSidebarProps {
+  readonly inbox?: Inbox;
   /** Code lists projects; Chat, Goal and Motion list their own rows. */
   readonly view?: SidebarView;
   readonly projects: readonly SidebarProject[];
@@ -163,6 +167,7 @@ function SessionRow({
   /** F2 renames, Delete deletes: the right-click menu's actions from the keyboard. */
   readonly onKeys?: (event: React.KeyboardEvent<HTMLElement>) => void;
 }): React.ReactElement {
+  const caption = lead && session.status === "run" ? session.caption : undefined;
   const where = session.opening
     ? "Opening"
     : session.here
@@ -200,7 +205,7 @@ function SessionRow({
       aria-current={session.here ? "true" : undefined}
       aria-busy={session.opening || undefined}
       data-opening={session.opening || undefined}
-      title={[session.title, lead?.name, where].filter(Boolean).join("\n")}
+      title={[session.title, caption, lead?.name, where].filter(Boolean).join("\n")}
       data-tip="split"
       onClick={onClick}
       onPointerEnter={onIntent}
@@ -220,14 +225,28 @@ function SessionRow({
           <DotCritter critter={face ?? dotLookFor(lead!.path)} size={14} seed={lead?.path} />
         </span>
       )}
-      <FadeSwap swapKey={session.title} className="t trunc">
-        {session.title}
-      </FadeSwap>
+      <span className="t trunc">
+        <FadeSwap swapKey={session.title} className="trunc">
+          {session.title}
+        </FadeSwap>
+        {caption && (
+          <FadeSwap swapKey={caption} className="srow-caption trunc">
+            {caption}
+          </FadeSwap>
+        )}
+      </span>
       {lead && <span className="sr-only">{`, in ${lead.name}`}</span>}
       {/* One line: the title, then one slot on the right for its status or age. */}
       <span className="srow-end">
         {session.branch && (
-          <span className="srow-branch" title={`Works in its own worktree on ${session.branch}`}>
+          <span
+            className="srow-branch"
+            title={
+              session.windowLabel
+                ? `Branch: ${session.branch}`
+                : `Works in its own worktree on ${session.branch}`
+            }
+          >
             <Icon name="branch" size={10} />
             <span className="trunc">{session.branch}</span>
           </span>
@@ -459,6 +478,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   onHideProject,
   query,
   onQuery,
+  inbox,
   footer,
   onNew,
   newLabel = "New session",
@@ -998,7 +1018,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       .map((p) =>
         p.name.toLowerCase().includes(q)
           ? p
-          : { ...p, sessions: p.sessions.filter((s) => s.title.toLowerCase().includes(q)) },
+          : { ...p, sessions: p.sessions.filter((s) => matchesSession(s, q)) },
       )
       .filter((p) => p.sessions.length > 0 || p.name.toLowerCase().includes(q));
   }, [projects, query]);
@@ -1268,7 +1288,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   const [modePinned, modeSectioned, modeRows] = useMemo(() => {
     const rows = modeList?.rows ?? [];
     const q = query.trim().toLowerCase();
-    const found = q ? rows.filter((r) => r.session.title.toLowerCase().includes(q)) : rows;
+    const found = q ? rows.filter((r) => matchesSession(r.session, q)) : rows;
     const rest = found.filter((r) => !r.session.pinned && !r.session.section);
     return [
       byPinOrder(
@@ -1538,6 +1558,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         onQuery={onQuery}
       />
       <div className="side-scroll" ref={scrollRef}>
+        {inbox && <NeedsYou {...inbox} />}
         {home ? (
           loading && home.length === 0 ? (
             <RowsSkeleton className="side-skeleton" rows={4} label="Loading sessions…" />

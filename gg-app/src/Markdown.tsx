@@ -12,7 +12,6 @@ import {
 } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import rehypeHighlight from "rehype-highlight";
 import { openProjectPath, openUrl, readChatImage, sendPrompt } from "./agent";
 import { toast } from "./toast";
 import { ImageCard } from "./ImageCard";
@@ -20,7 +19,7 @@ import { beginImageRequest, openImage } from "./ImageViewer";
 import { codeLanguage, codeNodeText } from "./markdown-prompt";
 import { HTML_FENCE, visibleBlockCount } from "./collapse";
 import { CodeBlock, fenceFilename } from "./CodeBlock";
-import { rehypeCodeLines } from "./rehype-code-lines";
+import { highlight, rehypeCodeLines } from "./rehype-code-lines";
 import { isMathBlock, markMath, markedMath, outsideMath } from "./chat-math";
 import { MathFormula } from "./MathFormula";
 import { MENTION_TAG, rehypeMentions } from "./rehype-mentions";
@@ -585,10 +584,6 @@ function isPromptBlockComplete(raw: string): boolean {
   const body = t.slice(firstNewline + 1).trimEnd();
   return /`{3,}\s*$/.test(body);
 }
-
-// Registration builds a language registry, but the transform only mutates its input tree and file.
-let highlighter: ReturnType<typeof rehypeHighlight> | undefined;
-const highlight = () => (highlighter ??= rehypeHighlight());
 
 const ANIMATED_PLUGINS = [
   highlight,

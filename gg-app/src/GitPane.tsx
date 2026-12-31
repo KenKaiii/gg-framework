@@ -1,6 +1,10 @@
+import type { TurnReview } from "./agent";
+import { GitReviewPane } from "./GitReviewPane";
 import { useEffect, useState } from "react";
 import {
   getGitHubPage,
+  investigateIssue,
+  openSessionWindow,
   getGitOverview,
   openUrl,
   type AgentState,
@@ -15,7 +19,7 @@ import { BranchPicker } from "./BranchPicker";
 import { CIIndicator } from "./CIIndicator";
 import { FileIcon } from "./FileIcon";
 import { SidePanelTabs, type SidePanelTabItem } from "./SidePanelTabs";
-import { RowsSkeleton } from "./Skeleton";
+import { RowsSkeleton, Skeleton } from "./Skeleton";
 import { Icon } from "./Icon";
 import { pluralize } from "./workspace-title";
 import "./AppPreview.css";
@@ -103,6 +107,10 @@ export type GitPaneState = Pick<
  * `gh` can't be asked.
  */
 export function GitPane({
+  shareId,
+  review,
+  reviewOpen,
+  onNotes,
   state,
   pending = false,
   running,
@@ -116,6 +124,10 @@ export function GitPane({
   onMoveToWorktree,
   onClose,
 }: {
+  shareId?: string;
+  review?: TurnReview;
+  reviewOpen?: boolean;
+  onNotes?: (text: string, label: string) => Promise<boolean>;
   state: GitPaneState | null;
   pending?: boolean;
   running: boolean;
@@ -272,7 +284,16 @@ export function GitPane({
           ) : !data ? (
             <RowsSkeleton label="Reading git status…" />
           ) : (
-            <ChangesList files={data.changes} />
+            <GitReviewPane
+              shareId={shareId}
+              key={`${checkout}:${review?.runId ?? ""}:${reviewOpen}`}
+              turn={review}
+              initialTurn={reviewOpen}
+              running={running}
+              onSend={onNotes}
+            >
+              {(openFile) => <ChangesList files={data.changes} onFile={openFile} />}
+            </GitReviewPane>
           ))}
         {section === "branches" && (
           <div className="git-pane-branches">
@@ -291,6 +312,8 @@ export function GitPane({
             <RowsSkeleton label="Asking GitHub…" />
           ) : (
             <GitHubList
+              key={repo}
+              repo={repo}
               items={list.items}
               kind={kind}
               more={data?.pagination ? undefined : `${repo}/${section}`}
@@ -301,11 +324,16 @@ export function GitPane({
       {list && (list.previous || list.next) && (
         <div className="sp-tools git-pager" role="group" aria-label={`Pages of ${kind}`}>
           <span className="sp-meta" aria-live="polite">
-            {list.loading
-              ? "Loading…"
-              : list.failed
-                ? "Couldn’t load page. Try again."
-                : list.range}
+            {list.loading ? (
+              <>
+                <Skeleton width="8em" />
+                <span className="sr-only">Loading page…</span>
+              </>
+            ) : list.failed ? (
+              "Couldn’t load page. Try again."
+            ) : (
+              list.range
+            )}
           </span>
           <button
             type="button"
@@ -333,7 +361,13 @@ export function GitPane({
   );
 }
 
-function ChangesList({ files }: { files: readonly ChangedFile[] }): React.ReactElement {
+function ChangesList({
+  files,
+  onFile,
+}: {
+  files: readonly ChangedFile[];
+  onFile: (path: string) => void;
+}): React.ReactElement {
   if (files.length === 0) return <p className="sp-empty">Nothing to commit.</p>;
   return (
     <ul className="sp-list" aria-label="Changes">
@@ -342,7 +376,14 @@ function ChangesList({ files }: { files: readonly ChangedFile[] }): React.ReactE
         const name = file.path.slice(slash + 1);
         return (
           <li key={file.path}>
-            <div className="sp-row" data-dust="" title={file.path}>
+            <button
+              type="button"
+              className="sp-row"
+              data-dust=""
+              title={file.path}
+              data-review-file={file.path}
+              onClick={() => onFile(file.path)}
+            >
               <span className="sp-row-icon">
                 <FileIcon name={name} />
               </span>
@@ -363,7 +404,7 @@ function ChangesList({ files }: { files: readonly ChangedFile[] }): React.ReactE
                   {file.status}
                 </span>
               </span>
-            </div>
+            </button>
           </li>
         );
       })}
@@ -372,11 +413,13 @@ function ChangesList({ files }: { files: readonly ChangedFile[] }): React.ReactE
 }
 
 function GitHubList({
+  repo,
   items,
   kind,
   more,
   first,
 }: {
+  repo: string;
   items: GitHubItem[] | null;
   kind: string;
   more?: string;
@@ -398,7 +441,7 @@ function GitHubList({
   return (
     <ul className="sp-list" aria-label={kind}>
       {items.map((item) => (
-        <li key={item.number}>
+        <li key={item.number} className={kind === "issues" ? "git-issue" : undefined}>
           <button
             type="button"
             className="sp-row"
@@ -419,6 +462,7 @@ function GitHubList({
               {item.author}
             </span>
           </button>
+          {kind === "issues" && <InvestigateIssue repo={repo} item={item} />}
         </li>
       ))}
       {more && (
@@ -435,5 +479,64 @@ function GitHubList({
         </li>
       )}
     </ul>
+  );
+}
+
+function InvestigateIssue({ repo, item }: { repo: string; item: GitHubItem }) {
+  const [state, setState] = useState<"idle" | "busy" | "confirm" | "started" | "failed">("idle");
+  const number = item.number;
+  const investigate = async (confirmExtraUsage = false) => {
+    setState("busy");
+    try {
+      if (item.url.toLowerCase() !== `${repo.toLowerCase()}/issues/${number}`)
+        throw new Error("Issue changed");
+      const result = await investigateIssue({
+        repo: repo.replace(/^https:\/\/github\.com\//, ""),
+        number,
+        confirmExtraUsage,
+      });
+      if (result.state === "existing") {
+        await openSessionWindow({ mode: "code", cwd: result.cwd, sessionPath: result.sessionPath });
+        setState("idle");
+      } else setState(result.state);
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="key"
+        disabled={state === "busy" || state === "confirm"}
+        title={`Investigate #${number} read-only`}
+        onClick={() => void investigate()}
+      >
+        {state === "started"
+          ? "Open investigation"
+          : state === "busy"
+            ? "Checking…"
+            : "Investigate"}
+      </button>
+      {state === "confirm" && (
+        <div className="git-investigate-note" role="group" aria-label={`Investigate #${number}`}>
+          <span>
+            Start a read-only background conversation for #{number}? This counts toward your model
+            usage and may cost extra.
+          </span>
+          <button type="button" className="key" onClick={() => void investigate(true)}>
+            Start investigation
+          </button>
+          <button type="button" className="key" onClick={() => setState("idle")}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {state === "failed" && (
+        <span className="git-investigate-note" role="alert">
+          Couldn’t open the investigation. Check GitHub and your model.
+        </span>
+      )}
+    </>
   );
 }

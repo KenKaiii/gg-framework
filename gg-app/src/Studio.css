@@ -1924,12 +1924,12 @@ html.pin-grabbing * {
   background: var(--field-solid);
   box-shadow: none;
 }
-.deck-box:has(> .deck-main:not([data-away])) {
+.deck-box:has(> .deck-main) {
   border-radius: var(--space-12);
   box-shadow: inset 0 0 0 1px var(--hairline);
   transition: box-shadow var(--t-fast);
 }
-.deck-box:has(> .deck-main:not([data-away]) .input:focus) {
+.deck-box:has(> .deck-main .input:focus) {
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .deck .inputrow > .attach-key:first-of-type {
@@ -2347,7 +2347,6 @@ html.pin-grabbing * {
 }
 
 /* ── The deck's insides: no dashed rules, sentence-case labels ── */
-.deck-panel-host,
 .deck-prow + .deck-prow,
 .deck-field,
 .model-head,
@@ -4141,10 +4140,14 @@ textarea.modal-input {
   border: 0;
   border-radius: var(--radius-button);
   background: rgb(var(--ink-rgb) / 0.03);
-  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.14);
   padding: var(--space-4) var(--space-6);
 }
-.dropdown-trigger:hover {
+.dropdown-trigger,
+.transcript-to-bottom {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.dropdown-trigger:hover,
+.transcript-to-bottom:hover {
   box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.22);
 }
 .dropdown-trigger[aria-expanded="true"],
@@ -5320,13 +5323,19 @@ textarea.modal-input {
   }
 }
 
-/* Controls floating over the conversation (new question, new chats, scroll to
-   bottom) sit on the menus' solid panel with its hairline: the Studio key is a
-   see-through wash, which left them unreadable over text. */
+/* Floating over text needs solid ink behind the control. The outline has its own gutter. */
 .transcript-new-pill,
 .transcript-to-bottom {
   --float-fill: var(--panel-solid);
   background: var(--float-fill);
+}
+.transcript-to-bottom {
+  color: var(--text-secondary);
+}
+.prompt-outline:not([aria-hidden]) ~ .transcript-to-bottom {
+  --float-fill: transparent;
+}
+.transcript-new-pill {
   box-shadow:
     inset 0 0 0 1px rgb(var(--ink-rgb) / 0.1),
     var(--shadow-md);
@@ -6269,4 +6278,68 @@ textarea.modal-input {
   .studio-win[data-workspace] .wtop:has(.session-nav) .wtitle {
     margin-left: 0;
   }
+}
+
+.srow .t > .xfade {
+  display: block;
+}
+.srow:has(.srow-caption) {
+  height: 44px;
+}
+.srow-caption {
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+}
+.head-branch.key {
+  height: var(--head-key-size);
+  max-width: 14ch;
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-3);
+}
+.head-branch .ui-icon {
+  flex: none;
+}
+.head-lines {
+  font-variant-numeric: tabular-nums;
+}
+@container studio-head (max-width: 700px) {
+  .head-branch .trunc,
+  .head-lines {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .head-branch .trunc,
+  .head-lines {
+    display: none;
+  }
+}
+.requests .side-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.requests .side-label .side-row {
+  min-width: 0;
+  color: var(--bright);
+}
+.requests .side-row > span.trunc {
+  min-width: 0;
+}
+
+.conversation-options {
+  max-height: 48vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin-block: var(--space-5);
+  white-space: pre-wrap;
+  user-select: text;
+}
+.conversation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.conversation-actions .primary {
+  margin-left: auto;
 }

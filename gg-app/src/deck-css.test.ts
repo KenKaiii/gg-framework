@@ -12,6 +12,10 @@ describe("Deck tool panels", () => {
     expect(ruleBody(deckCss, ".tools-list .winlayout")).toContain("flex-direction: column");
   });
 
+  it("bounds Notes to the tool body so only the textarea scrolls on short windows", () => {
+    expect(ruleBody(deckCss, ".tool-body > .notes-modal")).toContain("height: 100%");
+  });
+
   it("fit dialogs with a fixed width to the panel, so text wraps inside it", () => {
     for (const dialog of [".notes-modal", ".goal-modal"]) {
       expect(ruleBody(deckCss, `.tool-body > ${dialog}`)).toMatch(/width:\s*auto/);
@@ -55,5 +59,19 @@ describe("Reasoning slider", () => {
     const body = ruleBody(deckCss, ".rslider") ?? "";
     expect(body).toMatch(/(?:^|[^-])user-select:\s*none/);
     expect(body).toMatch(/-webkit-user-drag:\s*none/);
+  });
+});
+
+describe("Ship selection", () => {
+  it("keeps long staged paths and verbatim patches readable in the popover", () => {
+    expect(ruleBody(deckCss, ".ship-menu[data-commit]")).toContain("var(--pop-room");
+    expect(ruleBody(deckCss, ".ship-file")).toContain("overflow-wrap: anywhere");
+    const patch = ruleBody(deckCss, ".ship-patch pre");
+    expect(patch).toContain("white-space: pre-wrap");
+    expect(patch).toContain("overflow-wrap: anywhere");
+    expect(patch).toContain("user-select: text");
+    expect(deckCss).toMatch(
+      /@media \(max-width: 620px\)\s*\{\s*\.ship-selection\s*\{\s*grid-template-columns: minmax\(0, 1fr\)/,
+    );
   });
 });

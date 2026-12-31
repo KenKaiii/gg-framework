@@ -498,3 +498,40 @@ describe("PR answers in the queue", () => {
     }
   });
 });
+
+it("never preempts for a model-bound Send next and rejects stale dequeue after an edit", async () => {
+  const session = await makeSession();
+  const model = "claude-fable-5-2-fast";
+  const wake = vi.fn();
+  agentLoopMock.mockImplementation(async function* (
+    messages: unknown[],
+    opts: {
+      getSteeringMessages: () => unknown[] | null;
+      onSteeringAvailable: (listener: () => void) => () => void;
+    },
+  ) {
+    const off = opts.onSteeringAvailable(wake);
+    expect(() => session.queueMessage("bad", [], { model })).toThrow();
+    expect(() => session.queueMessage("bad", [], { model, next: true })).toThrow();
+    session.queueMessage("later", [], { next: true, model, confirmPaid: true });
+    const head = session.peekNextQueuedMessage()!;
+    expect(session.setQueuedMessageMode(head.id, "steer")).toBe(false);
+    expect(session.setQueuedMessageMode(head.id, "next", { front: true })).toBe(false);
+    expect(session.takeNextQueuedMessage()).toBeNull();
+    expect(session.setQueuedMessageMode(head.id, "next", { edit: { text: "edited" } })).toBe(true);
+    expect(session.takeNextQueuedMessage(head)).toBeNull();
+    expect(session.pauseQueuedMessage(head, "stale")).toBe(false);
+    expect(opts.getSteeringMessages() ?? []).toEqual([]);
+    off();
+    messages.push({ role: "assistant", content: "done" });
+    yield { type: "agent_done", totalTurns: 1, totalUsage: { inputTokens: 0, outputTokens: 0 } };
+  });
+  try {
+    await session.prompt("start");
+    expect(wake).not.toHaveBeenCalled();
+    expect(session.listQueuedMessages()).toEqual([{ id: "q1", text: "edited", model, next: true }]);
+    expect(session.drainQueue()).toBe("edited");
+  } finally {
+    await session.dispose();
+  }
+}, 15_000);

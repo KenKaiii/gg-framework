@@ -1,8 +1,19 @@
+import type { NextStepsSource } from "@kenkaiiii/gg-protocol";
+import type { PreviewMark } from "../live-preview/protocol";
 // Client bridge to the Node agent sidecar — routed entirely through Rust IPC.
 // The webview is served from a secure `tauri://` origin, so it cannot fetch the
 // sidecar's plain-HTTP endpoints directly (mixed-content). Rust proxies for us:
 //   - invoke("agent_state" | "agent_prompt" | "agent_cancel")
 //   - listen("agent-event")  ← forwarded SSE frames
+import type { NextStepsRequest, NextStepsSnapshot } from "@kenkaiiii/gg-protocol";
+export type {
+  NextStepsRequest,
+  NextStepsSnapshot,
+  NextStepsSource,
+  NextStep,
+} from "@kenkaiiii/gg-protocol";
+import type { ConversationPreview, ConversationReference } from "@kenkaiiii/gg-protocol";
+export type { ConversationPreview, ConversationTurn } from "@kenkaiiii/gg-protocol";
 import type { StopSource } from "./run-stopped";
 import { invoke } from "@tauri-apps/api/core";
 import type { ChatErrorData } from "./chat-error";
@@ -21,6 +32,12 @@ import { isGitHubPage, isGitOverview } from "./git-overview";
 import { parsePlayMemorySnapshot } from "./play-memory";
 import type {
   BackgroundSession,
+  WorkspaceRunStart,
+  WorkspaceRunRequest,
+  WorkspaceRunResponse,
+  WorkspaceRun,
+  WorkspaceRunSide,
+  WorkspaceEvidence,
   CacheWarning,
   BackgroundSessionEnd,
   SessionContinuation,
@@ -65,11 +82,18 @@ import type {
   McpAddedServer,
   McpImportSource,
   GitHubItem,
+  IssueInvestigationRequest,
+  IssueInvestigationResponse,
   GitHubListKind,
   GitHubPage,
   ChangedFile,
   GitOverview,
   GitHubCI,
+  TurnUndo,
+  TurnReview,
+  GitReview,
+  GitMergeImpact,
+  GitSelection,
   GitShipState,
   GitShipAction,
   GitShipActionKind,
@@ -112,6 +136,8 @@ import type {
   AgentStreamOwner,
   VisualMedia,
   QueuedMessage,
+  QueuedNextEdit,
+  SendNextModel,
   StoppedDraft,
   AnsweredQuestion,
   PhoneStatus,
@@ -141,6 +167,12 @@ export type {
   PrCardData,
   PrRef,
   PrStatus,
+  WorkspaceRunStart,
+  WorkspaceRunRequest,
+  WorkspaceRunResponse,
+  WorkspaceRun,
+  WorkspaceRunSide,
+  WorkspaceEvidence,
   BackgroundSession,
   BackgroundSessionEnd,
   SessionContinuation,
@@ -183,11 +215,18 @@ export type {
   McpAddedServer,
   McpImportSource,
   GitHubItem,
+  IssueInvestigationRequest,
+  IssueInvestigationResponse,
   GitHubListKind,
   GitHubPage,
   ChangedFile,
   GitOverview,
   GitHubCI,
+  TurnUndo,
+  TurnReview,
+  GitReview,
+  GitMergeImpact,
+  GitSelection,
   GitShipState,
   GitShipAction,
   GitShipActionKind,
@@ -1129,6 +1168,8 @@ export async function readDroppedFileAttachment(path: string): Promise<Attachmen
  *  sidecar so a resumed session re-renders the same bubble (Ken "Sent to GG
  *  Coder" label, enhancer term highlights). */
 export interface PromptMeta {
+  conversationReference?: ConversationReference | ConversationReference[];
+  sendNext?: SendNextModel;
   kenSent?: boolean;
   enhancements?: PromptSegment[];
   /** Fired by a `/schedule` timer, not typed — the sidecar uses the short
@@ -1139,6 +1180,7 @@ export interface PromptMeta {
   planRevision?: boolean;
   /** Sent from the live preview chat: the page and the element picked on it. */
   livePreview?: {
+    marks?: PreviewMark[];
     url: string;
     element: { selector: string; html: string; tag: string; text: string } | null;
     /** Picked in this window's own preview panel (no browser chat bubble rules). */
@@ -1148,14 +1190,49 @@ export interface PromptMeta {
   prAnswer?: PrAnswer;
 }
 
+// Reject malformed previews rather than letting a chip submit unverified content.
+export async function conversationReferences(
+  source: string | null = null,
+  turn: string | null = null,
+): Promise<ConversationPreview> {
+  await waitForReady();
+  const data = await invoke<ConversationPreview>("agent_conversation_references", { source, turn });
+  const valid = (id: unknown) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id);
+  if (data && typeof data === "object") {
+    if ("conversations" in data) {
+      if (
+        !source &&
+        Array.isArray(data.conversations) &&
+        data.conversations.every((row) => row && valid(row.source) && typeof row.title === "string")
+      )
+        return data;
+    } else {
+      const row = data.selection;
+      if (
+        row &&
+        valid(row.source) &&
+        row.source === source &&
+        valid(row.turn) &&
+        (!turn || row.turn === turn) &&
+        (row.role === "user" || row.role === "assistant") &&
+        typeof row.text === "string" &&
+        row.text.trim() &&
+        (data.previous === null || valid(data.previous)) &&
+        (data.next === null || valid(data.next))
+      )
+        return data;
+    }
+  }
+  throw new Error("Couldn't read this conversation.");
+}
+
 export async function sendPrompt(
   text: string,
   attachments: Attachment[] = [],
   meta?: PromptMeta,
 ): Promise<void> {
-  await logInfo(
-    `prompt: ${text.slice(0, 80)}${attachments.length ? ` (+${attachments.length} att)` : ""}`,
-  );
+  if (meta?.sendNext) await waitForReady();
+  await logInfo(`prompt: ${text.length} chars, ${attachments.length} attachments`);
   try {
     await invoke("agent_prompt", { text, attachments, meta: meta ?? null });
   } catch (e) {
@@ -1245,11 +1322,10 @@ export async function cancel(source: StopSource): Promise<CancelResult> {
 
 /** Ask Ken Kai. Fires the read-only mentor run; reply arrives via `ken_*`
  *  SSE events. Lazily boots Ken's session on first use. */
-export async function sendKenPrompt(text: string): Promise<void> {
-  await logInfo(`ken prompt: ${text.slice(0, 80)}`);
+export async function sendKenPrompt(text: string, source?: NextStepsSource): Promise<void> {
   try {
     await waitForReady();
-    await invoke("agent_ken_prompt", { text });
+    await invoke("agent_ken_prompt", { text, source: source ?? null });
   } catch (e) {
     await logError(`agent_ken_prompt failed: ${String(e)}`);
     throw e;
@@ -1347,6 +1423,8 @@ export interface HistoryEntry {
    *  the `@Ken` question, an `assistant` row is Ken's reply. Rendered in Ken's
    *  color (user bubble tinted, assistant as a Ken bubble) on resume. */
   ken?: boolean;
+  kenSource?: NextStepsSource;
+  completedReply?: NextStepsSource;
   /** Present when this entry is a persisted autopilot verdict marker. Rendered
    *  identically to the live `autopilot` item (Ken-tinted bubble), never as
    *  the raw verdict keyword the model replied with (e.g. `ALL_CLEAR`). */
@@ -1394,6 +1472,7 @@ export interface HistoryEntry {
   /** The model changed here: from one model id to another. */
   modelSwitch?: { from: string; to: string };
   /** A PR card, at the place the live card went. */
+  turnReview?: TurnReview;
   prCard?: PrCardData;
   /** On a user row: the PR card this message answered. */
   prAnswer?: PrAnswer;
@@ -1794,7 +1873,23 @@ export async function setRadioVolume(volume: number): Promise<number> {
   return Number.isFinite(res.volume) ? res.volume : volume;
 }
 
-export type { QueuedMessage, StoppedDraft };
+export type { QueuedMessage, QueuedNextEdit, SendNextModel, StoppedDraft };
+
+// Empty edit retries a paused selection. Throws on refusal; false means no change.
+export async function updateQueuedNext(id: string, edit: QueuedNextEdit = {}): Promise<boolean> {
+  await waitForReady();
+  try {
+    const res = await invoke<{ changed?: unknown }>("agent_queued_mode", {
+      id,
+      mode: "next",
+      edit,
+    });
+    if (typeof res?.changed !== "boolean") throw new Error("Invalid queued message reply");
+    return res.changed;
+  } catch (error) {
+    throw sidecarReason(error);
+  }
+}
 
 /** Switch a queued message between steering this turn and waiting for the next. */
 export async function setQueuedMode(id: string, mode: "steer" | "next"): Promise<boolean> {
@@ -1915,6 +2010,44 @@ export async function getGitOverview(): Promise<GitOverview> {
   throw new Error("Unreadable git overview");
 }
 
+export async function investigateIssue(
+  request: IssueInvestigationRequest,
+): Promise<IssueInvestigationResponse> {
+  await waitForReady();
+  const { repo, number, confirmExtraUsage } = request;
+  if (
+    !/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i.test(repo) ||
+    /\/\.{1,2}$/.test(repo) ||
+    !Number.isInteger(number) ||
+    number < 1 ||
+    number > 2147483647 ||
+    typeof confirmExtraUsage !== "boolean"
+  )
+    throw new Error("Invalid GitHub issue");
+  const data = await invoke<unknown>("agent_git_investigate", { repo, number, confirmExtraUsage });
+  if (data && typeof data === "object") {
+    const result = data as Record<string, unknown>;
+    if (
+      result.repo === repo.toLowerCase() &&
+      result.number === number &&
+      result.confirmExtraUsage === confirmExtraUsage
+    ) {
+      const { state, cwd, sessionPath } = result;
+      if (state === "confirm" && !confirmExtraUsage) return { ...request, state };
+      const absolute = (s: unknown): s is string =>
+        typeof s === "string" && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(s) && !s.includes("\0");
+      if (
+        (state === "existing" || (state === "started" && confirmExtraUsage)) &&
+        absolute(cwd) &&
+        absolute(sessionPath) &&
+        /\.jsonl(?:\.gz)?$/.test(sessionPath)
+      )
+        return { ...request, state, cwd, sessionPath };
+    }
+  }
+  throw new Error("Unreadable investigation response");
+}
+
 export async function getGitHubPage(kind: GitHubListKind, after: string): Promise<GitHubPage> {
   await waitForReady();
   const page = await invoke<unknown>("agent_git_github_page", { kind, after });
@@ -1929,10 +2062,85 @@ export async function getGitShipState(): Promise<GitShipStatus> {
   return invoke<GitShipStatus>("agent_git_ship_state");
 }
 
-/** An AI commit message for the working tree's changes (a plain fallback on failure). */
-export async function writeGitCommitMessage(): Promise<GitCommitMessage> {
+export async function undoTurn(runId: string, confirmation?: string): Promise<TurnUndo> {
   await waitForReady();
-  return invoke<GitCommitMessage>("agent_git_ship_message");
+  const data = await invoke<TurnUndo>("agent_git_undo", {
+    runId,
+    confirmation: confirmation ?? null,
+  });
+  if (
+    data &&
+    typeof data === "object" &&
+    (confirmation
+      ? "recovery" in data && typeof data.recovery === "string"
+      : "patch" in data &&
+        typeof data.patch === "string" &&
+        typeof data.confirmation === "string" &&
+        data.confirmation)
+  )
+    return data;
+  throw new Error("Undo could not be verified.");
+}
+
+export async function getGitReview(
+  scope: "staged" | "all" | "turn",
+  paths?: string[],
+  runId?: string,
+): Promise<GitReview> {
+  await waitForReady();
+  const review = await invoke<GitReview>("agent_git_review", {
+    scope,
+    paths: paths ?? null,
+    runId: runId ?? null,
+  });
+  if (
+    !Array.isArray(review?.files) ||
+    review.files.length > 100 ||
+    !review.files.every(
+      (f) =>
+        typeof f?.path === "string" &&
+        typeof f.patch === "string" &&
+        (f.previous === undefined || typeof f.previous === "string"),
+    ) ||
+    typeof review.selection?.fingerprint !== "string" ||
+    !Array.isArray(review.selection.paths) ||
+    !review.selection.paths.every((path) => typeof path === "string") ||
+    (review.omitted !== undefined && typeof review.omitted !== "string")
+  )
+    throw new Error("Unreadable Git review. Refresh and try again.");
+  return review;
+}
+
+export async function getGitMergeImpact(selection: GitSelection): Promise<GitMergeImpact> {
+  await waitForReady();
+  const data = await invoke<GitMergeImpact>("agent_git_merge_impact", { selection });
+  const text = (value: unknown) =>
+    typeof value === "string" && !!value.length && !value.includes("\0");
+  const paths = (value: unknown) => Array.isArray(value) && value.every(text);
+  if (
+    !selection.fingerprint ||
+    data?.fingerprint !== selection.fingerprint ||
+    !Array.isArray(data.tasks) ||
+    !data.tasks.every(
+      (row) =>
+        text(row?.task) &&
+        (row.status === "not-checked"
+          ? text(row.reason)
+          : row.status === "checked" &&
+            typeof row.uncommitted === "boolean" &&
+            paths(row.newConflicts) &&
+            paths(row.existingConflicts) &&
+            paths(row.resolvedConflicts) &&
+            paths(row.overlapOnly)),
+    )
+  )
+    throw new Error("Unreadable merge impact. Refresh the staged patch.");
+  return data;
+}
+
+export async function writeGitCommitMessage(selection: GitSelection): Promise<GitCommitMessage> {
+  await waitForReady();
+  return invoke<GitCommitMessage>("agent_git_ship_message", { selection });
 }
 
 /**
@@ -1943,9 +2151,15 @@ export async function shipGitChanges(
   kind: GitShipActionKind,
   message: string,
   newBranch = false,
+  selection?: GitSelection,
 ): Promise<GitShipResponse> {
   await waitForReady();
-  return invoke<GitShipResponse>("agent_git_ship", { kind, message, newBranch });
+  return invoke<GitShipResponse>("agent_git_ship", {
+    kind,
+    message,
+    newBranch,
+    selection: selection ?? null,
+  });
 }
 
 /** Whether this project's new pull requests get its latest Proof (off by default). */
@@ -2786,6 +3000,10 @@ export type WindowSessionMode = "code" | "chat" | "goal" | "motion" | "play";
 
 /** What one workspace window is working on right now. */
 export interface WindowSession {
+  /** When the current question or plan first blocked the run. */
+  requestAt?: number;
+  caption?: string;
+  branch?: string;
   label: string;
   mode: WindowSessionMode;
   cwd: string | null;
@@ -3447,4 +3665,220 @@ export async function sendAgentStreamInput(
 ): Promise<{ owner: AgentStreamOwner }> {
   await waitForReady();
   return invoke<{ owner: AgentStreamOwner }>("agent_stream_input", { input });
+}
+
+const runText = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
+const runPath = (v: unknown): v is string =>
+  runText(v) && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(v) && !v.includes("\0");
+
+function runEvidence(v: unknown): v is WorkspaceEvidence {
+  return (
+    checklistObject(v) &&
+    runPath(v.path) &&
+    (v.kind === "image" ||
+      v.kind === "video" ||
+      (v.kind === "proof" &&
+        runText(v.id) &&
+        runText(v.stage) &&
+        ["plan", "running", "pass", "fail", "partial"].includes(v.stage)))
+  );
+}
+
+function runSide(v: unknown): v is WorkspaceRunSide {
+  const counts = (row: unknown, keys: string[]) =>
+    row === null ||
+    (checklistObject(row) &&
+      keys.every((k) => {
+        const n = row[k];
+        return typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+      }));
+  return (
+    checklistObject(v) &&
+    runText(v.model) &&
+    runText(v.branch) &&
+    (v.cwd === null || runPath(v.cwd)) &&
+    (v.sessionPath === null || runPath(v.sessionPath)) &&
+    runText(v.status) &&
+    ["starting", "running", "checking", "completed", "failed", "cancelled", "stale"].includes(
+      v.status,
+    ) &&
+    (v.error === null || runText(v.error)) &&
+    (v.checkError === null || runText(v.checkError)) &&
+    Array.isArray(v.checks) &&
+    v.checks.every(
+      (c) =>
+        checklistObject(c) &&
+        runText(c.command) &&
+        runText(c.status) &&
+        ["pending", "running", "passed", "failed", "cancelled"].includes(c.status) &&
+        (c.failure === undefined || typeof c.failure === "string"),
+    ) &&
+    counts(v.patch, ["files", "additions", "deletions", "binary"]) &&
+    counts(v.usage, ["inputTokens", "outputTokens", "cacheRead", "cacheWrite"]) &&
+    Array.isArray(v.evidence) &&
+    v.evidence.every(runEvidence)
+  );
+}
+
+function validRun(v: unknown, request: WorkspaceRunRequest): v is WorkspaceRun {
+  if (
+    !checklistObject(v) ||
+    !runText(v.runId) ||
+    v.conversationId !== request.conversationId ||
+    !runText(v.head) ||
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(v.head) ||
+    !runText(v.status) ||
+    ![
+      "starting",
+      "running",
+      "cancelling",
+      "completed",
+      "partial",
+      "failed",
+      "cancelled",
+      "stale",
+    ].includes(v.status) ||
+    !Array.isArray(v.sides) ||
+    v.sides.length !== 2 ||
+    !v.sides.every(runSide)
+  )
+    return false;
+  const [a, b] = v.sides;
+  if (
+    !a ||
+    !b ||
+    a.model === b.model ||
+    a.branch === b.branch ||
+    (a.cwd && a.cwd === b.cwd) ||
+    (a.sessionPath && a.sessionPath === b.sessionPath)
+  )
+    return false;
+  return request.action === "start"
+    ? a.model === request.models[0] && b.model === request.models[1]
+    : !request.runId || v.runId === request.runId;
+}
+
+export async function nextSteps(request: NextStepsRequest): Promise<NextStepsSnapshot> {
+  await waitForReady();
+  const result = await invoke<unknown>("agent_next_steps", { request });
+  if (
+    checklistObject(result) &&
+    result.conversationId === request.conversationId &&
+    result.runId === request.runId &&
+    Array.isArray(result.steps) &&
+    result.steps.length <= 5 &&
+    result.steps.every(
+      (step: unknown, index) =>
+        checklistObject(step) &&
+        step.id === index + 1 &&
+        runText(step.text) &&
+        step.text.length <= 320 &&
+        (step.after === undefined ||
+          (typeof step.after === "number" &&
+            Number.isInteger(step.after) &&
+            step.after >= 1 &&
+            step.after <= index)) &&
+        (step.branch === undefined ||
+          (runText(step.branch) && /^gg\/next-[a-z0-9-]+$/.test(step.branch))) &&
+        typeof step.status === "string" &&
+        ["available", "sent", "waiting", "running", "completed", "failed", "blocked"].includes(
+          step.status,
+        ),
+    )
+  ) {
+    return { conversationId: request.conversationId, runId: request.runId, steps: result.steps };
+  }
+  throw new Error("Unreadable next steps.");
+}
+
+async function workspaceRun(request: WorkspaceRunRequest): Promise<WorkspaceRunResponse> {
+  await waitForReady();
+  let result: unknown;
+  try {
+    result = await invoke<unknown>("agent_workspace_run", { request });
+  } catch (e) {
+    throw sidecarReason(e);
+  }
+  if (checklistObject(result)) {
+    const { state, reason, run } = result;
+    if ((state === "idle" || state === "unsupported" || state === "stale") && runText(reason))
+      return { state, reason };
+    if (state === "run" && validRun(run, request)) return { state, run };
+  }
+  await logError("agent_workspace_run returned an unreadable comparison");
+  throw new Error("The comparison was unreadable.");
+}
+
+export function startWorkspaceRun(input: WorkspaceRunStart): Promise<WorkspaceRunResponse> {
+  return workspaceRun({ ...input, action: "start" });
+}
+
+export function getWorkspaceRun(
+  conversationId: string,
+  runId?: string,
+): Promise<WorkspaceRunResponse> {
+  return workspaceRun({ action: "status", conversationId, runId });
+}
+
+export function cancelWorkspaceRun(
+  conversationId: string,
+  runId: string,
+): Promise<WorkspaceRunResponse> {
+  return workspaceRun({ action: "cancel", conversationId, runId });
+}
+
+export async function keepWorkspaceRun(
+  conversationId: string,
+  runId: string,
+  side: 0 | 1,
+): Promise<WorkspaceRunResponse> {
+  const result = await workspaceRun({ action: "keep", conversationId, runId, side });
+  if (result.state === "run") {
+    const selected = result.run.sides[side];
+    if (
+      !selected?.cwd ||
+      !selected.sessionPath ||
+      !["completed", "failed", "cancelled"].includes(selected.status)
+    )
+      throw new Error("This comparison is not ready to open.");
+    await openSessionWindow({ mode: "code", cwd: selected.cwd, sessionPath: selected.sessionPath });
+  }
+  return result;
+}
+
+export type {
+  ShareReviewSource,
+  ShareReviewRequest,
+  ShareReviewResult,
+} from "@kenkaiiii/gg-protocol";
+import type { ShareReviewRequest, ShareReviewResult } from "@kenkaiiii/gg-protocol";
+export async function reviewExport(request: ShareReviewRequest): Promise<ShareReviewResult> {
+  await waitForReady();
+  const data = await invoke<ShareReviewResult>("agent_share_review", { request, save: false });
+  if (
+    !data ||
+    !Array.isArray(data.choices) ||
+    data.choices.length > 500 ||
+    !data.choices.every(
+      (c) =>
+        typeof c?.id === "string" &&
+        /^[a-f0-9]{64}$/.test(c.id) &&
+        typeof c.label === "string" &&
+        (c.kind === "file" || c.kind === "evidence"),
+    ) ||
+    (data.warning != null && typeof data.warning !== "string") ||
+    (request.selected &&
+      (typeof data.html !== "string" ||
+        !data.html.startsWith("<!doctype html>") ||
+        typeof data.digest !== "string" ||
+        !/^[a-f0-9]{64}$/.test(data.digest)))
+  )
+    throw new Error("Invalid review");
+  return data;
+}
+export async function saveReview(request: ShareReviewRequest): Promise<boolean> {
+  await waitForReady();
+  const saved = await invoke<unknown>("agent_share_review", { request, save: true });
+  if (typeof saved !== "boolean") throw new Error("Could not save review");
+  return saved;
 }

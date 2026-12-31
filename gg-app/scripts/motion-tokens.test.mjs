@@ -19,6 +19,9 @@ const FILES = [
   "WorkProgress.css",
   "SidePanel.css",
   "PromptOutline.css",
+  "CompareProofs.css",
+  "NextSteps.css",
+  "ShareReview.css",
 ];
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const sheets = FILES.map((name) => ({
@@ -109,6 +112,7 @@ const normalizeCurve = (value) => value.replace(/\s+/g, "");
 const MIRRORS = [
   ["AttachmentBar.tsx", "EXIT_MS", "--dur-strip-out", "equal"],
   ["ReferencedFiles.tsx", "EXIT_MS", "--dur-strip-out", "equal"],
+  ["GitReviewPane.tsx", "NOTE_EXIT_MS", "--dur-strip-out", "equal"],
   ["Toaster.tsx", "EXIT_MS", "--dur-toast-out", "equal"],
   ["TooltipLayer.tsx", "EXIT_MS", "--dur-exit", "equal"],
   ["EnhanceDissolve.tsx", "DISSOLVE_MS", "--dur-enhance-dissolve", "equal"],

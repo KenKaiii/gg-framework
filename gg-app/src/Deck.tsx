@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   killTask,
@@ -34,26 +41,8 @@ import { taskIconFile } from "./task-icon";
 import type { FixAllBadge } from "./fix-all";
 import { basename } from "./tool-format";
 
-/**
- * What can take the message box's place. One at a time. "bg" is background
- * processes; "todo" is the project's task list; "brain" is chat memory.
- * The model picker, Tools and More float above the live message box.
- */
-export type DeckPanelId =
-  | "model"
-  | "bg"
-  | "radio"
-  | "more"
-  | "switches"
-  | "notes"
-  | "todo"
-  | "brain"
-  | "checklist"
-  | "goal"
-  | "folders"
-  | "preview";
+export type DeckPanelId = "model" | "sendNext" | "bg" | "radio" | "more" | "switches" | DeckToolId;
 
-/** A tool that used to be a pop-up dialog, now shown in the deck. */
 export interface DeckTool {
   title: string;
   meta?: ReactNode;
@@ -70,9 +59,8 @@ export interface DeckProps {
   showGit: boolean;
   panel: DeckPanelId | null;
   onPanelChange: (panel: DeckPanelId | null) => void;
-  /** The message box (Composer). Kept mounted, hidden, while a panel is open. */
   composer: ReactNode;
-  /** Rows inside the box above the message box (Play's requests); a panel covers them. */
+  /** Rows above the composer, such as Play’s requests. */
   top?: ReactNode;
   preview?: Partial<NonNullable<HistoryPreview["readout"]>> &
     Partial<Pick<AgentState, "cwd" | "ggWorktreeOf" | "gitBranch" | "gitDirtyFileCount">> & {
@@ -89,7 +77,14 @@ export interface DeckProps {
   context: { tokens: number; window: number } | null;
   models: readonly ModelOption[];
   modelsFailed: boolean;
-  onSelectModel: (modelId: string) => void;
+  onSelectModel: (modelId: string, options?: { confirmPaid?: boolean }) => void;
+  sendNext?: {
+    editing: boolean;
+    model?: string;
+    clear?: () => void;
+    select: DeckProps["onSelectModel"];
+  };
+  onCompare?: () => void;
   /** Ken (code) or the critters (Goal); null in chat and motion. */
   second: SecondAgent | null;
   tasks: BackgroundTask[];
@@ -108,17 +103,6 @@ export interface DeckProps {
   onOpenFixes?: () => void;
 }
 
-/**
- * The deck: the one block at the bottom of a workspace window. Top to bottom:
- * the field (the message box, or whatever panel replaced it), then a quiet
- * footer of readouts below it. The pickers float from their keys. Opening a
- * tool from More takes the field instead, keeping the draft mounted but hidden.
- *
- * Switching is instant in layout: the deck takes its new height in the same
- * frame, so every row is already where it ends up and only opacity changes.
- * (An eased height pinned to the rail made the panel's top edge travel up
- * ~50px on open: the "slide".)
- */
 export function Deck(props: DeckProps): React.ReactElement {
   const { panel, onPanelChange, state } = props;
   const radio = useRadio();
@@ -163,8 +147,8 @@ export function Deck(props: DeckProps): React.ReactElement {
   }
 
   const planMode = (state ?? props.preview)?.planMode === true;
-  const modelOpen = panel === "model";
-  const fieldPanel = modelOpen || panel === "switches" || panel === "more" ? null : panel;
+  const next = panel === "sendNext" ? props.sendNext : undefined;
+  const modelOpen = panel === "model" || panel === "sendNext";
   const {
     anchorRef: modelKeyRef,
     popoverRef: modelPopRef,
@@ -174,7 +158,7 @@ export function Deck(props: DeckProps): React.ReactElement {
     modelOpen,
     () => onPanelChange(null),
     "auto",
-    { align: "end" },
+    { align: "end", switchTriggers: "[data-deck-trigger]" },
   );
 
   return (
@@ -184,29 +168,17 @@ export function Deck(props: DeckProps): React.ReactElement {
       data-panel={panel ?? undefined}
       data-plan-mode={planMode || undefined}
     >
-      {/* The field: the message box, or the panel that took its place. */}
-      <div className="deck-box">
-        {fieldPanel && (
-          <div
-            key={fieldPanel}
-            className="deck-panel-host"
-            data-tool={isTool(fieldPanel) || undefined}
-            role="region"
-            aria-label={PANEL_NAMES[fieldPanel]}
-          >
-            <PanelBody {...props} panel={fieldPanel} radio={radio} />
-          </div>
-        )}
-        {/* While a panel has the field, the message box steps aside, but stays
-            laid out at its full width, just invisible and inert. Nothing inside
-            re-measures, remounts or replays an entrance on the way back (the
-            composer strips, the draft's height), so returning is a fade, never
-            a jump. */}
-        <div
-          className="deck-main"
-          data-away={fieldPanel !== null || undefined}
-          inert={fieldPanel !== null}
-        >
+      <div
+        className="deck-box"
+        onKeyDownCapture={(event) => {
+          // Tab can put focus back in the live composer. Dismiss before Escape can stop a run.
+          if (!panel || event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onPanelChange(null);
+        }}
+      >
+        <div className="deck-main">
           {props.top}
           <div className="deck-compose">{props.composer}</div>
         </div>
@@ -214,22 +186,25 @@ export function Deck(props: DeckProps): React.ReactElement {
       <Rail {...props} radio={radio} toggle={toggle} modelKeyRef={modelKeyRef} />
       {createPortal(
         <FloatingSurface>
-          {modelOpen && (
+          {modelOpen && (panel === "model" || !!next) && (
             <div
               ref={modelPopRef}
               className="studio pop-panel model-pop"
               data-side={modelPopSide}
               role="dialog"
-              aria-label={PANEL_NAMES.model}
+              aria-label={next ? PANEL_NAMES.sendNext : PANEL_NAMES.model}
               style={modelPopStyle}
             >
               <ModelPanel
+                key={panel}
+                sendNext={next}
                 state={props.state}
                 models={props.models}
                 modelsFailed={props.modelsFailed}
                 running={props.running}
-                onSelectModel={props.onSelectModel}
-                second={props.second}
+                onSelectModel={next ? next.select : props.onSelectModel}
+                onCompare={next ? undefined : props.onCompare}
+                second={next ? null : props.second}
                 onClose={() => onPanelChange(null)}
                 compact
               />
@@ -244,6 +219,7 @@ export function Deck(props: DeckProps): React.ReactElement {
 
 const PANEL_NAMES: Readonly<Record<DeckPanelId, string>> = {
   model: "Model and thinking",
+  sendNext: "Send next",
   bg: "Background tasks",
   radio: "Radio",
   more: "More",
@@ -275,6 +251,7 @@ function Rail({
   modelKeyRef,
   promptSlotRef,
   menu,
+  tools,
   switches = null,
   fixes,
   fixesOpen = false,
@@ -287,24 +264,37 @@ function Rail({
   modelKeyRef: RefObject<HTMLButtonElement | null>;
 }): React.ReactElement {
   const key = (id: DeckPanelId) => ({
+    "data-deck-trigger": id,
+    "aria-haspopup": "dialog" as const,
     "aria-expanded": panel === id,
     onClick: (event: React.MouseEvent<HTMLElement>) => toggle(id, event),
   });
-  // One anchor lets the other key switch lists without an outside press closing the surface.
-  const menuOpen = panel === "switches" || panel === "more";
-  const { anchorRef, popoverRef, style, side } = useAnchoredPopover<HTMLDivElement, HTMLDivElement>(
-    menuOpen,
+  const active = panel === "model" || panel === "sendNext" ? null : panel;
+  const menuOpen = active === "switches" || active === "more";
+  const surface = menuOpen ? "menus" : active;
+  const { anchorRef, popoverRef, style, side } = useAnchoredPopover<HTMLElement, HTMLDivElement>(
+    active !== null,
     () => onPanelChange(null),
     "auto",
+    { surfaceKey: surface, switchTriggers: "[data-deck-trigger]" },
+  );
+  const anchor = useCallback(
+    (node: HTMLElement | null) => {
+      anchorRef.current = node;
+    },
+    [anchorRef],
   );
   const list = useRef<HTMLDivElement>(null);
   const onScroll = useScrollEdges(list, menuOpen);
   useLayoutEffect(() => {
-    // The first measurement hides the popover; focus only once it is positioned.
-    if (!menuOpen || style.visibility !== "visible") return;
-    const first = list.current?.querySelector<HTMLElement>("button:enabled, select:enabled");
-    (first ?? list.current)?.focus({ preventScroll: true });
-  }, [menuOpen, panel, style.visibility]);
+    if (!active || style.visibility !== "visible") return;
+    const target = menuOpen
+      ? (list.current?.querySelector<HTMLElement>("button:enabled, select:enabled") ?? list.current)
+      : (popoverRef.current?.querySelector<HTMLElement>(
+          "textarea, input[type='text'], input:not([type])",
+        ) ?? popoverRef.current);
+    target?.focus({ preventScroll: true });
+  }, [active, menuOpen, popoverRef, style.visibility]);
   const state = live ?? preview;
   const branch = state?.gitBranch ?? null;
   const folder = state?.ggWorktreeOf ?? state?.cwd;
@@ -314,6 +304,10 @@ function Rail({
     !live && preview?.taskCount != null
       ? preview.taskCount
       : tasks.filter((t) => t.exitCode === null).length;
+  const fromTasks = active === "bg" && runningTasks > 0;
+  const fromRadio = active === "radio" && radio.current !== null;
+  const hasMenus = switches !== null || menu !== null;
+  const fromMenu = !fromTasks && !fromRadio;
   const levels = state?.supportedThinkingLevels ?? [];
   const currentModel = models.find((model) => model.id === state?.model);
   const modelName =
@@ -353,7 +347,12 @@ function Rail({
   }, [modelKeyRef, missingModel, modelName, paid, level, hasContext, usage.snapshot]);
 
   return (
-    <div className="deck-rail" aria-label="Readouts" inert={!hydrated}>
+    <div
+      className="deck-rail"
+      ref={fromMenu && !hasMenus ? anchor : undefined}
+      aria-label="Readouts"
+      inert={!hydrated}
+    >
       {showGit && branch && onOpenGit && (
         <button
           type="button"
@@ -385,6 +384,7 @@ function Rail({
         <button
           type="button"
           className="key rail-key"
+          ref={fromTasks ? anchor : undefined}
           title={pluralize(runningTasks, "background task running", "background tasks running")}
           aria-label={pluralize(
             runningTasks,
@@ -403,6 +403,7 @@ function Rail({
       {radio.current !== null && (
         <button
           type="button"
+          ref={fromRadio ? anchor : undefined}
           className="key rail-key onair-key"
           title={`Radio: ${radio.stations.find((s) => s.id === radio.current)?.name ?? "playing"}`}
           aria-label="Radio playing. Open the player"
@@ -417,13 +418,12 @@ function Rail({
         </button>
       )}
       {fixes && <FixesKey badge={fixes} open={fixesOpen} onOpen={onOpenFixes} />}
-      {(switches !== null || menu !== null) && (
-        <div className="rail-menus" ref={anchorRef}>
+      {hasMenus && (
+        <div className="rail-menus" ref={fromMenu ? anchor : undefined}>
           {switches !== null && (
             <button
               type="button"
               className="key rail-key tools-key"
-              aria-haspopup="dialog"
               title="Tools: Autopilot, TLDR and Double-check"
               {...key("switches")}
             >
@@ -434,7 +434,6 @@ function Rail({
             <button
               type="button"
               className="key rail-key more-key"
-              aria-haspopup="dialog"
               title="More: notes, tasks, radio and more"
               aria-label="More"
               {...key("more")}
@@ -446,27 +445,40 @@ function Rail({
       )}
       {createPortal(
         <FloatingSurface>
-          {menuOpen && (
+          {active && (
             <div
+              key={surface}
               ref={popoverRef}
-              className="studio pop-panel tools-pop"
+              className={`studio pop-panel ${menuOpen ? "tools-pop" : "deck-pop"}`}
               data-side={side}
+              data-panel={active}
               role="dialog"
-              aria-label={PANEL_NAMES[panel]}
+              aria-label={PANEL_NAMES[active]}
+              tabIndex={-1}
               style={style}
             >
-              <header className="pop-head">
-                <h2 className="pop-title">{PANEL_NAMES[panel]}</h2>
-              </header>
-              <div
-                key={panel}
-                ref={list}
-                className="tools-list pop-scroll"
-                tabIndex={-1}
-                onScroll={onScroll}
-              >
-                {panel === "switches" ? switches : menu}
-              </div>
+              {menuOpen ? (
+                <>
+                  <header className="pop-head">
+                    <h2 className="pop-title">{PANEL_NAMES[active]}</h2>
+                  </header>
+                  <div
+                    key={active}
+                    ref={list}
+                    className="tools-list pop-scroll"
+                    tabIndex={-1}
+                    onScroll={onScroll}
+                  >
+                    {active === "switches" ? switches : menu}
+                  </div>
+                </>
+              ) : active === "bg" ? (
+                <TasksPanel tasks={tasks} onClose={() => onPanelChange(null)} />
+              ) : active === "radio" ? (
+                <RadioPanel radio={radio} onClose={() => onPanelChange(null)} />
+              ) : (
+                <ToolPanel tool={tools[active]} onClose={() => onPanelChange(null)} />
+              )}
             </div>
           )}
         </FloatingSurface>,
@@ -478,7 +490,6 @@ function Rail({
         ref={modelKeyRef}
         type="button"
         className="key rail-key model-key"
-        aria-haspopup="dialog"
         title={[
           modelName,
           levels.length ? `Thinking ${thinkingLabel(state?.thinkingLevel).toLowerCase()}` : "",
@@ -577,65 +588,18 @@ function FixesKey({
   );
 }
 
-function PanelBody(
-  props: DeckProps & { panel: DeckPanelId; radio: Radio },
-): React.ReactElement | null {
-  const close = (): void => props.onPanelChange(null);
-  switch (props.panel) {
-    case "model":
-    case "more":
-    case "switches":
-      // Floats from its key instead (see Deck).
-      return null;
-    case "bg":
-      return <TasksPanel tasks={props.tasks} onEmpty={close} onClose={close} />;
-    case "radio":
-      return <RadioPanel radio={props.radio} onClose={close} />;
-    case "notes":
-    case "todo":
-    case "brain":
-    case "checklist":
-    case "goal":
-    case "folders":
-    case "preview": {
-      const tool = props.tools[props.panel];
-      return tool ? <ToolPanel tool={tool} onClose={close} /> : null;
-    }
-  }
-}
-
-function isTool(panel: DeckPanelId): panel is DeckToolId {
-  return (
-    panel === "notes" ||
-    panel === "todo" ||
-    panel === "brain" ||
-    panel === "checklist" ||
-    panel === "goal" ||
-    panel === "folders" ||
-    panel === "preview"
-  );
-}
-
-/**
- * Notes, Tasks, Brain or the Checklist, in the message box's place. The
- * tool's own `<Modal>` renders as a plain section here (see modal-embed).
- * A tool with a text field (Notes) takes focus there so typing starts at
- * once; any other takes it on the panel itself, so a click never leaves a
- * focus ring on its first button.
- */
-function ToolPanel({ tool, onClose }: { tool: DeckTool; onClose: () => void }): React.ReactElement {
-  const bodyRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    const field = body?.querySelector<HTMLElement>(
-      "textarea, input[type='text'], input:not([type])",
-    );
-    (field ?? body)?.focus({ preventScroll: true });
-  }, []);
+function ToolPanel({
+  tool,
+  onClose,
+}: {
+  tool?: DeckTool;
+  onClose: () => void;
+}): React.ReactElement | null {
+  if (!tool) return null;
   return (
     <div className="deck-panel tool-panel">
       <PanelHead title={tool.title} meta={tool.meta} onClose={onClose} />
-      <div ref={bodyRef} className={tool.fit ? "tool-body fit" : "tool-body"} tabIndex={-1}>
+      <div className={tool.fit ? "tool-body fit" : "tool-body"}>
         <EmbeddedModal>{tool.body}</EmbeddedModal>
       </div>
     </div>
@@ -648,11 +612,9 @@ const TASK_MARK = { running: "run", finished: "ok", stopped: "stop", failed: "ba
 
 function TasksPanel({
   tasks,
-  onEmpty,
   onClose,
 }: {
   tasks: BackgroundTask[];
-  onEmpty: () => void;
   onClose: () => void;
 }): React.ReactElement {
   // What is still going leads; what ended sits quietly under it.
@@ -662,8 +624,7 @@ function TasksPanel({
   const stopped = ended.filter(wasStopped).length;
   const failed = ended.filter((t) => t.exitCode !== 0).length - stopped;
   const finished = ended.length - failed - stopped;
-  // Nothing to list, or a Stop here just ended the last one going: back to the
-  // message box. One that ends by itself leaves its result on show.
+  // Stopping the last task closes the list; natural completion leaves its result visible.
   const stopping = useRef(new Set<string>());
   useEffect(() => {
     let landed = false;
@@ -672,8 +633,8 @@ function TasksPanel({
       stopping.current.delete(id);
       landed = true;
     }
-    if (tasks.length === 0 || (landed && tasks.every((t) => t.exitCode !== null))) onEmpty();
-  }, [tasks, onEmpty]);
+    if (tasks.length === 0 || (landed && tasks.every((t) => t.exitCode !== null))) onClose();
+  }, [tasks, onClose]);
   const stop = (task: BackgroundTask): void => {
     stopping.current.add(task.id);
     stoppedByUser.add(task.id);
@@ -776,12 +737,18 @@ function RadioPanel({ radio, onClose }: { radio: Radio; onClose: () => void }): 
             key={station.id}
             className="deck-option"
             role="option"
-            tabIndex={-1}
+            tabIndex={station.id === selected ? 0 : -1}
             aria-selected={station.id === selected}
             data-current={station.id === current || undefined}
             onClick={() => radio.changeStation(station.id)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
+              if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                event.preventDefault();
+                const row = event.currentTarget;
+                const next =
+                  event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+                if (next instanceof HTMLElement) next.focus();
+              } else if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 radio.changeStation(station.id);
               }

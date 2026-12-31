@@ -117,6 +117,12 @@ The title row:
 - On the right in a Code session: the map, app preview, Git and the side panel toggle. **Initialize Git** sets up a repository. Once set up, **Commit** with its file count, **Push**, **Pull** or the code brackets open **Changes**. A started Goal has its own readout with pause/play.
 - The title row floats inside the panel. Messages scroll underneath it, with a soft blur behind the title and buttons.
 
+## Finding live work
+
+- In **Recents**, a live caption shows the latest progress. Select the branch or change totals in the title row to open Git. The compact layout hides secondary text first.
+- **Needs you** lists outstanding questions and plans, oldest first. Choose **Next** or press Shift+U outside a text field to visit the next request. Opening it does not answer or approve anything. **Return to draft** goes back to the conversation you left. Play requests open with their channel.
+- Search for a status such as `working`, `waiting`, `plan` or `failed`, a recorded branch name, or a known issue or pull request number like `#42`. Missing branch or issue metadata can limit matches.
+
 ## Session status marks
 
 Each session row in the sidebar ends with a status mark, or how long ago it was used. The title row and the status line above the message box use the same marks.

@@ -308,6 +308,42 @@ pub(crate) fn prompt_result(
     }
 }
 
+#[tauri::command]
+pub(crate) async fn agent_workspace_run(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/workspace-runs", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&request)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+#[tauri::command]
+pub(crate) async fn agent_next_steps(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/next-steps", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&request)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
 pub(crate) async fn sidecar_get_json(
     webview: &WebviewWindow,
     client: &reqwest::Client,
@@ -573,13 +609,18 @@ pub(crate) async fn agent_queued_mode(
     client: State<'_, reqwest::Client>,
     id: String,
     mode: String,
+    edit: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
     let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let mut body = serde_json::json!({ "id": id, "mode": mode });
+    if let Some(edit) = edit {
+        body["edit"] = edit;
+    }
     let res = client
         .post(format!("{}/queued/mode", sidecar_base(port)))
         .header("x-gg-session", &gg_sid)
-        .json(&serde_json::json!({ "id": id, "mode": mode }))
+        .json(&body)
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -765,6 +806,38 @@ pub(crate) async fn agent_git_overview(
 }
 
 #[tauri::command]
+pub(crate) async fn agent_git_investigate(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    repo: String,
+    number: i32,
+    confirm_extra_usage: bool,
+) -> Result<serde_json::Value, String> {
+    if number < 1
+        || repo.len() > 140
+        || repo.split('/').count() != 2
+        || repo.split('/').any(|s| matches!(s, "" | "." | ".."))
+        || !repo
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+    {
+        return Err("Invalid GitHub issue".into());
+    }
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/git/investigate", sidecar_base(port)))
+        .header("x-gg-session", &gg_sid)
+        .json(&serde_json::json!({
+            "repo": repo, "number": number, "confirmExtraUsage": confirm_extra_usage
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+#[tauri::command]
 pub(crate) async fn agent_git_github_page(
     webview: WebviewWindow,
     client: State<'_, reqwest::Client>,
@@ -857,11 +930,70 @@ pub(crate) async fn agent_pr_status(
     sidecar_json(res).await
 }
 
+#[tauri::command]
+pub(crate) async fn agent_git_undo(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    run_id: String,
+    confirmation: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/git/undo", sidecar_base(port)))
+        .header("x-gg-session", sid)
+        .json(&serde_json::json!({"runId":run_id,"confirmation":confirmation}))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
 /// Proxy: an AI commit message for the working tree's changes (a plain
 /// fallback when the model can't write one).
 #[tauri::command]
+pub(crate) async fn agent_git_review(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    scope: String,
+    run_id: Option<String>,
+    paths: Option<Vec<String>>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/git/review", sidecar_base(port)))
+        .header("x-gg-session", sid)
+        .json(&serde_json::json!({"scope":scope,"paths":paths,"runId":run_id}))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+#[tauri::command]
+pub(crate) async fn agent_git_merge_impact(
+    webview: WebviewWindow,
+    selection: serde_json::Value,
+    client: State<'_, reqwest::Client>,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/git/merge-impact", sidecar_base(port)))
+        .header("x-gg-session", sid)
+        .json(&serde_json::json!({"selection": selection}))
+        .timeout(std::time::Duration::from_secs(60))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
+#[tauri::command]
 pub(crate) async fn agent_git_ship_message(
     webview: WebviewWindow,
+    selection: serde_json::Value,
     client: State<'_, reqwest::Client>,
 ) -> Result<serde_json::Value, String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
@@ -869,7 +1001,7 @@ pub(crate) async fn agent_git_ship_message(
     let res = client
         .post(format!("{}/git/ship/message", sidecar_base(port)))
         .header("x-gg-session", &gg_sid)
-        .json(&serde_json::json!({}))
+        .json(&serde_json::json!({"selection":selection}))
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -885,13 +1017,14 @@ pub(crate) async fn agent_git_ship(
     kind: String,
     message: String,
     new_branch: bool,
+    selection: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
     let gg_sid = session_for(&webview).ok_or("session not ready")?;
     let res = client
         .post(format!("{}/git/ship", sidecar_base(port)))
         .header("x-gg-session", &gg_sid)
-        .json(&serde_json::json!({ "kind": kind, "message": message, "newBranch": new_branch }))
+        .json(&serde_json::json!({ "kind": kind, "message": message, "newBranch": new_branch, "selection":selection }))
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -1218,16 +1351,18 @@ pub(crate) async fn agent_ken_prompt(
     webview: WebviewWindow,
     client: State<'_, reqwest::Client>,
     text: String,
+    source: Option<serde_json::Value>,
 ) -> Result<(), String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
     let gg_sid = session_for(&webview).ok_or("session not ready")?;
-    client
+    let res = client
         .post(format!("{}/ken/prompt", sidecar_base(port)))
         .header("x-gg-session", &gg_sid)
-        .json(&serde_json::json!({ "text": text }))
+        .json(&serde_json::json!({ "text": text, "source":source }))
         .send()
         .await
         .map_err(|e| e.to_string())?;
+    sidecar_json(res).await?;
     Ok(())
 }
 
@@ -1426,6 +1561,21 @@ pub(crate) async fn agent_commands(
         .await
         .map_err(|e| e.to_string())?;
     sidecar_json(res).await
+}
+
+#[tauri::command]
+pub(crate) async fn agent_conversation_references(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    source: Option<String>,
+    turn: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let path = format!(
+        "/conversation-references?source={}&turn={}",
+        urlencoding(&source.unwrap_or_default()),
+        urlencoding(&turn.unwrap_or_default())
+    );
+    sidecar_get_json(&webview, &client, &path).await
 }
 
 /// Proxy: list the skills the message box's `$` picker offers.

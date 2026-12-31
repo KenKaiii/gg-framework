@@ -21,6 +21,9 @@ const FILES = [
   "WorkProgress.css",
   "SidePanel.css",
   "PromptOutline.css",
+  "CompareProofs.css",
+  "NextSteps.css",
+  "ShareReview.css",
 ];
 const sheets = FILES.map((name) => ({
   name,

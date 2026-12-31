@@ -1,5 +1,5 @@
 import { memo, useMemo, type ComponentProps, type RefObject } from "react";
-import type { PrRef, QueuedMessage } from "./agent";
+import type { NextStepsSource, PrRef, QueuedMessage } from "./agent";
 import { ModelSelect } from "./ModelSelect";
 import { planOutcomes } from "./plan-outcome";
 import { prCardAnswers } from "./pr-card";
@@ -35,6 +35,9 @@ interface Props {
   running: boolean;
   mergedRowId?: number;
   branchActions?: React.ReactElement | null;
+  nextConversation?: string;
+  onNextSteps?: (source: NextStepsSource) => void;
+  onTurnReview?: (runId: string) => void;
   shipPr: (pr: PrRef) => void;
   requestPrChanges: (pr: PrRef) => void;
   firstNewId: number | null;
@@ -60,11 +63,32 @@ export const TranscriptRows = memo(function TranscriptRows({
   running,
   mergedRowId,
   branchActions,
+  onTurnReview,
+  nextConversation,
+  onNextSteps,
   shipPr,
   requestPrChanges,
   firstNewId,
   newMarkerRef,
 }: Props) {
+  const threads = useMemo(() => {
+    const map = new Map<string, Item[]>();
+    for (const it of items)
+      if (
+        it.kind === "assistant" &&
+        it.completedReply &&
+        it.completedReply.conversationId === nextConversation
+      )
+        map.set(it.completedReply.runId, []);
+    for (const it of items)
+      if (
+        (it.kind === "ken" || it.kind === "user") &&
+        it.kenSource &&
+        it.kenSource.conversationId === nextConversation
+      )
+        map.get(it.kenSource.runId)?.push(it);
+    return map;
+  }, [items, nextConversation]);
   const planOutcomeById = useMemo(() => planOutcomes(items), [items]);
   const timeMarkerById = useTimeMarkers(items);
   const workedById = useMemo(() => workedLines(items, finalReplyTimes), [items, finalReplyTimes]);
@@ -87,6 +111,13 @@ export const TranscriptRows = memo(function TranscriptRows({
         />,
       );
     }
+    if (
+      (it.kind === "ken" || it.kind === "user") &&
+      it.kenSource &&
+      it.kenSource.conversationId === nextConversation &&
+      threads.has(it.kenSource.runId)
+    )
+      return rows;
     if (playHidden.has(it.id)) return rows;
     // Keep the command in turn history, not as a second visible copy of the button.
     if (it.kind === "user" && it.prAnswer?.answer === "ship" && !it.queued) return rows;
@@ -98,6 +129,17 @@ export const TranscriptRows = memo(function TranscriptRows({
     rows.push(
       <TranscriptRow
         key={it.id}
+        kenThread={
+          it.kind === "assistant" && it.completedReply
+            ? threads.get(it.completedReply.runId)
+            : undefined
+        }
+        onNextSteps={
+          it.kind === "assistant" && it.completedReply?.conversationId === nextConversation
+            ? onNextSteps
+            : undefined
+        }
+        onTurnReview={it.kind === "turn_review" ? onTurnReview : undefined}
         item={it}
         view={chatView}
         animateIn={it.id >= liveFromId}
@@ -125,6 +167,8 @@ export const TranscriptRows = memo(function TranscriptRows({
         onContentGrow={onContentGrow}
         queueId={queued?.id}
         queueNext={queued?.next}
+        queueModel={queued?.model}
+        queueError={queued?.modelError}
         queueActions={queueActions}
         shellActions={shellActions}
         {...(it.kind === "pr_card"

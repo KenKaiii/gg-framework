@@ -545,8 +545,18 @@ export async function buildHistory(
     if (!turns) return;
     kenByCount.delete(count);
     for (const turn of turns) {
-      history.push({ role: "user", text: `@Ken ${turn.question}`, ken: true });
-      history.push({ role: "assistant", text: turn.reply, ken: true });
+      history.push({
+        role: "user",
+        text: `@Ken ${turn.question}`,
+        ken: true,
+        ...(turn.source ? { kenSource: turn.source } : {}),
+      });
+      history.push({
+        role: "assistant",
+        text: turn.reply,
+        ken: true,
+        ...(turn.source ? { kenSource: turn.source } : {}),
+      });
     }
   };
 
@@ -638,6 +648,25 @@ export async function buildHistory(
           role: "assistant",
           text: "",
           security: { rule: d.rule, target: typeof d.target === "string" ? d.target : "" },
+        });
+      } else if (
+        marker.kind === "turn_review" &&
+        typeof d.runId === "string" &&
+        typeof d.conversationId === "string" &&
+        typeof d.count === "number" &&
+        Number.isSafeInteger(d.count) &&
+        d.count >= 0
+      ) {
+        history.push({
+          role: "assistant",
+          text: "",
+          turnReview: {
+            runId: d.runId,
+            conversationId: d.conversationId,
+            count: d.count,
+            uncertain: d.uncertain !== false,
+            ...(typeof d.omitted === "string" ? { omitted: d.omitted } : {}),
+          },
         });
       } else if (marker.kind === "pr_card") {
         const ref = typeof d.url === "string" ? prRefFromUrl(d.url) : null;
@@ -837,10 +866,24 @@ export async function buildHistory(
         // content keeps those blocks separate. Ideal-review candidate drafts
         // are intentionally omitted to match the live pre-final hook flow.
         const at = source.getMessageTime(msg);
-        for (const blockText of restoreAssistantTexts(msg.content)) {
+        const blocks = restoreAssistantTexts(msg.content);
+        const sourceMarker = appMarkersByCount
+          .get(nonSystemCount)
+          ?.find((m) => m.kind === "completed_reply")?.data;
+        for (const [index, blockText] of blocks.entries()) {
           history.push({
             role: "assistant",
             text: blockText,
+            ...(index === blocks.length - 1 &&
+            typeof sourceMarker?.conversationId === "string" &&
+            typeof sourceMarker.runId === "string"
+              ? {
+                  completedReply: {
+                    conversationId: sourceMarker.conversationId,
+                    runId: sourceMarker.runId,
+                  },
+                }
+              : {}),
             ...(at !== undefined ? { at } : {}),
             images: [],
             hook: null,

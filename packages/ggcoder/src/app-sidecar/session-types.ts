@@ -28,6 +28,12 @@ export function parseWorkspaceMode(value: unknown): WorkspaceMode {
   return value === "chat" || value === "motion" ? value : "code";
 }
 
+export function hasPendingInput(
+  session: Pick<AgentSession, "getQueuedCount" | "getPendingUserShellRunIds">,
+): boolean {
+  return session.getQueuedCount() > 0 || session.getPendingUserShellRunIds().length > 0;
+}
+
 export interface SessionContext extends PlayCoderControl {
   id: string;
   mode: WorkspaceMode;
@@ -62,10 +68,12 @@ export interface SessionContext extends PlayCoderControl {
   /**
    * Holds state only in memory that closing it would lose: a plan awaiting
    * review, plan mode, an accepted plan in progress, Ken replying, an open
-   * question, or `!` output waiting for the next message.
+   * question, a paused queue, or `!` output waiting for the next message.
    */
   holdsState: () => boolean;
   /** Waiting on the user: a plan to review or an open question. */
+  caption?: () => string | undefined;
+  requestAt?: () => number | undefined;
   awaitsUser: () => boolean;
   /** A plan waits for review and no question is open. */
   planReady: () => boolean;

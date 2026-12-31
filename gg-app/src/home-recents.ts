@@ -1,6 +1,7 @@
 import type { PlayChannelState, SessionStatus } from "./agent";
 import type { StartMode } from "./IconRail";
 import { sessionKey } from "./session-marks";
+import { matchesSession } from "./session-search";
 import { sessionView } from "./sidebar-routing";
 import type { ModeRow, SidebarProject, SidebarSession, SidebarView } from "./useWindowSessions";
 
@@ -107,7 +108,11 @@ export function homeGroups(
   const q = query.trim().toLowerCase();
   return HOME_MODES.flatMap(([mode, label]) => {
     const found = work.filter(
-      (item) => item.mode === mode && (!q || item.title.toLowerCase().includes(q)),
+      (item) =>
+        item.mode === mode &&
+        (item.mode === "play"
+          ? matchesSession(item, q)
+          : matchesSession(item.row.session, q) || item.row.project.name.toLowerCase().includes(q)),
     );
     const rows = (q ? found : found.slice(0, HOME_PER_MODE)).map((item): HomeRow => {
       if (item.mode !== "play") return { ...item.row, channel: null };

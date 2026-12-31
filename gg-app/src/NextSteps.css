@@ -1,0 +1,40 @@
+.modal.next-steps {
+  width: min(540px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font: var(--fs-base)/1.5 var(--sans);
+}
+.next-steps-list {
+  display: grid;
+  gap: var(--space-6);
+}
+.next-steps-list p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.next-steps-list label,
+.next-steps-actions {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  color: var(--bright);
+}
+.next-steps-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.next-steps-list input {
+  flex: none;
+  accent-color: var(--bright);
+  margin: 0;
+}
+.next-steps-list small {
+  display: block;
+  color: var(--text-secondary);
+  font: var(--fs-sm)/1.5 var(--ascii);
+}
+.next-steps :focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: var(--space-1);
+}
