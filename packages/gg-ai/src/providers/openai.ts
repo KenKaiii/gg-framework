@@ -191,8 +191,9 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
   const k3Effort = options.thinking ? toKimiK3Effort(options.thinking) : undefined;
   const isKimiK27 = options.provider === "moonshot" && options.model.startsWith("kimi-k2.7-code");
   const hasFixedKimiSampling = isKimiK3 || isKimiK27;
-  // GLM-5.3 always thinks: an explicit `disabled` toggle 400s, so "off" omits it.
-  const isGlmAlwaysThinking = options.provider === "glm" && options.model === "glm-5.3";
+  // The GLM flagships reject an explicit disabled toggle, unlike Flash.
+  const isGlmAlwaysThinking =
+    options.provider === "glm" && (options.model === "glm-5.3" || options.model === "glm-5.4");
   const usesThinkingParam =
     options.provider === "deepseek" ||
     options.provider === "glm" ||

@@ -118,13 +118,16 @@ export async function mergeImpact(
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "gg-impact-"));
   const tasks: GitMergeTask[] = [];
   try {
+    // Git for Windows rejects Node's null-device path as a config file.
+    const config = path.join(tmp, "empty.gitconfig");
+    await fs.writeFile(config, "", { flag: "wx" });
     // The original object store is read-only backing storage, not a destination for synthetic objects.
     const env = {
       GIT_DIR: path.join(tmp, ".git"),
       GIT_INDEX_FILE: path.join(tmp, "index"),
       GIT_ALTERNATE_OBJECT_DIRECTORIES: JSON.stringify(objects),
       GIT_LITERAL_PATHSPECS: "1",
-      GIT_CONFIG_GLOBAL: os.devNull,
+      GIT_CONFIG_GLOBAL: config,
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_COUNT: "0",
       GIT_AUTHOR_NAME: "GG",

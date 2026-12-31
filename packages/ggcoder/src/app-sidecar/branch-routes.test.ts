@@ -269,8 +269,16 @@ describe("on-demand merge impact", () => {
     git(linked, "rm", "a.txt");
     const { selection } = await gitReview(linked, "staged", ["a.txt"], "owner");
     await expect(mergeImpact(linked, "another", selection)).rejects.toThrow(/selection changed/);
-    const impact = await mergeImpact(linked, "owner", selection);
-    expect(impact.tasks).toMatchObject([{ task: "main", newConflicts: ["a.txt"] }]);
+    const branches = await import("./git-branches.js");
+    const commands = vi.spyOn(branches, "runUserGit");
+    try {
+      const impact = await mergeImpact(linked, "owner", selection);
+      expect(impact.tasks).toMatchObject([{ task: "main", newConflicts: ["a.txt"] }]);
+      const init = commands.mock.calls.find(([args]) => args[0] === "init");
+      expect(init?.[2]?.env?.GIT_CONFIG_GLOBAL).toBe(path.join(init![1], "empty.gitconfig"));
+    } finally {
+      commands.mockRestore();
+    }
     git(repo, "add", "a.txt");
     fs.writeFileSync(path.join(repo, "a.txt"), "a\n");
     expect((await mergeImpact(linked, "owner", selection)).tasks).toMatchObject([
