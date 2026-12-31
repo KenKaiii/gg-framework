@@ -22,6 +22,19 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.166.0",
+    date: "2027-01-01",
+    items: [
+      "Give two models the same task and see who nailed it. I added `Compare proofs` so you can check the results side by side, then hit `Keep` to open your favorite without merging a thing.",
+      "I made it easy to review just what GG did in `This turn`. Click the file count under a reply, leave notes on specific lines and send them all at once.",
+      "I added `Share review` so you can hand someone the changes and screenshots you pick in a single `HTML` file. Preview it before you save. Nothing gets uploaded.",
+      "Pick the staged files you want to commit and leave the rest for later. I added `Merge impact` so you can spot new conflicts with your other branches before you merge.",
+      "Got a follow-up while GG is busy? I added `Send next` so you can pick a different model for just that message without interrupting the work in progress.",
+      "I turned the suggestions in longer replies into a `Next steps` menu. Pick what you want done, then run it right here or in the background without losing your draft.",
+      "I gathered open questions and plans in `Needs you`. Hit `Shift+U` to jump to the next one, then `Return to draft` to pick up where you left off.",
+    ],
+  },
+  {
     version: "0.165.0",
     date: "2026-12-31",
     items: [
