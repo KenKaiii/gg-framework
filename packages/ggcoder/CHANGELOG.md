@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 8.8.0
+
+### Minor Changes
+
+- Add per-turn Git review, selected staged commits, merge impact checks, model comparisons and queued follow-ups. Attach saved conversation turns, annotate live previews and investigate GitHub issues in read-only sessions. Fix GLM-5.4 requests when thinking is off.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.8.0
+- @kenkaiiii/gg-agent@8.8.0
+- @kenkaiiii/gg-core@8.8.0
+- @kenkaiiii/gg-engine@8.8.0
+- @kenkaiiii/gg-protocol@8.8.0
+
 ## 8.7.12
 
 ### Patch Changes
