@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.167.0",
+    date: "2027-01-01",
+    items: [
+      "I took the file picker out of `Commit`. If you staged edits, only those go in. Otherwise you get all your changes, including new files Git doesn’t ignore. Check the count and branch before you hit go.",
+      "Keep `Changes` wide open in one session and your `App` preview beside the chat in another. I made each session remember its own panel, even in the same project.",
+      "I put the file count, `Share review` and `Ask Ken` together under the reply, without the `Next steps` menu. Ask Ken right in your message box and he’ll know which reply you mean, even after you switch away and come back.",
+      "I gave your titles the whole first line in `Recents`. The project, branch and status sit underneath, so you can spot the right session without opening it.",
+      "More room on a laptop. I made the sidebar sit beside your chat down to `860px`. Go narrower and it floats below the title bar instead.",
+    ],
+  },
+  {
     version: "0.166.0",
     date: "2027-01-01",
     items: [
