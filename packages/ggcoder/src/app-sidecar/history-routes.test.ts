@@ -521,6 +521,37 @@ describe("parsePlayBubble", () => {
 });
 
 describe("/history tool blocks", () => {
+  it("restores measured question time only on its completed turn", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const messages = ["a", "b"].flatMap((id) => [
+      { role: "user", content: "run" },
+      {
+        role: "assistant",
+        content: [{ type: "tool_call", id, name: "bash", args: { command: "ls" } }],
+      },
+      { role: "tool", content: [{ toolCallId: id, content: "ok" }] },
+      { role: "assistant", content: [{ type: "text", text: "Done" }] },
+    ]);
+    const history = await buildHistory({
+      getMessages: () => messages,
+      getMessageTime: (msg: (typeof messages)[number]) => 1000 * (1 + messages.indexOf(msg)),
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [
+        {
+          version: 1,
+          kind: "completed_reply",
+          afterMessageCount: 4,
+          data: { questionWaitMs: 2000 },
+        },
+      ],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0]);
+    expect(history.filter((r) => r.tools).map((r) => r.tools?.questionWaitMs)).toEqual([
+      2000,
+      undefined,
+    ]);
+  });
   it("restores only answered ask_user cards from the matching saved tool results", async () => {
     const { buildHistory } = await import("./history-routes.js");
     const { formatAskResult } = await import("@kenkaiiii/gg-engine/internal/core/ask-user.js");

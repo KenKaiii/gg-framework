@@ -1501,6 +1501,7 @@ export interface HistoryEntry {
     }>;
     /** The turn's last block: the turn's time, for "Worked for …". */
     turnMs?: number;
+    questionWaitMs?: number;
   };
   /** Sub-agent delegation group (same as live `subagent_group` items). */
   subagentGroup?: HistorySubAgent[];

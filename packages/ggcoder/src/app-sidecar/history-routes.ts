@@ -870,6 +870,10 @@ export async function buildHistory(
         const sourceMarker = appMarkersByCount
           .get(nonSystemCount)
           ?.find((m) => m.kind === "completed_reply")?.data;
+        const wait = sourceMarker?.questionWaitMs;
+        if (turnLastTools?.tools && typeof wait === "number" && Number.isFinite(wait) && wait > 0) {
+          turnLastTools.tools.questionWaitMs = wait;
+        }
         for (const [index, blockText] of blocks.entries()) {
           history.push({
             role: "assistant",

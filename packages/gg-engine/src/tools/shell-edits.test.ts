@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTool, ToolContext } from "@kenkaiiii/gg-agent";
 import { z } from "zod";
+import { TestImpactIndex } from "../core/test-impact.js";
 import type * as Git from "../utils/git.js";
 import { filesChangedSince, shellChangedFiles, withShellEditTracking } from "./shell-edits.js";
 
@@ -64,6 +65,22 @@ function track(bash: AgentTool, extra: Partial<Parameters<typeof withShellEditTr
 }
 
 describe("shell edit tracking", () => {
+  it("suggests one combined test run for files changed in the same command", async () => {
+    await fs.writeFile(
+      path.join(dir, "package.json"),
+      JSON.stringify({ devDependencies: { vitest: "^3" } }),
+    );
+    await fs.writeFile(path.join(dir, "src/both.test.ts"), `import "./a";\nimport "./b";`);
+    const { run } = track(
+      fakeBash(async () => {
+        for (const f of ["a", "b"])
+          await fs.writeFile(path.join(dir, `src/${f}.ts`), "export const updated=1");
+      }),
+      { testImpact: new TestImpactIndex(dir) },
+    );
+    const note = await run({ command: "python3 edit.py" });
+    expect(note.match(/npx vitest run src\/both.test.ts/g)).toHaveLength(1);
+  });
   it("names files a command changed, added or deleted, and nothing else", async () => {
     const { run, onShellEdits } = track(
       fakeBash(async () => {

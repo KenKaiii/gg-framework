@@ -2,6 +2,8 @@ import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-
 import {
   argumentHints,
   capToolResults,
+  DEFAULT_TOOL_TIMEOUT_MS,
+  toolTimeoutMs,
   isInterruptibleTool,
   markSteerInterrupted,
   PREEMPT_GRACE_MS,
@@ -24,7 +26,6 @@ import { ZodError, prettifyError } from "zod";
 
 export const CLAUDE_CODE_MCP_SERVER = "gg";
 const TOOL_PREFIX = `mcp__${CLAUDE_CODE_MCP_SERVER}__`;
-const DEFAULT_TOOL_TIMEOUT_MS = 300_000;
 // Our own per-tool timeout must fire first so its specific message reaches the model.
 const SERVER_TIMEOUT_MARGIN_MS = 60_000;
 // How long a call that changed the tool list waits for Claude Code to re-list.
@@ -206,7 +207,7 @@ export function createToolBridge(initial: ToolBridgeOptions): ToolBridge {
             throw originalError;
           }
         }
-        const signals = [cancel, AbortSignal.timeout(tool.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS)];
+        const signals = [cancel, AbortSignal.timeout(toolTimeoutMs(tool, parsed))];
         if (options.signal) signals.push(options.signal);
         if (isInterruptibleTool(tool, name)) {
           preempt = new AbortController();
@@ -409,7 +410,7 @@ export function createToolBridge(initial: ToolBridgeOptions): ToolBridge {
 
   const longestTimeout = Math.max(
     DEFAULT_TOOL_TIMEOUT_MS,
-    ...initial.tools.map((t) => t.timeoutMs ?? 0),
+    ...initial.tools.map((t) => toolTimeoutMs(t)),
   );
 
   return {

@@ -175,6 +175,14 @@ export function summarizeTools(rows: readonly ToolSummaryRow[]): string {
 }
 
 /** The turn's last block, folded: "Worked for 12s · ran 2 commands · edited 1 file". */
-export function workedFor(ms: number, rows: readonly ToolSummaryRow[]): string {
-  return [`Worked for ${formatElapsed(Math.max(0, ms))}`, ...parts(rows)].join(" · ");
+export function workedFor(ms: number, rows: readonly ToolSummaryRow[], questionWaitMs = 0): string {
+  const wait =
+    Number.isFinite(questionWaitMs) && questionWaitMs >= 1000 && questionWaitMs <= ms
+      ? questionWaitMs
+      : 0;
+  return [
+    `Worked for ${formatElapsed(Math.max(0, ms - wait))}`,
+    ...(wait ? [`waited ${formatElapsed(wait)} for answers`] : []),
+    ...parts(rows),
+  ].join(" · ");
 }

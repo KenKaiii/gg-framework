@@ -207,6 +207,7 @@ export function withToolsClosed(
   fromItemId: number,
   endedAt: number,
   turnMs: number,
+  questionWaitMs = 0,
 ): Item[] {
   let lastIndex = -1;
   for (let i = prev.length - 1; i >= 0; i--) {
@@ -223,6 +224,7 @@ export function withToolsClosed(
       ...it,
       endedAt,
       ...(i === lastIndex ? { turnMs } : {}),
+      ...(i === lastIndex && questionWaitMs > 0 ? { questionWaitMs } : {}),
       tools: it.tools.map((t) => (t.status === "running" ? { ...t, status: "done" as const } : t)),
     };
   });
@@ -1310,7 +1312,15 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                 ? { conversationId: source.conversationId, runId: source.runId }
                 : undefined;
             setItems((prev) => {
-              const closed = withToolsClosed(prev, fromItemId, endedAt, turnMs);
+              const closed = withToolsClosed(
+                prev,
+                fromItemId,
+                endedAt,
+                turnMs,
+                typeof d.questionWaitMs === "number" && Number.isFinite(d.questionWaitMs)
+                  ? d.questionWaitMs
+                  : 0,
+              );
               if (!completedReply) return closed;
               for (let i = closed.length - 1; i >= 0; i--) {
                 const last = closed[i];

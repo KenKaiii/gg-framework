@@ -48,7 +48,15 @@ import {
 
 const DEFAULT_MAX_TURNS = 300;
 /** Per-tool cancellation ceiling; a tool may raise it via `timeoutMs`. */
-const DEFAULT_TOOL_TIMEOUT_MS = 300_000;
+export const DEFAULT_TOOL_TIMEOUT_MS = 300_000;
+
+export function toolTimeoutMs(tool: AgentTool, parsed?: unknown): number {
+  const base = tool.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS;
+  const extension = tool.timeoutExtension;
+  if (!extension) return base;
+  const extra = parsed === undefined ? extension.maxMs : extension.forArgs(parsed);
+  return base + Math.max(0, Math.min(extra, extension.maxMs));
+}
 
 /**
  * Instant interrupt: once a steering message preempts a tool batch, an
@@ -2541,7 +2549,7 @@ async function executeSingleToolCall(
       // that, this default preempts the tool's own timeout and replaces its
       // specific error with a generic cancellation.
       const callerSignal = options.signal;
-      const toolTimeout = AbortSignal.timeout(tool.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS);
+      const toolTimeout = AbortSignal.timeout(toolTimeoutMs(tool, parsed));
       // Instant interrupt: a steering message aborts interruptible tools too.
       const preemptSignal = isInterruptibleTool(tool, toolCall.name)
         ? options.preemptSignal

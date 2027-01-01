@@ -58,6 +58,8 @@ export interface AgentTool<T extends z.ZodType = z.ZodType> extends Tool {
    * message — becomes unreachable.
    */
   timeoutMs?: number;
+  // Extra time for validated per-call deadlines; transports need the bound before parsing.
+  timeoutExtension?: { maxMs: number; forArgs(args: z.infer<T>): number };
   /**
    * Whether a mid-run steering message may preempt this tool. Defaults to
    * true, except for atomic file mutators (`edit`, `write`, …) which always

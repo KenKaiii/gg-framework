@@ -637,6 +637,9 @@ function itemsFromHistory(
           startedAt: h.tools.calls[0]?.at,
           ...(going ? {} : { endedAt: last?.at ?? 0 }),
           ...(h.tools.turnMs !== undefined ? { turnMs: h.tools.turnMs } : {}),
+          ...(h.tools.questionWaitMs !== undefined
+            ? { questionWaitMs: h.tools.questionWaitMs }
+            : {}),
         };
       }
       // Sub-agents restore as they stand now, under the ids their live updates use.

@@ -3714,6 +3714,8 @@ async function createSession(
           last !== previousMessage
             ? { conversationId: session.getState().conversationId, runId: replyRunId }
             : undefined;
+        const questionWaitMs = runProgress.questionWaitMs();
+        const timing = questionWaitMs > 0 ? { questionWaitMs } : {};
         if (completedReply && last) {
           nextSteps.remember(
             completedReply.conversationId,
@@ -3721,10 +3723,15 @@ async function createSession(
             replyRunId,
           );
           await session
-            .persistAppMarker("completed_reply", { ...completedReply, proofs: [...runProofs] })
+            .persistAppMarker("completed_reply", {
+              ...completedReply,
+              proofs: [...runProofs],
+              ...timing,
+            })
             .catch(() => {});
         }
         broadcast("run_end", {
+          ...timing,
           ...(completedReply ? { completedReply } : {}),
           ...(cancelled ? { cancelled: true } : {}),
           ...(verificationProblem ? { unverified: true } : {}),

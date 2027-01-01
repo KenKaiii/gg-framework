@@ -146,6 +146,7 @@ import {
   type LspManager,
   type ProcessManager,
 } from "../tools/index.js";
+import { autoBackgroundedId } from "../tools/bash.js";
 import { partitionToolsByTier } from "../tools/tool-tiers.js";
 import type { BackgroundProcess } from "./process-manager.js";
 import type { DebugManager } from "../tools/debug.js";
@@ -1235,6 +1236,7 @@ export class AgentSession {
       }),
       getPackageCooldownDays: () => this.settingsManager.get("packageCooldownDays"),
       getBashPath: () => this.settingsManager.get("bashPath"),
+      canReadTasks: this.isToolAllowed("task_output"),
       getCheckoutSharers: this.opts.getCheckoutSharers,
       getNetworkPolicy: () => ({
         mode: this.settingsManager.get("networkMode"),
@@ -1820,11 +1822,13 @@ export class AgentSession {
    */
   private promoteFollowUpTools(): void {
     this.wrapToPromote("spawn_agent", ["wait_agent"]);
-    this.wrapToPromote(
-      "bash",
-      ["task_output", "task_send", "task_stop"],
-      (args) => (args as { run_in_background?: unknown }).run_in_background === true,
-    );
+    this.wrapToPromote("bash", ["task_output", "task_send", "task_stop"], (result) => {
+      const text = typeof result === "string" ? result : result.content;
+      return (
+        typeof text === "string" &&
+        (text.startsWith("Background process started.\n") || autoBackgroundedId(text) !== undefined)
+      );
+    });
   }
 
   private nativeWebSearchOn(): boolean {
@@ -2200,7 +2204,7 @@ export class AgentSession {
   private wrapToPromote(
     trigger: string,
     followUps: readonly string[],
-    when: (args: unknown) => boolean = () => true,
+    when: (result: ToolExecuteResult) => boolean = () => true,
   ): void {
     const index = this.tools.findIndex((t) => t.name === trigger);
     const tool = index >= 0 ? this.tools[index] : undefined;
@@ -2209,7 +2213,7 @@ export class AgentSession {
       ...tool,
       execute: async (args, context) => {
         const result = await tool.execute(args, context);
-        if (when(args)) {
+        if (when(result)) {
           const missing = followUps.filter((name) => !this.tools.some((t) => t.name === name));
           const promoted = missing.length > 0 ? this.mcp.promote(missing) : [];
           if (promoted.length > 0) {

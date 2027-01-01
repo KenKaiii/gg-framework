@@ -1293,6 +1293,16 @@ describe("useAgentEvents", () => {
     expect(closed[1]).toHaveProperty("turnMs");
   });
 
+  it("attaches the sidecar's measured question time to the final tool block", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("run_start"));
+      hook.result.current.handleEvent(ev("tool_call_start", { toolCallId: "a", name: "ls" }));
+      hook.result.current.handleEvent(ev("run_end", { questionWaitMs: 12000 }));
+    });
+    expect(getItems().find((it) => it.kind === "tools")).toMatchObject({ questionWaitMs: 12000 });
+  });
+
   it("starts a new block for a new run even when tools came last", () => {
     const { hook, getItems } = setup();
     act(() => {

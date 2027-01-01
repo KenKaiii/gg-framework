@@ -740,6 +740,35 @@ describe.skipIf(process.platform !== "win32")("createBashTool on real Windows", 
 });
 
 describe("auto-background on the default budget", () => {
+  it("starts a standalone CI watch immediately in the background, not a second watcher", async () => {
+    const manager = new ProcessManager({ bgDir: path.join(tmpHome, "bg") });
+    const start = vi
+      .spyOn(manager, "start")
+      .mockResolvedValue({ id: "watch-id", pid: 123, logFile: "ci.log", wakeArmed: false });
+    const tool = createBashTool(tmpHome, manager);
+    const foreground = vi.spyOn(localOperations, "spawn").mockImplementation(() => {
+      throw new Error("foreground");
+    });
+    try {
+      const command = "gh run watch 123 --exit-status";
+      const ctx = { signal: new AbortController().signal, toolCallId: "watch" };
+      const result = await tool.execute({ command }, ctx);
+      expect(result).toContain("CI is not verified yet");
+      expect(result).toContain("ID: watch-id");
+      for (const args of [
+        { command, timeout: 900000 },
+        { command, run_in_background: false },
+        { command: command + " && echo done" },
+      ]) {
+        await expect(tool.execute(args, ctx)).rejects.toThrow("foreground");
+      }
+      const remote = createBashTool(tmpHome, manager, { ...localOperations });
+      await expect(remote.execute({ command }, ctx)).rejects.toThrow("foreground");
+      expect(start).toHaveBeenCalledTimes(1);
+    } finally {
+      foreground.mockRestore();
+    }
+  });
   // Prints, waits past the 400ms test budget, prints again, then exits 3 — so
   // the log must hold output from both sides of the hand-over.
   const SLOW_SCRIPT =
@@ -785,6 +814,16 @@ describe("auto-background on the default budget", () => {
     } finally {
       await shutdownAndWait(manager);
     }
+  });
+
+  it("directs unbounded foreground commands to the background before launch", async () => {
+    const bash = createBashTool(tmpHome, new ProcessManager());
+    expect(
+      await bash.execute(
+        { command: "echo unexpected", timeout: 3_600_001 },
+        { signal: new AbortController().signal, toolCallId: "large" },
+      ),
+    ).toContain("Use run_in_background");
   });
 
   it("still stops a command when the model set an explicit timeout", async () => {

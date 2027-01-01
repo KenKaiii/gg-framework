@@ -121,7 +121,7 @@ export function renderPlanModeSection(reachableTools?: readonly string[]): strin
     `- Already planning. Defer implementation until approval. Use ${researchList}; no code edits outside \`.gg/plans/\`, no mutating bash; only read-only helpers.\n` +
     `- Trace relevant code, callers and tests. For bugs, distinguish confirmed causes from hypotheses. Ask only for blocking user decisions.\n` +
     `- Write the plan to \`.gg/plans/<name>.md\`, not chat. Briefly cover goal, simplest viable approach, exact files and functions, regression risks, verification commands and expected results.\n` +
-    `- End it with a heading exactly \`## Steps\` and a flat numbered list of independently checkable actions only.\n` +
+    `- End it with a heading exactly \`## Steps\` and a flat numbered list of independently checkable actions only. Group disjoint work in one step; share final checks.\n` +
     `- Then call \`exit_plan\` with that path and stop.`
   );
 }
@@ -146,7 +146,7 @@ export async function renderApprovedPlanSection(
     `## Approved Plan\n\n` +
     `Follow this plan. File: ${approvedPlanPath}\n\n` +
     `<approved_plan>\n${planContent.trim()}\n</approved_plan>\n\n` +
-    `- Follow steps in order. If wrong or blocked, ask before deviating. Run the planned verification before finishing.` +
+    `- Follow steps in order. If wrong or blocked, ask before deviating. Batch related tests across steps, not per file. Rerun only affected checks after changes or failures. Run all planned verification before finishing.` +
     stepInstruction
   );
 }
@@ -177,7 +177,7 @@ function renderDelegationSection(toolNames: readonly string[] | undefined): stri
   if (!blocking && !async) return null;
 
   const lines = [
-    `Delegate only wide or independent work, one child per unit. Children see none of this chat: brief goal, paths, constraints, what to return. Verify reports before acting.`,
+    `Keep dependent steps local. When delegating, launch independent children together with disjoint paths, not a blocking child per step. Children see none of this chat: brief goal, constraints, paths and result. Verify reports.`,
   ];
   return `## Delegation\n\n${lines.map((line) => `- ${line}`).join("\n")}`;
 }

@@ -48,6 +48,7 @@ export type ToolsItem = {
   endedAt?: number;
   /** The turn's last block: its folded header reads "Worked for …". */
   turnMs?: number;
+  questionWaitMs?: number;
 };
 
 // Exported (type-only) so the Ken mentor hook can produce/typecheck ken + error
