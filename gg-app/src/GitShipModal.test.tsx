@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
@@ -792,6 +793,24 @@ describe("ShipButton", () => {
       expect(messageMock).not.toHaveBeenCalled();
     },
   );
+
+  it("keeps a click made as soon as the commit action appears", async () => {
+    stateMock.mockResolvedValue(status());
+    let clicked = false;
+    const clickOnFirstPaint = () => {
+      const key = document.querySelector<HTMLButtonElement>(".git-ship:enabled");
+      if (!key || clicked) return;
+      clicked = true;
+      key.click();
+    };
+    render(
+      <Profiler id="ship" onRender={clickOnFirstPaint}>
+        <ShipButton {...props()} />
+      </Profiler>,
+    );
+    await readyToCommit();
+    expect(screen.getByRole("dialog", { name: "Commit" })).toBeTruthy();
+  });
 
   it("opens the menu under the key, and a second press or Escape closes it", async () => {
     stateMock.mockResolvedValue(status());

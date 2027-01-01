@@ -638,10 +638,11 @@ export function ShipButton({
       active.current = null;
     };
   }, [revision]);
-  useEffect(() => {
+  // A passive reset can close a menu opened on the new action's first paint.
+  useLayoutEffect(() => {
     setMenu(null);
   }, [project, live, kind]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setProblem(null);
   }, [project, live]);
 
