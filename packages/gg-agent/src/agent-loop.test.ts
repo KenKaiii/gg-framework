@@ -415,6 +415,46 @@ describe("agentLoop", () => {
     }
   });
 
+  it("extends the outer tool deadline only by the validated, bounded allowance", async () => {
+    const timer = vi.spyOn(AbortSignal, "timeout");
+    try {
+      for (const [extra, expected] of [
+        [0, 300_000],
+        [600_000, 900_000],
+        [800_000, 900_000],
+      ] as const) {
+        timer.mockClear();
+        mockStream
+          .mockReturnValueOnce(
+            mockToolCallResult("probe", {
+              inputTokens: 1,
+              outputTokens: 1,
+            }) as unknown as ReturnType<typeof stream>,
+          )
+          .mockReturnValueOnce(mockOkResult("Done") as unknown as ReturnType<typeof stream>);
+        await collectLoop([{ role: "user", content: "test" }], {
+          provider: "gemini",
+          model: "test",
+          tools: [
+            {
+              name: "probe",
+              description: "probe",
+              parameters: z.object({ extra: z.number().default(extra) }),
+              timeoutExtension: {
+                maxMs: 600_000,
+                forArgs: (args) => (args as { extra: number }).extra,
+              },
+              execute: () => "ok",
+            },
+          ],
+        });
+        expect(timer).toHaveBeenCalledWith(expected);
+      }
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
   it("sums reasoning-token detail without double-counting aggregate output", async () => {
     const response = makeResponse("Done", "end_turn", {
       inputTokens: 60,

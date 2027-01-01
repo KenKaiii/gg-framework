@@ -169,6 +169,7 @@ const gifPreviewCache = new Map<string, string>();
  */
 const PREVIEW_CACHE_MAX_BYTES = 48 * 1024 * 1024;
 const previewCache = new Map<string, string>();
+const pendingPreviews = new Map<string, Promise<string>>();
 let previewCacheBytes = 0;
 
 /** The base64 preview of an image, from its base64 (`data`) or raw bytes. */
@@ -183,8 +184,18 @@ export async function cachedPreview(source: { data: string } | { raw: Buffer }):
     previewCache.set(key, hit);
     return hit;
   }
+  // A sidebar preview and the full history can be restoring the same screenshots concurrently.
+  const pending = pendingPreviews.get(key);
+  if (pending) return pending;
   const input = "data" in source ? Buffer.from(source.data, "base64") : source.raw;
-  const preview = (await downscaleForPreview(input)).toString("base64");
+  const resize = downscaleForPreview(input).then((buffer) => buffer.toString("base64"));
+  pendingPreviews.set(key, resize);
+  let preview: string;
+  try {
+    preview = await resize;
+  } finally {
+    pendingPreviews.delete(key);
+  }
   previewCache.set(key, preview);
   previewCacheBytes += preview.length;
   for (const [oldKey, old] of previewCache) {
@@ -631,7 +642,12 @@ export async function buildHistory(
     appMarkersByCount.delete(count);
     for (const marker of markers) {
       const d = marker.data;
-      if (marker.kind === "plan") {
+      if (marker.kind === "run_timing" || marker.kind === "completed_reply") {
+        const wait = d.questionWaitMs;
+        if (turnLastTools?.tools && typeof wait === "number" && Number.isFinite(wait) && wait > 0) {
+          turnLastTools.tools.questionWaitMs = wait;
+        }
+      } else if (marker.kind === "plan") {
         history.push({
           role: "assistant",
           text: "",

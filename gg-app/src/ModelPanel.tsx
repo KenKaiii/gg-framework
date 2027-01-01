@@ -3,6 +3,7 @@ import { useAnimatedHeight } from "./animated-height";
 import { useScrollEdges } from "./popover";
 import { ReasoningSlider } from "./ReasoningSlider";
 import { Icon } from "./Icon";
+import { RESTORE_PROVIDERS, useVisibleModels } from "./provider-visibility";
 import { ProviderMark } from "./ProviderMark";
 import { toggleModelFavorite, useModelFavorites } from "./model-favorites";
 import { authStatus, openUrl, setThinkingLevel, type AgentState, type ModelOption } from "./agent";
@@ -90,7 +91,6 @@ export function ModelPanel({
   modelsFailed,
   running,
   onSelectModel,
-  onCompare,
   second,
   onClose,
   compact = false,
@@ -101,11 +101,10 @@ export function ModelPanel({
   modelsFailed: boolean;
   running: boolean;
   onSelectModel: (modelId: string, options?: { confirmPaid?: boolean }) => void;
-  onCompare?: () => void;
   second: SecondAgent | null;
   onClose: () => void;
   compact?: boolean;
-  sendNext?: { editing: boolean; model?: string; clear?: () => void };
+  sendNext?: { model?: string; clear?: () => void };
 }): React.ReactElement {
   const [target, setTarget] = useState<ModelTarget>("gg");
   const [query, setQuery] = useState("");
@@ -151,10 +150,15 @@ export function ModelPanel({
   const currentId = forSecond ? second.model : (sendNext?.model ?? state?.model ?? "");
   const locked = forSecond ? second.disabled : running && !sendNext;
 
-  const tabs = useMemo(() => groupByProvider(models), [models]);
+  const visible = useVisibleModels(models);
+  const allHidden = models.length > 0 && !visible.length;
+  useEffect(() => {
+    if (pendingPaid && !visible.some((m) => m.id === pendingPaid.id)) setPendingPaid(null);
+  }, [visible, pendingPaid]);
+  const tabs = useMemo(() => groupByProvider(visible), [visible]);
   const starred = useMemo(
-    () => models.filter((model) => favorites.includes(model.id)),
-    [models, favorites],
+    () => visible.filter((model) => favorites.includes(model.id)),
+    [visible, favorites],
   );
   const restingTab =
     tabs.find((group) => group.models.some((model) => model.id === currentId))?.key ??
@@ -185,7 +189,7 @@ export function ModelPanel({
     }
     // A search looks across every provider; otherwise the list is the chosen tab.
     const listed = query.trim()
-      ? searchModels(models, query)
+      ? searchModels(visible, query)
       : shownTab === FAVORITES_TAB
         ? [{ key: FAVORITES_TAB, provider: "", label: "Favourites", models: starred }]
         : tabs.filter((group) => group.key === shownTab);
@@ -224,7 +228,7 @@ export function ModelPanel({
       });
     }
     return out;
-  }, [forSecond, models, query, second, state?.model, shownTab, starred, tabs]);
+  }, [forSecond, models, visible, query, second, state?.model, shownTab, starred, tabs]);
 
   const flat = useMemo(() => groups.flatMap((group) => group.options), [groups]);
   const searching = query.trim() !== "";
@@ -351,9 +355,7 @@ export function ModelPanel({
       {sendNext && !pendingPaid && (
         <div className="deck-prow">
           <p className="deck-note">
-            <strong>Send next:</strong>{" "}
-            {sendNext.editing ? "Change the model" : "Choose a model to queue this draft"} for one
-            turn only.
+            <strong>Send next:</strong> Change the model for one turn only.
           </p>
           {sendNext.clear && (
             <button type="button" className="key key-sm" onClick={sendNext.clear}>
@@ -369,6 +371,7 @@ export function ModelPanel({
               <button
                 type="button"
                 className="key key-sm target-key"
+                data-dust="off"
                 role="radio"
                 aria-checked={target === "gg"}
                 onClick={() => {
@@ -382,6 +385,7 @@ export function ModelPanel({
               <button
                 type="button"
                 className="key key-sm target-key"
+                data-dust="off"
                 role="radio"
                 aria-checked={target === "second"}
                 title={
@@ -471,7 +475,6 @@ export function ModelPanel({
             <button
               type="button"
               className="model-tab"
-              data-dust=""
               role="tab"
               aria-selected={!searching && shownTab === FAVORITES_TAB}
               aria-controls={listId}
@@ -487,7 +490,6 @@ export function ModelPanel({
               key={group.key}
               type="button"
               className="model-tab"
-              data-dust=""
               role="tab"
               aria-selected={!searching && shownTab === group.key}
               aria-controls={listId}
@@ -506,7 +508,12 @@ export function ModelPanel({
           ))}
         </div>
       )}
-      {showList && (
+      {showList && allHidden && (
+        <p className="deck-note" role="status">
+          {RESTORE_PROVIDERS}
+        </p>
+      )}
+      {showList && !allHidden && (
         <label className="deck-field model-search">
           <Icon name="search" size={15} />
           <input
@@ -520,7 +527,7 @@ export function ModelPanel({
             aria-label="Search models"
             autoComplete="off"
             spellCheck={false}
-            placeholder={`Search ${models.length} models`}
+            placeholder={`Search ${visible.length} models`}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -559,8 +566,7 @@ export function ModelPanel({
                 </div>
                 {group.options.map((option) => {
                   const i = index++;
-                  const current =
-                    option.id === FOLLOW_ID ? Boolean(second?.following) : option.id === currentId;
+                  const current = i === selectedIndex;
                   const starredRow = favorites.includes(option.id);
                   return (
                     <div
@@ -571,7 +577,7 @@ export function ModelPanel({
                       role="option"
                       aria-selected={i === activeIndex}
                       aria-disabled={option.disabled || locked || undefined}
-                      data-current={current || undefined}
+                      aria-current={current || undefined}
                       onMouseMove={() => setActive(i)}
                       onClick={() => choose(option)}
                     >
@@ -594,6 +600,7 @@ export function ModelPanel({
                         {searching || option.hint ? (option.hint ?? option.provider) : ""}
                       </span>
                       <span className="opt-end">{contextLabel(option.contextWindow)}</span>
+                      {current && <Icon name="check" size={12} />}
                       {/* Pointer only: inside an option it can't be a button. ⌘D / Ctrl+D stars from the keyboard. */}
                       <span
                         className="opt-star"
@@ -616,7 +623,7 @@ export function ModelPanel({
               </div>
             ),
           )}
-          {searching && flat.length === 0 && (
+          {searching && !allHidden && flat.length === 0 && (
             <p className="deck-note">
               No model matches &ldquo;{query}&rdquo;. Try a provider name, like &ldquo;grok&rdquo;.
             </p>
@@ -638,11 +645,6 @@ export function ModelPanel({
             });
           }}
         />
-      )}
-      {onCompare && !forSecond && !pendingPaid && (
-        <button type="button" className="key key-sm" onClick={onCompare}>
-          Compare proofs
-        </button>
       )}
       {thinkingError && !forSecond && (
         <p className="deck-note" role="alert">

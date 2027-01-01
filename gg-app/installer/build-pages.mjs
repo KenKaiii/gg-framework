@@ -50,7 +50,17 @@ const style = `<style>
   .sidebar {
     width: 164px;
     height: 100vh;
-    background: var(--sky) url("${face}") center / 100% auto no-repeat;
+    display: grid;
+    place-items: center;
+    background: var(--canvas);
+    color: var(--ink);
+  }
+  .sidebar::before {
+    content: "";
+    width: 120px;
+    height: 120px;
+    border-radius: 22.5%;
+    background: var(--sky) url("${face}") center / cover no-repeat;
     color: var(--ink);
   }
   .header .yaa { width: 54px; height: 54px; top: 2px; right: 12px; }

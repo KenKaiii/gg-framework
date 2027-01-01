@@ -63,3 +63,22 @@ it("parks direct children, suspends their effects and replaces only the live con
   window.dispatchEvent(new Event("chunk"));
   expect(events).toHaveBeenCalledTimes(2);
 });
+
+it("detaches the chat during Play and resumes the same row with the latest content", () => {
+  const attach = vi.fn();
+  const handlers = { attach, onScroll: vi.fn(), onWheel: vi.fn() };
+  const show = (suspended: boolean, text: string) => (
+    <TranscriptPool {...handlers} active={1} parked={[]} suspended={suspended}>
+      <p>{text}</p>
+    </TranscriptPool>
+  );
+  const page = render(show(false, "Before"));
+  const row = page.getByText("Before");
+  const host = row.parentElement;
+  page.rerender(show(true, "Hidden"));
+  expect(attach).toHaveBeenLastCalledWith(null);
+  expect(page.container.querySelector(".transcript")).toBeNull();
+  page.rerender(show(false, "After"));
+  expect(attach).toHaveBeenLastCalledWith(host);
+  expect(page.getByText("After")).toBe(row);
+});

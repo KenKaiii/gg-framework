@@ -3,13 +3,11 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
 } from "react";
-import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 
 /** The shortcut modifier as drawn on a key hint, and as aria-keyshortcuts names it. */
@@ -19,9 +17,8 @@ export function modKey(): { glyph: string; aria: string } {
     : { glyph: "Ctrl+", aria: "Control" };
 }
 
-// The same list owns the field and its key, even when the key moves to the narrow title row.
-export const SearchSlot = createContext<{
-  slot: HTMLElement | null;
+// Cmd/Ctrl+K reveals the list before focusing its field.
+export const SidebarSearch = createContext<{
   reveal: (() => void) | null;
 } | null>(null);
 
@@ -47,14 +44,19 @@ export function SideTop({
   onQuery,
 }: SideTopProps): React.ReactElement {
   const mod = modKey();
-  const shell = useContext(SearchSlot);
-  const fieldId = useId();
+  const shell = useContext(SidebarSearch);
   const searchRef = useRef<HTMLInputElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const expanded = !shell || open || query !== "";
   const reveal = shell?.reveal;
   const show = useCallback(() => {
+    if (
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== searchRef.current
+    ) {
+      previousFocus.current = document.activeElement;
+    }
     reveal?.();
     setOpen(true);
     if (!reveal) searchRef.current?.focus({ preventScroll: true });
@@ -62,7 +64,8 @@ export function SideTop({
   const dismiss = (): void => {
     if (query) onQuery("");
     setOpen(false);
-    button.current?.focus({ preventScroll: true });
+    searchRef.current?.blur();
+    previousFocus.current?.focus({ preventScroll: true });
   };
   // Wait for both the list and the field to lose inert, not for the slide to finish.
   useLayoutEffect(() => {
@@ -84,8 +87,7 @@ export function SideTop({
     // Blur runs on pointer-down: folding then would move the row before its click lands.
     const outside = (e: Event): void => {
       if (!(e.target instanceof Node)) return;
-      if (button.current?.contains(e.target) || searchRef.current?.labels?.[0]?.contains(e.target))
-        return;
+      if (searchRef.current?.labels?.[0]?.contains(e.target)) return;
       setOpen(false);
     };
     window.addEventListener("click", outside, true);
@@ -93,25 +95,7 @@ export function SideTop({
   }, [shell, open, query]);
   return (
     <>
-      {shell?.slot &&
-        createPortal(
-          <button
-            ref={button}
-            type="button"
-            className="ghost"
-            aria-label={searchLabel}
-            title={`${searchLabel} (${mod.glyph}K)`}
-            aria-keyshortcuts={`${mod.aria}+K`}
-            aria-controls={fieldId}
-            aria-expanded={expanded && !reveal}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={open && !reveal ? dismiss : show}
-          >
-            <Icon name="find" />
-          </button>,
-          shell.slot,
-        )}
-      <div className="side-top" id={fieldId} inert={!expanded} aria-hidden={!expanded}>
+      <div className="side-top" inert={!expanded} aria-hidden={!expanded}>
         {onNew && (
           <button
             type="button"

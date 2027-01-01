@@ -282,9 +282,11 @@ export interface AppMarkerPayload extends RecordedPosition {
     | "shell"
     /** The conversation opened somewhere new for its branch; `data` carries { text }. */
     | "checkout"
-    /** A PR card; `data` carries { owner, repo, number, url, after? }. */
     | "completed_reply"
+    // Wait time for a run without a shareable Code reply.
+    | "run_timing"
     | "turn_review"
+    /** A PR card; `data` carries { owner, repo, number, url, after? }. */
     | "pr_card"
     /** The user stopped a run; `data` carries { source } (esc, button, goal_pause, live_preview). */
     | "run_stopped"
@@ -1847,6 +1849,7 @@ export class SessionManager {
             kind === "shell" ||
             kind === "checkout" ||
             kind === "completed_reply" ||
+            kind === "run_timing" ||
             kind === "turn_review" ||
             kind === "pr_card" ||
             kind === "run_stopped" ||

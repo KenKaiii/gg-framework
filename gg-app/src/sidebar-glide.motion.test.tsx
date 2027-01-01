@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, render } from "@testing-library/react";
 import { useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FoldGroup } from "./FoldGroup";
 import { useSidebarGlide } from "./sidebar-glide";
 
@@ -122,6 +122,19 @@ describe("sidebar glide with folds and exits", () => {
     expect(ghost.style.top).toBe(`${ROW}px`);
     expect(ghost.style.width).toBe("200px");
     expect(glided()[0].keyframes[0].transform).toBe(`translateY(${ROW}px)`);
+  });
+
+  it("skips unchanged row boxes but measures a same-height reorder", () => {
+    const { container, rerender } = render(<List rows={["a", "b"]} />);
+    const first = container.querySelector('[data-glide="a"]')!;
+    const read = vi.spyOn(first, "getBoundingClientRect");
+    rerender(<List rows={["a", "b"]} />);
+    expect(read).not.toHaveBeenCalled();
+    rerender(<List rows={["b", "a"]} />);
+    expect(read).toHaveBeenCalled();
+    expect(glided().find(({ el }) => el === first)?.keyframes[0].transform).toBe(
+      `translateY(${-ROW}px)`,
+    );
   });
 
   it("glides at once when nothing left", () => {

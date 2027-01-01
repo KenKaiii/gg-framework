@@ -138,6 +138,19 @@ describe("SettingsScreen", () => {
     expect(waiting()).toBe(false);
   });
 
+  it("waits on return even after visiting a tab with no holds", async () => {
+    await renderScreen({ initialTab: "remote" });
+    await screen.findByRole("button", { name: "Show code" });
+    const panel = screen.getByRole("tabpanel");
+    fireEvent.click(screen.getByRole("tab", { name: "Phone" }));
+    expect(screen.getByRole("tabpanel")).toBe(panel);
+    fireEvent.click(screen.getByRole("tab", { name: "MCP" }));
+    vi.mocked(getPhoneStatus).mockImplementationOnce(() => new Promise(() => {}));
+    fireEvent.click(screen.getByRole("tab", { name: "Phone" }));
+    expect(waiting()).toBe(true);
+    expect(screen.getByRole("tabpanel").getAttribute("aria-busy")).toBe("true");
+  });
+
   it("never holds a page that has nothing to load", async () => {
     await renderScreen({ initialTab: "remote" });
     fireEvent.click(screen.getByRole("tab", { name: "MCP" }));
@@ -180,4 +193,19 @@ describe("SettingsScreen", () => {
 
     expect(onClose).toHaveBeenCalledOnce();
   });
+});
+
+it("keeps desktop Back visible and filtered tabs reachable by keyboard", async () => {
+  const navSlot = render(<aside />).getByRole("complementary");
+  const { onClose } = await renderScreen({ navSlot });
+  expect(navSlot.querySelector(".side-foot")).toBeNull();
+  const input = screen.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "ollama" } });
+  expect(screen.getByRole("tab", { name: "AI Providers" }).tabIndex).toBe(0);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(heading()).toBe("AI Providers");
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.getAllByRole("tab")).toHaveLength(5);
+  fireEvent.click(screen.getByText("Back"));
+  expect(onClose).toHaveBeenCalledOnce();
 });

@@ -1,18 +1,20 @@
 // @vitest-environment jsdom
+import { softieContext } from "./softie-test-context";
 import { act, cleanup, render } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const ticks = vi.hoisted(() => ({ subscribe: vi.fn(() => () => {}) }));
+const ticks = vi.hoisted(() => ({ subscribe: vi.fn(() => () => {}), moving: true }));
 vi.mock("./studio-ticker", () => ({
   subscribeTick: ticks.subscribe,
-  studioMotionAllowed: () => true,
+  studioMotionAllowed: () => ticks.moving,
 }));
 
 import { CritterMark, dotLookFor } from "./CritterMark";
 import { StatusGlyph } from "./StatusGlyph";
 
 const ctx = {
+  ...softieContext(),
   setTransform: vi.fn(),
   scale: vi.fn(),
   translate: vi.fn(),
@@ -30,6 +32,7 @@ const ctx = {
 };
 
 beforeEach(() => {
+  ticks.moving = true;
   ticks.subscribe.mockClear();
   ctx.fillRect.mockClear();
   ctx.arc.mockClear();
@@ -65,12 +68,12 @@ describe("CritterMark", () => {
       expect(["sky", "steel", "peri"]).not.toContain(dotLookFor(id, "sky").tint);
   });
 
-  it("draws its dot creature, standing still but glinting while its project is idle", () => {
+  it("draws its Softie, standing still but glinting while its project is idle", () => {
     const { container } = render(<CritterMark critter="fox" size={18} walking={false} />);
     const cv = container.querySelector("canvas");
     expect(cv?.getAttribute("aria-hidden")).toBe("true");
     expect(cv?.hasAttribute("data-walk")).toBe(false);
-    // jsdom has no Path2D, so the body's mask is empty: the frame is still laid out.
+    expect(ctx.drawImage).toHaveBeenCalled();
     expect(ctx.scale).toHaveBeenCalledWith(18 / 32, 18 / 32);
     // It ticks for its glint; the body only moves while walking.
     expect(ticks.subscribe).toHaveBeenCalledTimes(1);
@@ -96,48 +99,54 @@ describe("CritterMark", () => {
 });
 
 describe("StatusGlyph", () => {
+  it("reserves a blank cell when idle", () => {
+    const { container } = render(<StatusGlyph status="idle" />);
+    expect(container.querySelector(".g-mark")?.childNodes).toHaveLength(0);
+    expect(ticks.subscribe).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ["ask", "?"],
-    ["idle", ""],
-  ] as const)("shows %s as %s", (status, ch) => {
-    const { container } = render(<StatusGlyph status={status} />);
-    expect(container.querySelector(".g")?.textContent).toBe(ch);
+    ["ask", "chat-dots"],
+    ["plan", "list"],
+    ["limited", "warn"],
+    ["ok", "checked"],
+    ["bad", "cross"],
+    ["stop", "stop"],
+  ] as const)("shows %s with the %s icon in the same cell", (status, icon) => {
+    const { container } = render(<StatusGlyph status={status} size={10} />);
+    const symbol = container.querySelector(`.g svg.ui-icon[data-icon="${icon}"]`);
+    expect(symbol?.getAttribute("height")).toBe("10");
+    expect(symbol?.getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector(".g")?.textContent).toBe("");
     expect(container.querySelector("canvas")).toBeNull();
     expect(ticks.subscribe).not.toHaveBeenCalled();
   });
 
-  it("draws done as the set's check, not the tall ✓ glyph", () => {
-    const { container } = render(<StatusGlyph status="ok" />);
-    expect(container.querySelector('.g svg.ui-icon[data-icon="check"]')).not.toBeNull();
-    expect(container.querySelector(".g")?.textContent).toBe("");
-  });
-
-  // Regression: × was a text glyph, off the check's line and size.
-  it.each(["bad", "stop"] as const)("draws %s as a × the size of the check", (status) => {
-    const { container } = render(<StatusGlyph status={status} size={10} />);
-    const cross = container.querySelector('.g svg.ui-icon[data-icon="cross"]');
-    expect(cross?.getAttribute("height")).toBe(
-      render(<StatusGlyph status="ok" size={10} />)
-        .container.querySelector('svg[data-icon="check"]')
-        ?.getAttribute("height"),
-    );
-    expect(cross?.getAttribute("height")).toBe("10");
-    expect(container.querySelector(".g")?.textContent).toBe("");
-  });
-
-  it.each([
-    ["plan", "list"],
-    ["limited", "warn"],
-  ] as const)("draws %s as the %s icon", (status, icon) => {
-    const { container } = render(<StatusGlyph status={status} />);
-    expect(container.querySelector(`.g svg.ui-icon[data-icon="${icon}"]`)).not.toBeNull();
-  });
-
-  it("turns a dashed ring while working", () => {
-    const { container } = render(<StatusGlyph status="run" />);
+  it.each([10, 12, 14])("turns one arc on a quiet track at %ipx", (size) => {
+    const { container } = render(<StatusGlyph status="run" size={size} />);
     expect(container.querySelector("canvas.ring")).not.toBeNull();
     expect(ticks.subscribe).toHaveBeenCalledTimes(1);
+    const [paint] = ticks.subscribe.mock.calls[0] as unknown as [(t: number) => void];
+    const at = (seconds: number) => {
+      ctx.arc.mockClear();
+      paint(seconds);
+      expect(ctx.arc.mock.calls[0]?.slice(3, 5)).toEqual([0, 2 * Math.PI]);
+      return ctx.arc.mock.calls[2]?.[3];
+    };
+    expect(at(0.3) - at(0)).toBeCloseTo(Math.PI / 2);
   });
+
+  it.each(["ring", "dots", "wave"] as const)(
+    "settles the %s without a ticker under reduced motion",
+    (activity) => {
+      ticks.moving = false;
+      const { container } = render(<StatusGlyph status="run" activity={activity} label />);
+      expect(container.querySelector(`canvas.${activity}`)).toBeTruthy();
+      expect(ctx.arc).toHaveBeenCalled();
+      expect(ticks.subscribe).not.toHaveBeenCalled();
+      expect(container.querySelector(".sr-only")?.textContent).toBe("Working");
+    },
+  );
 
   // Regression: after WebKit's graphics process restarted, working rows had no ring until their status changed.
   it("keeps its ring when the graphics process restarts", () => {
@@ -197,13 +206,13 @@ describe("StatusGlyph changes", () => {
       const { container, rerender } = render(<StatusGlyph status="ok" />);
       expect(container.querySelector(".g-out")).toBeNull();
       rerender(<StatusGlyph status="ask" />);
-      expect(container.querySelector('.g-out svg[data-icon="check"]')).not.toBeNull();
-      expect(container.querySelector(".g-in")?.textContent).toBe("?");
+      expect(container.querySelector('.g-out svg[data-icon="checked"]')).not.toBeNull();
+      expect(container.querySelector('.g-in svg[data-icon="chat-dots"]')).not.toBeNull();
       act(() => {
         vi.advanceTimersByTime(400);
       });
       expect(container.querySelector(".g-out")).toBeNull();
-      expect(container.querySelector(".g")?.textContent).toBe("?");
+      expect(container.querySelector('.g svg[data-icon="chat-dots"]')).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }

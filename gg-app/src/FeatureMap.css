@@ -23,10 +23,9 @@
   /* Bottom level with the message box (.deck's bottom margin). */
   margin: 0 var(--space-4) var(--space-5);
   border-radius: var(--radius-card);
-  /* A quiet field that falls off toward the edges, so the eye stays on the wiring. */
   background:
-    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, rgb(0 0 0 / 0.22)),
-    rgb(0 0 0 / 0.2);
+    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, var(--well)), var(--thread-card);
+  color: var(--text);
   overflow: hidden;
   cursor: grab;
   touch-action: none;
@@ -34,11 +33,6 @@
   -webkit-user-select: none;
   user-select: none;
   outline: none;
-}
-:root[data-theme="light"] .fm-stage {
-  background:
-    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, rgb(10 20 40 / 0.06)),
-    rgb(255 255 255 / 0.5);
 }
 .fm-stage:focus-visible {
   box-shadow: inset 0 0 0 2px var(--bright);
@@ -133,7 +127,7 @@
   outline-offset: 2px;
 }
 
-/* The status column inside a box, two cells wide (StatusGlyph): ? keeps the heat when it breaks. */
+/* The status column inside a box, two cells wide (StatusGlyph): the reply bubble keeps the heat when it breaks. */
 .fm-g {
   display: inline-flex;
   align-items: center;

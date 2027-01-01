@@ -14,6 +14,7 @@ import { CloseGuardHost } from "./CloseGuardHost";
 import { HoldToQuit } from "./HoldToQuit";
 import { tagPlatform } from "./platform";
 import { installColorScheme } from "./color-scheme";
+import { installAppearance } from "./appearance";
 import { parseMode } from "./whatsnew-content";
 import { installMotionAttribute } from "./window-motion";
 import { fadeSetupPage } from "./setup-fade";
@@ -53,6 +54,7 @@ if (document.documentElement.classList.contains("platform-macos")) installTitleB
 // <html data-theme> picks the light or dark token set (App.css); set it before
 // the first paint so a light window never flashes dark.
 installColorScheme();
+installAppearance();
 // Known before the first screen paints, so the home view's version label never pops in.
 void loadAppVersion().catch(() => {});
 

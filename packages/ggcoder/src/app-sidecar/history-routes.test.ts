@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parsePlayBubble, restoredGifPreview, restoredWorkerRows } from "./history-routes.js";
 
 const spawn = {
@@ -289,6 +289,22 @@ describe("/history image previews", () => {
     });
   }
 
+  it("shares a screenshot resize between simultaneous preview and history reads", async () => {
+    const image = await import("@kenkaiiii/gg-engine/internal/utils/image.js");
+    const resize = vi.spyOn(image, "downscaleForPreview");
+    try {
+      const data = (await png(820, { r: 63, g: 75, b: 91 })).toString("base64");
+      const content = [{ type: "image", mediaType: "image/png", data }];
+      const messages = [{ role: "tool", content: [{ toolCallId: "capture", content }] }];
+      const [first, second] = await Promise.all([getHistory(messages), getHistory(messages)]);
+      expect(first).toContain("data:image/png;base64,");
+      expect(second).toBe(first);
+      expect(resize).toHaveBeenCalledTimes(1);
+    } finally {
+      resize.mockRestore();
+    }
+  });
+
   it("sends the same rows, in order, as resizing each image one by one", async () => {
     // Regression for the concurrent + cached restore: output must not change.
     const { downscaleForPreview } = await import("@kenkaiiii/gg-engine/internal/utils/image.js");
@@ -521,6 +537,45 @@ describe("parsePlayBubble", () => {
 });
 
 describe("/history tool blocks", () => {
+  it("restores measured question time only on its completed turn", async () => {
+    const { buildHistory } = await import("./history-routes.js");
+    const messages = ["a", "b", "c"].flatMap((id) => [
+      { role: "user", content: "run" },
+      {
+        role: "assistant",
+        content: [{ type: "tool_call", id, name: "bash", args: { command: "ls" } }],
+      },
+      { role: "tool", content: [{ toolCallId: id, content: "ok" }] },
+      { role: "assistant", content: [{ type: "text", text: "Done" }] },
+    ]);
+    const history = await buildHistory({
+      getMessages: () => messages,
+      getMessageTime: (msg: (typeof messages)[number]) => 1000 * (1 + messages.indexOf(msg)),
+      getKenTurns: () => [],
+      getAutopilotMarkers: () => [],
+      getAppMarkers: () => [
+        {
+          version: 1,
+          kind: "completed_reply",
+          afterMessageCount: 4,
+          data: { questionWaitMs: 2000 },
+        },
+        {
+          version: 1,
+          kind: "run_timing",
+          afterMessageCount: 8,
+          data: { questionWaitMs: 1500 },
+        },
+      ],
+      loadCustomCommands: async () => [],
+    } as unknown as Parameters<typeof buildHistory>[0]);
+    expect(history.filter((r) => r.tools).map((r) => r.tools?.questionWaitMs)).toEqual([
+      2000,
+      1500,
+      undefined,
+    ]);
+    expect(history.some((r) => r.completedReply)).toBe(false);
+  });
   it("restores only answered ask_user cards from the matching saved tool results", async () => {
     const { buildHistory } = await import("./history-routes.js");
     const { formatAskResult } = await import("@kenkaiiii/gg-engine/internal/core/ask-user.js");

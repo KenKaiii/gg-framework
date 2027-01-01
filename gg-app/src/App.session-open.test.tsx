@@ -401,6 +401,44 @@ describe("opening a session", () => {
     expect(await screen.findByText("Restored preview", { selector: ".user-msg" })).toBeTruthy();
   });
 
+  it("pins a newly revealed line in its commit, before resize delivery", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    openSession((command) =>
+      command === "agent_history" ? { history: [row("Read this")] } : undefined,
+    );
+    const emit = sessionEvents();
+    render(<App />);
+    const first = await screen.findByText("Read this", { selector: ".user-msg" });
+    const chat = first.closest<HTMLElement>(".transcript")!;
+    act(() => {
+      emit({ type: "run_start", data: {} });
+      emit({ type: "text_delta", data: { text: "First words. " } });
+    });
+    await waitFor(() => expect(chat.textContent).toContain("First words."));
+    Object.defineProperties(chat, {
+      scrollHeight: { get: () => (chat.textContent?.includes("wrapped") ? 926 : 900) },
+      clientHeight: { value: 900 },
+      scrollTo: { value: () => (chat.scrollTop = chat.scrollHeight - chat.clientHeight) },
+    });
+    const gaps: number[] = [];
+    const observer = new MutationObserver(() => {
+      if (chat.textContent?.includes("wrapped"))
+        gaps.push(chat.scrollHeight - chat.clientHeight - chat.scrollTop);
+    });
+    observer.observe(chat, { childList: true, characterData: true, subtree: true });
+    onTestFinished(() => observer.disconnect());
+    act(() => emit({ type: "text_delta", data: { text: "A wrapped line. " } }));
+    await waitFor(() => expect(chat.textContent).toContain("A wrapped line."));
+    expect(gaps[0]).toBe(0);
+  });
+
   it("does not replace a live reply when a slow preview arrives", async () => {
     let preview!: () => void;
     openSession((command) => {
@@ -1032,6 +1070,46 @@ describe("while a session switch lands", () => {
   }
   const sidebarRow = (title: string): HTMLElement =>
     document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+
+  it("shows history immediately when the preview misses and skips a cached hover read", async () => {
+    const boot = await import("./boot");
+    const motion = await import("./transcript-motion");
+    const hold = vi.spyOn(motion, "revealWhenSettled");
+    const preview = vi.spyOn(agent, "previewHistory").mockResolvedValue(null);
+    let path = "/s/a1.jsonl";
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        path = (args as { sessionPath: string }).sessionPath;
+        return null;
+      }
+      if (command === "agent_state") return { ...state, cwd: "/p/alpha", sessionPath: path };
+      if (command === "agent_history") return { history: [row(path)] };
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByText(path, { selector: ".user-msg" });
+    boot.markAppReady();
+    onTestFinished(boot.resetAppReadyForTests);
+    hold.mockClear();
+    preview.mockClear();
+    fireEvent.click(sidebarRow("Alpha two"));
+    await screen.findByText("/s/a2.jsonl", { selector: ".user-msg" });
+    expect(hold).not.toHaveBeenCalled();
+    expect(preview).toHaveBeenCalledWith("/s/a2.jsonl", "/p/alpha");
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerEnter(sidebarRow("Alpha one"));
+      act(() => void vi.advanceTimersByTime(100));
+      fireEvent.pointerEnter(sidebarRow("Beta work"));
+      fireEvent.pointerLeave(sidebarRow("Beta work"));
+      act(() => void vi.advanceTimersByTime(100));
+      expect(preview).toHaveBeenCalledTimes(1);
+      fireEvent.focus(sidebarRow("Beta work"));
+      expect(preview).toHaveBeenLastCalledWith("/s/b1.jsonl", "/p/beta");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("keeps reply controls mounted through preview, load and a return to the same session", async () => {
     let path = "/actions/a1.jsonl";
@@ -2138,6 +2216,7 @@ describe("while a session switch lands", () => {
       render(<App />);
       await screen.findByText(chip, { selector: ".command-shimmer" });
       expect(head().title).toBe("Login audit");
+      await waitFor(() => expect(resume).toBeTypeOf("function"));
       await act(async () => resume());
       expect(head()).toEqual({ folder: "beta", title: "Login audit" });
       expect(document.body.textContent).not.toContain("Hidden instructions");
@@ -2368,6 +2447,7 @@ describe("while a session switch lands", () => {
     const view = render(<App />);
     await waitFor(() => expect(sidebarRow("Beta work")).not.toBeNull());
     fireEvent.pointerEnter(sidebarRow("Beta work"));
+    await waitFor(() => expect(releaseBeta).toBeTypeOf("function"));
     fireEvent.focus(sidebarRow("Alpha two"));
     await waitFor(() => expect(warm).toHaveBeenCalledWith(["Alpha answer"], expect.any(Function)));
     const cancelled = warm.mock.lastCall![1]!;
@@ -2380,6 +2460,48 @@ describe("while a session switch lands", () => {
     await waitFor(() => expect(warm).toHaveBeenCalledWith(["Beta answer"], expect.any(Function)));
     view.unmount();
     expect(warm.mock.lastCall![1]!()).toBe(true);
+  });
+
+  it("keeps the original rows and focused draft when B answers after A → B → A", async () => {
+    let path = "/return/a1.jsonl";
+    let finish!: () => void;
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        path = (args as { sessionPath: string }).sessionPath;
+        return null;
+      }
+      if (command === "agent_state") return { ...state, sessionPath: path, cwd: "/p/alpha" };
+      if (command === "agent_history_preview")
+        return { history: [row((args as { path: string }).path)] };
+      if (command === "agent_history")
+        return path === "/return/a2.jsonl"
+          ? new Promise((resolve) => {
+              finish = () => resolve({ history: [row("Late B")] });
+            })
+          : { history: [row(path)] };
+      return undefined;
+    }, "/return");
+    render(<App />);
+    await waitFor(() =>
+      expect(document.querySelector(".deck-rail")?.hasAttribute("inert")).toBe(false),
+    );
+    const original = await screen.findByText(path, { selector: ".user-msg" });
+    const draft = screen.getByRole<HTMLTextAreaElement>("combobox");
+    draft.focus();
+    fireEvent.change(draft, { target: { value: "Read here" } });
+    fireEvent.click(sidebarRow("Alpha two"));
+    await waitFor(() => expect(finish).toBeTypeOf("function"));
+    await act(async () => {
+      fireEvent.click(sidebarRow("Alpha one"));
+    });
+    expect(path).toBe("/return/a1.jsonl");
+    expect(original.isConnected).toBe(true);
+    await act(async () => finish());
+    expect(screen.getByText(path, { selector: ".user-msg" })).toBe(original);
+    expect(screen.queryByText("Late B")).toBeNull();
+    expect(sidebarRow("Alpha one").getAttribute("aria-current")).toBe("true");
+    expect(draft.value).toBe("Read here");
+    expect(document.activeElement).toBe(draft);
   });
 
   it("ignores a superseded session's state landing after a newer click", async () => {

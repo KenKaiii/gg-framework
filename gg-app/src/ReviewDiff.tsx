@@ -3,7 +3,6 @@ import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
 import { Skeleton } from "./Skeleton";
 import { highlightLines } from "./rehype-code-lines";
-import "highlight.js/styles/github-dark.css";
 
 interface Line {
   kind: "add" | "del" | "context" | "hunk" | "meta";

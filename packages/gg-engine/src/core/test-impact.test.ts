@@ -51,6 +51,35 @@ afterEach(async () => {
 });
 
 describe("TestImpactIndex", () => {
+  it("combines overlapping shell edits once per package, preserving distinct tests", async () => {
+    await put("app/package.json", JSON.stringify({ devDependencies: { jest: "^30" } }));
+    await put("app/b.test.ts", `import { run } from "../pkg/src/service.js";`);
+    const index = new TestImpactIndex(root);
+    const files = await Promise.all(
+      ["util.ts", "service.ts"].map(async (name) => {
+        const file = path.join(root, "pkg/src", name);
+        return { file, content: await fs.readFile(file, "utf8") };
+      }),
+    );
+    const note = await index.noteAfterWrites(files);
+    expect(note.match(/npx vitest run/g)).toHaveLength(1);
+    expect(note).toContain("cd pkg && npx vitest run src/util.test.ts test/handler.test.ts");
+    expect(note).toContain("cd app && npx jest b.test.ts");
+    expect(await index.noteAfterWrites(files)).toBe("");
+  });
+
+  it("does not widen a group of targeted checks into a full suite", async () => {
+    const files = ["a", "b", "c"];
+    for (const file of files) {
+      await put(`pkg/${file}.ts`, "export const id=1;");
+      for (let i = 0; i < 15; i++) await put(`pkg/${file}-${i}.test.ts`, `import "./${file}";`);
+    }
+    const impact = await new TestImpactIndex(root).impactFor(files.map((f) => `pkg/${f}.ts`));
+    expect(impact.commands).toHaveLength(3);
+    expect(impact.commands.every(isVerificationCommand)).toBe(true);
+    expect(impact.commands.join(" ").match(/\.test\.ts/g)).toHaveLength(45);
+  });
+
   it("finds tests reaching a file through other files, with a command running exactly those", async () => {
     const impact = await new TestImpactIndex(root).impactFor(["pkg/src/util.ts"]);
     expect(impact.tests).toEqual(["pkg/src/util.test.ts", "pkg/test/handler.test.ts"]);

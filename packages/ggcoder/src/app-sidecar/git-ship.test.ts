@@ -507,9 +507,8 @@ it("reviews staged and untracked files before the first commit, with exact added
   expect(files[2].patch).toContain("+last\n\\ No newline at end of file");
 });
 
-it("uses only hardened Git for automatic snapshots, review and workspace comparisons", async () => {
+it("uses only hardened Git for automatic snapshots and review", async () => {
   const { snapshotChanges, finishReview } = await import("./workspace-activity.js");
-  const { workspacePatch } = await import("./workspace-runs.js");
   const userGit = vi.spyOn(branches, "runUserGit");
   try {
     const before = await snapshotChanges(repo);
@@ -518,7 +517,6 @@ it("uses only hardened Git for automatic snapshots, review and workspace compari
       count: 1,
     });
     expect((await gitReview(repo, "all")).files).toHaveLength(1);
-    expect(await workspacePatch(repo, "HEAD")).toMatchObject({ files: 1 });
     expect(userGit).not.toHaveBeenCalled();
   } finally {
     userGit.mockRestore();

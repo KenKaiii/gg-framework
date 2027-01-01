@@ -16,7 +16,7 @@ export function critterById(id: string): CritterDef {
   return found;
 }
 
-/** The critter that leads a popover row or header, as a silhouette. Decorative. */
+/** The critter that leads a popover row or header. Decorative. */
 export function PopCritter({
   critter,
   pose,
@@ -32,6 +32,7 @@ export function PopCritter({
         critter={critter.id}
         size={size}
         walking={pose === "busy"}
+        resting={pose === "waiting" ? "asleep" : pose === "down" ? "failed" : "idle"}
         alpha={pose === "down" ? 0.42 : pose === "waiting" ? 0.62 : 1}
       />
     </span>

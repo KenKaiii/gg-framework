@@ -6,20 +6,32 @@ import "../../src/App.css";
 import { onAppReady } from "../../src/boot";
 import { installMotionAttribute } from "../../src/window-motion";
 
-const size = new URLSearchParams(location.search).get("size");
+import { installAppearance, DEFAULT_LOOK } from "../../src/appearance";
+import { installResizeQuiet } from "../../src/resize-quiet";
+import { installColorScheme } from "../../src/color-scheme";
+import { tagPlatform } from "../../src/platform";
+import { TURN_PAGE } from "../../src/transcript-window";
+import { Dropdown } from "../../src/Dropdown";
+
+const params = new URLSearchParams(location.search);
+const size = params.get("size");
+const scene = params.get("scene");
 const count = size === "long" ? 112 : size === "medium" ? 40 : 12;
 const cwd = "/fictional/bench";
+const git = params.has("git");
+if (params.has("lists")) localStorage.setItem("gg-sidebar-depth", JSON.stringify({ [cwd]: 100 }));
 const session = (id: string) => ({
   id,
   path: `/sessions/${id}.jsonl`,
   preview: `${id} work`,
   lastActiveDisplay: "now",
-  lastActiveMs: Date.now(),
+  lastActiveMs: Date.now() - (id.startsWith("Archive") ? 86400000 : 0),
   messageCount: count,
 });
 let target = { mode: "code", cwd, sessionPath: session("Alpha").path };
 let active = "Alpha";
 const calls: Record<string, number> = {};
+let lastReply: { path: string; time: number } | undefined;
 const question = (id: string, i: number) => `${id} question ${i}`;
 function history(id: string) {
   return Array.from({ length: count }, (_, i) => ({
@@ -46,13 +58,66 @@ bridge.override = (command, payload) => {
     case "agent_state":
       return {
         ...target,
+        ...(git && { isGitRepo: true, gitBranch: "main", gitDirtyFileCount: 199 }),
         provider: "anthropic",
         model: "fixture-model",
         contextWindow: 200000,
         running: false,
       };
+    case "agent_git_ship_state":
+      if (!git) return undefined;
+      return {
+        state: {
+          branch: "main",
+          defaultBranch: "main",
+          hasRemote: false,
+          upstream: null,
+          ahead: 0,
+          behind: 0,
+          changes: 199,
+          gh: false,
+          pr: null,
+        },
+        action: { kind: "commit", label: "Commit", target: "main", reason: null, canBranch: true },
+        locked: null,
+      };
+    case "agent_git_overview":
+      return {
+        changes: Array.from({ length: 199 }, (_, i) => ({
+          path: `src/item${i}.ts`,
+          status: "M",
+          added: 3,
+          removed: 1,
+        })),
+        pulls: null,
+        issues: null,
+      };
+    case "agent_git_branches":
+      return {
+        current: "main",
+        locked: null,
+        sharedWith: null,
+        branches: Array.from({ length: 199 }, (_, i) => ({
+          name: i ? `topic${i}` : "main",
+          current: !i,
+          updatedAt: Date.now(),
+          worktree: null,
+        })),
+      };
     case "agent_commands":
-      return { commands: [] };
+      return {
+        commands: scene ? [{ name: "help", description: "Fixture help", aliases: [] }] : [],
+      };
+    case "agent_files":
+      return { files: [{ name: "example.ts", path: "src/example.ts" }] };
+    case "agent_stream_watch":
+      return { source: null, owner: null, watching: false };
+    case "agent_keep_awake_get":
+      return { enabled: false };
+    case "permissions_status":
+      return { applicable: false, granted: false };
+    case "plugin:window|set_theme":
+      return null;
     case "agent_skills":
       return { skills: [] };
     case "agent_play_state":
@@ -61,26 +126,42 @@ bridge.override = (command, payload) => {
       return { providers: [], localConnected: true };
     case "agent_projects":
       return {
-        projects: [
-          {
-            name: "bench",
-            path: cwd,
-            lastActiveMs: Date.now(),
-            lastActiveDisplay: "now",
-            sources: ["ggcoder"],
-          },
-        ],
+        projects: (scene ? ["bench", "other"] : ["bench"]).map((name) => ({
+          name,
+          path: `/fictional/${name}`,
+          lastActiveMs: Date.now(),
+          lastActiveDisplay: "now",
+          sources: ["ggcoder"],
+        })),
       };
     case "agent_sessions":
       return {
         sessions:
           (payload as { cwd: string }).cwd === cwd
-            ? [session("Alpha"), session("Beta"), session("Gamma")]
+            ? [
+                session("Alpha"),
+                session("Beta"),
+                session("Gamma"),
+                ...(params.has("lists")
+                  ? Array.from({ length: 97 }, (_, i) => session(`Archive${i}`))
+                  : []),
+              ]
             : [],
         hasMore: false,
       };
-    case "agent_history":
-      return { history: history(active) };
+    case "agent_history": {
+      const id = active;
+      const path = target.sessionPath;
+      const reply = () => {
+        const result = { history: id === "New" ? [] : history(id) };
+        lastReply = { path, time: performance.now() };
+        return result;
+      };
+      const delay = Number(params.get("replyDelay"));
+      return delay > 0
+        ? new Promise((resolve) => setTimeout(() => resolve(reply()), delay))
+        : reply();
+    }
     case "agent_history_preview": {
       const id = (payload as { path: string }).path.split("/").pop()!.split(".")[0];
       // The first hover answers after the next selection.
@@ -92,7 +173,12 @@ bridge.override = (command, payload) => {
       return windows();
     case "select_project": {
       const { mode, cwd, sessionPath } = payload as typeof target;
-      active = mode === "chat" ? "Chat" : (sessionPath?.split("/").pop()?.split(".")[0] ?? "Alpha");
+      active =
+        mode === "chat"
+          ? "Chat"
+          : mode === "motion"
+            ? "Motion"
+            : (sessionPath?.split("/").pop()?.split(".")[0] ?? "New");
       target = { mode, cwd, sessionPath: sessionPath ?? session(active).path };
       return emit("window-sessions", windows());
     }
@@ -108,9 +194,43 @@ document.addEventListener(
   },
   true,
 );
+let burstId = 0;
 const bench = {
+  nextBurst() {
+    const id = ++burstId;
+    const first = `Burst${id}`;
+    const chunks = [first + " began. ", "A longer sentence. ".repeat(24), "Next ", `word${id}. `];
+    return {
+      first,
+      full: chunks.join("").trim(),
+      async send() {
+        await bridge.emit({ type: "run_start", data: {} });
+        for (let i = 0; i < 5; i++) {
+          const toolCallId = `${id}-${i}`;
+          await bridge.emit({
+            type: "tool_call_start",
+            data: { toolCallId, name: "read", args: { path: `src/item${i}.ts` } },
+          });
+          await bridge.emit({
+            type: "tool_call_end",
+            data: { toolCallId, result: "ok", isError: false },
+          });
+        }
+        for (const [i, text] of chunks.entries()) {
+          if (i) await new Promise((resolve) => setTimeout(resolve, i === 2 ? 90 : 12));
+          await bridge.emit({ type: "text_delta", data: { text } });
+        }
+      },
+    };
+  },
   calls,
   inputTimes,
+  get lastReply() {
+    return lastReply;
+  },
+  get target() {
+    return target;
+  },
   ready: 0,
   async roundTrip() {
     const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -165,16 +285,27 @@ const bench = {
       replaced_rows: nodes.filter((node) => !node.isConnected).length,
     };
   },
-  complete(id: string) {
+  complete(id: string, live?: string) {
     const rows = document.querySelectorAll(".transcript .user-msg");
+    const replies = document.querySelectorAll(".transcript .assistant-msg");
+    const mounted = Math.min(count, TURN_PAGE * 2);
     return (
       active === id &&
-      rows.length === count / 2 &&
-      Array.from(rows).every((el, i) => el.textContent === question(id, 2 * i)) &&
-      document.querySelectorAll(".transcript .hljs-keyword").length === count / 4 &&
-      document.querySelector(".transcript")?.textContent?.includes(`${id} reply ${count - 1}`) &&
+      rows.length === mounted / 2 &&
+      Array.from(rows).every((el, i) => el.textContent === question(id, count - mounted + 2 * i)) &&
+      document.querySelectorAll(".transcript .hljs-keyword").length === mounted / 4 &&
+      replies.length === mounted / 2 + Number(live !== undefined) &&
+      Array.from(replies).every((el, i) => {
+        if (i === mounted / 2) return el.textContent?.trim() === live;
+        const n = count - mounted + 2 * i + 1;
+        const text = el.textContent ?? "";
+        return (
+          text.includes(`${id} reply ${n}.`) &&
+          text.includes(n % 4 === 3 ? `const answer = ${n};` : "A second paragraph.")
+        );
+      }) &&
       !!document.querySelector(
-        `.rail [aria-label="${id === "Chat" ? "Chat" : "Code"}"][aria-current]`,
+        `.rail [aria-label="${id === "Chat" || id === "Motion" ? id : "Code"}"][aria-current]`,
       )
     );
   },
@@ -191,4 +322,36 @@ onAppReady(() => {
 document.getElementById("boot")?.remove();
 document.documentElement.removeAttribute("data-booting");
 installMotionAttribute();
-createRoot(document.getElementById("root")!).render(<App />);
+// Leave the original switch reference unchanged. Scene runs use the workspace boot path.
+if (scene) {
+  tagPlatform();
+  installResizeQuiet();
+  installColorScheme();
+  localStorage.setItem(
+    "gg.appearance",
+    JSON.stringify(
+      scene === "plain"
+        ? { ...DEFAULT_LOOK, motion: false }
+        : { ...DEFAULT_LOOK, wallpaper: "glade" },
+    ),
+  );
+  installAppearance();
+}
+createRoot(document.getElementById("root")!).render(
+  <>
+    <App />
+    {params.has("dropdown") && (
+      <div style={{ position: "fixed", left: 100, top: 100, zIndex: 9999 }}>
+        <Dropdown
+          label="Fixture choice"
+          options={[
+            { value: "1", label: "One" },
+            { value: "2", label: "Two" },
+          ]}
+          value="1"
+          onChange={() => {}}
+        />
+      </div>
+    )}
+  </>,
+);

@@ -8,7 +8,6 @@ import {
   openPermissionsSettings,
   type PermissionsStatus,
 } from "./agent";
-import { setColorSchemePref, useColorSchemePref, type ColorSchemePref } from "./color-scheme";
 import { setHomeBackgroundEnabled, useHomeBackgroundEnabled } from "./home-background";
 import { useKeepAwake } from "./KeepAwakeButton";
 import { isNotificationsEnabled, setNotificationsEnabled } from "./notifications";
@@ -18,6 +17,7 @@ import { Field, Pill, SetRow, SetSection, SetWide, Switch, Val } from "./setting
 import { toast } from "./toast";
 import type { UpdateInfo } from "./update";
 import { UpdateDots } from "./UpdateDots";
+import { AppearanceButton } from "./AppearanceButton";
 
 export type GeneralUpdates = Pick<
   UpdateInfo,
@@ -100,39 +100,6 @@ export function UpdatesSection({
   );
 }
 
-const LOOKS: readonly (readonly [ColorSchemePref, string])[] = [
-  ["light", "Light"],
-  ["dark", "Dark"],
-  ["auto", "Auto"],
-];
-
-/** Light, dark or auto, as tiny sketches of each (the mockup's picture choices). */
-export function AppearanceThumbs(): React.ReactElement {
-  const pref = useColorSchemePref();
-  return (
-    <div className="cs-thumbs" role="radiogroup" aria-label="Appearance">
-      {LOOKS.map(([id, name]) => (
-        <button
-          key={id}
-          type="button"
-          role="radio"
-          className="cs-thumb"
-          data-look={id}
-          aria-checked={pref === id}
-          aria-label={name}
-          title={name}
-          onClick={() => setColorSchemePref(id)}
-        >
-          <i />
-          <i />
-          <i />
-          <i />
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Sound, notifications and Home's animation, each saved on this computer as it's switched. */
 export function EffectsSection(): React.ReactElement {
   const [sound, setSound] = useState(isSoundEnabled);
@@ -196,9 +163,7 @@ export function FullDiskAccessRow({ granted }: { readonly granted: boolean }): R
   return (
     <SetRow name="Full Disk Access" desc="Lets your agent read files anywhere on this Mac">
       {granted ? (
-        <Val glyph={"✓"} tone="ok">
-          Granted
-        </Val>
+        <Val tone="ok">Granted</Val>
       ) : (
         <Pill onClick={() => void openPermissionsSettings()}>{"Grant access…"}</Pill>
       )}
@@ -285,8 +250,8 @@ export function GeneralPage({
   return (
     <>
       <SetSection title="Window">
-        <SetRow name="Appearance" desc="Light or dark. Auto follows your computer's setting">
-          <AppearanceThumbs />
+        <SetRow name="Backgrounds and themes" desc="Choose a wallpaper and color palette">
+          <AppearanceButton />
         </SetRow>
       </SetSection>
       <EffectsSection />

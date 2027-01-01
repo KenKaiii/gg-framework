@@ -147,7 +147,6 @@ export function AppPreview({
   toolsHost = null,
   tabs = null,
   onClose,
-  onCompare,
   onPick,
   notes,
 }: {
@@ -165,7 +164,6 @@ export function AppPreview({
   /** The side panel's tab row, over everything else. */
   tabs?: React.ReactNode;
   onClose: () => void;
-  onCompare?: () => void;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
   const { phase, open } = preview;
@@ -210,24 +208,11 @@ export function AppPreview({
           preview={preview}
           short={short}
           toolsTarget={headTarget}
-          compareKey={
-            onCompare && (
-              <button
-                type="button"
-                className="key key-sm key-icon"
-                aria-label="Compare proofs"
-                title="Compare proofs"
-                onClick={onCompare}
-              >
-                <Icon name="diff" />
-              </button>
-            )
-          }
           onPick={onPick}
           notes={notes}
         />
       ) : (
-        <EmptyState preview={preview} project={project} onClose={onClose} onCompare={onCompare} />
+        <EmptyState preview={preview} project={project} onClose={onClose} />
       )}
     </section>
   );
@@ -283,9 +268,7 @@ function EmptyState({
   preview,
   project,
   onClose,
-  onCompare,
 }: {
-  onCompare?: () => void;
   preview: Preview;
   project: string;
   onClose: () => void;
@@ -365,16 +348,7 @@ function EmptyState({
           </p>
         )}
         {extra}
-        {(actions || onCompare) && (
-          <div className="pv-acts">
-            {actions}
-            {onCompare && (
-              <button type="button" className="key" onClick={onCompare}>
-                Compare proofs
-              </button>
-            )}
-          </div>
-        )}
+        {actions && <div className="pv-acts">{actions}</div>}
       </div>
     </div>
   );
@@ -384,7 +358,6 @@ function LiveView({
   preview,
   short,
   toolsTarget,
-  compareKey,
   onPick,
   notes,
 }: {
@@ -393,7 +366,6 @@ function LiveView({
   short: boolean;
   /** Where the tools go: a row of their own, the title row, or nowhere (panel closed). */
   toolsTarget: HeadTarget;
-  compareKey?: React.ReactNode;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
   const { pages, status, marks, updates } = preview;
@@ -685,7 +657,6 @@ function LiveView({
       >
         <Icon name="cursor" />
       </button>
-      {compareKey}
       {pages.length > 1 && (
         <button
           type="button"

@@ -465,17 +465,20 @@ button.sp-row {
   height: var(--title-row);
   padding-inline: var(--space-4);
   min-width: 0;
-  container: open-tabs / inline-size;
 }
+
+/* Size the tools against the space left after the window controls. */
 .open-track {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   min-width: 0;
-  height: 30px;
+  height: var(--head-key-size);
+  container: open-track / inline-size;
 }
 .studio-win[data-workspace] .open-track .sp-tabs {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   height: 100%;
   padding: 0;
@@ -484,99 +487,125 @@ button.sp-row {
 .open-track .sp-tablist {
   height: 100%;
   padding: 0;
-  gap: var(--space-1);
-  background: transparent;
+  border-radius: var(--radius-pill);
+  background: var(--head-key);
   color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 .open-track .sp-tabs .key.sp-tab,
 .studio .open-track > .ghost {
-  height: 100%;
-  padding-inline: var(--space-2);
-  border-radius: var(--radius-button);
+  height: var(--head-key-size);
+  padding: 0;
+  gap: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: transparent;
   color: var(--text-secondary);
-  font-size: var(--fs-base);
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
+.studio .open-track > .ghost {
+  width: var(--head-key-size);
+  justify-content: center;
+  background: var(--head-key);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+/* Give each tool a stable slot, independent of selection and incoming counts. */
+.open-track .sp-tabs .key.sp-tab {
+  flex: 0 1 auto;
+  width: var(--icon-slot, var(--label-slot, 8em));
+  min-width: var(--head-key-size);
+  transition: background-color var(--t-fast);
+}
 .open-track .sp-tabs .key.sp-tab[aria-selected="true"] {
-  background: transparent;
+  background: var(--head-selected);
+  color: var(--bright);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.open-track .sp-tabs .key.sp-tab:hover:not(:disabled, [aria-selected="true"]) {
+  background: var(--wash);
   color: var(--bright);
 }
-.open-track .sp-tab::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  width: min(72px, 75%);
-  height: var(--space-1);
-  border-radius: var(--radius-pill);
-  background: currentColor;
-  opacity: 0;
-  transition: opacity var(--t-fast);
-}
-.open-track .sp-tab[aria-selected="true"]::after {
-  opacity: 1;
-}
-.open-track .sp-tab .ui-icon,
-.open-track .sp-tab-n {
+.sp-tool-icon {
+  position: relative;
+  display: inline-flex;
   flex: none;
 }
+.sp-tool-icon .lk-dot {
+  position: absolute;
+  right: -3px;
+  top: -1px;
+  box-shadow: 0 0 0 1px var(--head-key);
+}
 .open-track .sp-tab-n {
+  flex: none;
+  order: 1;
   padding-inline: var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: var(--wash-strong);
-  color: var(--text-secondary);
+  color: var(--bright);
   font-size: var(--fs-xs);
   line-height: var(--space-8);
 }
-/* Share the space by label, never by the changing count or selection. */
-@container open-tabs (720px < width <= 1160px) {
+.open-track .sp-tab[aria-selected="true"] .sp-tab-n {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+}
+.open-track .sp-tab-n[data-large] {
+  padding-inline: 1px;
+}
+.open-track .sp-tab-label {
+  display: var(--tool-label, block);
+}
+#side-panel-pulls {
+  --label-slot: 11.5em;
+}
+#side-panel-app {
+  --label-slot: 5em;
+}
+@container open-track (max-width: 700px) {
   #side-panel-pulls {
-    flex-grow: 1.6;
+    --label-slot: 7em;
   }
-  .sp-tablist:has(:nth-child(6)) #side-panel-app {
-    flex-grow: 0.65;
+  #side-panel-agent {
+    --label-slot: 5em;
   }
-}
-@container open-tabs (max-width: 900px) {
-  .sp-tablist:has(:nth-child(6)) .sp-tab .ui-icon {
-    display: none;
-  }
-}
-@container open-tabs (max-width: 720px) {
-  .sp-tablist:has(:nth-child(6))
-    :is(#side-panel-changes, #side-panel-branches, #side-panel-issues) {
-    flex-grow: 1.3;
-  }
-  .sp-tablist:has(:nth-child(6)) :is(#side-panel-app, #side-panel-agent) {
-    flex-grow: 0.65;
-  }
-  .open-track .sp-tab-n {
-    padding-inline: 0;
-    background: transparent;
-    color: var(--text-dim);
-  }
-  .open-track .sp-tablist:has(:nth-child(5)) .key.sp-tab {
-    padding-inline: var(--space-1);
-    font-size: var(--fs-sm);
-    gap: var(--space-1);
-  }
-  .sp-tablist:has(:nth-child(5)) .sp-tab .ui-icon,
   .sp-tab[data-compact-label] .sp-tab-label {
     display: none;
   }
-  .sp-tab[data-compact-label]::before {
+  .sp-tab[data-compact-label]::after {
     content: attr(data-compact-label);
+    display: var(--tool-label, block);
   }
 }
-@container open-tabs (max-width: 500px) {
-  .sp-tablist:has(:nth-child(6)) .sp-tab-n[data-large],
-  .sp-tablist:has(:nth-child(3)) .sp-tab .ui-icon {
+/* Seven tools in Code, four or five without preview or GitHub, up to three in Play. */
+@container open-track (max-width: 328px) {
+  .sp-tablist {
+    --icon-slot: 4.75em;
+    --tool-label: none;
+  }
+}
+@container open-track (max-width: 410px) {
+  .sp-tablist:has(> :nth-child(4)) {
+    --icon-slot: 4.75em;
+    --tool-label: none;
+  }
+}
+@container open-track (max-width: 580px) {
+  .sp-tablist:has(> :nth-child(7)) {
+    --icon-slot: 3.75em;
+    --tool-label: none;
+  }
+}
+@container open-track (290px < width <= 580px) {
+  .sp-tablist:has(> :nth-child(7)) :is(#side-panel-pulls, #side-panel-issues, #side-panel-map) {
+    --icon-slot: 4.75em;
+    flex-shrink: 0;
+  }
+}
+@container open-track (max-width: 290px) {
+  .sp-tablist:has(> :nth-child(7)) .sp-tab-n {
     display: none;
-  }
-}
-@container open-tabs (max-width: 380px) {
-  .open-track .sp-tabs .key.sp-tab {
-    font-size: var(--fs-sm);
-    gap: var(--space-1);
   }
 }
 .expand-mark {
@@ -593,6 +622,9 @@ button.sp-row {
 .studio-win[data-workspace] .git-pane > .sp-tools:not(.git-pager) {
   height: 48px;
   padding-inline: var(--space-6);
+}
+.studio-win[data-workspace] .git-pane > .sp-tools > .sp-meta {
+  padding-left: 0;
 }
 .studio-win[data-workspace] .git-pane .pv-tools {
   gap: var(--space-4);
@@ -612,10 +644,16 @@ button.sp-row {
   color: inherit;
   font-weight: 600;
 }
+/* The fixed row height keeps the scroll range exact before distant files are painted. */
+.studio-win[data-workspace] .git-pane .review-content > .sp-list > li,
+.studio-win[data-workspace] .git-pane .branch-picker > .sp-list > li:not(:has(.sp-row-detail)) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: 30px;
+}
 .studio-win[data-workspace] .git-pane .sp-row {
   height: 30px;
   gap: var(--space-4);
-  padding-inline: var(--space-7);
+  padding-inline: var(--space-6);
 }
 
 /* The header and note editor stay put. The list or diff owns scrolling. */
@@ -646,8 +684,7 @@ button.sp-row {
 .review-tools,
 .review-scopes,
 .tour-foot,
-.tour-foot span,
-.review-note-head label {
+.tour-foot span {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -728,6 +765,12 @@ button.sp-row {
   flex: 1 1 auto;
   overflow: auto;
   overscroll-behavior: contain;
+}
+/* Fade a partial row, but leave the last row and its focus ring clear at the end. */
+.git-pane :is(.review-content, .sp-body):has(> .sp-list) {
+  padding-bottom: var(--space-6);
+  scroll-padding-bottom: var(--space-6);
+  mask-image: linear-gradient(to bottom, var(--text) calc(100% - var(--space-6)), transparent);
 }
 .review-content > :is(.key, .merge-impact, section, [role="alert"]:not(.review-info)) {
   margin: var(--space-4) var(--space-6);
@@ -853,18 +896,6 @@ button.sp-row {
   color: var(--text);
   box-shadow: inset 2px 0 var(--line-ink);
 }
-.git-review .review-line :is(.hljs-comment, .hljs-code, .hljs-formula) {
-  color: var(--text-secondary);
-}
-:root[data-theme="dark"] .review-line .hljs-section {
-  color: var(--info);
-}
-:root[data-theme="light"]
-  .git-review
-  .review-line
-  :is(.hljs-keyword, .hljs-title, .hljs-type, .hljs-doctag, .hljs-variable.language_) {
-  color: var(--error);
-}
 button.review-line {
   cursor: pointer;
 }
@@ -881,19 +912,13 @@ button.review-line[aria-pressed="true"] {
   color: var(--bright);
 }
 .deck.review-editor {
-  margin: var(--space-4) var(--space-6) var(--space-2);
+  margin: var(--space-4) var(--space-6) 0;
 }
 .deck.review-editor .inputrow:not(.is-multiline) {
   padding-left: var(--space-5);
 }
 .deck.review-editor .input {
   max-height: min(16vh, 8em);
-}
-.deck.review-editor .review-note-head {
-  margin-bottom: 0;
-  height: auto;
-  white-space: normal;
-  overflow: visible;
 }
 .review-notes {
   display: flex;
@@ -908,12 +933,11 @@ button.review-line[aria-pressed="true"] {
   margin-bottom: var(--space-3);
   flex-wrap: wrap;
 }
-.review-note-head label,
 .review-note-head strong {
   font-weight: 500;
   color: var(--text);
 }
-.review-note-head > span {
+.review-editor .deck-rail > span {
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }

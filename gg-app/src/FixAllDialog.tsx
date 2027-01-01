@@ -207,10 +207,9 @@ export function FixAllBoxLine({ line }: { line: TallyLine }): React.ReactElement
   return (
     <span className="fixes-box-line">
       {line.map((seg, j) =>
-        seg.ring ? (
-          // The working mark, two cells wide, as the map's boxes carry it.
+        seg.status ? (
           <span key={j} className="fm-g">
-            <StatusGlyph status="run" size={12} />
+            <StatusGlyph status={seg.status} size={12} />
           </span>
         ) : (
           <span key={j} data-ink={seg.ink}>

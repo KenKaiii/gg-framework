@@ -19,6 +19,7 @@ import {
   windowLabel,
   type DiscoveredProject,
   type RecentSession,
+  type SessionPage,
   type SessionStatus,
   type WindowSession,
   type WindowSessionMode,
@@ -916,7 +917,9 @@ export function continuedSidebar(
     for (const project of out)
       for (const row of project.sessions) if (row.path) row.key = firstFile(row.path, continued);
   }
-  return out;
+  // An empty project is a New session button. Don't offer it while the page is pending.
+  const loaded = new Set([...sessions.keys()].map(norm));
+  return out.filter((project) => project.sessions.length > 0 || loaded.has(project.path));
 }
 
 function continuedReports(
@@ -930,6 +933,39 @@ function continuedReports(
     live: windows.map((w) => atLatestFile(w, continued)),
     held: background.map((b) => atLatestFile(b, continued)),
     done: settled.map((x) => ({ ...x, session: atLatestFile(x.session, continued) })),
+  };
+}
+
+// Publish fast pages together, without waiting for the slowest project on disk.
+function readProjectPages(
+  projects: readonly DiscoveredProject[],
+  options: (path: string) => { limit: number; query?: string },
+  publish: (pages: ReadonlyMap<string, SessionPage>) => void,
+): () => void {
+  let cancelled = false;
+  let remaining = projects.length;
+  let batch = new Map<string, SessionPage>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    publish(batch);
+    batch = new Map();
+  };
+  if (!remaining) flush();
+  for (const { path } of projects) {
+    void listSessionPage(path, options(path))
+      .catch(() => ({ sessions: [], hasMore: false }))
+      .then((page) => {
+        if (cancelled) return;
+        batch.set(path, page);
+        if (--remaining === 0) flush();
+        else timer ??= setTimeout(flush, 64);
+      });
+  }
+  return () => {
+    cancelled = true;
+    clearTimeout(timer);
   };
 }
 
@@ -975,29 +1011,33 @@ export function useSidebarProjects(
 
   useEffect(() => {
     let cancelled = false;
+    let cancelPages: (() => void) | undefined;
     void (async () => {
       try {
         const projects = await listProjects();
-        const top = sidebarProjectList(projects, pinnedProjects);
-        const pages = await Promise.all(
-          top.map(
-            async (p) =>
-              [
-                p.path,
-                await listSessionPage(p.path, {
-                  limit: prefetchLimit(depths, p.path),
-                }).catch(() => ({
-                  sessions: [],
-                  hasMore: false,
-                })),
-              ] as const,
-          ),
-        );
         if (cancelled) return;
-        const entries = pages.map(([path, page]) => [path, page.sessions] as const);
-        const known = new Set(entries.flatMap(([, list]) => list.map((s) => sessionKey(s.path))));
-        const more = new Set(pages.filter(([, page]) => page.hasMore).map(([path]) => norm(path)));
-        setLists({ projects, sessions: new Map(entries), known, more });
+        const top = sidebarProjectList(projects, pinnedProjects);
+        cancelPages = readProjectPages(
+          top,
+          (path) => ({ limit: prefetchLimit(depths, path) }),
+          (pages) => {
+            setLists((prev) => {
+              const sessions = new Map<string, RecentSession[]>();
+              const known = new Set<string>();
+              const more = new Set<string>();
+              for (const { path } of top) {
+                const page = pages.get(path);
+                // A refresh keeps the last rows until their replacement arrives.
+                const rows = page?.sessions ?? prev?.sessions.get(path);
+                if (!rows) continue;
+                sessions.set(path, rows);
+                for (const row of rows) known.add(sessionKey(row.path));
+                if (page?.hasMore ?? prev?.more.has(norm(path))) more.add(norm(path));
+              }
+              return { projects, sessions, known, more };
+            });
+          },
+        );
       } catch {
         if (!cancelled)
           setLists(
@@ -1008,6 +1048,7 @@ export function useSidebarProjects(
     })();
     return () => {
       cancelled = true;
+      cancelPages?.();
     };
     // A pinned project from further down the list needs its sessions fetched.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1146,31 +1187,24 @@ function useProjectSearch(
   const q = query.trim().toLowerCase();
   useEffect(() => {
     if (!q || !projects) return;
-    let cancelled = false;
+    let cancelPages: (() => void) | undefined;
     const timer = setTimeout(() => {
-      const lower = q;
       const targets = sidebarProjectList(projects, pinnedProjects).filter(
-        (p) => !p.name.toLowerCase().includes(lower),
+        (p) => !p.name.toLowerCase().includes(q),
       );
-      void Promise.all(
-        targets.map(
-          async (p) =>
-            [
-              p.path,
-              (
-                await listSessionPage(p.path, { limit: SEARCH_RESULTS, query: q }).catch(() => ({
-                  sessions: [] as RecentSession[],
-                }))
-              ).sessions,
-            ] as const,
-        ),
-      ).then((entries) => {
-        if (!cancelled) setFound({ query: q, results: new Map(entries) });
-      });
+      const results = new Map<string, RecentSession[]>();
+      cancelPages = readProjectPages(
+        targets,
+        () => ({ limit: SEARCH_RESULTS, query: q }),
+        (pages) => {
+          for (const [path, page] of pages) results.set(path, page.sessions);
+          setFound({ query: q, results: new Map(results) });
+        },
+      );
     }, SEARCH_DEBOUNCE_MS);
     return () => {
-      cancelled = true;
       clearTimeout(timer);
+      cancelPages?.();
     };
   }, [q, projects, pinnedProjects]);
   return q && found?.query === q ? found.results : null;

@@ -276,9 +276,7 @@ import {
   handlePlayRoutes,
   type PlayRoutesDeps,
 } from "./app-sidecar/play-routes.js";
-import type { WorkspaceRunSide } from "@kenkaiiii/gg-protocol";
 import { createNextSteps, parseNextSteps, prepareNextWorkers } from "./app-sidecar/next-steps.js";
-import { createWorkspaceRuns, newSide, workspaceEvidence } from "./app-sidecar/workspace-runs.js";
 import { handleWorkspaceRoutes } from "./app-sidecar/workspace-routes.js";
 import {
   buildHistory,
@@ -336,6 +334,10 @@ import { syncMcpServerAcross } from "./app-sidecar/mcp-sync.js";
 import type { SessionRouteContext } from "./app-sidecar/route-context.js";
 import { PrCardQueue, prRefFromUrl } from "./app-sidecar/pr-card.js";
 import { createHfPullManager } from "./app-sidecar/hf-pull-manager.js";
+import {
+  createProviderTools,
+  handleProviderToolRoutes,
+} from "./app-sidecar/provider-tools-routes.js";
 import { keepAwake } from "./app-sidecar/keep-awake.js";
 import { AUTOMATION_PROVENANCE, createAutopilotRunner } from "./app-sidecar/autopilot-runner.js";
 import {
@@ -768,7 +770,6 @@ async function main(): Promise<void> {
     const ctx = sessions.get(id);
     if (!ctx) return;
     sessions.delete(id);
-    workspaceRuns.forget(id);
     holds.forget(id);
     log("INFO", "app-sidecar", "session disposed", { id });
     await ctx.dispose().catch(() => {});
@@ -830,12 +831,7 @@ async function main(): Promise<void> {
     return found && { cwd: found.cwd, sessionPath: found.path };
   }, getIssueReport);
 
-  async function launchWorker(
-    side: WorkspaceRunSide,
-    cwd: string,
-    prompt: string,
-    signal: AbortSignal,
-  ) {
+  async function launchNextWorker(cwd: string, model: string, prompt: string) {
     const worker = await openSession({
       mode: "code",
       chatAgent: parseChatAgentId(undefined),
@@ -843,20 +839,15 @@ async function main(): Promise<void> {
     });
     let detachedWorker = false;
     try {
-      if (signal.aborted) return;
-      if (!worker.codeProject) throw new Error("Not a Code worker");
-      await worker.compare(side, prompt, signal, () => (detachedWorker = detachSession(worker.id)));
-      return lastAssistantText(worker.session.getMessages());
+      return await worker.runNextWorker(
+        model,
+        prompt,
+        () => (detachedWorker = detachSession(worker.id)),
+      );
     } finally {
       if (!detachedWorker) await closeSession(worker.id);
     }
   }
-  const workspaceRuns = createWorkspaceRuns({
-    worktreesRoot,
-    launch: async (...args) => {
-      await launchWorker(...args);
-    },
-  });
 
   // A Fix all run's own worktree and background session (fix-all-launch.ts).
   launchFixAll = createFixAllLauncher({
@@ -1328,6 +1319,7 @@ async function main(): Promise<void> {
     }
     handleRequest(req, res);
   });
+  const providerTools = createProviderTools();
   function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
     const url = req.url ?? "/";
     const method = req.method ?? "GET";
@@ -1544,6 +1536,7 @@ async function main(): Promise<void> {
     }
 
     // Play's team, requests and the Lead's folder are app-wide.
+    if (handleProviderToolRoutes(providerTools, res, url, method)) return;
     if (handlePlayRoutes(playRoutes, req, res, url, method)) return;
     if (method === "GET" && url === "/run-status") {
       void runStatuses().then(
@@ -1575,7 +1568,7 @@ async function main(): Promise<void> {
         {
           origin: async () => (current() ? getGitHubRepoSlug(ctx.cwd) : null),
           launch: async (investigationId, text) => {
-            if (!(await ctx.comparisonModel(model)) || !current())
+            if (!(await ctx.modelAvailable(model)) || !current())
               throw new Error("Unavailable model");
             const worker = await openSession({
               mode: "code",
@@ -1634,17 +1627,10 @@ async function main(): Promise<void> {
             busy: () => ctx.isBusy() || ctx.awaitsUser() || !!ctx.session.getQueuedCount(),
             here: ctx.runNextHere,
             prepare: async () => {
-              if (!(await ctx.comparisonModel(model))) throw new Error("Unavailable model");
-              return prepareNextWorkers(cwd, worktreesRoot, async (dir, branch, prompt) => {
-                const side = newSide(model, branch);
-                side.cwd = dir;
-                const answer = await launchWorker(side, dir, prompt, new AbortController().signal);
-                return (
-                  !side.error &&
-                  side.status === "running" &&
-                  answer?.trim().split("\n").at(-1) === "STEP_COMPLETE"
-                );
-              });
+              if (!(await ctx.modelAvailable(model))) throw new Error("Unavailable model");
+              return prepareNextWorkers(cwd, worktreesRoot, (dir, _branch, prompt) =>
+                launchNextWorker(dir, model, prompt),
+              );
             },
           });
           json(res, 200, result);
@@ -1654,31 +1640,6 @@ async function main(): Promise<void> {
           });
         }
       });
-      return;
-    }
-    if (url === "/workspace-runs" && method === "POST") {
-      if (req.headers["x-gg-session"] !== ctx.id || !holds.holders(ctx.id).window) {
-        json(res, 403, { error: "A desktop window is required." });
-        return;
-      }
-      workspaceRuns.handle(
-        {
-          id: ctx.id,
-          cwd: ctx.cwd,
-          current: (conversationId) =>
-            sessions.get(ctx.id) === ctx &&
-            holds.holders(ctx.id).window &&
-            ctx.session.getState().conversationId === conversationId,
-          supported:
-            ctx.codeProject &&
-            !ctx.playChannelId &&
-            !ctx.playPrompt &&
-            !livePreview.isPreviewSession(ctx.id),
-          validate: ctx.comparisonModel,
-        },
-        req,
-        res,
-      );
       return;
     }
     if (handleLivePreviewRoutes(livePreview, ctx, req, res, url, method)) return;
@@ -1848,13 +1809,8 @@ interface WorkspaceSession extends SessionContext {
   nextSteps: ReturnType<typeof createNextSteps>;
   runNextHere: (text: string) => void;
   codeProject: boolean;
-  comparisonModel: (id: string) => Promise<boolean>;
-  compare: (
-    side: WorkspaceRunSide,
-    prompt: string,
-    signal: AbortSignal,
-    detach: () => boolean,
-  ) => Promise<void>;
+  modelAvailable: (id: string) => Promise<boolean>;
+  runNextWorker: (model: string, text: string, detach: () => boolean) => Promise<boolean>;
 }
 
 async function createSession(
@@ -3035,8 +2991,6 @@ async function createSession(
   session.eventBus.on("tool_call_update", (d) => broadcast("tool_call_update", d));
   session.eventBus.on("checkpoint", () => unsavedResults.clear());
   const runProofs = new Set<string>();
-  let comparisonResults: Map<string, string> | null = null;
-  let comparisonFailed = false;
   session.eventBus.on("tool_call_end", (d) => {
     const name = toolCallNames.get(d.toolCallId) ?? "unknown";
     toolCallNames.delete(d.toolCallId);
@@ -3044,16 +2998,6 @@ async function createSession(
       const manifest = extractProofFile(d.result.split("\n", 1)[0]);
       if (manifest && path.dirname(path.dirname(manifest)) === path.join(cwd, ".gg", "proof"))
         runProofs.add(path.basename(path.dirname(manifest)));
-    }
-    if (
-      comparisonResults &&
-      !d.isError &&
-      ["proof", "browser", "device", "generate_image"].includes(name)
-    ) {
-      for (const line of d.result.split("\n")) {
-        if (line.includes(" → ") && comparisonResults.size < 128)
-          comparisonResults.set(line.trim(), name);
-      }
     }
     if (name === "update_progress") return;
     unsavedResults.set(d.toolCallId, endedCallResult(d));
@@ -3112,7 +3056,6 @@ async function createSession(
     broadcast("truncated", d);
   });
   session.eventBus.on("error", (d) => {
-    if (comparisonResults) comparisonFailed = true;
     broadcastError("error", "agent error", d.error);
   });
   session.eventBus.on("model_change", (d) => broadcast("model_change", d));
@@ -3714,6 +3657,8 @@ async function createSession(
           last !== previousMessage
             ? { conversationId: session.getState().conversationId, runId: replyRunId }
             : undefined;
+        const questionWaitMs = runProgress.questionWaitMs();
+        const timing = questionWaitMs > 0 ? { questionWaitMs } : {};
         if (completedReply && last) {
           nextSteps.remember(
             completedReply.conversationId,
@@ -3721,10 +3666,17 @@ async function createSession(
             replyRunId,
           );
           await session
-            .persistAppMarker("completed_reply", { ...completedReply, proofs: [...runProofs] })
+            .persistAppMarker("completed_reply", {
+              ...completedReply,
+              proofs: [...runProofs],
+              ...timing,
+            })
             .catch(() => {});
+        } else if (questionWaitMs > 0 && last && last !== previousMessage) {
+          await session.persistAppMarker("run_timing", timing).catch(() => {});
         }
         broadcast("run_end", {
+          ...timing,
           ...(completedReply ? { completedReply } : {}),
           ...(cancelled ? { cancelled: true } : {}),
           ...(verificationProblem ? { unverified: true } : {}),
@@ -4839,69 +4791,48 @@ async function createSession(
       .finally(() => runClaim.release());
   }
 
-  async function compare(
-    side: WorkspaceRunSide,
-    text: string,
-    signal: AbortSignal,
-    detach: () => boolean,
-  ) {
+  async function runNextWorker(model: string, text: string, detach: () => boolean) {
     if (!codeProject || isBusy() || !runClaim.claim()) throw new Error("Busy worker");
-    const cancel = () => {
-      if (runLifecycle.running) void runLifecycle.cancel(CANCEL_TIMEOUT_MS);
-      void session.interruptSubAgents().catch(() => {});
-    };
+    let failed = false;
+    const unsubscribe = session.eventBus.on("error", () => {
+      failed = true;
+    });
     try {
       await savedLocalModelPending;
-      const target = getModel(side.model);
-      if (!target || target.billing?.paid || signal.aborted) throw new Error("Unavailable model");
+      const target = getModel(model);
+      if (!target || target.billing?.paid) throw new Error("Unavailable model");
       await session.switchModel(target.provider, target.id);
       const level = session.getThinkingLevel();
       if (level && !isThinkingLevelSupported(target.provider, target.id, level)) {
         session.setThinkingLevel(getNextThinkingLevel(target.provider, target.id, undefined));
         await session.recordThinkingLevel();
       }
-      if (signal.aborted || !detach()) throw new Error("Cannot detach");
-      side.status = "running";
-      side.sessionPath = session.getState().sessionPath || null;
-      signal.addEventListener("abort", cancel, { once: true });
-      comparisonResults = new Map();
+      if (!detach()) throw new Error("Cannot detach");
       await runAgent(text, async () => {
-        if (signal.aborted || session.getState().model !== side.model)
-          throw new Error("Model changed");
+        if (session.getState().model !== model) throw new Error("Model changed");
         await session.prompt(text);
       });
       const deadline = Date.now() + FIX_ALL_SETTLE_MS;
-      while (
-        !signal.aborted &&
-        session.listSubAgents().some((w) => w.state === "starting" || w.state === "running")
-      ) {
+      while (session.listSubAgents().some((w) => w.state === "starting" || w.state === "running")) {
         if (Date.now() > deadline) {
-          cancel();
-          side.error = "Background work did not finish.";
-          break;
+          if (runLifecycle.running) void runLifecycle.cancel(CANCEL_TIMEOUT_MS);
+          void session.interruptSubAgents().catch(() => {});
+          return false;
         }
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
-      if (lastRunOutcome === "aborted") side.status = "cancelled";
-      else if (lastRunOutcome !== "completed" || comparisonFailed)
-        side.error = "The model run failed. Open its conversation for details.";
-      else if (pendingPlanPath) side.error = "The model stopped for plan approval.";
+      return (
+        lastRunOutcome === "completed" &&
+        !failed &&
+        !pendingPlanPath &&
+        session
+          .getTurnMetrics()
+          .every((turn) => turn.model === model && turn.stopReason !== "error") &&
+        lastAssistantText(session.getMessages())?.trim().split("\n").at(-1) === "STEP_COMPLETE"
+      );
     } finally {
-      signal.removeEventListener("abort", cancel);
+      unsubscribe();
       runClaim.release();
-      side.sessionPath = session.getState().sessionPath || null;
-      const results = comparisonResults;
-      comparisonResults = null;
-      for (const { usage, model: actualModel, stopReason } of session.getTurnMetrics()) {
-        if (actualModel !== side.model) side.error = "The requested model changed during the run.";
-        else if (stopReason === "error") side.error ??= "A model turn failed.";
-        side.usage ??= { inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0 };
-        side.usage.inputTokens += usage.inputTokens;
-        side.usage.outputTokens += usage.outputTokens;
-        side.usage.cacheRead += usage.cacheRead ?? 0;
-        side.usage.cacheWrite += usage.cacheWrite ?? 0;
-      }
-      if (results) await workspaceEvidence(side, results).catch(() => {});
     }
   }
 
@@ -4938,8 +4869,8 @@ async function createSession(
           offerPendingPlan();
         });
     },
-    comparisonModel: (id) => modelAvailable(id),
-    compare,
+    modelAvailable,
+    runNextWorker,
     mode,
     get chatAgent() {
       return chatAgent;

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { setProviderVisible } from "./provider-visibility";
 import { ModelPanel, type SecondAgent } from "./ModelPanel";
 import { authStatus, openUrl, type AgentState, type AuthProvider, type ModelOption } from "./agent";
 
@@ -292,6 +293,17 @@ describe("ModelPanel — compact (the floating picker)", () => {
     expect(document.activeElement).toBe(screen.getByRole("combobox"));
   });
 
+  it("keeps the check on the applied model as the keyboard highlight moves", () => {
+    renderCompact();
+    fireEvent.click(current());
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+    const applied = option(/^Claude Fable 5\.2(?! Fast)/);
+    expect(applied.getAttribute("aria-current")).toBe("true");
+    expect(applied.querySelector('[data-icon="check"]')).toBeTruthy();
+    expect(option(/Fast/).getAttribute("aria-selected")).toBe("true");
+    expect(option(/Fast/).querySelector('[data-icon="check"]')).toBeNull();
+  });
+
   it("unfolds on an arrow key, and typing seeds the search", () => {
     renderCompact();
     fireEvent.keyDown(current(), { key: "ArrowDown" });
@@ -340,7 +352,7 @@ it("requires fresh consent even for the currently active paid model on Send next
       models={MODELS}
       modelsFailed={false}
       running
-      sendNext={{ editing: false }}
+      sendNext={{}}
       onSelectModel={onSelectModel}
       second={null}
       onClose={vi.fn()}
@@ -351,4 +363,35 @@ it("requires fresh consent even for the currently active paid model on Send next
   expect(screen.getByText(/Only this queued turn/)).toBeTruthy();
   fireEvent.click(screen.getByText("Use it and pay"));
   expect(onSelectModel).toHaveBeenCalledWith(MODELS[1].id, { confirmPaid: true });
+});
+
+it("hides providers from tabs, stars and search, restoring stars when shown", () => {
+  const { onSelectModel } = renderPanel();
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "d", ctrlKey: true });
+  expect(screen.getByRole("tab", { name: "Favourites" })).toBeTruthy();
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "fable" } });
+  act(() => setProviderVisible("anthropic", false));
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(screen.queryByRole("tab")).toBeNull();
+  expect(screen.getByText(/Settings → AI Providers/)).toBeTruthy();
+  expect(onSelectModel).not.toHaveBeenCalled();
+  act(() => setProviderVisible("anthropic", true));
+  expect(option(/Claude Fable 5.2 Fast/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Favourites" }));
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  expect(option(/starred/)).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "d", ctrlKey: true });
+});
+
+it("cancels a pending paid choice if the provider is hidden in another window", () => {
+  const { onSelectModel } = renderPanel();
+  fireEvent.click(option(/Claude Fable 5\.2 Fast/));
+  expect(screen.getByText("Use it and pay")).toBeTruthy();
+  act(() => {
+    localStorage.setItem("gg.hidden-providers", '["anthropic"]');
+    window.dispatchEvent(new StorageEvent("storage", { key: "gg.hidden-providers" }));
+  });
+  expect(screen.queryByText("Use it and pay")).toBeNull();
+  expect(onSelectModel).not.toHaveBeenCalled();
+  act(() => setProviderVisible("anthropic", true));
 });

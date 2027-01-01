@@ -143,9 +143,12 @@ function measure(
   const lift = new Map<string, number>();
   // DOMRects include zoom; scroll offsets, transforms and ghost styles use layout pixels.
   const bounds = box.getBoundingClientRect();
+  const { scrollTop, scrollLeft } = box;
+  const scopes = new Map<HTMLElement, number>();
   const scale = viewportScale(box, bounds);
   // The Search disclosure moves the whole list; don't replay its inset as a reorder.
   const inset = Number.parseFloat(getComputedStyle(box).paddingTop) || 0;
+  scopes.set(box, bounds.top + inset * scale - scrollTop * scale);
   for (const node of box.querySelectorAll<HTMLElement>("[data-glide]")) {
     const key = node.dataset.glide!;
     if (nodes.has(key)) continue;
@@ -156,14 +159,18 @@ function measure(
     const up = oy + (parent !== undefined ? (lift.get(parent) ?? 0) : 0);
     lift.set(key, up);
     const rect = node.getBoundingClientRect();
-    const scopeTop = scope === box ? bounds.top + inset * scale : scope.getBoundingClientRect().top;
-    const top = (rect.top - scopeTop) / scale + scope.scrollTop - oy;
+    let scopeTop = scopes.get(scope);
+    if (scopeTop === undefined) {
+      scopeTop = scope.getBoundingClientRect().top - scope.scrollTop * scale;
+      scopes.set(scope, scopeTop);
+    }
+    const top = (rect.top - scopeTop) / scale - oy;
     nodes.set(key, node);
     next.set(key, {
       scope: scope.dataset.glideScope || "root",
       top,
-      abs: (rect.top - bounds.top) / scale + box.scrollTop - up,
-      left: (rect.left - bounds.left) / scale + box.scrollLeft,
+      abs: (rect.top - bounds.top) / scale + scrollTop - up,
+      left: (rect.left - bounds.left) / scale + scrollLeft,
       width: rect.width / scale,
       ...(parent !== undefined && nodes.has(parent) ? { parent } : {}),
     });
@@ -198,6 +205,7 @@ export function useSidebarGlide(
   const flights = useRef<Map<string, Animation>>(new Map());
   // Last pass's items, so one that leaves can fade out where it was.
   const lastNodes = useRef<Map<string, HTMLElement>>(new Map());
+  const layout = useRef<{ width: number; height: number } | null>(null);
   const lastList = useRef<unknown>(list);
   const wasEnabled = useRef(enabled);
   const lastFolding = useRef<Set<EventTarget>>(new Set());
@@ -206,8 +214,37 @@ export function useSidebarGlide(
     if (!box) return;
     // Mid-drag the items sit under the drag's own transforms: keep the layout from before it.
     if (holds(box, "[data-pin-sorting]")) return;
-    const { nodes, next, shown } = measure(box, flights.current);
     const listChanged = !Object.is(lastList.current, list);
+    if (!enabled) {
+      wasEnabled.current = false;
+      lastList.current = list;
+      layout.current = null;
+      return;
+    }
+    // Highlight and readout changes don't reorder the list. Keep the last settled geometry.
+    const width = box.clientWidth;
+    const height = box.scrollHeight;
+    const folding = new Set<EventTarget>(box.querySelectorAll("[data-folding]"));
+    if (
+      !listChanged &&
+      layout.current?.width === width &&
+      layout.current.height === height &&
+      !folding.size &&
+      !lastFolding.current.size &&
+      !holds(box, "[data-pin-instant]")
+    ) {
+      const rows = box.querySelectorAll<HTMLElement>("[data-glide]");
+      let i = 0;
+      if (rows.length === lastNodes.current.size) {
+        for (const [key, node] of lastNodes.current) {
+          if (rows[i] !== node || node.dataset.glide !== key) break;
+          i++;
+        }
+        if (i === rows.length) return;
+      }
+    }
+    layout.current = { width, height };
+    const { nodes, next, shown } = measure(box, flights.current);
     lastList.current = list;
     // Clearing a search restores a list, not a reorder of the filtered results.
     const prev = listChanged || !wasEnabled.current ? new Map<string, GlideSpot>() : spots.current;
@@ -216,10 +253,9 @@ export function useSidebarGlide(
     spots.current = next;
     lastNodes.current = nodes;
     for (const key of flights.current.keys()) if (!nodes.has(key)) flights.current.delete(key);
-    const folding = new Set<EventTarget>(box.querySelectorAll("[data-folding]"));
     const midFold = [...folding].some((group) => lastFolding.current.has(group));
     lastFolding.current = folding;
-    if (!enabled || prefersReducedMotion()) return;
+    if (prefersReducedMotion()) return;
     // A fold under way moves its own rows (and the ones under it), as a drop does: only take the new layout.
     if (midFold || holds(box, "[data-pin-instant]")) return;
     if (listChanged) {
@@ -271,6 +307,7 @@ export function useSidebarGlide(
     if (!box) return;
     const onEnd = (e: Event): void => {
       if (e.target) lastFolding.current.delete(e.target);
+      layout.current = null;
       const { nodes, next } = measure(box, flights.current);
       spots.current = next;
       lastNodes.current = nodes;

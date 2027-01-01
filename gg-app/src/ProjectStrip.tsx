@@ -154,6 +154,14 @@ export function ProjectStrip({
       className="proj-strip"
       role="group"
       aria-label="Projects"
+      onScroll={(event) => {
+        if (!project) return;
+        const tile = tileOf(project.path);
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const rect = tile?.getBoundingClientRect();
+        if (!rect || rect.bottom <= bounds.top || rect.top >= bounds.bottom) hide();
+        else setOpen({ path: project.path, top: rect.top - 6, left: rect.right + EDGE });
+      }}
       onBlur={(e) => {
         const to = e.relatedTarget as Node | null;
         if (to && (stripRef.current?.contains(to) || flyRef.current?.contains(to))) return;

@@ -33,9 +33,11 @@ How to connect AI providers in the GG Coder desktop app, choose a model and thin
 ## The providers list
 
 - Providers are listed in sections by region: United States, Japan, Gateways and China, then Other if there are any. Each section heading shows a count such as "1 of 3".
-- Each provider has one row. Under its name it says **Connected with your account** (a sign-in), **Connected with an API key**, or **Not connected**.
-- A connected row shows a ✓ with **Connected** and a **Manage** button. A row that isn't connected has a **Connect** button.
-- The **On your machine** section holds two more rows: **Local models**, with **Set up**, and **Hugging Face**, with **Connect** or **Manage** for your Hugging Face token and **Browse** to find models.
+- Under each name is the tool version when available, otherwise a short sign-in method. Anthropic shows GG’s Claude Code version. Click **Connect** to add an account, or the **Manage** chevron to change one. OpenRouter’s **Sync models** stays inside its account dialog.
+- **Show in model picker** hides or restores a connected provider in model lists, search and favourites. It applies across windows on this computer. It does not sign you out, unstar models or switch the current model. If the picker is empty, turn a provider back on here.
+- **Refresh providers and check for updates** checks connections and tools. Claude Code’s **Install** or **Update** button uses the build compatible with GG Coder, not a shell installation. The old and new versions appear together when an update is available. If it fails, use **Retry**. Closing Settings doesn’t cancel the download.
+- Ollama’s version is the client’s, even if the server is stopped. Its download or update button opens the official site. Finish the update and restart Ollama as directed, then return to GG to recheck.
+- The **On your machine** section also includes: **Local models**, with **Set up**, and **Hugging Face**, with **Connect** or **Manage** for your Hugging Face token and **Browse** to find models.
 
 ## Connecting a provider
 
@@ -67,7 +69,7 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 ## Using your Claude subscription
 
 - Open **AI Providers**, click **Connect** on the Anthropic row, then Connect on the Sign in with Claude card and click **Continue**. Finish the sign-in in your browser.
-- Claude plans run through Anthropic's official Claude Code. GG Coder downloads it once (about 140 MB) the first time you pick this.
+- Claude plans run through Anthropic's official Claude Code. If it isn’t installed yet, GG Coder downloads it automatically the first time you pick this.
 - Claude Code holds the login; GG Coder never stores the token itself.
 
 ## Using your ChatGPT plan
@@ -101,7 +103,7 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 - Click it to open the Model panel. It floats just above the button (or below it, when there's no room above) and the message box stays usable under it. A click outside it or Escape closes it.
 - It opens small: your current model, then **Reasoning**. Click the current model, press the Up or Down arrow, or just start typing to open the full list: the provider logos (★ starred first), the search box and the models.
 - Type in the search box (it reads "Search N models") to filter by model or provider name, for example "opus" or "kimi code". Use the arrow keys and Enter, or click. Escape clears the search, then folds the list back to the small view, then closes the panel.
-- Models are grouped by provider, with the context size on the right. Only models from connected providers and local servers are listed.
+- Models are grouped by provider, with the context size on the right. The checkmark stays on the current model as you move through the list. Only models from connected providers and local servers are listed.
 - Greyed-out rows can't be picked. They say why: "no tool calling", what your plan or keys are missing, or "main chat only".
 - You can't switch while the agent is working: "Can't switch models while the agent is working. Stop it or wait."
 - If models fail to load, the panel says "Couldn't load models from the agent. Reopen the project to try again."
@@ -151,7 +153,7 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 
 ## Choosing a model for one queued turn
 
-While GG works, use **Send next** and pick the model for the queued draft. Confirm paid usage when prompted. This leaves the active run alone. If the model becomes unavailable, choose an available model or retry before the queue can continue.
+While GG works, press Enter to queue the message. Point at the queued message, click **Send next**, then **Choose model**. Confirm paid usage when prompted. This leaves the active run alone. If the model becomes unavailable, choose an available model or retry before the queue can continue.
 
 ## Usage rings
 

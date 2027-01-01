@@ -25,7 +25,7 @@ A session is one conversation with GG in one window. This page covers starting, 
 ## Starting a new session
 
 - Click a mode on the icon rail (**Code**, **Chat**, **Goal** or **Motion**). For Code, click the + next to a project in the sidebar, or open a new folder with **Open a project**. **Chat** and **Motion** open a fresh session straight away, and **Goal** opens the **New goal** page.
-- The square-and-pencil button sits next to search, even with the sidebar hidden. Its name follows the mode: **New session**, **New chat**, **New goal**, **New video** or **New channel**.
+- The square-and-pencil button sits in the left rail, or in the title row when the rail is hidden. Its name follows the mode: **New session**, **New chat**, **New goal**, **New video** or **New channel**.
 - In the sidebar, point at a project and click its + (**New session here**) to start a fresh session in it right away.
 - Inside a window, that button (or Cmd/Ctrl+N) starts a fresh session in the same window and project. If GG is still working, that run carries on in the background.
 - A new session starts with an empty context. Skills and MCP tools added since the last session are picked up.
@@ -42,7 +42,7 @@ A session is one conversation with GG in one window. This page covers starting, 
 - Each row shows a preview of the conversation, when it was last active, and how many messages it has (for example "42 msgs").
 - Click a row to reopen it. If the session is already open in another window, that window comes to the front instead. Otherwise it opens here, even while this window is working: the session you leave keeps working in the background, with a turning ring on its row, and clicking it again picks it back up. The transcript comes back as the real back-and-forth, including files you referenced.
 - If the project has none yet, the list says **No previous sessions yet.** If the list fails to load, click **Try again**.
-- Click the magnifying glass or press Cmd/Ctrl+K, then type part of a session title or project name in the **Search** field at the top of the sidebar.
+- Press Cmd/Ctrl+K, then type part of a session title or project name in the **Search** field at the top of the sidebar.
 - To go back to the project's sessions from an open code window, right-click the project in the sidebar and choose **All sessions**. Chats, videos and goals are listed in the sidebar.
 
 ## Claude Code and Codex conversations
@@ -74,7 +74,7 @@ A session is one conversation with GG in one window. This page covers starting, 
 
 The row at the top of the window names the project and session.
 
-- Left: the session's status mark (a turning ring while working, a small check when done, ? needs you, × failed; nothing before anything has run).
+- Left: the session's status mark (a turning ring while working, a reply bubble when your answer is needed, a list for a plan, a warning for a limit, a circled check when done, a circled × if it failed, a square if stopped; nothing before anything has run).
 - Then where the session lives: in a code project, the folder name. Hover it for the full context: folder, branch, uncommitted files, GitHub issues and pull requests, extra folders. Click it to open the folder. Chat windows show the agent's name (General, Research or Therapist), Motion and Goal windows say so.
 - Then the session's title. Code, Chat and Motion show up to 60 characters of the first prompt, or fewer if the window is narrow.
 - Right, in Code windows: the map, app preview, Git and a side panel toggle. **Initialize Git** sets up a new repository. In a repository the same key shows **Commit** with a file count, **Push**, **Pull** or the code brackets when clean. Click it to open **Changes**.
@@ -104,7 +104,7 @@ In a Code window, the **Tools** key beside the ⋯ key opens the **Tools** popov
 - Beside it, a second ring shows your plan's usage limits where the provider reports them. See `models-and-sign-in.md`.
 - Compaction summarises older messages so the conversation fits again. It happens automatically when the context gets close to full. With a ChatGPT plan, the default is 90% before the next model request: 450,000 tokens for Sol and Terra, 244,800 for Astra and Luna (including Fast).
 - To compact by hand, send `/compact`. Add a focus to say what the summary should keep, for example `/compact the database migration decisions`.
-- While it works, a line led by a walking critter silhouette appears in the transcript (for example "A critter is munching on the context…"), then a done line saying how many messages became how many.
+- While it works, a line led by a walking critter appears in the transcript (for example "A critter is munching on the context…"), then a done line saying how many messages became how many.
 - Compaction shortens what the model reads, not the conversation you see. Reopen the same session under its original title and scroll up to see earlier messages. If an older session file is missing, only the available history is shown.
 
 ## The transcript
@@ -160,7 +160,7 @@ When GG needs a decision, the question shows at the top of the message box under
 
 ## Moving around the transcript
 
-- **Back** and **Forward** beside the sidebar toggle revisit saved conversations in this window. Reading partway up a conversation? GG keeps your place when you switch away. If you left at the bottom, you return to the latest reply.
+- **Back** and **Forward** in the title row revisit saved conversations in this window. Reading partway up a conversation? GG keeps your place when you switch away. If you left at the bottom, you return to the latest reply.
 - With five or more prompts, use the marks at the right to preview and jump to earlier turns. In a narrow window use **Jump to a prompt** instead.
 - **Scroll to bottom** appears at the lower right after you scroll up, just below **Jump to a prompt** when the list key is there.
 - **You have new chats** jumps to new output below.
@@ -168,7 +168,7 @@ When GG needs a decision, the question shows at the top of the message box under
 ## Common questions
 
 Q: How do I start a new session?
-A: Click the square-and-pencil button next to search or press Cmd/Ctrl+N, even with the sidebar hidden.
+A: Click the square-and-pencil button or press Cmd/Ctrl+N, even with the sidebar hidden.
 
 Q: Can I go back to an old conversation?
 A: Yes. Click it in the sidebar under its project, or right-click the project and choose **All sessions**. It reopens with the full transcript.

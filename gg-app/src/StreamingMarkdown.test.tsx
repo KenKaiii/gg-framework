@@ -133,6 +133,22 @@ describe("StreamingMarkdown", () => {
     expect(line()?.innerHTML).toBe(tokens);
   });
 
+  it("only re-pins for text changes, not each restored or reactivated reply", async () => {
+    const grow = vi.fn();
+    const body = (text: string, hidden = false) => (
+      <Activity mode={hidden ? "hidden" : "visible"}>
+        <StreamingMarkdown text={text} onGrow={grow} />
+      </Activity>
+    );
+    const view = render(body("Saved"));
+    view.rerender(body("Saved", true));
+    view.rerender(body("Saved"));
+    expect(grow).not.toHaveBeenCalled();
+    view.rerender(body("Saved reply"));
+    await wait(600);
+    expect(grow).toHaveBeenCalled();
+  });
+
   it("renders a finished reply as plain markup with no fade", () => {
     // History and finished replies mount settled: nothing animates.
     const { container } = render(<StreamingMarkdown text="Already **done**." />);

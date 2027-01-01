@@ -42,8 +42,6 @@ const GOAL_STATE_LABEL: Readonly<Record<"running" | "paused" | "stopped", string
  * The window's actions when the panel is open or closed, plus a running goal's readout.
  */
 export function TitleBarActions({
-  branch,
-  onBranches,
   workspaceMode,
   isGoal = false,
   goalTally = null,
@@ -55,8 +53,6 @@ export function TitleBarActions({
   shipKey,
   onShowPanel,
 }: {
-  branch?: string | null;
-  onBranches?: () => void;
   onShowPanel?: () => void;
   workspaceMode: WorkspaceMode;
   isGoal?: boolean;
@@ -89,19 +85,6 @@ export function TitleBarActions({
     <>
       {isGoal && goalTally && (
         <GoalReadout tally={goalTally} state={goalState} onPauseChange={onGoalPauseChange} />
-      )}
-      {showGit && branch && onBranches && (
-        <button
-          type="button"
-          id="branch-key"
-          className="key key-sm head-branch"
-          onClick={onBranches}
-          title={`Branches: ${branch}`}
-          aria-label={`Branches: ${branch}`}
-        >
-          <Icon name="branch" size={13} />
-          <span className="trunc">{branch}</span>
-        </button>
       )}
       {showGit && gitKey}
       {workspaceMode === "code" && !isGoal && onShowPanel && (
@@ -151,7 +134,9 @@ function GoalReadout({
       <p className="goal-tally" role="status" aria-label={describeTally(tally, state)}>
         {mark === "paused" ? (
           <span className="g" data-status="paused" aria-hidden="true">
-            <span className="g-mark">{"\u2016"}</span>
+            <span className="g-mark">
+              <Icon name="pause" size={12} />
+            </span>
           </span>
         ) : mark === "idle" ? null : (
           <StatusGlyph status={mark} size={12} />

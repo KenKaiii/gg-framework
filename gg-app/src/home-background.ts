@@ -53,5 +53,5 @@ export function setHomeBackgroundEnabled(on: boolean): void {
 }
 
 export function useHomeBackgroundEnabled(): boolean {
-  return useSyncExternalStore(subscribe, isHomeBackgroundEnabled);
+  return useSyncExternalStore(subscribe, isHomeBackgroundEnabled, isHomeBackgroundEnabled);
 }

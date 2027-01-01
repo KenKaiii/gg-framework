@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { subscribeTick } from "./studio-ticker";
+import { requestSmoothTick, subscribeTick } from "./studio-ticker";
 
 let focused = true;
 
@@ -42,4 +42,21 @@ it("rests while the window is behind, resumes in front, and stops with its last 
   const stopped = tick.mock.calls.length;
   vi.advanceTimersByTime(1000);
   expect(tick).toHaveBeenCalledTimes(stopped);
+});
+
+it("gives only the reacting canvas display frames and cancels them on unmount", () => {
+  const slow = vi.fn();
+  const fast = vi.fn(() => requestSmoothTick(fast));
+  const stopSlow = subscribeTick(slow);
+  const stopFast = subscribeTick(fast);
+  requestSmoothTick(fast);
+  vi.advanceTimersByTime(400);
+  expect(fast.mock.calls.length).toBeGreaterThan(18);
+  expect(slow.mock.calls.length).toBeLessThanOrEqual(5);
+  expect(slow.mock.calls.length).toBeGreaterThan(2);
+  stopFast();
+  fast.mockClear();
+  vi.advanceTimersByTime(300);
+  expect(fast).not.toHaveBeenCalled();
+  stopSlow();
 });

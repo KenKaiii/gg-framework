@@ -149,7 +149,6 @@ export interface ComposerProps {
   setHistoryIndex: Dispatch<SetStateAction<number | null>>;
   navigateHistory: (dir: -1 | 1, el: HTMLTextAreaElement) => boolean;
   submit: () => void;
-  onSendNext?: () => void;
   requestCancel: (source: StopSource) => void;
   // An extra button after the attach button (the live preview's element picker).
   leadAction?: ReactNode;
@@ -263,7 +262,6 @@ export function Composer({
   setHistoryIndex,
   navigateHistory,
   submit,
-  onSendNext,
   requestCancel,
   leadAction,
   attachable = false,
@@ -303,6 +301,17 @@ export function Composer({
   const fileCount = fileMatches.length + (conversation?.browse ? 1 : 0);
   const skillShown = menusShown && Boolean(skillMenu?.open);
   const shellShown = menusShown && shellMenu !== null;
+  const tokenMenu = slashShown || fileShown || skillShown;
+  useEffect(() => {
+    if (!tokenMenu) return;
+    // A transcript mouse-up refocuses the field; blur alone would reopen the menu.
+    const dismiss = (event: PointerEvent): void => {
+      if (event.target instanceof Node && !composerRef.current?.contains(event.target))
+        setMention(null);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    return () => document.removeEventListener("pointerdown", dismiss, true);
+  }, [tokenMenu, composerRef, setMention]);
   // The one menu the message box drives, for its combobox attributes.
   const activeList = shellShown
     ? { id: `${listBase}-shell`, index: shellMenu.activeIndex, count: shellMenu.matches.length }
@@ -734,18 +743,6 @@ export function Composer({
               onClick={submit}
             >
               {askLast ? "Submit" : "Next"}
-            </button>
-          )}
-          {!ask && onSendNext && (
-            <button
-              type="button"
-              className="key key-sm"
-              title="Choose a model for one turn after this run"
-              aria-haspopup="dialog"
-              disabled={sendDisabled || cancelling || restoringDraft}
-              onClick={onSendNext}
-            >
-              Send next
             </button>
           )}
           {/* A command runs alongside the agent, so mid-run this is Run, not Stop. */}

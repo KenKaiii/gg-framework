@@ -20,13 +20,10 @@ interface Props {
   onClose: () => void;
 }
 
-const STATUS: Record<
-  ProjectTask["status"],
-  { label: string; glyph?: string; tone?: "ok" | "ask" | "bad" }
-> = {
+const STATUS: Record<ProjectTask["status"], { label: string; tone?: "ok" | "run" }> = {
   pending: { label: "Pending" },
-  "in-progress": { label: "Running", glyph: "?", tone: "ask" },
-  done: { label: "Done", glyph: "✓", tone: "ok" },
+  "in-progress": { label: "Running", tone: "run" },
+  done: { label: "Done", tone: "ok" },
 };
 
 export function TasksModal({
@@ -52,11 +49,7 @@ export function TasksModal({
               <SetRow
                 key={task.id}
                 name={<span title={task.prompt}>{task.title}</span>}
-                desc={
-                  <Val glyph={status.glyph} tone={status.tone}>
-                    {status.label}
-                  </Val>
-                }
+                desc={<Val tone={status.tone}>{status.label}</Val>}
                 on={task.status === "in-progress"}
               >
                 {task.status !== "done" && (

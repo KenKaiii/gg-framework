@@ -52,6 +52,30 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it("identifies an existing key as Manage and keeps replacement separate from disconnect", () => {
+  render(
+    <ProviderLoginModal
+      provider={{
+        value: "minimax",
+        label: "MiniMax",
+        methods: ["apikey"],
+        description: "MiniMax M3",
+        connected: true,
+        connectedMethods: ["apikey"],
+      }}
+      onClose={vi.fn()}
+      onChanged={vi.fn()}
+    />,
+  );
+  const dialog = screen.getByRole("dialog", { name: /^Manage MiniMax/ });
+  expect(dialog.querySelector(".modal-title .pmark")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+  const replace = screen.getByRole("button", { name: "Replace key" });
+  expect(replace.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(screen.getByLabelText("MiniMax API key"), { target: { value: "test-value" } });
+  expect(replace.hasAttribute("disabled")).toBe(false);
+});
+
 describe("ProviderLoginModal — custom base URL", () => {
   it("sends the typed base URL with a new key", async () => {
     authApiKeyMock.mockResolvedValue(undefined);

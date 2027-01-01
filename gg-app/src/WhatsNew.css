@@ -1,119 +1,108 @@
-/* ── What's new window (WhatsNewLounge.tsx), in the Studio's look ──
-   Home's turning icosahedron over the version, the notes on a quiet board,
-   and one key to leave. Every motion is an entrance that ends at rest
-   (`both` fill), so with reduced motion every word is still there. */
-
+/* The borderless window uses the workspace scene, even when opened on its own. */
 .whatsnew-window {
-  /* This separate window needs an opaque backing under Home's translucent panel. */
-  background: linear-gradient(var(--panel), var(--panel)), var(--panel-solid);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  --wn-inset: var(--space-10);
+  background: var(--glass-solid);
   color: var(--text);
+  /* ui-design: keep default-font — match the workspace’s system sans. */
   font-family: var(--sans);
-  font-size: var(--fs-md);
-  line-height: 1.5;
 }
 .whatsnew-window :focus-visible {
   outline: 2px solid var(--bright);
   outline-offset: 2px;
 }
-.wn-lounge {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
 .wn-lounge-head {
-  flex: none;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-12) 0 var(--space-8);
+  gap: var(--space-6);
+  padding: var(--space-8) var(--wn-inset) var(--space-4);
 }
-.wn-lounge-head .icosa {
+.wn-lounge-head .yaa {
+  flex: none;
+  width: 76px;
+}
+.wn-lounge-head .modal-close {
+  align-self: flex-start;
+  flex: none;
+}
+.wn-title {
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
   color: var(--text-secondary);
+  font-size: var(--fs-base);
 }
-/* Set like a Settings page's title (.cs-head h1). */
-.wn-lounge-version {
-  margin: 0;
-  font-size: 26px;
-  font-weight: 400;
-  line-height: 1.25;
-  letter-spacing: -0.005em;
+.wn-title .ascii {
   color: var(--bright);
-}
-.wn-board {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  margin: 0 var(--space-12) var(--space-8);
-  border-radius: var(--radius-card);
-  background: var(--field);
-  border: 1px solid var(--hairline);
-  color: var(--text-muted);
-  /* The scrollbar stays inside the board's rounded corners. */
-  overflow: hidden;
-}
-/* The app's scrollbar, kept clear of the board's rounded corners. */
-.wn-board-scroll::-webkit-scrollbar-track {
-  margin-block: var(--space-6);
+  letter-spacing: 0;
+  text-shadow: 0.5px 0 currentColor;
 }
 .wn-board-scroll {
-  flex: 1 1 auto;
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-10) var(--space-12);
+  padding-inline: var(--wn-inset);
+  mask-image: linear-gradient(
+    transparent,
+    var(--text) var(--space-5),
+    var(--text) calc(100% - var(--space-5)),
+    transparent
+  );
 }
-/* Titled like a Settings section (.cs-sec h3): over a hairline. */
-.wn-board-title,
+.whatsnew-window .wn-board-scroll:focus-visible {
+  outline-offset: -2px;
+}
+.wn-board.cs-col {
+  width: 100%;
+  padding-block: var(--space-6);
+}
+.wn-section-head,
+.wn-section-head h2,
 .wn-history-title {
   margin: 0;
-  padding-bottom: var(--space-6);
-  border-bottom: 1px solid var(--hairline);
-  font-size: var(--fs-md);
-  font-weight: 500;
-  line-height: 1.3;
   color: var(--bright);
+  font-size: var(--fs-base);
+  line-height: 1.35;
+  font-weight: 600;
 }
-.wn-rows,
-.wn-history-list {
+.wn-section-head {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 0 var(--space-2) var(--space-4);
 }
-.wn-row,
-.wn-history-item {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--space-6);
-  padding: var(--space-5) 0;
-  border-bottom: 1px solid var(--hairline);
-}
-.wn-history-item {
-  grid-template-columns: minmax(0, 1fr);
-}
-.wn-tag {
-  font-family: var(--ascii);
+.wn-section-head time {
   font-size: var(--fs-sm);
-  line-height: 1.7;
+  font-weight: 400;
   color: var(--text-muted);
 }
-.wn-row-copy {
-  min-width: 0;
-}
-.wn-headline {
+.wn-rows {
+  list-style: none;
   margin: 0;
+  padding-block: 0;
+}
+.wn-row.cs-row {
+  align-items: baseline;
+}
+.wn-tag,
+.wn-headline {
   font-size: var(--fs-md);
   font-weight: 500;
-  line-height: 1.4;
-  color: var(--text);
+  line-height: 1.45;
+}
+.wn-tag {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.wn-headline,
+.wn-body {
+  margin: 0;
+  text-wrap: pretty;
+}
+.wn-headline {
+  color: var(--bright);
 }
 .wn-body {
-  margin: var(--space-2) 0 0;
   font-size: var(--fs-base);
   line-height: 1.5;
   color: var(--text-secondary);
@@ -122,57 +111,35 @@
   font-weight: 600;
   color: var(--bright);
 }
-.wn-history {
-  margin-top: var(--space-12);
+.wn-history-title {
+  margin: var(--space-12) var(--space-2) var(--space-6);
+  font-size: var(--fs-lg);
 }
 .wn-history-release + .wn-history-release {
-  margin-top: var(--space-8);
+  margin-top: var(--space-10);
 }
-.wn-history-version {
-  margin: var(--space-6) 0 0;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-muted);
-}
-.wn-history-version time {
-  margin-left: var(--space-4);
-  color: var(--text-muted);
-}
-/* The one key sits on the board's right edge. */
 .wn-lounge-foot {
-  flex: none;
   display: flex;
   justify-content: flex-end;
-  padding: 0 var(--space-12) var(--space-10);
+  padding: var(--space-3) var(--wn-inset) var(--space-8);
 }
-/* Positioned over the dust rule's `position: relative` (Studio.css). */
-.whatsnew-window .wn-close {
-  position: absolute;
-  top: var(--space-6);
-  right: var(--space-6);
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-button);
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
+.wn-lounge-foot .wn-done {
+  min-width: 76px;
 }
-.whatsnew-window .wn-close:hover {
-  /* Under the dust, like .modal-close. */
-  background: var(--wash);
-  color: var(--text);
+@media (max-width: 460px) {
+  .whatsnew-window {
+    --wn-inset: var(--space-7);
+  }
+  .wn-lounge-head .yaa {
+    width: 60px;
+  }
 }
 
-/* ── Opening and closing ── */
 .whatsnew-window[data-phase="hidden"] {
   opacity: 0;
 }
 .whatsnew-window[data-phase="open"] {
-  animation: wn-window-in 280ms var(--ease-out) both;
+  animation: wn-window-in var(--dur-pop-in) var(--ease-out) both;
 }
 .whatsnew-window[data-phase="closing"] {
   animation: wn-window-out 160ms var(--ease-in) both;
@@ -188,16 +155,10 @@
   }
 }
 
-/* Hype: rows resolve in place, one after another, in steps like the dust;
-   opacity only, as new chat rows do (DESIGN.md), so nothing slides. */
+/* Keep long releases readable without waiting for every preceding row. */
 .whatsnew-window[data-mode="hype"][data-phase="open"] .wn-row-in {
-  animation: wn-row-in 320ms steps(4, end) both;
-  animation-delay: calc(200ms + var(--i, 0) * 110ms);
-}
-@keyframes wn-row-in {
-  from {
-    opacity: 0;
-  }
+  animation: wn-window-in var(--dur-row) var(--ease-out) backwards;
+  animation-delay: calc(min(var(--i, 0), 5) * 50ms);
 }
 
 @media (prefers-reduced-motion: reduce) {

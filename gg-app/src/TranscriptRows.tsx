@@ -11,6 +11,7 @@ import { TranscriptRow, type QueueActions } from "./TranscriptRow";
 import type { ShellActions } from "./useShellRuns";
 
 const chatView = { visible: true };
+const historyEntrance = () => false;
 
 // Older cards only recorded the run association for answers to a previous card.
 function sharesReplyTime(item: Item | undefined): boolean {
@@ -138,7 +139,7 @@ export const TranscriptRows = memo(function TranscriptRows({
         item={it}
         view={chatView}
         animateIn={it.id >= liveFromId}
-        consumeEntrance={consumeEntrance}
+        consumeEntrance={it.id >= liveFromId ? consumeEntrance : historyEntrance}
         kenTalking={it.id === talkingKenId}
         planOutcome={it.kind === "plan" ? planOutcomeById.get(it.id) : undefined}
         timeMarkerLong={time?.long}

@@ -79,12 +79,10 @@ export interface DeckProps {
   modelsFailed: boolean;
   onSelectModel: (modelId: string, options?: { confirmPaid?: boolean }) => void;
   sendNext?: {
-    editing: boolean;
     model?: string;
     clear?: () => void;
     select: DeckProps["onSelectModel"];
   };
-  onCompare?: () => void;
   /** Ken (code) or the critters (Goal); null in chat and motion. */
   second: SecondAgent | null;
   tasks: BackgroundTask[];
@@ -203,7 +201,6 @@ export function Deck(props: DeckProps): React.ReactElement {
                 modelsFailed={props.modelsFailed}
                 running={props.running}
                 onSelectModel={next ? next.select : props.onSelectModel}
-                onCompare={next ? undefined : props.onCompare}
                 second={next ? null : props.second}
                 onClose={() => onPanelChange(null)}
                 compact

@@ -31,6 +31,28 @@ const AT = new Date(2026, 11, 3, 9, 41).getTime();
 afterEach(cleanup);
 
 describe("message times", () => {
+  it("uses the timestamp rules for model changes and keeps both names when narrow", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+    try {
+      const props = row({ id: 1, kind: "model_switch", from: "Astra", to: "Sol" });
+      const view = render(<TranscriptRow {...props} />);
+      const divider = view.getByRole("separator", { name: "Switched from Astra to Sol" });
+      const rules = divider.querySelectorAll(".time-rule");
+      expect(rules).toHaveLength(2);
+      expect(rules[0].textContent).toMatch(/^╶─+ {2}$/);
+      expect(rules[1].textContent).toMatch(/^ {2}─+╴$/);
+      expect(divider.querySelector(".lbl")?.textContent).toBe("Switched from Astra to Sol");
+      width.mockReturnValue(180);
+      view.rerender(
+        <TranscriptRow {...row({ id: 1, kind: "model_switch", from: "Astra", to: "Opus" })} />,
+      );
+      expect(divider.querySelector(".lbl")?.textContent).toBe("Astra → Opus");
+      expect(divider.getAttribute("aria-label")).toBe("Switched from Astra to Opus");
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   it("put the marker inside the user row, above the bubble and its time", () => {
     const label = { long: "Started 9:41 AM", short: "9:41 AM" };
     const { container } = render(

@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const record = process.argv.includes("--record");
 const evidence = path.resolve(
   root,
-  "../.gg/reports/app-motion-review-2026-10-07",
+  process.env.GG_MOTION_EVIDENCE_DIR || "../.gg/reports/app-motion-review-2026-10-07",
   record ? "before" : "after",
 );
 await mkdir(evidence, { recursive: true });
@@ -802,10 +802,24 @@ try {
           await disclosureChecks(page, traces);
           await page.evaluate(() => {
             window.motionExits = [];
-            const start = document.startViewTransition?.bind(document);
-            if (!start) return;
-            document.startViewTransition = (update) => {
-              const transition = start(update);
+            document.addEventListener("animationstart", (event) => {
+              if (
+                !event.target.matches?.(".floating-surface[data-live-exit] > *") ||
+                !["pop-out", "menu-sink"].includes(event.animationName)
+              )
+                return;
+              const animations = document.getAnimations();
+              const local = animations.filter(
+                (a) => a.effect?.target === event.target && a.animationName === event.animationName,
+              );
+              window.motionExits.push({
+                exits: local.length,
+                roots: animations.filter((a) => a.effect?.pseudoElement?.includes("(root)")).length,
+                timing: local.map((a) => a.effect.getTiming().duration),
+                frames: local.map((a) => a.effect.getKeyframes()),
+              });
+            });
+            const observe = (transition) => {
               void (async () => {
                 try {
                   await transition.ready;
@@ -835,6 +849,13 @@ try {
               })();
               return transition;
             };
+            for (const target of [document, Element.prototype]) {
+              const start = target.startViewTransition;
+              if (!start) continue;
+              target.startViewTransition = function (update) {
+                return observe(start.call(this, update));
+              };
+            }
           });
           for (const method of ["toggle", "escape", "outside", "select"]) {
             await page.getByRole("button", { name: "Fixture choice", exact: true }).click();
@@ -887,7 +908,7 @@ try {
             !record &&
             (await page.evaluate(() => typeof document.startViewTransition === "function"))
           ) {
-            assert(exits.length > 0, "Menu close requests a visual snapshot");
+            assert.equal(exits.length, 8, "Each menu close plays one visual exit");
             assert(
               exits.every((e) => e.exits === 1 && e.roots === 0),
               `Only the menu animates out: ${JSON.stringify(exits)}`,

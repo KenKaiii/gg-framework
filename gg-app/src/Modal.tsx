@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef, type RefObject } from "react";
 import { Icon } from "./Icon";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "./dialog-focus";
@@ -11,8 +11,12 @@ interface ModalProps {
   onClose: () => void;
   /** Extra class on the `.modal` box (e.g. width overrides). */
   className?: string;
+  hideHeader?: boolean;
+  dialogRef?: RefObject<HTMLDivElement | null>;
   /** Async dismissals own the transition around their eventual removal. */
   animateDismiss?: boolean;
+  // A non-blocking picker keeps the surrounding window interactive.
+  onOutsideClick?: (event: MouseEvent) => void;
 }
 
 /**
@@ -52,9 +56,13 @@ function ModalDialog({
   children,
   onClose,
   className,
+  hideHeader = false,
+  dialogRef: externalRef,
   animateDismiss = true,
+  onOutsideClick,
 }: ModalProps): React.ReactElement {
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const ownRef = useRef<HTMLDivElement>(null);
+  const dialogRef = externalRef ?? ownRef;
   const titleId = useId();
   // Escape, backdrop, × and ModalDismissButton share dismissal motion.
   // Save/Confirm/navigation remain separate actions owned by the parent.
@@ -62,7 +70,18 @@ function ModalDialog({
     if (animateDismiss) withViewTransition(onClose);
     else onClose();
   };
-  useDialogFocus(dialogRef, dismiss);
+  useDialogFocus(dialogRef, dismiss, !onOutsideClick);
+  useEffect(() => {
+    if (!onOutsideClick) return;
+    // Commit before the destination's click handler can replace this screen.
+    const outside = (event: MouseEvent): void => {
+      if (event.target instanceof Node && !dialogRef.current?.contains(event.target)) {
+        onOutsideClick(event);
+      }
+    };
+    document.addEventListener("click", outside, true);
+    return () => document.removeEventListener("click", outside, true);
+  }, [dialogRef, onOutsideClick]);
 
   // Portalled to <body>. A modal opened from a trigger nested inside the app
   // shell (the radio button lives in the nav bar) would otherwise be trapped in
@@ -72,33 +91,41 @@ function ModalDialog({
   return createPortal(
     <div
       className="modal-backdrop"
+      style={onOutsideClick ? { pointerEvents: "none" } : undefined}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) dismiss();
+        if (!onOutsideClick && event.target === event.currentTarget) dismiss();
       }}
     >
       <div
         ref={dialogRef}
         className={className ? `modal ${className}` : "modal"}
         role="dialog"
-        aria-modal="true"
+        aria-modal={!onOutsideClick}
+        style={onOutsideClick ? { pointerEvents: "auto" } : undefined}
         aria-labelledby={titleId}
         tabIndex={-1}
       >
-        <div className="modal-head">
-          <h2 id={titleId} className="modal-title">
+        {hideHeader ? (
+          <h2 id={titleId} className="sr-only">
             {title}
           </h2>
-          <button
-            className="modal-close"
-            data-dust=""
-            type="button"
-            aria-label="Close"
-            title="Close"
-            onClick={dismiss}
-          >
-            <Icon name="close" />
-          </button>
-        </div>
+        ) : (
+          <div className="modal-head">
+            <h2 id={titleId} className="modal-title">
+              {title}
+            </h2>
+            <button
+              className="modal-close"
+              data-dust=""
+              type="button"
+              aria-label="Close"
+              title="Close"
+              onClick={dismiss}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+        )}
         {/* A dialog's own contents are never embedded, even when a page
             section opened it. */}
         <ModalEmbedProvider state="none">{children}</ModalEmbedProvider>

@@ -294,8 +294,8 @@ describe("the side panel", () => {
     });
     const commit = await header.findByRole("button", { name: "Commit 3 files" });
     expect(commit.className).toBe(init.className);
-    const branches = header.getByRole("button", { name: "Branches: main" });
-    expect(header.getAllByRole("button")).toEqual([branches, commit, panel]);
+    expect(header.getAllByRole("button")).toEqual([commit, panel]);
+    expect(screen.getByRole("button", { name: /branch main, 3 uncommitted\. Git$/ })).toBeTruthy();
     expect(init.isConnected).toBe(false);
     for (const kind of ["push", "pull", "none"] as const) {
       read.mockResolvedValue({
@@ -329,6 +329,29 @@ describe("the side panel", () => {
         fireEvent.click(screen.getByRole("button", { name: "Close the side panel" }));
       }
     }
+  });
+
+  it("keeps the draft and panel controls live through rapid expansion reversals", async () => {
+    harness();
+    render(<App />);
+    const show = await screen.findByRole(
+      "button",
+      { name: "Show side panel" },
+      { timeout: APP_BOOT_MS },
+    );
+    const draft = screen.getByRole<HTMLTextAreaElement>("combobox");
+    fireEvent.change(draft, { target: { value: "Keep my place" } });
+    fireEvent.click(show);
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "Expand panel" }));
+      expect(draft.closest(".studio-main[hidden][inert]")).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Restore split view" }));
+      expect(draft.closest(".studio-main[inert]")).toBeNull();
+    }
+    expect(screen.getByRole("combobox")).toBe(draft);
+    expect(draft.value).toBe("Keep my place");
+    fireEvent.click(screen.getByRole("button", { name: "Close the side panel" }));
+    await waitFor(() => expect(asideOpen()).toBe(false));
   });
 
   it("keeps Changes, expansion and the last tab independent across sessions in one project", async () => {
@@ -367,6 +390,29 @@ describe("the side panel", () => {
     switchTo("second");
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Map");
     expect(screen.getByRole("button", { name: "Expand panel" })).toBeTruthy();
+  });
+
+  it("moves the same Commit button to Git and back without reading a closed panel", async () => {
+    harness();
+    const read = vi.spyOn(agent, "getGitOverview");
+    render(<App />);
+    const key = await screen.findByRole(
+      "button",
+      { name: "Commit 3 files" },
+      { timeout: APP_BOOT_MS },
+    );
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(key);
+    await screen.findByText("Cart.tsx");
+    expect(document.querySelector(".git-pane .git-ship")).toBe(key);
+    expect(key.hasAttribute("aria-haspopup")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close the side panel" }));
+    await waitFor(() => expect(document.activeElement).toBe(key));
+    expect(document.getElementById("changes-key")).toBe(key);
+    expect(key.hasAttribute("aria-haspopup")).toBe(false);
+    fireEvent.click(key);
+    expect(document.querySelector(".git-pane .git-ship")).toBe(key);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("opens Changes, switches tools without losing the tab row, expands and closes", async () => {
@@ -417,6 +463,35 @@ describe("the side panel", () => {
     expect(within(tabs).getByRole("tab", { selected: true }).textContent).toBe("App");
   });
 
+  it.each(["Commit menu", "home card"])(
+    "runs /commit from the %s without sending the draft",
+    async (entry) => {
+      harness();
+      const send = vi.spyOn(agent, "sendPrompt").mockResolvedValue(undefined);
+      const ship = vi.spyOn(agent, "shipGitChanges");
+      render(<App />);
+      const card = await screen.findByText(
+        "Review and commit the 3 changed files.",
+        {},
+        { timeout: APP_BOOT_MS },
+      );
+      const draft = screen.getByRole<HTMLTextAreaElement>("combobox");
+      fireEvent.change(draft, { target: { value: "Save this draft" } });
+      if (entry === "home card") {
+        fireEvent.click(card);
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: "Commit 3 files" }));
+        const git = await screen.findByRole("region", { name: "Git" });
+        fireEvent.click(await within(git).findByRole("button", { name: "Commit 3 files" }));
+        fireEvent.click(await screen.findByRole("button", { name: /^Review & commit/ }));
+        expect(screen.queryByRole("dialog", { name: "Commit" })).toBeNull();
+      }
+      expect(send).toHaveBeenCalledExactlyOnceWith("/commit", [], undefined);
+      expect(draft.value).toBe("Save this draft");
+      expect(ship).not.toHaveBeenCalled();
+    },
+  );
+
   it("opens Git from the message box's branch key", async () => {
     harness();
     render(<App />);
@@ -434,11 +509,8 @@ describe("the side panel", () => {
   });
 });
 
-it("opens Compare proofs from the desktop controls without switching or editing the draft", async () => {
+it("keeps the draft and model intact when browsing the picker and App preview", async () => {
   harness({ conversationId: "chat" });
-  const read = vi
-    .spyOn(agent, "getWorkspaceRun")
-    .mockResolvedValue({ state: "idle", reason: "None" });
   const change = vi.spyOn(agent, "selectProject");
   const switchModel = vi.spyOn(agent, "switchModel");
   render(<App />);
@@ -451,21 +523,20 @@ it("opens Compare proofs from the desktop controls without switching or editing 
   expect(within(more).queryByRole("button", { name: "Session tiles" })).toBeNull();
   fireEvent.keyDown(more, { key: "Escape" });
   expect((box as HTMLTextAreaElement).value).toBe("Unsent message");
-  for (const name of [/^Model .*Change$/, /^Show side panel$/]) {
-    fireEvent.click(screen.getByRole("button", { name }));
-    if (name.test("Show side panel"))
-      fireEvent.click(await screen.findByRole("tab", { name: "App" }));
-    const host = name.test("Show side panel")
-      ? await screen.findByRole("region", { name: "App preview" })
-      : await screen.findByRole("dialog", { name: "Model and thinking" });
-    fireEvent.click(within(host).getByRole("button", { name: "Compare proofs" }));
-    const dialog = await screen.findByRole("dialog", { name: "Compare proofs" });
-    expect(((await within(dialog).findByRole("textbox")) as HTMLTextAreaElement).value).toBe("");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(box.isConnected).toBe(true);
-    expect((box as HTMLTextAreaElement).value).toBe("Unsent message");
-  }
-  expect(read.mock.calls).toEqual([["chat"], ["chat"]]);
+  fireEvent.click(screen.getByRole("button", { name: /^Model .*Change$/ }));
+  const picker = await screen.findByRole("dialog", { name: "Model and thinking" });
+  expect(within(picker).queryByRole("button", { name: "Compare proofs" })).toBeNull();
+  fireEvent.keyDown(within(picker).getByRole("button", { name: /Show all models/ }), {
+    key: "Escape",
+  });
+  expect(box.isConnected).toBe(true);
+  expect((box as HTMLTextAreaElement).value).toBe("Unsent message");
+  fireEvent.click(screen.getByRole("button", { name: "Show side panel" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "App" }));
+  const preview = await screen.findByRole("region", { name: "App preview" });
+  expect(within(preview).queryByRole("button", { name: "Compare proofs" })).toBeNull();
+  expect(box.isConnected).toBe(true);
+  expect((box as HTMLTextAreaElement).value).toBe("Unsent message");
   expect(change).not.toHaveBeenCalled();
   expect(switchModel).not.toHaveBeenCalled();
 });

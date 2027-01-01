@@ -14,6 +14,7 @@ import {
   useMemo,
   type SetStateAction,
 } from "react";
+import { createPortal } from "react-dom";
 import { createChatLayoutMotion } from "./chat-layout-motion";
 import { open } from "@tauri-apps/plugin-dialog";
 import { theme } from "./theme";
@@ -57,7 +58,6 @@ import {
   cancelQueued,
   setQueuedMode,
   updateQueuedNext,
-  type SendNextModel,
   sendQueuedNow,
   type AttachmentChip,
   type PromptMeta,
@@ -217,9 +217,6 @@ const AgentBrowserPane = lazy(() =>
 const PlayProjectsPane = lazy(() =>
   import("./PlayProjectsPane").then((m) => ({ default: m.PlayProjectsPane })),
 );
-const CompareProofs = lazy(() =>
-  import("./CompareProofs").then((m) => ({ default: m.CompareProofs })),
-);
 const GoalSetup = lazy(() =>
   import("./GoalSetup").then((module) => ({ default: module.GoalSetup })),
 );
@@ -244,7 +241,7 @@ import { homeGroups, homeWork } from "./home-recents";
 import { railStart, sessionModeOf, type EntryView } from "./app-entry-view";
 import { useShell } from "./useShell";
 import { usePanelState } from "./usePanelState";
-import { AppShell } from "./AppShell";
+import { AppShell, useShellHost } from "./AppShell";
 import { NEW_LABEL, type IconRailProps, type StartMode } from "./IconRail";
 import { folderName as projectFolderName, PlaySidebar } from "./PlaySidebar";
 import { PlayRequestsTray } from "./PlayRequestsTray";
@@ -305,7 +302,6 @@ const PLAY_PREVIEW_WAIT_MS = 400;
 const OPEN_PIN_MS = 1200;
 import { forgetPreview, prefetchPreview, readyPreview } from "./session-preview";
 import { nextRequest, waitingRequests } from "./needs-you";
-import type { Inbox } from "./NeedsYou";
 import { useStableProps } from "./stable-props";
 import { showsQueuedBubble, submitDisposition } from "./submit-disposition";
 import { Toaster } from "./Toaster";
@@ -409,7 +405,7 @@ import { usePromptHistory } from "./usePromptHistory";
 import { usePromptEnhance } from "./usePromptEnhance";
 import { shellCommandFromInput, shellItemFromHistory, useShellRuns } from "./useShellRuns";
 import { filterShellSuggestions, shellEnterPicks } from "./shell-menu";
-import { BOOT_DATA_WAIT_MS, markAppReady } from "./boot";
+import { BOOT_DATA_WAIT_MS, isAppReady, markAppReady } from "./boot";
 import "./App.css";
 import "./Deck.css";
 import { NewProjectModal } from "./NewProjectModal";
@@ -637,6 +633,9 @@ function itemsFromHistory(
           startedAt: h.tools.calls[0]?.at,
           ...(going ? {} : { endedAt: last?.at ?? 0 }),
           ...(h.tools.turnMs !== undefined ? { turnMs: h.tools.turnMs } : {}),
+          ...(h.tools.questionWaitMs !== undefined
+            ? { questionWaitMs: h.tools.questionWaitMs }
+            : {}),
         };
       }
       // Sub-agents restore as they stand now, under the ids their live updates use.
@@ -767,6 +766,10 @@ function previewWorkingLine(progress: HistoryPreview["progress"]): WorkingLinePr
     updates: run.updates,
     plan: total > 0 ? { done: completed.size, total, steps } : null,
   };
+}
+
+function transcriptView(key: number, host: HTMLDivElement) {
+  return { key, nodes: host.getElementsByTagName("*").length };
 }
 
 function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactElement {
@@ -950,14 +953,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   }, [running]);
   const cancelling = state?.runState === "cancelling";
   const [status, setStatus] = useState("connecting to agent\u2026");
-  const [liveToolFeed, updateLiveToolFeed] = useState<LiveToolEntry[]>([]);
-  const setLiveToolFeed = useCallback(
-    (update: Parameters<typeof updateLiveToolFeed>[0]) => {
-      if (performance.now() >= openSettleUntilRef.current) chatLayout.capture();
-      updateLiveToolFeed(update);
-    },
-    [chatLayout],
-  );
+  // The goal tally doesn't move the transcript; tool rows capture their own layout via setItems.
+  const [liveToolFeed, setLiveToolFeed] = useState<LiveToolEntry[]>([]);
   const setQueuedMessages = useCallback(
     (update: Parameters<typeof updateQueuedMessages>[0]) => {
       if (performance.now() >= openSettleUntilRef.current) chatLayout.capture();
@@ -1052,7 +1049,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [projectTasks, setProjectTasks] = useState<ProjectTask[]>([]);
   const [deckPanel, setDeckPanel] = useState<DeckPanelId | null>(null);
   const [nextTarget, setNextTarget] = useState<string | null>(null);
-  const [queueing, setQueueing] = useState(false);
   const nextMessage = queuedMessages.find((m) => m.id === nextTarget && !m.delivering);
   // The checklist is a deck tool like Notes: open while the deck shows it.
   const showChecklist = deckPanel === "checklist";
@@ -1087,6 +1083,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const homeKept = homeBrowsing && (needsProject ? entryView === "play" : !showPicker);
   // The mode a rail key is opening: its key and list show at once, before its session lands.
   const [startingMode, setStartingMode] = useState<SidebarView | null>(null);
+  const folderLookup = useRef(0);
   const homeList = !startingMode && (homeShown || homeKept);
   // Switch drafts with the preview, before the session's history is ready.
   const [openingDraft, setOpeningDraft] = useState<string | null>(null);
@@ -1194,7 +1191,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     },
   });
   // Initialize-git modal (shown via the top-right button when not yet a repo).
-  const [compareFor, setCompareFor] = useState<string | null>(null);
   const [showInitGit, setShowInitGit] = useState(false);
   // Previews can paint the session, but only the live session can take actions.
   const [hydrated, setHydrated] = useState(false);
@@ -1395,20 +1391,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     [appendToDraft],
   );
 
-  // Re-pin to the bottom before every paint — but only while pinned. The live
-  // tool panel + activity bar (.liveregion) grow/shrink below the transcript as
-  // tools run and finish; since the transcript is a flexible sibling, that
-  // growth steals height from it and would leave the newest content (often the
-  // just-sent user prompt) scrolled under the fold. Keying this layout effect on
-  // the live-region's height inputs (tool feed, run state, done status) AND
-  // `items` re-pins synchronously after layout but before paint, so the prompt
-  // is never hidden. useLayoutEffect runs before paint, so this pass never
-  // flashes; animated chrome growth is caught by the ResizeObserver below. The
-  // stick-to-bottom gate keeps it from yanking the view away while the user is
-  // scrolled up reading mid-stream.
+  // A captured transaction follows once after autosizing; don't force layout twice.
   useLayoutEffect(() => {
-    maybeScrollToBottom();
-  }, [items, windowStart, liveToolFeed, running, doneStatus, queuedCount, maybeScrollToBottom]);
+    if (!chatLayout.capturing()) maybeScrollToBottom();
+  }, [items, windowStart, running, doneStatus, queuedCount, chatLayout, maybeScrollToBottom]);
 
   // …and keep re-pinning while the chrome below the transcript ANIMATES its
   // height. The queued-message strip (`.queued-bar`) slides open over 260ms, the
@@ -1429,9 +1415,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // mount-time effect would observe a stale (or null) node after it comes back.
   const transcriptRoRef = useRef<ResizeObserver | null>(null);
   const transcriptAnchorOffRef = useRef<(() => void) | null>(null);
+  const suspendedView = useRef<ReturnType<typeof transcriptView> | undefined>(undefined);
   const attachTranscript = useCallback(
     (el: HTMLDivElement | null) => {
       onHostChange(!!el);
+      // Leaving through a picker or Play detaches the host before the next session is chosen.
+      suspendedView.current =
+        !el && scrollRef.current ? transcriptView(view.active, scrollRef.current) : undefined;
       scrollRef.current = el;
       if (el) {
         lastScrollTopRef.current = el.scrollTop;
@@ -1486,6 +1476,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       holdReader,
       readerPlaceRef,
       onHostChange,
+      view.active,
     ],
   );
 
@@ -1595,19 +1586,19 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // and markdown finish laying out — which leaves the view pinned a little above
   // the true bottom. Re-pin across the next two frames and once fonts are ready,
   // gated on stick-to-bottom so it never yanks the view if the user scrolled up.
-  // Restored history stays hidden while it settles, then dissolves in once; a
-  // layout effect, so not even its first unsettled frame is painted.
+  // Only a cold launch needs the font-settling curtain. On a switch the tail
+  // is already pinned, even when history beats the preview.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!hydrated || !el) return;
-    const fromCache = cachedViewRef.current || !stickToBottomRef.current;
+    const showNow = isAppReady() || cachedViewRef.current || !stickToBottomRef.current;
     cachedViewRef.current = false;
     let cancelled = false;
     const fontsReady = document.fonts?.ready;
     void fontsReady?.then(() => {
       if (!cancelled) maybeScrollToBottom();
     });
-    if (restoredRowsRef.current && !fromCache) {
+    if (restoredRowsRef.current && !showNow) {
       const cancelReveal = revealWhenSettled(el, maybeScrollToBottom, {
         ready: fontsReady,
         busy: () => tailPendingRef.current,
@@ -1621,7 +1612,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     let raf2 = 0;
     raf1 = requestAnimationFrame(() => {
       maybeScrollToBottom();
-      if (scrollRef.current && !fromCache) dissolveInVisible(scrollRef.current);
+      if (scrollRef.current && !showNow) dissolveInVisible(scrollRef.current);
       raf2 = requestAnimationFrame(maybeScrollToBottom);
     });
     return () => {
@@ -1917,6 +1908,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // lands, and goes in the same update, so its chat never shows without its frame.
   const leavingPlayRef = useRef(false);
   const showScreen = useCallback((update: () => void): void => {
+    folderLookup.current++;
     showScreenNow(() => {
       if (leavingPlayRef.current) {
         leavingPlayRef.current = false;
@@ -2130,8 +2122,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             // same as keeps its rows mounted, so switching back doesn't redraw it.
             const keepView = cachedViewRef.current;
             const now = shownItemsRef.current;
-            const reuses =
-              keepView && now.length > 0 && keepShownRows(loaded, now)[0]?.id === now[0].id;
+            const matched = keepView && now.length > 0 ? keepShownRows(loaded, now) : null;
+            const reuses = matched && matched[0]?.id === now[0].id;
             // A reloaded transcript gives every worker a new row key; the goal
             // header's tally starts again from it (see tallySource).
             if (!reuses) setTranscriptEpoch((epoch) => epoch + 1);
@@ -2140,6 +2132,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                 withLiveRows(loaded, prev, liveText, historyThrough),
                 ended,
               );
+              if (matched && next === loaded && prev === now) return matched;
               return keepView ? keepShownRows(next, prev) : next;
             });
           }
@@ -3034,13 +3027,17 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     }
   }
 
-  // The ship key's "Ask GG to fix": a failed or blocked commit/push goes to
-  // the agent the same way, leaving the draft alone.
+  // Git actions go to the agent without changing the draft.
   function askAgentFromGit(prompt: string, label: string): boolean {
     if (!submitText(prompt, label, { keepInput: true })) return false;
     updatePanel({ expanded: false });
     setDeckPanel(null);
     return true;
+  }
+
+  // /commit is built in, even while the project's slash menu is still loading.
+  function reviewAndCommit(): boolean {
+    return !running && !sending && askAgentFromGit("/commit", "Committing…");
   }
 
   // Is a question still waiting on the user? Checked at send time only — the
@@ -3490,39 +3487,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     if (failedSkills.length > 0) setPickedSkills((cur) => (cur.length === 0 ? failedSkills : cur));
   }
 
-  // Submit the current input together with any staged attachments. Images are
-  // echoed inline in the user's bubble; all media is sent to the agent.
-  const canSendNext =
-    hydrated &&
-    (running || queuedMessages.length > 0) &&
-    !cancelling &&
-    !openAskItem &&
-    !shellMode &&
-    !kenActive &&
-    !scheduleDraft &&
-    doubleCheck === null &&
-    !enhancing &&
-    !enhanceAnim &&
-    !previewPick &&
-    !previewNotes.draft.length;
-
   function selectNextModel(model: string, options?: { confirmPaid?: boolean }): void {
-    const choice = { model, ...options };
-    if (nextTarget !== null) {
-      if (nextMessage) void queueActions.update(nextTarget, choice);
-      else toast("That message is no longer queued.", "warning");
-      return;
-    }
-    if (!canSendNext || sendDisabled) {
-      toast("Couldn't queue this draft. Check the run and try again.", "warning");
-      return;
-    }
-    submit(choice);
+    if (nextMessage) void queueActions.update(nextMessage.id, { model, ...options });
+    else toast("That message is no longer queued.", "warning");
   }
 
-  function submit(sendNext?: SendNextModel): void {
-    if (!hydrated || switchingRef.current !== null || queueing) return;
-    if (deckPanel === "sendNext" && !sendNext) return;
+  function submit(): void {
+    if (!hydrated || switchingRef.current !== null || deckPanel === "sendNext") return;
     if (attachmentReadsRef.current > 0) {
       toast("Attachments are still loading. Please wait.");
       return;
@@ -3632,7 +3603,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       return;
     }
 
-    if (!sendNext && !running && queuedMessages.some((m) => m.modelError)) {
+    if (!running && queuedMessages.some((m) => m.modelError)) {
       toast("Retry, change or cancel the paused message first.", "warning");
       return;
     }
@@ -3739,56 +3710,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             ...(prAnswer ? { prAnswer } : {}),
           }
         : undefined;
-    if (sendNext) {
-      // The queued event can precede the HTTP reply. Stage its row now, but
-      // leave the draft and all its chips untouched until the sidecar accepts.
-      chatLayout.capture();
-      stickToBottomRef.current = true;
-      setQueueing(true);
-      const images = attachments.flatMap((a) => (a.previewUrl ? [a.previewUrl] : []));
-      pushItem({
-        kind: "user",
-        id: bubbleId,
-        text: message,
-        at: Date.now(),
-        command: isCommand,
-        queued: true,
-        pendingNext: true,
-        queueText: prompt,
-        images: images.length ? images : undefined,
-        attachments: withConversation(attachmentChips(attachments)),
-        files: mentionedPaths.length ? mentionedPaths : undefined,
-        skills: sentSkills,
-        enhancements: sentEnhancements,
-        prAnswer,
-      });
-      void sendPrompt(prompt, attachments.map(toWire), { ...meta, sendNext })
-        .then(
-          () => {
-            if (failed.epoch !== switchEpochRef.current) return;
-            chatLayout.capture();
-            setSendCount((n) => n + 1);
-            recordHistory(trimmed);
-            markShellShared();
-            if (pendingPrAnswerRef.current === armed) pendingPrAnswerRef.current = null;
-            setInput((cur) => (cur === input ? "" : cur));
-            setAttachments((cur) => cur.filter((a) => !attachments.includes(a)));
-            setConversationTurns((cur) => cur.filter((turn) => !conversationTurns.includes(turn)));
-            setMentionedPaths((cur) => cur.filter((path) => !mentionedPaths.includes(path)));
-            setPickedSkills((cur) => cur.filter((skill) => !pickedSkills.includes(skill)));
-            setEnhancement((cur) => (cur === enhancement ? null : cur));
-            setSlashIndex(0);
-            setMention(null);
-          },
-          () => {
-            if (failed.epoch === switchEpochRef.current)
-              setItems((prev) => prev.filter((it) => it.id !== bubbleId));
-            toast("Couldn't queue this message. Your draft is still in the message box.", "error");
-          },
-        )
-        .finally(() => setQueueing(false));
-      return;
-    }
     pendingPrAnswerRef.current = null;
     chatLayout.capture();
     // The strips this send clears (attachment and @-file chips) must leave in
@@ -4133,15 +4054,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           liveText.get(it.id) !== undefined,
       );
     if (state?.sessionPath && settled && items.length && state.sessionPath !== path) {
+      const parked = host ? transcriptView(view.active, host) : suspendedView.current;
       transcriptCache.remember(
         state.sessionPath,
         items,
-        host
-          ? {
-              key: view.active,
-              nodes: host.getElementsByTagName("*").length,
-            }
-          : undefined,
+        parked?.key === view.active ? parked : undefined,
       );
     }
     setView({
@@ -4171,7 +4088,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     );
     setItems(cached ? [...cached] : []);
     // A new project has no previous layout to carry into a transaction.
-    updateLiveToolFeed([]);
+    setLiveToolFeed([]);
     setState(null);
     setLoadingView(sidebarView);
     setTasks([]);
@@ -4548,7 +4465,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // The panel keeps the last tab it showed, so a closing map doesn't turn into the preview mid-slide.
   if (sideTab && sideTab !== lastTab) updatePanel({ lastTab: sideTab });
   const reopenTab = lastTab === "git" && !gitTabReady ? "app" : lastTab;
-  const asideTab: SidePanelTab = previewTools ? (sideTab ?? reopenTab ?? "app") : "git";
+  // Mount the next panel's chrome before the first click, but don't query GitHub for a closed panel.
+  const defaultTab = gitTabReady ? "git" : "app";
+  const asideTab: SidePanelTab = previewTools ? (sideTab ?? reopenTab ?? defaultTab) : "git";
+  const [shipHost, holdShip] = useShellHost("ship-host");
   const previewState =
     appPreview.phase === "starting"
       ? "starting"
@@ -4722,14 +4642,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     if (setup.checked && !setup.folderSet && !gateSetup()) return;
     const agent = mode === "chat" ? (state?.chatAgent ?? "general") : "general";
     setStartingMode(mode);
+    const lookup = ++folderLookup.current;
     void getSettings()
-      .then((settings) => {
+      .then(async (settings) => {
+        // A late folder lookup must not start a selection after a newer click.
+        if (lookup !== folderLookup.current) return;
         const root = settings?.projectsRoot.trim() ?? "";
         if (!root) throw new Error("set a workspace folder in Settings first");
         const cwd = mode === "motion" ? motionWorkspacePath(root) : chatWorkspacePath(root);
-        return selectWorkspace(mode, cwd, undefined, agent);
-      })
-      .then(() =>
+        await selectWorkspace(mode, cwd, undefined, agent);
         showScreen(() => {
           setWorkspaceMode(mode);
           setShowPicker(false);
@@ -4738,8 +4659,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           resetForChosenProject();
           // Its own list (and rail key and name) while it loads, not the one it left.
           setLoadingView(mode);
-        }),
-      )
+        });
+      })
       .catch((e: unknown) => {
         if (isSupersededSelection(e)) return;
         setStartingMode(null);
@@ -5080,6 +5001,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     if (items.length > 0) void startNewSession();
   };
   const openAndHighlight = (session: SidebarSession, project: SidebarProject): Promise<void> => {
+    folderLookup.current++;
     playAtSeqRef.current++;
     const opened = openHere(session, project);
     setPendingOpen({ session, projectPath: project.path, opened });
@@ -5363,13 +5285,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       ? shownConversation
       : undefined;
   // The window report can lag behind the session that is already live.
-  const compareId =
-    hydrated &&
-    state &&
-    (!pendingOpen || pendingOpen.session.conversationId === state.conversationId)
-      ? replyConversation
-      : null;
-  if (compareFor && compareFor !== compareId) setCompareFor(null);
+  const replyPending =
+    !replyConversation ||
+    !hydrated ||
+    !state ||
+    (!!pendingOpen && pendingOpen.session.conversationId !== state.conversationId);
   const playChannel = playThread?.kind === "channel" ? playThread.channel : null;
   usePlayUnreadTracking(
     play.state?.channels,
@@ -5511,44 +5431,33 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       ) : undefined,
     [appUpdate],
   );
-  const requests = useMemo(
-    () =>
-      waitingRequests(
+  const currentRequest = useRef<string | null>(null);
+  const [draftVisit, setDraftVisit] = useState<SessionVisit | null>(null);
+  const { visitNextRequest, returnToDraft } = useStableProps({
+    visitNextRequest: () => {
+      const requests = waitingRequests(
         sidebarData.windows,
         sidebarData.background,
         play.state?.requests ?? [],
         windowLabel,
-      ),
-    [sidebarData.windows, sidebarData.background, play.state?.requests],
-  );
-  const [currentRequest, setCurrentRequest] = useState<string | null>(null);
-  const [draftVisit, setDraftVisit] = useState<SessionVisit | null>(null);
-  const visitRequest = (key: string) => {
-    const row = requests.find((r) => r.key === key);
-    if (!row) return toast("That request is no longer open.");
-    setCurrentRequest(key);
-    if (row.window && row.window !== windowLabel) {
-      void focusWindow(row.window).catch(() => toast("That window is no longer open.", "error"));
-      return;
-    }
-    if (row.path !== state?.sessionPath && !draftVisit && savedVisit)
-      setDraftVisit(navigation.visits[navigation.cursor] ?? null);
-    if (row.play) viewPlayRequest(row.play);
-    else if (row.route) {
-      onSidebarSession(row.route.session, row.route.project);
-      if (row.route.session.here && openQuestion?.kind === "ask") jumpToAsk(openQuestion.prompt.id);
-    }
-  };
-  const inbox = useStableProps<Inbox>({
-    rows: requests,
-    current: currentRequest,
-    open: visitRequest,
-    next: () => {
-      const row = nextRequest(requests, currentRequest);
-      if (row) visitRequest(row.key);
-      else toast("All caught up");
+      );
+      const row = nextRequest(requests, currentRequest.current);
+      if (!row) return toast("All caught up");
+      currentRequest.current = row.key;
+      if (row.window && row.window !== windowLabel) {
+        void focusWindow(row.window).catch(() => toast("That window is no longer open.", "error"));
+        return;
+      }
+      if (row.path !== state?.sessionPath && !draftVisit && savedVisit)
+        setDraftVisit(navigation.visits[navigation.cursor] ?? null);
+      if (row.play) viewPlayRequest(row.play);
+      else if (row.route) {
+        onSidebarSession(row.route.session, row.route.project);
+        if (row.route.session.here && openQuestion?.kind === "ask")
+          jumpToAsk(openQuestion.prompt.id);
+      }
     },
-    back:
+    returnToDraft:
       draftVisit && state?.sessionPath !== draftVisit.sessionPath
         ? () => {
             const route = resolveSession(draftVisit.view, draftVisit);
@@ -5585,15 +5494,24 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       )
         return;
       event.preventDefault();
-      inbox.next();
+      visitNextRequest();
     };
     window.addEventListener("keydown", jump);
     return () => window.removeEventListener("keydown", jump);
-  }, [inbox]);
+  }, [visitNextRequest]);
+  const sidebarHeader = useMemo(
+    () =>
+      returnToDraft && (
+        <button type="button" className="side-row" onClick={returnToDraft}>
+          Return to draft
+        </button>
+      ),
+    [returnToDraft],
+  );
   const playSide = (
     <PlaySidebar
-      inbox={inbox}
       state={play.state}
+      header={sidebarHeader}
       footer={sidebarFooter}
       current={
         playPage?.kind === "channel"
@@ -5671,6 +5589,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       else openFresh(sidebarView);
     },
     onMode: (mode) => {
+      folderLookup.current++;
       shell.closePeek();
       setHomeBrowsing(false);
       if (mode === "play") {
@@ -5933,7 +5852,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     ],
   );
   const sidebarProps = useStableProps<SessionSidebarProps>({
-    inbox,
     view: sidebarView,
     modeList: sideModeList,
     projects: sideProjects,
@@ -5947,24 +5865,30 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       if (homeList) setHomeBrowsing(true);
       openPlayChannel(channel);
     },
-    onSessionIntent: (session, project) => {
+    onSessionIntent: (session, project, trigger) => {
       const intent = ++warmIntent.current;
-      if (!session.path || session.here || session.windowLabel || session.goal) return;
+      const path = session.path;
+      if (trigger === "leave" || !path || session.here || session.windowLabel || session.goal)
+        return;
       if (session.source !== undefined && session.source !== "ggcoder") return;
-      // A click can still reuse the preview even when another hover cancels its rendering.
+      const working = isWorking(session.status);
+      if (!working && transcriptCache.has(path, session.activeMs)) return;
       const cancelled = () => intent !== warmIntent.current;
-      void prefetchPreview(session.path, project.path, isWorking(session.status)).then(
-        (preview) => {
-          if (!preview || cancelled()) return;
-          warmMarkdown(
-            preview.history
-              .slice(-TAIL_FIRST_ROWS * 2)
-              .filter((h) => h.role === "assistant" && h.text)
-              .map((h) => h.text),
-            cancelled,
-          );
-        },
-      );
+      const warm = async () => {
+        if (cancelled()) return;
+        const preview = await prefetchPreview(path, project.path, working);
+        if (!preview || cancelled()) return;
+        warmMarkdown(
+          preview.history
+            .slice(-TAIL_FIRST_ROWS * 2)
+            .filter((h) => h.role === "assistant" && h.text)
+            .map((h) => h.text),
+          cancelled,
+        );
+      };
+      // Don't read every session the pointer crosses. Focus and clicks never wait.
+      if (trigger === "hover") window.setTimeout(warm, 45);
+      else void warm();
     },
     onProject: (project) => {
       shell.closePeek();
@@ -6034,6 +5958,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     query: sideQuery,
     onQuery: setSideQuery,
     // Usage is a ring in the rail; the foot only shows an update that's out.
+    header: sidebarHeader,
     footer: sidebarFooter,
   });
   // Home: the critters on the hero's letters are the projects' own; suggestions
@@ -6092,7 +6017,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         id: "commit",
         icon: "diff",
         text: `Review and commit the ${dirty} changed file${dirty === 1 ? "" : "s"}.`,
-        onPick: () => selectView("changes"),
+        onPick: reviewAndCommit,
       });
     const issues = state?.gitHubIssues ?? 0;
     if (issues > 0)
@@ -6190,6 +6115,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   ): React.ReactElement => (
     <AppShell
       layout={view.side ? shell.widthLayout : shell.layout}
+      panelSession={view.aside === undefined ? null : panelSession}
       onToggleSidebar={shell.toggleSidebar}
       navigation={navigationKeys}
       onClosePeek={shell.closePeek}
@@ -6211,6 +6137,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     />
   );
   const homeHead = { title: null, mainLabel: "GG Home", overlayHead: true };
+  const settingsHead = {
+    title: null,
+    mainLabel: "Settings",
+    side: settingsSide,
+    overlayHead: true,
+  };
   const goalHome = (
     <ModeStart mode="goal">
       <p>Give your team a goal. GG Goals breaks it into tasks and coordinates the work.</p>
@@ -6264,7 +6196,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                 : entryView === "code-home"
                   ? codeHead
                   : entryView === "settings"
-                    ? { title: null, mainLabel: "Settings", bareHead: true, side: settingsSide }
+                    ? settingsHead
                     : {
                         title: null,
                         mainLabel: entryView === "goals" ? "Goals" : "Choose a session",
@@ -6305,6 +6237,24 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     );
   }
 
+  const pool = {
+    active: view.active,
+    parked: view.parked,
+    attach: attachTranscript,
+    onScroll: onTranscriptScroll,
+    onWheel: onTranscriptWheel,
+  };
+  // Keep the same keyed pool across screens, with no attached scroller or active row effects.
+  const parkedTranscript = (settingsOpen || showPicker) && (
+    <div key="thread" hidden>
+      <ModelNamesContext.Provider value={models}>
+        <TranscriptPool key="rows" {...pool} suspended>
+          {null}
+        </TranscriptPool>
+      </ModelNamesContext.Provider>
+    </div>
+  );
+
   // Picker reopened over an already-open workspace. Back from the picker returns
   // to the home screen; choosing a session resets and re-hydrates this window.
   // Settings opened over a live workspace: closing it goes back to the session.
@@ -6313,14 +6263,17 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       <>
         <div className={`app${windowFocused ? " window-focused" : ""}`} style={glowStyle}>
           {shellView(
-            { title: null, mainLabel: "Settings", bareHead: true, side: settingsSide },
-            <SettingsScreen
-              key={settingsVisit}
-              initialTab={settingsTab}
-              updates={appUpdate}
-              navSlot={shell.widthLayout === "open" ? settingsNavSlot : null}
-              onClose={closeSettings}
-            />,
+            settingsHead,
+            <>
+              <SettingsScreen
+                key={settingsVisit}
+                initialTab={settingsTab}
+                updates={appUpdate}
+                navSlot={shell.widthLayout === "open" ? settingsNavSlot : null}
+                onClose={closeSettings}
+              />
+              {parkedTranscript}
+            </>,
           )}
           {sessionDialogEl}
           {newDialogEl}
@@ -6360,19 +6313,22 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                     overlayHead: true,
                     headSlot: true,
                   },
-            homeShown ? (
-              home
-            ) : picking === "goal" ? (
-              goalHome
-            ) : pickerProject ? (
-              <ProjectPicker
-                key={`${pickerProject}:${pickerNonce}`}
-                projectPath={pickerProject}
-                {...pickerProps}
-              />
-            ) : (
-              codeHome
-            ),
+            <>
+              {homeShown ? (
+                home
+              ) : picking === "goal" ? (
+                goalHome
+              ) : pickerProject ? (
+                <ProjectPicker
+                  key={`${pickerProject}:${pickerNonce}`}
+                  projectPath={pickerProject}
+                  {...pickerProps}
+                />
+              ) : (
+                codeHome
+              )}
+              {parkedTranscript}
+            </>,
           )}
           {sessionDialogEl}
           {newDialogEl}
@@ -6462,9 +6418,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   );
 
   const sideShown = previewShown || mapShown || gitShown;
-  // The ship key's wiring, for the title row's key and the Git tab's main action.
+  const shipSlot = <div className="ship-slot" ref={holdShip} />;
+  const showShip = !playShown && (gitTabReady || awaitingGit);
+  // Keep one key and one status subscription as the action changes hands.
   const shipProps: Omit<React.ComponentProps<typeof ShipButton>, "onOpen" | "open" | "wide"> = {
-    running,
+    running: running || sending,
     refreshKey: `${gitState?.gitBranch ?? ""}|${gitState?.gitDirtyFileCount ?? 0}`,
     project: headCwd ?? null,
     changeCount: gitState?.gitDirtyFileCount,
@@ -6478,6 +6436,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         url ? { label: "Open", onClick: () => void openUrl(url) } : undefined,
       );
     },
+    onReviewAndCommit: reviewAndCommit,
     onAskAgent: askAgentFromGit,
   };
   const mapSnapshot = featureMap.snapshot;
@@ -6499,13 +6458,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         onClose={closeSidePanel}
       />
     ) : undefined;
-  const onCompare = replyConversation
-    ? () => {
-        if (!compareId) return;
-        setDeckPanel(null);
-        setCompareFor(compareId);
-      }
-    : undefined;
   const closeDeckThen =
     (run: () => void): (() => void) =>
     () => {
@@ -6542,8 +6494,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               )
             ) : (
               <TitleBarActions
-                branch={gitTabReady && !gitShown ? gitState?.gitBranch : null}
-                onBranches={() => selectView("branches")}
                 workspaceMode={workspaceMode}
                 isGoal={goalHeader}
                 goalTally={goalTally}
@@ -6558,18 +6508,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                 running={shownRunning}
                 needsGitInit={needsGitInit}
                 onInitGit={() => setShowInitGit(true)}
-                shipKey={
-                  (gitTabReady || awaitingGit) && !gitShown ? (
-                    <ShipButton
-                      {...shipProps}
-                      pending={awaitingGit}
-                      onOpen={() => selectView("changes")}
-                    />
-                  ) : null
-                }
+                shipKey={showShip && !gitShown ? shipSlot : null}
                 onShowPanel={
                   previewTools && !sideShown
-                    ? () => selectSideTab(reopenTab ?? (gitTabReady ? "git" : "app"))
+                    ? () => selectSideTab(reopenTab ?? defaultTab)
                     : undefined
                 }
               />
@@ -6631,13 +6573,17 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                           onNotes={sendReviewNotes}
                           key={`git:${headProject}:${panelSession}`}
                           state={gitState}
-                          pending={opening || (!!replyConversation && !compareId)}
+                          pending={
+                            (!gitShown && !lastTab) ||
+                            opening ||
+                            (!!replyConversation && replyPending)
+                          }
                           running={running}
                           open={gitShown}
                           overlay={shell.asideOverlay}
                           view={gitSection}
                           returnBranch={merged?.target}
-                          ship={gitShown && <ShipButton {...shipProps} />}
+                          ship={gitShown && shipSlot}
                           onMoveToWorktree={
                             workspaceMode === "code" && !state?.goal ? moveToWorktree : undefined
                           }
@@ -6664,7 +6610,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                           overlay={shell.asideOverlay}
                           onClose={closeSidePanel}
                           onPick={pickIntoComposer}
-                          onCompare={previewShown ? onCompare : undefined}
                           notes={previewNotes}
                         />
                       ),
@@ -6687,7 +6632,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           screen. Anchoring to this non-scrolling sibling keeps it pinned to
           what the user is actually looking at, at any scroll position. */}
             {playShown && playPageEl}
-            <div ref={transcriptFrameRef} className="transcript-frame" inert={awaitingPreview}>
+            <div
+              key="thread"
+              ref={transcriptFrameRef}
+              className="transcript-frame"
+              inert={awaitingPreview}
+            >
               <ModelNamesContext.Provider value={models}>
                 {workspaceMode === "code" && kenPowerBanner ? (
                   <KenPowerBanner mode={kenPowerBanner} onDone={() => setKenPowerBanner(null)} />
@@ -6698,11 +6648,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                   />
                 ) : null}
                 <TranscriptPool
-                  active={view.active}
-                  parked={view.parked}
-                  attach={attachTranscript}
-                  onScroll={onTranscriptScroll}
-                  onWheel={onTranscriptWheel}
+                  key="rows"
+                  {...pool}
+                  suspended={playShown && !!playPageEl}
                   footer={
                     (hydrated || items.length > 0 || openingEmpty) &&
                     (playSkin && !(!running && !sending && kenWorking) ? (
@@ -6798,7 +6746,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                                 mergedRowId={mergedRow?.id}
                                 branchActions={branchActions}
                                 replyConversation={replyConversation}
-                                replyPending={!compareId}
+                                replyPending={replyPending}
                                 onAskKen={
                                   openAskItem || enhancing || enhanceAnim ? undefined : askKen
                                 }
@@ -6911,7 +6859,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                 modelsFailed={modelsFailed}
                 onSelectModel={onSelectModel}
                 sendNext={{
-                  editing: nextTarget !== null,
                   model: nextMessage?.model,
                   select: selectNextModel,
                   clear: nextMessage?.model
@@ -6921,7 +6868,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                       }
                     : undefined,
                 }}
-                onCompare={compareId ? onCompare : undefined}
                 fixes={fixesBadge}
                 fixesOpen={fixesOpen}
                 onOpenFixes={() => setFixesOpen(true)}
@@ -7149,15 +7095,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                     kenRunning={shownKen}
                     autopilotReviewing={shownReview}
                     cancelling={cancelling}
-                    sendDisabled={queueing || (sendDisabled && doubleCheck === null)}
-                    onSendNext={
-                      canSendNext && !sendDisabled
-                        ? () => {
-                            setNextTarget(null);
-                            setDeckPanel("sendNext");
-                          }
-                        : undefined
-                    }
+                    sendDisabled={sendDisabled && doubleCheck === null}
                     input={input}
                     setInput={setInput}
                     caret={caret}
@@ -7261,7 +7199,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                     historyIndex={historyIndex}
                     setHistoryIndex={setHistoryIndex}
                     navigateHistory={navigateHistory}
-                    submit={() => submit()}
+                    submit={submit}
                     requestCancel={requestCancel}
                     ask={
                       openAskItem
@@ -7314,17 +7252,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           </>,
         )}
 
-        {compareFor && compareFor === compareId && (
-          <Suspense fallback={null}>
-            <CompareProofs
-              key={compareFor}
-              conversationId={compareFor}
-              models={models}
-              modelsFailed={modelsFailed}
-              onClose={() => setCompareFor(null)}
-            />
-          </Suspense>
-        )}
+        {showShip &&
+          createPortal(
+            <ShipButton
+              {...shipProps}
+              pending={awaitingGit}
+              onOpen={gitShown ? undefined : () => selectView("changes")}
+            />,
+            shipHost,
+          )}
 
         {workspaceMode === "code" && showInitGit && (
           <InitGitModal

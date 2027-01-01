@@ -246,6 +246,8 @@ it("returns to the worktree row with Escape and keeps an unfinished note on the 
   const open = () => fireEvent.click(screen.getByRole("button", { name: "review.ts" }));
   open();
   const editor = await screen.findByLabelText("Private review note");
+  expect(editor.title).toBe("Select a line or Shift-click a range");
+  expect(editor.closest(".review-editor")?.querySelector(".deck-rail")?.childElementCount).toBe(0);
   const diff = screen.getByRole("region", { name: "File diff" });
   expect(diff.querySelector(".hljs-keyword")?.textContent).toBe("const");
   expect(diff.querySelector("img")).toBeNull();

@@ -860,6 +860,20 @@ describe("sessions waiting on you in the background", () => {
 
 // Regression: Accept swapped the row's file, so it re-entered and briefly doubled.
 describe("continuedSidebar", () => {
+  it("distinguishes a pending project from an empty one without hiding live rows", () => {
+    const projects = [project("pending"), project("empty"), project("live")];
+    const lists = { projects, sessions: new Map([[projects[1]!.path, []]]) };
+    const rows = continuedSidebar(
+      lists,
+      [win("main", { cwd: projects[2]!.path, sessionPath: "/s/live.jsonl" })],
+      NO_MARKS,
+      [],
+      new Map(),
+    );
+    expect(rows.map((row) => row.name)).toEqual(["empty", "live"]);
+    expect(rows[1]!.sessions[0]?.path).toBe("/s/live.jsonl");
+  });
+
   it("keeps one row with one key while the window still reports the plan's file", () => {
     const p = project("app");
     const plan = session("app", "plan", "so yeah");

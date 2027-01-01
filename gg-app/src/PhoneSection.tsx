@@ -220,13 +220,7 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
           desc={status?.online ? "Reachable from your phones" : "On while a phone is paired"}
           on={status?.online ?? false}
         >
-          {status?.online ? (
-            <Val glyph={"✓"} tone="ok">
-              Online
-            </Val>
-          ) : (
-            <Val>Off</Val>
-          )}
+          {status?.online ? <Val tone="ok">Online</Val> : <Val>Off</Val>}
         </SetRow>
         <SetRow name="Pair a phone" desc="Scan a code with GG Coder on your phone">
           <Pill
@@ -271,13 +265,7 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
                 desc={`${platformName(p.platform)} · ${lastSeen(p)}`}
                 on={p.connected}
               >
-                {p.connected ? (
-                  <Val glyph={"✓"} tone="ok">
-                    Connected
-                  </Val>
-                ) : (
-                  <Val>Not connected</Val>
-                )}
+                {p.connected ? <Val tone="ok">Connected</Val> : <Val>Not connected</Val>}
                 <Pill
                   disabled={busy !== null}
                   aria-label={`Unpair ${p.name}`}

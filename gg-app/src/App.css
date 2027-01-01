@@ -118,7 +118,14 @@
   --well-shadow: rgba(0, 0, 0, 0.55);
   --led-off: #363a45;
   --deck-shadow: 0 1px 0 rgba(0, 0, 0, 0.6), 0 14px 30px -16px rgba(0, 0, 0, 0.9);
-  --mark: rgba(239, 35, 60, 0.3);
+  --mark: color-mix(in srgb, var(--heat) 24%, transparent);
+  --chart-lightness: 78%;
+  --float-base: #101011;
+  --float-tint: color-mix(in srgb, var(--float-base) 44%, transparent);
+  --float-ink: #e9e9ec;
+  --float-muted: #b6b6bc;
+  --float-shadow: 0 10px 32px -8px rgb(0 0 0 / 0.38);
+  --overlay: color-mix(in srgb, var(--glass-solid) 58%, transparent);
 
   /* Elevation: neutral black so depth never tints a surface. */
   --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.45);
@@ -189,7 +196,14 @@
   --well-shadow: rgba(30, 45, 70, 0.28);
   --led-off: #bfc6cf;
   --deck-shadow: 0 1px 0 rgba(10, 20, 40, 0.08), 0 14px 28px -16px rgba(30, 45, 70, 0.45);
-  --mark: rgba(239, 35, 60, 0.16);
+  --mark: color-mix(in srgb, var(--heat) 16%, transparent);
+  --chart-lightness: 48%;
+  --float-base: #fcfcfd;
+  --float-tint: color-mix(in srgb, var(--float-base) 76%, transparent);
+  --float-ink: #17171a;
+  --float-muted: #47474e;
+  --float-shadow: 0 10px 32px -8px rgb(30 45 70 / 0.2);
+  --overlay: rgb(var(--ink-rgb) / 0.32);
 
   --shadow-sm: 0 2px 6px rgba(30, 45, 70, 0.18);
   --shadow-md: 0 8px 28px rgba(30, 45, 70, 0.2);
@@ -202,7 +216,12 @@
   --radius-sm: 4px;
   --radius-button: 8px;
   --radius-card: 14px;
+  --radius-float: var(--space-6);
   --radius-pill: 9999px;
+
+  --float-rim: inset 0 0 0 1px color-mix(in srgb, var(--bright) 10%, transparent);
+  --float-material: var(--panel-solid);
+  --float-blur: none;
 
   /* Motion. Every transition and entrance/exit draws its curve and length from
      the tokens below; scripts/motion-tokens.test.mjs rejects a raw
@@ -236,7 +255,7 @@
   --ease-hover: cubic-bezier(0.32, 0, 0.24, 1);
   --ease-glow: cubic-bezier(0.33, 0, 0.15, 1);
   --ease-fold: cubic-bezier(0.33, 1, 0.68, 1);
-  --ease-slide: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-slide: cubic-bezier(0.28, 0.08, 0.28, 1);
   --t-fast: 0.15s ease;
   --t-in: 0.12s var(--ease-hover);
   --t-out: 0.24s var(--ease-hover);
@@ -285,9 +304,8 @@
   --dur-pop-in: 280ms;
   --dur-pop-out: 180ms;
   /* The compact drawer and the panel have different travel distances. */
-  --dur-sidebar-in: 200ms;
-  --dur-sidebar-out: 160ms;
-  --dur-slide: 240ms;
+  --dur-sidebar: 180ms;
+  --dur-slide: 200ms;
   --dur-slide-out: 200ms;
   /* New transcript rows (your message, the reply, notices) rising into place. */
   --dur-row: 220ms;
@@ -398,12 +416,14 @@
   /* Shared horizontal rail: transcript, composer, header and footer all align
      to this inset, so nothing steps in or out down the right edge. */
   --rail: var(--space-8);
-  /* The Studio's icon rail (not the gutter above): 52px, its 36px buttons
-     centred under the traffic lights. */
-  --icon-rail: 52px;
+  --pane-radius: var(--space-10);
+  --shell-inset: var(--space-4);
+  --rail-island-width: 44px;
+  --icon-rail: calc(var(--rail-island-width) + 2 * var(--shell-inset));
   --icon-rail-btn: 36px;
+  --key-height: 28px;
   --title-row: 40px;
-  --side-w: 248px;
+  --side-w: 264px;
   /* The conversation column: the transcript and the deck share it, centred.
      It scales with the window: 60% of it, never narrower than 44em of the
      reading text nor wider than 52em (about 940px at full screen). Below
@@ -433,20 +453,18 @@
   --radius-bubble: 18px;
   --radius-input: 22px;
 
-  /* Shimmer highlight — the default moving bright spot of ShimmerText, a step
-     brighter than --text so the sweep reads. */
-  --shimmer-peak: #ffffff;
-
-  /* Decorative — gradients and ink for a few one-off flourishes (radio
-     volume, meters, update banner and progress). Not semantic:
-     never reuse these for state or meaning. A decorative colour used twice in
-     one feature gets a token; single-use gradient stops stay literal. */
-  --fx-volume-from: #00f260;
-  --fx-volume-to: #0575e6;
-  /* Meter track (radio volume, title-bar usage meter). */
-  --fx-meter-edge: #313131;
-  --fx-meter-from: #1b2735;
-  --fx-meter-to: #090a0f;
+  --accent-ink: color-mix(in srgb, var(--heat) 68%, var(--text));
+  --link-ink: color-mix(in srgb, var(--accent-ink) 50%, var(--text));
+  --thread-card: var(--field-solid);
+  --on-stop: #ffffff;
+  --qr-paper: #f6f4f1;
+  --qr-ink: #141312;
+  --shimmer-peak: var(--bright);
+  --fx-volume-from: var(--accent-ink);
+  --fx-volume-to: var(--heat);
+  --fx-meter-edge: var(--border-strong);
+  --fx-meter-from: var(--surface-2);
+  --fx-meter-to: var(--surface-1);
 }
 
 /* ── Studio palette ──
@@ -457,6 +475,76 @@
 :root,
 :root[data-theme="dark"] {
   --glass: #16171c;
+  --look-base: var(--look-base-dark);
+  --look-panel: var(--look-panel-dark);
+  --look-heat: var(--look-heat-dark);
+  --scene-shade: #06080d;
+  --scene-text: #fcfdff;
+  --scene-secondary: #eff2f6;
+  --scene-muted: #e2e7ee;
+  --scene-dim: #d5dae1;
+  --scene-tint: 67%;
+  --scene-rail: #2c2c2d;
+  --scene-foot: #1c1c1d;
+  --scene-rim: #353536;
+  --scene-label: #b1b1b5;
+  --scene-current: #383839;
+  --look-ring: #159bd8;
+  --onyx:
+    radial-gradient(
+      ellipse 87% 113% at 110% 140%,
+      #101318 51%,
+      #1a212d 68%,
+      #485264 83%,
+      #7e8da2 84%,
+      #12161f 84.3%,
+      transparent 96%
+    ),
+    radial-gradient(
+      ellipse 93% 109% at -7% -36%,
+      #12141a 38%,
+      #080b10 63%,
+      #20242c 77%,
+      #596577 87%,
+      #8594a7 87.3%,
+      #0c0f16 87.8%,
+      transparent 98%
+    ),
+    linear-gradient(137deg, #101218 25%, #374152 44%, #1a202b 57%, #070911 76%);
+  --waves:
+    radial-gradient(
+      ellipse 76% 72% at -8% 137%,
+      #100b2b 59%,
+      #362077 78%,
+      #885bff 90%,
+      #d7c6ff 97%,
+      #9673ff 98%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 103% 105% at 106% 131%,
+      #150f39 52%,
+      #332487 65%,
+      #7865f8 78%,
+      #d4cbff 86%,
+      #a390ff 88%,
+      #543ac2 91%,
+      #261061 96%,
+      transparent 108%
+    ),
+    radial-gradient(
+      ellipse 89% 118% at 8% -59%,
+      #10092a 61%,
+      #261360 72%,
+      #8052f6 85%,
+      #efddff 91%,
+      #9574ff 92%,
+      #302078 96%,
+      transparent 106%
+    ),
+    linear-gradient(118deg, #13092a 50%, #4830a1 72%, #bab5ff 87%, #382281 94%);
+  --waves-dot: rgb(12 5 44 / 0.46);
+  --waves-screen: radial-gradient(circle closest-side, var(--waves-dot) 28%, transparent 62%);
   --panel: color-mix(in srgb, #3b3c3d 46%, transparent);
   /* The panel as it reads on the glass, for frosts that tint toward it. */
   --panel-solid: #27282b;
@@ -528,6 +616,22 @@
   --ken-fill: rgb(10 20 40 / 0.08);
   --on-ken-fill: var(--text);
   --glass: #e9ecef;
+  --look-base: var(--look-base-light);
+  --look-panel: var(--look-panel-light);
+  --look-heat: var(--look-heat-light);
+  --scene-shade: #fafbfe;
+  --scene-text: #0a0c0e;
+  --scene-secondary: #15191f;
+  --scene-muted: #242930;
+  --scene-dim: #333843;
+  --scene-tint: 72%;
+  --scene-rail: #fafafb;
+  --scene-foot: #eaeaec;
+  --scene-rim: #d7d7da;
+  --scene-label: #525259;
+  --scene-current: #e3e3e6;
+  --waves-dot: rgb(35 18 82 / 0.14);
+  --look-ring: #086fa2;
   --panel: color-mix(in srgb, #ffffff 46%, transparent);
   --panel-solid: #f3f5f6;
   --peek-shade: rgb(0 0 0 / 0.18);
@@ -1213,8 +1317,8 @@ select {
   width: 7px;
   height: 7px;
   border-radius: var(--radius-pill);
-  background: var(--primary-fill);
-  box-shadow: 0 0 10px rgb(77 157 255 / 45%);
+  background: var(--heat);
+  box-shadow: 0 0 10px var(--heat-bloom);
   animation: appRestoringPulse 1.2s ease-in-out infinite;
   animation-play-state: var(--loop-play-state, running);
 }
@@ -1243,7 +1347,7 @@ select {
   content: "";
   inset: 0;
   z-index: var(--z-overlay);
-  background: rgb(0 0 0 / 42%);
+  background: var(--overlay);
 }
 .app-file-dragover::after {
   content: "Drop files to attach";
@@ -1258,7 +1362,7 @@ select {
   font-size: 22px;
   font-weight: 750;
   letter-spacing: -0.02em;
-  box-shadow: 0 18px 48px rgb(0 0 0 / 38%);
+  box-shadow: var(--float-shadow);
 }
 
 .titlebar {
@@ -1394,21 +1498,20 @@ select {
   flex: 1 1 auto;
   min-height: 0;
 }
-.settings-page.is-entering {
-  animation: reveal-up var(--dur-row) var(--ease-out) both;
+.settings-screen .settings-page {
+  animation: fade-in var(--dur-xfade) var(--ease-out) backwards;
 }
 .settings-page.is-switching {
   animation: settings-page-dissolve var(--dur-dissolve) var(--ease-out) both;
 }
-/* A page still on its first load (settings-ready.tsx) stays hidden, along with
-   the header items it puts up, and its entrance waits: lifting the hold
-   restarts the animation, so the page arrives once, already loaded. */
-
-.settings-screen.is-waiting .settings-page {
+/* Keep the initial layout measurable but don't paint it before the first read. */
+.settings-screen.is-waiting .settings-page,
+.settings-screen.is-waiting .provider-heading {
+  visibility: hidden;
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .settings-page.is-entering,
+  .settings-screen .settings-page,
   .settings-page.is-switching {
     animation: none;
   }
@@ -2045,11 +2148,26 @@ select {
   border-color: var(--primary);
   background: var(--surface-2);
 }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root {
+    --float-material: var(--float-tint);
+    --float-blur: blur(18px) saturate(65%);
+  }
+}
+/* WebKit can support blur without recognizing the transparency preference or its negation. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --float-material: var(--panel-solid);
+    --float-blur: none;
+  }
+}
+
 /* ── Reusable modal ── */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--overlay);
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2086,8 +2204,14 @@ select {
     transform: translateY(var(--enter-y, 4px)) scale(0.98);
   }
 }
+/* Fading the entire parent would cut the dialog off from its backdrop during entry. */
+@keyframes scrim-in {
+  from {
+    background-color: transparent;
+  }
+}
 .modal-backdrop {
-  animation: fade-in var(--dur-enter) linear backwards;
+  animation: scrim-in var(--dur-enter) linear backwards;
 }
 .modal {
   animation: surface-in var(--dur-enter) var(--ease-out) backwards;
@@ -2137,15 +2261,43 @@ select {
 }
 
 /* ── Exits (View Transitions) ──
-   Menus use unique local snapshots, never a conversation/root crossfade.
+   Non-local menus use unique snapshots, never a conversation/root crossfade.
    Dialogs retain their existing named dismissal snapshot. */
 .modal {
   view-transition-name: gg-modal;
 }
-/* Only an exiting menu participates. The retained DOM is inert until the
-   browser captures it; the rest of its lifetime is a noninteractive snapshot. */
+/* The inert menu can play in its own containing block without a capture. */
 .floating-surface {
   display: contents;
+}
+.floating-surface[data-exiting][data-live-exit] > * {
+  view-transition-name: none;
+  opacity: var(--exit-opacity, 1);
+  transform: var(--exit-transform, none);
+  animation: pop-out var(--dur-pop-out) var(--ease-in) both;
+}
+.floating-surface[data-live-exit] > [data-side="above"] {
+  --pop-exit-y: 4px;
+}
+.floating-surface[data-exiting][data-live-exit] > .slash-menu {
+  animation: menu-sink var(--dur-row) var(--ease-in-out) both;
+}
+/* Keep a scoped capture box through playback, even after the menu unmounts. */
+.floating-surface[inert][data-local-transitions] {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-popover);
+  contain: layout;
+  pointer-events: none;
+  view-transition-name: none;
+}
+.dropdown > .floating-surface[inert][data-local-transitions] {
+  z-index: var(--z-dropdown);
+}
+body > .floating-surface[inert][data-local-transitions] {
+  position: fixed;
+  z-index: var(--z-modal);
 }
 .floating-surface[data-exiting] > * {
   view-transition-name: var(--floating-name);
@@ -2600,7 +2752,7 @@ select {
   position: relative;
   width: 100vw;
   height: 100vh;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-float);
   /* Clip the content to the rounded corners. */
   overflow: hidden;
   /* The window root sets the base font so the heading + body inherit our sans
@@ -2611,8 +2763,9 @@ select {
 
 /* Hugging Face pull modal: search dropdown + progress. Same density as the
    local-model rows; the progress bar is the modal's one focal element. */
-.hf-modal {
-  min-width: 460px;
+.modal.hf-modal {
+  max-height: 90vh;
+  overflow-y: auto;
 }
 .hf-results {
   list-style: none;
@@ -3792,40 +3945,35 @@ select {
   margin: 0;
 }
 .markdown a {
-  color: var(--primary);
+  color: var(--link-ink);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--primary) 40%, transparent);
+  text-decoration-color: var(--heat);
   text-underline-offset: 2px;
   transition: text-decoration-color var(--t-fast);
 }
 .markdown a:hover {
-  text-decoration-color: var(--primary);
+  color: var(--bright);
+  text-decoration-color: currentColor;
 }
 .markdown blockquote {
   margin: 0.5em 0;
   padding: 0.1em 0 0.1em 0.9em;
-  border-left: 3px solid color-mix(in srgb, var(--secondary) 50%, var(--border));
-  color: var(--text-muted);
+  border-left: 2px solid var(--heat);
+  color: var(--text-secondary);
 }
 .markdown blockquote p {
   margin: 0.2em 0;
 }
 .markdown hr {
   border: none;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hairline);
   margin: 0.8em 0;
 }
-/* Inline code: a faint violet-tinted chip with a border so it separates from
-   the dark canvas (a plain dark fill blends in). Accent-tinted text reads as
-   "code" at a glance without shouting. */
 .markdown :not(pre) > code {
-  font-family: var(--sans);
-  font-size: 0.92em;
-  font-weight: 500;
-  /* Zero hue: the chip already says "code", so it does not need a colour to
-     say it again. */
+  font-family: var(--ascii);
+  font-size: 0.86em;
   color: var(--text);
-  background: rgb(var(--ink-rgb) / 0.08);
+  background: var(--wash-strong);
   border: 0;
   border-radius: var(--radius-sm);
   padding: 0.08em 0.4em;
@@ -3849,16 +3997,14 @@ select {
   user-select: text;
   -webkit-user-select: text;
 }
-/* ── Code cards (openbot's message-code-block and code-preview.css) ──
-   A header with the language tag and actions over the code or what it draws:
-   34px tall, 4/6/4/10 padding, a 16px-line tag pill, 26px quiet buttons. */
+/* Code, tables, diagrams and rendered previews share one frame. */
 .markdown .code-block,
 .markdown [data-footnote] {
-  margin: 0.6em 0;
+  margin: var(--space-6) 0;
   min-width: 0;
   border: 1px solid var(--hairline);
-  border-radius: var(--radius-button);
-  background: var(--field-solid);
+  border-radius: var(--radius-card);
+  background: var(--thread-card);
   color: var(--text);
   overflow: hidden;
 }
@@ -3868,7 +4014,6 @@ select {
   max-height: 420px;
   overflow: auto;
   overscroll-behavior: contain;
-  background: var(--wash);
 }
 .markdown .code-block pre {
   min-width: 100%;
@@ -3896,10 +4041,7 @@ select {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* Override highlight.js's `pre code.hljs { display:block; padding:1em }`: the
-   lines inside carry the layout. */
-.markdown pre code,
-.markdown pre code.hljs {
+.markdown pre code {
   display: block;
   background: transparent;
   border: none;
@@ -3936,6 +4078,8 @@ select {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
+  background: var(--wash);
+  color: var(--text-secondary);
 }
 .code-head {
   min-height: 34px;
@@ -3960,7 +4104,7 @@ select {
   padding: 1px var(--space-3);
   border-radius: var(--radius-pill);
   background: var(--wash-strong);
-  color: var(--text-secondary);
+  color: var(--link-ink);
   font: 500 var(--fs-base) / 16px var(--sans);
 }
 .code-actions {
@@ -4011,21 +4155,14 @@ select {
   outline: 2px solid var(--bright);
   outline-offset: 1px;
 }
-.code-preview-body {
-  background: var(--wash);
-}
 .code-preview-body:is([data-kind="chart"], [data-kind="mermaid"]) {
   padding: var(--space-8);
 }
 .code-preview-body.fill[data-kind="chart"] {
   padding: var(--space-12);
 }
-/* Rendered previews share a frame and a quiet row of controls underneath. */
-.markdown [data-footnote] {
-  margin-block: var(--space-6);
-  border-radius: var(--radius-card);
-}
 .code-foot {
+  border-top: 1px solid var(--hairline);
   padding: var(--space-2) var(--space-4);
 }
 .code-foot .code-actions {
@@ -4048,7 +4185,7 @@ select {
 }
 .code-foot .code-seg button[aria-selected="true"] {
   background: transparent;
-  color: var(--bright);
+  color: var(--accent-ink);
   font-weight: 600;
 }
 .code-foot .code-btn {
@@ -4143,27 +4280,37 @@ select {
   color: var(--text-muted);
 }
 
-/* ── Chat charts (ChatChart.tsx), sized from openbot's charts.css: 12px labels,
-   dashed grid, 2px lines, a readout card with a 140px floor. Series take the
-   teammates' tints in a fixed order. ── */
+/* Keep categorical fallbacks for webviews without relative colours. */
 .chart {
-  --chart-1: var(--play-sky);
-  --chart-2: var(--play-butter);
-  --chart-3: var(--play-sage);
-  --chart-4: var(--play-lilac);
-  --chart-5: var(--play-sand);
-  --chart-6: var(--play-mint);
-  --chart-7: var(--play-rose);
-  --chart-8: var(--play-peri);
-  --chart-other: var(--play-steel);
-  --chart-grid: rgb(var(--ink-rgb) / 0.1);
-  --chart-baseline: rgb(var(--ink-rgb) / 0.22);
+  --chart-1: var(--heat);
+  --chart-2: var(--play-butter, var(--warning));
+  --chart-3: var(--play-sage, var(--success));
+  --chart-4: var(--play-lilac, var(--think-high));
+  --chart-5: var(--play-sand, var(--error));
+  --chart-6: var(--play-mint, var(--info));
+  --chart-7: var(--play-rose, var(--accent-ink));
+  --chart-8: var(--play-peri, var(--think-medium));
+  --chart-other: var(--text-dim);
+  --chart-grid: var(--hairline);
+  --chart-baseline: var(--tree-line);
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
   min-width: 0;
   margin: 0;
   color: var(--text);
+}
+/* Space neighbouring series apart around the palette hue, including pie slices. */
+@supports (color: oklch(from currentColor l c h)) {
+  .chart {
+    --chart-2: oklch(from var(--heat) var(--chart-lightness) 0.13 calc(h + 135));
+    --chart-3: oklch(from var(--heat) var(--chart-lightness) 0.13 calc(h + 270));
+    --chart-4: oklch(from var(--heat) var(--chart-lightness) 0.13 calc(h + 45));
+    --chart-5: oklch(from var(--heat) var(--chart-lightness) 0.13 calc(h + 180));
+    --chart-6: oklch(from var(--heat) var(--chart-lightness) 0.13 calc(h + 315));
+    --chart-7: oklch(from var(--heat) var(--chart-lightness) 0.13 calc(h + 90));
+    --chart-8: oklch(from var(--heat) var(--chart-lightness) 0.13 calc(h + 225));
+  }
 }
 /* Holds a chart's place while its code loads, so the reply doesn't jump. */
 .chart-pending {
@@ -4438,11 +4585,6 @@ ul.chart-pie-legend {
 .ken-msg .assistant-text .markdown :is(h1, h2, h3, h4, strong) {
   color: var(--ken);
 }
-.ken-msg .assistant-text .markdown a {
-  color: var(--ken);
-  text-decoration-color: color-mix(in srgb, var(--ken) 50%, transparent);
-}
-
 /* Tables scroll sideways inside their own frame (Markdown.tsx ScrollTable)
    rather than squeezing. The chat breaks long words anywhere so prose never
    overflows, but inside a table that let the browser shrink short columns to
@@ -4451,17 +4593,11 @@ ul.chart-pie-legend {
    frame scrolls when those widths add up to more than the chat. */
 .markdown .md-table > .md-table-scroll {
   margin: 0;
-  background: var(--wash);
-  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 .md-table > .md-table-scroll:focus-visible {
   outline: 2px solid var(--bright);
   outline-offset: -2px;
-}
-.markdown .md-table :is(th, td) {
-  border-inline: 0;
-  border-top: 0;
-  padding-block: var(--space-4);
 }
 .markdown .md-table tbody tr:last-child td {
   border-bottom: 0;
@@ -4491,8 +4627,8 @@ ul.chart-pie-legend {
 }
 .markdown th,
 .markdown td {
-  border: 1px solid var(--border);
-  padding: 7px var(--space-6);
+  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-4) var(--space-6);
   text-align: left;
   vertical-align: top;
   word-break: normal;
@@ -4512,8 +4648,15 @@ ul.chart-pie-legend {
   white-space: nowrap;
 }
 .markdown th {
-  background: var(--surface-1);
+  background: var(--wash);
+  color: var(--text-secondary);
   font-weight: 600;
+}
+@media (hover: hover) and (pointer: fine) {
+  .markdown tbody tr:hover {
+    background: var(--wash);
+    color: var(--text);
+  }
 }
 .markdown del {
   color: var(--text-muted);
@@ -4531,13 +4674,6 @@ ul.chart-pie-legend {
 .markdown h2:first-child,
 .markdown h3:first-child {
   margin-top: 0;
-}
-.markdown th {
-  color: var(--text);
-}
-/* Zebra striping for readability against the dark canvas. */
-.markdown tbody tr:nth-child(even) td {
-  background: color-mix(in srgb, var(--surface-1) 50%, transparent);
 }
 
 /* ── Reading: replies (see .assistant-text) ── */
@@ -4609,12 +4745,12 @@ ul.chart-pie-legend {
   display: grid;
   place-items: center;
   border-radius: var(--radius-sm);
-  background: var(--well);
-  box-shadow: inset 0 1px 1.5px var(--well-shadow);
+  background: var(--thread-card);
+  box-shadow: inset 0 0 0 1px var(--hairline);
   font-size: var(--fs-xs);
   font-weight: 650;
   line-height: 1;
-  color: var(--text);
+  color: var(--link-ink);
   font-variant-numeric: tabular-nums;
 }
 
@@ -4853,11 +4989,11 @@ ul.chart-pie-legend {
    pulsing out of it so the one way to stop the agent reads as live. */
 .icon-circle-stop {
   position: relative;
-  color: #ffffff;
+  color: var(--on-stop);
   background: var(--stop-fill);
 }
 .icon-circle-stop:hover:not(:disabled) {
-  color: #ffffff;
+  color: var(--on-stop);
   background: var(--stop-fill-hi);
 }
 .icon-circle-stop::before,
@@ -5170,7 +5306,7 @@ ul.chart-pie-legend {
   left: 50%;
   transform: translateX(-50%);
   border: 5px solid transparent;
-  border-top-color: var(--surface-2);
+  border-top-color: var(--float-base);
 }
 .enh-term:hover .enh-tip,
 .enh-term:focus .enh-tip,
@@ -5179,7 +5315,6 @@ ul.chart-pie-legend {
   visibility: visible;
   transform: translateX(-50%) translateY(0);
 }
-/* On --surface-2, so the lowest ink that passes is --text-muted. */
 .enh-tip-said {
   color: var(--text-muted);
 }
@@ -6258,7 +6393,7 @@ img.user-img[data-sized] {
   width: 200%;
   height: 200%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.18), transparent);
+  background: radial-gradient(circle, var(--border-strong), transparent);
   content: "";
   opacity: 0.5;
   transform: translate(-50%, -50%);
@@ -6275,7 +6410,7 @@ img.user-img[data-sized] {
   width: 2px;
   height: 2px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--on-heat);
   opacity: 0.55;
   animation: titleUsageFloat 5s infinite ease-in-out;
   animation-play-state: var(--loop-play-state, running);
@@ -6708,9 +6843,9 @@ img.user-img[data-sized] {
    not a reply, so it carries no assistant dot and no bubble. */
 .shell-run {
   margin: var(--space-4) 0 var(--space-3);
-  background: var(--code-bg);
+  background: var(--thread-card);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
   overflow: hidden;
 }
@@ -6719,8 +6854,9 @@ img.user-img[data-sized] {
   align-items: baseline;
   gap: var(--space-6);
   padding: var(--space-4) var(--space-6);
-  background: var(--user-bg);
+  background: var(--wash);
   color: var(--text);
+  box-shadow: inset 0 -1px 0 var(--hairline);
 }
 .shell-run-cmd {
   min-width: 0;
@@ -6733,7 +6869,7 @@ img.user-img[data-sized] {
 }
 .shell-run-prompt {
   margin-inline-end: var(--space-3);
-  color: var(--primary);
+  color: var(--link-ink);
 }
 .shell-run-cwd {
   flex: 0 0 auto;
@@ -6752,7 +6888,6 @@ img.user-img[data-sized] {
   font-size: var(--fs-base);
   line-height: 1.5;
   color: var(--text-secondary);
-  background: var(--code-bg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -6783,7 +6918,8 @@ img.user-img[data-sized] {
   align-items: center;
   gap: var(--space-3) var(--space-6);
   padding: var(--space-3) var(--space-6);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hairline);
+  background: var(--wash);
   font-size: var(--fs-sm);
   line-height: 1.3;
   color: var(--text-muted);
@@ -7008,27 +7144,6 @@ img.user-img[data-sized] {
   .hold-quit::before {
     animation: none;
   }
-}
-
-/* Where the model changed mid-chat: a quiet centred divider. The rules sit
-   on the text's baseline and rise half an x-height, so they meet the middle of
-   the lowercase letters; centring on the line box put them at cap height and
-   the words read low. */
-.model-switch-line {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
-  padding: var(--space-2) 0;
-  color: var(--text-dim);
-  font-size: var(--fs-sm);
-}
-.model-switch-line::before,
-.model-switch-line::after {
-  content: "";
-  flex: 1 1 auto;
-  height: 1px;
-  background: var(--border);
-  transform: translateY(calc(0.5px - 0.5ex));
 }
 
 .reply-actions {

@@ -24,7 +24,12 @@ export function createTranscriptCache<T>(
   maxNodes = 12000,
 ) {
   const entries = new Map<string, Entry<T>>();
+  const current = (key: string, activeMs?: number) => {
+    const entry = entries.get(key);
+    return entry && activeMs && activeMs > entry.at ? undefined : entry;
+  };
   return {
+    has: (path: string, activeMs?: number) => current(sessionKey(path), activeMs) !== undefined,
     remember(sessionPath: string, items: readonly T[], view?: ParkedView) {
       const key = sessionKey(sessionPath);
       entries.delete(key);
@@ -50,8 +55,8 @@ export function createTranscriptCache<T>(
     },
     recall(sessionPath: string, activeMs?: number) {
       const key = sessionKey(sessionPath);
-      const entry = entries.get(key);
-      if (!entry || (activeMs && activeMs > entry.at)) return undefined;
+      const entry = current(key, activeMs);
+      if (!entry) return undefined;
       entries.delete(key);
       entries.set(key, entry);
       return entry.items;

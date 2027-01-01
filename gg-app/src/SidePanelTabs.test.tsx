@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CodePanelTabs, SidePanelTabs } from "./SidePanelTabs";
+import { installDust } from "./dust";
 
 afterEach(cleanup);
 
@@ -125,10 +126,54 @@ describe("CodePanelTabs", () => {
       rerender(<CodePanelTabs {...props} selected={id} />);
       expect(screen.getByRole("tab", { name: label, selected: true })).toBe(tab);
       expect(screen.getAllByRole("tab").every((t, i) => t === tabs[i])).toBe(true);
+      expect(tabs.filter((t) => t.dataset.primary === "true")).toEqual([tab]);
     }
     fireEvent.keyDown(screen.getByRole("tab", { selected: true }), { key: "ArrowRight" });
     expect(props.onSelect).toHaveBeenLastCalledWith("changes");
     expect(document.activeElement?.id).toBe("side-panel-changes");
+  });
+
+  it("gives each side panel tool the same hover fill as the hide button", () => {
+    render(
+      <div className="studio">
+        <CodePanelTabs {...props} selected="changes" />
+      </div>,
+    );
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    const uninstall = installDust();
+    try {
+      const hide = screen.getByRole("button", { name: "Close the side panel" });
+      for (const key of [...screen.getAllByRole("tab"), hide]) {
+        fireEvent.pointerOver(key.querySelector(".ui-icon")!);
+        expect(key.querySelector(":scope > canvas.dust")?.getAttribute("aria-hidden")).toBe("true");
+        fireEvent.pointerOut(key);
+      }
+    } finally {
+      uninstall();
+      frame.mockRestore();
+      context.mockRestore();
+    }
+  });
+
+  it("keeps a named tool icon in every slot as the preview starts and stops", () => {
+    const { rerender } = render(<CodePanelTabs {...props} selected="app" live="off" />);
+    const app = screen.getByRole("tab", { name: "App" });
+    const icon = app.querySelector('[data-icon="window"]');
+    expect(icon).toBeTruthy();
+    for (const tab of screen.getAllByRole("tab")) {
+      expect(tab.querySelector(".ui-icon")).toBeTruthy();
+      expect(tab.title.startsWith(`${tab.querySelector(".sp-tab-label")?.textContent} — `)).toBe(
+        true,
+      );
+    }
+    for (const live of ["starting", "live", "stopped", "none"] as const) {
+      rerender(<CodePanelTabs {...props} selected="app" live={live} />);
+      expect(screen.getByRole("tab", { name: "App" }).querySelector(".ui-icon")).toBe(icon);
+      expect(app.querySelector(".lk-dot")?.getAttribute("data-pv")).toBe(
+        live === "none" ? undefined : live,
+      );
+    }
   });
 
   it("shows the Git tabs and known GitHub counts without preview tools in a Goal", () => {
@@ -160,7 +205,13 @@ describe("CodePanelTabs", () => {
     expect(screen.getByRole("tab", { name: "Pull requests, 120 open pull requests" })).toBe(pulls);
     expect(pulls.title).toContain("120");
     expect(pulls.querySelector(".sp-tab-n[data-large]")?.textContent).toBe("120");
-    expect(pulls.dataset.dust).toBe("off");
+    expect(pulls.dataset.dust).toBeUndefined();
+    rerender(<CodePanelTabs {...props} selected="pulls" pullCount={12345} />);
+    expect(screen.getByRole("tab", { name: "Pull requests, 12345 open pull requests" })).toBe(
+      pulls,
+    );
+    expect(pulls.title).toContain("12345");
+    expect(pulls.querySelector(".sp-tab-n")?.textContent).toBe("999+");
   });
 
   it("offers only available views and drops zero counts", () => {

@@ -10,7 +10,7 @@ export type * from "./projects.js";
 export type * from "./proof.js";
 export type * from "./phone.js";
 export type * from "./pr.js";
+export type * from "./provider-tools.js";
 export type * from "./session.js";
 export type * from "./subagents.js";
-export type * from "./workspace-runs.js";
 export type * from "./next-steps.js";

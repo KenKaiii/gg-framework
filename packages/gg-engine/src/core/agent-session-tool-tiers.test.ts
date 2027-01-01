@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as GgAgentModule from "@kenkaiiii/gg-agent";
 import type { AgentTool } from "@kenkaiiii/gg-agent";
+import type { ProcessManager } from "./process-manager.js";
 import type * as McpModule from "./mcp/index.js";
 import { useFakeHome } from "../test-support/fake-home.js";
 import { DEFERRED_TOOL_NAMES } from "../tools/tool-tiers.js";
@@ -325,6 +326,33 @@ describe("AgentSession built-in tool tiering", () => {
       await session.dispose();
     }
   }, 20_000);
+
+  it("loads the task tools when a CI watch backgrounds without an explicit flag", async () => {
+    const session = await createSession();
+    try {
+      const { tools, processManager } = session as unknown as {
+        tools: AgentTool[];
+        processManager: ProcessManager;
+      };
+      vi.spyOn(processManager, "start").mockResolvedValue({
+        id: "ci",
+        pid: 1,
+        logFile: "ci.log",
+        wakeArmed: false,
+      });
+      expect(liveToolNames(session)).not.toContain("task_output");
+      const res = await tools
+        .find((t) => t.name === "bash")!
+        .execute(
+          { command: "gh run watch 1 --exit-status" },
+          { signal: new AbortController().signal, toolCallId: "ci-watch" },
+        );
+      expect(res).toMatchObject({ loadedTools: ["task_output", "task_send", "task_stop"] });
+      expect(liveToolNames(session).slice(-3)).toEqual(["task_output", "task_send", "task_stop"]);
+    } finally {
+      await session.dispose();
+    }
+  });
 
   it("loads a deferred built-in called by name, and the task tools once bash backgrounds", async () => {
     const session = await createSession();

@@ -39,6 +39,7 @@ function NoteField({
   value,
   onChange,
   placeholder,
+  hint,
   onSave,
   enabled,
   editing,
@@ -46,6 +47,7 @@ function NoteField({
   value: string;
   onChange: (text: string) => void;
   placeholder: string;
+  hint?: string;
   onSave: () => void;
   enabled: boolean;
   editing: boolean;
@@ -98,6 +100,7 @@ function NoteField({
                   ref={input}
                   aria-label={editing ? "Edit private note" : "Private review note"}
                   placeholder={placeholder}
+                  title={hint}
                   maxLength={2000}
                   rows={1}
                   value={value}
@@ -248,10 +251,10 @@ export function GitReviewPane({
     setChanged(false);
     setRange(selection);
   }, []);
-  const openFile = (name: string) => {
+  const openFile = useCallback((name: string) => {
     setResult(undefined);
     setFile(name);
-  };
+  }, []);
   const clearDraft = () => {
     drafts.current.delete(`${scope}:${file}`);
     setDraft("");
@@ -586,15 +589,12 @@ export function GitReviewPane({
                   ? `Private note on ${location}…`
                   : "Add a private note…"
             }
+            hint={!edit && !diff.binary ? "Select a line or Shift-click a range" : undefined}
             onChange={edit ? (body) => setEdit({ ...edit, body }) : setDraft}
             onSave={saveNote}
             enabled={canSave}
           />
-          <div className="deck-rail review-note-head">
-            <label htmlFor="git-review-note">
-              <Icon name="pen" />
-              {edit ? "Editing private note" : "Private note"}
-            </label>
+          <div className="deck-rail">
             {edit ? (
               <button type="button" className="key key-sm" onClick={finishEdit}>
                 Cancel
@@ -614,15 +614,9 @@ export function GitReviewPane({
                   : `${range?.[0] === range?.[1] ? "Line" : "Lines"} ${location}`}
                 <Icon name="close" size={11} />
               </button>
-            ) : (
-              <span>
-                {notes.length >= 20
-                  ? "20 notes added"
-                  : diff.binary
-                    ? "Whole file"
-                    : "Select a line or Shift-click a range"}
-              </span>
-            )}
+            ) : notes.length >= 20 ? (
+              <span>20 notes added</span>
+            ) : null}
           </div>
         </div>
       )}

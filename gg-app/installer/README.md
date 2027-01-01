@@ -1,13 +1,15 @@
 # Installer artwork
 
 The macOS disk image and both Windows wizards use Yaa’s wave from
-`src/assets/yaa.webp` and the red-cheek face from `icon-art.png`. The PNGs
+`src/assets/yaa.webp` and the blue Softie face from `icon-art.png`. The PNGs
 are 2× source renders. Tauri ships the checked-in files under `out/`, so
 regenerate and check in both sets after an artwork change.
 
 From the repo root, with Playwright Chromium available:
 
 ```sh
+node_modules/.bin/tsx gg-app/scripts/build-yaa.mjs
+node gg-app/scripts/build-icons.mjs # macOS also builds icon.icns
 node_modules/.bin/tsx gg-app/installer/build-pages.mjs
 pnpm --filter gg-app installer:art
 pnpm --filter gg-app test installer-art

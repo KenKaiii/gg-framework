@@ -309,24 +309,6 @@ pub(crate) fn prompt_result(
 }
 
 #[tauri::command]
-pub(crate) async fn agent_workspace_run(
-    webview: WebviewWindow,
-    client: State<'_, reqwest::Client>,
-    request: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    let port = port_for(&webview).ok_or("daemon not ready")?;
-    let gg_sid = session_for(&webview).ok_or("session not ready")?;
-    let res = client
-        .post(format!("{}/workspace-runs", sidecar_base(port)))
-        .header("x-gg-session", &gg_sid)
-        .json(&request)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    sidecar_json(res).await
-}
-
-#[tauri::command]
 pub(crate) async fn agent_next_steps(
     webview: WebviewWindow,
     client: State<'_, reqwest::Client>,

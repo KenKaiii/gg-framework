@@ -59,7 +59,8 @@ export function useTranscriptScroll({
     // Lifted, not cancelled: this also runs every frame the dock resizes, and
     // ending a glide there snapped the chat the rest of the way in one frame.
     chatLayout.still(() => {
-      el.scrollTo({ top: el.scrollHeight });
+      const height = el.scrollHeight;
+      if (el.scrollTop !== height - el.clientHeight) el.scrollTo({ top: height });
       // A reader's scroll landing in this same frame shares one scroll event with
       // this jump; measuring it from the pre-jump offset would read up as down.
       lastScrollTopRef.current = el.scrollTop;

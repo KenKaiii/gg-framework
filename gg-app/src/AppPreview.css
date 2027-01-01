@@ -13,7 +13,7 @@
 }
 /* The title row's keys never shrink or clip: the title truncates first, and
    stops short of them by a gap that grows with the window. */
-:is(.head-trail, .wtrail):has(> .git-ship, > .clean-mark) {
+:is(.head-trail, .wtrail):has(.git-ship, .clean-mark) {
   flex: none;
   padding-left: clamp(var(--space-6), 4vw, 56px);
 }

@@ -116,8 +116,13 @@ export function fixAllBadge(s: FixAllState | null): FixAllBadge | null {
 }
 
 export type TallyInk = "rule" | "dim" | "text" | "bright" | "heat";
-/** A run of cells in one ink; `ring` is the two-cell working mark (StatusGlyph), drawn over its spaces. */
-export type TallySeg = { readonly text: string; readonly ink: TallyInk; readonly ring?: true };
+// Status marks occupy two cells, even in the plain-text layout calculation.
+export type TallySeg = {
+  readonly text: string;
+  readonly ink: TallyInk;
+  readonly status?: "run" | "ask";
+};
+const needsMark: TallySeg = { text: "  ", ink: "heat", status: "ask" };
 export type TallyLine = readonly TallySeg[];
 
 /** The live clock a box draws with: `t` (seconds) moves the sweep, null with reduced motion. */
@@ -159,7 +164,7 @@ function liveRow(label: string, elapsed: string): TallyLine {
   const text = fit(label, room);
   return boxRow([
     { text: "  ", ink: "text" },
-    { text: "  ", ink: "heat", ring: true },
+    { text: "  ", ink: "heat", status: "run" },
     { text: `  ${text}`, ink: "text" },
     { text: " ".repeat(Math.max(1, INNER - 6 - text.length - elapsed.length - 2)), ink: "text" },
     { text: elapsed, ink: "dim" },
@@ -445,10 +450,10 @@ export function fixAllProgress(
     const a = s.activity ?? { label: runWord(s), since: s.updatedAt ?? "" };
     rows.push(liveRow(a.label, clock.elapsed(a.since)), blank);
   }
-  const counts: [string, TallyInk, number, string][] = [
+  const counts: [string | null, TallyInk, number, string][] = [
     ["✓", "bright", s.done.length, "fixed"],
     ["×", "dim", s.setAside.length, "set aside"],
-    ["?", "heat", s.needsYou.length, "left for you"],
+    [null, "heat", s.needsYou.length, "left for you"],
   ];
   const shown = counts.filter(([, , n], i) => (i === 0 ? started : n > 0));
   if (shown.length > 0) {
@@ -456,7 +461,9 @@ export function fixAllProgress(
     for (const [mark, ink, n, label] of shown) {
       rows.push(
         boxRow([
-          { text: `  ${mark}  `, ink },
+          { text: "  ", ink },
+          mark ? { text: `${mark} `, ink } : needsMark,
+          { text: " ", ink },
           { text: String(n).padStart(w), ink: n ? "text" : "dim" },
           { text: ` ${label}`, ink: "dim" },
         ]),
@@ -564,8 +571,9 @@ export function fixAllTally(
     ...(needs
       ? [
           row([
-            { text: "  ?", ink: "heat" },
-            { text: `  ${needs} left for you`, ink: "dim" },
+            { text: "  ", ink: "dim" },
+            needsMark,
+            { text: ` ${needs} left for you`, ink: "dim" },
           ]),
           blank,
         ]

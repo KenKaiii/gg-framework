@@ -9,6 +9,7 @@ import {
   claudeCodeAuthStatus,
   claudeCodeCallbackUrl,
   claudeCodeEnv,
+  claudeCodeInstallStatus,
   claudeCodePlatformKey,
   ensureClaudeCodeBinary,
   formatClaudeCodeInstallProgress,
@@ -413,4 +414,27 @@ describe("loginClaudeCode / claudeCodeAuthStatus", () => {
       ),
     ).rejects.toThrow("Login failed: bad code");
   });
+});
+
+it("offers only actual older GG binaries for update and prefers the exact pin", () => {
+  const opts = { home, manifest: manifestFor(Buffer.alloc(0)), platformKey: "test-x64" };
+  expect(claudeCodeInstallStatus({ ...opts, platformKey: "other" }).supported).toBe(false);
+  for (const name of ["config", "10.0.0", "9.9.7-preview", "9.9.8", "9.9.9"]) {
+    fs.mkdirSync(path.join(home, name));
+    if (name !== "9.9.9" && name !== "9.9.8")
+      fs.writeFileSync(path.join(home, name, "claude"), "fixture");
+  }
+  expect(claudeCodeInstallStatus(opts)).toEqual({
+    supported: true,
+    target: "9.9.9",
+    installed: null,
+  });
+  for (const version of ["9.8.10", "9.8.9", "9.9.1"]) {
+    fs.mkdirSync(path.join(home, version));
+    fs.writeFileSync(path.join(home, version, "claude"), "fixture");
+  }
+  expect(claudeCodeInstallStatus(opts).installed).toBe("9.9.1");
+  fs.writeFileSync(path.join(home, "9.9.9", "claude"), "fixture");
+  expect(claudeCodeInstallStatus(opts).installed).toBe("9.9.9");
+  expect(fs.readFileSync(path.join(home, "config", "claude"), "utf8")).toBe("fixture");
 });

@@ -1,6 +1,6 @@
 import type { TurnReview } from "./agent";
 import { GitReviewPane } from "./GitReviewPane";
-import { useEffect, useState } from "react";
+import { memo, startTransition, useEffect, useState } from "react";
 import {
   getGitHubPage,
   investigateIssue,
@@ -17,7 +17,7 @@ import {
 import { PaneHead, PreviewDivider, type HeadTarget } from "./AppPreview";
 import { BranchPicker } from "./BranchPicker";
 import { CIIndicator } from "./CIIndicator";
-import { FileIcon } from "./FileIcon";
+import { FileIcon, loadFileIcons } from "./FileIcon";
 import { SidePanelTabs, type SidePanelTabItem } from "./SidePanelTabs";
 import { RowsSkeleton, Skeleton } from "./Skeleton";
 import { Icon } from "./Icon";
@@ -164,14 +164,21 @@ export function GitPane({
     setPicked(next);
   };
 
+  // Resolve the icon chunk while parked, not halfway through painting a long list.
+  useEffect(() => {
+    if (!open && dirty > 0) void loadFileIcons();
+  }, [open, dirty]);
+
   useEffect(() => {
     if (pending) return;
     let cancelled = false;
     getGitOverview()
       .then((overview) => {
         if (!cancelled) {
-          setSnapshot({ repo, checkout, data: overview });
-          setFailed(false);
+          startTransition(() => {
+            setSnapshot({ repo, checkout, data: overview });
+            setFailed(false);
+          });
         }
       })
       .catch(() => {
@@ -366,7 +373,7 @@ export function GitPane({
   );
 }
 
-function ChangesList({
+const ChangesList = memo(function ChangesList({
   files,
   onFile,
 }: {
@@ -415,7 +422,7 @@ function ChangesList({
       })}
     </ul>
   );
-}
+});
 
 function GitHubList({
   repo,

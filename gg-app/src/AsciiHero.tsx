@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { asciiFluidStyle } from "./ascii-metrics";
 import { createHeat, paintHeat } from "./ascii-heat";
 import { useHomeBackgroundEnabled } from "./home-background";
@@ -119,6 +119,17 @@ export function usePiece(
  * says it in words.
  */
 const WORD_COLS = 176;
+// Only the sampled time varies on re-entry; baking the same lettering blocks the switch.
+const lettering = new WeakMap<readonly string[], { words: Frame; intro: DissolveIntro }>();
+function heroLettering(phrases: readonly string[]) {
+  let piece = lettering.get(phrases);
+  if (!piece) {
+    const options = { words: phrases, cols: WORD_COLS, rows: 9 };
+    piece = { words: dissolve(options), intro: dissolveIntro(options) };
+    lettering.set(phrases, piece);
+  }
+  return piece;
+}
 
 export function AsciiHero({
   phrases = HERO_PHRASES,
@@ -143,19 +154,13 @@ export function AsciiHero({
   }, []);
   const [terrain] = useState(pickTerrain);
   // Keyed on the phrases, so a chat turning into a code session swaps them.
-  const words = useMemo(() => dissolve({ words: phrases, cols: WORD_COLS, rows: 9 }), [phrases]);
+  const piece = heroLettering(phrases);
   // The first phrase condenses from dust on mount; a later swap of phrases just cycles.
   const [mountPhrases] = useState(phrases);
-  const intro = useMemo(
-    () =>
-      phrases === mountPhrases
-        ? dissolveIntro({ words: phrases, cols: WORD_COLS, rows: 9 })
-        : undefined,
-    [phrases, mountPhrases],
-  );
+  const intro = phrases === mountPhrases ? piece.intro : undefined;
   // Settings → Effects can hold the hero still.
   const still = !useHomeBackgroundEnabled();
-  const wordsRef = usePiece(words, dissolveMeta.fps, still, true, intro);
+  const wordsRef = usePiece(piece.words, dissolveMeta.fps, still, true, intro);
   return (
     <div
       className="hero"

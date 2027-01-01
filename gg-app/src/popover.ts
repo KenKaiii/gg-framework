@@ -20,8 +20,9 @@ export function useScrollEdges(ref: RefObject<HTMLElement | null>, active: boole
   const update = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    el.toggleAttribute("data-more-above", el.scrollTop > 1);
-    el.toggleAttribute("data-more-below", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    const { scrollTop, clientHeight, scrollHeight } = el;
+    el.toggleAttribute("data-more-above", scrollTop > 1);
+    el.toggleAttribute("data-more-below", scrollTop + clientHeight < scrollHeight - 1);
   }, [ref]);
   const onScroll = useCallback(() => {
     if (frame.current) return;
@@ -191,24 +192,30 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
       setPlace((prev) => (samePlace(prev, next) ? prev : next));
     };
     measure();
-    // Once more after the panel has real dimensions.
-    const raf = requestAnimationFrame(measure);
-    popoverRef.current
-      ?.querySelector<HTMLElement>("[data-pop-focus]")
-      ?.focus({ preventScroll: true });
     window.addEventListener("resize", measure);
     const popover = popoverRef.current;
     const anchor = anchorRef.current;
     const observer =
       popover && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     if (popover) observer?.observe(popover);
+    // The observer delivers the initial size before paint, including any clamping.
+    const raf = observer ? null : requestAnimationFrame(measure);
     return () => {
-      cancelAnimationFrame(raf);
+      if (raf !== null) cancelAnimationFrame(raf);
       observer?.disconnect();
       window.removeEventListener("resize", measure);
-      if (popover?.contains(document.activeElement)) anchor?.focus();
+      if (popover?.contains(document.activeElement)) anchor?.focus({ preventScroll: true });
     };
   }, [open, side, align, options.surfaceKey]);
+
+  // First placement removes visibility:hidden. Never steal focus on subsequent resizes.
+  const visible = open && place !== null;
+  useLayoutEffect(() => {
+    if (visible)
+      popoverRef.current
+        ?.querySelector<HTMLElement>("[data-pop-focus]")
+        ?.focus({ preventScroll: true });
+  }, [visible, options.surfaceKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -228,8 +235,8 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
+      anchorRef.current?.focus({ preventScroll: true });
       closeRef.current();
-      anchorRef.current?.focus();
     };
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);

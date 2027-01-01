@@ -105,6 +105,7 @@ describe("AppPreview live", () => {
 
   it("frames the page through the proxy, with every page as a tab", () => {
     show(live());
+    expect(screen.queryByRole("button", { name: "Compare proofs" })).toBeNull();
     const frame = screen.getByTitle("Home, your app's page") as HTMLIFrameElement;
     expect(frame.getAttribute("src")).toBe("http://localhost:4100/");
     expect(frame.getAttribute("sandbox")).not.toContain("allow-top-navigation");

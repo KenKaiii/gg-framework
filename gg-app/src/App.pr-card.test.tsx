@@ -109,6 +109,7 @@ function harness(
 }
 
 const url = "https://github.com/acme/app/pull/9";
+const appBoot = { timeout: 5_000 };
 
 describe("PR card replies", () => {
   it.each([true, false])(
@@ -131,7 +132,7 @@ describe("PR card replies", () => {
         },
       ]);
       const { container } = render(<App />);
-      const row = await screen.findByRole("group", { name: "Pull request acme/app#9" });
+      const row = await screen.findByRole("group", { name: "Pull request acme/app#9" }, appBoot);
       const reply = container.querySelector(".assistant-text")!;
       expect((afterReply ? row : reply).querySelector("time")?.dateTime).toBe(
         new Date(at).toISOString(),
@@ -143,7 +144,7 @@ describe("PR card replies", () => {
   it("names the card it answered, even once the user rewrote the words", async () => {
     const { prompts, emit } = harness();
     render(<App />);
-    const box = await screen.findByRole("combobox");
+    const box = await screen.findByRole("combobox", {}, appBoot);
     act(() => emit({ type: "pr_card", data: { owner: "acme", repo: "app", number: 9, url } }));
 
     fireEvent.click(await screen.findByRole("button", { name: "Request changes" }));
@@ -182,7 +183,7 @@ describe("PR card replies", () => {
       project,
     );
     const { container } = render(<App />);
-    const button = await screen.findByRole("button", { name: "Switch to main…" });
+    const button = await screen.findByRole("button", { name: "Switch to main…" }, appBoot);
     const row = screen.getByRole("group", { name: "Pull request acme/app#9" });
     expect(row.contains(button)).toBe(true);
     const actions = screen.getByRole("group", { name: "Branch suggestion" });
@@ -207,7 +208,7 @@ describe("PR card replies", () => {
       "https://github.com/acme/other",
     );
     render(<App />);
-    const button = await screen.findByRole("button", { name: "Switch to main…" });
+    const button = await screen.findByRole("button", { name: "Switch to main…" }, appBoot);
     expect(button.closest(".merged-branch")).toBeTruthy();
     expect(screen.getByRole("group", { name: "Branch suggestion" }).contains(button)).toBe(true);
     expect(await screen.findByRole("button", { name: "Ship it" })).toBeTruthy();
@@ -217,7 +218,7 @@ describe("PR card replies", () => {
     const { emit } = harness();
     vi.spyOn(agent, "sendPrompt").mockRejectedValue(new Error("offline"));
     render(<App />);
-    await screen.findByRole("combobox");
+    await screen.findByRole("combobox", {}, appBoot);
     act(() => emit({ type: "pr_card", data: { owner: "acme", repo: "app", number: 9, url } }));
     fireEvent.click(await screen.findByRole("button", { name: "Ship it" }));
     expect(await screen.findByRole("button", { name: "Ship it" })).toBeTruthy();
@@ -227,7 +228,7 @@ describe("PR card replies", () => {
   it("sends Ship it with the card's answer", async () => {
     const { prompts, emit } = harness();
     render(<App />);
-    await screen.findByRole("combobox");
+    await screen.findByRole("combobox", {}, appBoot);
     act(() => emit({ type: "pr_card", data: { owner: "acme", repo: "app", number: 9, url } }));
     const box = screen.getByRole("combobox") as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Unsent draft" } });

@@ -67,7 +67,7 @@ export function coderUnread(
   return requests.filter((r) => r.channelId === channel.id && rowOf(channel, r) === coder).length;
 }
 
-/** A row's second line, and the mark in front of it: turning while it runs, `?` while it asks. */
+/** A row's second line, and the mark in front of it: turning while it runs, a reply bubble while it asks. */
 interface Preview {
   readonly text: string;
   readonly mark?: "run" | "ask";
@@ -100,10 +100,7 @@ type Dialog =
   | { kind: "remove"; channel: PlayChannelState }
   | null;
 
-import { NeedsYou, type Inbox } from "./NeedsYou";
-
 export interface PlaySidebarProps {
-  readonly inbox?: Inbox;
   readonly state: PlayState | null;
   readonly current: PlayPlace;
   /** Open a channel: its captain's conversation. */
@@ -118,6 +115,7 @@ export interface PlaySidebarProps {
   /** Why the channels couldn't load, with a retry; null while they load or once they have. */
   readonly loadError?: string | null;
   readonly onRetry?: () => void;
+  readonly header?: React.ReactNode;
   /** The list's foot, e.g. the app update key, as in Code's sidebar. */
   readonly footer?: React.ReactNode;
   /** The New channel row at the top (the rail's + while this list is beside it). */
@@ -135,7 +133,7 @@ export function PlaySidebar({
   onOpenProjects,
   loadError = null,
   onRetry,
-  inbox,
+  header,
   footer,
   onNewChannel,
 }: PlaySidebarProps): React.ReactElement {
@@ -258,7 +256,7 @@ export function PlaySidebar({
         onQuery={setQuery}
       />
       <div className="side-scroll play-list">
-        {inbox && <NeedsYou {...inbox} />}
+        {header}
         {state === null && loadError ? (
           <div className="side-note play-load-error" role="alert">
             <p>Couldn't load the channels: {loadError}</p>

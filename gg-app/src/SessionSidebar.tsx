@@ -77,10 +77,9 @@ import {
   useSidebarDepths,
 } from "./sidebar-depth";
 
-import { NeedsYou, type Inbox } from "./NeedsYou";
+type SessionIntent = "hover" | "leave" | "focus";
 
 export interface SessionSidebarProps {
-  readonly inbox?: Inbox;
   /** Code lists projects; Chat, Goal and Motion list their own rows. */
   readonly view?: SidebarView;
   readonly projects: readonly SidebarProject[];
@@ -96,8 +95,11 @@ export interface SessionSidebarProps {
   readonly home?: readonly HomeGroup[];
   /** Home's Play rows: continue that channel. */
   readonly onChannel?: (channel: PlayChannelState) => void;
-  /** The pointer came to rest on (or focus moved to) a session: it may be opened next. */
-  readonly onSessionIntent?: (session: SidebarSession, project: SidebarProject) => void;
+  readonly onSessionIntent?: (
+    session: SidebarSession,
+    project: SidebarProject,
+    intent: SessionIntent,
+  ) => void;
   /** Start a new session in this project (its +, its menu, a project with none yet). */
   readonly onProject: (project: SidebarProject) => void;
   /** Every saved session of this project, searchable (the project's session list). */
@@ -117,6 +119,7 @@ export interface SessionSidebarProps {
   readonly onHideProject?: (project: SidebarProject) => void;
   readonly query: string;
   readonly onQuery: (query: string) => void;
+  readonly header?: ReactNode;
   readonly footer?: ReactNode;
   /** The New row at the top (the rail's + while the list is beside it), named for the mode. */
   readonly onNew?: (event?: React.MouseEvent) => void;
@@ -141,6 +144,91 @@ const SHOWN_WORD: ReadonlySet<SidebarSession["status"]> = new Set([
   "limited",
 ]);
 
+// Rows receive fresh menu and drag handlers even when all their visible details are unchanged.
+const RowDetails = memo(function RowDetails({
+  title,
+  caption,
+  recent,
+  project,
+  branch,
+  recorded,
+  open,
+  marked,
+  time,
+  status,
+  showWord,
+}: {
+  title: string;
+  caption?: string;
+  recent: boolean;
+  project?: string;
+  branch?: string;
+  recorded: boolean;
+  open: boolean;
+  marked: boolean;
+  time: string;
+  status: SidebarSession["status"];
+  showWord: boolean;
+}) {
+  return (
+    <>
+      <span className="t trunc">
+        <FadeSwap swapKey={title} className="trunc">
+          {title}
+        </FadeSwap>
+        {!recent && caption && (
+          <FadeSwap swapKey={caption} className="srow-caption trunc">
+            {caption}
+          </FadeSwap>
+        )}
+      </span>
+      {project !== undefined && <span className="sr-only">{`, in ${project}`}</span>}
+      <span className="srow-end">
+        {(recent || branch) && (
+          <span className="srow-location" aria-hidden="true">
+            {recent && <span className="srow-project trunc">{project}</span>}
+            {branch && (
+              <span
+                className="srow-branch"
+                title={
+                  recorded
+                    ? `Last recorded branch: ${branch}`
+                    : open
+                      ? `Branch: ${branch}`
+                      : `Works in its own worktree on ${branch}`
+                }
+              >
+                <Icon name="branch" size={10} />
+                <span className="trunc">{branch}</span>
+              </span>
+            )}
+          </span>
+        )}
+        <FadeSwap
+          swapKey={marked || !time ? `mark:${status}` : `when:${time}`}
+          className="srow-slot"
+          align="end"
+        >
+          {marked || !time ? (
+            <span className="srow-mark" title={marked ? STATUS_LONG[status] : undefined}>
+              <StatusGlyph status={status} size={10} />
+              {showWord && (
+                <span className="srow-status" data-status={status} aria-hidden="true">
+                  {STATUS_WORD[status]}
+                </span>
+              )}
+            </span>
+          ) : (
+            <span className="srow-when" aria-hidden="true">
+              {time}
+            </span>
+          )}
+        </FadeSwap>
+      </span>
+    </>
+  );
+});
+
 function SessionRow({
   session,
   lead,
@@ -164,7 +252,7 @@ function SessionRow({
   /** Selected with ⌘/Ctrl- or Shift-click, for an action on several at once. */
   readonly marked?: boolean;
   readonly onClick: (event: React.MouseEvent) => void;
-  readonly onIntent?: () => void;
+  readonly onIntent?: (intent: SessionIntent) => void;
   readonly onContextMenu?: (event: React.MouseEvent) => void;
   /** F2 renames, Delete deletes: the right-click menu's actions from the keyboard. */
   readonly onKeys?: (event: React.KeyboardEvent<HTMLElement>) => void;
@@ -212,8 +300,9 @@ function SessionRow({
       title={[session.title, caption, lead?.name, where].filter(Boolean).join("\n")}
       data-tip="split"
       onClick={onClick}
-      onPointerEnter={onIntent}
-      onFocus={onIntent}
+      onPointerEnter={() => onIntent?.("hover")}
+      onPointerLeave={() => onIntent?.("leave")}
+      onFocus={() => onIntent?.("focus")}
       onContextMenu={onContextMenu}
       aria-keyshortcuts={
         [pin?.handle["aria-keyshortcuts"], onKeys && "F2 Delete"].filter(Boolean).join(" ") ||
@@ -229,59 +318,19 @@ function SessionRow({
           <DotCritter critter={face ?? dotLookFor(lead!.path)} size={14} seed={lead?.path} />
         </span>
       )}
-      <span className="t trunc">
-        <FadeSwap swapKey={session.title} className="trunc">
-          {session.title}
-        </FadeSwap>
-        {!recent && caption && (
-          <FadeSwap swapKey={caption} className="srow-caption trunc">
-            {caption}
-          </FadeSwap>
-        )}
-      </span>
-      {lead && <span className="sr-only">{`, in ${lead.name}`}</span>}
-      <span className="srow-end">
-        {(recent || branch) && (
-          <span className="srow-location" aria-hidden="true">
-            {recent && <span className="srow-project trunc">{lead?.name}</span>}
-            {branch && (
-              <span
-                className="srow-branch"
-                title={
-                  !session.branch
-                    ? `Last recorded branch: ${branch}`
-                    : session.windowLabel
-                      ? `Branch: ${branch}`
-                      : `Works in its own worktree on ${branch}`
-                }
-              >
-                <Icon name="branch" size={10} />
-                <span className="trunc">{branch}</span>
-              </span>
-            )}
-          </span>
-        )}
-        <FadeSwap
-          swapKey={marked || !time ? `mark:${session.status}` : `when:${time}`}
-          className="srow-slot"
-          align="end"
-        >
-          {marked || !time ? (
-            <span className="srow-mark" title={marked ? STATUS_LONG[session.status] : undefined}>
-              <StatusGlyph status={session.status} size={10} />
-              {showWord && (
-                <span className="srow-status" data-status={session.status} aria-hidden="true">
-                  {STATUS_WORD[session.status]}
-                </span>
-              )}
-            </span>
-          ) : (
-            <span className="srow-when" aria-hidden="true">
-              {time}
-            </span>
-          )}
-        </FadeSwap>
-      </span>
+      <RowDetails
+        title={session.title}
+        caption={caption}
+        recent={recent}
+        project={lead?.name}
+        branch={branch}
+        recorded={!session.branch}
+        open={!!session.windowLabel}
+        marked={marked}
+        time={time}
+        status={session.status}
+        showWord={showWord}
+      />
       <span className="sr-only">
         {". "}
         <span className="srow-word">{STATUS_WORD[session.status]}</span>
@@ -492,7 +541,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   onHideProject,
   query,
   onQuery,
-  inbox,
+  header,
   footer,
   onNew,
   newLabel = "New session",
@@ -1333,7 +1382,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         }
         marked={marked.has(session.key)}
         onClick={rowClick(session, project)}
-        onIntent={onSessionIntent && (() => onSessionIntent(session, project))}
+        onIntent={onSessionIntent && ((intent) => onSessionIntent(session, project, intent))}
         onContextMenu={isBulk(session) ? bulkMenu : sessionMenu(session, project, pinList)}
         onKeys={rowKeys(session)}
       />
@@ -1573,7 +1622,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         onQuery={onQuery}
       />
       <div className="side-scroll" ref={scrollRef}>
-        {inbox && <NeedsYou {...inbox} />}
+        {header}
         {home ? (
           loading && home.length === 0 ? (
             <RowsSkeleton className="side-skeleton" rows={4} label="Loading sessions…" />
@@ -1615,7 +1664,7 @@ export const SessionSidebar = memo(function SessionSidebar({
                             onIntent={
                               channel || !onSessionIntent
                                 ? undefined
-                                : () => onSessionIntent(session, project)
+                                : (intent) => onSessionIntent(session, project, intent)
                             }
                           />
                         ),

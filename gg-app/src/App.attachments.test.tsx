@@ -480,27 +480,21 @@ describe("Send next with a model", () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
-  it("confirms payment before one atomic send and keeps the draft and media on rejection", async () => {
+  it("keeps Send next out of the composer and restores text and media if Enter fails", async () => {
     const change = vi.spyOn(agent, "switchModel");
     const { input, sends } = await setup(true, { promptFails: true });
     fireEvent.change(input, { target: { value: "inspect" } });
+    expect(screen.queryByRole("button", { name: "Send next" })).toBeNull();
     paste(input);
     await screen.findByLabelText("Remove screenshot.png");
-    fireEvent.click(await screen.findByRole("button", { name: "Send next" }));
-    fireEvent.click(await screen.findByRole("option", { name: /Fast/ }));
-    expect(sends).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByText("Use it and pay"));
-    await waitFor(() =>
-      expect(notifications.toast).toHaveBeenCalledWith(
-        expect.stringContaining("Couldn't queue"),
-        "error",
-      ),
-    );
+    expect(screen.queryByRole("button", { name: "Send next" })).toBeNull();
+    expect(screen.getByTitle("Stop the run")).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await screen.findByText("Your message wasn't sent")).toBeTruthy();
     expect(sends).toHaveBeenCalledExactlyOnceWith({
       text: "inspect",
       attachments: [attachments.toWire(image)],
-      meta: { sendNext: { model: "fast", confirmPaid: true } },
+      meta: null,
     });
     expect(input.value).toBe("inspect");
     expect(screen.getByLabelText("Remove screenshot.png")).toBeTruthy();
@@ -512,18 +506,27 @@ describe("Send next with a model", () => {
     const { input, sends, emit } = await setup(true);
     const update = vi.spyOn(agent, "updateQueuedNext").mockResolvedValue(true);
     const cancel = vi.spyOn(agent, "cancelQueued").mockResolvedValue(true);
+    const mode = vi.spyOn(agent, "setQueuedMode").mockResolvedValue(true);
     paste(input);
     await screen.findByLabelText("Remove screenshot.png");
-    fireEvent.click(await screen.findByRole("button", { name: "Send next" }));
-    fireEvent.click(await screen.findByRole("option", { name: /Sonnet/ }));
+    expect(screen.queryByRole("button", { name: "Send next" })).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(screen.queryByLabelText("Remove screenshot.png")).toBeNull());
-    const model = "claude-sonnet-4-6";
     expect(sends).toHaveBeenCalledExactlyOnceWith({
       text: "",
       attachments: [attachments.toWire(image)],
-      meta: { sendNext: { model } },
+      meta: null,
     });
-    const queued = { id: "q", text: "", next: true, model };
+    const entry = { id: "q", text: "" };
+    act(() => emit({ type: "queued", data: { count: 1, messages: [entry] } }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send next" }));
+    expect(mode).toHaveBeenCalledExactlyOnceWith("q", "next");
+    act(() => emit({ type: "queued", data: { count: 1, messages: [{ ...entry, next: true }] } }));
+    fireEvent.click(await screen.findByText("Choose model"));
+    fireEvent.click(await screen.findByRole("option", { name: /Sonnet/ }));
+    const model = "claude-sonnet-4-6";
+    expect(update).toHaveBeenCalledExactlyOnceWith("q", { model });
+    const queued = { ...entry, next: true, model };
     act(() => {
       emit({ type: "queued", data: { count: 1, messages: [queued] } });
       emit({ type: "run_end", data: {} });
@@ -550,8 +553,12 @@ describe("Send next with a model", () => {
     fireEvent.click(await screen.findByText("Use session model"));
     expect(update).toHaveBeenLastCalledWith("q", { model: null });
     fireEvent.click(screen.getByText("Change model"));
+    update.mockClear();
     fireEvent.click(await screen.findByRole("option", { name: /Fast/ }));
+    expect(update).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByText("Use it and pay"));
+    expect(sends).toHaveBeenCalledOnce();
     expect(update).toHaveBeenLastCalledWith("q", { model: "fast", confirmPaid: true });
     expect(cancel).not.toHaveBeenCalled();
     fireEvent.click(screen.getByLabelText("Cancel queued message"));

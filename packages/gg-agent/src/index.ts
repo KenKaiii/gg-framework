@@ -3,6 +3,8 @@ export { Agent, AgentStream } from "./agent.js";
 export {
   agentLoop,
   capToolResults,
+  DEFAULT_TOOL_TIMEOUT_MS,
+  toolTimeoutMs,
   cancelledBeforeStartText,
   indeterminateOutcomeText,
   isAbortError,

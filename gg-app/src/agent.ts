@@ -1,3 +1,6 @@
+import { isProviderToolsStatus } from "./provider-tools";
+import type { ProviderToolsStatus } from "@kenkaiiii/gg-protocol";
+export type { ProviderToolsStatus };
 import type { NextStepsSource } from "@kenkaiiii/gg-protocol";
 import type { PreviewMark } from "../live-preview/protocol";
 // Client bridge to the Node agent sidecar — routed entirely through Rust IPC.
@@ -32,12 +35,6 @@ import { isGitHubPage, isGitOverview } from "./git-overview";
 import { parsePlayMemorySnapshot } from "./play-memory";
 import type {
   BackgroundSession,
-  WorkspaceRunStart,
-  WorkspaceRunRequest,
-  WorkspaceRunResponse,
-  WorkspaceRun,
-  WorkspaceRunSide,
-  WorkspaceEvidence,
   CacheWarning,
   BackgroundSessionEnd,
   SessionContinuation,
@@ -167,12 +164,6 @@ export type {
   PrCardData,
   PrRef,
   PrStatus,
-  WorkspaceRunStart,
-  WorkspaceRunRequest,
-  WorkspaceRunResponse,
-  WorkspaceRun,
-  WorkspaceRunSide,
-  WorkspaceEvidence,
   BackgroundSession,
   BackgroundSessionEnd,
   SessionContinuation,
@@ -1501,6 +1492,7 @@ export interface HistoryEntry {
     }>;
     /** The turn's last block: the turn's time, for "Worked for …". */
     turnMs?: number;
+    questionWaitMs?: number;
   };
   /** Sub-agent delegation group (same as live `subagent_group` items). */
   subagentGroup?: HistorySubAgent[];
@@ -1688,8 +1680,10 @@ async function readAuthStatus(): Promise<{
   }
 }
 
-export async function authStatus(): Promise<AuthProvider[]> {
-  return (await readAuthStatus()).providers ?? [];
+export async function authStatus(onLocal?: (connected: boolean) => void): Promise<AuthProvider[]> {
+  const status = await readAuthStatus();
+  onLocal?.(status.localConnected === true);
+  return status.providers ?? [];
 }
 
 export async function modelSources(): Promise<{ providers: AuthProvider[]; local: boolean }> {
@@ -1723,6 +1717,15 @@ export async function authApiKey(
 /** Change a connected key's base URL (empty = provider default). Throws the validation message. */
 export async function authSetBaseUrl(provider: string, baseUrl: string): Promise<void> {
   await invoke("app_auth_baseurl", { provider, baseUrl: baseUrl.trim() || undefined });
+}
+
+export async function providerTools(
+  action: "status" | "check" | "install",
+): Promise<ProviderToolsStatus> {
+  await waitForReady();
+  const value = await invoke<unknown>("agent_provider_tools", { action });
+  if (!isProviderToolsStatus(value)) throw new Error("Provider tool status is unreadable.");
+  return value;
 }
 
 export interface OpenRouterCatalogStatus {
@@ -3677,95 +3680,6 @@ export async function sendAgentStreamInput(
 }
 
 const runText = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
-const runPath = (v: unknown): v is string =>
-  runText(v) && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(v) && !v.includes("\0");
-
-function runEvidence(v: unknown): v is WorkspaceEvidence {
-  return (
-    checklistObject(v) &&
-    runPath(v.path) &&
-    (v.kind === "image" ||
-      v.kind === "video" ||
-      (v.kind === "proof" &&
-        runText(v.id) &&
-        runText(v.stage) &&
-        ["plan", "running", "pass", "fail", "partial"].includes(v.stage)))
-  );
-}
-
-function runSide(v: unknown): v is WorkspaceRunSide {
-  const counts = (row: unknown, keys: string[]) =>
-    row === null ||
-    (checklistObject(row) &&
-      keys.every((k) => {
-        const n = row[k];
-        return typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
-      }));
-  return (
-    checklistObject(v) &&
-    runText(v.model) &&
-    runText(v.branch) &&
-    (v.cwd === null || runPath(v.cwd)) &&
-    (v.sessionPath === null || runPath(v.sessionPath)) &&
-    runText(v.status) &&
-    ["starting", "running", "checking", "completed", "failed", "cancelled", "stale"].includes(
-      v.status,
-    ) &&
-    (v.error === null || runText(v.error)) &&
-    (v.checkError === null || runText(v.checkError)) &&
-    Array.isArray(v.checks) &&
-    v.checks.every(
-      (c) =>
-        checklistObject(c) &&
-        runText(c.command) &&
-        runText(c.status) &&
-        ["pending", "running", "passed", "failed", "cancelled"].includes(c.status) &&
-        (c.failure === undefined || typeof c.failure === "string"),
-    ) &&
-    counts(v.patch, ["files", "additions", "deletions", "binary"]) &&
-    counts(v.usage, ["inputTokens", "outputTokens", "cacheRead", "cacheWrite"]) &&
-    Array.isArray(v.evidence) &&
-    v.evidence.every(runEvidence)
-  );
-}
-
-function validRun(v: unknown, request: WorkspaceRunRequest): v is WorkspaceRun {
-  if (
-    !checklistObject(v) ||
-    !runText(v.runId) ||
-    v.conversationId !== request.conversationId ||
-    !runText(v.head) ||
-    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(v.head) ||
-    !runText(v.status) ||
-    ![
-      "starting",
-      "running",
-      "cancelling",
-      "completed",
-      "partial",
-      "failed",
-      "cancelled",
-      "stale",
-    ].includes(v.status) ||
-    !Array.isArray(v.sides) ||
-    v.sides.length !== 2 ||
-    !v.sides.every(runSide)
-  )
-    return false;
-  const [a, b] = v.sides;
-  if (
-    !a ||
-    !b ||
-    a.model === b.model ||
-    a.branch === b.branch ||
-    (a.cwd && a.cwd === b.cwd) ||
-    (a.sessionPath && a.sessionPath === b.sessionPath)
-  )
-    return false;
-  return request.action === "start"
-    ? a.model === request.models[0] && b.model === request.models[1]
-    : !request.runId || v.runId === request.runId;
-}
 
 export async function nextSteps(request: NextStepsRequest): Promise<NextStepsSnapshot> {
   await waitForReady();
@@ -3798,61 +3712,6 @@ export async function nextSteps(request: NextStepsRequest): Promise<NextStepsSna
     return { conversationId: request.conversationId, runId: request.runId, steps: result.steps };
   }
   throw new Error("Unreadable next steps.");
-}
-
-async function workspaceRun(request: WorkspaceRunRequest): Promise<WorkspaceRunResponse> {
-  await waitForReady();
-  let result: unknown;
-  try {
-    result = await invoke<unknown>("agent_workspace_run", { request });
-  } catch (e) {
-    throw sidecarReason(e);
-  }
-  if (checklistObject(result)) {
-    const { state, reason, run } = result;
-    if ((state === "idle" || state === "unsupported" || state === "stale") && runText(reason))
-      return { state, reason };
-    if (state === "run" && validRun(run, request)) return { state, run };
-  }
-  await logError("agent_workspace_run returned an unreadable comparison");
-  throw new Error("The comparison was unreadable.");
-}
-
-export function startWorkspaceRun(input: WorkspaceRunStart): Promise<WorkspaceRunResponse> {
-  return workspaceRun({ ...input, action: "start" });
-}
-
-export function getWorkspaceRun(
-  conversationId: string,
-  runId?: string,
-): Promise<WorkspaceRunResponse> {
-  return workspaceRun({ action: "status", conversationId, runId });
-}
-
-export function cancelWorkspaceRun(
-  conversationId: string,
-  runId: string,
-): Promise<WorkspaceRunResponse> {
-  return workspaceRun({ action: "cancel", conversationId, runId });
-}
-
-export async function keepWorkspaceRun(
-  conversationId: string,
-  runId: string,
-  side: 0 | 1,
-): Promise<WorkspaceRunResponse> {
-  const result = await workspaceRun({ action: "keep", conversationId, runId, side });
-  if (result.state === "run") {
-    const selected = result.run.sides[side];
-    if (
-      !selected?.cwd ||
-      !selected.sessionPath ||
-      !["completed", "failed", "cancelled"].includes(selected.status)
-    )
-      throw new Error("This comparison is not ready to open.");
-    await openSessionWindow({ mode: "code", cwd: selected.cwd, sessionPath: selected.sessionPath });
-  }
-  return result;
 }
 
 export type {

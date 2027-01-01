@@ -455,11 +455,11 @@ export const TranscriptRow = memo(function TranscriptRow({
 /** "Switched from Opus 5.5 to Sol 6.2": a quiet divider where the model changed. */
 function ModelSwitchLine({ from, to }: { from: string; to: string }): React.ReactElement {
   const models = useContext(ModelNamesContext);
+  const before = modelShortName(models, from);
+  const after = modelShortName(models, to);
   return (
-    <div className="model-switch-line" role="note">
-      <span>
-        Switched from {modelShortName(models, from)} to {modelShortName(models, to)}
-      </span>
+    <div className="model-switch-line">
+      <TimeMarker long={`Switched from ${before} to ${after}`} short={`${before} → ${after}`} />
     </div>
   );
 }
@@ -540,14 +540,7 @@ function NextTurnTag({
             type="button"
             className="queued-action"
             onClick={() => {
-              if (
-                !model &&
-                !error &&
-                !hasMedia &&
-                !item.files?.length &&
-                !item.skills?.length &&
-                !item.pendingNext
-              )
+              if (!model && !error && !hasMedia && !item.files?.length && !item.skills?.length)
                 actions.edit(id, item.text);
               else setDraft(item.text);
             }}
@@ -826,8 +819,7 @@ function TranscriptRowBody({
         (item.files?.length ?? 0) > 0 ||
         (item.skills?.length ?? 0) > 0;
       // Anchor the controls above the first visible content, never between a photo and its caption.
-      const next =
-        item.queued && (queueNext || queueModel || queueError || (!queueId && item.pendingNext));
+      const next = item.queued && (queueNext || queueModel || queueError);
       const tag = next ? null : queueTag(item, { id: queueId, actions: queueActions });
       const promptId = promptLabel(item) ? item.id : undefined;
       const bare = !next && !images && item.at === undefined && !timeMarker;

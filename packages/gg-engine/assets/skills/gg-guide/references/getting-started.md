@@ -19,7 +19,7 @@
 
 ## First run and setup
 
-- On macOS, open the `.dmg` and follow the arrow under Yaa: drag the blue GG Coder icon with red cheeks into Applications. On Windows, run the `.exe` or `.msi` and follow the setup wizard.
+- On macOS, open the `.dmg` and follow the arrow under Yaa: drag the smiling blue GG Coder icon with pink cheeks into Applications. On Windows, run the `.exe` or `.msi` and follow the setup wizard.
 - While the app loads, a face forms from blue dots, then dissolves as the window appears. With reduced motion, a background window or the **Home animation** switch off (**Settings** › **General** › **Effects**), it shows the still face and swaps straight to the app.
 - If there's no window to restore and you haven't set a projects folder, GG opens a small setup window. **Welcome to GG Coder** appears on a dotted background that fills the window. Yaa moves with you through four steps:
   1. Click **Start now**. The speaker at the top right mutes the setup music and remembers your choice.
@@ -33,14 +33,15 @@
 
 ## The window: rail, sidebar and title row
 
-Every window has the same layout: a narrow icon rail on the left, the session sidebar beside it, and the main panel with a title row on top. On macOS the window buttons sit on the title row's line; drag the title row (or the strip above the sidebar) to move the window, and double-click it to zoom. Settings keeps the icon rail too, with its own list in place of the session sidebar. On macOS the window is frosted glass. A new window opens at 1280×820.
+Every window has the same layout: a narrow icon rail on the left, the session sidebar beside it, and the main panel with a title row on top. On macOS the window buttons sit on the title row's line; drag the title row (or the strip above the sidebar) to move the window, and double-click it to fill the available screen or return to the previous size and position. This follows the macOS title-bar double-click setting and skips the animation with Reduce Motion. Settings keeps the icon rail too, with its own list in place of the session sidebar. On macOS the window is frosted glass. A new window opens at 1280×820.
 
 Digital Sand is the faint ASCII pattern in the bottom-right corner of a conversation. Each new session gets its own dunes, ripples or eddies. The same pattern returns when you reopen the conversation. It rests in background windows and stays still with reduced motion.
 
 The icon rail, top to bottom (point at a button for its name):
 
-- **GG Home**: the GG face takes you back to your latest work in every mode, and to updates, without closing your session.
-- Drag the five mode buttons to reorder them, or focus one and use Alt+Up or Alt+Down. Home stays first. The order is saved on this computer and shared across windows.
+- The square-and-pencil button at the top (Cmd/Ctrl+N) starts a **New session**, **New chat**, **New goal**, **New video** or **New channel** in the current mode. When the window is too narrow for the rail, this button sits in the title row.
+- **GG Home**: the GG face below the divider takes you back to your latest work in every mode, and to updates, without closing your session.
+- Drag the five mode buttons to reorder them, or focus one and use Alt+Up or Alt+Down. Home stays above the modes. The order is saved on this computer and shared across windows.
 - The five modes:
   - **Play**: your channels, where you talk to each channel's captain and it sends work to a coder per project. See the Play section of the Chat, Motion, Goals and Play page.
   - **Code**: its start page, with your projects in the sidebar.
@@ -49,16 +50,15 @@ The icon rail, top to bottom (point at a button for its name):
   - **Motion**: a fresh video session, straight away.
   - Each mode's earlier sessions are listed in the sidebar. If this window already has a session of that mode open, its own mode button goes back to it; a session you leave keeps working in the background.
 - A divider, then **Project checklist**: the open project's Checklist. It only works in a code project.
-- Hiding the sidebar keeps the rail's mode buttons in place. Below 1000px, the list starts hidden. The sidebar key opens it beside the chat when it fits. Below 860px it floats below the title bar; click outside it or press Esc to close it.
+- Hiding the sidebar keeps the rail's mode buttons in place. In Code, scroll the project icons between the modes and the bottom buttons if they don't all fit. Below 1000px, the list starts hidden. The sidebar key opens it beside the chat when it fits. Below 860px it floats under the title bar with the same solid background as the docked sidebar. Below 640px the icon rail opens alongside it as a separate strip. Click outside or press Esc to close it.
+- **Backgrounds and themes**, the picture key. Preview a wallpaper or palette. **Apply** or clicking another mode keeps the look; **Cancel** discards it. Hide the sidebar with ⌘B (Ctrl+B on Windows) to leave just the rail over the picture.
 - **GG Coder for iPhone**, the phone key above **What's new**. It has a coral dot until you first open it, and opens **Settings** › **Phone**, where you can get the iPhone app.
 - **What's new**, the gift key just above Settings: opens the release notes window (below).
 - **Settings**, at the bottom. Pressing it again while in Settings goes back to the page you were on.
 
 The session sidebar, top to bottom:
 
-- In every mode, the sidebar toggle is at the top left. The magnifying glass for **Search sessions** (**Search channels and coders** in Play) and the square-and-pencil button for starting something new sit at the top right of the open sidebar. When the sidebar is hidden, they sit beside the toggle.
-- The square-and-pencil button (Cmd/Ctrl+N) starts a **New session**, **New chat**, **New goal**, **New video** or **New channel** in the current mode. Both buttons stay in the title row when you hide the sidebar.
-- Click the magnifying glass or press Cmd/Ctrl+K to focus **Search**, showing the sidebar if needed. Type to filter the list. Click the magnifying glass again to clear the filter and close the field. Escape clears the search, then closes the field.
+- Press Cmd/Ctrl+K to open **Search** in the sidebar, showing the list if needed. Type to filter. Escape clears the search, then closes the field.
 - Scroll the list with a mouse wheel or trackpad. The scrollbar stays hidden so the rows keep the same width when you switch modes.
 - What follows depends on the mode picked on the icon rail, or the open session's mode:
   - **Chat**: **Chats**, your chats newest first.
@@ -66,7 +66,7 @@ The session sidebar, top to bottom:
   - **Motion**: **Videos**, your video sessions.
   - **Code** (and Home or Settings): **Recents**, **Pinned**, your own sections, **Projects** and **Quiet**, below.
     Each row opens like a session row. A window that has one open shows its live state on that row.
-- **Back** and **Forward** beside the sidebar toggle (Cmd/Ctrl+[ and Cmd/Ctrl+]) go through saved conversations you visited in this window, across modes. They skip deleted sessions and sessions open in another window. Opening another session after going back clears the forward list. Closing the window clears the list.
+- **Back** and **Forward** in the title row (Cmd/Ctrl+[ and Cmd/Ctrl+]) go through saved conversations you visited in this window, across modes. They skip deleted sessions and sessions open in another window. Opening another session after going back clears the forward list. Closing the window clears the list.
 - A first visit opens at the newest message. Return in the same window and GG remembers where you were reading, even if the session has more replies. If you left at the bottom, you still see the newest message. You can scroll while history is loading.
 - Outside Recents, session rows put the title and a status slot on one line. The slot shows the status mark while it matters (working, needs you, plan ready, hit a limit, or done or failed while you weren't looking), with a word for working and waiting ones; otherwise how long ago, short ("5m", "now"). When a title or that slot changes, the old one fades out as the new one fades in, so the row never jumps.
 - **Recents** (Code only) shows at the top when something is live or recent in any project: sessions working, waiting on you, finished while you weren't looking (bright until you open them), new sessions not saved yet, and any session worked in during the last 2 hours. Needs you comes first, then working, then the most recently worked in. The title gets its own line. Point at the row for the latest activity while GG works. The bottom line shows the project, the branch when known (current or last recorded), and the status or age on the right. Failed and stopped sessions keep their labels after you open them. The count beside **Recents** turns coral when something needs you. It shows 8 at first, plus any that are live or that you haven't seen yet; **Show more** lists the rest. When nothing is live, **Recents** isn't shown.
@@ -104,7 +104,7 @@ Clicking a session in the sidebar:
 
 Showing and hiding the sidebar:
 
-- The toggle at the top left reads "Hide sidebar (⌘B)" or "Show sidebar (⌘B)". The shortcut is Cmd/Ctrl+B. Your choice is remembered. Messages stay blurred behind the title row as you show or hide the sidebar.
+- The sidebar button is at the left of the title row, before the history arrows. The shortcut is Cmd/Ctrl+B. Your choice is remembered. Showing or hiding the sidebar changes the width available to the chat, not the spacing around it. Messages stay blurred behind the title row.
 - Under 1000px wide, the window shows just the rail. Under 640px (for example tiled windows), it shows just a title row and the chat. In both cases the toggle opens the sidebar over the chat; Escape or clicking outside it closes it again.
 - With the sidebar hidden in Code, the rail lists your projects under the modes, as critters (pinned ones first, up to 8). A critter walks while one of its sessions works and wears a dot when one needs you. Point at one (or focus it with Tab) and a panel opens beside it with the project's name, its recent sessions (mark, title and time) and **New session here**. Press Enter or the right arrow to move into it, the arrow keys to move through it, and Escape to close it.
 - Settings has its own list in place of the sidebar (beside the icon rail), so it has no toggle.
@@ -119,27 +119,30 @@ The title row:
 
 ## Finding live work
 
-- In **Recents**, a live caption shows the latest progress. Select the branch or change totals in the title row to open Git. The compact layout hides secondary text first.
-- **Needs you** lists outstanding questions and plans, oldest first. Choose **Next** or press Shift+U outside a text field to visit the next request. Opening it does not answer or approve anything. **Return to draft** goes back to the conversation you left. Play requests open with their channel.
+- In **Recents**, a live caption shows the latest progress. Open Git from the title row's Git button or the branch below the message box. The compact layout hides secondary text first.
+- Press Shift+U outside a text field to visit outstanding questions and plans, oldest first. Opening it does not answer or approve anything. **Return to draft** goes back to the conversation you left. Play requests open with their channel.
 - Search for a status such as `working`, `waiting`, `plan` or `failed`, a recorded branch name, or a known issue or pull request number like `#42`. Missing branch or issue metadata can limit matches.
 
 ## Session status marks
 
 Each session row in the sidebar ends with a status mark, or how long ago it was used. The title row and the status line above the message box use the same marks.
 
-| Mark           | Meaning                                     |
-| -------------- | ------------------------------------------- |
-| A turning ring | Working                                     |
-| ?              | Needs you (the row also says **Needs you**) |
-| ×              | Failed (the row also says **Failed**)       |
-| ✓              | Done                                        |
-| Blank          | Nothing has run yet                         |
+| Mark             | Meaning                                     |
+| ---------------- | ------------------------------------------- |
+| A turning ring   | Working                                     |
+| Reply bubble     | Needs you (the row also says **Needs you**) |
+| List             | Plan ready                                  |
+| Warning triangle | Hit a limit                                 |
+| Circled ×        | Failed (the row also says **Failed**)       |
+| Solid square     | Stopped                                     |
+| Circled check    | Done                                        |
+| Blank            | Nothing has run yet                         |
 
 Sessions open in any window show their live status, so you can see from one window what the others are doing.
 
 ## GG Home
 
-Click **GG Home** (the GG face) on the rail to return to the dashboard. Yaa appears above the animated WELCOME HOME heading.
+Click **GG Home** (the GG face) on the rail to return to the dashboard. Yaa, the blue Softie with cat ears, appears above the animated WELCOME HOME heading.
 
 On GG Home the sidebar lists the 3 most recent conversations in each mode, in the rail's order: **Play**, **Code**, **Chat**, **Goals** and **Motion**. A mode with nothing to continue isn't listed. Click a row to pick up where you left off: it opens in the main panel while you stay in GG Home, with Home's list beside it and **GG Home** still lit on the rail, so you can jump between every mode's work from one list. Click a mode on the rail to leave Home for that mode's own list. A session open in another window switches to that window. Click a heading to fold it away, or drag it (or press Alt+Up/Down on it) to put the modes in your own order. Search in the sidebar lists every match, still grouped by mode. Plan usage is in the ring under the message box in a session.
 
@@ -213,7 +216,7 @@ In an empty code session:
 
 ## What's new
 
-- **What's new** on the icon rail (the gift key above Settings) opens a separate window centred on your screen: the turning ASCII icosahedron over "What's new in GG Coder v<version>", the latest release's notes on a board (**New this time**), and an **Earlier updates** list below it.
+- **What's new** on the icon rail (the gift key above Settings) opens a separate window centred on your screen: Yaa and the version appear over your chosen wallpaper. Scroll through **New this time** and **Earlier updates** below it.
 - Close it with Escape, Enter, the × (**Close**) or the **Got it** button.
 - After an update restarts the app, the What's new window opens once by itself, headed **Fresh off the press** with a **Let's go** button. It does not open on a fresh install.
 
@@ -229,7 +232,7 @@ In an empty code session:
 
 All are in **Settings** › **General**.
 
-- **Window**: **Appearance** has three pictures, **Light**, **Dark** and **Auto** (follows your computer). Applies to every window at once.
+- **Window**: **Customize** → **Themes** offers **Dark**, **Light** and **Auto** (follows your computer). Click **Apply** to save for all windows.
 - **Effects**: the **Sound** switch turns all sound effects on or off, the **Notifications** switch turns system notifications on or off, and the **Home animation** switch turns Yaa and the animated headings on or off across start pages. All three are remembered on this computer.
 - Notifications (on by default) only come while GG Coder isn't the app in front. They tell you when a session needs you (a question or a plan to review), stops with an error, finishes a run that took a minute or more (not chats), or stops working in the background. They wait a few seconds first, so autopilot's next round or a quick answer cancels them, and several at once share one notification. The first one asks your computer for permission. Clicking one brings GG Coder forward.
 - **Power**: the **Keep awake** switch stops the computer sleeping while the agent works. It's on by default and takes effect immediately, even mid-run. The screen can still turn off.
@@ -281,7 +284,7 @@ Q: Where did the sidebar go?
 A: Press Cmd/Ctrl+B or click the toggle at the top left. Below 860px wide, the list opens over the chat instead of beside it.
 
 Q: What do the marks next to my sessions mean?
-A: A turning ring is working, ? needs you, × failed, ✓ done, and blank means nothing has run yet.
+A: A turning ring means working, a reply bubble means your answer is needed, and a list means a plan is ready. A warning triangle means a limit, a circled × means failed, a square means stopped and a circled check means done.
 
 Q: If I switch sessions while one is working, does it stop?
 A: No. It keeps working in the background with a turning ring on its row. Click the row to go back to it. Closing its window does stop it.
@@ -329,7 +332,7 @@ Q: The moving title on Code's start page is distracting. Can I turn it off?
 A: Yes: **Settings** › **General** › **Effects**, then turn off the **Home animation** switch. Code's start page then shows a still frame.
 
 Q: How do I switch to dark mode?
-A: **Settings** › **General**, then under **Appearance** pick **Dark** (or **Auto** to follow your computer).
+A: **Settings** › **General** › **Customize** › **Themes**. Pick **Dark** (or **Auto** to follow your computer), then click **Apply**.
 
 Q: Can I stop my laptop sleeping during a long task?
 A: The **Keep awake** switch under **Power** in **Settings** › **General** does this and is on by default. The screen may still turn off.
@@ -344,7 +347,7 @@ Q: How do I stop the notifications?
 A: **Settings** › **General** › **Effects**, then turn off the **Notifications** switch.
 
 Q: Where can I find the version I'm running?
-A: On **GG Home** under the welcome heading, at the bottom of the Settings list, and under **Your version** in **Settings** › **About**.
+A: On **GG Home** under the welcome heading, in **Settings** › **General** › **App updates**, and under **Your version** in **Settings** › **About**.
 
 Q: Where did Code, Chat, Goal and Motion go?
 A: They're on the icon rail on the left, after **Play**. Each opens its own list.

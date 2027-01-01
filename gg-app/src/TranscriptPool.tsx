@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 interface Props {
   active: number;
   parked: readonly number[];
+  suspended?: boolean;
   attach: (host: HTMLDivElement | null) => void;
   onScroll: () => void;
   onWheel: (event: WheelEvent) => void;
@@ -26,7 +27,7 @@ function View({
   onWheel,
   children,
   footer,
-}: Omit<Props, "active" | "parked"> & { active: boolean }) {
+}: Omit<Props, "active" | "parked" | "suspended"> & { active: boolean }) {
   const [host] = useState(() => {
     const el = document.createElement("div");
     el.className = "transcript";
@@ -74,6 +75,10 @@ function View({
   );
 }
 
-export function TranscriptPool({ active, parked, ...props }: Props) {
-  return [...parked, active].map((key) => <View key={key} active={key === active} {...props} />);
+const PooledView = memo(View, (prev, next) => !prev.active && !next.active);
+
+export function TranscriptPool({ active, parked, suspended = false, ...props }: Props) {
+  return [...parked, active].map((key) => (
+    <PooledView key={key} active={!suspended && key === active} {...props} />
+  ));
 }

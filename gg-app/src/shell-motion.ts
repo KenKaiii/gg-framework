@@ -6,13 +6,10 @@ import { prefersReducedMotion } from "./transcript-motion";
 // committed at once; each part then starts from where it was last seen.
 
 // Mirrored by scripts/motion-tokens.test.mjs: the sidebar and panel expansion.
-const SIDEBAR_IN_MS = 200;
-const SIDEBAR_OUT_MS = 160;
-const SIDEBAR_IN = "cubic-bezier(0.22, 1, 0.36, 1)";
-const SIDEBAR_OUT = "cubic-bezier(0.4, 0, 1, 1)";
-const PANEL_IN_MS = 240;
+const SIDEBAR_MS = 180;
+const PANEL_IN_MS = 200;
 const PANEL_OUT_MS = 200;
-const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+const EASING = "cubic-bezier(0.28, 0.08, 0.28, 1)";
 const LATE_MS = 400;
 
 interface Box {
@@ -42,20 +39,23 @@ const CHAT = [
 const FADE_OUT: Keyframe[] = [{ opacity: 1 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }];
 const SCROLLERS = ".studio-main :is(.transcript, .picker-list)";
 
+type ReadBox = (el: HTMLElement | null) => Box | null;
+
 interface Shot {
+  box: ReadBox;
   docked: boolean;
   expanded: boolean;
   asideOpen: boolean;
+  ship: Box | null;
   main: Box | null;
   aside: Box | null;
   marks: (Box | null)[];
+  fades?: Map<Element, number>;
   /** How much of the list shows beside the rail, in px. */
   list: number;
   /** How solid the chat's grey is under the rail and list: 0 beside the list, 1 without it. */
   shade: number;
-  radius: string;
   asidePad: string;
-  scrollerPad: string;
   chatScroll: number;
   /** Moving the list to its other place resets these. */
   listScroll: number;
@@ -83,12 +83,14 @@ const margins = (was: Box, is: Box, left: number, right: number): string =>
 export function createShellMotion(): ShellMotion {
   let shot: Shot | null = null;
   // The sidebar's move and the side panel's own can overlap: each ends its own.
-  const ends: { dock: (() => void) | null; panel: (() => void) | null } = {
+  type Move = "dock" | "panel" | "split";
+  const ends: Record<Move, (() => void) | null> = {
+    split: null,
     dock: null,
     panel: null,
   };
 
-  const reader = (win: HTMLElement): ((el: HTMLElement | null) => Box | null) => {
+  const reader = (win: HTMLElement): ReadBox => {
     const scale = viewportScale(win, win.getBoundingClientRect());
     return (el) => {
       if (!el?.getClientRects().length) return null;
@@ -108,35 +110,43 @@ export function createShellMotion(): ShellMotion {
         ? 0
         : 1;
 
-  const read = (win: HTMLElement): Shot => {
+  const read = (win: HTMLElement, destination = false): Shot => {
     const box = reader(win);
     const main = part(win, ".studio-main");
-    const list = listOf(win);
-    const listBox = box(list);
+    const list = destination ? null : listOf(win);
     const docked = win.dataset.layout === "open";
-    const edge = box(docked ? part(win, ".lcol .rail") : part(win, ".peek-clip"));
-    const railEdge = docked ? edge?.right : edge?.left;
+    // The list stays anchored; only its visible window changes size on a reversal.
+    const reveal = win.dataset.shellDock === "hide" ? ".peek" : ".lcol .side-slot";
+    const visible = destination ? null : (box(part(win, reveal)) ?? box(list));
     const panel = part(win, ".studio-aside-panel");
     const scroller = part(win, SCROLLERS);
     const active = document.activeElement;
-    const strip = part(win, ".rail > .proj-strip");
+    const strip = destination ? null : part(win, ".rail-host > .proj-strip");
     const stripBox = box(strip);
     return {
+      box,
       docked,
       expanded: win.hasAttribute("data-expanded"),
       asideOpen: part(win, ".studio-aside[data-open]") !== null,
+      ship: destination ? null : box(part(win, ".ship-host .git-ship")),
       main: box(main),
       aside: box(part(win, ".studio-aside")),
-      marks: MARKS.map(({ sel }) => box(part(win, sel))),
+      // Marks ride on the starting geometry; their final coordinates are never used.
+      marks: destination ? [] : MARKS.map(({ sel }) => box(part(win, sel))),
+      fades:
+        !destination && ends.panel
+          ? new Map(
+              Array.from(win.querySelectorAll(CHAT.join(",")), (el) => [
+                el,
+                Number(getComputedStyle(el).opacity),
+              ]),
+            )
+          : undefined,
       list:
-        listBox && railEdge !== undefined && (docked || win.dataset.shellDock === "hide")
-          ? Math.min(listBox.right - listBox.left, Math.max(0, listBox.right - railEdge))
-          : 0,
-      shade: shadeOf(win),
-      radius: main ? getComputedStyle(main).borderTopLeftRadius : "0px",
-      asidePad: panel ? getComputedStyle(panel).paddingLeft : "0px",
-      scrollerPad: scroller ? getComputedStyle(scroller).paddingTop : "",
-      chatScroll: scroller?.scrollTop ?? 0,
+        visible && (docked || win.dataset.shellDock === "hide") ? visible.right - visible.left : 0,
+      shade: destination ? 0 : shadeOf(win),
+      asidePad: panel ? getComputedStyle(panel).padding : "0px",
+      chatScroll: destination ? 0 : (scroller?.scrollTop ?? 0),
       listScroll: list?.querySelector(".side-scroll")?.scrollTop ?? 0,
       focused: active instanceof HTMLElement && list?.contains(active) ? active : null,
       strip: strip && stripBox ? { el: strip, at: stripBox } : null,
@@ -146,18 +156,17 @@ export function createShellMotion(): ShellMotion {
   /** Run one move: `data-shell-<kind>` is on for as long as its animations are. */
   const run = (
     win: HTMLElement,
-    kind: "dock" | "panel",
+    kind: Move,
     name: string,
     begin: (add: (el: Element | null, frames: Keyframe[]) => void) => void,
     undo?: () => void,
   ): void => {
     const attr = `data-shell-${kind}`;
-    const timing =
-      kind === "dock"
-        ? name === "show"
-          ? { duration: SIDEBAR_IN_MS, easing: SIDEBAR_IN }
-          : { duration: SIDEBAR_OUT_MS, easing: SIDEBAR_OUT }
-        : { duration: name === "expand" ? PANEL_IN_MS : PANEL_OUT_MS, easing: EASING };
+    const timing = {
+      ...(kind === "split" && { fill: "both" }),
+      duration: kind !== "panel" ? SIDEBAR_MS : name === "expand" ? PANEL_IN_MS : PANEL_OUT_MS,
+      easing: EASING,
+    } satisfies KeyframeAnimationOptions;
     const flights: Animation[] = [];
     win.setAttribute(attr, name);
     begin((el, frames) => {
@@ -168,10 +177,11 @@ export function createShellMotion(): ShellMotion {
       if (ends[kind] !== end) return;
       ends[kind] = null;
       window.clearTimeout(late);
-      const scroller = part(win, SCROLLERS);
+      // Writing back the same scrollTop loses a pixel in zoomed WebKit.
+      const scroller = kind === "split" ? null : part(win, SCROLLERS);
       const top = scroller?.scrollTop ?? 0;
       // Settled with every transition still off, so none starts from where the move ended.
-      win.setAttribute(attr, "end");
+      if (name !== "overlay") win.setAttribute(attr, "end");
       for (const flight of flights) flight.cancel();
       undo?.();
       for (const el of [part(win, ".peek"), part(win, ".studio-aside")])
@@ -183,16 +193,123 @@ export function createShellMotion(): ShellMotion {
     const clock = flights[0];
     if (!clock) return end();
     clock.onfinish = end;
+    // WebKit counts setup against the animation. Don't skip the opening frames on a cold toggle.
+    if (kind !== "panel" && clock.ready) {
+      void clock.ready.then(
+        () => {
+          if (ends[kind] !== end || typeof clock.currentTime !== "number") return;
+          const frame = 1000 / 60;
+          if (clock.currentTime > frame) {
+            for (const flight of flights) flight.currentTime = frame;
+          }
+        },
+        () => {},
+      );
+    }
     // A window hidden mid-move draws no frames.
     late = window.setTimeout(end, timing.duration + LATE_MS);
   };
 
+  // Travel above both clips. Leave the slot's space reserved so its neighbours stay still.
+  const moveShip = (
+    win: HTMLElement,
+    from: Shot,
+    add: (el: Element | null, frames: Keyframe[]) => void,
+  ): (() => void) | undefined => {
+    const host = part(win, ".ship-slot > .ship-host");
+    const slot = host?.parentElement;
+    if (!from.ship || !host || !slot || !host.querySelector(".git-ship")) return;
+    const at = from.box(host);
+    const origin = from.box(win);
+    if (!at || !origin || at.right <= at.left) return;
+    const x = from.ship.left - at.left;
+    const y = from.ship.top - at.top;
+    if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) return;
+    slot.style.width = px(at.right - at.left);
+    host.style.left = px(at.left - origin.left);
+    host.style.top = px(at.top - origin.top);
+    win.append(host);
+    add(host, [{ transform: `translate(${px(x)}, ${px(y)})` }, { transform: "none" }]);
+    return () => {
+      const focus = document.activeElement;
+      if (host.parentElement === win) slot.append(host);
+      slot.style.removeProperty("width");
+      host.style.removeProperty("left");
+      host.style.removeProperty("top");
+      if (focus instanceof HTMLElement && host.contains(focus))
+        focus.focus({ preventScroll: true });
+    };
+  };
+
+  const playSplit = (win: HTMLElement, from: Shot): void => {
+    const aside = part(win, ".studio-aside");
+    const panel = part(win, ".studio-aside-panel");
+    if (!aside || !panel || !from.aside) return;
+    const overlay = aside.hasAttribute("data-overlay");
+    const opening = aside.hasAttribute("data-open");
+    if (overlay && !from.ship) return;
+    const left = from.aside.left;
+    let land: (() => void) | undefined;
+    run(
+      win,
+      "split",
+      overlay ? "overlay" : "slide",
+      (add) => {
+        const bounds = from.box(panel);
+        land = moveShip(win, from, add);
+        if (!overlay && bounds) {
+          const full = bounds.right - bounds.left;
+          if (!full) return;
+          const start = Math.max(0, Math.min(full, bounds.right - left));
+          const end = opening ? full : 0;
+          const edges = [start, end];
+          // Opposing translations move the clip, not the files, tabs or buttons inside it.
+          add(
+            aside,
+            edges.map((n) => ({
+              transform: `translateX(${px(full - n)})`,
+              opacity: n / full,
+            })),
+          );
+          add(
+            panel,
+            edges.map((n) => ({ transform: `translateX(${px(n - full)})` })),
+          );
+          // Stop at the left gutter when a compact split needs to wrap the text at rest.
+          const column = edges.map((n) => {
+            const shift = `min(${px(n / 2)}, var(--gutter) - var(--rail))`;
+            return {
+              translate: `calc(-1 * ${shift}) 0`,
+              clipPath: `inset(calc(-1 * var(--space-12)) calc(${px(n)} - ${shift}) calc(-1 * var(--space-12)) 0)`,
+            };
+          });
+          for (const el of win.querySelectorAll(
+            ".studio-main > :is(.transcript-frame, .dock, .play-page)",
+          ))
+            add(el, column);
+          if (win.hasAttribute("data-overlay-head")) {
+            add(
+              part(win, ".studio-head, .wtop"),
+              edges.map((n) => ({ right: px(n) })),
+            );
+          }
+          if (!opening)
+            add(part(win, ".head-trail, .wtrail"), [
+              { opacity: 0 },
+              { opacity: 0, offset: 0.75 },
+              { opacity: 1 },
+            ]);
+        }
+      },
+      () => land?.(),
+    );
+  };
+
   const playDock = (win: HTMLElement, from: Shot, to: Shot): void => {
-    const box = reader(win);
+    const { box } = to;
     const main = part(win, ".studio-main");
     const aside = part(win, ".studio-aside");
     const panel = part(win, ".studio-aside-panel");
-    const scroller = part(win, SCROLLERS);
     const list = box(listOf(win));
     const fullList = list ? list.right - list.left : 0;
     const railBox = box(part(win, ".rail"));
@@ -216,18 +333,18 @@ export function createShellMotion(): ShellMotion {
             position: "absolute",
             left: px(strip.at.left),
             top: px(strip.at.top),
+            width: px(strip.at.right - strip.at.left),
+            height: px(strip.at.bottom - strip.at.top),
             animation: "none",
           });
           win.append(strip.el);
           add(strip.el, FADE_OUT);
         }
-        if (to.docked)
-          add(part(win, ".side-slot"), [{ width: px(from.list) }, { width: px(fullList) }]);
-        else
-          add(part(win, ".peek"), [
-            { transform: `translateX(${px(from.list - fullList)})` },
-            { transform: `translateX(${px(-fullList)})` },
-          ]);
+        const reveal = part(win, to.docked ? ".lcol .side-slot" : ".peek");
+        add(reveal, [
+          { width: px(from.list), opacity: fullList ? from.list / fullList : 0 },
+          { width: px(to.docked ? fullList : 0), opacity: to.docked ? 1 : 0 },
+        ]);
         // What the list has given up of its room so far already moved the panel's edge.
         const given = to.docked ? fullList - from.list : 0;
         if (main && from.main && to.main) {
@@ -239,16 +356,20 @@ export function createShellMotion(): ShellMotion {
           const was = from.aside;
           const is = to.aside;
           // A former overlay still covers part of the chat at the start of a split.
-          const overlap = split && from.main ? Math.max(0, from.main.right - was.left) : 0;
-          if (overlap > 0) {
-            const reveal = (el: HTMLElement | null, covered: number): void => {
-              add(el, [
-                { clipPath: `inset(0 ${px(covered)} -24px 0)` },
-                { clipPath: "inset(0 0 -24px 0)" },
-              ]);
-            };
-            reveal(main, overlap);
-            reveal(part(win, ".wtop"), is.left - was.left);
+          const covered = from.main ? Math.max(0, from.main.right - was.left) : 0;
+          const overlap = split ? covered : 0;
+          if (!split && from.main && to.main) {
+            // The chat and the slot both resize here. Only their intersection is hidden.
+            add(main, [
+              { "--shell-cut": px(covered) },
+              { "--shell-cut": px(to.main.right - is.left) },
+            ]);
+          } else if (overlap > 0) {
+            add(main, [{ "--shell-cut": px(overlap) }, { "--shell-cut": "0px" }]);
+            add(part(win, ".wtop"), [
+              { marginRight: px(is.left - was.left) },
+              { marginRight: "0px" },
+            ]);
           }
           aside.setAttribute("data-fit", "");
           add(aside, [
@@ -259,12 +380,8 @@ export function createShellMotion(): ShellMotion {
             { width: px(is.right - is.left), margin: "0px" },
           ]);
         }
-        if (from.radius !== to.radius)
-          add(main, [{ borderRadius: from.radius }, { borderRadius: to.radius }]);
         if (fit && panel && from.asidePad !== to.asidePad)
-          add(panel, [{ paddingLeft: from.asidePad }, { paddingLeft: to.asidePad }]);
-        if (scroller && from.scrollerPad && from.scrollerPad !== to.scrollerPad)
-          add(scroller, [{ paddingTop: from.scrollerPad }, { paddingTop: to.scrollerPad }]);
+          add(panel, [{ padding: from.asidePad }, { padding: to.asidePad }]);
         moveMarks(win, from, add);
       },
       () => {
@@ -280,21 +397,31 @@ export function createShellMotion(): ShellMotion {
     from: Shot,
     add: (el: Element | null, frames: Keyframe[]) => void,
   ): void => {
-    const box = reader(win);
+    // Zoom is constant within a synchronous commit; coordinates still come from the live layout.
     const moves = MARKS.map(({ sel, right, top }, i) => {
       const el = part(win, sel);
       const was = from.marks[i];
-      const is = box(el);
-      if (!el || !was || !is) return null;
+      if (!el || !was) return null;
+      const is = from.box(el);
+      if (!is) return null;
       const x = right ? was.right - is.right : was.left - is.left;
       const y = top ? was.top - is.top : (was.top + was.bottom - is.top - is.bottom) / 2;
-      return Math.abs(x) < 0.5 && Math.abs(y) < 0.5 ? null : { el, x, y };
+      if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) return null;
+      const margin = el.matches(".open-track, .head-title, .wtitle")
+        ? parseFloat(getComputedStyle(el).marginLeft) || 0
+        : null;
+      return { el, x, y, margin };
     });
     for (const move of moves) {
       if (!move) continue;
-      const { el, x, y } = move;
-      // Keep the keys on the same layout frame as the moving margins, including the last frame in WebKit.
-      if (el.matches(".head-title, .head-trail, .head-keys"))
+      const { el, x, y, margin } = move;
+      // Reserve the offset in flex layout so a long title never paints over the actions.
+      if (margin !== null)
+        add(el, [
+          { marginLeft: px(margin + x), translate: `0px ${px(y)}` },
+          { marginLeft: px(margin), translate: "0px 0px" },
+        ]);
+      else if (el.matches(".head-trail, .head-keys"))
         add(el, [
           { left: px(x), top: px(y) },
           { left: "0px", top: "0px" },
@@ -306,12 +433,16 @@ export function createShellMotion(): ShellMotion {
   const playPanel = (win: HTMLElement, from: Shot, to: Shot): void => {
     const main = part(win, ".studio-main");
     const aside = part(win, ".studio-aside");
-    const body = reader(win)(part(win, ".wbody"));
+    const body = to.box(part(win, ".wbody"));
     if (!main || !aside || !body || !from.aside) {
       win.removeAttribute("data-shell-panel");
       return;
     }
     const was = from.aside;
+    const top = part(win, ".wtop");
+    const topFrames = [was.left, to.asideOpen && to.aside ? to.aside.left : body.right].map(
+      (edge) => ({ right: px(body.right - edge) }),
+    );
     /** Hold one of the two at a size while the other takes the room. */
     const hold = (el: HTMLElement, at: Box): void => {
       Object.assign(el.style, {
@@ -324,10 +455,25 @@ export function createShellMotion(): ShellMotion {
     const release = (el: HTMLElement) => (): void => {
       for (const key of ["left", "top", "width", "height"]) el.style.removeProperty(key);
     };
-    const chat = CHAT.flatMap((sel) => [...win.querySelectorAll<HTMLElement>(sel)]);
+    // A load dissolve still in progress must not compete with the panel fade.
+    if (!to.expanded) {
+      for (const region of main.querySelectorAll(
+        ":scope > .transcript-frame, :scope > .dock > :is(.liveregion, .deck)",
+      )) {
+        for (const animation of region.getAnimations?.() ?? []) {
+          if ("animationName" in animation && animation.animationName === "dissolve-in")
+            animation.finish();
+        }
+      }
+    }
+    const chat = win.querySelectorAll<HTMLElement>(CHAT.join(","));
+    const fadeIn = (el: HTMLElement): Keyframe[] => [
+      { opacity: from.fades?.get(el) ?? 0 },
+      { opacity: 1 },
+    ];
     /** The chat keeps its size and is cut at the side panel's edge, wherever that is. */
-    const cutAt = (at: Box, edge: number, radius: string): Keyframe => ({
-      clipPath: `inset(0px ${px(Math.max(0, at.right - edge))} 0px 0px round ${radius})`,
+    const cutAt = (at: Box, edge: number): Keyframe => ({
+      "--shell-cut": px(Math.max(0, at.right - edge)),
     });
     if (to.expanded && from.main && to.aside) {
       const { left } = to.aside;
@@ -338,12 +484,10 @@ export function createShellMotion(): ShellMotion {
         "expand",
         (add) => {
           add(aside, [{ marginLeft: px(was.left - left) }, { marginLeft: "0px" }]);
-          if (from.main)
-            add(main, [
-              cutAt(from.main, was.left, from.radius),
-              cutAt(from.main, left, from.radius),
-            ]);
-          for (const el of chat) add(el, FADE_OUT);
+          add(top, topFrames);
+          if (from.main) add(main, [cutAt(from.main, was.left), cutAt(from.main, left)]);
+          for (const el of chat)
+            add(el, [{ opacity: from.fades?.get(el) ?? 1 }, ...FADE_OUT.slice(1)]);
           moveMarks(win, from, add);
         },
         release(main),
@@ -355,9 +499,9 @@ export function createShellMotion(): ShellMotion {
           { marginLeft: px(was.left - is.left), width: px(was.right - was.left) },
           { marginLeft: "0px", width: px(is.right - is.left) },
         ]);
-        if (to.main)
-          add(main, [cutAt(to.main, was.left, to.radius), cutAt(to.main, is.left, to.radius)]);
-        for (const el of chat) add(el, [{ opacity: 0 }, { opacity: 1 }]);
+        add(top, topFrames);
+        if (to.main) add(main, [cutAt(to.main, was.left), cutAt(to.main, is.left)]);
+        for (const el of chat) add(el, fadeIn(el));
         moveMarks(win, from, add);
       });
     } else {
@@ -367,12 +511,15 @@ export function createShellMotion(): ShellMotion {
         "panel",
         "reveal",
         (add) => {
+          // WebKit can advance a composited translate ahead of the chat's clip.
           add(aside, [
-            { translate: "0%", opacity: 1, visibility: "visible" },
-            { translate: "100%", opacity: 1, visibility: "visible" },
+            { marginLeft: "0px", opacity: 1, visibility: "visible" },
+            { marginLeft: px(was.right - was.left), opacity: 1, visibility: "visible" },
           ]);
+          add(top, topFrames);
+          if (to.main) add(main, [cutAt(to.main, was.left), cutAt(to.main, was.right)]);
           add(main, [{ backgroundColor: "transparent" }, {}]);
-          for (const el of chat) add(el, [{ opacity: 0 }, { opacity: 1 }]);
+          for (const el of chat) add(el, fadeIn(el));
         },
         release(aside),
       );
@@ -380,6 +527,8 @@ export function createShellMotion(): ShellMotion {
   };
 
   const cancel = (): void => {
+    shot = null;
+    ends.split?.();
     ends.dock?.();
     ends.panel?.();
   };
@@ -387,6 +536,7 @@ export function createShellMotion(): ShellMotion {
     cancel,
     capture(win) {
       shot = read(win);
+      ends.split?.();
       // Release the old sidebar widths before measuring a reversal's destination.
       ends.dock?.();
     },
@@ -397,15 +547,19 @@ export function createShellMotion(): ShellMotion {
       const docking = from.docked !== (win.dataset.layout === "open");
       if (docking) {
         const list = listOf(win);
-        const scroll = list?.querySelector(".side-scroll");
-        if (scroll) scroll.scrollTop = from.listScroll;
+        if (from.listScroll) {
+          const scroll = list?.querySelector(".side-scroll");
+          if (scroll) scroll.scrollTop = from.listScroll;
+        }
         if (from.focused && list?.contains(from.focused) && !from.focused.closest("[inert]"))
           from.focused.focus({ preventScroll: true });
       }
       const expanding = from.expanded !== win.hasAttribute("data-expanded");
-      if (expanding) ends.panel?.();
+      const sliding =
+        !docking && !expanding && from.asideOpen !== !!part(win, ".studio-aside[data-open]");
+      if (expanding || sliding) ends.panel?.();
       if (
-        (!docking && !expanding) ||
+        (!docking && !expanding && !sliding) ||
         typeof win.animate !== "function" ||
         document.hidden ||
         prefersReducedMotion() ||
@@ -413,10 +567,11 @@ export function createShellMotion(): ShellMotion {
         document.documentElement.hasAttribute("data-resizing")
       )
         return;
+      if (sliding) return playSplit(win, from);
       // Read the destination without the side panel's independent width transition.
       if (docking) win.setAttribute("data-shell-dock", "wait");
       if (expanding) win.setAttribute("data-shell-panel", "wait");
-      const to = read(win);
+      const to = read(win, true);
       if (docking) {
         playDock(win, from, to);
         // Measuring wrapped the chat at its new width, which can scroll it; it's back at the old one.

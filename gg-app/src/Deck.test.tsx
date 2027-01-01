@@ -452,9 +452,18 @@ describe("Deck — the model picker", () => {
     }
     render(<Host />);
     const key = screen.getByRole("button", { name: /^Model Claude Opus 5\.5/ });
+    const focus = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
+      this: HTMLElement,
+      options,
+    ) {
+      if (this.closest<HTMLElement>(".pop-panel")?.style.visibility !== "hidden")
+        focus.call(this, options);
+    });
     // A keyboard click has no click count.
     fireEvent.click(key, { detail: 0 });
     expect(key.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Show all models/ }));
     fireEvent.keyDown(screen.getByRole("button", { name: /Show all models/ }), { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Model and thinking" })).toBeNull();
     expect(document.activeElement).toBe(key);

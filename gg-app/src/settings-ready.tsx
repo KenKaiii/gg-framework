@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useState } from "react";
 
 /**
  * Holds a Settings page back until its first load lands, so the page arrives
@@ -21,11 +21,31 @@ export const SETTINGS_PAGE_WAIT_MS = 300;
 /** Starts holding the page; the returned function lets go. */
 type Hold = () => () => void;
 
-interface PageGate {
-  readonly page: string;
-  holds: number;
-  shown: boolean;
-  timer: ReturnType<typeof setTimeout> | undefined;
+function createHold(wait: () => void, reveal: () => void): Hold {
+  let holds = 0;
+  let shown = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function show(): void {
+    if (shown) return;
+    shown = true;
+    clearTimeout(timer);
+    reveal();
+  }
+  return () => {
+    if (shown) return () => {};
+    holds += 1;
+    if (holds === 1) {
+      wait();
+      timer = setTimeout(show, SETTINGS_PAGE_WAIT_MS);
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      holds -= 1;
+      if (holds === 0) show();
+    };
+  };
 }
 
 const SettingsReadyContext = createContext<Hold | null>(null);
@@ -48,38 +68,15 @@ export function useSettingsPageGate(page: string): { waiting: boolean; hold: Hol
   // Which page is being waited for, so a stale page's late release (or its
   // timer) can never reveal, or keep hiding, the page that replaced it.
   const [waitingFor, setWaitingFor] = useState<string | null>(null);
-  // The open page's gate: how many parts still hold it, whether it has shown,
-  // and the give-up timer. A fresh one per page, so a stale page's releases
-  // only ever touch its own.
-  const gateRef = useRef<PageGate | null>(null);
-  const hold = useCallback((): (() => void) => {
-    let gate = gateRef.current;
-    if (!gate || gate.page !== page) {
-      if (gate) clearTimeout(gate.timer);
-      gate = { page, holds: 0, shown: false, timer: undefined };
-      gateRef.current = gate;
-    }
-    const own = gate;
-    const show = (): void => {
-      if (own.shown) return;
-      own.shown = true;
-      clearTimeout(own.timer);
-      setWaitingFor((current) => (current === own.page ? null : current));
-    };
-    if (own.shown) return () => {};
-    own.holds += 1;
-    if (own.holds === 1) {
-      setWaitingFor(own.page);
-      own.timer = setTimeout(show, SETTINGS_PAGE_WAIT_MS);
-    }
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      own.holds -= 1;
-      if (own.holds === 0) show();
-    };
-  }, [page]);
+  // Every visit gets a fresh gate, even after a page that took no holds.
+  const hold = useMemo(
+    () =>
+      createHold(
+        () => setWaitingFor(page),
+        () => setWaitingFor((current) => (current === page ? null : current)),
+      ),
+    [page],
+  );
   return { waiting: waitingFor === page, hold };
 }
 

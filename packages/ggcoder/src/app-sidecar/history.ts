@@ -92,6 +92,7 @@ export interface HistoryEntryForWire {
     calls: HistoryToolCall[];
     /** The turn's last block: its time, from the user's message to the turn's last row. */
     turnMs?: number;
+    questionWaitMs?: number;
   };
   subagentGroup?: HistorySubAgent[];
 }

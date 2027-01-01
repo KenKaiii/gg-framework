@@ -48,6 +48,7 @@ export type ToolsItem = {
   endedAt?: number;
   /** The turn's last block: its folded header reads "Worked for …". */
   turnMs?: number;
+  questionWaitMs?: number;
 };
 
 // Exported (type-only) so the Ken mentor hook can produce/typecheck ken + error
@@ -80,7 +81,6 @@ export type Item =
       queueId?: string;
       // The wire text includes file and skill references not shown in the bubble.
       queueText?: string;
-      pendingNext?: boolean;
       // Set for one animation beat as `queued` clears, so the bubble can morph
       // into a normal one (dim → solid, "queued" pill collapsing away) instead of
       // snapping. Cleared by a timer in useAgentEvents once the motion is done.

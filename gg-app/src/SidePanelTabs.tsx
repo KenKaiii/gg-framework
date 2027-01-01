@@ -34,12 +34,14 @@ export function SidePanelTabs<T extends string>({
   panelId,
   closeLabel,
   className,
+  toolRail = false,
   onSelect,
   onClose,
 }: {
   /** Names the tab list for screen readers. */
   label: string;
   tabs: ReadonlyArray<SidePanelTabItem<T>>;
+  toolRail?: boolean;
   selected: T;
   /** Prefixes each tab's id: `<prefix>-<tab>`. */
   idPrefix: string;
@@ -92,7 +94,8 @@ export function SidePanelTabs<T extends string>({
               role="tab"
               id={`${idPrefix}-${tab.id}`}
               className="key sp-tab"
-              data-dust="off"
+              data-dust={toolRail ? undefined : "off"}
+              data-primary={(toolRail && on) || undefined}
               aria-selected={on}
               data-compact-label={tab.compactLabel}
               aria-label={
@@ -100,14 +103,14 @@ export function SidePanelTabs<T extends string>({
               }
               aria-controls={panelId}
               tabIndex={on ? 0 : -1}
-              title={tab.title}
+              title={toolRail ? `${tab.label} — ${tab.title}` : tab.title}
               onClick={() => onSelect(tab.id)}
             >
               {tab.lead}
               <span className="sp-tab-label">{tab.label}</span>
               {counted && (
                 <span className="sp-tab-n" data-large={count >= 100 || undefined}>
-                  {count}
+                  {toolRail && count > 999 ? "999+" : count}
                 </span>
               )}
             </button>
@@ -136,7 +139,7 @@ const VIEWS: Record<
   { label: string; compactLabel?: string; icon: IconName; title: string }
 > = {
   changes: { label: "Changes", icon: "term", title: "Files changed since the last commit" },
-  app: { label: "App", icon: "window", title: "Your app, live" },
+  app: { label: "App", icon: "window", title: "Preview your app" },
   agent: {
     label: "GG's view",
     compactLabel: "GG",
@@ -195,23 +198,25 @@ export function CodePanelTabs({
     };
   if (mapCount) counts.map = { count: mapCount, countLabel: `${mapCount} need a look` };
   const item = (id: CodeView): SidePanelTabItem<CodeView> => {
-    const { label, title, icon, compactLabel } = VIEWS[id];
+    const { label, icon, compactLabel } = VIEWS[id];
     const changed =
       id === "changes" && gitCount
         ? `, ${gitCount} uncommitted ${gitCount === 1 ? "file" : "files"}`
         : "";
+    const status = id === "app" && live !== "none" && live !== "off" ? live : undefined;
+    const title = status ? `Preview ${status}` : VIEWS[id].title;
     return {
       id,
       label,
       compactLabel,
       title: counts[id] ? `${title} (${counts[id].count})` : title + changed,
       ariaLabel: changed ? label + changed : undefined,
-      lead:
-        id === "app" && live !== "none" && live !== "off" ? (
-          <span className="lk-dot" data-pv={live} aria-hidden="true" />
-        ) : (
+      lead: (
+        <span className="sp-tool-icon" aria-hidden="true">
           <Icon name={icon} />
-        ),
+          {status && <span className="lk-dot" data-pv={status} />}
+        </span>
+      ),
       ...counts[id],
     };
   };
@@ -237,7 +242,7 @@ export function OpenPanelTabs<T extends string>({
   onClose,
   closeLabel = "Close the side panel",
   ...row
-}: Omit<React.ComponentProps<typeof SidePanelTabs<T>>, "tabs" | "onClose"> & {
+}: Omit<React.ComponentProps<typeof SidePanelTabs<T>>, "tabs" | "onClose" | "toolRail"> & {
   pinned: readonly SidePanelTabItem<T>[];
   more?: readonly SidePanelTabItem<T>[];
   expanded: boolean;
@@ -253,8 +258,8 @@ export function OpenPanelTabs<T extends string>({
   const resize = expanded ? "Restore split view" : "Expand panel";
   return (
     <div className="open-tabs" data-tauri-drag-region>
-      <div className="open-track">
-        <SidePanelTabs {...row} tabs={slot ? [...pinned, slot] : pinned} />
+      <div className="open-track" data-tauri-drag-region>
+        <SidePanelTabs {...row} toolRail tabs={slot ? [...pinned, slot] : pinned} />
         {more.length > 0 && (
           <button
             type="button"

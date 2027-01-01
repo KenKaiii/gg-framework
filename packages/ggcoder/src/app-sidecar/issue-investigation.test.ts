@@ -56,7 +56,7 @@ it("denies side effects by default, including queued work and slash commands", (
     "/shell/run",
     "/mcp/add",
     "/next-steps",
-    "/workspace-runs",
+    "/proofs/share",
     "/git/ship",
     "/git/undo",
     "/git/checkout",

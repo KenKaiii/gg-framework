@@ -70,7 +70,7 @@ export function ToolActivity({
 
   const summary =
     !live && turnEnd && item.turnMs !== undefined
-      ? workedFor(item.turnMs, item.tools)
+      ? workedFor(item.turnMs, item.tools, item.questionWaitMs)
       : summarizeTools(item.tools);
 
   const toggle = (): void => {

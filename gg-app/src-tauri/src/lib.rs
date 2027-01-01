@@ -225,7 +225,6 @@ pub fn run() {
             commands::agent::agent_radio_set,
             commands::agent::agent_radio_volume,
             commands::agent::agent_tasks,
-            commands::agent::agent_workspace_run,
             commands::agent::agent_next_steps,
             commands::agent::agent_checklist,
             commands::agent::agent_feature_map,
@@ -305,6 +304,7 @@ pub fn run() {
             commands::agent_admin::agent_phone_unpair,
             commands::agent_admin::agent_local,
             commands::agent_admin::agent_local_scan,
+            commands::agent_admin::agent_provider_tools,
             commands::agent_admin::agent_openrouter_catalog,
             commands::agent_admin::agent_local_endpoint_add,
             commands::agent_admin::agent_local_endpoint_remove,
@@ -386,6 +386,10 @@ pub fn run() {
             }
             tauri::WindowEvent::Destroyed => {
                 let app = window.app_handle();
+                app.state::<window_zoom::ZoomState>()
+                    .0
+                    .lock_or_recover()
+                    .remove(window.label());
                 // A target can remain pending when a webview closes before mount.
                 let target = remove_restore_target(
                     &mut app.state::<RestoreTargets>().map.lock_or_recover(),

@@ -43,7 +43,6 @@ import { MermaidBlock } from "./MermaidBlock";
 import { CodePreview, HtmlPreviewFrame } from "./CodePreview";
 import { isChartFence } from "./chart-fence";
 import { isFenceClosed } from "./mermaid-ascii";
-import "highlight.js/styles/github-dark.css";
 import { Icon } from "./Icon";
 
 interface Props {
@@ -743,7 +742,11 @@ export const Markdown = memo(function Markdown({
   );
   const ownRootRef = useRef<HTMLDivElement>(null);
   const rootRef = contentRef ?? ownRootRef;
-  const captureHeight = useAnimatedHeight(rootRef, rowExpanded, rowExpanded ? children : undefined);
+  const captureHeight = useAnimatedHeight(
+    rowExpanded || visibleCount < blocks.length ? rootRef : null,
+    rowExpanded,
+    rowExpanded ? children : undefined,
+  );
   // Keep previews even after a folded dump, keyed by their original position.
   const visible = useMemo(() => {
     const indices: number[] = [];
