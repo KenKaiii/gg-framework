@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, verify/agent-windows-1b01a28e7]
   pull_request:
     branches: [main]
 
@@ -123,7 +123,7 @@ jobs:
       fail-fast: false
       matrix:
         # Pull requests: Linux only. Main pushes: every OS (Windows is a blocking gate).
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        os: ${{ github.ref == 'refs/heads/verify/agent-windows-1b01a28e7' && fromJSON('["windows-latest"]') || github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
         node: [24.x]
         shard: [framework, ggcoder]
     steps:
@@ -329,7 +329,7 @@ jobs:
       fail-fast: false
       matrix:
         # Pull requests: Linux only. Main pushes: every OS (Windows is a blocking gate).
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        os: ${{ github.ref == 'refs/heads/verify/agent-windows-1b01a28e7' && fromJSON('["windows-latest"]') || github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -453,7 +453,7 @@ jobs:
       fail-fast: false
       matrix:
         # Pull requests: Linux only. Main pushes: Linux + Windows.
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
+        os: ${{ github.ref == 'refs/heads/verify/agent-windows-1b01a28e7' && fromJSON('["windows-latest"]') || github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v7
 
