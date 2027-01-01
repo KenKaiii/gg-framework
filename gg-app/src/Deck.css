@@ -1933,7 +1933,7 @@
   width: 320px;
 }
 .ship-menu[data-commit] {
-  width: 704px;
+  width: 340px;
   min-width: 0;
   max-width: calc(100vw - var(--space-8));
   max-height: min(700px, var(--pop-room, 100vh));
@@ -1953,60 +1953,6 @@
 .ship-menu .ilink {
   min-height: var(--space-12);
   color: var(--text-secondary);
-}
-.ship-selection {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  grid-template-rows: clamp(180px, 34vh, 340px);
-  gap: var(--space-3);
-  margin-bottom: var(--space-2);
-}
-.ship-files,
-.ship-patch,
-.ship-hint {
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  border-radius: var(--radius-button);
-}
-.ship-file {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-5);
-  border-radius: var(--radius-button);
-  font: var(--fs-sm) / 1.45 var(--ascii);
-  color: var(--text-secondary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.ship-file input {
-  flex: none;
-  margin: 0;
-  align-self: center;
-  accent-color: var(--bright);
-}
-.ship-file:hover,
-.ship-file:has(:checked) {
-  background: var(--wash);
-  color: var(--bright);
-}
-.ship-file:has(:focus-visible),
-.ship-patch:focus-visible {
-  outline: 2px solid var(--bright);
-  outline-offset: -2px;
-}
-.ship-patch,
-.ship-hint {
-  background: var(--field-solid);
-  color: var(--text);
-  padding: var(--space-5) var(--space-6);
-}
-.ship-hint {
-  display: grid;
-  align-items: center;
-  text-align: center;
 }
 .merge-impact {
   grid-column: 1 / -1;
@@ -2029,28 +1975,6 @@
 }
 .merge-impact [role="status"] > div + div {
   margin-top: var(--space-3);
-}
-.ship-patch pre {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: var(--fs-sm) / 1.5 var(--ascii);
-  -webkit-user-select: text;
-  user-select: text;
-}
-.ship-patch pre + pre {
-  margin-top: var(--space-5);
-  border-top: 1px solid var(--hairline);
-  padding-top: var(--space-5);
-}
-@media (max-width: 620px) {
-  .ship-selection {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto clamp(132px, 24vh, 230px);
-  }
-  .ship-files {
-    max-height: 18vh;
-  }
 }
 .ship-rows {
   display: flex;

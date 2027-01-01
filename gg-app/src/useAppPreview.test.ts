@@ -63,6 +63,26 @@ function setup(props: Partial<Parameters<typeof useAppPreview>[0]> = {}) {
 }
 
 describe("useAppPreview", () => {
+  it("drops the previous session's status and late pages even on a quick return", async () => {
+    let finish!: (pages: LivePreviewPages) => void;
+    agent.getLivePreviewPages.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { result, rerender, onStartDevServer } = setup({ session: "a" });
+    act(() => emit("live_preview", LIVE));
+    expect(result.current.status).toEqual(LIVE);
+    const props = { enabled: true, cwd: "/work/shop", running: false, onStartDevServer };
+    rerender({ ...props, session: "b" });
+    expect(result.current.status).toBeNull();
+    rerender({ ...props, session: "a" });
+    await waitFor(() => expect(result.current.pages).toEqual(PAGES.pages));
+    await act(async () => finish({ ...PAGES, pages: [], appDir: "old" }));
+    expect(result.current.pages).toEqual(PAGES.pages);
+    expect(result.current.appDir).toBe("");
+  });
+
   it("opens on the project's pages and says nothing runs yet", async () => {
     const { result } = setup();
     expect(agent.startLivePreview).not.toHaveBeenCalled();
@@ -186,10 +206,13 @@ describe("useAppPreview", () => {
 
   // Regression: switching conversation closed the old session's preview, and
   // the panel said "isn't running" until its next check reconnected.
-  it("reconnects at once when the window switches conversation", async () => {
+  it("stays closed in the next conversation and reconnects when returning to an open one", async () => {
     agent.startLivePreview.mockResolvedValue(LIVE);
     const { result, rerender, onStartDevServer } = setup({ session: "/s/a.jsonl" });
-    act(() => result.current.setOpen(true));
+    act(() => {
+      result.current.setOpen(true);
+      result.current.setWidth(550);
+    });
     await waitFor(() => expect(result.current.phase).toBe("live"));
     const before = agent.startLivePreview.mock.calls.length;
     rerender({
@@ -199,6 +222,18 @@ describe("useAppPreview", () => {
       onStartDevServer,
       session: "/s/b.jsonl",
     });
+    expect(result.current.open).toBe(false);
+    expect(result.current.width).toBeNull();
+    expect(agent.startLivePreview).toHaveBeenCalledTimes(before);
+    rerender({
+      enabled: true,
+      cwd: "/work/shop",
+      running: false,
+      onStartDevServer,
+      session: "/s/a.jsonl",
+    });
+    expect(result.current.open).toBe(true);
+    expect(result.current.width).toBe(550);
     await waitFor(() => expect(agent.startLivePreview.mock.calls.length).toBe(before + 1));
   });
 

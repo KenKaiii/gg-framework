@@ -9,6 +9,28 @@ vi.mock("./agent", () => ({
   undoTurn: vi.fn(),
 }));
 afterEach(cleanup);
+it("waits for the active checkout before requesting a restored turn", async () => {
+  const review = vi.mocked(getGitReview);
+  review.mockClear().mockResolvedValue({ files: [], selection: { paths: [], fingerprint: "" } });
+  const pane = (pending: boolean) => (
+    <GitReviewPane
+      pending={pending}
+      initialTurn
+      running={false}
+      turn={{ conversationId: "chat", runId: "saved", count: 1, uncertain: false }}
+    >
+      {() => null}
+    </GitReviewPane>
+  );
+  const view = render(pane(true));
+  const turn = screen.getByText("This turn");
+  expect(turn.closest("[inert]")).not.toBeNull();
+  expect(review).not.toHaveBeenCalled();
+  await act(async () => view.rerender(pane(false)));
+  expect(review).toHaveBeenCalledExactlyOnceWith("turn", undefined, "saved");
+  expect(screen.getByText("This turn")).toBe(turn);
+});
+
 it("binds a line range to its turn and keeps the edit if sending is refused", async () => {
   vi.mocked(getGitReview).mockResolvedValue({
     files: [{ path: "a.ts", patch: "@@ -1 +7,2 @@\n+first\n+second" }],

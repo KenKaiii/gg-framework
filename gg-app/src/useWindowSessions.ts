@@ -120,7 +120,7 @@ export interface SidebarSession {
   opening?: boolean;
   /** A new session this window left before sending anything: opening it starts one there again. */
   parked?: boolean;
-  /** The branch of the GG-made worktree it works in; absent in the project's own folder. */
+  /** The open window's branch, or a listed GG worktree's branch. */
   branch?: string;
 }
 
@@ -157,7 +157,9 @@ export function withPendingOpen(
     sessions: p.sessions.map((s) => {
       if (isPendingRow(s, pending)) {
         placed = true;
-        return { ...s, here: true, opening: true, status: openingStatus(s, pending) };
+        const status = openingStatus(s, pending);
+        const caption = status === "run" ? (s.caption ?? pending.session.caption) : undefined;
+        return { ...s, here: true, opening: true, status, ...(caption ? { caption } : {}) };
       }
       // The row this window is leaving: not "Open in another window" meanwhile.
       return s.here ? { ...s, here: false, windowLabel: null } : s;
@@ -246,7 +248,12 @@ export function withParkedNew(
   for (const { cwd, sessionPath, conversationId } of parked) {
     const dir = norm(cwd);
     const key = sessionKey(sessionPath);
-    if (out.some((p) => p.sessions.some((s) => s.path !== null && sessionKey(s.path) === key)))
+    // A continued conversation keeps the original file as its row key.
+    if (
+      out.some((p) =>
+        p.sessions.some((s) => s.key === key || (s.path !== null && sessionKey(s.path) === key)),
+      )
+    )
       continue;
     if (marks.archived.has(key) && !marks.showArchived) continue;
     const row: SidebarSession = {
@@ -683,12 +690,11 @@ export function markBackground(
     background.flatMap((b) => (b.sessionPath ? [[sessionKey(b.sessionPath), b] as const] : [])),
   );
   for (const row of rows) {
-    const status =
-      row.windowLabel === null && row.path ? held.get(sessionKey(row.path)) : undefined;
-    if (status) {
-      row.status = bgStatus(status);
-      if (status.caption) row.caption = status.caption;
-    }
+    const status = row.path ? held.get(sessionKey(row.path)) : undefined;
+    if (!status) continue;
+    if (row.windowLabel === null) row.status = bgStatus(status);
+    // The reopening window can still be idle while its background run has a caption.
+    if (row.status === "run" && !row.caption && status.caption) row.caption = status.caption;
   }
 }
 
@@ -726,6 +732,7 @@ export function handedOff(
             mode: w.mode,
             chatAgent: "general" as const,
             title: w.title,
+            ...(w.caption ? { caption: w.caption } : {}),
             status: w.status === "ask" || w.status === "plan" ? w.status : ("run" as const),
           },
         ]

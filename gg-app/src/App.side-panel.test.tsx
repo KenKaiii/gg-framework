@@ -331,6 +331,44 @@ describe("the side panel", () => {
     }
   });
 
+  it("keeps Changes, expansion and the last tab independent across sessions in one project", async () => {
+    harness({ conversationId: "first", sessionPath: "/s/first.jsonl" });
+    const listeners = new Set<Parameters<typeof agent.subscribe>[0]>();
+    vi.spyOn(agent, "subscribe").mockImplementation((listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    });
+    const switchTo = (conversationId: string) =>
+      act(() => {
+        for (const listener of [...listeners])
+          listener({
+            type: "session_reset",
+            data: { conversationId, sessionPath: `/s/${conversationId}.jsonl` },
+          });
+      });
+    render(<App />);
+    const changes = await screen.findByRole(
+      "button",
+      { name: "Commit 3 files" },
+      { timeout: APP_BOOT_MS },
+    );
+    fireEvent.click(changes);
+    await screen.findByRole("region", { name: "Git" });
+    fireEvent.click(screen.getByRole("button", { name: "Expand panel" }));
+    switchTo("second");
+    expect(asideOpen()).toBe(false);
+    expect(screen.queryByRole("button", { name: "Restore split view" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show side panel" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Map");
+    switchTo("first");
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Changes");
+    expect(screen.getByRole("button", { name: "Restore split view" })).toBeTruthy();
+    switchTo("second");
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Map");
+    expect(screen.getByRole("button", { name: "Expand panel" })).toBeTruthy();
+  });
+
   it("opens Changes, switches tools without losing the tab row, expands and closes", async () => {
     harness();
     render(<App />);

@@ -1,7 +1,5 @@
 import { memo, useContext, useLayoutEffect, useRef, useState } from "react";
 import { ShareReviewButton } from "./ShareReviewButton";
-import { sendKenPrompt } from "./agent";
-import { useAnimatedHeight } from "./animated-height";
 import { ModelNamesContext } from "./model-switch";
 import { modelShortName } from "./model-name";
 import { reservedImageProps } from "./image-size";
@@ -26,7 +24,7 @@ import { SecurityNotice } from "./SecurityNotice";
 import { AskBand } from "./AskBand";
 import { ShellBlock } from "./ShellBlock";
 import { PrCard, type PrReply } from "./PrCard";
-import type { NextStepsSource, PrRef, QueuedNextEdit } from "./agent";
+import type { NextStepsSource, PrRef, QueuedNextEdit, TurnReview } from "./agent";
 import { TextArea } from "./settings-ui";
 import { Modal } from "./Modal";
 import { appendReferencedFiles } from "./ReferencedFiles";
@@ -274,76 +272,26 @@ function KenReply({
   );
 }
 
-function KenThread({
-  source,
-  items,
-  onGrow,
+function TurnReviewButton({
+  turn,
+  onTurnReview,
 }: {
-  source: NextStepsSource;
-  items: Item[];
-  onGrow?: () => void;
+  turn: TurnReview;
+  onTurnReview?: (runId: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState<"sending" | "failed">();
-  const root = useRef<HTMLDivElement>(null);
-  const capture = useAnimatedHeight(root, open);
   return (
-    <div ref={root} className="ken-thread">
-      <button
-        type="button"
-        className="key key-sm"
-        aria-expanded={open}
-        onClick={() => {
-          capture();
-          setOpen(!open);
-        }}
-      >
-        {items.length ? `Ken (${items.filter((i) => i.kind === "user").length})` : "Ask Ken"}
-      </button>
-      {open && (
-        <section aria-label="Ask Ken about this reply">
-          {items.map((i) =>
-            i.kind === "ken" ? (
-              <KenReply key={i.id} id={i.id} text={i.text} talking={false} onGrow={onGrow} />
-            ) : i.kind === "user" ? (
-              <p key={i.id}>{i.text}</p>
-            ) : null,
-          )}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!text.trim() || status === "sending") return;
-              setStatus("sending");
-              void sendKenPrompt(text.trim(), source).then(
-                () => {
-                  setText("");
-                  setStatus(undefined);
-                },
-                () => setStatus("failed"),
-              );
-            }}
-          >
-            <input
-              aria-label="Question for Ken"
-              maxLength={4000}
-              value={text}
-              disabled={status === "sending"}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Ask about this reply…"
-            />
-            <button className="key key-sm" disabled={!text.trim() || status === "sending"}>
-              Ask Ken
-            </button>
-          </form>
-          {status === "failed" && (
-            <p role="alert">
-              Couldn’t ask Ken. Wait for his current reply or reopen the conversation.
-            </p>
-          )}
-        </section>
-      )}
-    </div>
+    <button
+      className="key key-sm"
+      type="button"
+      inert={!onTurnReview}
+      onClick={() => onTurnReview?.(turn.runId)}
+      title={
+        turn.omitted || (turn.uncertain ? "May include concurrent changes" : "Review this turn")
+      }
+    >
+      <Icon name="diff" size={13} />
+      {turn.count ? `Review ${turn.count} file${turn.count === 1 ? "" : "s"}` : "Incomplete review"}
+    </button>
   );
 }
 
@@ -356,8 +304,10 @@ function KenThread({
 // `item` actually changed and the rest bail out.
 export const TranscriptRow = memo(function TranscriptRow({
   item,
-  onNextSteps,
-  kenThread,
+  reply,
+  replyPending,
+  review,
+  onAskKen,
   view,
   animateIn = false,
   consumeEntrance,
@@ -387,8 +337,10 @@ export const TranscriptRow = memo(function TranscriptRow({
 }: {
   item: Item;
   view: { readonly visible: boolean };
-  onNextSteps?: (source: NextStepsSource) => void;
-  kenThread?: Item[];
+  reply?: NextStepsSource;
+  replyPending?: boolean;
+  review?: TurnReview;
+  onAskKen?: (source: NextStepsSource) => void;
   /** Live rows keep their wrapper, but consume entrance eligibility once. */
   animateIn?: boolean;
   consumeEntrance: (id: number) => boolean;
@@ -470,33 +422,26 @@ export const TranscriptRow = memo(function TranscriptRow({
       }
     />
   );
-  const source = item.kind === "assistant" ? item.completedReply : undefined;
-  const row =
-    source && onNextSteps ? (
-      <>
-        {content}
-        <div className="reply-actions">
-          {kenThread && <ShareReviewButton source={{ ...source, scope: "turn" }} />}
-          {kenThread && (
-            <KenThread
-              key={source.runId}
-              source={source}
-              items={kenThread}
-              onGrow={onContentGrow}
-            />
-          )}
-          {item.kind === "assistant" &&
-            item.text.trim().length >= 160 &&
-            item.text.length <= 24000 && (
-              <button type="button" className="key key-sm" onClick={() => onNextSteps(source)}>
-                Next steps
-              </button>
-            )}
-        </div>
-      </>
-    ) : (
-      content
-    );
+  const row = reply ? (
+    <>
+      {content}
+      <div className="reply-actions" role="group" aria-label="Reply actions" inert={replyPending}>
+        {review && <TurnReviewButton turn={review} onTurnReview={onTurnReview} />}
+        <ShareReviewButton source={{ ...reply, scope: "turn" }} withIcon />
+        <button
+          type="button"
+          className="key key-sm"
+          disabled={!onAskKen}
+          onClick={() => onAskKen?.(reply)}
+        >
+          <Icon name="chat-dots" size={13} />
+          Ask Ken
+        </button>
+      </div>
+    </>
+  ) : (
+    content
+  );
   const [wrapped] = useState(animateIn);
   if (!wrapped) return row;
   // Keep a stable direct child for transcript anchoring after playback ends.
@@ -1104,21 +1049,9 @@ function TranscriptRowBody({
       return <ShellBlock item={item} actions={shellActions} onGrow={onContentGrow} />;
     case "turn_review":
       return (
-        <button
-          className="key key-sm"
-          type="button"
-          disabled={!onTurnReview}
-          onClick={() => onTurnReview?.(item.turn.runId)}
-          title={
-            item.turn.omitted ||
-            (item.turn.uncertain ? "May include concurrent changes" : "Review this turn")
-          }
-        >
-          <Icon name="diff" size={13} />{" "}
-          {item.turn.count
-            ? `Review ${item.turn.count} file${item.turn.count === 1 ? "" : "s"}`
-            : "Incomplete review"}
-        </button>
+        <div className="reply-actions">
+          <TurnReviewButton turn={item.turn} onTurnReview={onTurnReview} />
+        </div>
       );
     case "pr_card":
       return (

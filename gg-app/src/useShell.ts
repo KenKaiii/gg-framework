@@ -15,6 +15,8 @@ export type ShellLayout =
 
 /** Below this width the sidebar folds into the rail. */
 export const RAIL_BELOW = 1000;
+// Leave room for the rail, the widest saved list and a 390px conversation.
+const DOCK_FROM = 860;
 /** Below this width the rail goes too, as in tiled windows. */
 export const SOLO_BELOW = 640;
 
@@ -56,7 +58,8 @@ export const usePeekOpen = (): boolean => useSyncExternalStore(subscribePeek, re
 
 function bandOf(width: number): number {
   if (width < SOLO_BELOW) return 0;
-  return width < RAIL_BELOW ? SOLO_BELOW : RAIL_BELOW;
+  if (width < DOCK_FROM) return SOLO_BELOW;
+  return width < RAIL_BELOW ? DOCK_FROM : RAIL_BELOW;
 }
 
 /**
@@ -72,7 +75,7 @@ function useWidthBand(): number {
       window.addEventListener("resize", onResize);
       return () => window.removeEventListener("resize", onResize);
     }
-    const queries = [SOLO_BELOW, RAIL_BELOW].map((w) =>
+    const queries = [SOLO_BELOW, DOCK_FROM, RAIL_BELOW].map((w) =>
       window.matchMedia(`(max-width: ${w - 0.02}px)`),
     );
     const update = (): void => setBand(bandOf(window.innerWidth));
@@ -106,10 +109,16 @@ export function useShell() {
   useEffect(() => setPeekOpen(false), []);
   const [asideOverlay, setAsideOverlay] = useState(false);
   const band = useWidthBand();
-  const layout = shellLayoutFor(band, sidebarHidden);
+  const [compactOpen, setCompactOpen] = useState(false);
+  const compact = band === DOCK_FROM;
+  const layout = compact && compactOpen ? "open" : shellLayoutFor(band, sidebarHidden);
   const widthLayout = shellLayoutFor(band, false);
 
   const toggleSidebar = useCallback(() => {
+    if (compact) {
+      setCompactOpen((open) => !open);
+      return;
+    }
     if (widthLayout !== "open") {
       setPeekOpen(!readPeek());
       return;
@@ -124,12 +133,13 @@ export function useShell() {
       }
       return next;
     });
-  }, [widthLayout]);
+  }, [compact, widthLayout]);
   const closePeek = useCallback(() => setPeekOpen(false), []);
 
   useEffect(() => {
-    if (widthLayout === "open") setPeekOpen(false);
-  }, [widthLayout]);
+    if (band >= DOCK_FROM) setPeekOpen(false);
+    if (!compact) setCompactOpen(false);
+  }, [band, compact]);
 
   // Cmd/Ctrl+B shows or hides the sidebar.
   useEffect(() => {

@@ -335,7 +335,7 @@ export function handleBranchRoutes(
         changes = selection.paths.length;
         diff = await shipDiffForMessage(dir, selection, owner);
       } catch {
-        json(res, 409, { error: "Checkout busy or staged files changed. Refresh the selection." });
+        json(res, 409, { error: "Checkout busy or changes no longer match. Reopen Commit." });
         return;
       }
       try {
@@ -358,8 +358,13 @@ export function handleBranchRoutes(
       const raw = await readBody(req, res);
       if (raw === null) return;
       let release: (() => void) | undefined;
-      let body: { kind?: unknown; message?: unknown; newBranch?: unknown; selection?: unknown } =
-        {};
+      let body: {
+        kind?: unknown;
+        message?: unknown;
+        newBranch?: unknown;
+        selection?: unknown;
+        expected?: { branch?: unknown; target?: unknown; upstream?: unknown };
+      } = {};
       try {
         body = raw ? (JSON.parse(raw) as typeof body) : {};
       } catch {
@@ -393,7 +398,12 @@ export function handleBranchRoutes(
         }
         const state = await readShipState(dir);
         const action = resolveShipAction(state);
-        if (action.kind !== body.kind) {
+        if (
+          action.kind !== body.kind ||
+          state.branch !== body.expected?.branch ||
+          action.target !== body.expected?.target ||
+          state.upstream !== body.expected?.upstream
+        ) {
           json(res, 409, { error: "The project changed since this opened. Check it again." });
           return;
         }
@@ -416,9 +426,12 @@ export function handleBranchRoutes(
           );
           previous = state.branch;
         }
+        const selection = action.kind.startsWith("commit")
+          ? selectionOf(body.selection)
+          : undefined;
         const result = await ship({
           owner,
-          selection: action.kind.startsWith("commit") ? selectionOf(body.selection) : undefined,
+          selection,
           available: async () =>
             !ctx.isBusy() &&
             (ctx.sessionPath() ?? "") === owner &&
@@ -436,7 +449,7 @@ export function handleBranchRoutes(
           await ctx.recordCheckout({ branch: result.createdBranch, cwd: root });
           ctx.onSwitched(result.createdBranch, previous);
         }
-        ctx.onShipped(shipNote(result, message));
+        ctx.onShipped(shipNote(result, message, !!selection?.worktree));
         if (result.pr) ctx.onPrOpened(result.pr.url);
         log("INFO", "app-sidecar", "shipped from the Git panel", {
           kind: result.kind,

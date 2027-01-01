@@ -13,6 +13,12 @@ function ruleBody(css: string, selector: string): string | undefined {
 }
 
 describe("Studio window", () => {
+  it("keeps recent rows the same height when the session starts working", () => {
+    expect(ruleBody(studioCss, ".srow-recent")).toContain("flex-direction: column");
+    expect(ruleBody(studioCss, '.srow-recent[data-state="run"]')).toBeUndefined();
+    expect(ruleBody(studioCss, ".srow:has(.srow-caption)")).toBeUndefined();
+  });
+
   it("aligns MCP errors with the server name and wraps long diagnostics", () => {
     const notes = ruleBody(studioCss, ".mcp-notes");
     expect(notes).toContain("flex-direction: column");
@@ -136,11 +142,18 @@ describe("Studio window", () => {
     expect(sidePanelCss).not.toMatch(/\.git-ship \.well\s*\{[^}]*display:\s*none/);
   });
 
-  it("reserves one compact Git slot while the folder's action loads", () => {
-    const slot = ruleBody(
-      studioCss,
-      ".studio-win[data-workspace] :is(.head-trail, .wtrail) > :is(.git-ship, .git-open)",
-    );
+  it("shares the compact Git key's size across the title row and Changes", () => {
+    const slot = ruleBody(studioCss, ".studio-win[data-workspace] :is(.git-ship, .git-open)");
+    expect(
+      ruleBody(
+        studioCss,
+        ".studio-win[data-workspace] :is(#play-projects-key, .git-ship, .git-open)",
+      ),
+    ).toContain("height: var(--head-key-size)");
+    expect(slot).toContain("font-size: var(--fs-sm)");
+    expect(
+      ruleBody(sidePanelCss, ".studio-win[data-workspace] .git-pane .git-ship"),
+    ).toBeUndefined();
     expect(slot).toContain("min-width: 84px");
     expect(slot).toContain("padding-inline: var(--space-3)");
     expect(slot).toContain("gap: var(--space-2)");
@@ -273,6 +286,10 @@ describe("Studio window", () => {
   // Regression: a narrow window's sidebar sat on the see-through glass, so the
   // chat behind it showed through.
   it("opens a narrow window's sidebar on a solid surface", () => {
+    const inset = ruleBody(studioCss, ".studio-win:not([data-shell-dock]) .peek");
+    expect(inset).toContain("inset: var(--title-row) auto var(--space-4) var(--space-4)");
+    expect(inset).toContain("max-width: calc(100% - 2 * var(--space-4))");
+    expect(inset).toContain("border-radius: var(--radius-card)");
     // Solid, so the chat can't show through on macOS; the window's own grey, so it reads as part of it.
     expect(ruleBody(studioCss, ".peek")).toMatch(/background:\s*var\(--panel-solid\)/);
     expect(ruleBody(studioCss, ".peek")).toContain(

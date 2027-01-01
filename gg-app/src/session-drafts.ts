@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { NextStepsSource } from "./agent";
 import { continuesSession } from "./session-continuations";
 import { sessionKey } from "./session-marks";
 
@@ -27,12 +28,25 @@ export function draftKey(
   return path ? sessionKey(path) : `${NEW_PREFIX}${windowLabel}:${state.mode}:${state.cwd}`;
 }
 
-export function readDrafts(storage: Storage): Record<string, string> {
+// Ordinary drafts keep their original string format. A reply address travels with its text.
+type SavedDraft = string | { text: string; source: NextStepsSource };
+const draftText = (draft: SavedDraft) => (typeof draft === "string" ? draft : draft.text);
+const draftSource = (draft: SavedDraft) => (typeof draft === "string" ? undefined : draft.source);
+
+export function readDrafts(storage: Storage): Record<string, SavedDraft> {
   try {
     const raw = JSON.parse(storage.getItem(DRAFTS_KEY) ?? "{}") as unknown;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
     return Object.fromEntries(
-      Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === "string"),
+      Object.entries(raw).filter(([, value]) => {
+        if (typeof value === "string") return true;
+        const draft = value as { text?: unknown; source?: NextStepsSource } | null;
+        return (
+          typeof draft?.text === "string" &&
+          typeof draft.source?.conversationId === "string" &&
+          typeof draft.source.runId === "string"
+        );
+      }),
     );
   } catch {
     return {};
@@ -41,23 +55,32 @@ export function readDrafts(storage: Storage): Record<string, string> {
 
 /** Pure: the drafts with `key` set to `text` (removed when empty), newest last, capped. */
 export function withDraft(
-  drafts: Readonly<Record<string, string>>,
+  drafts: Readonly<Record<string, SavedDraft>>,
   key: string,
-  text: string,
-): Record<string, string> {
+  draft: SavedDraft,
+): Record<string, SavedDraft> {
   const next = { ...drafts };
   delete next[key];
-  if (text.trim() !== "") next[key] = text;
+  if (draftText(draft).trim() !== "") next[key] = draft;
   const keys = Object.keys(next);
   for (const old of keys.slice(0, Math.max(0, keys.length - MAX_DRAFTS))) delete next[old];
   return next;
 }
 
-function saveDraft(storage: Storage, key: string, text: string, previous?: string): void {
+function saveDraft(
+  storage: Storage,
+  key: string,
+  text: string,
+  source?: NextStepsSource,
+  previous?: string,
+): void {
   try {
     const drafts = readDrafts(storage);
     if (previous) delete drafts[previous];
-    storage.setItem(DRAFTS_KEY, JSON.stringify(withDraft(drafts, key, text)));
+    storage.setItem(
+      DRAFTS_KEY,
+      JSON.stringify(withDraft(drafts, key, source ? { text, source } : text)),
+    );
   } catch {
     // Storage full or unavailable: the draft just isn't kept.
   }
@@ -74,7 +97,10 @@ export function useSessionDrafts(
   setInput: React.Dispatch<React.SetStateAction<string>>,
   storage: Storage = localStorage,
   opening = false,
-): (text: string) => void {
+) {
+  const [source, setSource] = useState<NextStepsSource>();
+  if (source && !/^@ken\b/i.test(input.trimStart())) setSource(undefined);
+  const sourceRef = useRef(source);
   const ownerRef = useRef<string | null>(null);
   // Set while the window is between sessions (state cleared for a switch).
   const switchingRef = useRef(false);
@@ -82,13 +108,15 @@ export function useSessionDrafts(
   // Layout effects run before the effects below, so they see the latest text.
   useLayoutEffect(() => {
     inputRef.current = input;
-  }, [input]);
+    sourceRef.current = source;
+  }, [input, source]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flush = (): void => {
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     timerRef.current = null;
-    if (ownerRef.current !== null) saveDraft(storage, ownerRef.current, inputRef.current);
+    if (ownerRef.current !== null)
+      saveDraft(storage, ownerRef.current, inputRef.current, sourceRef.current);
   };
 
   // Restore before paint so a saved draft never flashes an empty prompt.
@@ -106,19 +134,24 @@ export function useSessionDrafts(
       ownerRef.current = key;
       if (inputRef.current === "") {
         const saved = readDrafts(storage)[key];
-        if (saved) setInput(saved);
+        if (saved) {
+          setInput(draftText(saved));
+          setSource(draftSource(saved));
+        }
       }
       return;
     }
     const firstSave = !switching && owner.startsWith(NEW_PREFIX) && !key.startsWith(NEW_PREFIX);
     if (firstSave || continuesSession(owner, key)) {
       ownerRef.current = key;
-      saveDraft(storage, key, inputRef.current, owner);
+      saveDraft(storage, key, inputRef.current, sourceRef.current, owner);
       return;
     }
     flush();
     ownerRef.current = key;
-    setInput(readDrafts(storage)[key] ?? "");
+    const draft = readDrafts(storage)[key] ?? "";
+    setInput(draftText(draft));
+    setSource(draftSource(draft));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
@@ -127,7 +160,7 @@ export function useSessionDrafts(
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(flush, SAVE_DELAY_MS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input]);
+  }, [input, source]);
 
   useEffect(() => {
     window.addEventListener("pagehide", flush);
@@ -139,13 +172,20 @@ export function useSessionDrafts(
   }, []);
 
   // A Stop response may arrive after this window has switched sessions.
-  return useCallback(
-    (text: string) => {
+  const restore = useCallback(
+    (text: string, reply?: NextStepsSource) => {
       if (!key || !text) return;
       const append = (prev: string) => (prev.trim() ? `${prev}\n\n${text}` : text);
-      if (ownerRef.current && continuesSession(key, ownerRef.current)) setInput(append);
-      else saveDraft(storage, key, append(readDrafts(storage)[key] ?? ""));
+      if (ownerRef.current && continuesSession(key, ownerRef.current)) {
+        if (reply && !inputRef.current.trim()) setSource(reply);
+        setInput(append);
+      } else {
+        const draft = readDrafts(storage)[key] ?? "";
+        const previous = draftText(draft);
+        saveDraft(storage, key, append(previous), previous.trim() ? draftSource(draft) : reply);
+      }
     },
     [key, setInput, storage],
   );
+  return { restore, source, setSource };
 }

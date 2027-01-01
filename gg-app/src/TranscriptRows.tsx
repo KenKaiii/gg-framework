@@ -35,8 +35,9 @@ interface Props {
   running: boolean;
   mergedRowId?: number;
   branchActions?: React.ReactElement | null;
-  nextConversation?: string;
-  onNextSteps?: (source: NextStepsSource) => void;
+  replyConversation?: string;
+  replyPending: boolean;
+  onAskKen?: (source: NextStepsSource) => void;
   onTurnReview?: (runId: string) => void;
   shipPr: (pr: PrRef) => void;
   requestPrChanges: (pr: PrRef) => void;
@@ -64,31 +65,32 @@ export const TranscriptRows = memo(function TranscriptRows({
   mergedRowId,
   branchActions,
   onTurnReview,
-  nextConversation,
-  onNextSteps,
+  replyConversation,
+  replyPending,
+  onAskKen,
   shipPr,
   requestPrChanges,
   firstNewId,
   newMarkerRef,
 }: Props) {
-  const threads = useMemo(() => {
-    const map = new Map<string, Item[]>();
-    for (const it of items)
+  // Only fold a review into its own mounted reply; a partial or failed turn can stand alone.
+  const reviews = useMemo(() => {
+    const replies = new Set<string>();
+    const paired = new Map<string, Extract<Item, { kind: "turn_review" }>>();
+    if (!replyConversation) return paired;
+    for (const it of mountedItems) {
+      if (playHidden.has(it.id)) continue;
+      if (it.kind === "assistant" && it.completedReply?.conversationId === replyConversation)
+        replies.add(it.completedReply.runId);
       if (
-        it.kind === "assistant" &&
-        it.completedReply &&
-        it.completedReply.conversationId === nextConversation
+        it.kind === "turn_review" &&
+        it.turn.conversationId === replyConversation &&
+        replies.has(it.turn.runId)
       )
-        map.set(it.completedReply.runId, []);
-    for (const it of items)
-      if (
-        (it.kind === "ken" || it.kind === "user") &&
-        it.kenSource &&
-        it.kenSource.conversationId === nextConversation
-      )
-        map.get(it.kenSource.runId)?.push(it);
-    return map;
-  }, [items, nextConversation]);
+        paired.set(it.turn.runId, it);
+    }
+    return paired;
+  }, [mountedItems, replyConversation, playHidden]);
   const planOutcomeById = useMemo(() => planOutcomes(items), [items]);
   const timeMarkerById = useTimeMarkers(items);
   const workedById = useMemo(() => workedLines(items, finalReplyTimes), [items, finalReplyTimes]);
@@ -111,14 +113,13 @@ export const TranscriptRows = memo(function TranscriptRows({
         />,
       );
     }
-    if (
-      (it.kind === "ken" || it.kind === "user") &&
-      it.kenSource &&
-      it.kenSource.conversationId === nextConversation &&
-      threads.has(it.kenSource.runId)
-    )
-      return rows;
     if (playHidden.has(it.id)) return rows;
+    if (it.kind === "turn_review" && reviews.get(it.turn.runId) === it) return rows;
+    const reply =
+      it.kind === "assistant" && it.completedReply?.conversationId === replyConversation
+        ? it.completedReply
+        : undefined;
+    const review = reply ? reviews.get(reply.runId)?.turn : undefined;
     // Keep the command in turn history, not as a second visible copy of the button.
     if (it.kind === "user" && it.prAnswer?.answer === "ship" && !it.queued) return rows;
     // The PR takes the hover time, but a final tool block still owns its summary.
@@ -129,17 +130,11 @@ export const TranscriptRows = memo(function TranscriptRows({
     rows.push(
       <TranscriptRow
         key={it.id}
-        kenThread={
-          it.kind === "assistant" && it.completedReply
-            ? threads.get(it.completedReply.runId)
-            : undefined
-        }
-        onNextSteps={
-          it.kind === "assistant" && it.completedReply?.conversationId === nextConversation
-            ? onNextSteps
-            : undefined
-        }
-        onTurnReview={it.kind === "turn_review" ? onTurnReview : undefined}
+        reply={reply}
+        replyPending={!!reply && replyPending}
+        onAskKen={reply ? onAskKen : undefined}
+        review={review}
+        onTurnReview={it.kind === "turn_review" || review ? onTurnReview : undefined}
         item={it}
         view={chatView}
         animateIn={it.id >= liveFromId}

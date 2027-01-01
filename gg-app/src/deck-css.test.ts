@@ -62,16 +62,12 @@ describe("Reasoning slider", () => {
   });
 });
 
-describe("Ship selection", () => {
-  it("keeps long staged paths and verbatim patches readable in the popover", () => {
-    expect(ruleBody(deckCss, ".ship-menu[data-commit]")).toContain("var(--pop-room");
-    expect(ruleBody(deckCss, ".ship-file")).toContain("overflow-wrap: anywhere");
-    const patch = ruleBody(deckCss, ".ship-patch pre");
-    expect(patch).toContain("white-space: pre-wrap");
-    expect(patch).toContain("overflow-wrap: anywhere");
-    expect(patch).toContain("user-select: text");
-    expect(deckCss).toMatch(
-      /@media \(max-width: 620px\)\s*\{\s*\.ship-selection\s*\{\s*grid-template-columns: minmax\(0, 1fr\)/,
-    );
+describe("Commit popover", () => {
+  it("stays compact without duplicating the Changes pane", () => {
+    const popup = ruleBody(deckCss, ".ship-menu[data-commit]");
+    expect(popup).toContain("var(--pop-room");
+    expect(popup).toContain("max-width: calc(100vw");
+    expect(popup).toContain("width: 340px");
+    expect(deckCss).not.toMatch(/\.ship-(?:selection|file|patch)/);
   });
 });

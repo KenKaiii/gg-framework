@@ -15,13 +15,34 @@ import {
 function useComposer(initialKey: string | null) {
   const [key, setKey] = useState(initialKey);
   const [input, setInput] = useState("");
-  const restore = useSessionDrafts(key, input, setInput, localStorage);
-  return { input, setInput, setKey, restore };
+  const draft = useSessionDrafts(key, input, setInput, localStorage);
+  return { input, setInput, setKey, ...draft };
 }
 
 afterEach(() => localStorage.clear());
 
 describe("useSessionDrafts", () => {
+  it("restores a Ken reply only with its own draft, including a late failed send", () => {
+    const source = { conversationId: "a", runId: "run" };
+    const { result } = renderHook(() => useComposer("a"));
+    act(() => {
+      result.current.setInput("@Ken Why?");
+      result.current.setSource(source);
+    });
+    act(() => result.current.setKey("b"));
+    expect(result.current.source).toBeUndefined();
+    act(() => result.current.setKey("a"));
+    expect(result.current).toMatchObject({ input: "@Ken Why?", source });
+    const retry = result.current.restore;
+    act(() => result.current.setInput(""));
+    expect(result.current.source).toBeUndefined();
+    act(() => result.current.setKey("b"));
+    act(() => retry("@Ken Why?", source));
+    expect(result.current.source).toBeUndefined();
+    act(() => result.current.setKey("a"));
+    expect(result.current).toMatchObject({ input: "@Ken Why?", source });
+  });
+
   // Regression: text typed in one session stayed in the box after switching to another.
   it("keeps each session's text with that session across switches", () => {
     const { result } = renderHook(() => useComposer("/s/a.jsonl"));
@@ -98,7 +119,7 @@ describe("draft helpers", () => {
 
   it("drops empty drafts and keeps only the newest", () => {
     expect(withDraft({ a: "x" }, "a", "  ")).toEqual({});
-    let drafts: Record<string, string> = {};
+    let drafts: ReturnType<typeof readDrafts> = {};
     for (let i = 0; i <= MAX_DRAFTS; i++) drafts = withDraft(drafts, `k${i}`, "t");
     expect(Object.keys(drafts)).toHaveLength(MAX_DRAFTS);
     expect(drafts.k0).toBeUndefined();

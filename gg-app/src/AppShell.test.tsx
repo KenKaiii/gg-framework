@@ -589,6 +589,18 @@ describe("useShell", () => {
     expect(localStorage.getItem("gg-sidebar-hidden")).toBe("0");
   });
 
+  it("opens beside the chat at laptop widths without changing the wide-window preference", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 950 });
+    const { result } = renderHook(() => ({ ...useShell(), peek: usePeekOpen() }));
+    expect(result.current.layout).toBe("rail");
+    act(() => result.current.toggleSidebar());
+    expect(result.current.layout).toBe("open");
+    expect(result.current.peek).toBe(false);
+    act(() => result.current.toggleSidebar());
+    expect(result.current.layout).toBe("rail");
+    expect(localStorage.getItem("gg-sidebar-hidden")).toBeNull();
+  });
+
   it("peeks instead of unhiding in a narrow window", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
     const { result } = renderHook(() => ({ ...useShell(), peek: usePeekOpen() }));

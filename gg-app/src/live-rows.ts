@@ -95,6 +95,7 @@ function rowShape(item: Item): string {
     case "subagent_group":
       return `agents:${item.aborted ? 1 : 0}:${item.agents.map((a) => `${a.toolCallId}/${a.status}`).join(",")}`;
     case "assistant":
+      return `assistant:${JSON.stringify(item.completedReply)}:${item.text}`;
     case "ken":
     case "info":
       return `${item.kind}:${item.text}`;

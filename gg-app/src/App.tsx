@@ -217,7 +217,6 @@ const AgentBrowserPane = lazy(() =>
 const PlayProjectsPane = lazy(() =>
   import("./PlayProjectsPane").then((m) => ({ default: m.PlayProjectsPane })),
 );
-const NextSteps = lazy(() => import("./NextSteps").then((m) => ({ default: m.NextSteps })));
 const CompareProofs = lazy(() =>
   import("./CompareProofs").then((m) => ({ default: m.CompareProofs })),
 );
@@ -244,6 +243,7 @@ import { StudioHome } from "./StudioHome";
 import { homeGroups, homeWork } from "./home-recents";
 import { railStart, sessionModeOf, type EntryView } from "./app-entry-view";
 import { useShell } from "./useShell";
+import { usePanelState } from "./usePanelState";
 import { AppShell } from "./AppShell";
 import { NEW_LABEL, type IconRailProps, type StartMode } from "./IconRail";
 import { folderName as projectFolderName, PlaySidebar } from "./PlaySidebar";
@@ -572,6 +572,14 @@ function openingHeadOf(
     readout: session.readout,
     chatAgent: session.chatAgent,
   };
+}
+
+// On restore, saved replies can arrive before either the sidebar or /state knows the conversation.
+function savedReplyConversation(items: readonly Item[]): string | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item.kind === "assistant" && item.completedReply) return item.completedReply.conversationId;
+  }
 }
 
 /** " in <folder>" for a suggestion's wording, or nothing. */
@@ -1089,7 +1097,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     : state && !state.sessionPath && checkoutDraft
       ? checkoutDraft
       : (draftKey(state, windowLabel) ?? openingDraft);
-  const restoreStoppedText = useSessionDrafts(owner, input, setInput, localStorage, state === null);
+  const {
+    restore: restoreStoppedText,
+    source: draftSource,
+    setSource: setKenSource,
+  } = useSessionDrafts(owner, input, setInput, localStorage, state === null);
   const restoreStoppedFiles = useSessionAttachments(
     owner,
     attachments,
@@ -1182,7 +1194,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     },
   });
   // Initialize-git modal (shown via the top-right button when not yet a repo).
-  const [nextSource, setNextSource] = useState<NextStepsSource | null>(null);
   const [compareFor, setCompareFor] = useState<string | null>(null);
   const [showInitGit, setShowInitGit] = useState(false);
   // Previews can paint the session, but only the live session can take actions.
@@ -2021,10 +2032,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         if (next.isGitRepo === undefined && !next.gitBranch) return;
         const git = gitHeaderOf(next);
         setOpeningHead((head) => {
-          if (head) return head.cwd === next.cwd ? { ...head, git } : head;
+          if (head)
+            return head.cwd === next.cwd
+              ? { ...head, conversationId: next.conversationId ?? head.conversationId, git }
+              : head;
           if (next.goal) return null;
           return {
             cwd: next.cwd,
+            conversationId: next.conversationId,
             sessionPath: next.sessionPath ?? null,
             title: next.sessionTitle ?? null,
             sessionLabel: next.sessionLabel,
@@ -2535,6 +2550,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // Ken is "active": the file picker is suppressed and the input is tinted in
   // Ken's color with a shimmering marker, so it's obvious the message goes to Ken.
   const kenActive = workspaceMode === "code" && /^@ken\b/i.test(input.trimStart());
+  const kenSource =
+    kenActive && draftSource?.conversationId === state?.conversationId ? draftSource : undefined;
   // Split the input for the `@Ken` highlight overlay: any leading whitespace,
   // the literal `@Ken` token (preserving the user's casing), then the rest. Only
   // the token shimmers; lead+rest render in the normal input color.
@@ -2680,6 +2697,17 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       el.setSelectionRange(text.length, text.length);
     });
   }
+
+  const { askKen } = useStableProps({
+    askKen(source: NextStepsSource) {
+      setDeckPanel(null);
+      setMention(null);
+      setConversationToken(null);
+      setKenSource(source);
+      const draft = kenActive ? input : `@Ken ${input}`;
+      fillComposer(/^@ken:?$/i.test(draft.trimStart()) ? `${draft} ` : draft);
+    },
+  });
 
   /**
    * Fill the interval slot from a preset chip. Replaces an existing interval
@@ -2932,7 +2960,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const post = startText(prompt, label, { keepInput: true });
     if (!post) return false;
     const epoch = switchEpochRef.current;
-    setExpanded(false);
+    updatePanel({ expanded: false });
     setDeckPanel(null);
     try {
       await post.sent;
@@ -3010,7 +3038,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // the agent the same way, leaving the draft alone.
   function askAgentFromGit(prompt: string, label: string): boolean {
     if (!submitText(prompt, label, { keepInput: true })) return false;
-    setExpanded(false);
+    updatePanel({ expanded: false });
     setDeckPanel(null);
     return true;
   }
@@ -3419,6 +3447,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       mentionedPaths: string[];
       conversationTurns?: ConversationTurn[];
       skills?: string[];
+      kenSource?: NextStepsSource;
       scope: "error" | "ken_error";
     },
     error: unknown,
@@ -3427,7 +3456,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     restoreConversation(failed.conversationTurns ?? []);
     if (failed.epoch !== switchEpochRef.current) {
       // These callbacks captured the sending session, not the newly visible composer.
-      restoreStoppedText(failed.draft);
+      restoreStoppedText(failed.draft, failed.kenSource);
       restoreStoppedFiles(failed.attachments);
       restoreMentions(failed.mentionedPaths);
       restoreSkills(failed.skills ?? []);
@@ -3450,7 +3479,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         failed.scope,
       ),
     });
-    setInput((cur) => (cur === "" ? failed.draft : cur));
+    if (failed.kenSource) restoreStoppedText(failed.draft, failed.kenSource);
+    else setInput((cur) => (cur === "" ? failed.draft : cur));
     if (failed.attachments.length > 0)
       setAttachments((cur) => (cur.length === 0 ? failed.attachments : cur));
     if (failed.mentionedPaths.length > 0)
@@ -3586,15 +3616,19 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         draft: input,
         attachments: [],
         mentionedPaths,
+        kenSource,
         scope: "ken_error" as const,
       };
-      pushItem({ kind: "user", id: kenBubbleId, text: trimmed, ken: true });
+      // Reply-specific questions arrive with ken_run_start, including on reconnect.
+      if (!kenSource) pushItem({ kind: "user", id: kenBubbleId, text: trimmed, ken: true });
       setInput("");
       setSlashIndex(0);
       setMention(null);
       setMentionedPaths([]);
       setEnhancement(null);
-      void sendKenPrompt(question).catch((e: unknown) => restoreFailedSend(kenFailed, e));
+      void sendKenPrompt(question, kenSource).catch((e: unknown) =>
+        restoreFailedSend(kenFailed, e),
+      );
       return;
     }
 
@@ -4428,11 +4462,26 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const start = previewStart(stack);
     submitTextRef.current(start.prompt, start.request, { keepInput: true });
   }, []);
+  const panelSession = needsProject
+    ? null
+    : (state ?? openingHead)?.conversationId ||
+      owner ||
+      (openingHead
+        ? draftKey(
+            {
+              mode: workspaceMode,
+              cwd: openingHead.cwd,
+              sessionPath: openingHead.sessionPath ?? undefined,
+            },
+            windowLabel,
+          )
+        : null);
+  const panelProject = (state ?? openingHead)?.cwd ?? null;
   const appPreview = useAppPreview({
-    enabled: canLivePreview,
-    cwd: state?.cwd ?? null,
+    enabled: canLivePreview && !opening,
+    cwd: panelProject,
     running,
-    session: needsProject ? null : draftKey(state, windowLabel),
+    session: panelSession,
     onStartDevServer: startDevServer,
   });
   // The Feature map shares the preview's slot: one panel at a time. Its actions run in this session.
@@ -4442,8 +4491,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     [],
   );
   const featureMap = useFeatureMap({
-    enabled: canFeatureMap,
-    cwd: state?.cwd ?? null,
+    enabled: canFeatureMap && !opening,
+    cwd: panelProject,
+    session: panelSession,
     running,
     onSend: sendFromMap,
   });
@@ -4451,12 +4501,24 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const fixAll = useFixAll({ enabled: canFeatureMap, cwd: state?.cwd ?? null });
   const [fixesOpen, setFixesOpen] = useState(false);
   const fixesBadge = canFeatureMap ? fixAllBadge(fixAll.state) : null;
-  // The side panel: one panel with tabs (App, GG's view, Map, Git), one shown at a time.
-  // The preview shows the user's app, or GG's own browser or device live.
-  const [agentView, setAgentView] = useState(false);
-  const [gitOpen, setGitOpen] = useState(false);
-  const [gitSection, setGitSection] = useState<GitSection>("changes");
-  const [expanded, setExpanded] = useState(false);
+  const [
+    {
+      agentView = false,
+      gitOpen = false,
+      gitSection = "changes",
+      expanded = false,
+      lastTab = null,
+      pickedReview,
+    },
+    updatePanel,
+  ] = usePanelState<{
+    agentView: boolean;
+    gitOpen: boolean;
+    gitSection: GitSection;
+    expanded: boolean;
+    lastTab: SidePanelTab;
+    pickedReview: string;
+  }>(panelSession);
   // Paint the destination's controls immediately; preview services still wait for the session.
   const previewTools = opening && openingHead ? !goalHeader : canLivePreview;
   const canGitPane = workspaceMode === "code" && !needsProject && (previewTools || goalHeader);
@@ -4480,12 +4542,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [dismissedMerge, setDismissedMerge] = useState<string | null>(null);
   const mergeKey = merged ? JSON.stringify([state?.cwd, state?.sessionPath, merged.number]) : null;
   if (state && (gitSection === "pulls" || gitSection === "issues") && !state.gitHubRepoUrl)
-    setGitSection("changes");
+    updatePanel({ gitSection: "changes" });
   // The preview or map opened some other way: Git steps back rather than waiting under them.
-  if (gitOpen && (previewShown || mapShown)) setGitOpen(false);
+  if (gitOpen && (previewShown || mapShown)) updatePanel({ gitOpen: false });
   // The panel keeps the last tab it showed, so a closing map doesn't turn into the preview mid-slide.
-  const [lastTab, setLastTab] = useState<SidePanelTab | null>(null);
-  if (sideTab && sideTab !== lastTab) setLastTab(sideTab);
+  if (sideTab && sideTab !== lastTab) updatePanel({ lastTab: sideTab });
   const reopenTab = lastTab === "git" && !gitTabReady ? "app" : lastTab;
   const asideTab: SidePanelTab = previewTools ? (sideTab ?? reopenTab ?? "app") : "git";
   const previewState =
@@ -4505,10 +4566,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     (next: SidePanelOpen) => {
       if (next.preview !== previewOpen) setPreviewOpen(next.preview);
       if (next.map !== mapOpen) setMapOpen(next.map);
-      setAgentView(next.agentView);
-      setGitOpen(next.git);
+      updatePanel({ agentView: next.agentView, gitOpen: next.git });
     },
-    [previewOpen, mapOpen, setPreviewOpen, setMapOpen],
+    [previewOpen, mapOpen, setPreviewOpen, setMapOpen, updatePanel],
   );
   const sideOpenRef = useRef(sideOpen);
   useLayoutEffect(() => {
@@ -4522,29 +4582,31 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     (view: CodeView): void => {
       if (view === "agent" || view === "app" || view === "map") selectSideTab(view);
       else {
-        setGitSection(view);
+        updatePanel({ gitSection: view });
         selectSideTab("git");
       }
     },
-    [selectSideTab],
+    [selectSideTab, updatePanel],
   );
-  const [pickedReview, setPickedReview] = useState<string>();
   const reviewTurn = useCallback(
     (runId: string) => {
-      setPickedReview(runId);
+      updatePanel({ pickedReview: runId });
       selectView("changes");
     },
-    [selectView],
+    [selectView, updatePanel],
   );
+  const shownConversation = state
+    ? state.conversationId
+    : (openingHead?.conversationId ?? (opening ? savedReplyConversation(items) : undefined));
   const turnReview = useMemo(() => {
     const turns = items.filter(
-      (it) => it.kind === "turn_review" && it.turn.conversationId === state?.conversationId,
+      (it) => it.kind === "turn_review" && it.turn.conversationId === shownConversation,
     );
     const found =
       turns.find((it) => it.kind === "turn_review" && it.turn.runId === pickedReview) ??
       turns[turns.length - 1];
     return found?.kind === "turn_review" ? found.turn : undefined;
-  }, [items, state?.conversationId, pickedReview]);
+  }, [items, shownConversation, pickedReview]);
   const mergedUrl =
     merged && state?.gitHubRepoUrl
       ? `${state.gitHubRepoUrl}/pull/${merged.number}`.toLowerCase()
@@ -4590,9 +4652,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     );
   }, [returnTarget, state?.gitBranch, selectView, mergeKey]);
   const toggleGit = useCallback(() => {
-    setGitSection("changes");
+    updatePanel({ gitSection: "changes" });
     applySide(toggleTab(sideOpenRef.current, "git"));
-  }, [applySide]);
+  }, [applySide, updatePanel]);
   // The panel's own close key: focus goes back to the title row's key for the tab it showed.
   const closeSidePanel = useCallback(() => {
     const was = shownTab(sideOpenRef.current);
@@ -5296,11 +5358,17 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // The Play thread this window shows, its sidebar, and the skin its rows draw in.
   const playThread = currentPlayThread(play.state, state, playOpeningRef.current);
   const playShown = playOn && !needsProject;
+  const replyConversation =
+    !playOn && !state?.play && (previewNow || (opening && !goalHeader))
+      ? shownConversation
+      : undefined;
+  // The window report can lag behind the session that is already live.
   const compareId =
-    previewNow && hydrated && !pendingOpen && !playOn && !state?.play
-      ? state?.conversationId
+    hydrated &&
+    state &&
+    (!pendingOpen || pendingOpen.session.conversationId === state.conversationId)
+      ? replyConversation
       : null;
-  if (nextSource && (opening || nextSource.conversationId !== compareId)) setNextSource(null);
   if (compareFor && compareFor !== compareId) setCompareFor(null);
   const playChannel = playThread?.kind === "channel" ? playThread.channel : null;
   usePlayUnreadTracking(
@@ -5367,9 +5435,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [playPaneWidth, setPlayPaneWidth] = useState<number | null>(null);
   const paneChannel = playThreadChannel ?? pageChannel;
   const playPaneShown = playShown && playPaneOpen && paneChannel !== null && !settingsOpen;
-  if (expanded && (shell.asideOverlay || !(playShown ? playPaneShown : sideTab)))
-    setExpanded(false);
-  const onExpand = shell.asideOverlay ? undefined : () => setExpanded(!expanded);
+  if (expanded && !opening && (shell.asideOverlay || !(playShown ? playPaneShown : sideTab)))
+    updatePanel({ expanded: false });
+  const onExpand = shell.asideOverlay ? undefined : () => updatePanel({ expanded: !expanded });
   const closePlayPane = useCallback(() => {
     setPlayPaneOpen(false);
     requestAnimationFrame(() =>
@@ -6416,7 +6484,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const openTabs =
     previewTools || gitTabReady ? (
       <CodePanelTabs
-        key={headProject}
+        key={`${headProject}:${panelSession}`}
         selected={asideTab === "git" ? gitSection : asideTab}
         live={previewTools ? previewState : undefined}
         mapCount={mapSnapshot?.state === "ready" ? needsALook(mapSnapshot.features) : null}
@@ -6431,8 +6499,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         onClose={closeSidePanel}
       />
     ) : undefined;
-  const onCompare = compareId
+  const onCompare = replyConversation
     ? () => {
+        if (!compareId) return;
         setDeckPanel(null);
         setCompareFor(compareId);
       }
@@ -6556,13 +6625,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                     aside:
                       asideTab === "git" ? (
                         <GitPane
-                          shareId={compareId ?? undefined}
+                          shareId={replyConversation}
                           review={turnReview}
                           reviewOpen={!!pickedReview && turnReview?.runId === pickedReview}
                           onNotes={sendReviewNotes}
-                          key={`git:${headProject}`}
+                          key={`git:${headProject}:${panelSession}`}
                           state={gitState}
-                          pending={opening}
+                          pending={opening || (!!replyConversation && !compareId)}
                           running={running}
                           open={gitShown}
                           overlay={shell.asideOverlay}
@@ -6576,6 +6645,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                         />
                       ) : asideTab === "map" ? (
                         <FeatureMapPanel
+                          key={panelSession}
                           map={featureMap}
                           open={mapShown}
                           project={folderName ?? "This project"}
@@ -6585,9 +6655,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                           onClose={closeSidePanel}
                         />
                       ) : asideTab === "agent" ? (
-                        <AgentBrowserPane open={previewShown} />
+                        <AgentBrowserPane key={panelSession} open={previewShown} />
                       ) : (
                         <AppPreview
+                          key={panelSession}
                           preview={appPreview}
                           project={folderName ?? "This project"}
                           overlay={shell.asideOverlay}
@@ -6726,8 +6797,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                                 running={running || sending}
                                 mergedRowId={mergedRow?.id}
                                 branchActions={branchActions}
-                                nextConversation={compareId ?? undefined}
-                                onNextSteps={compareId && !opening ? setNextSource : undefined}
+                                replyConversation={replyConversation}
+                                replyPending={!compareId}
+                                onAskKen={
+                                  openAskItem || enhancing || enhanceAnim ? undefined : askKen
+                                }
                                 onTurnReview={state && !opening ? reviewTurn : undefined}
                                 shipPr={shipPr}
                                 requestPrChanges={requestPrChanges}
@@ -6847,7 +6921,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                       }
                     : undefined,
                 }}
-                onCompare={onCompare}
+                onCompare={compareId ? onCompare : undefined}
                 fixes={fixesBadge}
                 fixesOpen={fixesOpen}
                 onOpenFixes={() => setFixesOpen(true)}
@@ -7238,17 +7312,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               </Suspense>
             )}
           </>,
-        )}
-
-        {nextSource && !opening && nextSource.conversationId === compareId && (
-          <Suspense fallback={null}>
-            <NextSteps
-              key={nextSource.runId}
-              source={nextSource}
-              disabled={running || sending || queuedMessages.length > 0}
-              onClose={() => setNextSource(null)}
-            />
-          </Suspense>
         )}
 
         {compareFor && compareFor === compareId && (

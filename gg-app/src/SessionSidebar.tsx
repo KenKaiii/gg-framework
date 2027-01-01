@@ -144,6 +144,7 @@ const SHOWN_WORD: ReadonlySet<SidebarSession["status"]> = new Set([
 function SessionRow({
   session,
   lead,
+  recent = false,
   face,
   pin,
   marked: selected = false,
@@ -153,8 +154,9 @@ function SessionRow({
   onKeys,
 }: {
   readonly session: SidebarSession;
-  /** Its project, for a row listed away from it (Pinned, Recents): the critter leads the row. */
+  /** Its project, for a row listed away from it. */
   readonly lead?: SidebarProject;
+  readonly recent?: boolean;
   /** Leads the row in place of the project's critter (a Play channel's captain). */
   readonly face?: PlayCritter;
   /** Listed in Pinned: it can be dragged (or Alt+Up/Down) into a new place. */
@@ -168,6 +170,7 @@ function SessionRow({
   readonly onKeys?: (event: React.KeyboardEvent<HTMLElement>) => void;
 }): React.ReactElement {
   const caption = lead && session.status === "run" ? session.caption : undefined;
+  const branch = session.branch ?? (recent ? session.recordedBranch : undefined);
   const where = session.opening
     ? "Opening"
     : session.here
@@ -180,10 +183,11 @@ function SessionRow({
     (session.status === "ok" || session.status === "bad" || session.status === "limited") &&
     session.path !== null &&
     unreadSet.has(sessionKey(session.path));
-  // One slot: the mark while it matters (live, held up, or finished unseen), else how long ago.
   const time = shortWhen(session.when);
-  const marked =
-    session.status === "run" || session.status === "limited" || needsYou(session.status) || unread;
+  const showWord =
+    SHOWN_WORD.has(session.status) ||
+    (recent && (session.status === "bad" || session.status === "stop"));
+  const marked = showWord || unread;
   const spoken = [
     selected && "Selected",
     unread && "Unread",
@@ -194,7 +198,7 @@ function SessionRow({
   return (
     <button
       type="button"
-      className="srow"
+      className={recent ? "srow srow-recent" : "srow"}
       data-glide={`s:${session.key}`}
       {...pin?.item}
       {...pin?.handle}
@@ -220,7 +224,7 @@ function SessionRow({
         if (!event.defaultPrevented) pin?.handle.onKeyDown(event);
       }}
     >
-      {(face || lead) && (
+      {!recent && (face || lead) && (
         <span className="srow-lead" aria-hidden="true">
           <DotCritter critter={face ?? dotLookFor(lead!.path)} size={14} seed={lead?.path} />
         </span>
@@ -229,26 +233,32 @@ function SessionRow({
         <FadeSwap swapKey={session.title} className="trunc">
           {session.title}
         </FadeSwap>
-        {caption && (
+        {!recent && caption && (
           <FadeSwap swapKey={caption} className="srow-caption trunc">
             {caption}
           </FadeSwap>
         )}
       </span>
       {lead && <span className="sr-only">{`, in ${lead.name}`}</span>}
-      {/* One line: the title, then one slot on the right for its status or age. */}
       <span className="srow-end">
-        {session.branch && (
-          <span
-            className="srow-branch"
-            title={
-              session.windowLabel
-                ? `Branch: ${session.branch}`
-                : `Works in its own worktree on ${session.branch}`
-            }
-          >
-            <Icon name="branch" size={10} />
-            <span className="trunc">{session.branch}</span>
+        {(recent || branch) && (
+          <span className="srow-location" aria-hidden="true">
+            {recent && <span className="srow-project trunc">{lead?.name}</span>}
+            {branch && (
+              <span
+                className="srow-branch"
+                title={
+                  !session.branch
+                    ? `Last recorded branch: ${branch}`
+                    : session.windowLabel
+                      ? `Branch: ${branch}`
+                      : `Works in its own worktree on ${branch}`
+                }
+              >
+                <Icon name="branch" size={10} />
+                <span className="trunc">{branch}</span>
+              </span>
+            )}
           </span>
         )}
         <FadeSwap
@@ -259,7 +269,7 @@ function SessionRow({
           {marked || !time ? (
             <span className="srow-mark" title={marked ? STATUS_LONG[session.status] : undefined}>
               <StatusGlyph status={session.status} size={10} />
-              {SHOWN_WORD.has(session.status) && (
+              {showWord && (
                 <span className="srow-status" data-status={session.status} aria-hidden="true">
                   {STATUS_WORD[session.status]}
                 </span>
@@ -277,7 +287,11 @@ function SessionRow({
         <span className="srow-word">{STATUS_WORD[session.status]}</span>
       </span>
       {time && <span className="sr-only">{`, ${session.when}`}</span>}
-      {session.branch && <span className="sr-only">{`. On ${session.branch}`}</span>}
+      {branch && (
+        <span className="sr-only">
+          {session.branch ? `. On ${branch}` : `. Last recorded branch: ${branch}`}
+        </span>
+      )}
       {spoken.length > 0 && <span className="sr-only">{`. ${spoken.join(". ")}.`}</span>}
     </button>
   );
@@ -1302,7 +1316,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   /** `pinList`: the pinned rows' keys in order, when it's listed in Pinned. */
   const renderRow = (
     { session, project }: ModeRow,
-    lead?: SidebarProject,
+    lead?: SidebarProject | "recent",
     pinList?: readonly string[],
   ): React.ReactElement => {
     const pinKey = pinList ? pinKeyOf(session) : null;
@@ -1310,7 +1324,8 @@ export const SessionSidebar = memo(function SessionSidebar({
       <SessionRow
         key={session.key}
         session={session}
-        lead={lead}
+        lead={lead === "recent" ? project : lead}
+        recent={lead === "recent"}
         pin={
           pinKey
             ? { item: pinDrag.item("rows", pinKey), handle: pinDrag.handle("rows", pinKey) }
@@ -1377,7 +1392,7 @@ export const SessionSidebar = memo(function SessionSidebar({
           role="group"
           aria-label="Recents"
         >
-          {visible.map((r) => renderRow(r, r.project))}
+          {visible.map((r) => renderRow(r, "recent"))}
           {rows.length > short.length && (
             <button
               type="button"

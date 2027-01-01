@@ -135,10 +135,16 @@ export type GitShipResponse =
 
 export interface GitSelection {
   paths: string[];
-  /** Binds exact staged entries to the session, checkout, index and worktree. */
+  /** A complete commit snapshot, rather than individually picked staged paths. */
+  whole?: true;
+  /** Absent for staged selections. Otherwise the Git tree of all working changes. */
+  worktree?: string;
+  /** Binds the commit to the session, checkout, index and worktree. */
   fingerprint: string;
 }
 export interface GitReview {
+  /** One combined patch for Commit; null when only the file summary fits. */
+  commitPatch?: string | null;
   files: { path: string; previous?: string; patch: string }[];
   selection: GitSelection;
   omitted?: string;

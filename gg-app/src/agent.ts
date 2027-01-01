@@ -2083,7 +2083,7 @@ export async function undoTurn(runId: string, confirmation?: string): Promise<Tu
 }
 
 export async function getGitReview(
-  scope: "staged" | "all" | "turn",
+  scope: "staged" | "all" | "turn" | "commit",
   paths?: string[],
   runId?: string,
 ): Promise<GitReview> {
@@ -2095,7 +2095,11 @@ export async function getGitReview(
   });
   if (
     !Array.isArray(review?.files) ||
-    review.files.length > 100 ||
+    review.files.length > (scope === "commit" ? 10000 : 100) ||
+    (scope === "commit"
+      ? review.selection?.whole !== true ||
+        (review.commitPatch !== null && typeof review.commitPatch !== "string")
+      : review.selection?.whole !== undefined || review.commitPatch !== undefined) ||
     !review.files.every(
       (f) =>
         typeof f?.path === "string" &&
@@ -2103,6 +2107,10 @@ export async function getGitReview(
         (f.previous === undefined || typeof f.previous === "string"),
     ) ||
     typeof review.selection?.fingerprint !== "string" ||
+    (review.selection.worktree !== undefined &&
+      (scope !== "commit" ||
+        typeof review.selection.worktree !== "string" ||
+        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(review.selection.worktree))) ||
     !Array.isArray(review.selection.paths) ||
     !review.selection.paths.every((path) => typeof path === "string") ||
     (review.omitted !== undefined && typeof review.omitted !== "string")
@@ -2148,14 +2156,15 @@ export async function writeGitCommitMessage(selection: GitSelection): Promise<Gi
  * Git's own failure comes back as `{ ok: false }`; refusals reject.
  */
 export async function shipGitChanges(
-  kind: GitShipActionKind,
+  { state, action }: GitShipStatus,
   message: string,
   newBranch = false,
   selection?: GitSelection,
 ): Promise<GitShipResponse> {
   await waitForReady();
   return invoke<GitShipResponse>("agent_git_ship", {
-    kind,
+    kind: action.kind,
+    expected: { branch: state.branch, target: action.target, upstream: state.upstream },
     message,
     newBranch,
     selection: selection ?? null,

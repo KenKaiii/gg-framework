@@ -77,7 +77,7 @@ export function useKenMentor(opts: {
       if (origin.current?.runId === src.runId) return;
       origin.current = src;
       const id = nextId(),
-        text = thread.text;
+        text = `@Ken ${thread.text}`;
       setItems((prev) => [...prev, { kind: "user", ken: true, id, text, kenSource: src }]);
     },
     [nextId, setItems],

@@ -291,7 +291,10 @@ export async function shipDiffForMessage(
   owner = "",
 ): Promise<string> {
   const review = await checkedReview(dir, owner, selection);
-  const diff = review.files.map((f) => f.patch).join("\n");
+  const diff =
+    review.commitPatch === null
+      ? `Changed files (diff too large):\n${selection.paths.join("\n")}`
+      : (review.commitPatch ?? review.files.map((f) => f.patch).join("\n"));
   return diff.length > MESSAGE_DIFF_LIMIT
     ? diff.slice(0, MESSAGE_DIFF_LIMIT) + "\n[diff truncated]"
     : diff;
@@ -412,7 +415,7 @@ export async function ship(req: ShipRequest): Promise<GitShipResult> {
   let commit: string | null = null;
   if (COMMITS.has(kind)) {
     await step("commit", async () => {
-      if (!review) throw new Error("Select staged files first.");
+      if (!review) throw new Error("Check the changes first.");
       await commitReviewed(
         req.dir,
         owner,
@@ -484,13 +487,15 @@ export async function ship(req: ShipRequest): Promise<GitShipResult> {
 }
 
 /** What the agent is told after the user shipped from the Git panel. */
-export function shipNote(result: GitShipResult, message: string): string {
+export function shipNote(result: GitShipResult, message: string, allChanges = false): string {
   const subject = splitMessage(message).subject;
   const parts: string[] = [];
   if (result.createdBranch)
     parts.push(`created and switched to branch \`${result.createdBranch}\``);
   if (result.commit)
-    parts.push(`committed the selected staged changes as \`${result.commit}\` ("${subject}")`);
+    parts.push(
+      `committed ${allChanges ? "all changes" : "the selected staged changes"} as \`${result.commit}\` ("${subject}")`,
+    );
   if (result.pushed) parts.push(`pushed \`${result.branch ?? "HEAD"}\` to origin`);
   if (result.pr) parts.push(`opened pull request #${result.pr.number} (${result.pr.url})`);
   if (result.pulled) parts.push(`pulled new commits into \`${result.branch ?? "HEAD"}\``);

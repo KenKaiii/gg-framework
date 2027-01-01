@@ -147,6 +147,14 @@ describe("keepShownRows", () => {
     expect(keepShownRows(loaded, shown)).toBe(shown);
   });
 
+  it("updates the reply actions in place when only the completion marker changed", () => {
+    const shown = reply(3, "done");
+    const completedReply = { conversationId: "chat", runId: "run" };
+    const loaded = { ...reply(13, "done"), completedReply };
+    expect(keepShownRows([loaded], [shown])).toEqual([{ ...shown, completedReply }]);
+    expect(keepShownRows([shown], [loaded])).toEqual([reply(13, "done")]);
+  });
+
   it("keeps the matching start and takes the rest from the load", () => {
     const shown = [user(1, "hi"), tools(2, "a")];
     const loaded = [user(11, "hi"), tools(12, "a", "b"), reply(13, "more")];

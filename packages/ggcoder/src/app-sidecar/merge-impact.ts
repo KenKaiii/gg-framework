@@ -6,7 +6,13 @@ import type { GitMergeImpact, GitMergeTask, GitSelection } from "@kenkaiiii/gg-p
 import { realpathNative, runBackgroundGit } from "@kenkaiiii/gg-engine/internal/utils/git.js";
 import { runUserGit } from "./git-branches.js";
 import { json, readBody } from "./http.js";
-import { mergeProposal, ReviewError, reviewedTree, selectionOf } from "./review-routes.js";
+import {
+  hasStorageOverrides,
+  mergeProposal,
+  ReviewError,
+  reviewedTree,
+  selectionOf,
+} from "./review-routes.js";
 import { parseWorktreePorcelain } from "./worktrees.js";
 
 const read = async (cwd: string, ...args: string[]) =>
@@ -99,11 +105,7 @@ export async function mergeImpact(
   selection: GitSelection,
   signal?: AbortSignal,
 ): Promise<GitMergeImpact> {
-  if (
-    ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"].some(
-      (key) => process.env[key],
-    )
-  ) {
+  if (hasStorageOverrides()) {
     throw new ReviewError("Not checked. Git storage overrides prevent an isolated simulation.");
   }
   const { root, head, paths, entries } = await mergeProposal(dir, owner, selection);

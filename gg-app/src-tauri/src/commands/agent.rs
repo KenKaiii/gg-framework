@@ -1017,6 +1017,7 @@ pub(crate) async fn agent_git_ship(
     kind: String,
     message: String,
     new_branch: bool,
+    expected: serde_json::Value,
     selection: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     let port = port_for(&webview).ok_or("daemon not ready")?;
@@ -1024,7 +1025,10 @@ pub(crate) async fn agent_git_ship(
     let res = client
         .post(format!("{}/git/ship", sidecar_base(port)))
         .header("x-gg-session", &gg_sid)
-        .json(&serde_json::json!({ "kind": kind, "message": message, "newBranch": new_branch, "selection":selection }))
+        .json(&serde_json::json!({
+            "kind": kind, "message": message, "newBranch": new_branch,
+            "expected": expected, "selection": selection
+        }))
         .send()
         .await
         .map_err(|e| e.to_string())?;

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -12,6 +13,7 @@ let server: http.Server;
 let busy = false;
 const writeCommitMessage = vi.fn<BranchRouteContext["writeCommitMessage"]>();
 const onShipped = vi.fn();
+const expected = { branch: "main", target: "main", upstream: null };
 
 function git(dir: string, ...args: string[]): void {
   execFileSync("git", args, { cwd: dir, stdio: "ignore" });
@@ -145,11 +147,153 @@ describe("ship routes", () => {
     expect(onShipped).not.toHaveBeenCalled();
   });
 
+  it("refuses to prepare a commit using a redirected index", async () => {
+    const dir = path.join(root, "app");
+    const index = path.join(dir, ".git", "index");
+    const other = path.join(root, "other-index");
+    fs.copyFileSync(index, other);
+    git(dir, "add", "a.txt");
+    const staged = fs.readFileSync(index);
+    vi.stubEnv("GIT_INDEX_FILE", other);
+    const result = await call("/git/review", { scope: "commit" });
+    expect(result.status).toBe(409);
+    expect(result.json).toMatchObject({ error: expect.stringContaining("storage overrides") });
+    expect(fs.readFileSync(index)).toEqual(staged);
+  });
+
+  it("refuses a fresh snapshot under a stale branch or target label", async () => {
+    const dir = path.join(root, "app");
+    git(dir, "switch", "-c", "another");
+    const { selection } = (await call("/git/review", { scope: "commit" })).json as {
+      selection: unknown;
+    };
+    for (const destination of [
+      expected,
+      { ...expected, branch: "another" },
+      { ...expected, target: "another" },
+    ]) {
+      const result = await call("/git/ship", {
+        kind: "commit",
+        message: "Update",
+        expected: destination,
+        selection,
+      });
+      expect(result.status).toBe(409);
+      expect(result.json).toMatchObject({ error: expect.stringContaining("project changed") });
+    }
+    expect(onShipped).not.toHaveBeenCalled();
+  });
+
+  it("retains the prepared index if publishing it fails after the commit", async () => {
+    const dir = path.join(root, "app");
+    const { selection } = (await call("/git/review", { scope: "commit" })).json as {
+      selection: unknown;
+    };
+    const rename = vi
+      .spyOn(fsp, "rename")
+      .mockRejectedValue(Object.assign(new Error("busy"), { code: "EBUSY" }));
+    try {
+      const result = await call("/git/ship", {
+        kind: "commit",
+        message: "Update",
+        expected,
+        selection,
+      });
+      expect(result.json).toMatchObject({
+        ok: false,
+        detail: expect.stringContaining("index.lock"),
+      });
+      expect(rename).toHaveBeenCalledTimes(process.platform === "win32" ? 10 : 1);
+    } finally {
+      rename.mockRestore();
+    }
+    const index = path.join(dir, ".git", "index");
+    fs.renameSync(`${index}.lock`, index);
+    expect(execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" })).toBe("");
+  });
+
+  it("checks the entire patch for redactions before falling back to file names", async () => {
+    const large = path.join(root, "app", "large.txt");
+    fs.writeFileSync(large, "example ".repeat(1050000));
+    const summary = await call("/git/review", { scope: "commit" });
+    expect(summary.json).toMatchObject({ commitPatch: null });
+    vi.stubEnv("GG_TEST_SECRET", "example-value-for-tests");
+    fs.appendFileSync(large, "example-value-for-tests\n");
+    const refused = await call("/git/review", { scope: "commit" });
+    expect(refused.status).toBe(409);
+    expect(refused.json).toMatchObject({ error: expect.stringContaining("redacted content") });
+  });
+
+  it("prepares all unstaged changes without staging on open and commits exactly that tree", async () => {
+    const dir = path.join(root, "app");
+    const read = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+    fs.writeFileSync(path.join(dir, "new.txt"), "new content\n");
+    fs.appendFileSync(path.join(dir, ".git/info/exclude"), "\nignored.txt\n");
+    fs.writeFileSync(path.join(dir, "ignored.txt"), "ignored\n");
+    const prepared = await call("/git/review", { scope: "commit" });
+    expect(prepared.status).toBe(200);
+    const { selection } = prepared.json as { selection: { worktree: string; paths: string[] } };
+    expect(selection.paths).toEqual(["a.txt", "new.txt"]);
+    expect(selection.worktree).toMatch(/^[a-f0-9]{40,64}$/);
+    const { checkedReview, selectionOf } = await import("./review-routes.js");
+    expect((await checkedReview(dir, "", selectionOf(selection))).selection).toEqual(selection);
+    expect(read("diff", "--cached")).toBe("");
+    writeCommitMessage.mockResolvedValueOnce({ subject: "Update", body: "" });
+    expect((await call("/git/ship/message", { selection })).status).toBe(200);
+    expect(writeCommitMessage.mock.calls[0]?.[0]).toContain("+new content");
+    expect(writeCommitMessage.mock.calls[0]?.[0]).not.toContain("ignored.txt");
+    const request = { kind: "commit", message: "Update", expected, selection };
+    fs.writeFileSync(path.join(dir, "new.txt"), "different\n");
+    expect((await call("/git/ship", request)).status).toBe(409);
+    expect(read("diff", "--cached")).toBe("");
+    fs.writeFileSync(path.join(dir, "new.txt"), "new content\n");
+    expect((await call("/git/review", { scope: "commit" })).json).toEqual(prepared.json);
+    expect((await call("/git/ship", request)).json).toMatchObject({ ok: true });
+    expect(read("rev-parse", "HEAD^{tree}").trim()).toBe(selection.worktree);
+    expect(read("status", "--porcelain")).toBe("");
+    expect(onShipped).toHaveBeenCalledWith(expect.stringContaining("committed all changes"));
+  });
+
+  it("commits more than a preview page of files without a selection step", async () => {
+    const dir = path.join(root, "app");
+    for (let i = 0; i < 101; i++) fs.writeFileSync(path.join(dir, `new-${i}.txt`), `change ${i}\n`);
+    fs.writeFileSync(path.join(dir, "large.txt"), "content".repeat(80000));
+    const { json } = await call("/git/review", { scope: "commit" });
+    const { selection, commitPatch } = json as {
+      selection: { paths: string[] };
+      commitPatch: string | null;
+    };
+    expect(selection.paths).toHaveLength(103);
+    expect(commitPatch).toBeNull();
+    expect(
+      (await call("/git/ship", { kind: "commit", message: "Bulk update", expected, selection }))
+        .json,
+    ).toMatchObject({ ok: true });
+    expect(execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" })).toBe("");
+  });
+
+  it("respects existing partial staging instead of including the remaining edits", async () => {
+    const dir = path.join(root, "app");
+    git(dir, "add", "a.txt");
+    fs.writeFileSync(path.join(dir, "a.txt"), "later\n");
+    const { json } = await call("/git/review", { scope: "commit" });
+    const { selection } = json as { selection: { worktree?: string } };
+    expect(selection.worktree).toBeUndefined();
+    expect(
+      (await call("/git/ship", { kind: "commit", message: "Stage", expected, selection })).json,
+    ).toMatchObject({ ok: true });
+    expect(execFileSync("git", ["show", "HEAD:a.txt"], { cwd: dir, encoding: "utf8" })).toBe("b\n");
+    expect(fs.readFileSync(path.join(dir, "a.txt"), "utf8")).toBe("later\n");
+  });
+
   it("commits and tells the agent", async () => {
-    expect((await call("/git/ship", { kind: "commit", message: "unreviewed" })).status).toBe(409);
+    expect(
+      (await call("/git/ship", { kind: "commit", message: "unreviewed", expected })).status,
+    ).toBe(409);
     const { json } = await call("/git/ship", {
       kind: "commit",
       message: "Change a",
+      expected,
       selection: await reviewed(),
     });
     expect(json).toMatchObject({ ok: true, result: { kind: "commit", pushed: false } });

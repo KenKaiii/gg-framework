@@ -131,6 +131,7 @@ function NoteField({
 }
 
 export function GitReviewPane({
+  pending = false,
   shareId,
   turn,
   initialTurn,
@@ -138,6 +139,7 @@ export function GitReviewPane({
   onSend,
   children,
 }: {
+  pending?: boolean;
   shareId?: string;
   turn?: TurnReview;
   initialTurn?: boolean;
@@ -210,7 +212,7 @@ export function GitReviewPane({
     setResult(undefined);
     setRange(undefined);
     setChanged(false);
-    if (scope === "all" && !file) return;
+    if (pending || (scope === "all" && !file)) return;
     getGitReview(
       scope,
       scope !== "turn" && file ? [file] : undefined,
@@ -238,7 +240,7 @@ export function GitReviewPane({
     return () => {
       live = false;
     };
-  }, [scope, turn?.runId, file, refresh]);
+  }, [pending, scope, turn?.runId, file, refresh]);
   const selected = result?.files.find((f) => f.path === file);
   const diff = useReviewDiff(file, selected?.patch);
   const location = reviewLocation(diff, range);
@@ -358,7 +360,7 @@ export function GitReviewPane({
         }
       }}
     >
-      <div className="review-actions" role="group" aria-label="Changes to review">
+      <div className="review-actions" role="group" aria-label="Changes to review" inert={pending}>
         {file ? (
           <ReviewBack onClick={back} />
         ) : (
@@ -400,7 +402,7 @@ export function GitReviewPane({
       </div>
       {file && <ReviewHeading path={file} diff={diff} />}
       <div className="review-content" ref={list} key={file ?? scope}>
-        {!file && scope === "turn" && turn && (
+        {!pending && !file && scope === "turn" && turn && (
           <>
             {!undo && (
               <button

@@ -20,7 +20,6 @@ const FILES = [
   "SidePanel.css",
   "PromptOutline.css",
   "CompareProofs.css",
-  "NextSteps.css",
   "ShareReview.css",
 ];
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");

@@ -67,8 +67,8 @@ describe("SessionSidebar Recents", () => {
     const now = document.getElementById("side-now")!;
     const asking = now.querySelector<HTMLElement>('.srow[title^="Pick a colour"]')!;
     expect(asking.querySelector(".srow-word")?.textContent).toBe("Needs you");
-    // Its project leads the row as a critter, spoken after the title; no name column.
-    expect(asking.querySelector(".srow-lead .dot-critter")).not.toBeNull();
+    expect(asking.querySelector(".srow-lead")).toBeNull();
+    expect(asking.querySelector(".srow-end .srow-project")?.textContent).toBe("beta");
     expect(asking.textContent).toContain(", in beta");
     expect(asking.title).toBe("Pick a colour\nbeta\nOpen in another window");
     expect(within(now).queryByText("Ship the docs")).toBeNull();
@@ -137,6 +137,49 @@ describe("SessionSidebar row end", () => {
     expect(rowOf("Finished").querySelector(".srow-status")).toBeNull();
     // The sr-only word already reads it out.
     expect(rowOf("Asking").querySelector(".srow-status")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("keeps the recent title separate from the project, branch and status", () => {
+    sidebar([
+      row("Build", { status: "run", caption: "Checking windows", recordedBranch: "fix/layout" }),
+    ]);
+    const recent = rowOf("Build");
+    expect(recent.querySelector(".t")?.textContent).toBe("Build");
+    const footer = recent.querySelector(".srow-end")!;
+    expect(footer.querySelector(".srow-project")?.textContent).toBe("alpha");
+    expect(footer.querySelector(".srow-branch")?.textContent).toBe("fix/layout");
+    expect(footer.querySelector(".srow-status")?.textContent).toBe("Working");
+    expect(
+      screen.getByRole("button", {
+        name: /^Build.*in alpha.*Working.*Last recorded branch: fix\/layout$/,
+      }),
+    ).toBe(recent);
+  });
+
+  it("keeps a failed recent labelled after reading it, without replacing its title or mark", () => {
+    const failed = row("Deploy", {
+      status: "bad",
+      activeMs: Date.now(),
+      branch: "main",
+      recordedBranch: "old",
+    });
+    markUnread(failed.path!);
+    try {
+      sidebar([failed]);
+      const recent = rowOf("Deploy");
+      const title = recent.querySelector(".t")!;
+      const mark = recent.querySelector(".srow-mark")!;
+      expect(recent.hasAttribute("data-unread")).toBe(true);
+      expect(mark.textContent).toBe("Failed");
+      act(() => markRead(failed.path!));
+      expect(rowOf("Deploy").hasAttribute("data-unread")).toBe(false);
+      expect(rowOf("Deploy").querySelector(".t")).toBe(title);
+      expect(rowOf("Deploy").querySelector(".srow-mark")).toBe(mark);
+      expect(mark.textContent).toBe("Failed");
+      expect(recent.querySelector(".srow-branch")?.textContent).toBe("main");
+    } finally {
+      act(() => markRead(failed.path!));
+    }
   });
 
   it("names a worktree session's branch, and nothing for the project's own", () => {
@@ -766,7 +809,7 @@ describe("SessionSidebar section order", () => {
   });
 });
 
-it("shows the latest activity only for a running recent", () => {
+it("keeps activity in the tooltip instead of adding a third line to a recent", () => {
   const renderRow = (status: SidebarSession["status"]) => (
     <SessionSidebar
       projects={[
@@ -784,7 +827,10 @@ it("shows the latest activity only for a running recent", () => {
     />
   );
   const view = render(renderRow("run"));
-  expect(screen.getByText("Testing narrow windows")).toBeTruthy();
+  expect(screen.queryByText("Testing narrow windows")).toBeNull();
+  expect(document.querySelector<HTMLButtonElement>("#side-now .srow")?.title).toContain(
+    "Testing narrow windows",
+  );
   view.rerender(renderRow("ok"));
   expect(document.querySelector('.srow[data-state="ok"] .srow-caption')).toBeNull();
 });

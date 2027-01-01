@@ -98,6 +98,31 @@ describe("GitPane", () => {
     await screen.findByText("Cart.tsx");
   });
 
+  it("keeps the review toolbar in place without reading the previous session's checkout", async () => {
+    const pane = (pending: boolean) => (
+      <GitPane
+        state={state}
+        open
+        overlay={false}
+        pending={pending}
+        running={false}
+        shareId="next"
+        review={{ conversationId: "next", runId: "run", count: 2, uncertain: false }}
+        onClose={() => {}}
+      />
+    );
+    const view = render(pane(true));
+    const share = screen.getByText("Share review");
+    const turn = screen.getByText("This turn");
+    expect(share.closest("[inert]")).not.toBeNull();
+    expect(getGitOverview).not.toHaveBeenCalled();
+    view.rerender(pane(false));
+    await screen.findByText("Cart.tsx");
+    expect(share.closest("[inert]")).toBeNull();
+    expect(screen.getByText("Share review")).toBe(share);
+    expect(screen.getByText("This turn")).toBe(turn);
+  });
+
   it("lists changed files as 28px rows: name, folder, line counts and status", async () => {
     show();
     const name = await screen.findByText("Cart.tsx");

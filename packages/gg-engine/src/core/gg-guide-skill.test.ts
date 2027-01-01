@@ -188,7 +188,6 @@ const COVERAGE: Record<string, string> = {
   PlanModeLogo: "code-mode.md",
   PlanCrew: "code-mode.md",
   TasksModal: "code-mode.md",
-  NextSteps: "code-mode.md",
   NeedsYou: "getting-started.md",
   CompareProofs: "code-mode.md",
   ChangeTour: "code-mode.md",

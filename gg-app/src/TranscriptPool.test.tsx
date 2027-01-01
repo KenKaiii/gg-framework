@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TranscriptPool } from "./TranscriptPool";
 
@@ -12,12 +12,18 @@ it("parks direct children, suspends their effects and replaces only the live con
   const scroll = vi.fn();
   const wheel = vi.fn();
   function Row({ name }: { name: string }) {
+    const ref = useRef<HTMLButtonElement>(null);
     useLayoutEffect(() => {
+      expect(ref.current?.isConnected).toBe(true);
       const onChunk = () => events(name);
       window.addEventListener("chunk", onChunk);
       return () => window.removeEventListener("chunk", onChunk);
     }, [name]);
-    return <button onClick={() => events(name)}>{name}</button>;
+    return (
+      <button ref={ref} onClick={() => events(name)}>
+        {name}
+      </button>
+    );
   }
   const show = (active: number, parked: number[], name: string) => (
     <TranscriptPool

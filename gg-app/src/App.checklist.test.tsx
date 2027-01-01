@@ -473,13 +473,9 @@ describe("checklist workspace navigation", () => {
   });
 });
 
-it("opens next steps only on completion and keeps the composer draft on a here send", async () => {
+it("shows only review, share and Ask Ken on a completed reply with suggestions", async () => {
   const source = { conversationId: "chat", runId: "completed" };
   const { emit, sends } = harness([], { conversationId: source.conversationId });
-  const call = vi.spyOn(agent, "nextSteps").mockResolvedValue({
-    ...source,
-    steps: [{ id: 1, text: "Run login checks", status: "available" }],
-  });
   render(<App />);
   await screen.findByRole("button", { name: "More" });
   const input = screen.getByRole<HTMLTextAreaElement>("combobox");
@@ -492,19 +488,104 @@ it("opens next steps only on completion and keeps the composer draft on a here s
     });
   });
   expect(screen.queryByText("Next steps")).toBeNull();
-  act(() => emit({ type: "run_end", data: { completedReply: source } }));
-  const open = await screen.findByRole("button", { name: "Next steps" });
-  expect(call).not.toHaveBeenCalled();
-  fireEvent.click(open);
-  fireEvent.click(await screen.findByRole("checkbox", { name: /Run login checks/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Run here" }));
-  await waitFor(() =>
-    expect(call).toHaveBeenLastCalledWith({ ...source, action: "here", selected: [1] }),
-  );
+  act(() => {
+    emit({ type: "turn_review", data: { ...source, count: 10, uncertain: false } });
+    emit({ type: "run_end", data: { completedReply: source } });
+  });
+  const actions = within(await screen.findByRole("group", { name: "Reply actions" }));
+  const review = actions.getByRole("button", { name: "Review 10 files" });
+  expect(transcriptView().getByRole("button", { name: "Review 10 files" })).toBe(review);
+  expect(actions.getByRole("button", { name: "Share review" })).toBeTruthy();
+  expect(actions.getByRole("button", { name: "Ask Ken" })).toBeTruthy();
+  expect(actions.getAllByRole("button")).toHaveLength(3);
+  expect(screen.queryByText("Next steps")).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Next steps" })).toBeNull();
   act(() => emit({ type: "next_steps_prompt", data: { text: "Selected login checks" } }));
   expect(
     await transcriptView().findByText("Selected login checks", { selector: ".user-msg" }),
   ).toBeTruthy();
   expect(input.value).toBe("unsent draft");
   expect(sends).not.toHaveBeenCalled();
+});
+
+it("keeps a saved review with its reply and leaves a partial review separate", async () => {
+  const source = { conversationId: "chat", runId: "saved" };
+  harness(
+    [
+      {
+        role: "assistant",
+        text: "All checks passed. ".repeat(12),
+        completedReply: source,
+      },
+      { role: "assistant", text: "", turnReview: { ...source, count: 10, uncertain: false } },
+      {
+        role: "assistant",
+        text: "",
+        turnReview: { ...source, runId: "partial", count: 1, uncertain: true },
+      },
+    ],
+    { conversationId: source.conversationId },
+  );
+  render(<App />);
+  const actions = await screen.findByRole("group", { name: "Reply actions" });
+  expect(within(actions).getByRole("button", { name: "Review 10 files" })).toBeTruthy();
+  expect(transcriptView().queryByRole("button", { name: "Next steps" })).toBeNull();
+  expect(actions.contains(transcriptView().getByRole("button", { name: "Review 1 file" }))).toBe(
+    false,
+  );
+});
+
+it("keeps the selected reply when retrying a failed Ask Ken send", async () => {
+  const source = { conversationId: "chat", runId: "saved" };
+  harness([{ role: "assistant", text: "I fixed the timeout.", completedReply: source }], {
+    conversationId: source.conversationId,
+  });
+  const send = vi
+    .spyOn(agent, "sendKenPrompt")
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue(undefined);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Ask Ken" }));
+  const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+  fireEvent.change(input, { target: { value: "@Ken How?" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(input.value).toBe("@Ken How?"));
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(send).toHaveBeenNthCalledWith(2, "How?", source);
+});
+
+it("addresses Ken in the main composer and keeps the selected reply as context", async () => {
+  const source = { conversationId: "chat", runId: "saved" };
+  const { emit, sends } = harness(
+    [{ role: "assistant", text: "I fixed the timeout.", completedReply: source }],
+    { conversationId: source.conversationId },
+  );
+  const send = vi.spyOn(agent, "sendKenPrompt").mockResolvedValue(undefined);
+  render(<App />);
+  const ask = await screen.findByRole("button", { name: "Ask Ken" });
+  const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+  fireEvent.click(ask);
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  expect(input.value).toBe("@Ken ");
+  expect(input.selectionStart).toBe(input.value.length);
+  expect(transcriptView().queryByRole("textbox")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "Why this change?" } });
+  act(() => ask.focus());
+  fireEvent.click(ask);
+  fireEvent.click(ask);
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  expect(input.value).toBe("@Ken Why this change?");
+  expect(input.selectionStart).toBe(input.value.length);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(send).toHaveBeenCalledExactlyOnceWith("Why this change?", source);
+  expect(sends).not.toHaveBeenCalled();
+  act(() => {
+    emit({ type: "ken_run_start", data: { text: "Why this change?", source } });
+    emit({ type: "ken_text_delta", data: { text: "The connection timed out." } });
+    emit({ type: "ken_run_end", data: {} });
+  });
+  expect(transcriptView().getByText("@Ken Why this change?")).toBeTruthy();
+  expect(await transcriptView().findByText("The connection timed out.")).toBeTruthy();
+  expect(input.value).toBe("");
 });

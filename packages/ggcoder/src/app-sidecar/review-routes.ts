@@ -1,4 +1,4 @@
-import { redactValue, environmentSecrets } from "@kenkaiiii/gg-ai";
+import { redactText, redactValue, environmentSecrets } from "@kenkaiiii/gg-ai";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -6,6 +6,7 @@ import os from "node:os";
 import type http from "node:http";
 import type { GitReview, GitSelection } from "@kenkaiiii/gg-protocol";
 import { completedReview } from "./workspace-activity.js";
+import { retryWindowsReplace } from "@kenkaiiii/gg-engine/internal/core/session-storage.js";
 import { checkoutRoot } from "@kenkaiiii/gg-engine/internal/core/shared-checkout-guard.js";
 import { runBackgroundGit } from "@kenkaiiii/gg-engine/internal/utils/git.js";
 import { createTwoFilesPatch } from "diff";
@@ -13,6 +14,7 @@ import { runUserGit } from "./git-branches.js";
 import { json, readBody } from "./http.js";
 
 const MAX_FILES = 100;
+const MAX_COMMIT_FILES = 10000;
 const MAX_PATCH = 512 * 1024;
 const writers = new Set<string>();
 export const changingCheckout = (root: string) => writers.has(root);
@@ -22,15 +24,32 @@ export function claimCheckout(root: string) {
   return () => writers.delete(root);
 }
 export class ReviewError extends Error {}
+export function hasStorageOverrides(): boolean {
+  return [
+    "GIT_DIR",
+    "GIT_COMMON_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+  ].some((key) => process.env[key]);
+}
+function requireStandardStorage() {
+  if (hasStorageOverrides())
+    throw new ReviewError("Git storage overrides prevent an isolated commit.");
+}
 const stale = () =>
-  new ReviewError("The checkout or selection changed. Review the staged files again.");
-const git = (dir: string, ...args: string[]) =>
-  runBackgroundGit(args, {
-    cwd: dir,
-    globalArgs: ["--no-literal-pathspecs"],
-    timeoutMs: 10000,
-    maxBuffer: 8 * 1024 * 1024,
-  }).then(({ stdout }) => stdout);
+  new ReviewError("The checkout or selection changed. Check Changes and try again.");
+const reader =
+  (env?: Record<string, string>) =>
+  (dir: string, ...args: string[]) =>
+    runBackgroundGit(args, {
+      env,
+      cwd: dir,
+      globalArgs: ["--no-literal-pathspecs"],
+      timeoutMs: 10000,
+      maxBuffer: (args[0] === "diff" ? 32 : 8) * 1024 * 1024,
+    }).then(({ stdout }) => stdout);
+const git = reader();
 const diffArgs = [
   "diff",
   "--no-ext-diff",
@@ -40,11 +59,11 @@ const diffArgs = [
   "--find-renames",
 ];
 const digest = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
-function validPaths(paths: unknown): paths is string[] {
+function validPaths(paths: unknown, limit = MAX_FILES): paths is string[] {
   return (
     Array.isArray(paths) &&
     paths.length > 0 &&
-    paths.length <= MAX_FILES &&
+    paths.length <= limit &&
     new Set(paths).size === paths.length &&
     paths.every(
       (p) =>
@@ -63,13 +82,23 @@ export function selectionOf(value: unknown): GitSelection {
     !value ||
     typeof value !== "object" ||
     !("paths" in value) ||
-    !validPaths(value.paths) ||
+    ("whole" in value && value.whole !== true) ||
+    !validPaths(value.paths, "whole" in value ? MAX_COMMIT_FILES : MAX_FILES) ||
     !("fingerprint" in value) ||
     typeof value.fingerprint !== "string" ||
     !/^[a-f0-9]{64}$/.test(value.fingerprint)
   )
     throw stale();
-  return { paths: value.paths, fingerprint: value.fingerprint };
+  const selection: GitSelection = { paths: value.paths, fingerprint: value.fingerprint };
+  if ("whole" in value) selection.whole = true;
+  if (!("worktree" in value)) return selection;
+  if (
+    !selection.whole ||
+    typeof value.worktree !== "string" ||
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value.worktree)
+  )
+    throw stale();
+  return { ...selection, worktree: value.worktree };
 }
 
 async function headOf(dir: string) {
@@ -84,7 +113,13 @@ async function headOf(dir: string) {
   return { branch, head };
 }
 
-async function fingerprint(root: string, owner: string, paths: string[], branchOverride?: string) {
+async function fingerprint(
+  root: string,
+  owner: string,
+  paths: string[],
+  branchOverride?: string,
+  worktree?: string,
+) {
   const { branch, head } = await headOf(root);
   const [index, dirty, status] = await Promise.all([
     git(root, "ls-files", "--stage", "-z"),
@@ -92,9 +127,68 @@ async function fingerprint(root: string, owner: string, paths: string[], branchO
     git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all"),
   ]);
   const fingerprint = digest(
-    JSON.stringify([root, owner, branchOverride ?? branch, head, index, dirty, status, paths]),
+    JSON.stringify([
+      root,
+      owner,
+      branchOverride ?? branch,
+      head,
+      index,
+      digest(dirty),
+      status,
+      worktree,
+    ]),
   );
-  return { fingerprint, head, branch, index };
+  return {
+    fingerprint: digest(JSON.stringify([fingerprint, paths])),
+    snapshot: fingerprint,
+    head,
+    branch,
+    index,
+  };
+}
+
+// Opening Commit must not stage files or write untracked blobs into the user's object store.
+async function commitReview(dir: string, owner: string) {
+  requireStandardStorage();
+  const root = await checkoutRoot(dir);
+  if (!root) throw stale();
+  if (await git(root, "diff", "--cached", "--name-only", "-z"))
+    return gitReview(root, "staged", undefined, owner, {});
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "gg-commit-"));
+  try {
+    const objects = (
+      await git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+    ).trim();
+    const env = {
+      GIT_INDEX_FILE: path.join(tmp, "index"),
+      GIT_OBJECT_DIRECTORY: path.join(tmp, "objects"),
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: JSON.stringify(objects),
+    };
+    await fs.mkdir(env.GIT_OBJECT_DIRECTORY);
+    await copyIndex(root, env.GIT_INDEX_FILE);
+    const read = reader(env);
+    await read(root, "add", "--all");
+    const worktree = (await read(root, "write-tree")).trim();
+    const review = await gitReview(root, "staged", undefined, owner, { env, worktree });
+    if (await git(root, "diff", "--cached", "--name-only", "-z")) throw stale();
+    return review;
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+async function copyIndex(root: string, target: string) {
+  const index = (
+    await git(root, "rev-parse", "--path-format=absolute", "--git-path", "index")
+  ).trim();
+  try {
+    await fs.copyFile(index, target);
+    // A new index timestamp can hide same-size edits made in the original index's clock tick.
+    await fs.utimes(target, 1, 1);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT" || (await headOf(root)).head)
+      throw error;
+  }
 }
 
 export async function gitReview(
@@ -102,11 +196,16 @@ export async function gitReview(
   scope: "all" | "staged",
   paths?: string[],
   owner = "",
+  commit?: { env?: Record<string, string>; worktree?: string },
 ): Promise<GitReview> {
+  const git = reader(commit?.env);
   const root = await checkoutRoot(dir);
   if (!root || (paths !== undefined && !validPaths(paths))) throw stale();
   const staged = scope === "staged";
-  const before = staged && paths ? await fingerprint(root, owner, paths) : null;
+  const before =
+    staged && (paths || commit)
+      ? await fingerprint(root, owner, paths ?? [], undefined, commit?.worktree)
+      : null;
   const baseline = staged
     ? "--cached"
     : await git(root, "rev-parse", "--verify", "HEAD")
@@ -141,6 +240,30 @@ export async function gitReview(
       untracked.add(name);
       files.push({ path: name, patch: "" });
     }
+  }
+  if (commit && before && files.length) {
+    const names = files.map((f) => f.path);
+    if (!validPaths(names, MAX_COMMIT_FILES))
+      throw new ReviewError("Too many paths in one commit.");
+    // The file browser's preview limits must not turn Commit into a manual file picker.
+    const patch = await git(root, ...args);
+    const commitPatch =
+      Buffer.byteLength(patch) <= MAX_PATCH && !patch.includes("\ufffd") ? patch : null;
+    if (
+      commitPatch === null &&
+      redactText(patch, {
+        secrets: environmentSecrets(process.env),
+        maxStringLength: patch.length,
+      }) !== patch
+    )
+      throw redactedPatch();
+    const after = await fingerprint(root, owner, names, undefined, commit.worktree);
+    if (after.snapshot !== before.snapshot) throw stale();
+    const selection: GitSelection = { whole: true, paths: names, fingerprint: after.fingerprint };
+    if (commit.worktree) selection.worktree = commit.worktree;
+    const review = { files, selection, commitPatch };
+    checkRedaction(review);
+    return review;
   }
   const selected = paths ? files.filter((f) => paths.includes(f.path)) : files;
   if (paths && selected.length !== paths.length) throw stale();
@@ -188,22 +311,35 @@ export async function gitReview(
     }
   }
   if (before && paths && !result.omitted) {
-    if (
-      JSON.stringify(redactValue(result.files, { secrets: environmentSecrets(process.env) })) !==
-      JSON.stringify(result.files)
-    )
-      throw new ReviewError(
-        "The selected patch contains redacted content and cannot be previewed exactly. Exclude those files.",
-      );
+    checkRedaction(result.files);
     if ((await fingerprint(root, owner, paths)).fingerprint !== before.fingerprint) throw stale();
     result.selection.fingerprint = before.fingerprint;
   }
   return result;
 }
 
+const redactedPatch = () =>
+  new ReviewError(
+    "The patch contains redacted content. Check the affected files before committing.",
+  );
+function checkRedaction(value: unknown) {
+  if (
+    JSON.stringify(redactValue(value, { secrets: environmentSecrets(process.env) })) !==
+    JSON.stringify(value)
+  )
+    throw redactedPatch();
+}
+
 export async function checkedReview(dir: string, owner: string, selection: GitSelection) {
-  const review = await gitReview(dir, "staged", selection.paths, owner);
-  if (!review.selection.fingerprint || review.selection.fingerprint !== selection.fingerprint)
+  const review = selection.whole
+    ? await commitReview(dir, owner)
+    : await gitReview(dir, "staged", selection.paths, owner);
+  if (
+    !review.selection.fingerprint ||
+    review.selection.fingerprint !== selection.fingerprint ||
+    selection.worktree !== review.selection.worktree ||
+    JSON.stringify(selection.paths) !== JSON.stringify(review.selection.paths)
+  )
     throw stale();
   return review;
 }
@@ -212,6 +348,7 @@ export async function checkedReview(dir: string, owner: string, selection: GitSe
 export async function mergeProposal(dir: string, owner: string, selection: GitSelection) {
   const root = await checkoutRoot(dir);
   if (!root) throw stale();
+  if (selection.worktree) throw stale();
   const review = await checkedReview(root, owner, selection);
   const state = await fingerprint(root, owner, selection.paths);
   if (state.fingerprint !== selection.fingerprint) throw stale();
@@ -261,17 +398,20 @@ export async function commitReviewed(
   previous?: string | null,
 ) {
   const root = await checkoutRoot(dir);
+  requireStandardStorage();
   if (!root || !review.selection.fingerprint) throw stale();
+  const { worktree } = review.selection;
   const verify = async () => {
     const state = await fingerprint(
       root,
       owner,
       review.selection.paths,
       newBranch && previous ? `refs/heads/${previous}` : undefined,
+      worktree,
     );
     if (
       state.fingerprint !== review.selection.fingerprint ||
-      (newBranch && state.branch !== `refs/heads/${newBranch}`) ||
+      ((newBranch || previous) && state.branch !== `refs/heads/${newBranch || previous}`) ||
       !(await available())
     )
       throw stale();
@@ -305,14 +445,30 @@ export async function commitReviewed(
     GIT_LITERAL_PATHSPECS: "1",
   };
   const isolated = (args: string[], input?: string) => runUserGit(args, root, { env, input });
+  const indexPath = path.join(gitDir, "index");
+  const lock = `${indexPath}.lock`;
+  let locked = false;
   try {
     await fs.writeFile(path.join(tmp, "commondir"), common + "\n");
     await fs.writeFile(
       path.join(tmp, "HEAD"),
       head ? `${head}\n` : "ref: refs/worktree/gg-initial\n",
     );
-    const { paths, entries } = reviewedEntries(review, index);
-    const tree = await reviewedTree(isolated, head, paths, entries);
+    let tree: string;
+    if (worktree) {
+      await copyIndex(root, env.GIT_INDEX_FILE);
+      await isolated(["add", "--all"]);
+      tree = (await isolated(["write-tree"])).trim();
+      if (tree !== worktree) throw stale();
+    } else {
+      const { paths, entries } = reviewedEntries(review, index);
+      tree = await reviewedTree(isolated, head, paths, entries);
+    }
+    if (worktree) {
+      // Publish the pre-hook index only after the hook and compare-and-swap both succeed.
+      await fs.copyFile(env.GIT_INDEX_FILE, lock, fs.constants.COPYFILE_EXCL);
+      locked = true;
+    }
     await verify();
     await isolated(["commit", "-F", "-"], `${message}\n`);
     const [oid, actual, parent] = (await isolated(["log", "-1", "--format=%H %T %P"]))
@@ -325,7 +481,19 @@ export async function commitReviewed(
       ["update-ref", "-m", "commit: " + message.split("\n")[0], branch, oid, head],
       root,
     );
+    if (locked) {
+      // Once HEAD moves the prepared index is the recovery copy, not a disposable lock.
+      locked = false;
+      try {
+        await retryWindowsReplace(() => fs.rename(lock, indexPath));
+      } catch {
+        throw new ReviewError(
+          `Commit ${oid} created, but Git couldn't update its index. The prepared index was kept at ${lock}. Check Git status before retrying.`,
+        );
+      }
+    }
   } finally {
+    if (locked) await fs.rm(lock, { force: true });
     await fs.rm(tmp, { recursive: true, force: true, maxRetries: 5 });
   }
 }
@@ -341,6 +509,10 @@ export function handleReviewRoute(
     if (raw === null) return;
     try {
       const body = JSON.parse(raw) as { scope: unknown; paths?: unknown; runId?: unknown };
+      if (body?.scope === "commit" && body.paths == null) {
+        json(res, 200, await commitReview(dir, owner));
+        return;
+      }
       if (body?.scope === "turn" && typeof body.runId === "string" && conversationId) {
         const saved = completedReview(conversationId, body.runId);
         if (!saved || saved.after.root !== (await checkoutRoot(dir)))

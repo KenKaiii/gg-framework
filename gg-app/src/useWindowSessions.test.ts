@@ -226,7 +226,7 @@ describe("mergeSidebar", () => {
 
   // Regression: reopening a session still working in the background flashed
   // its saved ✓ until the window's first status came in.
-  it("keeps a reopened working session's spinner while its window still says idle", () => {
+  it("keeps a reopened working session's spinner and caption while its window still says idle", () => {
     const path = session("a", "1").path;
     const reopenedWin = win("main", { cwd: "/Users/me/aurora-store", sessionPath: path });
     const bg = [
@@ -237,13 +237,19 @@ describe("mergeSidebar", () => {
         mode: "code" as const,
         chatAgent: "general" as const,
         title: null,
+        caption: "Checking the layout",
       },
     ];
     const row = (bgList: typeof bg) =>
       mergeSidebar(projects, sessions, [reopenedWin], "main", undefined, bgList)[0]!.sessions.find(
         (s) => s.path === path,
       );
-    expect(row(bg)?.status).toBe("run");
+    expect(row(bg)).toMatchObject({ status: "run", caption: "Checking the layout" });
+    const live = { ...reopenedWin, status: "run" as const, caption: "Checking the tests" };
+    expect(
+      mergeSidebar(projects, sessions, [live], "main", undefined, bg)[0]!.sessions[0]!.caption,
+    ).toBe(live.caption);
+    expect(handedOff([live], [])[0]?.caption).toBe(live.caption);
     expect(row([])?.status).toBe("ok");
     expect(reopened(bg, [], [reopenedWin])).toEqual(bg);
     expect(reopened(bg, [reopenedWin], [reopenedWin])).toEqual([]);
@@ -979,14 +985,15 @@ describe("withPendingOpen (a clicked session lights up before it has opened)", (
   });
 
   it("keeps a clicked working session working while it attaches here", () => {
-    const clicked = { ...row("/s/b"), status: "run" as const };
+    const clicked = { ...row("/s/b"), status: "run" as const, caption: "Testing" };
     // Gone from the background list, not yet reported by this window: its saved ✓.
     const between = withPendingOpen([project("/p", [row("/s/b")])], pending(clicked));
-    expect(between[0]!.sessions[0]!.status).toBe("run");
+    expect(between[0]!.sessions[0]).toMatchObject({ status: "run", caption: "Testing" });
     // Once the window reports it, the window's word wins.
     const reported = { ...row("/s/b"), windowLabel: "main", status: "ok" as const };
     const landed = withPendingOpen([project("/p", [reported])], pending(clicked));
     expect(landed[0]!.sessions[0]!.status).toBe("ok");
+    expect(landed[0]!.sessions[0]!.caption).toBeUndefined();
   });
 
   it("lists a session this window left unsent at the top of its project, until a list or window has it", () => {
@@ -1003,6 +1010,15 @@ describe("withPendingOpen (a clicked session lights up before it has opened)", (
     expect(pendingOpenLanded([project("/p", [back])], [], pend)).toBe(true);
     // Its folder no longer listed: it gets a group of its own.
     expect(withParkedNew([], [{ cwd: "/q", sessionPath: "/s/q" }])[0]!.path).toBe("/q");
+  });
+
+  it("does not add a second row when leaving the original file of a continued session", () => {
+    const moved = { ...row("/s/current"), key: "/s/original" };
+    const out = withParkedNew(
+      [project("/p", [moved])],
+      [{ cwd: "/p", sessionPath: "/s/original" }],
+    );
+    expect(out[0]!.sessions).toEqual([moved]);
   });
 
   it("hides an archived parked row unless archived rows are shown, and flags its marks", () => {

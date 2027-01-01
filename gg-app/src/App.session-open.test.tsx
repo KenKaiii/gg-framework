@@ -329,6 +329,28 @@ describe("opening a session", () => {
     },
   );
 
+  it("shows saved reply actions on restore before the session identity arrives", async () => {
+    const sessionPath = "/s/restore-actions.jsonl";
+    const completedReply = { conversationId: "restored", runId: "saved" };
+    const history = [{ ...row("Ready", "assistant"), completedReply }];
+    let finish!: () => void;
+    openSession((command) => {
+      if (command === "window_restore_target") return { ...state, sessionPath };
+      if (command === "agent_history_preview" || command === "agent_history") return { history };
+      if (command === "agent_state")
+        return new Promise((resolve) => {
+          finish = () => resolve({ ...state, sessionPath, conversationId: "restored" });
+        });
+      return undefined;
+    });
+    render(<App />);
+    const share = await screen.findByText("Share review");
+    expect(share.closest("[inert]")).not.toBeNull();
+    await act(async () => finish());
+    await waitFor(() => expect(share.closest("[inert]")).toBeNull());
+    expect(screen.getByText("Share review")).toBe(share);
+  });
+
   it("keeps preview rows and the reader's scroll when the full session arrives", async () => {
     const history = [row("Read here"), row("Original reply", "assistant")];
     const sessionPath = "/s/preview.jsonl";
@@ -1011,6 +1033,63 @@ describe("while a session switch lands", () => {
   const sidebarRow = (title: string): HTMLElement =>
     document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
 
+  it("keeps reply controls mounted through preview, load and a return to the same session", async () => {
+    let path = "/actions/a1.jsonl";
+    let resume!: () => void;
+    const id = (file: string) => (file.endsWith("a1.jsonl") ? "root-a1" : "root-a2");
+    const saved = (file: string) => {
+      const completedReply = { conversationId: id(file), runId: "run" };
+      return {
+        history: [
+          { ...row(id(file), "assistant"), completedReply },
+          {
+            ...row("", "assistant"),
+            turnReview: { ...completedReply, count: 2, uncertain: false },
+          },
+        ],
+      };
+    };
+    twoProjects((command, args) => {
+      if (command === "agent_history_preview") return saved((args as { path: string }).path);
+      if (command === "agent_history") return saved(path);
+      if (command === "agent_state")
+        return { ...state, cwd: "/p/alpha", sessionPath: path, conversationId: id(path) };
+      if (command === "select_project")
+        return new Promise((resolve) => {
+          resume = () => {
+            path = (args as { sessionPath: string }).sessionPath;
+            resolve(null);
+          };
+        });
+      return undefined;
+    }, "/actions");
+    render(<App />);
+    const actions = () => screen.getByLabelText("Reply actions");
+    await waitFor(() => expect(actions().hasAttribute("inert")).toBe(false));
+    const original = screen.getByText("Share review");
+    for (const [title, text] of [
+      ["Alpha two", "root-a2"],
+      ["Alpha one", "root-a1"],
+    ]) {
+      fireEvent.click(sidebarRow(title));
+      await screen.findByText(text);
+      const group = actions();
+      expect(group.hasAttribute("inert")).toBe(true);
+      const buttons = [...group.querySelectorAll("button")];
+      expect(buttons.map((b) => b.textContent)).toEqual([
+        "Review 2 files",
+        "Share review",
+        "Ask Ken",
+      ]);
+      expect(screen.getAllByText("Review 2 files")).toHaveLength(1);
+      await act(async () => resume());
+      await waitFor(() => expect(actions().hasAttribute("inert")).toBe(false));
+      expect(actions()).toBe(group);
+      buttons.forEach((button) => expect(group.contains(button)).toBe(true));
+    }
+    expect(screen.getByText("Share review")).toBe(original);
+  });
+
   it("traverses confirmed visits, leaves a failed move in place and branches after Back", async () => {
     let path = "/s/a1.jsonl";
     let reject = false;
@@ -1654,7 +1733,7 @@ describe("while a session switch lands", () => {
     [false, 12, false],
     [false, 12, true],
   ] as const)(
-    "keeps the folder's Git controls mounted during a session switch (open: %s, changes: %i, history pending: %s)",
+    "keeps the Git key available without carrying the previous session's panel (open: %s, changes: %i, history pending: %s)",
     async (open, count, historyPending) => {
       const current = {
         ...state,
@@ -1698,15 +1777,22 @@ describe("while a session switch lands", () => {
       fireEvent.click(sidebarRow("Alpha two"));
       await waitFor(() => expect(finish).toBeTypeOf("function"));
       expect(head()).toEqual({ folder: "alpha", title: "Alpha two" });
-      expect(control.isConnected).toBe(true);
-      expect(control.closest("[inert]")).not.toBeNull();
-      if (count) expect(control.querySelector(".well")?.textContent).toBe("12");
-      if (open) expect(control.getAttribute("aria-selected")).toBe("true");
+      const destination = open ? screen.getByRole("button", { name: "Changes" }) : control;
+      if (open) expect(control.isConnected).toBe(false);
+      expect(destination.isConnected).toBe(true);
+      expect(destination.closest("[inert]")).not.toBeNull();
+      expect(document.querySelector(".studio-aside[data-open]")).toBeNull();
+      if (count) expect(destination.querySelector(".well")?.textContent).toBe("12");
       await act(async () => finish());
-      await waitFor(() => expect(control.closest("[inert]")).toBeNull());
-      expect(control.isConnected).toBe(true);
-      if (count) expect(control.getAttribute("aria-label")).toBe("Commit 1 file");
-      if (open) expect(control.getAttribute("aria-selected")).toBe("true");
+      await waitFor(() => expect(destination.closest("[inert]")).toBeNull());
+      expect(destination.isConnected).toBe(true);
+      expect(document.querySelector(".studio-aside[data-open]")).toBeNull();
+      if (count) expect(destination.getAttribute("aria-label")).toBe("Commit 1 file");
+      if (open) {
+        fireEvent.click(destination);
+        expect(screen.getByRole("tab", { name: /Changes/, selected: true })).toBeTruthy();
+        expect(screen.getByRole("tab", { name: "Issues", selected: false })).toBeTruthy();
+      }
     },
   );
 

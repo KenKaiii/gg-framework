@@ -33,7 +33,7 @@ Ken is GG Coder's second agent in a Code window. GG does the building; Ken is a 
 
 ## Asking about one reply
 
-On a completed Code reply, choose **Ask Ken**. Type inside the thread and send. Fold the thread to return to the main response. Ken works independently while GG builds; his answer stays on the original reply. The buttons on proposed prompts still send to GG Coder. Older unanchored @Ken exchanges stay in the main transcript.
+Choose **Ask Ken** below a completed Code reply. GG adds `@Ken` to the start of your draft and focuses the main message box. Type your question and press Enter. Ken gets the selected reply as context and answers in the chat.
 
 ## Ken's working line
 

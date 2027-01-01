@@ -866,8 +866,7 @@ html.pin-grabbing * {
 .srow[data-archived] {
   opacity: 0.55;
 }
-/* A session is one line: its title, then one slot on the right for its status
-   or age; a row away from its project leads with that project's critter. */
+/* Compact rows keep the status beside the title; Recents puts it below. */
 .srow {
   position: relative;
 }
@@ -897,7 +896,7 @@ html.pin-grabbing * {
   width: 11px;
   height: 11px;
 }
-/* The project's critter, for a row listed away from it (Now, Pinned). */
+/* The project's critter on compact rows away from their project. */
 .srow-lead {
   flex: none;
   display: inline-flex;
@@ -966,7 +965,17 @@ html.pin-grabbing * {
   color: var(--heat);
   font-weight: 600;
 }
-/* A worktree session's branch, so it reads apart from the project's own. */
+.srow-location {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.srow-project:has(+ .srow-branch) {
+  flex: none;
+  max-width: 50%;
+}
 .srow-branch {
   flex: 0 1 auto;
   display: inline-flex;
@@ -1420,7 +1429,7 @@ html.pin-grabbing * {
   z-index: 20;
   padding: 0;
   border: 0;
-  background: var(--peek-shade);
+  background: color-mix(in srgb, var(--peek-shade) 60%, transparent);
   color: var(--text);
   opacity: 0;
   pointer-events: none;
@@ -1431,22 +1440,16 @@ html.pin-grabbing * {
   pointer-events: auto;
   transition: opacity var(--dur-slide) var(--ease-expo);
 }
-/* The sidebar comes out from behind the rail, its surface running up under
-   the title row (no strip of chat above it); this clips it there (with room
-   for its shadow), so the rail and the title row never move or get covered. */
+/* The clip's left edge also anchors the wide sidebar's closing animation. */
 .peek-clip {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
+  inset: 0;
   z-index: 21;
-  width: calc(var(--icon-rail) + var(--side-w) + 48px);
   overflow: hidden;
   pointer-events: none;
 }
 .peek-clip[data-rail] {
   left: var(--icon-rail);
-  width: calc(var(--side-w) + 48px);
 }
 /* While it's out, the rail stays in reach above the click-away layer. */
 .studio-win[data-peek] .rail {
@@ -1464,8 +1467,8 @@ html.pin-grabbing * {
   background: var(--panel-solid);
   color: var(--text);
   box-shadow:
-    1px 0 0 var(--hairline),
-    16px 0 32px -24px rgb(0 0 0 / 0.45);
+    0 0 0 1px var(--hairline),
+    var(--shadow-md);
   transform: translateX(calc(-1 * var(--space-6)));
   opacity: 0;
   visibility: hidden;
@@ -1473,6 +1476,20 @@ html.pin-grabbing * {
     transform var(--dur-slide-out) var(--ease-in-out),
     opacity var(--dur-slide-out) var(--ease-in-out),
     visibility 0s linear var(--dur-slide-out);
+}
+.studio-win:not([data-shell-dock]) .peek {
+  inset: var(--title-row) auto var(--space-4) var(--space-4);
+  max-width: calc(100% - 2 * var(--space-4));
+  padding-block: var(--space-4) 0;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+.peek :is(.slist, .play-side) {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.peek-clip[data-rail] :is(.slist, .play-side) {
+  border-left: 0;
 }
 .peek[data-open] {
   transform: none;
@@ -1758,8 +1775,7 @@ html.pin-grabbing * {
 .studio-win[data-overlay-head] > .wtop {
   z-index: 6;
 }
-/* The sidebar's surface runs under the title row while it's out: the row stays
-   on top, and in reach of the pointer (the window drags by it). */
+/* Keep the title row and its sidebar controls above the click-away layer. */
 .studio-win[data-peek] > .wtop {
   position: relative;
   z-index: 23;
@@ -6021,8 +6037,8 @@ textarea.modal-input {
 .studio-win[data-workspace]:not([data-layout="open"]) .open-tabs {
   padding-right: var(--space-8);
 }
-/* Reserve the same slot while a folder's Git action settles. */
-.studio-win[data-workspace] :is(.head-trail, .wtrail) > :is(.git-ship, .git-open) {
+/* The Git key moves between the title row and Changes without resizing. */
+.studio-win[data-workspace] :is(.git-ship, .git-open) {
   flex: none;
   justify-content: center;
   min-width: 84px;
@@ -6031,12 +6047,16 @@ textarea.modal-input {
   padding-inline: var(--space-3);
 }
 @container studio-head (max-width: 560px) {
-  .studio-win[data-workspace] :is(.head-trail, .wtrail) > :is(.git-ship, .git-open) {
+  .studio-win[data-workspace] .git-open {
     min-width: var(--head-key-size);
   }
 }
-.studio-win[data-workspace]
-  :is(#play-projects-key, .head-trail .git-ship, .wtrail .git-ship, .git-open) {
+@media (max-width: 560px) {
+  .studio-win[data-workspace] .git-ship {
+    min-width: var(--head-key-size);
+  }
+}
+.studio-win[data-workspace] :is(#play-projects-key, .git-ship, .git-open) {
   height: var(--head-key-size);
   border-radius: var(--radius-pill);
 }
@@ -6068,9 +6088,8 @@ textarea.modal-input {
   .studio-win[data-workspace] .wtrail:has(.git-ship) {
     gap: var(--space-2);
   }
-  .studio-win[data-workspace] .wtrail #changes-key.git-ship {
+  .studio-win[data-workspace] .git-ship {
     gap: var(--space-1);
-    padding-inline: var(--space-3);
   }
 }
 @container studio-head (max-width: 340px) {
@@ -6283,12 +6302,47 @@ textarea.modal-input {
 .srow .t > .xfade {
   display: block;
 }
-.srow:has(.srow-caption) {
+.srow:not(.srow-recent):has(.srow-caption) {
   height: 44px;
 }
 .srow-caption {
   color: var(--text-secondary);
   font-size: var(--fs-sm);
+  font-weight: 400;
+}
+/* Branch and status updates never take width from the title. */
+.srow-recent {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--space-1);
+  height: 46px;
+}
+.srow-recent .t {
+  flex: none;
+  font-weight: 500;
+}
+.srow-recent .srow-end {
+  max-width: none;
+  height: var(--space-8);
+}
+.srow-recent .srow-slot {
+  min-width: 4.5ch;
+  justify-content: flex-end;
+}
+/* Keep the dust behind a full row of small type quieter than a single label. */
+.srow-recent > canvas.dust {
+  opacity: 0.3;
+}
+.srow-recent:is(:hover, [aria-current], [data-marked]) .srow-end {
+  color: var(--text-secondary);
+}
+.srow-recent[data-state="bad"] .srow-mark .g {
+  color: var(--error);
+}
+.srow-recent[data-state="bad"] .srow-status {
+  color: var(--text-secondary);
+  font-weight: 600;
 }
 .head-branch.key {
   height: var(--head-key-size);
@@ -6299,18 +6353,13 @@ textarea.modal-input {
 .head-branch .ui-icon {
   flex: none;
 }
-.head-lines {
-  font-variant-numeric: tabular-nums;
-}
 @container studio-head (max-width: 700px) {
-  .head-branch .trunc,
-  .head-lines {
+  .head-branch .trunc {
     display: none;
   }
 }
 @media (max-width: 700px) {
-  .head-branch .trunc,
-  .head-lines {
+  .head-branch .trunc {
     display: none;
   }
 }

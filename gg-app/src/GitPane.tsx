@@ -281,10 +281,9 @@ export function GitPane({
         {section === "changes" &&
           (failed ? (
             <p className="sp-empty">Couldn&apos;t read this project&apos;s git status.</p>
-          ) : !data ? (
-            <RowsSkeleton label="Reading git status…" />
           ) : (
             <GitReviewPane
+              pending={pending || !data}
               shareId={shareId}
               key={`${checkout}:${review?.runId ?? ""}:${reviewOpen}`}
               turn={review}
@@ -292,7 +291,13 @@ export function GitPane({
               running={running}
               onSend={onNotes}
             >
-              {(openFile) => <ChangesList files={data.changes} onFile={openFile} />}
+              {(openFile) =>
+                data ? (
+                  <ChangesList files={data.changes} onFile={openFile} />
+                ) : (
+                  <RowsSkeleton label="Reading git status…" />
+                )
+              }
             </GitReviewPane>
           ))}
         {section === "branches" && (
