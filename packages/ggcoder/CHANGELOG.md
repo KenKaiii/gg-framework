@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 8.9.0
+
+### Minor Changes
+
+- Let Commit use staged edits when present or all working changes otherwise, and verify the snapshot and destination before shipping.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.9.0
+- @kenkaiiii/gg-agent@8.9.0
+- @kenkaiiii/gg-core@8.9.0
+- @kenkaiiii/gg-engine@8.9.0
+- @kenkaiiii/gg-protocol@8.9.0
+
 ## 8.8.0
 
 ### Minor Changes
