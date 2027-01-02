@@ -1377,7 +1377,7 @@ dependencies = [
 
 [[package]]
 name = "gg-app"
-version = "0.170.0"
+version = "0.171.0"
 dependencies = [
  "base64 0.23.1",
  "block2",

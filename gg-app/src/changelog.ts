@@ -22,6 +22,15 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.171.0",
+    date: "2027-01-03",
+    items: [
+      "I made long chats open faster by bringing back your latest `20 turns` first. Scroll up or pick `Load earlier prompts` in `Jump to a prompt` to go further back. You can switch chats and come right back to the line you were reading.",
+      "I fixed the sidebar so a finished run goes straight from `Working` to `Done`, even if you switched windows. No more seeing `Stopped` when GG finished the job.",
+      "I brought the soft blur back behind your chat on `Live` wallpapers. Try switching scenes midstream. The picture fades smoothly instead of flashing.",
+    ],
+  },
+  {
     version: "0.170.0",
     date: "2027-01-02",
     items: [
