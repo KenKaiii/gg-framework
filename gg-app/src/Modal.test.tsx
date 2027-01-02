@@ -1,40 +1,98 @@
 // @vitest-environment jsdom
+import { holdModalExit } from "./modal-exit.test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
 import { withViewTransition } from "./view-transition";
 
 vi.mock("./agent", () => ({ openUrl: vi.fn() }));
-vi.mock("./view-transition", () => ({
-  withViewTransition: vi.fn((update: () => void) => update()),
-}));
+vi.mock("./view-transition", { spy: true });
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("Modal", () => {
   it.each(["Escape", "Close", "Cancel", "backdrop"])(
     "uses one dismissal transition for %s",
-    (path) => {
+    async (path) => {
       const onClose = vi.fn();
       render(
         <Modal title="Evidence" onClose={onClose}>
           <ModalDismissButton onClick={onClose}>Cancel</ModalDismissButton>
         </Modal>,
       );
+      const panel = screen.getByRole("dialog");
+      const { animations, finish } = holdModalExit(panel);
       if (path === "Escape") fireEvent.keyDown(document, { key: "Escape" });
       else if (path === "backdrop") {
         const backdrop = document.querySelector(".modal-backdrop");
         if (!backdrop) throw new Error("Missing backdrop");
         fireEvent.mouseDown(backdrop);
       } else fireEvent.click(screen.getByRole("button", { name: path }));
+      fireEvent.keyDown(document, { key: "Escape" });
+      fireEvent.mouseDown(panel.parentElement!);
+      expect(animations).toHaveBeenCalledOnce();
+      expect(withViewTransition).not.toHaveBeenCalled();
+      expect(panel.inert).toBe(true);
+      expect(panel.parentElement?.hasAttribute("data-exiting")).toBe(true);
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => finish());
       expect(onClose).toHaveBeenCalledOnce();
-      expect(withViewTransition).toHaveBeenCalledOnce();
     },
   );
+
+  it("dismisses only the top dialog, even on repeated Escape during its fade", async () => {
+    const parent = vi.fn();
+    const child = vi.fn();
+    render(
+      <>
+        <Modal title="Parent" onClose={parent}>
+          First
+        </Modal>
+        <Modal title="Child" onClose={child}>
+          Second
+        </Modal>
+      </>,
+    );
+    const { cancel } = holdModalExit(screen.getByRole("dialog", { name: "Child" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.keyDown(document, { key: "Escape" });
+    await act(async () => cancel());
+    expect(child).toHaveBeenCalledOnce();
+    expect(parent).not.toHaveBeenCalled();
+  });
+
+  it("does not run a stale dismissal if navigation already removed the dialog", async () => {
+    const remove = vi.fn();
+    const { unmount } = render(
+      <Modal title="Preview" onClose={remove}>
+        First
+      </Modal>,
+    );
+    const { finish } = holdModalExit(screen.getByRole("dialog"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    unmount();
+    await act(async () => finish());
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("skips the wait for reduced motion", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const remove = vi.fn();
+    render(
+      <Modal title="Preview" onClose={remove}>
+        First
+      </Modal>,
+    );
+    const { animations } = holdModalExit(screen.getByRole("dialog"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(animations).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledOnce();
+  });
 
   it("exposes dialog semantics, closes on Escape, and returns focus", () => {
     const onClose = vi.fn();

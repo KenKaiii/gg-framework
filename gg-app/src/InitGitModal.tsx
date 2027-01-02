@@ -102,7 +102,7 @@ export function InitGitModal({ defaultName, onClose, onInitialize }: Props): Rea
           wide
           value={name}
           placeholder="my-project"
-          autoFocus
+          data-modal-initial-focus
           aria-describedby={showSlug ? slugHintId : undefined}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {

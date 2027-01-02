@@ -39,7 +39,7 @@ General opens first. Changes save right away except in the backgrounds and theme
 ### Effects
 
 - **Sound**: a switch for all of the app's sound effects, including a low, soft click for buttons and sessions, a warm chord when GG finishes a turn, and a pick-up, a light tick for each place passed and a soft set-down when you drag a section, project, pinned row or Play channel into a new place. It is on by default. Turning it back on plays a click to confirm.
-- **Home animation**: turns Yaa’s gestures and the dissolving headings on or off across start pages. It is on by default.
+- **Home animation**: turns motion on or off for Yaa and the heading on GG Home. It is on by default.
 - Both choices are kept on this computer and last after a restart.
 
 ### Power
@@ -68,7 +68,7 @@ General opens first. Changes save right away except in the backgrounds and theme
 - The second line shows the tool version when available, or a short sign-in method. Click **Connect** or the **Manage** chevron on a connected row to open account settings.
 - **Show in model picker** is on by default. Turn it off to hide that provider’s models in every window on this computer without disconnecting, losing stars or changing active sessions. Turn it back on here to restore them.
 - **Refresh providers and check for updates** checks connections, GG’s compatible Claude Code build and the Ollama client. **Install** or **Update** on Anthropic downloads and verifies GG’s own copy. Newer compatible versions come with GG Coder updates in **General**. Ollama’s download or update button opens its official site; finish there and return to GG for a recheck.
-- **Connect** opens the provider's sign-in: sign in through your browser, or paste a key into the **Paste your API key** box and click **Connect**.
+- **Connect** opens the provider's sign-in: sign in through your browser, or paste a key into the **Paste your API key** box and click **Connect**. Press Esc or click **Close** to return to the provider list.
 - In **Manage**, **Replace** or **Replace key** swaps in a new key or sign-in and **Disconnect** removes it. With both methods connected, the bottom button reads **Disconnect both**.
 - **On your machine** shows the Ollama client status and **Local models** (**Set up**) and **Hugging Face** (**Connect** or **Manage**, plus **Browse**). They set up models that run on your own computer.
 - You need at least one connected provider (or a local model) before you can start a session.

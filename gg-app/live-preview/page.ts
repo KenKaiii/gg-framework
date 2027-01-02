@@ -5,6 +5,7 @@
 // of GG Coder's own preview panel it only picks: the app has the chat.
 import {
   APP_ORIGINS,
+  chatShortcut,
   parseAppMessage,
   parseFrameMessage,
   type AppToPage,
@@ -262,14 +263,18 @@ function mount(frameOrigin: string): void {
 
   const post = (msg: PageToFrame) => iframe.contentWindow?.postMessage(msg, frameOrigin);
   const viewport = () => ({ width: innerWidth, height: innerHeight });
-  // The chat sits in the iframe's bottom-right corner (frame/live.css .lp-root).
-  let chatSize = { width: 0, height: 0 };
+  let chatSize: { width: number; height: number; left?: number; top?: number } = {
+    width: 0,
+    height: 0,
+  };
   const clipToChat = () => {
     const w = host.clientWidth;
     const h = host.clientHeight;
-    const left = Math.max(0, w - Math.ceil(chatSize.width));
-    const top = Math.max(0, h - Math.ceil(chatSize.height));
-    iframe.style.clipPath = `inset(${top}px 0px 0px ${left}px)`;
+    const left = chatSize.left ?? Math.max(0, w - chatSize.width);
+    const top = chatSize.top ?? Math.max(0, h - chatSize.height);
+    const right = Math.max(0, w - left - chatSize.width);
+    const bottom = Math.max(0, h - top - chatSize.height);
+    iframe.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px)`;
   };
 
   const picker = createEmbeddedPicker((msg) => {
@@ -298,6 +303,26 @@ function mount(frameOrigin: string): void {
         break;
     }
   }, host);
+  const hideChat = (hidden: boolean) => {
+    // WebKit keeps routing keys to a hidden iframe if only the frame's body had focus.
+    if (hidden && document.activeElement === host) {
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+      host.blur();
+    }
+    iframe.style.visibility = hidden ? "hidden" : "";
+    picker.setHidden(hidden);
+  };
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (!chatShortcut(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      hideChat(!host.inert);
+    },
+    true,
+  );
   watchPageUrl(picker.checkUrl);
   addEventListener("resize", () => {
     clipToChat();
@@ -316,8 +341,11 @@ function mount(frameOrigin: string): void {
       case "gg-live:ready":
         hello();
         break;
+      case "gg-live:hide":
+        hideChat(true);
+        break;
       case "gg-live:size":
-        chatSize = { width: msg.width, height: msg.height };
+        chatSize = msg;
         clipToChat();
         break;
       case "gg-live:picking":
@@ -372,6 +400,7 @@ export function markTarget(pin: MarkPin): Element | null {
 }
 
 export interface EmbeddedPicker {
+  setHidden: (hidden: boolean) => void;
   receive: (msg: AppToPage) => void;
   /** Tell the app when client-side navigation moved the page. */
   checkUrl: () => void;
@@ -524,7 +553,7 @@ export function createEmbeddedPicker(
     document.addEventListener(
       "contextmenu",
       (e) => {
-        if (e.shiftKey || !pickable(e.target)) return;
+        if (host.inert || e.shiftKey || !pickable(e.target)) return;
         e.preventDefault();
         start = null;
         choose(e.target, { x: e.clientX, y: e.clientY });
@@ -669,6 +698,12 @@ export function createEmbeddedPicker(
     post({ type: "gg-embed:url", url: location.href, title: document.title.slice(0, 120) });
   let lastUrl = location.href;
   return {
+    setHidden(hidden) {
+      if (!host) return;
+      host.inert = hidden;
+      if (hidden) setPicking(false);
+      marksHost.style.setProperty("visibility", hidden ? "hidden" : "", "important");
+    },
     receive(msg) {
       switch (msg.type) {
         case "gg-embed:hello":
@@ -677,7 +712,7 @@ export function createEmbeddedPicker(
           sendUrl();
           break;
         case "gg-embed:picking":
-          setPicking(msg.on, true);
+          setPicking(msg.on && !host?.inert, true);
           break;
         case "gg-embed:marks":
           view = { ...msg };

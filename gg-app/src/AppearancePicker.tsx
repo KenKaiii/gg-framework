@@ -28,6 +28,7 @@ import {
 import { ShowAppearanceContext } from "./AppearanceButton";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
+import { exitModal } from "./modal-exit";
 import { ModalDismissButton } from "./modal-embed";
 import { appZoom, placePopover } from "./popover";
 import { Pill } from "./settings-ui";
@@ -213,7 +214,7 @@ function AppearancePicker({
       });
     }
     if (scheme !== initial.scheme) setColorSchemePref(scheme);
-    onClose();
+    exitModal(dialogRef.current, onClose);
   };
   return (
     <Modal
@@ -229,7 +230,6 @@ function AppearancePicker({
         }
         apply();
       }}
-      animateDismiss={false}
     >
       <div className="look-switch" role="group" aria-label="Customize">
         <button
@@ -344,9 +344,7 @@ function AppearancePicker({
             <Icon name={look.motion ? "pause" : "play"} size={12} />
           </Pill>
         )}
-        <ModalDismissButton onClick={onClose} animateDismiss={false}>
-          Cancel
-        </ModalDismissButton>
+        <ModalDismissButton onClick={onClose}>Cancel</ModalDismissButton>
         <Pill primary onClick={apply}>
           Apply
         </Pill>

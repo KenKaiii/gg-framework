@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { holdModalExit } from "./modal-exit.test-support";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
@@ -74,6 +75,43 @@ it("identifies an existing key as Manage and keeps replacement separate from dis
   expect(replace.hasAttribute("disabled")).toBe(true);
   fireEvent.change(screen.getByLabelText("MiniMax API key"), { target: { value: "test-value" } });
   expect(replace.hasAttribute("disabled")).toBe(false);
+});
+
+describe("ProviderLoginModal dismissal", () => {
+  it.each(["Escape", "backdrop", "corner", "footer", "connect"])(
+    "keeps the form until its local exit ends via %s",
+    async (action) => {
+      const onClose = vi.fn();
+      const props = { provider: OPENROUTER, onClose, onChanged: vi.fn() };
+      const { rerender } = render(<ProviderLoginModal {...props} />);
+      const panel = screen.getByRole("dialog");
+      const { animations, finish } = holdModalExit(panel);
+      const backdrop = panel.parentElement!;
+      if (action === "Escape") fireEvent.keyDown(document, { key: "Escape" });
+      else if (action === "backdrop") fireEvent.mouseDown(backdrop);
+      else if (action === "connect") {
+        authApiKeyMock.mockResolvedValueOnce(undefined);
+        fireEvent.change(screen.getByPlaceholderText("Paste your API key"), {
+          target: { value: "fixture" },
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByText("Connect"));
+        });
+        rerender(<ProviderLoginModal {...props} provider={{ ...OPENROUTER, connected: true }} />);
+        expect(panel.querySelector(".modal-title")?.textContent).toContain("Connect OpenRouter");
+      } else
+        fireEvent.click(
+          screen.getAllByRole("button", { name: "Close" })[action === "corner" ? 0 : 1]!,
+        );
+      expect(panel.inert).toBe(true);
+      expect(backdrop.hasAttribute("data-exiting")).toBe(true);
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(animations).toHaveBeenCalledOnce();
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => finish());
+      expect(onClose).toHaveBeenCalledOnce();
+    },
+  );
 });
 
 describe("ProviderLoginModal — custom base URL", () => {

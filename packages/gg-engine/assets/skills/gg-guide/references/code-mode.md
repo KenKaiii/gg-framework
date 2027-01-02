@@ -36,12 +36,12 @@
 - Moving around the transcript
 - Common questions
 
-A Code-mode window is one session on one project folder. You type in the composer at the bottom. GG works in the transcript above it, and the deck holds the tools. When you switch sessions, the draft, placeholder and footer follow the session you picked. The model and reasoning level can appear from the saved session before its transcript finishes loading. You can type while it opens. Reply actions appear with their saved replies and, like Send, Stop and the footer controls, wait until the session is ready.
+A Code-mode window is one session on one project folder. The composer starts in the middle below a short greeting, then moves to the bottom with your first message. GG works in the transcript above it, and the deck holds the tools. When you switch sessions, the draft, placeholder and footer follow the session you picked. The model and reasoning level can appear from the saved session before its transcript finishes loading. You can type while it opens. Reply actions appear with their saved replies and, like Send, Stop and the footer controls, wait until the session is ready.
 
 ## The composer
 
 - Enter sends. Shift+Enter adds a new line.
-- In a new session, the project suggestions above the message box fade out when a long draft needs the space. Shorten or clear the draft to bring them back.
+- In a new session, the project suggestions below the message box disappear when a long draft needs the space. Shorten or clear the draft to bring them back.
 - The placeholder reads **Ask anything, @ to mention, / for commands**. Start a message with `!` to run a command yourself, or with `@Ken` for a second opinion.
 - Up and Down in an empty composer bring back prompts you sent earlier. In a multi-line draft they move the cursor as usual.
 - Esc stops the current run (or Ken) when no menu is open. With a menu open, Esc closes it and keeps your text.
@@ -121,7 +121,8 @@ A Code-mode window is one session on one project folder. You type in the compose
 - Click **Live preview** in the **More** panel (the ⋯ key on the bottom bar). GG finds this project's running dev server, whether GG started it or you ran it in your own terminal, opens the app in your normal browser and puts its chat at the bottom of the page. Nothing to install. The key says **On** while the preview runs.
 - If no dev server is running for the project, click **Start dev server**: GG starts it in the background and opens the preview. **Other address** lets you type one instead, for example `localhost:3000`. https dev servers aren't supported yet.
 - Each window previews only its own project, so several projects can each have a preview open at once. When a project runs more than one server, such as a site and its API, GG picks the one that serves a web page.
-- On the page, click the pointer key next to the message box, then click any element, or just right-click it (Shift+right-click keeps the browser's menu). Your message goes to GG with that element. Esc drops the picked element and lets you pick another; Esc again leaves pick mode. The minus key tucks the chat away.
+- In the browser chat, click Pick element, then click an element or drag over a region. Right-click also marks an element (Shift+right-click keeps the browser's menu). Esc leaves pick mode. Add notes or remove marks before sending.
+- Drag the chat by its title bar or use its ⋯ menu to move it to a corner. The minus key minimises it to a button you can also drag. Click the button to reopen. Choose Hide until reload in ⋯ to hide both the chat and button. Press Alt+Shift+G (Option+Shift+G on Mac) to hide or bring it back without reloading.
 - The preview has its own chat, separate from the window's conversation. The panel shows the link with **Open** and **Stop**. Closing the window stops it.
 - You can also just ask GG to open the live preview.
 - The preview runs on its own port, so sign-in redirects and saved browser data from your dev server's port don't carry over.

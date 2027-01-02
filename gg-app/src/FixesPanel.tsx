@@ -3,6 +3,7 @@ import "./FeatureMap.css";
 import type { FixAllControlAction, FixAllState } from "./agent";
 import { FixAllBox, FixAllBoxLine, FixAllReason } from "./FixAllDialog";
 import { Modal } from "./Modal";
+import { modalDismissHandler } from "./modal-exit";
 import {
   LOOK_SHOWN,
   PAUSING,
@@ -161,7 +162,7 @@ export function FixesPanel({ state, onControl, onClose, onOpen }: Props): React.
 
   const key = (
     label: string,
-    onClick: () => void,
+    onClick: React.MouseEventHandler<HTMLButtonElement>,
     opts: { primary?: boolean; disabled?: boolean } = {},
   ) => (
     <button
@@ -213,7 +214,7 @@ export function FixesPanel({ state, onControl, onClose, onOpen }: Props): React.
         {refusal && <FixAllReason reason={refusal} tone="bad" alert />}
       </div>
       <div className="fixes-box-actions">
-        {key("Close", onClose)}
+        {key("Close", modalDismissHandler(onClose))}
         {/* While the run's session is live: watch it work in its own folder. */}
         {onOpen &&
           watch &&

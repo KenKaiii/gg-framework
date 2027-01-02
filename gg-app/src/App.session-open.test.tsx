@@ -108,6 +108,28 @@ function sessionEvents(): Parameters<typeof agent.subscribe>[0] {
 }
 
 describe("opening a session", () => {
+  it("docks the same composer after the first message without showing the Code slogan", async () => {
+    openSession();
+    const { container } = render(<App />);
+    const input = await screen.findByRole("combobox");
+    await waitFor(() => expect(input.closest(".dock[data-session-start]")).toBeTruthy());
+    expect(container.querySelector(".session-dunes")).toBeNull();
+    expect(container.querySelector(".hero, .yaa")).toBeNull();
+    const greeting = container.querySelector(".dock > .start-greeting")?.textContent;
+    expect(greeting).toBeTruthy();
+    const deck = input.closest(".deck[data-start-entrance]");
+    expect(deck).toBeTruthy();
+    fireEvent.change(input, { target: { value: "Check this project" } });
+    expect(container.querySelector(".start-greeting")?.textContent).toBe(greeting);
+    fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByText("Check this project", { selector: ".user-msg" });
+    expect(screen.getByRole("combobox")).toBe(input);
+    expect(input.closest(".deck[data-start-entrance]")).toBe(deck);
+    expect(
+      container.querySelector("[data-session-start], .session-dunes, .start-greeting"),
+    ).toBeNull();
+  });
+
   it("restores suggestions when a taller window fits the draft without rewrapping", async () => {
     let resizeViewport!: () => void;
     vi.stubGlobal("innerHeight", 700);

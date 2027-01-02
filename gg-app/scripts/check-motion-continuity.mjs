@@ -318,6 +318,10 @@ async function fallbackChecks(page, url, traces) {
     const opener = page.getByRole("button", { name: "Open fixture dialog" });
     await opener.focus();
     await opener.press("Enter");
+    if (mode === "missing-apis")
+      await page.locator(".modal").evaluate((el) => {
+        el.getAnimations = undefined;
+      });
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.equal(await page.getByRole("dialog").count(), 0);
     assert(await opener.evaluate((el) => el === document.activeElement));
@@ -803,9 +807,11 @@ try {
           await page.evaluate(() => {
             window.motionExits = [];
             document.addEventListener("animationstart", (event) => {
+              const dialog = event.target.matches?.(".modal-backdrop[data-exiting] > .modal");
+              const menu = event.target.matches?.(".floating-surface[data-live-exit] > *");
               if (
-                !event.target.matches?.(".floating-surface[data-live-exit] > *") ||
-                !["pop-out", "menu-sink"].includes(event.animationName)
+                !(dialog && event.animationName === "surface-out") &&
+                !(menu && ["pop-out", "menu-sink"].includes(event.animationName))
               )
                 return;
               const animations = document.getAnimations();
@@ -814,6 +820,12 @@ try {
               );
               window.motionExits.push({
                 exits: local.length,
+                liveDialog: dialog && event.target.inert,
+                scrim: animations.some(
+                  (a) =>
+                    a.animationName === "scrim-out" &&
+                    a.effect?.target === event.target.parentElement,
+                ),
                 roots: animations.filter((a) => a.effect?.pseudoElement?.includes("(root)")).length,
                 timing: local.map((a) => a.effect.getTiming().duration),
                 frames: local.map((a) => a.effect.getKeyframes()),
@@ -827,7 +839,7 @@ try {
                     .getAnimations()
                     .filter((a) => a.effect?.pseudoElement?.includes("view-transition"));
                   // Menus shrink back toward their trigger (pop-out), the composer's
-                  // menus sink (menu-sink); dialogs fade (surface-out).
+                  // menus sink (menu-sink); other floating surfaces fade (surface-out).
                   const exits = animations.filter((a) =>
                     ["surface-out", "pop-out", "menu-sink"].includes(a.animationName),
                   );
@@ -915,6 +927,7 @@ try {
             );
           }
           for (const method of ["Cancel", "Close", "Escape", "backdrop"]) {
+            const count = await page.evaluate(() => window.motionExits.length);
             // WebKit mousedown clears even a previously focused button.
             // Open by keyboard to test focus return; dismiss by pointer/key.
             await page.getByRole("button", { name: "Open fixture dialog" }).focus();
@@ -939,12 +952,13 @@ try {
               true,
               "Dismissal restores focus",
             );
-            if (
-              !record &&
-              (await page.evaluate(() => typeof document.startViewTransition === "function"))
-            ) {
-              const exit = await page.evaluate(() => window.motionExits.at(-1));
+            if (!record) {
+              const played = await page.evaluate((i) => window.motionExits.slice(i), count);
+              assert.equal(played.length, 1, `Dialog ${method} plays exactly one local exit`);
+              const [exit] = played;
               assert.equal(exit.exits, 1, `Dialog ${method} retains a visual exit`);
+              assert(exit.liveDialog && exit.scrim, `Dialog ${method} fades with its backdrop`);
+              assert.equal(exit.roots, 0, `Dialog ${method} leaves the window live`);
             }
           }
           await page.locator(".app").evaluate((el) => {

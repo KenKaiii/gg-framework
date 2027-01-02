@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FixAllPreview, FixAllState } from "./agent";
 import { Modal } from "./Modal";
+import { exitModal } from "./modal-exit";
 import { StatusGlyph } from "./StatusGlyph";
 import { useBoxClock } from "./fix-all-clock";
 import {
@@ -25,6 +26,7 @@ export function FixAllDialog({
   fixAll: FixAll;
   onClose: () => void;
 }): React.ReactElement {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [starting, setStarting] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const { state, reload } = fixAll;
@@ -42,7 +44,7 @@ export function FixAllDialog({
       state.branch !== null &&
       (state.status === "running" || state.status === "paused" || state.status === "gate")
     ) {
-      onClose();
+      exitModal(dialogRef.current, onClose);
     }
   }, [starting, state, onClose]);
 
@@ -77,17 +79,25 @@ export function FixAllDialog({
 
   // Cancel after Start stops the start too: nothing has changed until the branch exists.
   // Closing after a refused start clears it too, so nothing of it lingers.
+  const hide = (): void => exitModal(dialogRef.current, onClose);
   const cancel = (): void => {
+    if (dialogRef.current?.inert) return;
     const failedStart = state?.status === "stopped" && state.branch === null;
     if (starting || (refusal !== null && failedStart)) void fixAll.control("stop");
-    onClose();
+    hide();
   };
   // Clicking away or Escape after Start only hides the dialog: the start goes on, and the
   // activity bar's Fixes key brings its progress back.
-  const dismiss = (): void => (starting ? onClose() : cancel());
+  const dismiss = (): void => (starting ? hide() : cancel());
 
   return (
-    <Modal title="Fix all" onClose={dismiss} className="fixes-modal fixes-confirm">
+    <Modal
+      title="Fix all"
+      onClose={dismiss}
+      dialogRef={dialogRef}
+      animateDismiss={false}
+      className="fixes-modal fixes-confirm"
+    >
       <div className="fixes-modal-body">
         {preview ? (
           <>
@@ -157,7 +167,7 @@ export function FixAllDialog({
             type="button"
             className="key primary"
             title="Keep going in the background. The Fixes key under the chat brings it back."
-            onClick={onClose}
+            onClick={hide}
           >
             Hide
           </button>

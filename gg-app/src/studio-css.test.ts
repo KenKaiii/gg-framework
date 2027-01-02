@@ -184,14 +184,37 @@ describe("Studio window", () => {
     expect(bar).toMatch(/--bar-pad-y:\s*calc\(var\(--space-6\) \+ 3px\)/);
   });
 
-  it("bounds the new session to the viewport even when its dock grows", () => {
-    const page = ruleBody(studioCss, ".transcript > .home2");
-    expect(page).toMatch(/^\s*height:\s*100%/m);
-    expect(page).toMatch(/overflow:\s*clip/);
-    expect(page).toContain("padding-bottom: var(--dock-h, 0px)");
-    expect(ruleBody(studioCss, ".studio-main .transcript:has(> .home2)")).toContain(
-      "padding-bottom: 0",
+  it("places project templates below the centered button, not in the empty first row", () => {
+    expect(ruleBody(studioCss, ".mode-start-actions .start-deck")).toContain("grid-row: 2");
+    expect(ruleBody(studioCss, ".mode-start-actions .start-deck + .bottom")).toContain(
+      "grid-row: 3",
     );
+  });
+
+  it("starts the composer and project action before revealing prompt templates", () => {
+    const controls =
+      ".studio-main > .dock > .deck[data-start-entrance],\n.mode-start-actions > .start-greeting ~ :not(.bottom)";
+    const templates = ":is(.dock[data-session-start], .mode-start-actions) > .bottom";
+    expect(ruleBody(appCss, controls)).toContain(
+      "animation: dissolve-in var(--dur-enter) var(--ease-out) backwards;",
+    );
+    expect(ruleBody(appCss, templates)).toContain(
+      "animation: fade-in var(--dur-enter) var(--ease-out) 80ms backwards;",
+    );
+  });
+
+  it("spaces wrapped prompt templates equally across and down", () => {
+    expect(ruleBody(studioCss, ".sugg")).toMatch(/gap:\s*var\(--space-5\);/);
+  });
+
+  it("bounds the new session to the viewport even when its dock grows", () => {
+    const start = ruleBody(studioCss, ".studio-main > .dock[data-session-start]");
+    expect(start).toContain("min-height: min(calc(100% - var(--title-row)), calc(50% + 78px))");
+    expect(start).not.toContain("--dock-h");
+    expect(ruleBody(studioCss, ".dock[data-session-start] > .bottom[inert]")).toContain(
+      "display: none",
+    );
+    expect(studioCss).not.toContain(".transcript > .home2");
   });
 
   it("keeps a full lane between time markers and images, queued or sent", () => {
@@ -249,6 +272,16 @@ describe("Studio window", () => {
     const focus = ruleBody(studioCss, `${selector}:focus-within`);
     expect(focus).toContain("outline: 1px solid var(--border-strong)");
     expect(focus).toContain("outline-offset: -1px");
+  });
+
+  it("aligns sidebar notices with the heading or the first session row, even when wrapped", () => {
+    const standalone = ruleBody(studioCss, ".side-scroll > .side-note");
+    expect(standalone).toContain("margin-top: var(--space-8)");
+    expect(standalone).toContain("padding-block: calc((var(--space-12) - 1lh) / 2)");
+    expect(ruleBody(studioCss, ".side-block .side-note")).toContain(
+      "padding-block: calc((30px - 1lh) / 2)",
+    );
+    expect(ruleBody(studioCss, ".side-note")).toContain("overflow-wrap: anywhere");
   });
 
   it("keeps sidebar rows the same width across modes without disabling scrolling", () => {

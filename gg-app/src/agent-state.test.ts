@@ -49,7 +49,9 @@ describe("getState bridge", () => {
   });
 
   it("ignores a malformed session-list readout without losing the row", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce({ sessions: [{ id: "a", readout: { model: 42 } }] });
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(1234)
+      .mockResolvedValueOnce({ sessions: [{ id: "a", readout: { model: 42 } }] });
     const { sessions } = await listSessionPage("/project", { limit: 5 });
     expect(sessions[0]?.id).toBe("a");
     expect(sessions[0]?.readout).toBeUndefined();

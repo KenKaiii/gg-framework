@@ -58,6 +58,7 @@ const devUrl = `http://localhost:${dev.address().port}/`;
 
 // ── A stand-in for the preview's session: the routes the frame server maps to ──
 const prompts = [];
+let sessionCount = 0;
 function fakeSession(cwd) {
   const clients = new Set();
   const broadcast = (type, data) => {
@@ -76,7 +77,8 @@ function fakeSession(cwd) {
   const json = (res, body) =>
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
   return {
-    id: "preview-session",
+    id: `preview-session-${++sessionCount}`,
+    isBusy: () => state.running,
     cwd,
     mode: "code",
     clients,
@@ -123,14 +125,17 @@ function fakeSession(cwd) {
   };
 }
 
+const closedTab = Promise.withResolvers();
 const manager = createLivePreviewManager({
   assetsDir: path.join(root, "dist-live-preview"),
   createSession: async (cwd) => fakeSession(cwd),
-  closeSession: async () => {},
+  closeSession: async (id) => closedTab.resolve(id),
+  tabIdleMs: 3000,
   usage: async () => ({ connected: false, windows: [] }),
 });
 const window = {
   id: "window",
+  isBusy: () => false,
   cwd: root,
   mode: "code",
   session: { listBackgroundProcesses: () => [] },
@@ -223,34 +228,34 @@ try {
     1,
     "the pick click doesn't reach the page",
   );
-  await chat.getByText("<h1> Hello preview").waitFor();
+  const heading = chat.getByRole("button", { name: "Show mark 1: <h1> Hello preview" });
+  await heading.waitFor();
   assert.equal(
     await page.evaluate(() => document.documentElement.classList.contains("gg-live-picking")),
     false,
   );
-  step("a click picks the element, shows its chip, and leaves pick mode");
+  step("a click marks the element, shows its note, and leaves pick mode");
 
-  // ── Scroll: the picked outline stays on the element ──
-  const outlineGap = () =>
-    page.evaluate(() => {
-      const o = document.querySelector("gg-live-marks").shadowRoot.querySelector(".outline.picked");
-      const a = o.getBoundingClientRect();
+  // ── Scroll: the numbered pin stays on the point clicked ──
+  const pin = page.locator("gg-live-marks .pin.active");
+  const checkPin = async () => {
+    await pin.waitFor();
+    assert.equal(await pin.textContent(), "1");
+    const gap = await pin.evaluate((mark) => {
+      const a = mark.getBoundingClientRect();
       const b = document.querySelector("h1").getBoundingClientRect();
-      return {
-        on: o.classList.contains("on"),
-        dy: Math.abs(a.top + 6 - b.top),
-        dx: Math.abs(a.left + 6 - b.left),
-      };
+      return Math.max(
+        Math.abs(a.top - b.top - b.height / 2),
+        Math.abs(a.left - b.left - b.width / 2),
+      );
     });
+    assert.ok(gap < 1.5, `pin missed the heading by ${gap}px`);
+  };
   await page.evaluate(() => window.scrollTo(0, 120));
   await page.waitForTimeout(350);
-  let gap = await outlineGap();
-  assert.ok(
-    gap.on && gap.dy < 1.5 && gap.dx < 1.5,
-    `outline follows scroll ${JSON.stringify(gap)}`,
-  );
+  await checkPin();
   await page.evaluate(() => window.scrollTo(0, 0));
-  step("the picked outline follows the element through scrolling");
+  step("the pin follows the element through scrolling");
 
   // ── Minimise and reopen ──
   await chat.getByRole("button", { name: "Minimise GG Coder chat" }).click();
@@ -284,13 +289,29 @@ try {
   );
   step("a modal dialog keeps the chat on top and usable, draft intact");
 
-  // ── Hot update replaces the element: the pick follows it ──
-  await page.evaluate(() => window.__hot());
+  // Marks are in memory. Pick again after reload, then exercise both kinds of replacement.
+  await page.click("h1", { button: "right" });
+  await heading.waitFor();
+  await checkPin();
+  await page.evaluate(() => {
+    const h1 = document.querySelector("h1");
+    h1.replaceWith(h1.cloneNode(true));
+  });
   await page.waitForTimeout(400);
-  gap = await outlineGap();
-  assert.ok(gap.on && gap.dy < 1.5, `outline found the new element ${JSON.stringify(gap)}`);
-  assert.equal(await chat.getByText("not on this page").count(), 0);
-  step("a hot update keeps the pick on the replaced element");
+  await checkPin();
+  await page.evaluate(() => window.__hot());
+  await chat.getByText("Target moved or missing. Remove it and mark again.").waitFor();
+  await pin.waitFor({ state: "detached" });
+  await input.press("Enter");
+  assert.equal(await input.inputValue(), "typed in a dialog");
+  assert.equal(prompts.length, 0);
+  const remove = chat.getByRole("button", { name: "Remove mark 1" });
+  await remove.click();
+  await heading.waitFor({ state: "detached" });
+  await page.click("h1", { button: "right" });
+  await heading.waitFor();
+  await checkPin();
+  step("a replacement keeps the pin, but a moved target blocks sending until marked again");
 
   // ── Paste an image: it stages with a thumbnail and goes out with the prompt ──
   const PNG =
@@ -312,8 +333,12 @@ try {
   const sent = prompts[0];
   assert.equal(sent.text, "Make the heading blue");
   assert.equal(sent.meta.livePreview.url, devUrl, "the agent hears the dev server's address");
-  assert.equal(sent.meta.livePreview.element.tag, "h1");
-  assert.match(sent.meta.livePreview.element.html, /Hello preview/);
+  const { marks } = sent.meta.livePreview;
+  assert.equal(marks.length, 1);
+  assert.equal(marks[0].id, 1);
+  assert.equal(marks[0].url, devUrl);
+  assert.equal(marks[0].element.tag, "h1");
+  assert.match(marks[0].element.html, /Hello preview/);
   assert.deepEqual(
     sent.attachments.map((a) => [a.kind, a.name, a.mediaType, a.data]),
     [["image", "shot.png", "image/png", PNG]],
@@ -326,12 +351,11 @@ try {
   );
   step("sending carries the element, the image and the dev URL; the bubble shows the image");
 
-  // ── Esc drops the pick and goes back to picking; Esc again leaves pick mode ──
-  const isPicking = () =>
-    page.evaluate(() => document.documentElement.classList.contains("gg-live-picking"));
-  const chip = chat.locator(".inputwrap").getByText("<h1> Hello preview");
-  await chip.waitFor();
-  // The chip row animates and the iframe follows a frame late: the composer must not move.
+  await heading.waitFor({ state: "detached" });
+  await chat.getByRole("button", { name: "Revisit last marks" }).click();
+  await heading.waitFor();
+  await checkPin();
+  // Removing a note must not move the composer.
   await chat.locator("textarea").evaluate((ta) => {
     window.__gaps = [];
     const tick = () => {
@@ -340,28 +364,58 @@ try {
     };
     requestAnimationFrame(tick);
   });
-  await chat.locator("textarea").press("Escape");
-  await chip.waitFor({ state: "detached" });
+  await remove.click();
+  await heading.waitFor({ state: "detached" });
+  await pin.waitFor({ state: "detached" });
   const gaps = await chat.locator("textarea").evaluate(async () => {
     while (window.__gaps.length < 40) await new Promise((r) => requestAnimationFrame(r));
     return window.__gaps;
   });
   assert.ok(Math.max(...gaps) - Math.min(...gaps) < 1, `composer moved: ${gaps.join(",")}`);
-  assert.equal(await isPicking(), true, "Esc in the chat keeps pick mode on");
-  await chat.locator("textarea").press("Escape");
-  // The page hears it by postMessage, a moment later.
+  const startPicking = async () => {
+    await chat.getByRole("button", { name: "Pick an element on the page" }).click();
+    await page.waitForFunction(() =>
+      document.documentElement.classList.contains("gg-live-picking"),
+    );
+  };
+  await startPicking();
+  await input.press("Escape");
   await page.waitForFunction(() => !document.documentElement.classList.contains("gg-live-picking"));
-  // The same from the page itself, after a right-click pick.
   await page.click("#list li:first-child", { button: "right" });
-  await chat.locator(".inputwrap").getByText("<li> Latte").waitFor();
-  await page.mouse.click(1200, 40);
-  await page.keyboard.press("Escape");
-
-  await chat.locator(".inputwrap").getByText("<li> Latte").waitFor({ state: "detached" });
-  assert.equal(await isPicking(), true, "Esc on the page keeps pick mode on");
+  const latte = chat.getByRole("button", { name: "Show mark 1: <li> Latte" });
+  await latte.waitFor();
+  await startPicking();
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.documentElement.classList.contains("gg-live-picking"));
-  step("Esc drops the picked element, keeps pick mode on, and the composer holds still");
+  await latte.waitFor();
+  await remove.click();
+  await latte.waitFor({ state: "detached" });
+  step(
+    "Esc in chat or on the page stops picking without discarding notes; removal holds the composer still",
+  );
+
+  const options = chat.getByRole("button", { name: "Chat options" });
+  await options.click();
+  await chat.getByRole("button", { name: "Top left" }).click();
+  // Until the menu exits the frame includes its old position as well as the new corner.
+  const waitForCorner = (x, y) =>
+    page.waitForFunction(
+      ({ src, x, y, w, h }) => {
+        const pos = (0, eval)(`(${src})`)();
+        return pos.x === x && pos.y === y && pos.w === w && pos.h === h;
+      },
+      { src: VISIBLE.toString(), ...box, x, y },
+    );
+  await waitForCorner(0, 0);
+  await options.click();
+  await chat.getByRole("button", { name: "Bottom right" }).click();
+  await waitForCorner(box.x, box.y);
+  await input.press("Alt+Shift+KeyG");
+  await page.waitForFunction(() => document.querySelector("gg-live-preview").inert);
+  await page.keyboard.press("Alt+Shift+KeyG");
+  await input.waitFor();
+  assert.deepEqual(await frameBox(), box);
+  step("chat moves between corners and the shortcut hides and restores it");
 
   // ── The page's own scripts can't reach the agent ──
   const attack = await page.evaluate(async () => {
@@ -446,6 +500,14 @@ try {
   await chat.getByText("Make the heading blue").waitFor();
   await page2.close();
   step("each browser tab has its own chat");
+  const deadline = setTimeout(() => closedTab.reject(new Error("Idle tab not closed")), 10000);
+  try {
+    assert.equal(await closedTab.promise, "preview-session-2");
+    assert.equal(manager.status(window.id).running, true);
+    step("closing an idle tab releases only its session and keeps the preview running");
+  } finally {
+    clearTimeout(deadline);
+  }
 
   // Let the entrance fades settle so the capture shows the resting chat.
   await page.waitForTimeout(800);
