@@ -6,7 +6,10 @@
 import type { AnsweredQuestion } from "@kenkaiiii/gg-protocol";
 import type { ImageContent, TextContent, ToolResultContent, VideoContent } from "@kenkaiiii/gg-ai";
 
-export const ASK_USER_INTERACTIVE_DEADLINE_MS = 5 * 60_000;
+export const ASK_USER_INTERACTIVE_DEADLINE_MS = 30 * 60_000;
+
+/** Play coders work in the background, so a question must not hold up their job for long. */
+export const ASK_USER_PLAY_DEADLINE_MS = 5 * 60_000;
 
 /**
  * Soft deadline when nobody is watching — autopilot (Ken), task run-all
@@ -24,8 +27,9 @@ export const ASK_USER_TIMEOUT_MS = Math.max(
 );
 
 /** Pick the soft deadline for a run, by whether a human is likely watching. */
-export function askSoftDeadlineMs(unattended: boolean): number {
-  return unattended ? ASK_USER_UNATTENDED_DEADLINE_MS : ASK_USER_INTERACTIVE_DEADLINE_MS;
+export function askSoftDeadlineMs(unattended: boolean, play = false): number {
+  if (unattended) return ASK_USER_UNATTENDED_DEADLINE_MS;
+  return play ? ASK_USER_PLAY_DEADLINE_MS : ASK_USER_INTERACTIVE_DEADLINE_MS;
 }
 
 /** One selectable answer. `value` is what the agent gets back; `label` is UI. */
@@ -59,6 +63,7 @@ export interface AskUserRequest {
 
 /** The frame a host broadcasts so its UI can render the band. */
 export interface AskUserPrompt extends AskUserRequest {
+  requestAt?: number;
   id: string;
 }
 
@@ -335,11 +340,15 @@ export function askResultContent(
   return attachments.length > 0 ? [{ type: "text", text }, ...attachments] : text;
 }
 
+const LATE_ANSWER_NOTE =
+  "You asked this earlier and continued on an assumption. If this answer differs, " +
+  "adjust the affected work; if it matches, carry on.";
+
 /**
  * Frame a late answer as a message to the agent. It names the question it
  * answers, because by now the agent has moved on and may have asked others.
  */
-export function formatLateAnswer(late: LateAskAnswer): string {
+export function formatLateAnswer(late: LateAskAnswer, note = LATE_ANSWER_NOTE): string {
   const body = late.prompt.questions
     .map((q) => {
       const answer = late.answers[q.id];
@@ -347,11 +356,7 @@ export function formatLateAnswer(late: LateAskAnswer): string {
       return `Late answer to: ${q.question}\n→ ${text?.trim() ? text.trim() : "(no answer)"}`;
     })
     .join("\n\n");
-  return (
-    `${body}\n\n` +
-    "(You asked this earlier and continued on an assumption. If this answer differs, " +
-    "adjust the affected work; if it matches, carry on.)"
-  );
+  return `${body}\n\n(${note})`;
 }
 
 /** Where a late answer goes: the host's existing user-message queue. */
@@ -371,8 +376,8 @@ export interface LateAnswerSink {
  * a live run drains it at its next steering boundary; an idle session runs it
  * as the next user turn.
  */
-export function deliverLateAnswer(late: LateAskAnswer, sink: LateAnswerSink): void {
-  sink.queueMessage(formatLateAnswer(late));
+export function deliverLateAnswer(late: LateAskAnswer, sink: LateAnswerSink, note?: string): void {
+  sink.queueMessage(formatLateAnswer(late, note));
   sink.onQueued?.();
   if (!sink.isBusy()) sink.startIdleRun();
 }

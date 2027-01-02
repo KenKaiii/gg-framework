@@ -244,6 +244,13 @@
   font-weight: 400;
   line-height: inherit;
 }
+.play-coder[data-mark="ask"] .play-coder-name {
+  flex-shrink: 1;
+}
+.play-coder .play-pv[data-mark="ask"] {
+  flex: none;
+  gap: var(--space-2);
+}
 .play-coder .play-pv .g {
   flex: none;
   width: 11px;
@@ -782,6 +789,7 @@
 
 /* A channel while its projects are being read. */
 .play-view {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1176,13 +1184,6 @@
 .play-tray-h:focus-visible {
   outline: 2px solid var(--bright);
   outline-offset: -2px;
-}
-.play-tray-mark {
-  width: 8px;
-  height: 8px;
-  margin: 0 3px;
-  border-radius: 50%;
-  background: var(--heat);
 }
 .play-tray-ttl {
   font-size: var(--fs-md);

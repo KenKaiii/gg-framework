@@ -5,6 +5,7 @@
 import "../../src/App.css";
 import "../../src/Deck.css";
 import "../../src/Studio.css";
+import "../../src/Play.css";
 import "./live.css";
 import {
   StrictMode,
@@ -31,7 +32,10 @@ import { createLiveTextStore, LiveTextContext } from "../../src/live-text";
 import { createEntranceLifetime } from "../../src/transcript-motion";
 import { INITIAL_ACTIVITY, reduceTaskActivity, type TaskActivity } from "../../src/task-activity";
 import { usePromptEnhance } from "../../src/usePromptEnhance";
-import { glowPlacement, glowStateFor, glowVars } from "../../src/window-glow";
+import { DotCritter } from "../../src/DotCritter";
+import { dotLookFor } from "../../src/CritterMark";
+import { ChatOptions } from "./ChatOptions";
+import { useFloatingChat } from "./useFloatingChat";
 import { StatusGlyph } from "../../src/StatusGlyph";
 import { Icon } from "../../src/Icon";
 import { formatWorkspaceTitle } from "../../src/workspace-title";
@@ -45,15 +49,11 @@ import {
   type ModelOption,
   type SidecarEvent,
 } from "../../src/agent";
-import {
-  attachmentBytes,
-  MAX_ATTACHMENT_BYTES,
-  toWire,
-  type PendingAttachment,
-} from "../../src/attachments";
+import { attachmentBytes, MAX_ATTACHMENT_BYTES, toWire } from "../../src/attachments";
 import { useAttachments } from "../../src/useAttachments";
 import type { DraftEnhancement } from "../../src/PromptEnhancement";
-import { chipName, toDevUrl, type PickedElement } from "../protocol";
+import { usePreviewNotes, noteMeta, noteText } from "../../src/preview-notes";
+import { chatShortcut, previewUrl, chipName, toDevUrl, type PickedElement } from "../protocol";
 import { createParentBridge } from "./bridge";
 import { streamEvents } from "./events";
 import { LIVE_HEADER } from "./shims/invoke";
@@ -208,6 +208,19 @@ function LiveApp() {
 
   // ── The page: its address, viewport and picked element ──
   const [pageUrl, setPageUrl] = useState("");
+  const notes = usePreviewNotes(state?.conversationId ?? state?.sessionPath ?? null, !state);
+  const notesRef = useRef(notes);
+  useLayoutEffect(() => {
+    notesRef.current = notes;
+  });
+  const { revisit, view } = notes;
+  const viewed = useRef<typeof revisit>(null);
+  useEffect(() => {
+    if (!pageUrl) return;
+    const reveal = !!revisit && viewed.current !== revisit;
+    viewed.current = revisit;
+    bridge.post({ type: "gg-live:marks", ...view(pageUrl, reveal) });
+  }, [pageUrl, view, revisit]);
   const [picked, setPicked] = useState<PickedElement | null>(null);
   const [pickMissing, setPickMissing] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -215,7 +228,11 @@ function LiveApp() {
   const focusInput = () =>
     requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   useEffect(() => {
+    let origins: readonly string[] = [];
+    let current = "";
     const off = bridge.onMessage((msg) => {
+      if ("url" in msg && !previewUrl(msg.url, origins)) return;
+      if (msg.type === "gg-live:hello" || msg.type === "gg-live:url") current = msg.url;
       switch (msg.type) {
         case "gg-live:hello":
         case "gg-live:viewport": {
@@ -227,6 +244,15 @@ function LiveApp() {
         }
         case "gg-live:url":
           setPageUrl(msg.url);
+          break;
+        case "gg-live:mark":
+          if (msg.url === current) {
+            notesRef.current.add(msg.url, msg.element, msg.placement);
+            setPicked(null);
+          }
+          break;
+        case "gg-live:checked":
+          notesRef.current.check(msg.checks, current);
           break;
         case "gg-live:picked":
           setPicked(msg.element);
@@ -246,6 +272,7 @@ function LiveApp() {
       .then((r) => (r.ok ? (r.json() as Promise<FrameConfig>) : Promise.reject(r.status)))
       .then((c) => {
         setConfig(c);
+        origins = c.proxyOrigins;
         bridge.setOrigins(c.proxyOrigins);
         bridge.post({ type: "gg-live:ready" });
       })
@@ -254,64 +281,19 @@ function LiveApp() {
   }, []);
 
   useEffect(() => {
-    sessionStorage.setItem(UI_KEY, JSON.stringify({ open }));
+    try {
+      sessionStorage.setItem(UI_KEY, JSON.stringify({ open }));
+    } catch {
+      // The page also remembers whether chat is open.
+    }
     bridge.post({ type: "gg-live:open", open });
   }, [open, config]);
 
-  // Mirror our size onto the iframe's clip, so it shows (and takes clicks on) the chat only.
-  const rootRef = useRef<HTMLDivElement>(null);
-  const sizing = useRef<{ makeRoom: () => void; settle: () => void } | null>(null);
-  useLayoutEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    let last = "";
-    const report = () => {
-      const width = Math.ceil(el.offsetWidth);
-      const height = Math.ceil(el.offsetHeight);
-      const key = `${width}x${height}`;
-      if (key === last) return;
-      last = key;
-      bridge.post({ type: "gg-live:size", width, height });
-    };
-    sizing.current = {
-      // Room for the tallest deck panel, capped at the page's viewport.
-      makeRoom: () => {
-        const vh = parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue("--host-vh"),
-        );
-        const height = Math.min(vh > 0 ? vh : 800, Math.ceil(el.offsetHeight) + 560);
-        last = "";
-        bridge.post({ type: "gg-live:size", width: Math.ceil(el.offsetWidth), height });
-      },
-      settle: () => {
-        last = "";
-        report();
-      },
-    };
-    const ro = new ResizeObserver(report);
-    ro.observe(el);
-    report();
-    return () => {
-      ro.disconnect();
-      sizing.current = null;
-    };
-  }, [config]);
-
-  // The page moves the iframe's clip a frame or two after we ask. Opening a panel first asks
-  // for room and draws the panel once the clip has it, so the panel fades in whole like in
-  // the app instead of popping in cut off. Closing needs no wait: the spare room is empty.
-  const changePanel = useCallback((next: DeckPanelId | null) => {
-    if (next === null || !sizing.current) {
-      setPanel(next);
-      return;
-    }
-    sizing.current.makeRoom();
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        setPanel(next);
-        requestAnimationFrame(() => sizing.current?.settle());
-      }),
-    );
+  const { rootRef, place, handle, moved } = useFloatingChat(bridge, !!config);
+  const fab = useRef<HTMLButtonElement>(null);
+  const hide = useCallback(() => {
+    setPanel(null);
+    bridge.post({ type: "gg-live:hide" });
   }, []);
 
   // ── Composer state ──
@@ -357,27 +339,19 @@ function LiveApp() {
     scheduleDraft: false,
   } as Parameters<typeof usePromptEnhance>[0]);
 
-  // Pasted files, plus the picked element shown as one more chip.
   const pasted = useAttachments();
-  const PICK_CHIP_ID = -1;
-  const attachments: PendingAttachment[] = picked
-    ? [
-        {
-          id: PICK_CHIP_ID,
-          kind: "file",
-          name: chipName(picked) + (pickMissing ? " · not on this page" : ""),
-          mediaType: "text/html",
-          data: "",
-        },
-        ...pasted.attachments,
-      ]
-    : pasted.attachments;
 
   const [sendError, setSendError] = useState<string | null>(null);
   const submit = () => {
     const text = input.trim();
     const files = pasted.attachments;
-    if ((!text && files.length === 0) || !config || pasted.attachmentsLoading) return;
+    if (
+      (!text && files.length === 0 && !notes.hasText) ||
+      notes.blocked ||
+      !config ||
+      pasted.attachmentsLoading
+    )
+      return;
     const wire = files.map(toWire);
     const totalBytes = attachmentBytes(wire);
     if (totalBytes > MAX_ATTACHMENT_BYTES) {
@@ -393,7 +367,12 @@ function LiveApp() {
         : null;
     const url = toDevUrl(pageUrl || config.devUrl, config.devUrl, config.proxyOrigins);
     setSendError(null);
-    void sendPrompt(text, wire, { livePreview: { url, element } }).catch((err: unknown) => {
+    const livePreview = notes.draft.length
+      ? noteMeta(notes.draft, (u) => toDevUrl(u, config.devUrl, config.proxyOrigins))
+      : { url, element };
+    notes.sent();
+    void sendPrompt(noteText(text, notes.draft), wire, { livePreview }).catch((err: unknown) => {
+      notes.restore();
       setSendError(typeof err === "string" ? err : String(err));
       setInput(text);
       pasted.setAttachments((now) => [...files, ...now]);
@@ -427,11 +406,19 @@ function LiveApp() {
     setPicking(next);
     bridge.post({ type: "gg-live:picking", on: next });
   };
-  // Esc in the chat: with an element picked, drops it and goes back to picking another; in pick
-  // mode, leaves it. An open deck menu closes first. It never hides the chat.
+  // Escape leaves pick mode or replaces the old single-element selection.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (chatShortcut(e)) {
+        e.preventDefault();
+        hide();
+        return;
+      }
+      if (
+        e.key !== "Escape" ||
+        (e.target instanceof Element && e.target.closest(".lp-options, .lp-options-panel"))
+      )
+        return;
       if (picking) {
         e.preventDefault();
         e.stopPropagation();
@@ -448,9 +435,9 @@ function LiveApp() {
     };
     addEventListener("keydown", onKey, true);
     return () => removeEventListener("keydown", onKey, true);
-  }, [picking, picked, panel]);
+  }, [picking, picked, panel, hide]);
 
-  // The app's ambient glow: idle, working, then done until the next run starts.
+  // The title keeps the done mark until the next run starts.
   const [hasFinishedRun, setHasFinishedRun] = useState(false);
   const wasRunning = useRef(false);
   useEffect(() => {
@@ -462,11 +449,6 @@ function LiveApp() {
       setHasFinishedRun(true);
     }
   }, [running]);
-  const glowStyle = useMemo(
-    () => glowVars(glowPlacement(state?.cwd ?? "live-preview")),
-    [state?.cwd],
-  );
-
   const contextWindow = state?.contextWindow ?? 0;
   const context = useMemo(
     () => (contextWindow > 0 ? { tokens: contextTokens, window: contextWindow } : null),
@@ -505,7 +487,8 @@ function LiveApp() {
   };
 
   const noop = () => {};
-  const folderName = state?.cwd?.split(/[\\/]/).filter(Boolean).pop() ?? null;
+  const project = state?.ggWorktreeOf ?? state?.cwd;
+  const folderName = project?.split(/[\\/]/).filter(Boolean).pop() ?? null;
   const headStatus = running ? "run" : hasFinishedRun ? "ok" : "idle";
   return (
     <div
@@ -518,37 +501,30 @@ function LiveApp() {
       {!open && (
         <button
           type="button"
-          className="pill"
+          className="lp-fab"
+          ref={fab}
+          title="Open GG Coder chat. Drag to move. Alt+Shift+G to hide."
           aria-label={running ? "Open GG Coder chat (working)" : "Open GG Coder chat"}
-          onClick={() => {
+          {...handle}
+          onClick={(e) => {
+            if (e.detail && moved.current) return;
             setOpen(true);
             focusInput();
           }}
         >
-          {running ? (
-            <span className="pill-live" aria-hidden />
-          ) : (
-            <Icon name="chat-dots" size={16} />
-          )}
-          <span>{running ? "GG Coder is working" : "Ask GG Coder"}</span>
+          {running ? <StatusGlyph status="run" /> : <Icon name="chat-dots" size={22} />}
         </button>
       )}
-      <section
-        className="app studio lp-window"
-        aria-label="GG Coder"
-        hidden={!open}
-        data-glow={glowStateFor(running, hasFinishedRun)}
-        style={glowStyle}
-      >
-        {/* The app's title row: what's happening, the project's folder, then GG Coder. */}
-        <div className="lp-head">
-          <div className="head-title">
+      <section className="app studio lp-window" aria-label="GG Coder" hidden={!open}>
+        <div className="lp-head" {...handle}>
+          <div className="head-title" title="Drag to move chat">
             {headStatus !== "idle" && <StatusGlyph status={headStatus} label />}
+            {project && <DotCritter critter={dotLookFor(project)} seed={project} size={16} fill />}
             {folderName && (
               <span
                 className="sub trunc"
                 title={formatWorkspaceTitle(
-                  state?.cwd,
+                  project,
                   state?.gitBranch,
                   "GG Coder",
                   state?.gitDirtyFileCount ?? 0,
@@ -559,8 +535,10 @@ function LiveApp() {
                 {folderName}
               </span>
             )}
+            {folderName && <Icon name="chevr" size={10} />}
             <span className="trunc">GG Coder</span>
           </div>
+          <ChatOptions place={place} hide={hide} />
           <button
             type="button"
             className="ghost"
@@ -569,7 +547,9 @@ function LiveApp() {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               if (picking) togglePicking();
+              setPanel(null);
               setOpen(false);
+              requestAnimationFrame(() => fab.current?.focus({ preventScroll: true }));
             }}
           >
             <Icon name="minus" size={16} />
@@ -583,12 +563,24 @@ function LiveApp() {
           onWheel={onWheel}
           aria-live="polite"
         >
-          {items.length === 0 && <p className="lp-empty">Pick an element, or just ask.</p>}
+          {open && items.length === 0 && !running && (
+            <div className="lp-empty">
+              <strong>{picking ? "Pick an element" : "Edit this page"}</strong>
+              <span>
+                {picking
+                  ? "Click on the page or drag to mark a region."
+                  : notes.draft.length || picked
+                    ? "Add a note below or pick another element."
+                    : "Pick an element or describe a change below."}
+              </span>
+            </div>
+          )}
           <PromptSendProvider value={sendFromReply}>
             <LiveTextContext.Provider value={liveText}>{items.map(row)}</LiveTextContext.Provider>
           </PromptSendProvider>
           <WorkingLineSlot
             active={running}
+            folded={items.length === 0}
             startedAt={activity.startedAt}
             activity={activity.label}
             updates={activity.updates}
@@ -609,7 +601,7 @@ function LiveApp() {
             hydrated={state !== null}
             showGit
             panel={panel}
-            onPanelChange={changePanel}
+            onPanelChange={setPanel}
             composer={
               <Composer
                 workspaceMode="code"
@@ -621,8 +613,10 @@ function LiveApp() {
                 kenRunning={false}
                 autopilotReviewing={false}
                 cancelling={cancelling}
+                previewNotes={notes}
                 sendDisabled={
-                  (!input.trim() && pasted.attachments.length === 0) ||
+                  notes.blocked ||
+                  (!input.trim() && pasted.attachments.length === 0 && !notes.hasText) ||
                   !config ||
                   pasted.attachmentsLoading
                 }
@@ -644,13 +638,19 @@ function LiveApp() {
                 pickMentionFile={noop}
                 setFileIndex={noop}
                 updateMention={noop}
-                attachments={attachments}
+                attachable
+                attachments={pasted.attachments}
                 attachmentsLoading={pasted.attachmentsLoading}
-                removeAttachment={(id) => {
-                  if (id !== PICK_CHIP_ID) {
-                    pasted.removeAttachment(id);
-                    return;
-                  }
+                removeAttachment={pasted.removeAttachment}
+                picked={
+                  picked
+                    ? {
+                        label: chipName(picked) + (pickMissing ? " (not on this page)" : ""),
+                        title: picked.selector,
+                      }
+                    : null
+                }
+                onRemovePicked={() => {
                   setPicked(null);
                   bridge.post({ type: "gg-live:clear-pick" });
                   focusInput();
@@ -674,7 +674,7 @@ function LiveApp() {
                 attachInput={(el) => {
                   inputRef.current = el;
                 }}
-                displayPlaceholder={picked ? "Ask GG Coder about this element…" : "Ask GG Coder…"}
+                displayPlaceholder="What should I change?"
                 lastKeystrokeAtRef={lastKeystrokeAtRef}
                 historyIndex={historyIndex}
                 setHistoryIndex={setHistoryIndex}
@@ -684,12 +684,13 @@ function LiveApp() {
                 leadAction={
                   <button
                     type="button"
-                    className="icon-circle pick-toggle"
+                    className="key pick-toggle"
+                    data-primary={picking || undefined}
                     aria-pressed={picking}
                     aria-label={picking ? "Stop picking" : "Pick an element on the page"}
                     title={
                       picking
-                        ? "Picking: click elements on the page. Esc or click here to stop"
+                        ? "Click or drag a region. Arrows move, Shift+arrows select, Enter marks. Esc stops."
                         : "Pick an element"
                     }
                     // Keep focus in the text box, so Esc never leaves a focus ring on this button.
@@ -697,6 +698,7 @@ function LiveApp() {
                     onClick={togglePicking}
                   >
                     <Icon name="cursor" size={15} />
+                    <span>{picking ? "Stop picking" : "Pick element"}</span>
                   </button>
                 }
               />

@@ -31,6 +31,22 @@ describe("WindowLayoutButton (Windows/Linux fallback)", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("keeps More open when Escape dismisses the layout choices", () => {
+    const onKeyDown = vi.fn();
+    render(
+      <div onKeyDown={onKeyDown}>
+        <WindowLayoutButton label="Arrange" />
+      </div>,
+    );
+    const trigger = screen.getByRole("button", { name: "Arrange into multiple project windows" });
+    expect(trigger.classList.contains("more-action")).toBe(true);
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "2 windows" }), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(onKeyDown).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("runs auto-arrange from the fallback menu", async () => {
     render(<WindowLayoutButton />);
 

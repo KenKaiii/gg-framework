@@ -1,3 +1,5 @@
+import type { PreviewNotes } from "./preview-notes";
+import { MARK_LIMIT, NOTE_LIMIT, chipName } from "../live-preview/protocol";
 import type { StopSource } from "./run-stopped";
 import { Icon } from "./Icon";
 import {
@@ -12,9 +14,16 @@ import {
   type SetStateAction,
 } from "react";
 import { ShellCommandMenu } from "./ShellCommandMenu";
-import type { ShellSuggestion } from "./agent";
+import type { ConversationTurn, ShellSuggestion } from "./agent";
 import { openImage } from "./ImageViewer";
-import { cancelKen, prewarmCache, type FileHit, type SkillInfo, type WorkspaceMode } from "./agent";
+import {
+  conversationReferences,
+  cancelKen,
+  prewarmCache,
+  type FileHit,
+  type SkillInfo,
+  type WorkspaceMode,
+} from "./agent";
 import { commandSpans, type MenuToken } from "./composer-tokens";
 import { menuOptionId } from "./menu-rows";
 import { SkillChips } from "./SkillChips";
@@ -23,6 +32,8 @@ import { useMenuAnchorX } from "./textarea-caret";
 import { AttachmentBar, PickedElementBar, type PickedChip } from "./AttachmentBar";
 import type { PendingAttachment } from "./attachments";
 import { EnhanceDissolve } from "./EnhanceDissolve";
+import { Modal } from "./Modal";
+import type { ConversationPreview } from "./agent";
 import { FileMentionMenu } from "./FileMentionMenu";
 import { FloatingSurface } from "./FloatingSurface";
 import { type DraftEnhancement, followDraftEdit } from "./PromptEnhancement";
@@ -77,6 +88,14 @@ export interface ComposerProps {
   pickSlashCommand: (cmd: MenuCommand) => void;
   setSlashIndex: Dispatch<SetStateAction<number>>;
   mentionOpen: boolean;
+  conversation?: {
+    open: boolean;
+    browse?: () => void;
+    close: () => void;
+    select: (turn: ConversationTurn) => void;
+    picked: (PickedChip & { turn: string })[];
+    remove: (turn: string) => void;
+  };
   fileMatches: FileHit[];
   /** The file search for the typed `@` word hasn't answered yet. */
   fileSearching?: boolean;
@@ -104,6 +123,8 @@ export interface ComposerProps {
   /** Bumped by every send; the strips a send clears leave in that same commit. */
   sendCount: number;
   /** An element picked in the preview panel, sent with the next message. */
+  previewNotes?: PreviewNotes;
+  onVisitMark?: () => void;
   picked?: PickedChip | null;
   onRemovePicked?: () => void;
   enhanceAnim: { oldText: string; newText: string | null } | null;
@@ -195,6 +216,7 @@ export function Composer({
   pickSlashCommand,
   setSlashIndex,
   mentionOpen,
+  conversation,
   fileMatches,
   fileSearching = false,
   clampedFileIndex,
@@ -217,6 +239,8 @@ export function Composer({
   removeSkillChip,
   commandNames = NO_NAMES,
   sendCount,
+  previewNotes,
+  onVisitMark,
   picked = null,
   onRemovePicked,
   enhanceAnim,
@@ -274,13 +298,25 @@ export function Composer({
   const menusShown = !inputBlurred && !windowBlurred;
   const slashShown = menusShown && !scheduleDraft && slashOpen;
   const fileShown = menusShown && mentionOpen;
+  const fileCount = fileMatches.length + (conversation?.browse ? 1 : 0);
   const skillShown = menusShown && Boolean(skillMenu?.open);
   const shellShown = menusShown && shellMenu !== null;
+  const tokenMenu = slashShown || fileShown || skillShown;
+  useEffect(() => {
+    if (!tokenMenu) return;
+    // A transcript mouse-up refocuses the field; blur alone would reopen the menu.
+    const dismiss = (event: PointerEvent): void => {
+      if (event.target instanceof Node && !composerRef.current?.contains(event.target))
+        setMention(null);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    return () => document.removeEventListener("pointerdown", dismiss, true);
+  }, [tokenMenu, composerRef, setMention]);
   // The one menu the message box drives, for its combobox attributes.
   const activeList = shellShown
     ? { id: `${listBase}-shell`, index: shellMenu.activeIndex, count: shellMenu.matches.length }
     : fileShown
-      ? { id: `${listBase}-files`, index: clampedFileIndex, count: fileMatches.length }
+      ? { id: `${listBase}-files`, index: clampedFileIndex, count: fileCount }
       : skillShown && skillMenu
         ? {
             id: `${listBase}-skills`,
@@ -339,10 +375,18 @@ export function Composer({
           />
         )}
       </FloatingSurface>
+      {conversation?.open && (
+        <ConversationPicker
+          load={conversationReferences}
+          onClose={conversation.close}
+          onSelect={conversation.select}
+        />
+      )}
       <FloatingSurface>
         {fileShown && (
           <FileMentionMenu
             files={fileMatches}
+            onConversation={conversation?.browse}
             query={mention?.query ?? ""}
             loading={fileSearching}
             activeIndex={clampedFileIndex}
@@ -382,6 +426,7 @@ export function Composer({
       {/* An answer carries no attachments, files, skills or picked element. */}
       {!ask && (
         <>
+          {previewNotes && <PreviewNotesBar notes={previewNotes} onVisit={onVisitMark} />}
           <PickedElementBar
             picked={picked}
             onRemove={() => onRemovePicked?.()}
@@ -395,6 +440,15 @@ export function Composer({
             onOpenImage={(src, from) => openImage(src, from)}
             sendCount={sendCount}
           />
+          {conversation?.picked.map((chip) => (
+            <PickedElementBar
+              key={chip.turn}
+              picked={chip}
+              onRemove={() => conversation.remove(chip.turn)}
+              sendCount={sendCount}
+              icon="chat-dots"
+            />
+          ))}
           <ReferencedFiles
             paths={mentionedPaths}
             onRemove={removeMentionChip}
@@ -548,7 +602,7 @@ export function Composer({
               const delta = e.key === "ArrowDown" ? 1 : -1;
               // Tab or Enter picks the lit row, when the menu has one.
               const picks = e.key === "Tab" || (e.key === "Enter" && !e.shiftKey);
-              const fileRows = fileShown ? fileMatches.length : 0;
+              const fileRows = fileShown ? fileCount : 0;
               const skillRows = skillShown && skillMenu ? skillMenu.matches.length : 0;
               const slashRows = slashShown ? slashMatches.length : 0;
               if (shellShown && arrow) {
@@ -571,6 +625,7 @@ export function Composer({
                 e.preventDefault();
                 const file = fileMatches[clampedFileIndex];
                 if (file) pickMentionFile(file);
+                else conversation?.browse?.();
               } else if (skillRows > 0 && skillMenu && arrow) {
                 e.preventDefault();
                 skillMenu.setActiveIndex((skillMenu.activeIndex + delta + skillRows) % skillRows);
@@ -735,5 +790,171 @@ function TokenRun({ text, token }: { text: string; token: string }): React.React
       <span className="input-token-trigger">{token.slice(0, 1)}</span>
       <span className="input-token-name">{token.slice(1)}</span>
     </>
+  );
+}
+
+function PreviewNotesBar({ notes, onVisit }: { notes: PreviewNotes; onVisit?: () => void }) {
+  if (!notes.draft.length)
+    return notes.recall ? (
+      <div className="preview-notes">
+        <button
+          className="key key-sm"
+          type="button"
+          onClick={() => {
+            notes.recall?.();
+            onVisit?.();
+          }}
+        >
+          Revisit last marks
+        </button>
+      </div>
+    ) : null;
+  return (
+    <div className="preview-notes" role="group" aria-label="Preview notes">
+      <div className="preview-notes-head">
+        <span>
+          {notes.draft.length === MARK_LIMIT ? "Mark limit reached" : "Send preview notes together"}
+        </span>
+        <button type="button" onClick={notes.clear}>
+          Clear
+        </button>
+      </div>
+      {notes.draft.map((m) => {
+        const name = m.box.width ? "Region" : chipName(m.element);
+        const hint = `${new URL(m.url).pathname}: ${m.element.selector}`;
+        return (
+          <div className="preview-note" key={m.id} data-active={notes.active === m.id || undefined}>
+            <button
+              type="button"
+              aria-label={`Show mark ${m.id}: ${name}`}
+              title={hint}
+              onClick={() => {
+                notes.show(m.id);
+                onVisit?.();
+              }}
+            >
+              #{m.id}
+            </button>
+            <input
+              aria-label={`Note for mark ${m.id}`}
+              maxLength={NOTE_LIMIT}
+              placeholder={`Add note for ${name}`}
+              value={m.note}
+              onFocus={() => notes.focus(m.id)}
+              onChange={(e) => notes.edit(m.id, e.target.value)}
+            />
+            <button
+              type="button"
+              aria-label={`Remove mark ${m.id}`}
+              onClick={() => notes.remove(m.id)}
+            >
+              <Icon name="close" size={12} />
+            </button>
+            {m.moved !== false && (
+              <span role="status">
+                {m.moved
+                  ? "Target moved or missing. Remove it and mark again."
+                  : "Checking target…"}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ConversationPicker({
+  load,
+  onClose,
+  onSelect,
+}: {
+  load: typeof conversationReferences;
+  onClose: () => void;
+  onSelect: (turn: ConversationTurn) => void;
+}): React.ReactElement {
+  const [request, setRequest] = useState<{ source?: string; turn?: string }>({});
+  const [page, setPage] = useState<ConversationPreview | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void load(request.source, request.turn).then(
+      (result) => {
+        if (active) setPage(result);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [request, load]);
+  function show(source?: string, turn?: string) {
+    setFailed(false);
+    setPage(null);
+    setRequest({ source, turn });
+  }
+  return (
+    <Modal title="Reference a conversation" onClose={onClose}>
+      {request.source && (
+        <button className="key" type="button" onClick={() => show()}>
+          All conversations
+        </button>
+      )}
+      {failed ? (
+        <p role="alert">
+          Couldn't load a turn.{" "}
+          <button className="key" type="button" onClick={() => show(request.source)}>
+            Retry
+          </button>
+        </p>
+      ) : !page ? (
+        <p role="status">Loading…</p>
+      ) : "conversations" in page ? (
+        <div className="conversation-options">
+          {!page.conversations.length && <p>No other saved conversations in this project.</p>}
+          {page.conversations.map(({ source, title }) => (
+            <button
+              type="button"
+              key={source}
+              className="slash-item mention-item"
+              onClick={() => show(source)}
+            >
+              <Icon name="chat-dots" size={16} />
+              <span className="mention-name">{title}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div aria-live="polite" className="conversation-options" tabIndex={0}>
+            <strong>{page.selection.role === "user" ? "You" : "GG Coder"}</strong>
+            <p>{page.selection.text}</p>
+          </div>
+          <div className="conversation-actions">
+            <button
+              className="key"
+              type="button"
+              disabled={!page.previous}
+              onClick={() => show(request.source, page.previous ?? undefined)}
+            >
+              Earlier
+            </button>
+            <button
+              className="key"
+              type="button"
+              disabled={!page.next}
+              onClick={() => show(request.source, page.next ?? undefined)}
+            >
+              Later
+            </button>
+            <button className="key primary" type="button" onClick={() => onSelect(page.selection)}>
+              Attach turn
+            </button>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }

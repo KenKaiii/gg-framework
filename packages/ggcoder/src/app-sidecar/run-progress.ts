@@ -46,6 +46,12 @@ const PRE_FINAL_HOOKS = new Set(["ideal", "verification"]);
 
 export function createRunProgress(now: () => number = Date.now) {
   let run: RunProgress | null = null;
+  const questions = new Set<string>();
+  const otherTools = new Set<string>();
+  let waitStarted: number | undefined;
+  let waited = 0;
+  const questionWaitMs = () =>
+    waited + (waitStarted === undefined ? 0 : Math.max(0, now() - waitStarted));
   const reply = createReplyTracker();
   const kenReply = createReplyTracker();
   // Pre-final hooks armed now: the app holds the reply back as a draft while one is.
@@ -104,11 +110,16 @@ export function createRunProgress(now: () => number = Date.now) {
     }
   };
   return {
+    questionWaitMs,
     /** Every broadcast event goes through here; only the run's own change it. */
     note(type: string, data: unknown): void {
       const d = record(data);
       noteLive(type, d);
       if (type === "run_start") {
+        questions.clear();
+        otherTools.clear();
+        waitStarted = undefined;
+        waited = 0;
         // A Ken review's follow-up continues the same run.
         if (d.continued === true && run) {
           run.step = null;
@@ -118,6 +129,23 @@ export function createRunProgress(now: () => number = Date.now) {
         return;
       }
       if (!run) return;
+      // Overlapping questions count once, and not while another tool is working.
+      if (
+        (type === "tool_call_start" || type === "tool_call_end") &&
+        typeof d.toolCallId === "string"
+      ) {
+        if (type === "tool_call_start") {
+          (d.name === "ask_user" ? questions : otherTools).add(d.toolCallId);
+        } else {
+          questions.delete(d.toolCallId);
+          otherTools.delete(d.toolCallId);
+        }
+        if (questions.size && !otherTools.size) waitStarted ??= now();
+        else if (waitStarted !== undefined) {
+          waited = questionWaitMs();
+          waitStarted = undefined;
+        }
+      }
       switch (type) {
         case "run_end":
           // A review can inject another run_start; keep the task until the verdict.

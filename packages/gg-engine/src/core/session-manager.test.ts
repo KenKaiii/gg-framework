@@ -661,6 +661,17 @@ describe("SessionManager.getAppMarkers", () => {
     ]);
   });
 
+  it("keeps wait time even when the run has no Code reply marker", () => {
+    const timing = {
+      version: 1,
+      kind: "run_timing",
+      afterMessageCount: 1,
+      data: { questionWaitMs: 2500 },
+    };
+    const entries = [entry("m1"), autopilotEntry("t1", timing, APP_MARKER_CUSTOM_KIND)];
+    expect(manager.getAppMarkers(entries)).toMatchObject([timing]);
+  });
+
   it("keeps the user's own command rows (`!cmd`) for the resumed transcript", () => {
     const markers = manager.getAppMarkers([
       autopilotEntry(

@@ -44,6 +44,22 @@ describe("placePopover", () => {
     expect(placePopover(right, PANEL, VIEW, { side: "auto" }).left).toBe(1200 - 320 - 8);
   });
 
+  it("keeps the width available for columns independent of the open menu and zoom", () => {
+    const key = { ...KEY, left: 550, right: 630 };
+    for (const width of [320, 568]) {
+      const panel = { width, height: 300 };
+      const place = placePopover(key, panel, VIEW, { side: "auto", zoom: 1.25 });
+      expect(place.inlineRoom).toBe(512);
+      const aligned = placePopover(
+        key,
+        { ...panel, width: Math.min(width, place.inlineRoom) },
+        VIEW,
+        { side: "auto", zoom: 1.25 },
+      );
+      expect(aligned.left).toBe(440);
+    }
+  });
+
   it("pins to the margin in a window narrower than the panel", () => {
     const narrow = { width: 300, height: 600 };
     const key = { left: 200, right: 290, top: 560, bottom: 588 };

@@ -1,5 +1,168 @@
 # @kenkaiiii/ggcoder
 
+## 9.0.1
+
+### Patch Changes
+
+- Update the bundled GG Coder guide to explain how Home resumes work, how new sessions start, and how to move or hide live preview chat.
+  - @kenkaiiii/gg-ai@9.0.1
+  - @kenkaiiii/gg-agent@9.0.1
+  - @kenkaiiii/gg-core@9.0.1
+  - @kenkaiiii/gg-engine@9.0.1
+  - @kenkaiiii/gg-protocol@9.0.1
+
+## 9.0.0
+
+### Major Changes
+
+- Retire Compare proofs and the `/workspace-runs` sidecar route. Clients using `@kenkaiiii/gg-protocol` should remove imports of `WorkspaceRun`, `WorkspaceRunStart`, `WorkspaceRunRequest`, `WorkspaceRunResponse`, `WorkspaceRunSide` and `WorkspaceEvidence`. Add provider tool status and Claude Code installation, automatic fixes during `/commit`, targeted test suggestions after shell edits, and separate question wait times in session history.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@9.0.0
+- @kenkaiiii/gg-agent@9.0.0
+- @kenkaiiii/gg-core@9.0.0
+- @kenkaiiii/gg-engine@9.0.0
+- @kenkaiiii/gg-protocol@9.0.0
+
+## 8.9.0
+
+### Minor Changes
+
+- Let Commit use staged edits when present or all working changes otherwise, and verify the snapshot and destination before shipping.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.9.0
+- @kenkaiiii/gg-agent@8.9.0
+- @kenkaiiii/gg-core@8.9.0
+- @kenkaiiii/gg-engine@8.9.0
+- @kenkaiiii/gg-protocol@8.9.0
+
+## 8.8.0
+
+### Minor Changes
+
+- Add per-turn Git review, selected staged commits, merge impact checks, model comparisons and queued follow-ups. Attach saved conversation turns, annotate live previews and investigate GitHub issues in read-only sessions. Fix GLM-5.4 requests when thinking is off.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.8.0
+- @kenkaiiii/gg-agent@8.8.0
+- @kenkaiiii/gg-core@8.8.0
+- @kenkaiiii/gg-engine@8.8.0
+- @kenkaiiii/gg-protocol@8.8.0
+
+## 8.7.12
+
+### Patch Changes
+
+- Keep queued pull request answers attached to the right message when a session reopens, and distinguish standalone Git actions from the agent's replies.
+  - @kenkaiiii/gg-ai@8.7.12
+  - @kenkaiiii/gg-agent@8.7.12
+  - @kenkaiiii/gg-core@8.7.12
+  - @kenkaiiii/gg-engine@8.7.12
+  - @kenkaiiii/gg-protocol@8.7.12
+
+## 8.7.11
+
+### Patch Changes
+
+- Keep live preview edits in sync when apps have their own WebSockets, and retry interrupted OpenAI replies without losing the text already received.
+  - @kenkaiiii/gg-ai@8.7.11
+  - @kenkaiiii/gg-agent@8.7.11
+  - @kenkaiiii/gg-core@8.7.11
+  - @kenkaiiii/gg-engine@8.7.11
+  - @kenkaiiii/gg-protocol@8.7.11
+
+## 8.7.10
+
+### Patch Changes
+
+- Retry repeated connection failures on a fresh connection for the affected chat without interrupting other sessions, and log the underlying network error code when available.
+  - @kenkaiiii/gg-ai@8.7.10
+  - @kenkaiiii/gg-agent@8.7.10
+  - @kenkaiiii/gg-core@8.7.10
+  - @kenkaiiii/gg-engine@8.7.10
+  - @kenkaiiii/gg-protocol@8.7.10
+
+## 8.7.9
+
+### Patch Changes
+
+- Update the bundled GG Coder guide to explain Back and Forward, returning to your reading position, jumping to earlier prompts and opening the side panel.
+  - @kenkaiiii/gg-ai@8.7.9
+  - @kenkaiiii/gg-agent@8.7.9
+  - @kenkaiiii/gg-core@8.7.9
+  - @kenkaiiii/gg-engine@8.7.9
+  - @kenkaiiii/gg-protocol@8.7.9
+
+## 8.7.8
+
+### Patch Changes
+
+- Fix saved session titles across reopens and compaction, use Ollama's actual context size before a run, and retry replies that spent their entire output limit on reasoning.
+  - @kenkaiiii/gg-ai@8.7.8
+  - @kenkaiiii/gg-agent@8.7.8
+  - @kenkaiiii/gg-core@8.7.8
+  - @kenkaiiii/gg-engine@8.7.8
+  - @kenkaiiii/gg-protocol@8.7.8
+
+## 8.7.7
+
+### Patch Changes
+
+- Fix session titles showing hidden notes, and reopened sessions losing or misreporting running commands, images and sub-agents
+  - @kenkaiiii/gg-ai@8.7.7
+  - @kenkaiiii/gg-agent@8.7.7
+  - @kenkaiiii/gg-core@8.7.7
+  - @kenkaiiii/gg-engine@8.7.7
+  - @kenkaiiii/gg-protocol@8.7.7
+
+## 8.7.6
+
+### Patch Changes
+
+- TLDR mode keeps its rules after compaction, on reopened chats and through long runs, and caps replies at 80 words. On a Claude subscription, hidden progress reminders and setting notes no longer trigger a second reply that repeats the first.
+  - @kenkaiiii/gg-ai@8.7.6
+  - @kenkaiiii/gg-agent@8.7.6
+  - @kenkaiiii/gg-core@8.7.6
+  - @kenkaiiii/gg-engine@8.7.6
+  - @kenkaiiii/gg-protocol@8.7.6
+
+## 8.7.5
+
+### Patch Changes
+
+- Fix compactions that fail never reporting that they ended, which left hosts showing them as still running, and stop the Telegram and agent-home modes announcing a skipped or failed compaction as done.
+  - @kenkaiiii/gg-ai@8.7.5
+  - @kenkaiiii/gg-agent@8.7.5
+  - @kenkaiiii/gg-core@8.7.5
+  - @kenkaiiii/gg-engine@8.7.5
+  - @kenkaiiii/gg-protocol@8.7.5
+
+## 8.7.4
+
+### Patch Changes
+
+- Plan mode allows many more safe read-only commands and blocks ones that could write. Repeat type checks on clean files answer quickly, long command output keeps its errors, Claude web search is faster, and questions wait 30 minutes for an answer.
+  - @kenkaiiii/gg-ai@8.7.4
+  - @kenkaiiii/gg-agent@8.7.4
+  - @kenkaiiii/gg-core@8.7.4
+  - @kenkaiiii/gg-engine@8.7.4
+  - @kenkaiiii/gg-protocol@8.7.4
+
+## 8.7.3
+
+### Patch Changes
+
+- Honor risky-step approvals that arrive after the deadline and tell the captain how the step went, and end Claude Code runs that take in more than 64 messages
+  - @kenkaiiii/gg-ai@8.7.3
+  - @kenkaiiii/gg-agent@8.7.3
+  - @kenkaiiii/gg-core@8.7.3
+  - @kenkaiiii/gg-engine@8.7.3
+  - @kenkaiiii/gg-protocol@8.7.3
+
 ## 8.7.2
 
 ### Patch Changes

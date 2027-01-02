@@ -1,4 +1,5 @@
-import type { AnsweredQuestion, Proof, VisualMedia } from "@kenkaiiii/gg-protocol";
+import type { NextStepsSource, TurnReview } from "@kenkaiiii/gg-protocol";
+import type { AnsweredQuestion, HistorySubAgent, Proof, VisualMedia } from "@kenkaiiii/gg-protocol";
 import type { AppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import type { ToolDetail } from "@kenkaiiii/gg-engine/internal/core/session-export.js";
 import type { PlayBubble, PrAnswer, PrCardData } from "@kenkaiiii/gg-protocol";
@@ -22,6 +23,8 @@ export interface HistoryEntryForWire {
    *  question, an `assistant` row is Ken's reply. The webview renders these in
    *  Ken's color (user bubble tinted; assistant as a Ken bubble). */
   ken?: boolean;
+  kenSource?: NextStepsSource;
+  completedReply?: NextStepsSource;
   /** Present when this entry is a persisted autopilot verdict marker (an
    *  `assistant` row with empty `text`). The webview renders it exactly like
    *  the live `autopilot` item — never the raw verdict keyword the model
@@ -61,6 +64,8 @@ export interface HistoryEntryForWire {
     output: string;
     truncated: boolean;
     error?: string;
+    /** Still running: `output` is what it printed so far, up to `outputEnd`. */
+    running?: { startedAt: number; outputEnd: number };
   };
   /** Where the conversation reopened for its branch (persisted `checkout` marker). */
   checkoutNotice?: string;
@@ -69,12 +74,15 @@ export interface HistoryEntryForWire {
   /** The model changed here (persisted `model_switch` marker). */
   modelSwitch?: { from: string; to: string };
   /** A PR card, at the place the live card went (persisted `pr_card` marker). */
+  turnReview?: TurnReview;
   prCard?: PrCardData;
   /** On a user row: the PR card this message answered (persisted `user_hint`). */
   prAnswer?: PrAnswer;
   /** On a user row: a Play message or reply, and who sent it (persisted `user_hint`). */
   play?: PlayBubble;
   toolImages?: Array<{ src: string; path?: string }>;
+  /** An image being generated right now. */
+  generatingImage?: { toolCallId: string; prompt: string; gif: boolean; startedAt: number };
   /** Recordings a browser or device call saved (live `details.videos`), by path. */
   toolVideos?: VisualMedia[];
   /** A Proof card, read from its proof.json as it is now (live `details.proof`). */
@@ -84,12 +92,9 @@ export interface HistoryEntryForWire {
     calls: HistoryToolCall[];
     /** The turn's last block: its time, from the user's message to the turn's last row. */
     turnMs?: number;
+    questionWaitMs?: number;
   };
-  subagentGroup?: Array<{
-    agentName?: string;
-    status: "done" | "error";
-    toolUseCount: number;
-  }>;
+  subagentGroup?: HistorySubAgent[];
 }
 
 /** One restored tool call: only the arguments the chat row words itself from. */

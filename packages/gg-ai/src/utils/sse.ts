@@ -43,7 +43,10 @@ export function parseSseBuffer(buffer: string): { events: SseEvent[]; remaining:
  * yields each complete SSE event, and flushes the trailing buffer after the
  * stream ends (so a final event lacking a trailing blank line is not dropped).
  */
-export async function* readSseStream(body: ReadableStream<Uint8Array>): AsyncGenerator<SseEvent> {
+export async function* readSseStream(
+  body: ReadableStream<Uint8Array>,
+  onActivity?: () => void,
+): AsyncGenerator<SseEvent> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -52,6 +55,7 @@ export async function* readSseStream(body: ReadableStream<Uint8Array>): AsyncGen
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (value.byteLength) onActivity?.();
       buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
       const parsed = parseSseBuffer(buffer);
       buffer = parsed.remaining;

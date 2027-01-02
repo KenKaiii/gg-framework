@@ -6,6 +6,7 @@ import type {
   PlayMessageMarker,
   PlayReplyMarker,
 } from "@kenkaiiii/gg-protocol";
+import type { RunOutcome } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import { folderInside } from "@kenkaiiii/gg-engine/internal/core/play-store.js";
 import type { LeadJobInput } from "../play-agent/lead-agent.js";
 import { withRecipe } from "../play-agent/recipes.js";
@@ -24,6 +25,17 @@ export interface PlayMailTarget {
   lastAnswer: () => string;
   wasStopped?: () => boolean;
   release?: () => void;
+}
+
+/** A run a coder took after its job had ended. */
+export interface PlayFollowUp {
+  /** A late answer changes how the job went; a background alert only adds to it. */
+  cause: "answer" | "alert";
+  channelId: string;
+  project: string;
+  sessionPath: string | undefined;
+  outcome: RunOutcome | null;
+  answer: string;
 }
 
 export interface PlayCoderControl {
@@ -202,9 +214,32 @@ export function createPlayMail(deps: PlayMailDeps) {
     return next;
   };
 
+  /** A coder's answer, to its channel's captain. */
+  const replyToLead = (
+    from: { channelId: string; project: string; messageId: string; sessionPath?: string },
+    answer: string,
+  ): Promise<void> => {
+    const folder = path.basename(from.project);
+    return toLead(from.channelId, `Reply from ${folder}:\n\n${answer}`, {
+      playReply: {
+        from: folder,
+        messageId: from.messageId,
+        project: from.project,
+        ...(from.sessionPath ? { sessionPath: from.sessionPath } : {}),
+      },
+    });
+  };
+
+  /** Note in the captain's work log how a job went. */
+  const recordOutcome = (channelId: string, sessionPath: string, outcome: string): Promise<void> =>
+    deps
+      .finishJob(channelId, sessionPath, outcome, now().toISOString())
+      .catch((error: unknown) =>
+        log("recording a job's outcome failed", { channelId, error: String(error) }),
+      );
+
   const start = async (job: Job): Promise<void> => {
     const key = projectKey(job.project);
-    const folder = path.basename(job.project);
     const { title } = job;
     const entry: RunningJob = {
       channelId: job.channelId,
@@ -217,25 +252,10 @@ export function createPlayMail(deps: PlayMailDeps) {
     deps.onChange();
     let sessionPath: string | undefined;
     const reply = (answer: string): Promise<void> =>
-      toLead(job.channelId, `Reply from ${folder}:\n\n${answer.trim() || "(no answer)"}`, {
-        playReply: {
-          from: folder,
-          messageId: job.messageId,
-          project: job.project,
-          ...(sessionPath ? { sessionPath } : {}),
-        },
-      });
+      replyToLead({ ...job, sessionPath }, answer.trim() || "(no answer)");
     const finish = async (outcome: string): Promise<void> => {
       entry.finishing = true;
-      if (!sessionPath) return;
-      await deps
-        .finishJob(job.channelId, sessionPath, outcome, now().toISOString())
-        .catch((error: unknown) =>
-          log("recording a job's outcome failed", {
-            channelId: job.channelId,
-            error: String(error),
-          }),
-        );
+      if (sessionPath) await recordOutcome(job.channelId, sessionPath, outcome);
     };
     try {
       const channel = (await deps.channels()).find((c) => c.id === job.channelId);
@@ -364,6 +384,25 @@ export function createPlayMail(deps: PlayMailDeps) {
         return `Stopped the coder in ${folder}. ${waiting}`.trim();
       }
       return waiting || `No job running or waiting in ${folder} for this channel.`;
+    },
+    /** Tell the captain how a coder's follow-up run went: it only has the job's own reply. */
+    async followUp(run: PlayFollowUp): Promise<void> {
+      const { channelId, sessionPath } = run;
+      const replaces = run.cause === "answer";
+      const stopped = run.outcome === "aborted";
+      const failed = run.outcome === "failed";
+      const answer = failed
+        ? "The coder carried on after that reply and hit an error before it finished. Check what actually happened before you tell the user."
+        : run.answer.trim() || "(no answer)";
+      if (sessionPath && replaces) {
+        await recordOutcome(channelId, sessionPath, stopped ? "Stopped." : jobOutcome(answer));
+      }
+      // Like a stopped job, a stopped follow-up has no final answer to send.
+      if (stopped) return;
+      await replyToLead(
+        { ...run, messageId: newId() },
+        `Update${replaces ? ", replacing this coder's last reply" : " after its job ended"}:\n\n${answer}`,
+      );
     },
     /** A notice for a channel's captain (a watcher's event): one turn, once it's idle. */
     notifyLead(channelId: string, from: string, text: string): Promise<void> {

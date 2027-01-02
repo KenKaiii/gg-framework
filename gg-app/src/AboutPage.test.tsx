@@ -52,6 +52,34 @@ describe("AboutPage", () => {
     expect(openUrl).toHaveBeenCalledWith(SOURCE_URL);
   });
 
+  it("expands the bundled artwork credits with attribution, edits and separate licence links", async () => {
+    await renderPage();
+    const button = screen.getByRole("button", { name: "Background credits" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    const region = screen.getByRole("region", { name: "Background credits" });
+    expect(region.textContent).toContain("cropped and resized");
+    expect(region.textContent).toContain("Richard Wilson");
+    const by = screen.getByRole("link", { name: /CC BY 4.0/ });
+    const cc0 = screen.getByRole("link", { name: /CC0 1.0/ });
+    expect(by.getAttribute("href")).toBe("https://creativecommons.org/licenses/by/4.0/");
+    expect(cc0.getAttribute("href")).toBe("https://creativecommons.org/publicdomain/zero/1.0/");
+    const sources = screen.getAllByRole("link", { name: /BudgetPixel AI/ });
+    expect(sources).toHaveLength(11);
+    for (const link of sources) {
+      expect(link.getAttribute("href")).toMatch(/^https:\/\/budgetpixel\.com\/images\//);
+      expect(by.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(cc0.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("link", { name: /Anime Rolling Grassland Hills/ }));
+    expect(openUrl).toHaveBeenCalledWith(
+      "https://budgetpixel.com/images/anime-rolling-grassland-hills-0b3e0041",
+    );
+    fireEvent.click(button);
+    expect(region.isConnected).toBe(false);
+  });
+
   it("dates GG Coder from the CLI and the calendar from the desktop app", async () => {
     await renderPage();
 
@@ -151,5 +179,6 @@ describe("KenQuote", () => {
       vi.advanceTimersByTime(2000);
     });
     expect(document.querySelector(".cs-quote .said")?.textContent).toBe("");
+    expect(quote().getAttribute("data-line")).toBe(LINES[0].text);
   });
 });

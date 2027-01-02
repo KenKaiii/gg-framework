@@ -37,6 +37,11 @@ describe("tool wording", () => {
 });
 
 describe("summaries", () => {
+  it("separates time waiting for answers and ignores impossible wait durations", () => {
+    expect(workedFor(2_400_000, [], 1_800_000)).toBe("Worked for 10m · waited 30m for answers");
+    for (const wait of [-1000, NaN, Infinity, 2000])
+      expect(workedFor(1000, [], wait)).toBe("Worked for 1s");
+  });
   it("sums a block in first-seen order, counting distinct files", () => {
     expect(
       summarizeTools([

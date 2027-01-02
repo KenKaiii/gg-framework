@@ -3,6 +3,8 @@ import type { Message, Provider } from "@kenkaiiii/gg-ai";
 import { getHistoryMessageVisibility } from "./session-history.js";
 import { findUserSessionPrompt } from "./session-preview.js";
 import {
+  labelEntry,
+  latestSessionLabel,
   stampMessage,
   type SessionManager,
   type MessageEntry,
@@ -48,10 +50,7 @@ export function checkpointMetadata(
     generation: (parent.header.generation ?? 0) + 1,
     parentSessionId: parent.header.id,
     preview: parent.header.preview ?? findUserSessionPrompt(source),
-    title: [...parent.entries]
-      .reverse()
-      .find((entry) => entry.type === "label")
-      ?.label.trim(),
+    title: latestSessionLabel(parent.entries),
   };
 }
 
@@ -78,16 +77,7 @@ export async function createCompactedSessionCheckpoint(
   const initialEntries: (MessageEntry | LabelEntry)[] = options.messages
     .filter((msg) => msg.role !== "system")
     .map(messageEntry);
-  if (options.title) {
-    const titleEntry: LabelEntry = {
-      type: "label",
-      id: crypto.randomUUID(),
-      parentId: null,
-      timestamp: new Date().toISOString(),
-      label: options.title,
-    };
-    initialEntries.push(titleEntry);
-  }
+  if (options.title) initialEntries.push(labelEntry(options.title));
   const session = await sessionManager.create(options.cwd, options.provider, options.model, {
     initialEntries,
     conversationId: options.conversationId,

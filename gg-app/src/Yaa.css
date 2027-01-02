@@ -5,8 +5,7 @@
   aspect-ratio: 1;
   pointer-events: none;
 }
-.hero > .yaa,
-.play-view-face {
+.hero > .yaa {
   width: clamp(72px, 16vh, 140px);
   flex: none;
 }

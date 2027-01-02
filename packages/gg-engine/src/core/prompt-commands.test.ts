@@ -55,6 +55,23 @@ describe("prompt commands", () => {
     expect(commit).toContain("run step 4 and its check in step 5 in place of that step");
   });
 
+  it("automatically fixes and verifies findings before committing, even with old project commands", () => {
+    const commit = PROMPT_COMMANDS.find((command) => command.name === "commit")!.prompt;
+    const setup = PROMPT_COMMANDS.find((command) => command.name === "setup-commit")!.prompt;
+    const generated = setup.split("```markdown")[1]?.split("```")[0];
+    expect(commit).toContain("step 5's automatic fixes and verification always apply");
+    expect(commit).toContain("Replace any older instruction to ask whether to fix findings");
+    for (const prompt of [commit, generated]) {
+      expect(prompt).not.toMatch(/ask_user|fix it first|push anyway|continue as-is/i);
+      expect(prompt).toContain(
+        "Fix every confirmed review finding (confidence >= 80) without asking",
+      );
+      expect(prompt).toContain("rerun the project's checks and tests and verify each fix");
+      expect(prompt).toContain("stop before committing and report the blocker");
+      expect(prompt).toContain("continue straight to staging, commit and push without asking");
+    }
+  });
+
   it("makes /setup-commit include the project's tests", () => {
     const cmd = PROMPT_COMMANDS.find((command) => command.name === "setup-commit");
     expect(cmd?.prompt).toContain("[PROJECT-SPECIFIC LINT/TYPECHECK/TEST COMMANDS]");

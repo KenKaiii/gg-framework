@@ -1,25 +1,20 @@
-import { lazy, Suspense, useCallback, useLayoutEffect, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons";
 import { createPortal } from "react-dom";
-import { getVersion } from "@tauri-apps/api/app";
 import { GeneralPage, type GeneralUpdates } from "./GeneralPage";
-import { LoginScreen } from "./LoginScreen";
 import { McpPage } from "./McpPage";
 import { SettingsReadyProvider, useSettingsPageGate } from "./settings-ready";
 import { toast } from "./toast";
 
-// The About page carries the whole changelog, so it loads on demand: it adds
-// nothing to the app's start-up bundle and is only needed once it is opened.
-const AboutPage = lazy(() =>
-  import("./AboutPage").then((module) => ({ default: module.AboutPage })),
-);
-// Phone pairing carries a QR encoder; like About, it loads when opened.
-const RemotePage = lazy(() =>
-  import("./RemotePage").then((module) => ({ default: module.RemotePage })),
-);
+type SettingsPage = React.ComponentType<{ headerSlot?: HTMLElement | null }>;
 
-const LAZY_TABS: ReadonlySet<SettingsTabId> = new Set(["about", "remote"]);
+// Load only the requested page, without a Suspense fallback delaying its first read.
+const LAZY_PAGES: Partial<Record<SettingsTabId, () => Promise<SettingsPage>>> = {
+  about: async () => (await import("./AboutPage")).AboutPage,
+  remote: async () => (await import("./RemotePage")).RemotePage,
+  providers: async () => (await import("./LoginScreen")).LoginScreen,
+};
 
 export type SettingsTabId = "general" | "providers" | "remote" | "mcp" | "about";
 
@@ -56,7 +51,8 @@ const GROUPS: readonly (readonly [string, readonly SettingsTabDef[]])[] = [
         label: "General",
         icon: "cog",
         sub: "How GG Coder looks and behaves",
-        keywords: "appearance theme dark light sound keep awake project folder disk access window",
+        keywords:
+          "appearance customize themes backgrounds wallpaper colors dark light auto sound keep awake project folder disk access window",
       },
       {
         id: "remote",
@@ -74,8 +70,9 @@ const GROUPS: readonly (readonly [string, readonly SettingsTabDef[]])[] = [
         id: "providers",
         label: "AI Providers",
         icon: "key",
-        sub: "Sign in to the models your agent can use",
-        keywords: "login api key anthropic openai gemini models local",
+        sub: "Use “Show in model picker” to hide models without signing out.",
+        keywords:
+          "sign in login api key anthropic claude code openai chatgpt gemini models local ollama update picker hugging face openrouter",
       },
       {
         id: "mcp",
@@ -121,17 +118,8 @@ function SettingsNav({
   readonly onBack: () => void;
 }): React.ReactElement {
   const [query, setQuery] = useState("");
-  const [version, setVersion] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void getVersion()
-      .then((v) => alive && setVersion(v))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
   const found = new Set(matchSettingsTabs(query).map((t) => t.id));
+  const focusTab = found.has(tab) ? tab : found.values().next().value;
   const previousKey = horizontal ? "ArrowLeft" : "ArrowUp";
   const nextKey = horizontal ? "ArrowRight" : "ArrowDown";
   return (
@@ -139,6 +127,7 @@ function SettingsNav({
       <div className="cs-top">
         <button type="button" className="ghost" aria-label="Back" title="Back" onClick={onBack}>
           <Icon name="back" />
+          {!horizontal && <span>Back</span>}
         </button>
       </div>
       <div className="side-scroll">
@@ -182,7 +171,8 @@ function SettingsNav({
                     id={`settings-tab-${t.id}`}
                     aria-selected={t.id === tab}
                     aria-controls={PANEL_ID}
-                    tabIndex={t.id === tab ? 0 : -1}
+                    tabIndex={t.id === focusTab ? 0 : -1}
+                    data-dust="off"
                     className="side-row"
                     onClick={() => onSelect(t.id)}
                     onKeyDown={(e) => {
@@ -207,11 +197,6 @@ function SettingsNav({
           {found.size === 0 && <p className="side-note">Nothing matches.</p>}
         </div>
       </div>
-      {version && (
-        <div className="side-foot">
-          <span>{`GG Coder ${version}`}</span>
-        </div>
-      )}
     </nav>
   );
 }
@@ -229,75 +214,65 @@ export function SettingsScreen({
   navSlot = null,
   updates,
 }: Props): React.ReactElement {
+  const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<SettingsTabId>(initialTab);
-  // The first page rises in like the other screens' rows; later tab switches
-  // crossfade, as in yaatuber's settings.
-  const [switched, setSwitched] = useState(false);
-  // Each page stays hidden until its first load lands (settings-ready.tsx).
+  const [pages, setPages] = useState<Partial<Record<SettingsTabId, SettingsPage | null>>>({});
   const gate = useSettingsPageGate(tab);
-  // Lazy pages whose chunk has mounted. Each then keeps its own hold until its
-  // first read lands (see AboutPage, RemotePage), so the screen's hold below
-  // covers only the download.
-  const [mountedChunks, setMountedChunks] = useState<ReadonlySet<SettingsTabId>>(new Set());
-  const chunkMounted = useCallback(
-    (id: SettingsTabId) => setMountedChunks((prev) => new Set(prev).add(id)),
-    [],
-  );
-  const aboutChunkMounted = useCallback(() => chunkMounted("about"), [chunkMounted]);
-  const remoteChunkMounted = useCallback(() => chunkMounted("remote"), [chunkMounted]);
-  const { hold } = gate;
-  useLayoutEffect(() => {
-    if (!LAZY_TABS.has(tab) || mountedChunks.has(tab)) return;
-    // From opening a lazy page until its chunk arrives, so the tab never paints
-    // empty and then fills in.
-    return hold();
-  }, [tab, mountedChunks, hold]);
+  const load = LAZY_PAGES[tab];
+  const LazyPage = pages[tab];
+  const loading = !!load && LazyPage === undefined;
+  useEffect(() => {
+    if (!load || !loading) return;
+    // Cache by requested tab, even if the user has moved on before the import lands.
+    void load().then(
+      (page) => setPages((prev) => ({ ...prev, [tab]: page })),
+      () => setPages((prev) => ({ ...prev, [tab]: null })),
+    );
+  }, [tab, load, loading]);
 
   const current = TABS.find((t) => t.id === tab) ?? TABS[0];
 
-  function selectTab(id: SettingsTabId): void {
-    setSwitched(true);
-    setTab(id);
-  }
-
-  const nav = <SettingsNav tab={tab} horizontal={!navSlot} onSelect={selectTab} onBack={onClose} />;
+  const nav = <SettingsNav tab={tab} horizontal={!navSlot} onSelect={setTab} onBack={onClose} />;
+  const waiting = loading || gate.waiting;
 
   return (
-    <div className={`settings-screen${gate.waiting ? " is-waiting" : ""}`}>
+    <div className={`settings-screen${waiting ? " is-waiting" : ""}`}>
       {navSlot ? createPortal(nav, navSlot) : <div className="cs-inline-nav">{nav}</div>}
       <div
         className="settings-scroll cs-scroll"
         id={PANEL_ID}
         role="tabpanel"
+        aria-busy={waiting}
         aria-labelledby={`settings-tab-${tab}`}
         key={tab}
       >
-        <div className="cs-col">
+        <div className="cs-col" data-settings-page={tab}>
           <div className="cs-head" data-tauri-drag-region>
             <h1>{current?.label ?? "Settings"}</h1>
+            {tab === "providers" && <div className="provider-heading" ref={setHeaderSlot} />}
           </div>
           <p className="cs-sub">{current?.sub}</p>
           <SettingsReadyProvider hold={gate.hold}>
-            <div className={`settings-page ${switched ? "is-switching" : "is-entering"}`}>
+            <div className="settings-page">
               {tab === "general" && (
                 <GeneralPage
                   onSaved={() => toast("Project folder saved.", "success")}
                   updates={updates}
                 />
               )}
-              {tab === "providers" && <LoginScreen />}
-              {tab === "remote" && (
-                <Suspense fallback={null}>
-                  <RemotePage />
-                  <ChunkMounted onMounted={remoteChunkMounted} />
-                </Suspense>
-              )}
               {tab === "mcp" && <McpPage />}
-              {tab === "about" && (
-                <Suspense fallback={null}>
-                  <AboutPage />
-                  <ChunkMounted onMounted={aboutChunkMounted} />
-                </Suspense>
+              {LazyPage && <LazyPage headerSlot={headerSlot} />}
+              {LazyPage === null && (
+                <div role="alert">
+                  Couldn’t load this page.{" "}
+                  <button
+                    type="button"
+                    className="cs-pill"
+                    onClick={() => setPages((prev) => ({ ...prev, [tab]: undefined }))}
+                  >
+                    Retry
+                  </button>
+                </div>
               )}
             </div>
           </SettingsReadyProvider>
@@ -305,12 +280,4 @@ export function SettingsScreen({
       </div>
     </div>
   );
-}
-
-/** Reports that the lazy page rendered just before it has mounted. */
-function ChunkMounted({ onMounted }: { onMounted: () => void }): null {
-  // A lazy sibling suspends the whole boundary until it arrives, so this
-  // effect only ever runs once that page is in.
-  useLayoutEffect(() => onMounted(), [onMounted]);
-  return null;
 }

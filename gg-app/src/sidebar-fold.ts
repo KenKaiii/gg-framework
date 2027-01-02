@@ -68,13 +68,43 @@ const canAnimate = (): boolean =>
   typeof HTMLElement !== "undefined" &&
   typeof HTMLElement.prototype.animate === "function";
 
-function shownOf(el: HTMLElement): { height: number; opacity: number } {
+interface Margins {
+  top: number;
+  bottom: number;
+}
+
+const marginsOf = (el: Element | null): Margins => {
+  const style = el && getComputedStyle(el);
+  return {
+    top: parseFloat(style?.marginTop ?? "") || 0,
+    bottom: parseFloat(style?.marginBottom ?? "") || 0,
+  };
+};
+
+function shownOf(el: HTMLElement): { height: number; opacity: number; margins: Margins } {
   const style = getComputedStyle(el);
   const height = parseFloat(style.height);
   const opacity = parseFloat(style.opacity);
   return {
     height: Number.isFinite(height) ? height : el.offsetHeight,
     opacity: Number.isFinite(opacity) ? opacity : 1,
+    margins: marginsOf(el),
+  };
+}
+
+/**
+ * The margins that make a set height take the room the group does at rest: open, its last
+ * row's gap reaches past it; shut, the heading's gap above meets whatever comes next.
+ */
+function restMargins(el: HTMLElement): { open: Margins; shut: Margins } {
+  const own = marginsOf(el);
+  const height = el.offsetHeight;
+  el.style.display = "flow-root";
+  const gap = el.offsetHeight - height;
+  el.style.removeProperty("display");
+  return {
+    open: { top: own.top, bottom: Math.max(own.bottom, gap) },
+    shut: { top: own.top - marginsOf(el.previousElementSibling).bottom, bottom: 0 },
   };
 }
 
@@ -103,13 +133,15 @@ export function useFold(ref: RefObject<HTMLElement | null>, open: boolean): Fold
     }
     if (!el || (current !== "opening" && current !== "closing")) return;
     const reversing = running.current.length > 0;
-    const shown = reversing
-      ? shownOf(el)
-      : current === "opening"
-        ? { height: 0, opacity: 0 }
-        : { height: el.offsetHeight, opacity: 1 };
+    const seen = reversing ? shownOf(el) : null;
     for (const a of running.current) a.cancel();
     running.current = [];
+    const rest = restMargins(el);
+    const shown =
+      seen ??
+      (current === "opening"
+        ? { height: 0, opacity: 0, margins: rest.shut }
+        : { height: el.offsetHeight, opacity: 1, margins: rest.open });
     const natural = current === "opening" ? el.offsetHeight : el.offsetHeight || shown.height;
     const plan = foldPlan(current === "opening" ? "open" : "close", shown, natural);
     const options = (leg: Leg): KeyframeAnimationOptions => ({
@@ -118,10 +150,16 @@ export function useFold(ref: RefObject<HTMLElement | null>, open: boolean): Fold
       easing: EASING,
       fill: "both",
     });
+    const frame = (height: number, { top, bottom }: Margins): Keyframe => ({
+      height: `${height}px`,
+      marginTop: `${top}px`,
+      marginBottom: `${bottom}px`,
+      overflow: "hidden",
+    });
     const height = el.animate(
       [
-        { height: `${plan.height.from}px`, overflow: "hidden" },
-        { height: `${plan.height.to}px`, overflow: "hidden" },
+        frame(plan.height.from, shown.margins),
+        frame(plan.height.to, current === "opening" ? rest.open : rest.shut),
       ],
       options(plan.height),
     );

@@ -4,7 +4,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import { openWhatsNewWindow } from "./agent";
 import { CHANGELOG } from "./changelog";
 import { useSettingsPageReady } from "./settings-ready";
-import { LinkPill, Pill, SetRow, SetSection, SetWide } from "./settings-ui";
+import backgroundCredits from "../public/backgrounds/credits.txt?raw";
+import { LinkPill, Pill, SetLink, SetRow, SetSection, SetWide } from "./settings-ui";
 import { releaseText } from "./WhatsNewParts";
 import {
   buildShipLog,
@@ -35,6 +36,7 @@ import "./AboutPage.css";
  */
 export function AboutPage(): React.ReactElement {
   const [version, setVersion] = useState<string | null>(null);
+  const [showCredits, setShowCredits] = useState(false);
   const [versionRead, setVersionRead] = useState(false);
   // The installed version marks its day on the log; wait for it so the mark
   // doesn't pop in after the page shows.
@@ -102,9 +104,40 @@ export function AboutPage(): React.ReactElement {
         >
           <LinkPill href={SOURCE_URL}>Source code</LinkPill>
         </SetRow>
-        <SetRow name="Credits" desc="Font: Cascadia Code by Microsoft. Home's hero by ascii.rest" />
+        <SetRow name="Credits" desc="Font: Cascadia Code by Microsoft. Home's hero by ascii.rest">
+          <Pill aria-expanded={showCredits} onClick={() => setShowCredits((open) => !open)}>
+            Background credits
+          </Pill>
+        </SetRow>
+        {showCredits && <BackgroundCredits />}
       </SetSection>
     </div>
+  );
+}
+
+function BackgroundCredits(): React.ReactElement {
+  const entries = backgroundCredits.trim().split(/\r?\n\r?\n/);
+  return (
+    <SetWide>
+      <div className="about-credits" role="region" aria-label="Background credits">
+        {entries.map((entry) => {
+          const [text, href] = entry.split(/\r?\n/);
+          if (!href) return <p key={text}>{text}</p>;
+          const separator = text.indexOf(": ");
+          const link = (
+            <SetLink href={href}>{separator >= 0 ? text.slice(separator + 2) : text}</SetLink>
+          );
+          return separator >= 0 ? (
+            <p key={text}>
+              {text.slice(0, separator + 2)}
+              {link}
+            </p>
+          ) : (
+            <h4 key={text}>{link}</h4>
+          );
+        })}
+      </div>
+    </SetWide>
   );
 }
 
@@ -164,16 +197,15 @@ export function KenQuote({
       <button
         type="button"
         className="cs-quote"
+        data-line={line?.text}
         aria-label={
           line ? `Ken, ${index + 1} of ${lines.length}: ${line.text} ${action}` : undefined
         }
         onClick={onClick}
       >
-        <span className="said" aria-hidden="true">
-          {line?.text.slice(0, shown)}
-        </span>
-        <span className="caret" aria-hidden="true">
-          {"▌"}
+        <span aria-hidden="true">
+          <span className="said">{line?.text.slice(0, shown)}</span>
+          <span className="caret">{"▌"}</span>
         </span>
       </button>
       {/* Read out once, whole, when a line starts (not letter by letter). */}

@@ -671,6 +671,9 @@ mod tests {
             title: None,
             status,
             gg_worktree_of: None,
+            request_at: None,
+            caption: None,
+            branch: None,
             unverified: false,
         }
     }

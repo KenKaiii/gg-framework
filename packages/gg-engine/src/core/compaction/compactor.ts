@@ -1200,6 +1200,7 @@ export async function compact(
     accountId?: string;
     claudeCode?: boolean;
     baseUrl?: string;
+    fetch?: typeof globalThis.fetch;
     contextWindow: number;
     /** The active-context trigger this rewrite must land below. */
     targetTokens?: number;
@@ -1503,6 +1504,7 @@ export async function compact(
         apiKey: options.apiKey,
         accountId: options.accountId,
         baseUrl: options.baseUrl,
+        fetch: options.fetch,
         signal: attemptController.signal,
       });
 

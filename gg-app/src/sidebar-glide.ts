@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { viewportScale } from "./motion-geometry";
 import { FOLD_END } from "./sidebar-fold";
 import { prefersReducedMotion } from "./transcript-motion";
 
@@ -8,8 +9,6 @@ const DURATION_MS = 220;
 const DISSOLVE_MS = 340;
 /** How long a row that left takes to fade from where it was; the rows under it wait this long to close the gap. */
 const EXIT_MS = 90;
-/** How long a whole new list (another mode's) takes to fade in. */
-export const LIST_FADE_MS = 140;
 const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 /** More arrivals than this at once is a new list (another view), not news: no dissolve. */
 const MAX_ENTERING = 6;
@@ -140,7 +139,14 @@ function measure(
   const shown = new Map<string, number>();
   // In-flight offsets of each item and the items around it, so `abs` is where it rests.
   const lift = new Map<string, number>();
-  const boxTop = box.getBoundingClientRect().top - box.scrollTop;
+  // DOMRects include zoom; scroll offsets, transforms and ghost styles use layout pixels.
+  const bounds = box.getBoundingClientRect();
+  const { scrollTop, scrollLeft } = box;
+  const scopes = new Map<HTMLElement, number>();
+  const scale = viewportScale(box, bounds);
+  // The Search disclosure moves the whole list; don't replay its inset as a reorder.
+  const inset = Number.parseFloat(getComputedStyle(box).paddingTop) || 0;
+  scopes.set(box, bounds.top + inset * scale - scrollTop * scale);
   for (const node of box.querySelectorAll<HTMLElement>("[data-glide]")) {
     const key = node.dataset.glide!;
     if (nodes.has(key)) continue;
@@ -151,14 +157,19 @@ function measure(
     const up = oy + (parent !== undefined ? (lift.get(parent) ?? 0) : 0);
     lift.set(key, up);
     const rect = node.getBoundingClientRect();
-    const top = rect.top - scope.getBoundingClientRect().top + scope.scrollTop - oy;
+    let scopeTop = scopes.get(scope);
+    if (scopeTop === undefined) {
+      scopeTop = scope.getBoundingClientRect().top - scope.scrollTop * scale;
+      scopes.set(scope, scopeTop);
+    }
+    const top = (rect.top - scopeTop) / scale - oy;
     nodes.set(key, node);
     next.set(key, {
       scope: scope.dataset.glideScope || "root",
       top,
-      abs: rect.top - boxTop - up,
-      left: rect.left - box.getBoundingClientRect().left + box.scrollLeft,
-      width: rect.width,
+      abs: (rect.top - bounds.top) / scale + scrollTop - up,
+      left: (rect.left - bounds.left) / scale + scrollLeft,
+      width: rect.width / scale,
       ...(parent !== undefined && nodes.has(parent) ? { parent } : {}),
     });
     if (oy) shown.set(key, oy);
@@ -177,48 +188,86 @@ const holds = (box: HTMLElement, selector: string): boolean =>
  * on its own when it moves within it. While an item is dragged
  * (`data-pin-sorting`, usePinDrag.ts) the layout from before it is kept, and
  * the drop (`data-pin-instant`) is only measured: the drag moved it. A group folding
- * (`data-folding`, sidebar-fold.ts) moves its own rows: while one folds the
+ * (`data-folding`, sidebar-fold.ts) moves its own rows: it starts from the
+ * layout as it was, so what else changed with it still glides; from then on the
  * list is only measured, and again once it ends (`gg-fold-end`). A row that
  * leaves fades first, and the rows under it close the gap after.
  */
 export function useSidebarGlide(
   root: RefObject<HTMLElement | null>,
   enabled: boolean,
-  /** Another list (a mode change): nothing carries over, and it fades in whole. */
+  /** A new mode or its first rows start with their own geometry. */
   list: unknown = null,
 ): void {
   const spots = useRef<Map<string, GlideSpot>>(new Map());
   const flights = useRef<Map<string, Animation>>(new Map());
   // Last pass's items, so one that leaves can fade out where it was.
   const lastNodes = useRef<Map<string, HTMLElement>>(new Map());
+  const layout = useRef<{ width: number; height: number } | null>(null);
   const lastList = useRef<unknown>(list);
+  const wasEnabled = useRef(enabled);
+  const lastFolding = useRef<Set<EventTarget>>(new Set());
   useLayoutEffect(() => {
     const box = root.current;
     if (!box) return;
     // Mid-drag the items sit under the drag's own transforms: keep the layout from before it.
     if (holds(box, "[data-pin-sorting]")) return;
-    const { nodes, next, shown } = measure(box, flights.current);
     const listChanged = !Object.is(lastList.current, list);
+    if (listChanged) {
+      for (const flight of flights.current.values()) flight.cancel();
+      flights.current.clear();
+      for (const ghost of box.querySelectorAll(":scope > [data-ghost]")) ghost.remove();
+    }
+    if (!enabled) {
+      wasEnabled.current = false;
+      lastList.current = list;
+      layout.current = null;
+      return;
+    }
+    // Highlight and readout changes don't reorder the list. Keep the last settled geometry.
+    const width = box.clientWidth;
+    const height = box.scrollHeight;
+    const folding = new Set<EventTarget>(box.querySelectorAll("[data-folding]"));
+    if (
+      !listChanged &&
+      layout.current?.width === width &&
+      layout.current.height === height &&
+      !folding.size &&
+      !lastFolding.current.size &&
+      !holds(box, "[data-pin-instant]")
+    ) {
+      const rows = box.querySelectorAll<HTMLElement>("[data-glide]");
+      let i = 0;
+      if (rows.length === lastNodes.current.size) {
+        for (const [key, node] of lastNodes.current) {
+          if (rows[i] !== node || node.dataset.glide !== key) break;
+          i++;
+        }
+        if (i === rows.length) return;
+      }
+    }
+    layout.current = { width, height };
+    const { nodes, next, shown } = measure(box, flights.current);
     lastList.current = list;
-    const prev = listChanged ? new Map<string, GlideSpot>() : spots.current;
+    // Clearing a search restores a list, not a reorder of the filtered results.
+    const prev = listChanged || !wasEnabled.current ? new Map<string, GlideSpot>() : spots.current;
+    wasEnabled.current = enabled;
     const prevNodes = lastNodes.current;
     spots.current = next;
     lastNodes.current = nodes;
     for (const key of flights.current.keys()) if (!nodes.has(key)) flights.current.delete(key);
-    if (!enabled || prefersReducedMotion()) return;
-    // A fold moves its own rows (and the ones under it), as a drop does: only take the new layout.
-    if (holds(box, "[data-folding], [data-pin-instant]")) return;
-    if (listChanged) {
-      // Another mode's list: it fades in whole, quickly, instead of swapping in one frame.
-      if (typeof box.animate === "function")
-        box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LIST_FADE_MS, easing: EASING });
-      return;
-    }
+    const midFold = [...folding].some((group) => lastFolding.current.has(group));
+    lastFolding.current = folding;
+    if (prefersReducedMotion()) return;
+    // A fold under way moves its own rows (and the ones under it), as a drop does: only take the new layout.
+    if (midFold || holds(box, "[data-pin-instant]")) return;
+    if (listChanged) return;
     let left = 0;
     for (const key of planExits(prev, next)) {
       const was = prevNodes.get(key);
       const spot = prev.get(key);
-      if (was && spot) {
+      // Still there: it's in a group that's shutting, which fades it.
+      if (was && spot && !was.isConnected) {
         fadeOut(box, was, spot);
         left++;
       }
@@ -254,7 +303,9 @@ export function useSidebarGlide(
   useEffect(() => {
     const box = root.current;
     if (!box) return;
-    const onEnd = (): void => {
+    const onEnd = (e: Event): void => {
+      if (e.target) lastFolding.current.delete(e.target);
+      layout.current = null;
       const { nodes, next } = measure(box, flights.current);
       spots.current = next;
       lastNodes.current = nodes;

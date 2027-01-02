@@ -230,9 +230,15 @@ export function dissolve({
   const given = words.filter(Boolean);
   const list = (given.length ? given : ["hello"]).map((w) => [...w.toUpperCase()]);
   const glyph = (ch: string): Glyph => STROKES[ch] ?? (ch === " " ? [] : (STROKES["?"] ?? []));
+  // The fit loop tries many scales, but each letter's stroke bounds never change.
+  const bounds = new Map<Glyph, [number, number]>();
   const span = (g: Glyph): [number, number] => {
+    const cached = bounds.get(g);
+    if (cached) return cached;
     const xs = g.flatMap((p) => p.filter((_, i) => i % 2 === 0));
-    return xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 2];
+    const extent: [number, number] = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 2];
+    bounds.set(g, extent);
+    return extent;
   };
   // One unit is a row tall and two columns wide, smaller if the longest word needs it.
   const wide = (w: string[], u: number): number =>

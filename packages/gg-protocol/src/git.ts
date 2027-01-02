@@ -59,6 +59,8 @@ export interface GitHubCI {
 
 /** What the Git panel's ship button reads before it picks an action. */
 export interface GitShipState {
+  /** Tracked text changes against HEAD, when Git could count them. */
+  lines?: { added: number; removed: number };
   /** null on a detached HEAD. */
   branch: string | null;
   /** origin's default branch (`origin/HEAD`, else local main/master), or null. */
@@ -130,3 +132,56 @@ export interface GitShipResult {
 /** `POST /git/ship`: git's own words come back on failure, for the confirm modal. */
 export type GitShipResponse =
   { ok: true; result: GitShipResult } | { ok: false; error: string; detail: string };
+
+export interface GitSelection {
+  paths: string[];
+  /** A complete commit snapshot, rather than individually picked staged paths. */
+  whole?: true;
+  /** Absent for staged selections. Otherwise the Git tree of all working changes. */
+  worktree?: string;
+  /** Binds the commit to the session, checkout, index and worktree. */
+  fingerprint: string;
+}
+export interface GitReview {
+  /** One combined patch for Commit; null when only the file summary fits. */
+  commitPatch?: string | null;
+  files: { path: string; previous?: string; patch: string }[];
+  selection: GitSelection;
+  omitted?: string;
+}
+
+export type GitMergeTask = { task: string } & (
+  | { status: "not-checked"; reason: string }
+  | {
+      status: "checked";
+      uncommitted: boolean;
+      newConflicts: string[];
+      existingConflicts: string[];
+      resolvedConflicts: string[];
+      overlapOnly: string[];
+    }
+);
+
+export interface GitMergeImpact {
+  fingerprint: string;
+  tasks: GitMergeTask[];
+}
+
+export interface TurnReview {
+  conversationId: string;
+  runId: string;
+  count: number;
+  uncertain: boolean;
+  omitted?: string;
+}
+
+export type TurnUndo = { patch: string; confirmation: string } | { recovery: string };
+
+export interface IssueInvestigationRequest {
+  repo: string;
+  number: number;
+  confirmExtraUsage: boolean;
+}
+
+export type IssueInvestigationResponse = IssueInvestigationRequest &
+  ({ state: "confirm" } | { state: "started" | "existing"; cwd: string; sessionPath: string });

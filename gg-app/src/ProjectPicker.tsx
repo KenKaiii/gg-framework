@@ -26,7 +26,7 @@ function isForeignSession(session: RecentSession): boolean {
 
 interface Props {
   /** Called after the agent has been re-pointed at `cwd` (+ optional session). */
-  onChosen: (cwd: string) => void;
+  onChosen: (cwd: string, sessionPath?: string) => void;
   /** The project whose sessions to list. */
   projectPath: string;
 }
@@ -108,7 +108,7 @@ export function ProjectPicker({ onChosen, projectPath }: Props): React.ReactElem
     // Rust now resolves this command only after the daemon session is ready.
     // A failed resume therefore stays in the picker and shows its real cause.
     void selectProject(cwd, sessionPath)
-      .then(() => onChosen(cwd))
+      .then(() => onChosen(cwd, sessionPath))
       .catch((reason: unknown) => {
         setBusy(false);
         // A newer switch replaced this one: it opens instead, nothing failed.

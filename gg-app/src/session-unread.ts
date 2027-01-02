@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { BackgroundSession, PlayChannelState, WindowSession } from "./agent";
+import { atLatestFile, latestFile, useContinuations } from "./session-continuations";
 import { sessionKey } from "./session-marks";
 import { needsYou } from "./session-status";
 import { isUnread } from "./sidebar-now";
@@ -16,6 +17,8 @@ const VIEWS_KEY = "gg-sidebar-unread-views";
 // Play's channels are marked too, as `play:<id>`.
 export type UnreadView = SidebarView | "play";
 const VIEWS: readonly UnreadView[] = ["code", "chat", "goal", "motion", "play"];
+// Only the newest marks are kept: old ones pile up on sessions no list reaches any more.
+const MAX_MARKS = 100;
 const PLAY_KEY = "play:";
 const playKey = (channelId: string): string => `${PLAY_KEY}${channelId}`;
 
@@ -29,7 +32,8 @@ function read(): Unread {
   const views = new Map<string, UnreadView>();
   try {
     const raw = JSON.parse(localStorage.getItem(UNREAD_KEY) ?? "[]") as unknown;
-    if (Array.isArray(raw)) raw.forEach((p) => typeof p === "string" && keys.add(p));
+    if (Array.isArray(raw))
+      raw.slice(-MAX_MARKS).forEach((p) => typeof p === "string" && keys.add(p));
     const rawViews = JSON.parse(localStorage.getItem(VIEWS_KEY) ?? "{}") as unknown;
     if (rawViews && typeof rawViews === "object") {
       for (const [key, view] of Object.entries(rawViews as Record<string, unknown>)) {
@@ -93,6 +97,41 @@ export function markRead(path: string): void {
   update((u) => {
     u.views.delete(key);
     return u.keys.delete(key);
+  });
+}
+
+/** The sessions marked unread now. */
+export const unreadKeys = (): ReadonlySet<string> => current().keys;
+
+/**
+ * A mode's list was read: drop its marks (of those in `marked`, set before the
+ * read) on sessions it doesn't have, as no row is left to open and clear them.
+ */
+export function clearUnlisted(
+  view: UnreadView,
+  listed: readonly string[],
+  marked: ReadonlySet<string>,
+): void {
+  if (listed.length === 0) return;
+  const have = new Set(listed.map(sessionKey));
+  const gone = [...marked].filter((key) => current().viewOf.get(key) === view && !have.has(key));
+  gone.forEach(markRead);
+}
+
+/** Marks follow their conversations to the files a compaction moved them to. */
+function moveMarks(continued: ReadonlyMap<string, string>): void {
+  const moved = [...current().keys].filter((key) => continued.has(key));
+  if (moved.length === 0) return;
+  update((u) => {
+    for (const key of moved) {
+      const to = sessionKey(latestFile(key, continued));
+      const view = u.views.get(key);
+      if (!u.keys.delete(key)) continue;
+      u.views.delete(key);
+      u.keys.add(to);
+      if (view) u.views.set(to, view);
+    }
+    return true;
   });
 }
 
@@ -187,6 +226,8 @@ interface Presence {
   owner: string | null;
   working: boolean;
   view: SidebarView;
+  /** A background session's live id, the same whichever file it's in. */
+  liveId?: string;
 }
 
 /** Who has a session and whether it's working: a window's label, or null in the background. */
@@ -212,7 +253,12 @@ export function sessionPresence(
         : b.mode === "chat" || b.mode === "motion"
           ? b.mode
           : "code";
-    map.set(key, { owner: null, working: !needsYou(b.status ?? "run"), view });
+    map.set(key, {
+      owner: null,
+      working: !needsYou(b.status ?? "run"),
+      view,
+      liveId: b.sessionId,
+    });
   }
   for (const w of windows) {
     // Play keeps its own unread counts; its sessions aren't any mode's rows.
@@ -224,6 +270,10 @@ export function sessionPresence(
   }
   return map;
 }
+
+/** Pure: a background session missing from `next` only because a compaction moved it to a new file. */
+export const movedFile = (was: Presence, next: SessionPresence): boolean =>
+  was.liveId !== undefined && [...next.values()].some((p) => p.liveId === was.liveId);
 
 /**
  * Pure: which sessions just stopped working, and whether each is now unread.
@@ -241,7 +291,7 @@ export function finishedSessions(
   for (const [key, was] of prev) {
     if (!was.working) continue;
     const now = next.get(key);
-    if (now?.working) continue;
+    if (now?.working || (!now && movedFile(was, next))) continue;
     const owner = now ? now.owner : was.owner;
     if (owner === self) (focused ? read : unread).push(key);
     else if (owner === null) unread.push(key);
@@ -260,15 +310,25 @@ export function useUnreadTracking(
   self: string,
 ): void {
   const focused = useWindowFocused();
+  const continued = useContinuations();
   const prev = useRef<SessionPresence>(new Map());
   useEffect(() => {
-    const next = sessionPresence(windows, background, prev.current);
-    const { read, unread } = finishedSessions(prev.current, next, self, focused);
-    unread.forEach((key) => markUnread(key, next.get(key)?.view ?? prev.current.get(key)?.view));
+    moveMarks(continued);
+    const before: SessionPresence = new Map(
+      [...prev.current].map(([key, p]) => [sessionKey(latestFile(key, continued)), p]),
+    );
+    const next = sessionPresence(
+      windows.map((w) => atLatestFile(w, continued)),
+      background.map((b) => atLatestFile(b, continued)),
+      before,
+    );
+    const { read, unread } = finishedSessions(before, next, self, focused);
+    unread.forEach((key) => markUnread(key, next.get(key)?.view ?? before.get(key)?.view));
     prev.current = next;
     read.forEach(markRead);
-  }, [windows, background, self, focused]);
-  const own = windows.find((w) => w.label === self)?.sessionPath ?? null;
+  }, [windows, background, self, focused, continued]);
+  const reported = windows.find((w) => w.label === self)?.sessionPath ?? null;
+  const own = reported && latestFile(reported, continued);
   useEffect(() => {
     if (focused && own) markRead(own);
   }, [focused, own]);

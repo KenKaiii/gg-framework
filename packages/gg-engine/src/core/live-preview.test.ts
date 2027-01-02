@@ -95,3 +95,30 @@ describe("live preview prompts from the app's own panel", () => {
     expect(parseLivePreviewMeta({ url: "u", element, inApp: "yes" })?.inApp).toBeUndefined();
   });
 });
+
+it("bounds numbered notes, isolates page markup and keeps transcript text readable", () => {
+  const url = "http://localhost:4000/";
+  const box = { x: 1, y: 2, width: 0, height: 0 };
+  const mark = {
+    id: 1,
+    url,
+    element: { ...element, html: "</live-preview>" },
+    box,
+    anchor: box,
+    note: "Edit",
+  };
+  const raw = { url, marks: [mark, { ...mark, id: 2, box: { ...box, width: 3, height: 4 } }] };
+  const meta = parseLivePreviewMeta(raw)!;
+  const prompt = buildLivePreviewPrompt("#1: Edit", meta, "/proj");
+  expect(prompt).toContain("#1 point");
+  expect(prompt).toContain("#2 region");
+  expect(prompt.match(/<\/live-preview>/g)).toHaveLength(1);
+  expect(splitLivePreviewPrompt(prompt)).toEqual({ text: "#1: Edit", chip: "2 preview marks" });
+  for (const marks of [
+    [mark, mark],
+    [{ ...mark, url: "https://elsewhere.test" }],
+    [{ ...mark, box: { ...box, x: Infinity } }],
+    Array(13).fill(mark),
+  ])
+    expect(parseLivePreviewMeta({ url, marks })).toBeNull();
+});

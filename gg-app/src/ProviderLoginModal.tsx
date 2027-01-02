@@ -1,5 +1,7 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { exitModal } from "./modal-exit";
 import { Modal } from "./Modal";
+import { ProviderMark } from "./ProviderMark";
 import { ModalDismissButton } from "./modal-embed";
 import {
   Choice,
@@ -81,11 +83,20 @@ interface Props {
  * the provider needs one). Mirrors `ggcoder login`.
  */
 export function ProviderLoginModal({
-  provider,
-  onClose,
+  provider: current,
+  onClose: remove,
   onChanged,
   onOpenHfPull,
 }: Props): React.ReactElement {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // The account refresh can turn Connect into Manage while the dialog is leaving.
+  const [leaving, setLeaving] = useState<AuthProvider | null>(null);
+  const provider = leaving ?? current;
+  const onClose = useCallback(() => {
+    if (!dialogRef.current || dialogRef.current.inert) return;
+    setLeaving(provider);
+    exitModal(dialogRef.current, remove);
+  }, [provider, remove]);
   const single = provider.methods.length === 1 ? provider.methods[0] : null;
   const [method, setMethod] = useState<AuthMethod | null>(single);
   const [apiKey, setApiKey] = useState("");
@@ -115,7 +126,7 @@ export function ProviderLoginModal({
   const keyTypeId = useId();
 
   useEffect(() => {
-    if (!syncsCatalog || !provider.connected) return;
+    if (leaving || !syncsCatalog || !provider.connected) return;
     let cancelled = false;
     void openRouterCatalog("status")
       .then((s) => {
@@ -130,10 +141,11 @@ export function ProviderLoginModal({
     return () => {
       cancelled = true;
     };
-  }, [syncsCatalog, provider.connected]);
+  }, [syncsCatalog, provider.connected, leaving]);
 
   // Listen for OAuth progress events while this modal is open.
   useEffect(() => {
+    if (leaving) return;
     const unsub = subscribe((e: SidecarEvent) => {
       const d = e.data as Record<string, unknown>;
       switch (e.type) {
@@ -151,9 +163,9 @@ export function ProviderLoginModal({
           break;
         case "auth_done":
           if (d.provider === provider.value) {
-            setBusy(false);
             onChanged();
             if (provider.value === "openai" && startedSignIn.current && !chatgptWelcomed()) {
+              setBusy(false);
               rememberChatgptWelcomed();
               setPlanWelcome(true);
               return;
@@ -172,7 +184,7 @@ export function ProviderLoginModal({
       }
     });
     return () => unsub();
-  }, [provider.value, onChanged, onClose]);
+  }, [provider.value, onChanged, onClose, leaving]);
 
   async function submitApiKey(): Promise<void> {
     if (!apiKey.trim() || busy) return;
@@ -304,7 +316,12 @@ export function ProviderLoginModal({
 
   if (planWelcome) {
     return (
-      <Modal title="You're using your ChatGPT plan" onClose={onClose}>
+      <Modal
+        title="You're using your ChatGPT plan"
+        onClose={onClose}
+        dialogRef={dialogRef}
+        animateDismiss={false}
+      >
         <SetNote>
           Eligible requests in GG Coder now use your ChatGPT plan. You can review usage and set a
           limit for GG Coder in ChatGPT settings.
@@ -320,9 +337,21 @@ export function ProviderLoginModal({
   }
 
   return (
-    <Modal title={`Connect ${provider.label}`} onClose={onClose} className="provider-modal">
-      <SetNote>{provider.description}</SetNote>
-
+    <Modal
+      title={
+        <>
+          <ProviderMark provider={provider.value} size={22} />
+          <span className="provider-identity">
+            {`${provider.connected ? "Manage" : "Connect"} ${provider.label}`}
+            {provider.description && <small>{provider.description}</small>}
+          </span>
+        </>
+      }
+      onClose={onClose}
+      dialogRef={dialogRef}
+      animateDismiss={false}
+      className="provider-modal"
+    >
       {/* Method picker — only when the provider supports both. Each option spells
           out what it bills against and when to pick it, because the choice is not
           cosmetic: subscription vs. metered credits. Both can be connected at
@@ -357,15 +386,13 @@ export function ProviderLoginModal({
                   {/* Which one runs only needs saying when both are connected. */}
                   {isConnected &&
                     connectedMethods.length > 1 &&
-                    (isActive ? (
-                      <Val glyph="✓" tone="ok">
-                        In use
-                      </Val>
-                    ) : (
-                      <Val>Standby</Val>
-                    ))}
+                    (isActive ? <Val tone="ok">In use</Val> : <Val>Standby</Val>)}
                   {isConnected && (
-                    <Pill disabled={busy} onClick={() => void disconnect(g.method)}>
+                    <Pill
+                      className="provider-disconnect"
+                      disabled={busy}
+                      onClick={() => void disconnect(g.method)}
+                    >
                       Disconnect
                     </Pill>
                   )}
@@ -404,7 +431,8 @@ export function ProviderLoginModal({
               value={apiKey}
               type="password"
               placeholder="Paste your API key"
-              autoFocus
+              data-modal-initial-focus
+              autoFocus={!single}
               onChange={(e) => setApiKey(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void submitApiKey();
@@ -514,7 +542,11 @@ export function ProviderLoginModal({
         {/* While the option rows show, each has its own Disconnect; the footer
             only adds "Disconnect both". */}
         {provider.connected && (single || method || connectedMethods.length > 1) && (
-          <Pill className="lead" disabled={busy} onClick={() => void disconnect()}>
+          <Pill
+            className="lead provider-disconnect"
+            disabled={busy}
+            onClick={() => void disconnect()}
+          >
             {/* Dual-auth providers get per-method disconnects in the picker rows;
                 this one is the blunt "remove everything" action, so say so when
                 there are two credentials to remove. */}
@@ -526,7 +558,7 @@ export function ProviderLoginModal({
         {!single && method && !busy && !needCode && (
           <Pill onClick={() => setMethod(null)}>Back</Pill>
         )}
-        <ModalDismissButton onClick={onClose}>
+        <ModalDismissButton onClick={onClose} animateDismiss={false}>
           {needCode || busy ? "Cancel" : "Close"}
         </ModalDismissButton>
         {method === "apikey" &&
@@ -536,7 +568,11 @@ export function ProviderLoginModal({
             </Pill>
           ) : (
             <Pill primary disabled={!apiKey.trim() || busy} onClick={() => void submitApiKey()}>
-              {busy ? "Connecting…" : "Connect"}
+              {busy
+                ? "Connecting…"
+                : connectedMethods.includes("apikey")
+                  ? "Replace key"
+                  : "Connect"}
             </Pill>
           ))}
         {method === "oauth" && needCode && (

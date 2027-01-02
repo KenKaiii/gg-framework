@@ -8,7 +8,7 @@
 - Play
 - Common questions
 
-The icon rail on the left has a button for each mode: **Play**, **Code**, **Chat**, **Goal** and **Motion**. **Play** opens your channels. **Code** shows its start page, with your projects in the sidebar. **Chat** and **Motion** open a fresh chat or video straight away, and **Goal** opens the Goals start page. If this window already has a session of that mode open, its own mode button goes back to it. Earlier chats, videos and goals are listed in the sidebar. Code is for working in a project folder. The other three are covered here. Chat and Motion both need a projects folder: set one in **Settings** first. You can switch modes while this window is working: the session you leave keeps working in the background.
+The icon rail on the left has a button for each mode: **Play**, **Code**, **Chat**, **Goal** and **Motion**. **Play** opens your channels. **Code** shows its start page, with your projects in the sidebar. **Chat** and **Motion** open a fresh chat or video straight away, and **Goal** opens the Goals start page. If this window already has a session of that mode open, its own mode button goes back to it. New conversations open with the message box in the center, below a greeting that varies by mode, time of day and weekday. It moves to the bottom after the first message. Earlier chats, videos and goals are listed in the sidebar. Code is for working in a project folder. The other three are covered here. Chat and Motion both need a projects folder: set one in **Settings** first. You can switch modes while this window is working: the session you leave keeps working in the background.
 
 ## Chat
 
@@ -77,7 +77,7 @@ Motion makes short videos and animations from a request: product launches, app w
 How do I start a video?
 
 - Click **Motion** on the icon rail, or the **New video** pencil at the top of the sidebar (Cmd/Ctrl+N). A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
-- On a fresh video's page, up to three starter cards under the animated title fill in the start of a request, and you finish the sentence before sending (point at one to see what it's for):
+- On a fresh video's page, up to three shortcuts under the centered message box fill in the start of a request, and you finish the sentence before sending (point at one to see what it's for):
   - **Make a product launch**
   - **Make an app walkthrough**
   - **Make a website video**
@@ -124,7 +124,7 @@ A goal is a long-running objective that's too big for one session, for example "
 
 How do I create a goal?
 
-- Click **Goal** on the icon rail, then **New goal** below Yaa and the animated heading. If a goal is already open, the rail takes you back to it. You can always use **New goal** in the Goals sidebar or Cmd/Ctrl+N in Goals. In the dialog, fill in:
+- Click **Goal** on the icon rail, then **New goal** in the center. If a goal is already open, the rail takes you back to it. You can always use **New goal** in the Goals sidebar or Cmd/Ctrl+N in Goals. In the dialog, fill in:
   - **Name**: up to 15 characters.
   - **Goal**: the objective, up to 2000 characters.
   - **Context** (optional): click **Add**, then **Add folders** or **Add files**. Up to 20 items, such as repos, specs or mockups. Remove one with its x button.
@@ -167,12 +167,12 @@ Where does goal data live?
 
 ## Play
 
-Play is where you run your projects through **channels**. Each channel has its own **captain**, a little dot-matrix critter with a name of its own: "captain" in one of 21 languages, like Capitano, Taichō or Kapitän. You talk to the captain. It never changes your code itself: it reads, decides what each project needs, and sends the work to a **coder** in that project: a GG Coder session that lives in the project. Every job gets a fresh coder with a new conversation that remembers nothing from earlier jobs, so the captain writes each job with everything the coder needs.
+Play is where you run your projects through **channels**. Each channel has its own **captain**, a little Softie critter with a name of its own: "captain" in one of 21 languages, like Capitano, Taichō or Kapitän. You talk to the captain. It never changes your code itself: it reads, decides what each project needs, and sends the work to a **coder** in that project: a GG Coder session that lives in the project. Every job gets a fresh coder with a new conversation that remembers nothing from earlier jobs, so the captain writes each job with everything the coder needs.
 
 Opening Play:
 
-- Click **Play** at the top of the icon rail. It opens the channel you were last in, or your newest one. With no channels yet, click **New channel** below Yaa and the animated heading.
-- The sidebar shows each channel as its own group (click the group's name to fold it): the captain's row first, then a row for each coder that's working right now, marked **Coder**, with its job's title (or **Needs you**, or "Waiting:" and the title for a job waiting its turn). The captain's line says what it's doing: "Leading 2 coders" while coders run (with a dot in each running coder's colour), "Thinking" while it works alone, or **Idle**. A running row has a turning ring and a moving shine on its line; a `?` marks **Needs you**. A coder never wears its captain's colour, or one close to it. Click the captain to open the channel's conversation; click a coder to open its conversation, watch it work and type to steer it. When its job ends, the coder's row goes away.
+- Click **Play** at the top of the icon rail. It opens the channel you were last in, or your newest one. With no channels yet, click **New channel** in the center.
+- The sidebar shows each channel as its own group (click the group's name to fold it): the captain's row first, then a row for each coder that's working right now, marked **Coder**, with its job's title (or **Needs you**, or "Waiting:" and the title for a job waiting its turn). The captain's line says what it's doing: "Leading 2 coders" while coders run (with a dot in each running coder's colour), "Thinking" while it works alone, or **Idle**. A running row has a turning ring and a moving shine on its line; a reply bubble marks **Needs you**. A coder never wears its captain's colour, or one close to it. Click the captain to open the channel's conversation; click a coder to open its conversation, watch it work and type to steer it. When its job ends, the coder's row goes away.
 - A coral number counts the open questions on that row. **Search** filters by channel, captain or project name.
 
 Starting a channel:
@@ -216,7 +216,7 @@ The channel's menu:
 Requests:
 
 - Risky steps stop for your yes, even when the job asked for them: `git push`, `git merge`, `gh pr merge`, deleting a branch, installing or upgrading packages (`npm update`, `pip install -U`, `brew upgrade` and the like), and editing dependency files (like `package.json`'s dependencies, `requirements.txt` or `go.mod`) or `.env` files, whether with the edit tools or a shell command. GG Coder checks each command and edit itself before it runs. A coder's helper agents can't take these steps at all; they hand them back to the coder, which asks you. Restoring what's already listed (a plain `npm install`) or only checking for updates (`npm outdated`) doesn't ask, and neither does text written into a file or a commit message (a README that mentions `npm install`).
-- Each ask offers "Reject", "This job" and "Allow once". A command that does two of these at once (install, then push) asks about both. "Allow once" runs just this step. "This job" runs it and every step of the same kind (every push, say) until the coder's job ends; the next job asks again. "Reject", or no answer in time, means the step doesn't run, and the coder carries on without it and says so.
+- Each ask offers "Reject", "This job" and "Allow once". A command that does two of these at once (install, then push) asks about both. "Allow once" runs just this step. "This job" runs it and every step of the same kind (every push, say) until the coder's job ends; the next job asks again. "Reject" means the step doesn't run, and the coder carries on without it and says so. With no answer in 5 minutes the coder also carries on, but the question stays open under **Needs you** until that coder asks something else: answer it later and the coder runs the step then, without asking twice, and tells the captain how it went.
 - The **Approvals** tab of **Space** has a switch for each kind: **Pushes**, **Merges**, **Branch deletes**, **Installs**, **Dependency edits** and **.env edits**. **Installs** covers upgrades too. A saved script that does one of these asks as well: GG reads shell, node and python scripts, package scripts and make targets before a coder runs them, and the question names the script. Lit means coders ask you first. Turn one off and that kind always goes ahead in this channel without asking; it takes effect from the next step, even mid-job. All are lit for a new channel.
 - Open questions collect under **Needs you**, at the top of the message box. In a captain's conversation it lists every open question in the channel, the captain's and all its coders'; in a coder's conversation, only that coder's. Answer a yes/no or short-choice question in one click (**Approve** / **Reject**, or a risky step's three buttons); click a question to scroll to it, opening the coder's conversation first if it's a coder's.
 

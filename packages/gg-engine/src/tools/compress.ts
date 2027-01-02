@@ -48,7 +48,7 @@ const DEFAULTS = {
 
 /** Lines that must never be dropped from a log. */
 const IMPORTANT =
-  /\b(error|fatal|panic|exception|traceback|fail(?:ed|ure)?|warn(?:ing)?|assert|fault|denied|refused|timeout|unhandled|rejected|✗|✖|❌)\b|^\s*at\s+|Error:|Caused by:/i;
+  /\b(errors?|fatal|panic(?:ked)?|exceptions?|traceback|fail(?:s|ed|ing|ures?)?|warn(?:ings?)?|assert|fault|denied|refused|timeout|timed out|unhandled|rejected|not ok)\b|^\s*(?:at\s|[✗✖✘❌×❯])|Error:|\bERR!|Caused by:/i;
 
 function tokens(text: string): number {
   return estimateTokens(text);
@@ -227,18 +227,25 @@ function clipLongLines(text: string): string {
   return changed ? lines.join("\n") : text;
 }
 
+/**
+ * Keep both ends within the cap. The first error usually causes the rest, so
+ * the start gets a share; the end, with the final result, gets the larger one.
+ */
 function capBytes(text: string): string {
   if (Buffer.byteLength(text, "utf-8") <= TOOL_OUTPUT_MAX_BYTES) return text;
   const lines = text.split("\n");
-  let size = 0;
-  let start = lines.length;
-  while (start > 0) {
-    const next = Buffer.byteLength(lines[start - 1]!, "utf-8") + 1;
-    if (size + next > TOOL_OUTPUT_MAX_BYTES) break;
-    size += next;
-    start--;
-  }
-  return [`… ${start} earlier lines omitted (byte cap) …`, ...lines.slice(start)].join("\n");
+  const size = (line: string): number => Buffer.byteLength(line, "utf-8") + 1;
+  let start = 0;
+  let room = TOOL_OUTPUT_MAX_BYTES * 0.4;
+  while (start < lines.length && size(lines[start]!) <= room) room -= size(lines[start++]!);
+  let end = lines.length;
+  room += TOOL_OUTPUT_MAX_BYTES * 0.6;
+  while (end > start && size(lines[end - 1]!) <= room) room -= size(lines[--end]!);
+  return [
+    ...lines.slice(0, start),
+    `… ${end - start} middle lines omitted (byte cap) …`,
+    ...lines.slice(end),
+  ].join("\n");
 }
 
 export interface ToolOutputCompression {
@@ -265,7 +272,7 @@ export function compressToolOutput(raw: string): ToolOutputCompression {
   // input tokens in a single result, ~50× a normal trial (bench/h2h/arena
   // opt-arena-full, gg-before explore r3). The caller only gets here because
   // the output was over the byte cap, so hold the compressed text to it too:
-  // clip pathological lines, then keep the tail within the cap.
+  // clip pathological lines, then keep both ends within the cap.
   const capped = capBytes(clipLongLines(r.content));
   if (capped !== r.content) {
     r.content = capped;

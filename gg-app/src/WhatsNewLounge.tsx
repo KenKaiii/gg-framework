@@ -1,14 +1,15 @@
-import { useState } from "react";
 import type { CSSProperties } from "react";
-import { usePiece } from "./AsciiHero";
-import { asciiStyle } from "./ascii-metrics";
-import { icosahedron, meta as icosaMeta } from "./vendor/ascii-rest/icosahedron";
+import { asciiFluidStyle } from "./ascii-metrics";
+import { Icon } from "./Icon";
+import { dissolve } from "./vendor/ascii-rest/dissolve";
+import { shortDate } from "./whatsnew-content";
 import { DoneButton, FeatureCopy, ReleaseHistory, type LoungeProps } from "./WhatsNewParts";
+import { Yaa } from "./Yaa";
 
-/**
- * The "What's new" window in the Studio's look: Home's turning icosahedron
- * over the version, the notes on a quiet board, and one key to leave.
- */
+// Home's lettering, settled so the title stays readable while the notes scroll.
+const COLS = 112;
+const title = dissolve({ words: ["WHAT'S NEW"], cols: COLS, rows: 9, align: "start" })(0);
+
 export function WhatsNewLounge({
   latest,
   earlier,
@@ -16,24 +17,41 @@ export function WhatsNewLounge({
   onClose,
 }: LoungeProps): React.ReactElement {
   const hype = mode === "hype";
-  const [icosa] = useState(() => icosahedron({ cols: 40, rows: 18 }));
-  const icosaRef = usePiece(icosa, icosaMeta.fps);
   return (
-    <div className="wn-lounge">
+    <div className="studio studio-win wn-lounge" data-layout="solo">
       <header className="wn-lounge-head">
-        <pre ref={icosaRef} className="ascii icosa" aria-hidden="true" style={asciiStyle(3)} />
-        <h1 className="wn-lounge-version">{`What's new in GG Coder v${latest.version}`}</h1>
+        <Yaa pose="wave" />
+        <div className="wn-title">
+          <h1 className="sr-only">{`What's new in GG Coder v${latest.version}`}</h1>
+          <pre className="ascii" aria-hidden="true" style={asciiFluidStyle(2.5, COLS, 1)}>
+            {title}
+          </pre>
+          <span aria-hidden="true">GG Coder v{latest.version}</span>
+        </div>
+        <button
+          className="modal-close"
+          type="button"
+          data-dust=""
+          aria-label="Close"
+          title="Close"
+          onClick={onClose}
+        >
+          <Icon name="close" />
+        </button>
       </header>
-      <div className="wn-board">
-        <div className="wn-board-scroll">
-          <h2 className="wn-board-title">{hype ? "Fresh off the press" : "New this time"}</h2>
-          <ol className="wn-rows" aria-label={`New in v${latest.version}`}>
+      <div className="wn-board-scroll" role="region" aria-labelledby="wn-latest" tabIndex={0}>
+        <div className="wn-board cs-col">
+          <div className="wn-section-head">
+            <h2 id="wn-latest">{hype ? "Fresh off the press" : "New this time"}</h2>
+            <time dateTime={latest.date}>{shortDate(latest.date)}</time>
+          </div>
+          <ol className="wn-rows cs-rows" aria-label={`New in v${latest.version}`}>
             {latest.items.map((item, i) => (
-              <li key={i} className="wn-row wn-row-in" style={{ "--i": i } as CSSProperties}>
+              <li key={i} className="wn-row cs-row wn-row-in" style={{ "--i": i } as CSSProperties}>
                 <span className="wn-tag" aria-hidden="true">
-                  {i + 1}
+                  {String(i + 1).padStart(2, "0")}
                 </span>
-                <div className="wn-row-copy">
+                <div className="cs-txt">
                   <FeatureCopy item={item} />
                 </div>
               </li>

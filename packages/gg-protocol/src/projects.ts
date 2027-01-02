@@ -20,7 +20,9 @@ export interface RecentSession {
   conversationId?: string;
   /** Absolute resumable path to a plain or gzip GG Coder session. */
   path: string;
-  /** Legacy saved label, falling back to the first real user prompt. */
+  /** Only a user-chosen name. Absent for automatic previews and on older sidecars. */
+  sessionLabel?: string;
+  /** Saved label, falling back to the first real user prompt. */
   preview: string;
   /** Relative "3h ago" string from last activity. */
   lastActiveDisplay: string;
@@ -48,6 +50,10 @@ export interface RecentSession {
    * Absent when it has never run.
    */
   lastRun?: "completed" | "failed" | "aborted" | "unverified" | "unfinished";
+  /** Last branch recorded by the conversation, including ordinary checkouts. */
+  recordedBranch?: string;
+  /** PR cards and explicit GitHub references in requests, never inferred from digits alone. */
+  references?: number[];
   /** The branch of the GG-made worktree it works in; absent for the project's own folder. */
   branch?: string;
 }

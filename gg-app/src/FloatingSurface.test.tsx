@@ -94,6 +94,72 @@ describe("floating surface snapshots", () => {
     await transition.finish();
   });
 
+  it("isolates fixed portal exits and cancels only the old capture on reopen", async () => {
+    const transition = installTransition();
+    const { rerender, container } = render(
+      <FloatingSurface>
+        <div className="pop-panel">One</div>
+      </FloatingSurface>,
+    );
+    const host = container.querySelector<HTMLElement>(".floating-surface")!;
+    const start = vi.fn(transition.start.getMockImplementation()!);
+    Object.defineProperty(host, "startViewTransition", { value: start });
+    rerender(<FloatingSurface>{null}</FloatingSurface>);
+    expect(transition.start).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+    transition.capture();
+    await transition.finish();
+    const portal = installTransition();
+    const view = render(
+      <FloatingSurface>
+        <div className="pop-panel">Fixed</div>
+      </FloatingSurface>,
+      { container: document.body },
+    );
+    const fixed = document.querySelector<HTMLElement>("body > .floating-surface")!;
+    const capture = vi.fn(portal.start.getMockImplementation()!);
+    Object.defineProperty(fixed, "startViewTransition", { value: capture });
+    view.rerender(<FloatingSurface>{null}</FloatingSurface>);
+    expect(capture).toHaveBeenCalledOnce();
+    expect(portal.start).not.toHaveBeenCalled();
+    expect(fixed.dataset.localTransitions).toBe("1");
+    expect(document.documentElement.dataset.localTransitions).toBeUndefined();
+    view.rerender(
+      <FloatingSurface>
+        <div className="pop-panel">Reopened</div>
+      </FloatingSurface>,
+    );
+    portal.capture();
+    await portal.finish();
+    expect(portal.skip).toHaveBeenCalledOnce();
+    expect(fixed.dataset.localTransitions).toBeUndefined();
+    expect(screen.getByText("Reopened")).toBeTruthy();
+  });
+
+  it.each([
+    ["dropdown", "dropdown-menu"],
+    ["inputwrap", "slash-menu"],
+  ])("keeps the %s capture scoped through playback", async (owner, menu) => {
+    const transition = installTransition();
+    const view = (open: boolean) => (
+      <div className={owner}>
+        <FloatingSurface>{open && <div className={menu}>Pick</div>}</FloatingSurface>
+      </div>
+    );
+    const { container, rerender } = render(view(true));
+    const host = container.querySelector<HTMLElement>(".floating-surface")!;
+    const capture = vi.fn(transition.start.getMockImplementation()!);
+    Object.defineProperty(host, "startViewTransition", { value: capture });
+    rerender(view(false));
+    expect(capture).toHaveBeenCalledOnce();
+    expect(transition.start).not.toHaveBeenCalled();
+    transition.capture();
+    expect(host.firstElementChild).toBeNull();
+    expect(host.dataset.localTransitions).toBe("1");
+    await transition.finish();
+    expect(host.dataset.localTransitions).toBeUndefined();
+  });
+
   it("cancels pending capture on unmount", async () => {
     const transition = installTransition();
     const { rerender, unmount } = render(
@@ -208,3 +274,52 @@ describe("floating surface snapshots", () => {
     expect(select).toHaveBeenCalledOnce();
   });
 });
+
+it.each(["dropdown-menu", "slash-menu"])(
+  "plays %s locally and ignores an obsolete finish after reopen",
+  async (kind) => {
+    const transition = installTransition();
+    const view = (label: string) => (
+      <div className={kind === "slash-menu" ? "inputwrap" : "dropdown"}>
+        <FloatingSurface>{!!label && <div className={kind}>{label}</div>}</FloatingSurface>
+      </div>
+    );
+    const { rerender, container } = render(view("First"));
+    const menu = screen.getByText("First");
+    const host = menu.parentElement!;
+    let finish!: () => void;
+    const start = vi.fn();
+    Object.assign(menu, {
+      animate: vi.fn(),
+      getAnimations: () => [
+        {
+          pending: true,
+          timeline: document.timeline,
+          set startTime(ms: number) {
+            start(ms);
+          },
+          animationName: kind === "slash-menu" ? "menu-sink" : "pop-out",
+          finished: new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+        },
+      ],
+    });
+    menu.style.opacity = "0.45";
+    menu.style.transform = "translateY(4px)";
+    rerender(view(""));
+    expect(host.style.getPropertyValue("--exit-opacity")).toBe("0.45");
+    expect(host.style.getPropertyValue("--exit-transform")).toBe("translateY(4px)");
+    expect(host.matches("[inert][aria-hidden=true][data-live-exit]")).toBe(true);
+    expect(start).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
+    expect(transition.start).not.toHaveBeenCalled();
+    rerender(view("Second"));
+    await act(async () => finish());
+    expect(screen.getByText("Second")).toBe(menu);
+    expect(host.hasAttribute("data-live-exit")).toBe(false);
+    expect(host.style.getPropertyValue("--exit-transform")).toBe("");
+    rerender(view(""));
+    await act(async () => finish());
+    expect(container.querySelector(`.${kind}`)).toBeNull();
+  },
+);

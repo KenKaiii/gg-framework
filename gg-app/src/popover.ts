@@ -20,8 +20,9 @@ export function useScrollEdges(ref: RefObject<HTMLElement | null>, active: boole
   const update = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    el.toggleAttribute("data-more-above", el.scrollTop > 1);
-    el.toggleAttribute("data-more-below", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    const { scrollTop, clientHeight, scrollHeight } = el;
+    el.toggleAttribute("data-more-above", scrollTop > 1);
+    el.toggleAttribute("data-more-below", scrollTop + clientHeight < scrollHeight - 1);
   }, [ref]);
   const onScroll = useCallback(() => {
     if (frame.current) return;
@@ -60,6 +61,7 @@ export interface PopoverPlace {
   originX: number;
   /** Height left on the chosen side, for the panel's max-height. */
   room: number;
+  inlineRoom: number;
 }
 
 /** The app's Cmd +/- level: CSS `zoom` on <html> (ZoomController). */
@@ -70,6 +72,10 @@ export function appZoom(): number {
 export interface PopoverOptions {
   /** Line the panel up with the trigger's left ("start") or right ("end") edge. */
   align?: "start" | "end";
+  /** Re-measure and observe a replacement surface before its first paint. */
+  surfaceKey?: string | null;
+  /** Sibling triggers switch surfaces on click; an exit snapshot on pointerdown can swallow it. */
+  switchTriggers?: string;
 }
 
 /**
@@ -118,6 +124,11 @@ export function placePopover(
     originX: Math.round((anchor.left + anchor.right) / 2 - left),
     // The panel never runs off-screen: its list scrolls instead.
     room: Math.max(120, Math.floor(chosen === "below" ? roomBelow : roomAbove)),
+    // Measure from the anchor, not the clamped panel, so changing columns cannot move the anchor.
+    inlineRoom: Math.max(
+      0,
+      Math.floor((align === "end" ? anchor.right : viewport.width - anchor.left) - VIEWPORT_MARGIN),
+    ),
   };
 }
 
@@ -128,7 +139,8 @@ function samePlace(a: PopoverPlace | null, b: PopoverPlace): boolean {
     a.left === b.left &&
     a.edge === b.edge &&
     a.originX === b.originX &&
-    a.room === b.room
+    a.room === b.room &&
+    a.inlineRoom === b.inlineRoom
   );
 }
 
@@ -180,24 +192,30 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
       setPlace((prev) => (samePlace(prev, next) ? prev : next));
     };
     measure();
-    // Once more after the panel has real dimensions.
-    const raf = requestAnimationFrame(measure);
-    popoverRef.current
-      ?.querySelector<HTMLElement>("[data-pop-focus]")
-      ?.focus({ preventScroll: true });
     window.addEventListener("resize", measure);
     const popover = popoverRef.current;
     const anchor = anchorRef.current;
     const observer =
       popover && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     if (popover) observer?.observe(popover);
+    // The observer delivers the initial size before paint, including any clamping.
+    const raf = observer ? null : requestAnimationFrame(measure);
     return () => {
-      cancelAnimationFrame(raf);
+      if (raf !== null) cancelAnimationFrame(raf);
       observer?.disconnect();
       window.removeEventListener("resize", measure);
-      if (popover?.contains(document.activeElement)) anchor?.focus();
+      if (popover?.contains(document.activeElement)) anchor?.focus({ preventScroll: true });
     };
-  }, [open, side, align]);
+  }, [open, side, align, options.surfaceKey]);
+
+  // First placement removes visibility:hidden. Never steal focus on subsequent resizes.
+  const visible = open && place !== null;
+  useLayoutEffect(() => {
+    if (visible)
+      popoverRef.current
+        ?.querySelector<HTMLElement>("[data-pop-focus]")
+        ?.focus({ preventScroll: true });
+  }, [visible, options.surfaceKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -205,13 +223,20 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (anchorRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      if (
+        target instanceof Element &&
+        options.switchTriggers &&
+        target.closest(options.switchTriggers)
+      )
+        return;
       closeRef.current();
     };
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
       event.stopPropagation();
+      anchorRef.current?.focus({ preventScroll: true });
       closeRef.current();
-      anchorRef.current?.focus();
     };
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -219,17 +244,19 @@ export function useAnchoredPopover<A extends HTMLElement, P extends HTMLElement>
       document.removeEventListener("pointerdown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, options.switchTriggers]);
 
   const edge = place?.edge ?? 0;
   const shown: PopoverSide = place?.side ?? (side === "below" ? "below" : "above");
-  const style: React.CSSProperties & Record<"--pop-origin-x" | "--pop-room", string> = {
+  const style: React.CSSProperties &
+    Record<"--pop-origin-x" | "--pop-room" | "--pop-inline-room", string> = {
     left: place?.left ?? 0,
     top: shown === "below" ? edge : undefined,
     bottom: shown === "above" ? edge : undefined,
     visibility: place ? "visible" : "hidden",
     "--pop-origin-x": `${place?.originX ?? 24}px`,
     "--pop-room": place ? `${place.room}px` : "100vh",
+    "--pop-inline-room": `${place?.inlineRoom ?? 0}px`,
   };
   return { anchorRef, popoverRef, style, side: shown };
 }

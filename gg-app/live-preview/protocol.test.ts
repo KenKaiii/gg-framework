@@ -108,3 +108,32 @@ describe("embedded zoom message", () => {
     expect(parseEmbedMessage({ type: "gg-embed:zoom", factor: 1, x: "1", y: 0 })).toBeNull();
   });
 });
+
+it("limits page marks to geometry and element data", () => {
+  const box = { x: 10, y: 12, width: 0, height: 0 };
+  const data = {
+    type: "gg-live:mark",
+    url: "http://localhost/",
+    element: { selector: "b", tag: "b", text: "Hi", html: "" },
+    placement: { box, anchor: box },
+  };
+  expect(parsePageMessage({ ...data, note: "send", command: "x" })).toEqual(data);
+  for (const x of [-1, NaN, Infinity, 100001])
+    expect(
+      parsePageMessage({ ...data, placement: { box: { ...box, x }, anchor: box } }),
+    ).toBeNull();
+  expect(parsePageMessage({ ...data, url: "javascript:alert(1)" })).toBeNull();
+  expect(
+    parseAppMessage({ type: "gg-embed:marks", pins: Array(13).fill({}), active: null }),
+  ).toBeNull();
+});
+
+it("only takes finite, non-negative chat bounds and hide requests from the frame", () => {
+  const size = { type: "gg-live:size", left: 47, top: 98, width: 400, height: 440 };
+  expect(parseFrameMessage(size)).toEqual(size);
+  for (const left of [-1, NaN, Infinity, undefined, "0"]) {
+    expect(parseFrameMessage({ ...size, left })).toBeNull();
+  }
+  expect(parsePageMessage({ type: "gg-live:hide" })).toBeNull();
+  expect(parseFrameMessage({ type: "gg-live:hide" })).toEqual({ type: "gg-live:hide" });
+});

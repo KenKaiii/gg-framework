@@ -1,3 +1,5 @@
+import type { GitSelection } from "@kenkaiiii/gg-protocol";
+import { checkedReview, commitReviewed, selectionOf } from "./review-routes.js";
 import { execFile } from "node:child_process";
 import type {
   GitShipAction,
@@ -186,7 +188,8 @@ export async function changeCount(dir: string): Promise<number> {
 
 export async function readShipState(dir: string, gh: GhRunner = runGh): Promise<GitShipState> {
   const changes = await changeCount(dir);
-  const [branchOut, remotes, defaultBranch] = await Promise.all([
+  const [stats, branchOut, remotes, defaultBranch] = await Promise.all([
+    changes ? read(dir, ["diff", "--no-ext-diff", "--numstat", "HEAD"]) : null,
     read(dir, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
     read(dir, ["remote"]),
     defaultBranchOf(dir),
@@ -212,7 +215,22 @@ export async function readShipState(dir: string, gh: GhRunner = runGh): Promise<
   const github = hasRemote
     ? await readGitHub(dir, branch, defaultBranch, gh)
     : { gh: false, pr: null };
-  return { branch, defaultBranch, hasRemote, upstream, ahead, behind, changes, ...github };
+  const lines = { added: 0, removed: 0 };
+  for (const match of (stats ?? "").matchAll(/^(\d+)\t(\d+)\t/gm)) {
+    lines.added += Number(match[1]);
+    lines.removed += Number(match[2]);
+  }
+  return {
+    branch,
+    defaultBranch,
+    hasRemote,
+    upstream,
+    ahead,
+    behind,
+    changes,
+    ...github,
+    ...(lines.added || lines.removed ? { lines } : {}),
+  };
 }
 
 /** The ship button's one action for `state` (see the table in the plan). */
@@ -267,30 +285,19 @@ export function resolveShipAction(state: GitShipState): GitShipAction {
   return act("none", "Up to date", null, "Nothing to commit or push.");
 }
 
-/** What the commit-message writer reads: the stat, untracked names, and a capped diff. */
-export async function shipDiffForMessage(dir: string): Promise<string> {
-  const [stat, diff, untracked] = await Promise.all([
-    read(dir, ["diff", "HEAD", "--stat"]),
-    runBackgroundGit(["diff", "HEAD"], {
-      cwd: dir,
-      timeoutMs: READ_TIMEOUT_MS,
-      maxBuffer: 16 * 1024 * 1024,
-    })
-      .then((r) => r.stdout)
-      .catch(() => ""),
-    read(dir, ["ls-files", "--others", "--exclude-standard"]),
-  ]);
-  const parts: string[] = [];
-  if (stat) parts.push(`Changed files:\n${stat}`);
-  if (untracked) parts.push(`New files:\n${untracked}`);
-  if (diff) {
-    const capped =
-      diff.length > MESSAGE_DIFF_LIMIT
-        ? `${diff.slice(0, MESSAGE_DIFF_LIMIT)}\n[diff truncated]`
-        : diff;
-    parts.push(`Diff:\n${capped}`);
-  }
-  return parts.join("\n\n");
+export async function shipDiffForMessage(
+  dir: string,
+  selection: GitSelection,
+  owner = "",
+): Promise<string> {
+  const review = await checkedReview(dir, owner, selection);
+  const diff =
+    review.commitPatch === null
+      ? `Changed files (diff too large):\n${selection.paths.join("\n")}`
+      : (review.commitPatch ?? review.files.map((f) => f.patch).join("\n"));
+  return diff.length > MESSAGE_DIFF_LIMIT
+    ? diff.slice(0, MESSAGE_DIFF_LIMIT) + "\n[diff truncated]"
+    : diff;
 }
 
 /** "gg/fix-login-redirect" from a commit subject, unique among `taken`. */
@@ -309,6 +316,9 @@ export function branchNameFor(subject: string, taken: ReadonlySet<string>): stri
 }
 
 export interface ShipRequest {
+  selection?: GitSelection;
+  owner?: string;
+  available?: () => Promise<boolean>;
   dir: string;
   state: GitShipState;
   kind: GitShipActionKind;
@@ -376,6 +386,14 @@ export async function ship(req: ShipRequest): Promise<GitShipResult> {
     return { kind, branch, commit: null, pushed: false, pulled: true, pr: null, createdBranch };
   }
 
+  const owner = req.owner ?? "";
+  const available = req.available ?? (async () => true);
+  const review = COMMITS.has(kind)
+    ? await checkedReview(req.dir, owner, selectionOf(req.selection))
+    : null;
+  if (!(await available()) || (req.newBranch && !review))
+    throw new GitShipError("commit", "Git is busy or the selection changed.", done);
+
   if (req.newBranch) {
     const name = req.newBranch;
     await step("branch", () =>
@@ -397,8 +415,16 @@ export async function ship(req: ShipRequest): Promise<GitShipResult> {
   let commit: string | null = null;
   if (COMMITS.has(kind)) {
     await step("commit", async () => {
-      await runUserGit(["add", "-A"], req.dir);
-      await runUserGit(["commit", "-F", "-"], req.dir, { input: `${message}\n` });
+      if (!review) throw new Error("Check the changes first.");
+      await commitReviewed(
+        req.dir,
+        owner,
+        review,
+        message,
+        available,
+        req.newBranch,
+        req.state.branch,
+      );
     });
     commit = await read(req.dir, ["rev-parse", "--short", "HEAD"]);
     done.push(commit ? `committed ${commit}` : "committed");
@@ -406,6 +432,16 @@ export async function ship(req: ShipRequest): Promise<GitShipResult> {
 
   let pushed = false;
   if (PUSHES.has(kind) && branch) {
+    if (
+      !(await available()) ||
+      (await read(req.dir, ["symbolic-ref", "--short", "HEAD"])) !== branch ||
+      (commit && (await read(req.dir, ["rev-parse", "--short", "HEAD"])) !== commit)
+    )
+      throw new GitShipError(
+        "push",
+        "The branch changed or is busy. Review it before pushing.",
+        done,
+      );
     const target = branch;
     await step("push", () =>
       runUserGit(upstream ? ["push"] : ["push", "-u", "origin", target], req.dir, {
@@ -451,12 +487,15 @@ export async function ship(req: ShipRequest): Promise<GitShipResult> {
 }
 
 /** What the agent is told after the user shipped from the Git panel. */
-export function shipNote(result: GitShipResult, message: string): string {
+export function shipNote(result: GitShipResult, message: string, allChanges = false): string {
   const subject = splitMessage(message).subject;
   const parts: string[] = [];
   if (result.createdBranch)
     parts.push(`created and switched to branch \`${result.createdBranch}\``);
-  if (result.commit) parts.push(`committed every change as \`${result.commit}\` ("${subject}")`);
+  if (result.commit)
+    parts.push(
+      `committed ${allChanges ? "all changes" : "the selected staged changes"} as \`${result.commit}\` ("${subject}")`,
+    );
   if (result.pushed) parts.push(`pushed \`${result.branch ?? "HEAD"}\` to origin`);
   if (result.pr) parts.push(`opened pull request #${result.pr.number} (${result.pr.url})`);
   if (result.pulled) parts.push(`pulled new commits into \`${result.branch ?? "HEAD"}\``);

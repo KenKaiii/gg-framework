@@ -1,4 +1,4 @@
-import { Agent, EnvHttpProxyAgent, fetch as undiciFetch } from "undici";
+import { Agent, EnvHttpProxyAgent, FormData as UndiciFormData, fetch as undiciFetch } from "undici";
 
 /**
  * Transport-level timeout for every LLM provider request.
@@ -52,6 +52,8 @@ export function nodeUsesEnvProxy({
   return major >= 24 || (major === 22 && minor >= 21);
 }
 
+const builtinFetch = globalThis.fetch;
+
 export interface ProviderFetchOptions {
   /**
    * Send requests through the HTTP(S)_PROXY / NO_PROXY environment variables.
@@ -74,42 +76,35 @@ export interface ProviderFetchOptions {
 export function createProviderFetch(
   timeoutMs: number,
   { useEnvProxy = nodeUsesEnvProxy() }: ProviderFetchOptions = {},
-): typeof globalThis.fetch {
+): typeof globalThis.fetch & { close: () => Promise<void> } {
   const timeouts = {
     headersTimeout: timeoutMs,
     bodyTimeout: timeoutMs,
     keepAliveTimeout: PROVIDER_KEEP_ALIVE_TIMEOUT_MS,
   };
   const dispatcher = useEnvProxy ? new EnvHttpProxyAgent(timeouts) : new Agent(timeouts);
-  const builtinFetch = globalThis.fetch;
   const providerFetch: typeof globalThis.fetch = async (input, init) => {
     // A host that replaced the global fetch (instrumentation, polyfills, test
     // doubles) keeps control of the transport, as it did before this existed.
-    //
-    // Global `Request` and `FormData` objects belong to Node's bundled undici,
-    // and the package's fetch only recognises its own classes: a global
-    // FormData is sent as the literal text "[object FormData]", which silently
-    // broke multipart uploads (Moonshot video). Uploads are quick to answer,
-    // so the 300s default timeouts are harmless for them.
-    if (
-      globalThis.fetch !== builtinFetch ||
-      input instanceof Request ||
-      init?.body instanceof FormData
-    ) {
+    if (globalThis.fetch !== builtinFetch || input instanceof Request) {
       return globalThis.fetch(input, init);
     }
-    const response = await undiciFetch(input, {
-      ...(init as Parameters<typeof undiciFetch>[1]),
-      dispatcher,
-    });
+    const request = { ...(init as Parameters<typeof undiciFetch>[1]), dispatcher };
+    if (init?.body instanceof FormData) {
+      // Package undici stringifies Node's FormData, so rewrap its entries without copying file bytes.
+      const form = new UndiciFormData();
+      init.body.forEach((value, name) => form.append(name, value));
+      request.body = form;
+    }
+    const response = await undiciFetch(input, request);
     // undici's Response implements the same WHATWG interface as the global one.
     return response as unknown as Response;
   };
-  // The OpenAI SDK refuses multipart uploads unless `fetch.Response` (else the
-  // class of a probe response) encodes the global FormData. This fetch sends
-  // global FormData through the built-in fetch above, so the global Response
-  // class is the accurate answer; without it, Moonshot video uploads throw.
-  return Object.assign(providerFetch, { Response: globalThis.Response });
+  // The OpenAI SDK checks fetch.Response for global FormData support before uploads.
+  return Object.assign(providerFetch, {
+    Response: globalThis.Response,
+    close: () => dispatcher.close(),
+  });
 }
 
 /**
@@ -121,7 +116,7 @@ export function withBodyActivity(
   fetchImpl: typeof globalThis.fetch,
   onActivity: () => void,
 ): typeof globalThis.fetch {
-  return async (input, init) => {
+  const wrapped: typeof globalThis.fetch = async (input, init) => {
     const response = await fetchImpl(input, init);
     if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
       return response;
@@ -138,6 +133,36 @@ export function withBodyActivity(
       headers: response.headers,
     });
   };
+  return "Response" in fetchImpl
+    ? Object.assign(wrapped, { Response: fetchImpl.Response })
+    : wrapped;
+}
+
+export class ProviderConnection {
+  private pool?: ReturnType<typeof createProviderFetch>;
+  private disposed = false;
+
+  // Undefined keeps the shared pool and SDK client caches on the healthy path.
+  get fetch(): typeof globalThis.fetch | undefined {
+    return this.pool;
+  }
+
+  renew(): void {
+    if (this.disposed) return;
+    this.replace(createProviderFetch(PROVIDER_TRANSPORT_TIMEOUT_MS));
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.replace(undefined);
+  }
+
+  private replace(next: typeof this.pool): void {
+    const previous = this.pool;
+    this.pool = next;
+    // Gracefully drain only this session's old pool, never the shared dispatcher.
+    void previous?.close().catch(() => {});
+  }
 }
 
 /** Default fetch for provider transports when the caller supplies none. */

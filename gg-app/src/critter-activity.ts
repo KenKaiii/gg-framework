@@ -1,7 +1,8 @@
 // A Play critter acting out what its agent is doing (Play's working line).
 // Ported from the approved lab: .gg/design-lab/play-avatar-motion-2026-12-09.html
 import type { PlayCritter } from "./agent";
-import { eyesFor, FAILED_RGB, GRID, PART, partsFor, spriteFor } from "./dot-critter";
+import { FAILED_RGB, GRID } from "./dot-critter";
+import { drawSoftie, pearl, type SoftExpression } from "./softie";
 
 export type CritterActivity =
   | "idle"
@@ -28,7 +29,7 @@ export const CRITTER_ACTIVITIES: readonly CritterActivity[] = [
   "failed",
 ];
 
-export type EyeMode = "open" | "blink" | "happy" | "x";
+export type EyeMode = Exclude<SoftExpression, "sleep">;
 
 /** A loose dot drawn around the body: thoughts, sparks, a burst, a tear. */
 export interface Particle {
@@ -70,6 +71,7 @@ export interface ActivityFrame {
   eyes: EyeMode;
   /** 0 the tint, 1 fully the failed grey. */
   grey: number;
+  typing?: number;
   dot?: DotFn;
   behind?: Particle[];
   front?: Particle[];
@@ -94,7 +96,6 @@ export const REST_FRAME: ActivityFrame = {
 };
 
 const TAU = Math.PI * 2;
-const CELL = 32 / GRID;
 const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
 export const ease = (p: number): number => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
 const swing = (p: number): number => 0.5 - 0.5 * Math.cos(p * TAU);
@@ -324,6 +325,7 @@ export const ACTIVITY_FRAMES: Record<CritterActivity, (t: number) => ActivityFra
     const nod = typing ? 0 : 0.7 * Math.sin(clamp(q / 0.5) * Math.PI);
     return {
       ...REST_FRAME,
+      typing: typing ? 1 : 0,
       sy: typing ? 0.93 + 0.03 * press : 1,
       sx: typing ? 1.05 : 1,
       lift: typing ? 0 : nod,
@@ -589,10 +591,11 @@ export function blend(a: ActivityFrame, b: ActivityFrame, k: number): ActivityFr
     ears: L(a.ears, b.ears) + 1.4 * Math.sin(TAU * k),
     footL: L(a.footL, b.footL),
     footR: L(a.footR, b.footR),
-    eyeDx: Math.round(L(a.eyeDx, b.eyeDx)),
-    eyeDy: Math.round(L(a.eyeDy, b.eyeDy)),
+    eyeDx: L(a.eyeDx, b.eyeDx),
+    eyeDy: L(a.eyeDy, b.eyeDy),
     eyes: k > 0.3 && k < 0.62 ? "blink" : k < 0.5 ? a.eyes : b.eyes,
     grey: L(a.grey, b.grey),
+    typing: L(a.typing ?? 0, b.typing ?? 0),
     ...(da || db
       ? {
           dot: (gx: number, gy: number, x: number, y: number): [number, number, number] => {
@@ -649,44 +652,6 @@ function mix(a: string, b: string, k: number): string {
   return A.map((v, i) => Math.round(v + ((B[i] ?? v) - v) * k)).join(",");
 }
 
-// Each sprite row's half-width: the radius of the cylinder the body turns on.
-const rowRadii = new Map<string, Float32Array>();
-function radii(c: Pick<PlayCritter, "body" | "ears">): Float32Array {
-  const key = `${c.body}/${c.ears}`;
-  const hit = rowRadii.get(key);
-  if (hit) return hit;
-  const S = spriteFor(c);
-  const out = new Float32Array(GRID);
-  for (let y = 0; y < GRID; y++) {
-    let r = 0;
-    for (let x = 0; x < GRID; x++)
-      if (S[y * GRID + x]) r = Math.max(r, Math.abs((x + 0.5) * CELL - 16));
-    out[y] = r + CELL / 2;
-  }
-  rowRadii.set(key, out);
-  return out;
-}
-
-type Stroke = Array<[number, number]>;
-function near(u: number, v: number, strokes: Stroke[], d: number): boolean {
-  for (const s of strokes)
-    for (let i = 1; i < s.length; i++) {
-      const [ax, ay] = s[i - 1]!;
-      const [bx, by] = s[i]!;
-      const dx = bx - ax;
-      const dy = by - ay;
-      const q = clamp(((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy));
-      if (Math.hypot(u - ax - q * dx, v - ay - q * dy) < d) return true;
-    }
-  return false;
-}
-
-const MINI_ROWS = ["#...#", ".###.", "#####", "#.#.#", "#####", ".#.#."];
-
-/**
- * Draws one frame in the 32-unit space (the caller scales and places it).
- * `rgb` and `miniRgb` are `r,g,b` triples; `size` is the drawn edge in CSS px.
- */
 export function drawActivity(
   g: CanvasRenderingContext2D,
   c: PlayCritter,
@@ -695,159 +660,66 @@ export function drawActivity(
   size: number,
   miniRgb: string,
 ): void {
-  const S = spriteFor(c);
-  const Pm = partsFor(c);
-  const E = eyesFor(c);
-  const R = radii(c);
-  const [r0, g0, b0] = mix(rgb, FAILED_RGB, f.grey).split(",").map(Number) as [
-    number,
-    number,
-    number,
-  ];
-  const tone = (I: number, base?: string): string => {
-    const [r, gg, b] = base
-      ? (base.split(",").map(Number) as [number, number, number])
-      : [r0, g0, b0];
-    const k = I <= 1 ? I : 1;
-    const w = I > 1 ? Math.min(0.6, (I - 1) * 1.4) : 0;
-    const ch = (v: number): number => Math.round(v * k + (255 - v * k) * w);
-    return `rgb(${ch(r)},${ch(gg)},${ch(b)})`;
-  };
-  const small = size < 32;
-  const bead = size >= 40;
-  const rad = CELL * (small ? 0.5 : 0.42);
-  const dot = (x: number, y: number, r: number, fill: string, a = 1): void => {
-    if (a <= 0 || r <= 0) return;
-    g.globalAlpha = a;
-    g.fillStyle = fill;
-    g.beginPath();
-    g.arc(x, y, r, 0, TAU);
-    g.fill();
-    g.globalAlpha = 1;
-  };
-  const part = (ps?: Particle[]): void =>
-    ps?.forEach((q) => dot(q.x, q.y, q.r, tone(q.I, q.rgb), clamp(q.a)));
-  // World transform: lean-in scale about the middle, tilt about the feet.
-  const place = (x: number, y: number): [number, number] => {
-    x = 16 + (x - 16) * f.scale;
-    y = 18 + (y - 18) * f.scale;
-    const dx = x - 16;
-    const dy = y - 30;
-    const cs = Math.cos(f.tilt);
-    const sn = Math.sin(f.tilt);
-    return [16 + dx * cs - dy * sn + f.shift, 30 + dx * sn + dy * cs];
-  };
-  part(f.behind);
-  if (bead) {
-    const fly = Math.max(0.35, 1 + Math.min(0, f.lift) / 12);
-    for (let gx = 0; gx < GRID; gx++) {
-      const d = Math.abs((gx + 0.5) * CELL - 16) / (9 * fly * f.sx);
-      if (d > 1) continue;
-      dot(
-        16 + ((gx + 0.5) * CELL - 16) * f.sx * fly + f.shift,
-        31.4,
-        rad * 0.75,
-        tone(0.8),
-        0.2 * fly * (1 - 0.6 * d * d),
-      );
+  const ink = f.grey ? mix(rgb, FAILED_RGB, f.grey) : rgb;
+  const particles = (ps?: Particle[]): void => {
+    if (!ps?.length) return;
+    g.save();
+    for (const q of ps) {
+      if (q.a <= 0 || q.r <= 0) continue;
+      const color = q.rgb ?? ink;
+      g.globalAlpha = clamp(q.a);
+      g.fillStyle = `rgb(${mix(color, q.I < 1 ? "0,0,0" : "255,255,255", clamp(Math.abs(q.I - 1)))})`;
+      g.beginPath();
+      g.arc(q.x, q.y, q.r, 0, TAU);
+      g.fill();
     }
-  }
-  const L = (E.left + E.w / 2) * CELL;
-  const Rr = (E.left + E.w + E.gap + E.w / 2) * CELL;
-  const ey = (E.row + E.h / 2) * CELL;
-  const strokes: Stroke[] = [];
-  for (const cx of [L, Rr]) {
-    if (f.eyes === "happy")
-      strokes.push([
-        [cx - 1.8, ey + 0.8],
-        [cx, ey - 1.1],
-        [cx + 1.8, ey + 0.8],
-      ]);
-    else if (f.eyes === "x")
-      strokes.push(
-        [
-          [cx - 1.4, ey - 1.4],
-          [cx + 1.4, ey + 1.4],
-        ],
-        [
-          [cx + 1.4, ey - 1.4],
-          [cx - 1.4, ey + 1.4],
-        ],
-      );
-    else if (f.eyes === "blink")
-      strokes.push([
-        [cx - 1.7, ey + 0.4],
-        [cx + 1.7, ey + 0.4],
-      ]);
-  }
-  const lit = (x: number, y: number): boolean =>
-    x >= 0 && y >= 0 && x < GRID && y < GRID && S[y * GRID + x] === 1;
-  const eyeCell = (gx: number, gy: number): 0 | 1 | 2 => {
-    if (f.eyes !== "open") return 0;
-    const top = E.row + f.eyeDy;
-    if (gy < top || gy >= top + E.h) return 0;
-    for (const base of [E.left, E.left + E.w + E.gap]) {
-      let c0 = base + f.eyeDx;
-      while (c0 > base && !lit(c0 + E.w, gy)) c0--;
-      while (c0 < base && !lit(c0 - 1, gy)) c0++;
-      if (gx >= c0 && gx < c0 + E.w) return gx === c0 && gy === top ? 2 : 1;
-    }
-    return 0;
+    g.restore();
   };
-  const drawn: Array<[number, number, number, number]> = [];
-  const turn = ((f.turn % TAU) + TAU) % TAU;
-  for (let gy = 0; gy < GRID; gy++) {
-    const r = R[gy]!;
-    for (let ox = 0; ox < GRID; ox++) {
-      const u = (ox + 0.5) * CELL;
-      const sN = (u - 16) / r;
-      if (Math.abs(sN) > 1) continue;
-      // The body is a lit cylinder on a fixed LED grid: turning re-samples which dot of the drawing faces each LED.
-      const a = Math.asin(sN) - turn;
-      const front = Math.cos(a) > 0;
-      const gx = Math.round((16 + r * Math.sin(a)) / CELL - 0.5);
-      if (!lit(gx, gy)) continue;
-      const v0 = (gy + 0.5) * CELL;
-      const pt = Pm[gy * GRID + gx] ?? PART.body;
-      const eye = front ? eyeCell(gx, gy) : 0;
-      const cut = front && strokes.length > 0 && near((gx + 0.5) * CELL, v0, strokes, CELL * 0.62);
-      let x = 16 + (u - 16) * f.sx;
-      let y = v0;
-      if (pt === PART.footL) y += f.footL + Math.min(0, f.lift);
-      else if (pt === PART.footR) y += f.footR + Math.min(0, f.lift);
-      else y = 30 + (y - 30) * f.sy + f.lift + (pt === PART.ears ? f.ears : 0);
-      let I = 1;
-      if (f.dot) [x, y, I] = f.dot(gx, gy, x, y);
-      const [px, py] = place(x, y);
-      if (eye === 2 && bead) drawn.push([px, py, -1, 1]);
-      if (eye || cut) continue;
-      const z = Math.sqrt(1 - sN * sN);
-      const gloss = 0.1 * (1 - (ox + gy) / (GRID * 1.5));
-      drawn.push([
-        px,
-        py,
-        ((small ? 0.9 : 0.6) + (small ? 0.1 : 0.4) * Math.sqrt(z) + gloss) * I * (front ? 1 : 0.93),
-        z,
-      ]);
+  particles(f.behind);
+  g.save();
+  g.translate(16, 30);
+  g.rotate(f.tilt);
+  g.scale(f.scale, f.scale);
+  g.translate(-16, -30);
+  const ripple = f.dot?.(5, 5, 10, 10);
+  drawSoftie(g, c, size, ink, f, {
+    expression: f.eyes,
+    dx: f.eyeDx,
+    dy: f.eyeDy,
+    open: 1,
+    turn: f.turn,
+    lean: 0,
+    glint: ripple?.[2] ?? 1,
+  });
+  if (f.typing) {
+    g.save();
+    g.globalAlpha *= f.typing;
+    for (let i = -3; i <= 3; i++) {
+      g.fillStyle = `rgb(${i % 2 ? ink : miniRgb})`;
+      g.beginPath();
+      g.arc(16 + i * 2, 30, 0.73, 0, TAU);
+      g.fill();
     }
-  }
-  drawn.sort((a, b) => a[3] - b[3]);
-  for (const [x, y, I] of drawn) {
-    if (I < 0) {
-      dot(x, y, rad * 0.62, tone(1.7));
-      continue;
-    }
-    dot(x, y, rad, tone(I));
-    if (bead) dot(x - rad * 0.32, y - rad * 0.32, rad * 0.38, tone(Math.max(I, 0.9) * 1.32));
+    for (const side of [-1, 1])
+      pearl(g, 16 + side * 3.6, 27 + (side < 0 ? f.footL : f.footR) * 1.8, 2, ink);
+    g.restore();
   }
   for (const m of f.minis ?? []) {
-    MINI_ROWS.forEach((row, ry) => {
-      for (let rx = 0; rx < 5; rx++)
-        if (row[rx] === "#") {
-          const [px, py] = place(m.x + (rx - 2) * CELL, m.y + (ry - 5) * CELL * m.sy);
-          dot(px, py, rad, tone(ry < 3 ? 1.15 : 0.95, miniRgb), m.a);
-        }
+    g.save();
+    g.translate(m.x - 2, m.y);
+    g.scale(0.37, 0.37 * m.sy);
+    g.translate(-16, -30);
+    g.globalAlpha *= m.a;
+    drawSoftie(g, c, 16, miniRgb, REST_FRAME, {
+      expression: "open",
+      open: 1,
+      dx: 0,
+      dy: 0,
+      lean: 0,
+      glint: 1,
     });
+    g.restore();
   }
-  part(f.front);
+  g.restore();
+  particles(f.front);
 }

@@ -144,6 +144,8 @@ export interface PlayAskQuestion {
 
 /** A question a captain or a coder is waiting on, for the requests tray. */
 export interface PlayRequest {
+  /** When the current question or plan first blocked the run. */
+  requestAt?: number;
   sessionId: string;
   channelId: string;
   /** The coder's project; null: the captain asked. */

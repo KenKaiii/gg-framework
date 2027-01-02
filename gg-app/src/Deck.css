@@ -11,7 +11,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  height: 28px;
+  height: var(--key-height);
   padding: 0 var(--space-5);
   border: 0;
   border-radius: var(--radius-button);
@@ -159,10 +159,6 @@
   z-index: -1;
   pointer-events: none;
 }
-.studio-main > .dock {
-  --dock-rise: var(--space-12);
-}
-/* Blur only, no tint: a tint darker than the see-through panel read as a dark band. */
 .studio-main > .dock::before {
   -webkit-backdrop-filter: blur(2px) saturate(140%);
   backdrop-filter: blur(2px) saturate(140%);
@@ -170,6 +166,9 @@
   mask-image: linear-gradient(to top, rgb(0 0 0) 75%, transparent);
 }
 .studio-main > .dock::after {
+  /* Fade bright chart marks before they scroll underneath the footer controls. */
+  background: linear-gradient(to top, var(--scene-edge, var(--glass-solid)), transparent 76px);
+  color: var(--text);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   -webkit-mask-image: linear-gradient(to top, rgb(0 0 0) 60%, transparent 95%);
@@ -288,10 +287,9 @@
   outline-offset: 1px;
 }
 
-/* ── The deck: the field (message box or a panel), its footer below ── */
+/* ── The deck: the message box and its footer ── */
 .deck {
-  /* One leading gutter for every row in the field (notices, message box,
-     panels), and one 8px column for each row's marker (notice dot), so their
+  /* One leading gutter for every row in the field (notices, message box), and one 8px column for each row's marker (notice dot), so their
      left edges line up down the deck. */
   --deck-gutter: var(--space-6);
   position: relative;
@@ -326,22 +324,6 @@
 }
 .deck-spacer {
   flex: 1 1 auto;
-}
-
-/* The message box. Away (a panel is up), it leaves the flow but keeps its
-   width and state; back, it fades in where it already is. */
-.deck-main {
-  transition: opacity var(--dur-pop-in) var(--ease-out);
-}
-.deck-main[data-away] {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  visibility: hidden;
-  opacity: 0;
-  pointer-events: none;
-  transition: none;
 }
 
 /* The plan review's footer: the mode and where the decision stands, one row. */
@@ -413,10 +395,6 @@
   min-width: 220px;
   max-width: min(320px, calc(100vw - 16px));
   padding: var(--space-5) var(--space-6);
-  border-radius: var(--radius-button);
-  background: var(--surface-3);
-  box-shadow: var(--shadow-md);
-  color: var(--bright);
   font-family: var(--sans);
   font-size: var(--fs-sm);
   line-height: 1.3;
@@ -464,6 +442,20 @@
   border-radius: var(--radius-pill);
   overflow: hidden;
   background: var(--border-strong);
+}
+.uring-elapsed {
+  grid-column: 2 / -1;
+  color: var(--text-secondary);
+}
+.uring-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--space-1);
+  transform: translateX(-50%);
+  background: var(--text);
+  color: var(--bg);
+  z-index: 1;
 }
 .uring-bar::before {
   content: "";
@@ -772,10 +764,21 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  min-height: calc(var(--key-height) + var(--space-2));
   padding: var(--space-2) var(--space-1) 0;
 }
 .rail-key {
   flex: none;
+}
+.prompt-slot:empty {
+  display: none;
+}
+.prompt-slot {
+  flex: none;
+  width: 28px;
+}
+.deck-rail:has(.prompt-picker) .branch-key {
+  flex-shrink: 1;
 }
 .rail-label {
   max-width: 16ch;
@@ -785,16 +788,16 @@
 .merged-branch {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding: var(--space-3) var(--space-4) var(--space-3) var(--space-7);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--hairline);
   font-size: var(--fs-sm);
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
-.merged-branch .ilink {
-  margin-left: auto;
-  flex-shrink: 0;
-  max-width: 50%;
+.merged-branch .branch-return {
+  flex: none;
+  margin-inline-start: auto;
+  max-width: 55%;
 }
 /* project › branch: the place quiet, the branch in ink. */
 .branch-key {
@@ -895,10 +898,28 @@
   font-size: var(--fs-sm);
 }
 
-/* ── Panels: in place of the message box ── */
-.deck-panel-host {
-  border-bottom: 1px dashed var(--border-strong);
-  animation: fade-in var(--dur-pop-in) var(--ease-out) backwards;
+/* Fixed panels size against the zoomed window: 100vw would scale twice. */
+.deck-pop {
+  container: deck-pop / inline-size;
+  width: 568px;
+  min-width: 0;
+  max-width: calc(100% - 16px);
+  max-height: min(70vh, 560px, var(--pop-room));
+}
+.deck-pop:is([data-panel="bg"], [data-panel="folders"], [data-panel="preview"]) {
+  width: 520px;
+}
+.deck-pop[data-panel="radio"] {
+  width: 420px;
+}
+.deck-pop:focus {
+  outline: none;
+}
+.deck-pop > .deck-panel {
+  min-height: 0;
+}
+.deck-pop :is(.tool-head, .player, .deck-note) {
+  flex: none;
 }
 .deck-panel {
   display: flex;
@@ -958,34 +979,40 @@
 }
 .deck-option {
   display: grid;
-  /* Logo, name, note, context size, star. */
-  grid-template-columns: 16px auto minmax(0, 1fr) auto 16px;
+  /* Keep the check and star aligned without squeezing out billing and availability hints. */
+  grid-template-columns: 14px minmax(0, auto) minmax(0, 1fr) auto 14px 14px;
   align-items: center;
   gap: var(--space-4);
-  min-height: 28px;
-  /* With the list's 6px inset, the text sits on the panel's 12px gutter. */
-  padding: 0 var(--space-3);
-  border-radius: 6px;
-  color: var(--text-secondary);
+  min-height: 32px;
+  padding: 0 var(--space-4);
+  border-radius: 7px;
+  color: var(--text);
   font-size: var(--fs-base);
+  font-weight: 500;
   cursor: pointer;
 }
-.deck-option[aria-selected="true"] {
-  background: var(--key);
-  color: var(--text);
-  box-shadow:
-    inset 0 1px 0 var(--key-hi),
-    0 1px 0 var(--key-edge);
+.deck-option + .deck-option {
+  margin-top: var(--space-1);
 }
-.deck-option[data-current] {
-  color: var(--text);
-  font-weight: 600;
+/* In the model list pointer and keyboard already share a single active index. */
+.deck-option[aria-selected="true"],
+.radio-list .deck-option:hover {
+  background: var(--wash);
+  color: var(--bright);
+}
+.deck-option[data-current],
+.deck-option[aria-current="true"] {
+  background: var(--wash-strong);
+  color: var(--bright);
+  box-shadow: var(--float-rim);
 }
 .deck-option[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
 .opt-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .opt-name mark {
@@ -1009,12 +1036,14 @@
   font-variant-numeric: tabular-nums;
 }
 .opt-mark {
+  color: var(--text-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 /* The star shows on the row under the pointer or keys, and stays once set. */
 .opt-star {
+  grid-column: -2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1043,7 +1072,7 @@
 .model-tabs {
   display: flex;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  padding: 5px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1068,8 +1097,9 @@
   color: var(--text);
 }
 .model-tab[aria-selected="true"] {
-  background: var(--wash);
+  background: var(--wash-strong);
   color: var(--bright);
+  box-shadow: var(--float-rim);
 }
 /* Hugging Face's yellow face all but vanishes on paper: a hairline edge keeps its shape. */
 :root[data-theme="light"] .pmark[data-mark="huggingface"][data-tone="color"] {
@@ -1087,7 +1117,7 @@
    folded it's the current model and Reasoning; unfolded its list scrolls
    inside the room the window leaves it. */
 .model-pop {
-  width: min(320px, calc(100vw - 16px));
+  width: min(320px, calc(100% - 16px));
   min-width: 0;
   max-height: min(560px, var(--pop-room, 100vh));
 }
@@ -1102,22 +1132,41 @@
   flex: 0 1 auto;
   min-height: 0;
   max-height: 320px;
+  padding: 0 5px 5px;
 }
 .model-pop .model-head {
   border-bottom-style: solid;
   border-bottom-color: var(--hairline);
 }
 .model-pop .model-search {
-  border-top: 1px solid var(--hairline);
+  min-height: 38px;
+  border-top: 0;
+  border-bottom: 1px solid var(--hairline);
 }
-/* Sticky provider headings wear the popover's fill, not the message box's. */
+.model-pop .model-search input {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  caret-color: var(--heat);
+}
 .model-pop .deck-group {
-  background: var(--panel-solid);
+  background: var(--float-base);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
 }
-/* Tools floats from its key the same way: one row per tool, with its critter,
-   what it does and its switch. The message box stays live under it. */
+/* Only a list with multiple provider groups needs sticky headings. */
+.model-pop [role="group"]:only-child .deck-group {
+  position: static;
+  background: transparent;
+  color: var(--text-muted);
+}
+/* Tools and More share the same anchored surface and row geometry. */
+.rail-menus {
+  display: flex;
+  flex: none;
+  gap: inherit;
+}
 .tools-pop {
-  width: min(320px, calc(100vw - 16px));
+  width: min(320px, calc(100% - 16px));
   min-width: 0;
 }
 .tools-list {
@@ -1127,7 +1176,8 @@
 .tools-list:focus {
   outline: none;
 }
-.tool-switch {
+.tool-switch,
+.more-action {
   --critter-size: 22px;
   width: 100%;
   border: 0;
@@ -1137,19 +1187,22 @@
   text-align: left;
   cursor: pointer;
 }
-.tool-switch:disabled {
+.tool-switch:disabled,
+.more-action:disabled {
   opacity: 0.45;
   cursor: default;
 }
-.tool-switch:disabled:hover {
+.tool-switch:disabled:hover,
+.more-action:disabled:hover {
   background: transparent;
 }
-.tool-switch:focus-visible {
+.tool-switch:focus-visible,
+.more-action:focus-visible {
   outline: 2px solid rgb(var(--ink-rgb) / 0.55);
   outline-offset: -2px;
 }
 /* What it does may take two lines; it never hides behind an ellipsis. */
-.tool-switch .pop-item-meta {
+.tools-list .pop-item-meta {
   white-space: normal;
 }
 .tool-switch[aria-checked="true"] .key-switch {
@@ -1345,30 +1398,77 @@
   max-width: 14ch;
 }
 
-/* ⋯ keypad. */
-.deck-pad {
+/* Keep each group in keyboard order as the columns stack. */
+.more-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: var(--space-3);
-  padding: var(--space-5) var(--space-6);
 }
-.deck-pad > .key,
-.deck-pad .winlayout .btn {
-  justify-content: space-between;
-  height: 32px;
-  font-size: var(--fs-sm);
+.more-group {
+  min-width: 0;
 }
-.deck-pad .winlayout {
-  display: grid;
+.more-group h3 {
+  margin: 0;
+  padding: var(--space-3) var(--space-5) var(--space-2);
+  font: 500 var(--fs-sm) / 1.35 var(--sans);
+  color: var(--text-muted);
 }
-.deck-pad .winlayout svg {
-  display: none;
+.more-group + .more-group {
+  border-top: 1px solid var(--hairline);
 }
-.deck-pad .winlayout .btn {
-  width: 100%;
-  padding: 0 var(--space-5);
-  font-weight: 500;
+.tools-pop:has(.more-columns) {
+  container: more-menu / inline-size;
+  width: clamp(320px, var(--pop-inline-room), 568px);
+  max-width: calc(100% - 16px);
+  max-height: min(70vh, 560px, var(--pop-room));
+}
+@container more-menu (min-width: 500px) {
+  .more-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .more-group + .more-group {
+    border-top: 0;
+    border-inline-start: 1px solid var(--hairline);
+    padding-inline-start: var(--space-3);
+  }
+}
+
+/* Centre each More glyph in the same column as the Tools critters. */
+.more-action > .ui-icon {
+  flex: none;
+  width: calc(var(--critter-size) + var(--space-2));
+  height: var(--space-8);
   color: var(--text-secondary);
+}
+.more-action .well {
+  margin-inline-start: auto;
+}
+.tools-list .winlayout {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-1);
+}
+/* Keep every option in the scrollable area, even in the short Goal menu. */
+.tools-list .winlayout-menu {
+  position: relative;
+  top: auto;
+  flex: none;
+}
+
+/* The Tasks list shares Settings controls, not its full-page spacing. */
+.deck-pop[data-panel="todo"] .settings-panel {
+  gap: 0;
+}
+.deck-pop[data-panel="todo"] .cs-row {
+  gap: var(--space-5);
+  min-height: 0;
+  padding-block: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.deck-pop[data-panel="todo"] .cs-txt b {
+  font-size: var(--fs-base);
+}
+.deck-pop[data-panel="todo"] .cs-form-actions {
+  margin-top: var(--space-5);
 }
 
 /* Background tasks. */
@@ -1399,6 +1499,18 @@
 }
 .row-end.bad {
   color: var(--error);
+}
+@container deck-pop (max-width: 460px) {
+  .deck-pop[data-panel="bg"] .deck-prow.tool-head {
+    height: auto;
+    padding-block: var(--space-3);
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .deck-pop[data-panel="bg"] .tool-head .deck-pm {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 /* Background tasks read like the Git pane's file rows: the tool's icon, the
    command in mono, then its state. One shared column grid, so every row's
@@ -1465,6 +1577,10 @@
 /* Radio player. */
 .radio-list .deck-option {
   grid-template-columns: auto minmax(0, 1fr);
+}
+.radio-list .deck-option:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
 }
 .player {
   flex-wrap: nowrap;
@@ -1536,7 +1652,7 @@
   text-align: right;
 }
 
-/* ── Tools (Notes, Tasks, Brain): in the message box's place, taller ── */
+/* ── Tool headers and scrollable bodies ── */
 /* A 36px header over a hairline: the name on the body's 12px gutter, a dim
    status after it, a quiet close key at the end (SidePanel.css .sp-icon). */
 .deck-prow.tool-head {
@@ -1562,9 +1678,6 @@
   font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.tool-body:focus {
-  outline: none;
 }
 .tool-body {
   /* Named, so a sticky bar inside (the checklist's tabs) can cancel exactly
@@ -1601,6 +1714,7 @@
    off sideways instead of wrapping. */
 .tool-body > .notes-modal {
   width: auto;
+  height: 100%;
 }
 .tool-body .notes-input {
   flex: 1 1 auto;
@@ -1732,8 +1846,7 @@
 /* Small actions that were outlined pills become keys. */
 .pop-item-action,
 .schedule-preset,
-.motion-starter,
-.transcript-to-bottom {
+.motion-starter {
   border: 0;
   border-radius: var(--radius-button);
   background: var(--key);
@@ -1744,20 +1857,6 @@
 }
 .modal-close {
   border-radius: var(--radius-button);
-}
-
-/* Dialogs and menus: the deck's surface and edge. */
-.modal,
-.pop-panel,
-.dropdown-menu,
-.winlayout-menu,
-.slash-menu,
-.model-menu {
-  border-color: var(--border);
-  border-radius: var(--radius-card);
-  box-shadow:
-    inset 0 1px 0 var(--key-hi),
-    var(--deck-shadow);
 }
 
 /* ── Small windows ── */
@@ -1777,6 +1876,12 @@
   }
 }
 @container deck (max-width: 420px) {
+  .deck-rail:has(.prompt-picker) .model-key {
+    min-width: min-content;
+  }
+  .deck-rail:has(.prompt-picker) :is(.branch-key, .more-key, .tools-key) {
+    padding-inline: var(--space-3);
+  }
   .branch-key .rail-label {
     max-width: 6ch;
   }
@@ -1794,19 +1899,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .deck-main,
-  .deck-panel-host {
-    animation: none;
-    transition: none;
-  }
   .onair-key .eq i {
     animation: none;
   }
-}
-
-/* Light theme: the modal scrim is a cool wash, not a black one. */
-:root[data-theme="light"] .modal-backdrop {
-  background: rgb(var(--ink-rgb) / 0.32);
 }
 
 /* ── Git panel (the branch key) ── */
@@ -1841,6 +1936,50 @@
 .ship-menu {
   width: 320px;
 }
+.ship-menu[data-commit] {
+  width: 340px;
+  min-width: 0;
+  max-width: calc(100vw - var(--space-8));
+  max-height: min(700px, var(--pop-room, 100vh));
+}
+.ship-menu[data-commit] .pop-head {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: var(--space-1);
+  padding-block: var(--space-5);
+  font-size: var(--fs-sm);
+}
+.ship-menu .ship-count {
+  margin-right: auto;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.ship-menu .ilink {
+  min-height: var(--space-12);
+  color: var(--text-secondary);
+}
+.merge-impact {
+  grid-column: 1 / -1;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.merge-impact [role="status"]:not(:empty) {
+  max-height: 20vh;
+  overflow: auto;
+  padding-block: var(--space-3);
+  user-select: text;
+}
+.merge-impact :focus-visible {
+  outline: 1px solid var(--bright);
+  outline-offset: -1px;
+}
+.merge-impact p {
+  margin: 0 0 var(--space-2);
+}
+.merge-impact [role="status"] > div + div {
+  margin-top: var(--space-3);
+}
 .ship-rows {
   display: flex;
   flex-direction: column;
@@ -1852,6 +1991,7 @@
   flex: none;
 }
 .ship-menu .pop-count {
+  margin-left: 0;
   font-size: var(--fs-sm);
 }
 .ship-row {
@@ -1937,7 +2077,8 @@
 }
 .ship-note {
   margin: 0;
-  padding: 0 var(--space-5) var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   color: var(--text-secondary);
 }
@@ -1998,4 +2139,53 @@
   color: var(--text-secondary);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.preview-notes {
+  max-height: min(30vh, 180px);
+  overflow: auto;
+  padding: var(--space-2) var(--space-4);
+  color: var(--bright);
+  font: var(--fs-sm) var(--sans);
+}
+.preview-notes input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+.preview-notes-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.preview-note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+.preview-note span {
+  grid-column: 1 / -1;
+}
+.preview-notes button:not(.key),
+.preview-notes input {
+  font: inherit;
+  background: var(--field-solid);
+  color: var(--bright);
+  min-width: 26px;
+  min-height: 26px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+.preview-notes button {
+  cursor: pointer;
+}
+.preview-note[data-active] button:first-child,
+.preview-notes button:not(.key):hover {
+  background: var(--bright);
+  color: var(--on-bright);
+}
+.preview-notes :is(input, button):focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: 1px;
 }

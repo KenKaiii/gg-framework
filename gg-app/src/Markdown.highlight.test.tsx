@@ -53,3 +53,10 @@ it("yields after a costly lex and stops before parsing a superseded preview", ()
   vi.runAllTimers();
   expect(lexer).toHaveBeenCalledTimes(1);
 });
+
+it("does not measure disclosure heights for a short reply or a short fence", () => {
+  const style = vi.spyOn(window, "getComputedStyle");
+  const { container } = render(<Markdown>{"Reply\n\n```ts\nconst n = 1;\n```"}</Markdown>);
+  expect(container.querySelector(".hljs-keyword")?.textContent).toBe("const");
+  expect(style.mock.calls.filter(([el]) => el.matches(".markdown,.code-block"))).toHaveLength(0);
+});

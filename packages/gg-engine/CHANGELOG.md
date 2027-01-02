@@ -1,5 +1,131 @@
 # @kenkaiiii/gg-engine
 
+## 9.0.1
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@9.0.1
+- @kenkaiiii/gg-agent@9.0.1
+- @kenkaiiii/gg-core@9.0.1
+- @kenkaiiii/gg-protocol@9.0.1
+
+## 9.0.0
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@9.0.0
+- @kenkaiiii/gg-agent@9.0.0
+- @kenkaiiii/gg-core@9.0.0
+- @kenkaiiii/gg-protocol@9.0.0
+
+## 8.9.0
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.9.0
+- @kenkaiiii/gg-agent@8.9.0
+- @kenkaiiii/gg-core@8.9.0
+- @kenkaiiii/gg-protocol@8.9.0
+
+## 8.8.0
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.8.0
+- @kenkaiiii/gg-agent@8.8.0
+- @kenkaiiii/gg-core@8.8.0
+- @kenkaiiii/gg-protocol@8.8.0
+
+## 8.7.12
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.12
+- @kenkaiiii/gg-agent@8.7.12
+- @kenkaiiii/gg-core@8.7.12
+- @kenkaiiii/gg-protocol@8.7.12
+
+## 8.7.11
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.11
+- @kenkaiiii/gg-agent@8.7.11
+- @kenkaiiii/gg-core@8.7.11
+- @kenkaiiii/gg-protocol@8.7.11
+
+## 8.7.10
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.10
+- @kenkaiiii/gg-agent@8.7.10
+- @kenkaiiii/gg-core@8.7.10
+- @kenkaiiii/gg-protocol@8.7.10
+
+## 8.7.9
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.9
+- @kenkaiiii/gg-agent@8.7.9
+- @kenkaiiii/gg-core@8.7.9
+- @kenkaiiii/gg-protocol@8.7.9
+
+## 8.7.8
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.8
+- @kenkaiiii/gg-agent@8.7.8
+- @kenkaiiii/gg-core@8.7.8
+- @kenkaiiii/gg-protocol@8.7.8
+
+## 8.7.7
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.7
+- @kenkaiiii/gg-agent@8.7.7
+- @kenkaiiii/gg-core@8.7.7
+- @kenkaiiii/gg-protocol@8.7.7
+
+## 8.7.6
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.6
+- @kenkaiiii/gg-agent@8.7.6
+- @kenkaiiii/gg-core@8.7.6
+- @kenkaiiii/gg-protocol@8.7.6
+
+## 8.7.5
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.5
+- @kenkaiiii/gg-agent@8.7.5
+- @kenkaiiii/gg-core@8.7.5
+- @kenkaiiii/gg-protocol@8.7.5
+
+## 8.7.4
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.4
+- @kenkaiiii/gg-agent@8.7.4
+- @kenkaiiii/gg-core@8.7.4
+- @kenkaiiii/gg-protocol@8.7.4
+
+## 8.7.3
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@8.7.3
+- @kenkaiiii/gg-agent@8.7.3
+- @kenkaiiii/gg-core@8.7.3
+- @kenkaiiii/gg-protocol@8.7.3
+
 ## 8.7.2
 
 ### Patch Changes

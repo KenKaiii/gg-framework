@@ -19,7 +19,7 @@ export const CRITTER_TONE_COLOR: Readonly<Record<CritterTone, string>> = {
 };
 
 /**
- * One transcript line led by a critter's silhouette: it walks while the
+ * One transcript line led by a critter: it walks while the
  * critters work and stands when they're back. Shared by the sub-agent row and
  * the compaction, hook, plan and security notices.
  */
@@ -48,6 +48,7 @@ export function CritterLine({
         critter={critter.id}
         size={16}
         walking={tone === "working"}
+        resting={tone === "done" || tone === "failed" ? tone : "idle"}
         alpha={tone === "failed" ? 0.42 : undefined}
         className={`subagents-critter-${tone}`}
       />

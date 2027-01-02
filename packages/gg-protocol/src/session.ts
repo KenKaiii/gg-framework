@@ -1,10 +1,43 @@
 import type { ChatAgentId } from "./chat.js";
+import type { PrAnswer } from "./pr.js";
+
+export interface ConversationReference {
+  source: string;
+  turn: string;
+}
+
+export interface ConversationTurn extends ConversationReference {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export type ConversationPreview =
+  | { conversations: { source: string; title: string }[] }
+  | { selection: ConversationTurn; previous: string | null; next: string | null };
+
+export interface SendNextModel {
+  model: string;
+  confirmPaid?: boolean;
+}
+
+export interface QueuedNextEdit {
+  // Omit to keep the selection, null to return to the session model.
+  model?: string | null;
+  confirmPaid?: boolean;
+  text?: string;
+}
 
 export interface QueuedMessage {
   id: string;
   text: string;
+  // Keep the card answer if the window rejoins while the message is still queued.
+  prAnswer?: PrAnswer;
   delivering?: boolean;
   next?: boolean;
+  // Absent on older sidecars and when using the session model.
+  model?: string;
+  // A paused head stays queued until retry, reselection or cancellation.
+  modelError?: string;
   // Resume snapshots include the bubble media; ordinary queue updates stay small.
   images?: string[];
   attachments?: Array<{ kind: "file" | "video"; name: string }>;
@@ -12,6 +45,8 @@ export interface QueuedMessage {
 
 export interface StoppedDraft {
   ids: string[];
+  // Already validated previews for restoring chips; resubmission still checks their identities.
+  conversationTurns?: ConversationTurn[];
   attachments: Array<{
     kind: "image" | "file" | "video";
     name: string;
@@ -43,6 +78,10 @@ export type WorkspaceMode = "code" | "chat" | "motion";
 
 /** A session still working after its window switched away (GET /sessions/background). */
 export interface BackgroundSession {
+  /** When the current question or plan first blocked the run. */
+  requestAt?: number;
+  /** Last reported activity; absent before a working update. */
+  caption?: string;
   sessionId: string;
   sessionPath: string | null;
   cwd: string;
@@ -217,6 +256,7 @@ export interface McpImportSource {
 export type SubscriptionUsageProvider = "anthropic" | "moonshot";
 
 export interface SubscriptionUsageWindow {
+  durationMs?: number;
   kind: "current" | "weekly";
   label: string;
   usedPercent: number;

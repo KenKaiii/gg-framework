@@ -117,3 +117,19 @@ export interface PhoneRunStatus {
   updatedAt: string;
   proof?: ProofSummary;
 }
+
+export interface ShareReviewSource {
+  conversationId: string;
+  scope: "turn" | "all" | "staged";
+  runId?: string;
+}
+export interface ShareReviewRequest extends ShareReviewSource {
+  selected?: string[];
+  digest?: string;
+}
+export interface ShareReviewResult {
+  choices: { id: string; label: string; kind: "file" | "evidence" }[];
+  warning?: string;
+  html?: string;
+  digest?: string;
+}

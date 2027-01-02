@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { AuthProvider, SidecarEvent } from "./agent";
-import { authLogout, authStatus } from "./agent";
+import { authLogout, authStatus, openUrl, providerTools, type ProviderToolsStatus } from "./agent";
 import { LoginScreen } from "./LoginScreen";
 
 const listeners = vi.hoisted(() => new Set<(e: SidecarEvent) => void>());
@@ -10,6 +10,8 @@ const listeners = vi.hoisted(() => new Set<(e: SidecarEvent) => void>());
 vi.mock("./agent", () => ({
   authStatus: vi.fn(),
   authLogout: vi.fn(),
+  openUrl: vi.fn(),
+  providerTools: vi.fn(),
   subscribe: (fn: (e: SidecarEvent) => void) => {
     listeners.add(fn);
     return () => listeners.delete(fn);
@@ -31,11 +33,19 @@ async function emit(type: string, data: Record<string, unknown> = {}): Promise<v
   });
 }
 
+const ready: ProviderToolsStatus = {
+  claude: { supported: true, installed: "2.1.9", target: "2.1.10", phase: "idle", percent: null },
+  ollama: { installed: "0.9.0", update: null, probeFailed: false, checkFailed: false },
+};
 beforeEach(() => {
+  vi.mocked(providerTools).mockReset().mockResolvedValue(ready);
   listeners.clear();
   vi.mocked(authStatus).mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("LoginScreen read failure", () => {
   it("says the providers couldn't be read and retries, instead of an empty grid", async () => {
@@ -112,7 +122,7 @@ describe("LoginScreen cross-window auth", () => {
     // Not clicking them: the real modals would call agent functions this test's
     // minimal mock doesn't define. The tiles themselves are what need pinning.
     expect(screen.getByText("Local models")).toBeTruthy();
-    expect(screen.getByText(/LM Studio.*OpenAI-compatible endpoint/)).toBeTruthy();
+    expect(screen.getByTitle(/LM Studio.*OpenAI-compatible endpoint/)).toBeTruthy();
     expect(screen.getByText("Download models to Ollama")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Browse Hugging Face models" })).toBeTruthy();
   });
@@ -141,7 +151,11 @@ describe("LoginScreen providers list", () => {
     expect(screen.getByRole("region", { name: "China" }).textContent).toContain("DeepSeek");
     expect(screen.getByRole("button", { name: "Manage OpenAI" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Connect Anthropic" })).toBeTruthy();
-    expect(us.textContent).toContain("Connected with your account");
+    expect(us.textContent).toContain("ChatGPT");
+    expect(us.textContent).not.toContain("Connected with");
+    const controls = us.querySelectorAll(".cs-ctl")[1]!;
+    expect(controls.firstElementChild?.getAttribute("aria-label")).toBe("Manage OpenAI");
+    expect(controls.lastElementChild?.getAttribute("role")).toBe("switch");
   });
 
   it("updates when another window connects one", async () => {
@@ -196,4 +210,132 @@ describe("LoginScreen retired sign-ins", () => {
     expect(authLogout).toHaveBeenCalledWith("xai", "legacy");
     expect(screen.queryByText(RETIRED_MESSAGE)).toBeNull();
   });
+});
+
+it("keeps native login live during a late tool read and ignores its stale result", async () => {
+  vi.mocked(authStatus).mockResolvedValue(providers([]));
+  let resolve!: (value: ProviderToolsStatus) => void;
+  vi.mocked(providerTools).mockReturnValueOnce(
+    new Promise((r) => {
+      resolve = r;
+    }),
+  );
+  const slot = render(<header />).getByRole("banner");
+  await act(async () => {
+    render(<LoginScreen headerSlot={slot} />);
+  });
+  expect(screen.getByRole("button", { name: "Connect Anthropic" })).toBeTruthy();
+  const tool = screen.getByText("Anthropic").parentElement;
+  const ollama = screen.getByText("Ollama");
+  const refresh = screen.getByRole("button", { name: /Refresh providers/ });
+  expect(slot.contains(refresh)).toBe(true);
+  await act(async () => {
+    fireEvent.click(refresh);
+  });
+  expect(providerTools).toHaveBeenLastCalledWith("check");
+  expect(authStatus).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    resolve({ ...ready, claude: { ...ready.claude, installed: null } });
+  });
+  expect(tool?.contains(screen.getByText("v2.1.9 → v2.1.10"))).toBe(true);
+  expect(screen.getByText("Ollama")).toBe(ollama);
+  expect(screen.getByRole("button", { name: /Update Claude Code/ })).toBeTruthy();
+});
+
+it("reattaches to an install, polls only while running and retries a safe failure", async () => {
+  vi.useFakeTimers();
+  vi.mocked(authStatus).mockResolvedValue(providers(["anthropic"]));
+  vi.mocked(providerTools)
+    .mockResolvedValueOnce({
+      ...ready,
+      claude: { ...ready.claude, phase: "download", percent: 15 },
+    })
+    .mockResolvedValueOnce({ ...ready, claude: { ...ready.claude, phase: "failed" } });
+  await act(async () => {
+    render(<LoginScreen />);
+  });
+  expect(screen.getByText("Downloading 15%")).toBeTruthy();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(700);
+  });
+  expect(screen.getByText("Install failed")).toBeTruthy();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(providerTools).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /Retry installing/ }));
+  });
+  expect(providerTools).toHaveBeenLastCalledWith("install");
+  expect(screen.getByRole("button", { name: "Manage Anthropic" })).toBeTruthy();
+});
+
+it("opens only the official Ollama download and rechecks on return", async () => {
+  vi.mocked(authStatus).mockResolvedValue(providers([]));
+  vi.mocked(providerTools).mockResolvedValueOnce({
+    ...ready,
+    ollama: { ...ready.ollama, update: "0.10.0" },
+  });
+  await act(async () => {
+    render(<LoginScreen />);
+  });
+  expect(
+    screen.getByText("Ollama").parentElement?.contains(screen.getByText("v0.9.0 → v0.10.0")),
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: /Update Ollama/ }));
+  expect(openUrl).toHaveBeenCalledWith("https://ollama.com/download");
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(providerTools).toHaveBeenLastCalledWith("check");
+  expect(screen.queryByRole("button", { name: /Update Ollama/ })).toBeNull();
+});
+
+it("hides providers on this computer without signing out, and follows storage updates", async () => {
+  vi.mocked(authStatus).mockImplementation(async (onLocal) => {
+    onLocal?.(true);
+    return providers(["anthropic"]);
+  });
+  vi.mocked(authLogout).mockClear();
+  await act(async () => {
+    render(<LoginScreen />);
+  });
+  const toggle = screen.getByRole("switch", { name: "Show in model picker: Anthropic" });
+  expect(screen.getByRole("switch", { name: /Local models/ })).toBeTruthy();
+  expect(screen.queryByRole("switch", { name: /Grok/ })).toBeNull();
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByRole("button", { name: "Manage Anthropic" })).toBeTruthy();
+  expect(authLogout).not.toHaveBeenCalled();
+  expect(localStorage.getItem("gg.hidden-providers")).toBe('["anthropic"]');
+  act(() => {
+    localStorage.setItem("gg.hidden-providers", "[]");
+    window.dispatchEvent(new StorageEvent("storage", { key: "gg.hidden-providers" }));
+  });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+});
+
+it("lets accounts load and retry when tool status is unavailable", async () => {
+  vi.mocked(authStatus).mockResolvedValue(providers(["anthropic"]));
+  vi.mocked(providerTools).mockRejectedValueOnce(new Error("private detail"));
+  await act(async () => {
+    render(<LoginScreen />);
+  });
+  expect(screen.getByRole("button", { name: "Manage Anthropic" })).toBeTruthy();
+  expect(screen.queryByText(/private detail/)).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  });
+  expect(providerTools).toHaveBeenLastCalledWith("check");
+  expect(screen.getByText("Update check complete.")).toBeTruthy();
+});
+
+it("never waits on or starts provider tools during onboarding", async () => {
+  vi.mocked(authStatus).mockResolvedValue(providers([]));
+  await act(async () => {
+    render(<LoginScreen setup={{ onRefresh: vi.fn(), disabled: false }} />);
+  });
+  expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy();
+  expect(providerTools).not.toHaveBeenCalled();
 });

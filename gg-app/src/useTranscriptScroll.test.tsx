@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render } from "@testing-library/react";
 import { createRef, startTransition, useRef, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createChatLayoutMotion } from "./chat-layout-motion";
 import type { Item } from "./transcript-item";
 import { TURN_PAGE } from "./transcript-window";
@@ -91,3 +91,67 @@ describe("useTranscriptScroll", () => {
     expect(view.getByText("message 30")).toBeTruthy();
   });
 });
+
+it.each([true, false])(
+  "jumps immediately with reduced motion or cancels on a newer wheel (reduced: %s)",
+  (reduced) => {
+    vi.stubGlobal("matchMedia", () => ({ matches: reduced }));
+    const items = Array.from({ length: 70 }, (_, i) => row(i + 1));
+    function Chat() {
+      const scrollRef = useRef<HTMLDivElement>(null);
+      const [chatLayout] = useState(() =>
+        createChatLayoutMotion(() => ({ transcript: scrollRef.current, surfaces: [] })),
+      );
+      const { visibleItems, jumpToPrompt, following, onTranscriptWheel } = useTranscriptScroll({
+        items,
+        scrollRef,
+        chatLayout,
+      });
+      return (
+        <>
+          <button onClick={() => jumpToPrompt(4)}>Jump</button>
+          <div
+            ref={scrollRef}
+            onWheel={onTranscriptWheel}
+            data-follow={following}
+            style={{ scrollPaddingTop: 40 }}
+          >
+            {visibleItems.map((it) => (
+              <p
+                key={it.id}
+                data-prompt-id={it.id}
+                ref={(el) => {
+                  if (el) el.getBoundingClientRect = () => new DOMRect(0, 150, 100, 30);
+                }}
+              >
+                {it.id}
+              </p>
+            ))}
+          </div>
+        </>
+      );
+    }
+    const view = render(<Chat />);
+    const chat = view.container.lastElementChild as HTMLElement;
+    expect(view.queryByText("4")).toBeNull();
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel }) as unknown as Animation);
+    chat.animate = animate;
+    try {
+      fireEvent.click(view.getByText("Jump"));
+      if (reduced) {
+        expect(animate).not.toHaveBeenCalled();
+        expect(view.getByText("4")).toBeTruthy();
+        expect(chat.scrollTop).toBe(102);
+        expect(chat.dataset.follow).toBe("false");
+      } else {
+        fireEvent.wheel(chat, { deltaY: 80 });
+        expect(cancel).toHaveBeenCalled();
+        expect(view.queryByText("4")).toBeNull();
+      }
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  },
+);

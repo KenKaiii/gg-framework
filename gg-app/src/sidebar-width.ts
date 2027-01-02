@@ -7,7 +7,7 @@ const KEY = "gg-sidebar-width";
 export const SIDE_MIN = 242;
 export const SIDE_MAX = 400;
 /** `--side-w` in App.css. */
-export const SIDE_DEFAULT = 248;
+export const SIDE_DEFAULT = 264;
 /** One arrow key press on the divider. */
 export const SIDE_STEP = 8;
 

@@ -99,14 +99,62 @@ describe("dust fill", () => {
     expect(raf).not.toHaveBeenCalled();
   });
 
-  it("animates the sweep when motion is allowed", () => {
+  it("reads an entire batch of held keys before inserting a canvas", async () => {
+    stubReducedMotion(true);
+    uninstall = installDust(document);
+    const host = document.querySelector(".studio")!;
+    const first = keys()[1]!.cloneNode(false) as HTMLButtonElement;
+    const second = first.cloneNode(false) as HTMLButtonElement;
+    const before: boolean[] = [];
+    vi.spyOn(second, "offsetWidth", "get").mockImplementation(() => {
+      before.push(first.querySelector("canvas") === null);
+      return 42;
+    });
+    host.append(first, second);
+    await Promise.resolve();
+    expect(before).toEqual([true]);
+    expect(first.querySelector("canvas.dust")).not.toBeNull();
+    expect(dustLevel(second)).toBe(1.4);
+  });
+
+  it("fills added session rows without measuring the current row again", async () => {
+    stubReducedMotion(true);
+    uninstall = installDust(document);
+    const current = keys()[1]!;
+    const measured = vi.spyOn(current, "offsetWidth", "get");
+    current.insertAdjacentHTML(
+      "afterend",
+      `<button class="srow">Other</button><button class="srow" aria-current="true">New</button>`,
+    );
+    await Promise.resolve();
+    expect(dustLevel(document.querySelector<HTMLElement>(".srow[aria-current]")!)).toBe(1.4);
+    expect(measured).not.toHaveBeenCalled();
+  });
+
+  it("animates the sweep, then only repaints a stationary hover when the grain changes", () => {
     stubReducedMotion(false);
+    const clearRect = vi.fn();
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({
+      setTransform: vi.fn(),
+      clearRect,
+      fillRect: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
     const raf = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
     uninstall = installDust(document);
     const [plain] = keys();
     plain!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
     expect(raf).toHaveBeenCalled();
     expect(dustLevel(plain!)).toBe(0);
+    const frame = raf.mock.calls[0]![0];
+    const start = Math.ceil(performance.now() / 125) * 125;
+    for (let i = 1; i <= 20; i++) frame(start + i * 100);
+    clearRect.mockClear();
+    frame(start + 2016);
+    expect(clearRect).not.toHaveBeenCalled();
+    frame(start + 2125);
+    expect(clearRect).toHaveBeenCalledOnce();
+    plain!.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+    for (let i = 1; i <= 20; i++) frame(start + 2125 + i * 100);
   });
 
   it("fills a question option picked by key, with no pointer (regression)", async () => {

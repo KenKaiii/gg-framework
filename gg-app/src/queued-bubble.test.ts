@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { queueIdsForBubbles, resumedQueue, withQueuedRows } from "./queued-bubble";
+import { queueIdsForBubbles, reconcileQueue, resumedQueue, withQueuedRows } from "./queued-bubble";
 import type { Item } from "./transcript-item";
 
 const bubble = (id: number, text: string, queued = true): Item => ({
@@ -10,6 +10,12 @@ const bubble = (id: number, text: string, queued = true): Item => ({
 });
 
 describe("queue resume", () => {
+  it("retains a button merge while restoring its queued bubble", () => {
+    const prAnswer = { url: "https://github.com/acme/app/pull/9", answer: "ship" as const };
+    const messages = [{ id: "a", text: "Ship it: merge acme/app#9.", prAnswer }];
+    expect(withQueuedRows([], messages, () => 1)).toMatchObject([{ queued: true, prAnswer }]);
+  });
+
   it("uses the latest queue membership with the matching snapshots' images, even for identical captions", () => {
     const a = { id: "a", text: "", images: ["data:image/png;base64,AAAA"] };
     const b = { id: "b", text: "", images: ["data:image/png;base64,BBBB"] };
@@ -72,5 +78,47 @@ describe("queueIdsForBubbles modes", () => {
     const ids = queueIdsForBubbles(items, queue);
     expect(ids.get(1)).toEqual({ id: "q1", next: false });
     expect(ids.get(2)).toEqual({ id: "q2", next: true });
+  });
+});
+
+it("keeps media and paused model on a reconnect racing a caption edit", () => {
+  const images = ["data:image/png;base64,AAAA"];
+  const messages = [{ id: "a", text: "new", next: true, model: "fast", modelError: "Unavailable" }];
+  const queue = resumedQueue({ count: 1, messages: [{ id: "a", text: "old", images }] }, null, {
+    count: 1,
+    messages,
+  });
+  const rows = withQueuedRows([], queue!.messages, () => 1);
+  expect(rows).toMatchObject([{ text: "new", images }]);
+  expect(queueIdsForBubbles(rows, messages).get(1)).toEqual({
+    id: "a",
+    next: true,
+    model: "fast",
+    modelError: "Unavailable",
+  });
+});
+
+it("edits duplicate captions in place without moving media or cancelling the wrong id", () => {
+  const a = {
+    id: "a",
+    text: "same",
+    next: true,
+    model: "one",
+    images: ["data:image/png;base64,AAAA"],
+  };
+  const b = { ...a, id: "b", model: "two", images: ["data:image/png;base64,BBBB"] };
+  let id = 0;
+  const initial = withQueuedRows([], [a, b], () => ++id);
+  const changed = { ...b, text: "new" };
+  const rows = reconcileQueue(initial, [a, b], [a, changed], new Set());
+  expect(rows).toMatchObject([
+    { id: 1, images: a.images },
+    { id: 2, text: "new", images: b.images },
+  ]);
+  expect(reconcileQueue(rows, [a, changed], [changed], new Set(["a"]))).toEqual([rows[1]]);
+  expect(queueIdsForBubbles(rows, [a, changed]).get(2)).toEqual({
+    id: "b",
+    next: true,
+    model: "two",
   });
 });

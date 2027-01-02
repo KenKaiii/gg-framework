@@ -66,10 +66,23 @@ describe("app-sidecar wires every window session for elicitation", () => {
     const source = await fs.readFile(APP_SIDECAR, "utf8");
     const blocks = agentSessionOptionBlocks(source);
 
-    // Coding agent + Ken chat + Ken autopilot + Play's project reader. If this
+    // Coding agent + Ken chat + Ken autopilot + Play's project reader + investigation. If this
     // count changes, a new session kind was added and it needs the same wiring
     // decision made deliberately rather than inherited by accident.
-    expect(blocks).toHaveLength(4);
+    expect(blocks).toHaveLength(5);
+    const investigators = blocks.filter((block) => block.includes("investigationId,"));
+    expect(investigators).toHaveLength(1);
+    expect(investigators[0]).toContain("investigationTool(cwd, tool)");
+    const engine = await fs.readFile(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../agent-session.ts"),
+      "utf8",
+    );
+    const policy = engine.slice(
+      engine.indexOf("if (options.investigationId)"),
+      engine.indexOf("this.opts = options;"),
+    );
+    expect(policy).toContain("allowedMcpServers: []");
+    expect(policy).toContain("allowedTools: [...PROJECT_READER_TOOLS]");
 
     for (const block of blocks) {
       // Either wired directly, or via the shared base options object that

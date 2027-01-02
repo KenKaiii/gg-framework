@@ -46,9 +46,17 @@ Third-party components
 
 Bundled third-party code, fonts and media keep their own licenses, listed in:
   gg-app/src/assets/fonts/THIRD-PARTY.md
+  gg-app/public/backgrounds/credits.txt
   packages/ggcoder/assets/motion/THIRD-PARTY.md
 and in the LICENSE / OFL.txt files beside each component. npm and Cargo
 dependencies are installed under their own licenses.
+
+The desktop wallpapers and thumbnails include illustrations by BudgetPixel AI
+under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), and works from
+OpenVFX, Ombremonde, KARSIORI STUDIO, Jeruu and The Metropolitan Museum of Art
+under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). For titles,
+sources and edits see gg-app/public/backgrounds/credits.txt or Settings > About
+> Credits > Background credits in the desktop app.
 
 The desktop app bundles Cascadia Code, Copyright (c) 2019 - Present, Microsoft
 Corporation, with Reserved Font Name Cascadia Code, under the SIL Open Font

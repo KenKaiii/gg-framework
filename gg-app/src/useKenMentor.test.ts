@@ -168,3 +168,20 @@ describe("useKenMentor", () => {
     expect(getItems()).toHaveLength(0);
   });
 });
+
+it("keeps Ken anchored after another build completes and through reconnect", () => {
+  const { hook, getItems } = setup();
+  const source = { conversationId: "c", runId: "first" };
+  act(() => {
+    const handle = hook.result.current.handleKenEvent;
+    handle(ev("ken_run_start", { source, text: "Why?" }));
+    handle(ev("run_end", { completedReply: { ...source, runId: "second" } }));
+    handle(ev("ready", { kenRunning: true, kenThread: { source, text: "Why?" } }));
+    handle(ev("ken_text_delta", { text: "Because" }));
+    handle(ev("ken_run_end"));
+  });
+  expect(getItems()).toMatchObject([
+    { kind: "user", kenSource: source },
+    { kind: "ken", kenSource: source, text: "Because" },
+  ]);
+});

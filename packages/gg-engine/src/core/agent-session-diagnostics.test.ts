@@ -77,7 +77,7 @@ async function execute(name: string, args: Record<string, unknown>): Promise<str
 }
 
 describe("GG App session asynchronous diagnostics", () => {
-  it("does not add another model turn for silent diagnostics after a real passing typecheck", async () => {
+  it("reports a re-edited clean file as clean, without another model turn", async () => {
     await execute("write", { file_path: "a.ts", content: "export const value: number = 1;\n" });
     await internal.lspManager.flushDiagnostics();
     internal.lspManager.drainDiagnostics();
@@ -86,7 +86,7 @@ describe("GG App session asynchronous diagnostics", () => {
     const check = await execute("bash", { command: "pnpm exec tsc --noEmit --project ." });
     expect(check).toContain("Exit code: 0");
     expect(await internal.getHookFollowUpMessages()).toBeNull();
-    expect(internal.lspManager.getLatestOutcome("a.ts")?.kind).toBe("timeout");
+    expect(internal.lspManager.getLatestOutcome("a.ts")?.kind).toBe("clean");
   }, 30_000);
 
   it("never spends a turn on diagnostics timeouts, between steps or at the finish", async () => {

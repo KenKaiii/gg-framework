@@ -1,4 +1,4 @@
-import type { StoppedDraft } from "@kenkaiiii/gg-protocol";
+import type { QueuedNextEdit, StoppedDraft } from "@kenkaiiii/gg-protocol";
 import type http from "node:http";
 import { resolveFastModeModel, type Provider, type ThinkingLevel } from "@kenkaiiii/gg-ai";
 import {
@@ -69,11 +69,14 @@ export async function stopActiveRun(
     ctx.kenAutoSession?.setSignal(ctx.kenAutoAbort.signal);
   }
   if (!opts.keepQueue) {
+    // An upload still being prepared must not start a turn after Stop settles.
+    ctx.sendNextEpoch = (ctx.sendNextEpoch ?? 0) + 1;
     const generation = ctx.runLifecycle.generation;
     if (!ctx.pendingCancelDrain || ctx.pendingCancelDrain.generation !== generation) {
       const draft: StoppedDraft = { ids: [], attachments: [] };
-      const text = ctx.session.drainQueue((id, attachments) => {
+      const text = ctx.session.drainQueue((id, attachments, turns) => {
         draft.ids.push(id);
+        if (turns?.length) (draft.conversationTurns ??= []).push(...turns);
         for (const attachment of attachments) {
           const { kind, name, mediaType, data } = draftAttachment(attachment);
           // The redactor caps individual strings at 1M; only return bytes to the stopping client.
@@ -112,11 +115,52 @@ function readQueuedId(raw: string, res: http.ServerResponse): Record<string, unk
     json(res, 400, { error: "invalid JSON body" });
     return null;
   }
-  if (typeof body.id !== "string" || !body.id.trim()) {
+  if (typeof body?.id !== "string" || !body.id.trim()) {
     json(res, 400, { error: "missing queued message id" });
     return null;
   }
   return body;
+}
+
+export function parseQueuedNext(value: unknown, res: http.ServerResponse): QueuedNextEdit | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    json(res, 400, { error: "Invalid Send next options" });
+    return null;
+  }
+  const { model, confirmPaid, text } = value as Record<string, unknown>;
+  if (
+    Object.keys(value).some((key) => !["model", "confirmPaid", "text"].includes(key)) ||
+    (text !== undefined && typeof text !== "string") ||
+    (model != null && (typeof model !== "string" || !model.trim())) ||
+    (confirmPaid !== undefined && (typeof confirmPaid !== "boolean" || !model))
+  ) {
+    json(res, 400, { error: "Invalid Send next options" });
+    return null;
+  }
+  const edit: QueuedNextEdit = typeof text === "string" ? { text } : {};
+  if (model === null) edit.model = null;
+  if (typeof model === "string") {
+    const target = getModel(model);
+    if (!target || (!ALL_PROVIDERS.includes(target.provider) && target.provider !== "local")) {
+      json(res, 404, { error: "Unknown queued model" });
+      return null;
+    }
+    if (target.billing?.paid && confirmPaid !== true) {
+      json(res, 409, {
+        error: `${target.name} spends real money: ${target.billing.detail} Confirm before queuing.`,
+        requiresPaidConfirmation: true,
+        billing: target.billing,
+      });
+      return null;
+    }
+    edit.model = model;
+    if (target.billing?.paid) edit.confirmPaid = true;
+  }
+  return edit;
+}
+
+export function drainIfIdle(ctx: SessionRouteContext): void {
+  if (!ctx.running && !ctx.autopilotActive && !ctx.runClaim.active) void ctx.runStrandedQueue();
 }
 
 function broadcastQueued(
@@ -345,7 +389,7 @@ export function handleRunControlRoutes(
         });
         return;
       }
-      if (ctx.running) {
+      if (ctx.running || ctx.drainingStrandedQueue) {
         json(res, 409, { error: "cannot switch model while running" });
         return;
       }
@@ -469,17 +513,9 @@ export function handleRunControlRoutes(
   if (method === "POST" && url === "/queued/cancel") {
     void readBody(req, res).then((raw) => {
       if (raw === null) return;
-      let id: string;
-      try {
-        id = (JSON.parse(raw) as { id?: string }).id ?? "";
-      } catch {
-        json(res, 400, { error: "invalid JSON body" });
-        return;
-      }
-      if (!id.trim()) {
-        json(res, 400, { error: "missing queued message id" });
-        return;
-      }
+      const body = readQueuedId(raw, res);
+      if (!body) return;
+      const id = body.id as string;
       // `false` means it already drained into the run between render and
       // click. That is a race, not an error, so report it as a normal result
       // and let the client reconcile through the ordered event stream.
@@ -491,6 +527,7 @@ export function handleRunControlRoutes(
         ...(cancelled ? { cancelledId: id } : {}),
       });
       json(res, 200, { cancelled, queued });
+      if (cancelled && queued.length) drainIfIdle(ctx);
     });
     return true;
   }
@@ -505,8 +542,22 @@ export function handleRunControlRoutes(
         json(res, 400, { error: "mode must be steer or next" });
         return;
       }
-      const changed = ctx.session.setQueuedMessageMode(body.id as string, body.mode);
+      if (
+        body.model !== undefined ||
+        body.confirmPaid !== undefined ||
+        (body.edit !== undefined && body.mode !== "next")
+      ) {
+        json(res, 400, { error: "Model edits require Send next" });
+        return;
+      }
+      const edit = body.edit === undefined ? undefined : parseQueuedNext(body.edit, res);
+      if (edit === null) return;
+      const id = body.id as string;
+      const changed = edit
+        ? ctx.session.setQueuedMessageMode(id, "next", { edit })
+        : ctx.session.setQueuedMessageMode(id, body.mode);
       json(res, 200, { changed, queued: broadcastQueued(ctx) });
+      if (edit && changed) drainIfIdle(ctx);
     });
     return true;
   }
@@ -595,7 +646,7 @@ export function handleRunControlRoutes(
     // persists a level the footer then reports for a run that never used it.
     // Locked like POST /model; the footer button is disabled to match.
     queueSelection(ctx, req, res, async (raw) => {
-      if (ctx.running) {
+      if (ctx.running || ctx.drainingStrandedQueue) {
         json(res, 409, { error: "cannot change reasoning level while running" });
         return;
       }

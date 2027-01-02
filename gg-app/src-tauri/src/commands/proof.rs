@@ -126,3 +126,74 @@ pub(crate) async fn agent_git_ship_proof(
     )
     .await
 }
+
+#[tauri::command]
+pub(crate) async fn agent_share_review(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    request: serde_json::Value,
+    save: bool,
+) -> Result<serde_json::Value, String> {
+    use std::io::Write;
+    use tauri_plugin_dialog::DialogExt;
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let sid = session_for(&webview).ok_or("session not ready")?;
+    let res = client
+        .post(format!("{}/proofs/share", sidecar_base(port)))
+        .header("x-gg-session", &sid)
+        .json(&request)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut data = sidecar_json(res).await?;
+    if let Some(parts) = data.get_mut("parts") {
+        let parts = parts.take();
+        let html = parts
+            .as_array()
+            .ok_or("Invalid review")?
+            .iter()
+            .map(|s| s.as_str().ok_or("Invalid review"))
+            .collect::<Result<String, _>>()?;
+        data["html"] = serde_json::Value::String(html);
+    }
+    if !save {
+        return Ok(data);
+    }
+    let html = data["html"].as_str().ok_or("Review unavailable")?;
+    if !request["digest"].is_string()
+        || data["digest"] != request["digest"]
+        || session_for(&webview).as_ref() != Some(&sid)
+    {
+        return Err("Review changed".into());
+    }
+    let dialog = webview
+        .dialog()
+        .file()
+        .set_title("Save review")
+        .set_file_name("review.html")
+        .add_filter("HTML", &["html"])
+        .set_can_create_directories(true)
+        .set_parent(&webview);
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file())
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(file) = picked else {
+        return Ok(serde_json::Value::Bool(false));
+    };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    if path.extension().and_then(|s| s.to_str()) != Some("html")
+        || session_for(&webview).as_ref() != Some(&sid)
+    {
+        return Err("Choose a new HTML file in the same session".into());
+    }
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|_| "Choose a new file name")?;
+    output
+        .write_all(html.as_bytes())
+        .and_then(|_| output.sync_all())
+        .map_err(|_| "Review not saved")?;
+    Ok(serde_json::Value::Bool(true))
+}

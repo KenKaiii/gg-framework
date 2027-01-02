@@ -37,17 +37,14 @@ export function FadeSwap({
   }, [leaving]);
   return (
     <span className={`xfade${className ? ` ${className}` : ""}`} data-align={align}>
-      {leaving ? (
-        <>
-          <span key={`in:${swapKey}`} className="xfade-in">
-            {children}
-          </span>
-          <span key={`out:${leaving.key}`} className="xfade-out" aria-hidden="true">
-            {leaving.node}
-          </span>
-        </>
-      ) : (
-        children
+      {/* Each copy keeps its element, so a spinning mark doesn't start over as its fade ends. */}
+      <span key={swapKey} className={leaving ? "xfade-in" : undefined}>
+        {children}
+      </span>
+      {leaving && (
+        <span key={leaving.key} className="xfade-out" aria-hidden="true">
+          {leaving.node}
+        </span>
       )}
     </span>
   );

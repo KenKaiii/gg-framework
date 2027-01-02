@@ -112,12 +112,13 @@ export function createChatLayoutMotion(nodes: () => LayoutNodes): ChatLayoutMoti
     cancel,
     capturing: () => pending !== null,
     still(run) {
+      if (!animations.size) return run();
       // A row displaced below the end of the content stretches the scroll
       // height, and a follow would then overshoot. That glide ends here. Any
       // other cannot skew the read, so it carries on.
       const { transcript } = nodes();
       const last = transcript?.lastElementChild;
-      if (transcript && last instanceof HTMLElement && animations.size > 0) {
+      if (transcript && last instanceof HTMLElement) {
         const end =
           last.offsetTop +
           last.offsetHeight +
@@ -228,8 +229,9 @@ export function createChatLayoutMotion(nodes: () => LayoutNodes): ChatLayoutMoti
       const moves = positions.flatMap(({ node, left, edge, bottom, ox, oy }) => {
         if (!node.isConnected || typeof node.animate !== "function") return [];
         const rect = node.getBoundingClientRect();
-        if (!rect.width || !node.offsetWidth) return [];
-        const scale = rect.width / node.offsetWidth;
+        const width = node.offsetWidth;
+        if (!rect.width || !width) return [];
+        const scale = rect.width / width;
         // Start from what is displayed now: the layout the capture saw (its
         // reading less the glide then in flight) plus what that glide adds at
         // this moment. A capture can be a frame or two old by now, and going

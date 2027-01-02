@@ -315,7 +315,8 @@ export async function startServeMode(options: ServeModeOptions): Promise<ServeCo
       bot.send(chatId, `✗ *Error*\n${error.message}`).catch(() => {});
     });
 
-    session.eventBus.on("compaction_end", ({ originalCount, newCount }) => {
+    session.eventBus.on("compaction_end", ({ compacted, originalCount, newCount }) => {
+      if (!compacted) return;
       bot.send(chatId, `✓ *Compacted* — ${originalCount} → ${newCount} messages`).catch((err) => {
         log(
           "WARN",

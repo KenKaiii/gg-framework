@@ -70,7 +70,7 @@ export function ToolActivity({
 
   const summary =
     !live && turnEnd && item.turnMs !== undefined
-      ? workedFor(item.turnMs, item.tools)
+      ? workedFor(item.turnMs, item.tools, item.questionWaitMs)
       : summarizeTools(item.tools);
 
   const toggle = (): void => {
@@ -81,7 +81,7 @@ export function ToolActivity({
   };
 
   return (
-    <div ref={rootRef} className="tool-block" data-live={live || undefined}>
+    <div ref={rootRef} className="tool-block" data-live={live || undefined} data-row-id={item.id}>
       <div className="tool-block-bar">
         <button
           type="button"

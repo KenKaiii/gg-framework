@@ -96,7 +96,7 @@ pub(crate) fn apply_mac_overlay<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        // On the title row's centre line (App.css --title-row: 50px), level
+        // On the title row's centre line (App.css --title-row: 40px), level
         // with the sidebar toggle and the panel's title.
         .traffic_light_position(tauri::LogicalPosition::new(
             TRAFFIC_LIGHT_X,
@@ -110,7 +110,7 @@ pub(crate) fn apply_mac_overlay<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
 #[cfg(target_os = "macos")]
 const TRAFFIC_LIGHT_X: f64 = 18.0;
 #[cfg(target_os = "macos")]
-const TRAFFIC_LIGHT_Y: f64 = 27.0;
+const TRAFFIC_LIGHT_Y: f64 = 22.0;
 
 /// No-op on non-macOS: native chrome is the default, nothing to apply.
 #[cfg(not(target_os = "macos"))]
@@ -662,6 +662,16 @@ pub(crate) async fn arrange_all(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+// An explicit switch must not retire the current session for a missing file, unlike startup restore.
+fn check_session_selection(path: Option<&str>) -> Result<(), String> {
+    let Some(path) = path else { return Ok(()) };
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err("Session not found".into()),
+        _ => Err("Cannot read the selected session".into()),
+    }
+}
+
 /// Re-point THIS window's agent at a chosen project: dispose its current daemon
 /// session and create a fresh one at `cwd`, optionally resuming the session file
 /// `session_path`. The command resolves only after the daemon session is ready,
@@ -675,6 +685,7 @@ pub(crate) async fn select_project(
     cwd: String,
     session_path: Option<String>,
 ) -> Result<(), String> {
+    check_session_selection(session_path.as_deref())?;
     let label = webview.label().to_string();
     // The existing daemon session is about to be retired. Remove its durable
     // target first so a failed switch or mid-switch webview reload cannot reopen
@@ -952,6 +963,18 @@ pub(crate) fn broadcast_window_order(app: &tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_selection_rejects_a_missing_session_but_allows_a_new_one() {
+        let file = std::env::current_exe().unwrap();
+        assert!(check_session_selection(None).is_ok());
+        assert!(check_session_selection(file.to_str()).is_ok());
+        let missing = file.with_extension("missing.jsonl");
+        assert_eq!(
+            check_session_selection(missing.to_str()).unwrap_err(),
+            "Session not found"
+        );
+    }
 
     #[test]
     fn only_unconfigured_fresh_main_runs_setup() {

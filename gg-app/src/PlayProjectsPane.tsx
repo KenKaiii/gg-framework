@@ -14,31 +14,6 @@ import { PlayMemorySection } from "./PlayMemorySection";
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const ABOUT_MAX = 600;
 const NO_STEPS: readonly PlayRiskyKind[] = [];
-/** The title row's Space key: opens the channel's Space pane; it steps aside while the pane shows. */
-export function PlayProjectsKey({
-  open,
-  onToggle,
-}: {
-  readonly open: boolean;
-  readonly onToggle: () => void;
-}): React.ReactElement {
-  const action = open ? "Hide the space" : "Show the space";
-  return (
-    <button
-      type="button"
-      id="play-projects-key"
-      className="key key-sm"
-      aria-expanded={open}
-      aria-label={`Space. ${action}`}
-      title={action}
-      onClick={onToggle}
-    >
-      <Icon name="panel" />
-      Space
-    </button>
-  );
-}
-
 /** The Space pane's tabs. */
 export type PlaySpaceTab = "projects" | "memory" | "approvals";
 /** One project: its name over the first line of its description; it opens in place to edit that. */

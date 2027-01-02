@@ -12,7 +12,7 @@ import type {
   StreamResponse,
   ToolCall,
 } from "../types.js";
-import { ProviderError } from "../errors.js";
+import { IncompleteStreamError, ProviderError } from "../errors.js";
 import { providerDiag } from "../utils/diag.js";
 import { parseToolArguments } from "../utils/json.js";
 import { extractRequestIdFromMessage } from "../utils/request-id.js";
@@ -560,14 +560,11 @@ export async function* consumeResponsesEvents(
   // Silent-partial guard (mirror of anthropic.ts and openai.ts): the body can
   // close cleanly mid-reply, and without a terminal event a cut-off reply —
   // including a tool call whose arguments were still streaming — would look
-  // finished. Throw a 504 so the agent loop retries it as a transport failure.
+  // finished. Keep this distinct from a gateway timeout for transport recovery.
   if (!terminal) {
-    throw new ProviderError(
+    throw new IncompleteStreamError(
       ctx.provider,
       "Stream ended before completion (no response.completed).",
-      {
-        statusCode: 504,
-      },
     );
   }
   // A completed reply holding a tool call whose arguments were never marked

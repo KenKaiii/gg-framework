@@ -1,17 +1,16 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { PlayCoderStatus, PlayCritter } from "./agent";
 import {
+  CritterHover,
   REACT_S,
   TINT_FALLBACK,
-  bodyShift,
   nextReaction,
-  dotsN,
-  drawDots,
+  drawCritter,
   motionFor,
   type CritterMood,
 } from "./dot-critter";
 import { tokenRgb, useThemeName } from "./studio-ink";
-import { studioMotionAllowed, subscribeTick } from "./studio-ticker";
+import { requestSmoothTick, studioMotionAllowed, subscribeTick } from "./studio-ticker";
 
 export interface DotCritterProps {
   readonly critter: PlayCritter;
@@ -41,7 +40,7 @@ export function moodFor(status: PlayCoderStatus | "idle"): CritterMood {
   return "idle";
 }
 
-/** A Play captain as a Dot matrix critter, drawn on canvas in its tint. */
+/** A Play captain as a Softie, drawn on canvas in its tint. */
 export function DotCritter({
   critter,
   size: box,
@@ -72,42 +71,73 @@ export function DotCritter({
     const look: PlayCritter = { body, ears, eyes, tint };
     const rgb = tokenRgb(`--play-${tint}`, TINT_FALLBACK[tint]);
     const still = !studioMotionAllowed();
-    const cell = 32 / dotsN(size);
+    const hover = new CritterHover();
     const k = size / 32;
-    let now = 0;
+    let last = performance.now() / 1000;
     let hoveredAt = -1;
     let reactKind = -1;
+    let tap = false;
     const paint = (t: number): void => {
-      now = t;
-      const react = hoveredAt >= 0 && t - hoveredAt < REACT_S ? t - hoveredAt : -1;
+      const moving = hover.advance(t - last);
+      last = t;
+      const elapsed = Math.max(0, t - hoveredAt);
+      const react = hoveredAt >= 0 && elapsed < REACT_S && (tap || hover.weight > 0) ? elapsed : -1;
+      if (moving || react >= 0) requestSmoothTick(paint);
       const m = { ...habit, react, reactKind };
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, span, span);
       g.translate(size * 0.2, size * 0.2);
       g.scale(k, k);
-      // drawDots moves the body itself (hops, squash, steps); only the hover wiggle shifts it here.
-      g.translate(Math.round(bodyShift(mood, still, m) / cell) * cell, 0);
-      drawDots(g, look, size, mood, t, rgb, still, m);
+      drawCritter(g, look, size, mood, t, rgb, still, m, true, tap ? undefined : hover);
     };
     // Start on the shared clock's time, so a restart doesn't snap the pose back to its first frame.
     paint(still ? 0 : performance.now() / 1000);
     // Every mood has its own shine, so every critter ticks.
     if (still) return;
     const host = cv.parentElement?.closest<HTMLElement>(HOVER_HOST) ?? cv.parentElement;
-    const hop = (): void => {
-      // A different reaction each time, never the one it just did.
-      if (hoveredAt < 0 || now - hoveredAt >= REACT_S) {
+    const follow = (e: PointerEvent): void => {
+      if (e.pointerType === "touch" || mood === "asleep" || mood === "failed") return;
+      tap = false;
+      if (mood === "idle") {
+        const rect = cv.getBoundingClientRect();
+        hover.aim(
+          1.8 * Math.tanh((e.clientX - rect.left - rect.width / 2) / box),
+          1.4 * Math.tanh((e.clientY - rect.top - rect.height / 2) / box),
+        );
+      } else hover.aim(0, 0);
+      requestSmoothTick(paint);
+    };
+    const hop = (e: PointerEvent): void => {
+      if (mood === "asleep" || mood === "failed") return;
+      const now = performance.now() / 1000;
+      if (hoveredAt < 0 || now - hoveredAt >= REACT_S || (!tap && !hover.weight)) {
         hoveredAt = now;
         reactKind = nextReaction(reactKind);
       }
+      if (e.pointerType === "touch") {
+        tap = true;
+        requestSmoothTick(paint);
+      } else follow(e);
+    };
+    const leave = (): void => {
+      hover.release();
+      requestSmoothTick(paint);
     };
     host?.addEventListener("pointerenter", hop);
+    host?.addEventListener("pointermove", follow);
+    host?.addEventListener("pointerleave", leave);
+    host?.addEventListener("pointercancel", leave);
+    host?.addEventListener("pointerdown", hop);
     const stop = subscribeTick(paint);
     return () => {
       host?.removeEventListener("pointerenter", hop);
+      host?.removeEventListener("pointermove", follow);
+      host?.removeEventListener("pointerleave", leave);
+      host?.removeEventListener("pointercancel", leave);
+      host?.removeEventListener("pointerdown", hop);
       stop();
     };
-  }, [body, ears, eyes, tint, size, mood, theme, habit]);
+  }, [body, ears, eyes, tint, size, box, mood, theme, habit]);
 
   return (
     <span

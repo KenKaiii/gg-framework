@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const record = process.argv.includes("--record");
 const evidence = path.resolve(
   root,
-  "../.gg/reports/app-motion-review-2026-10-07",
+  process.env.GG_MOTION_EVIDENCE_DIR || "../.gg/reports/app-motion-review-2026-10-07",
   record ? "before" : "after",
 );
 await mkdir(evidence, { recursive: true });
@@ -318,12 +318,17 @@ async function fallbackChecks(page, url, traces) {
     const opener = page.getByRole("button", { name: "Open fixture dialog" });
     await opener.focus();
     await opener.press("Enter");
+    if (mode === "missing-apis")
+      await page.locator(".modal").evaluate((el) => {
+        el.getAnimations = undefined;
+      });
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.equal(await page.getByRole("dialog").count(), 0);
     assert(await opener.evaluate((el) => el === document.activeElement));
     await page.goto(url);
     const input = page.locator("textarea.input");
     await input.fill(Array.from({ length: 18 }, () => "Fictional fallback draft").join("\n"));
+    await page.locator(".send-key[data-armed]:enabled").waitFor();
     await input.press("Enter");
     assert.equal(await input.inputValue(), "");
     assert(Math.abs((await chatGeometry(page)).bottom) <= 2, `${mode}: send settles pinned`);
@@ -628,20 +633,33 @@ try {
             traces,
             1100,
           );
-          // Steps in the dock's own height that no state setter announces: a
-          // Deck panel taking the message box's place, and a draft deleted.
-          await dockGlide(
-            page,
-            "deck-panel-open-glide",
-            () => page.getByRole("button", { name: "More", exact: true }).click(),
-            traces,
-          );
-          await dockGlide(
-            page,
-            "deck-panel-close-glide",
-            () => page.keyboard.press("Escape"),
-            traces,
-          );
+          const beforeMenu = await chatGeometry(page);
+          const stationary = ".transcript > :last-child, .deck-box";
+          const radio = page.getByRole("button", { name: "Radio", exact: true });
+          for (const [name, act] of [
+            ["more-open", () => page.getByRole("button", { name: "More", exact: true }).click()],
+            ["deck-panel-open", () => radio.click()],
+            ["deck-panel-close", () => page.keyboard.press("Escape")],
+          ]) {
+            await trace(page, name, act, stationary, traces);
+            const { before, frames } = traces.at(-1);
+            assert.equal(before.length, 2, `${name}: chat and composer present`);
+            assert(
+              frames.every(({ elements }) =>
+                before.every((el, i) => Math.abs(elements[i]?.top - el.top) <= 2),
+              ),
+              `${name}: chat and composer stay in place throughout`,
+            );
+            assert(await input.isVisible(), `${name}: draft stays visible`);
+            assert.equal(
+              await page.getByRole("dialog", { name: "Radio" }).isVisible(),
+              name === "deck-panel-open",
+            );
+            assert(
+              Math.abs((await chatGeometry(page)).bottom - beforeMenu.bottom) <= 2,
+              `${name}: chat stays pinned`,
+            );
+          }
           await input.fill(Array.from({ length: 6 }, (_, i) => `Fictional draft ${i}`).join("\n"));
           await page.waitForTimeout(400);
           await dockGlide(page, "draft-cleared-glide", () => input.fill(""), traces);
@@ -788,10 +806,32 @@ try {
           await disclosureChecks(page, traces);
           await page.evaluate(() => {
             window.motionExits = [];
-            const start = document.startViewTransition?.bind(document);
-            if (!start) return;
-            document.startViewTransition = (update) => {
-              const transition = start(update);
+            document.addEventListener("animationstart", (event) => {
+              const dialog = event.target.matches?.(".modal-backdrop[data-exiting] > .modal");
+              const menu = event.target.matches?.(".floating-surface[data-live-exit] > *");
+              if (
+                !(dialog && event.animationName === "surface-out") &&
+                !(menu && ["pop-out", "menu-sink"].includes(event.animationName))
+              )
+                return;
+              const animations = document.getAnimations();
+              const local = animations.filter(
+                (a) => a.effect?.target === event.target && a.animationName === event.animationName,
+              );
+              window.motionExits.push({
+                exits: local.length,
+                liveDialog: dialog && event.target.inert,
+                scrim: animations.some(
+                  (a) =>
+                    a.animationName === "scrim-out" &&
+                    a.effect?.target === event.target.parentElement,
+                ),
+                roots: animations.filter((a) => a.effect?.pseudoElement?.includes("(root)")).length,
+                timing: local.map((a) => a.effect.getTiming().duration),
+                frames: local.map((a) => a.effect.getKeyframes()),
+              });
+            });
+            const observe = (transition) => {
               void (async () => {
                 try {
                   await transition.ready;
@@ -799,7 +839,7 @@ try {
                     .getAnimations()
                     .filter((a) => a.effect?.pseudoElement?.includes("view-transition"));
                   // Menus shrink back toward their trigger (pop-out), the composer's
-                  // menus sink (menu-sink); dialogs fade (surface-out).
+                  // menus sink (menu-sink); other floating surfaces fade (surface-out).
                   const exits = animations.filter((a) =>
                     ["surface-out", "pop-out", "menu-sink"].includes(a.animationName),
                   );
@@ -821,6 +861,13 @@ try {
               })();
               return transition;
             };
+            for (const target of [document, Element.prototype]) {
+              const start = target.startViewTransition;
+              if (!start) continue;
+              target.startViewTransition = function (update) {
+                return observe(start.call(this, update));
+              };
+            }
           });
           for (const method of ["toggle", "escape", "outside", "select"]) {
             await page.getByRole("button", { name: "Fixture choice", exact: true }).click();
@@ -873,13 +920,14 @@ try {
             !record &&
             (await page.evaluate(() => typeof document.startViewTransition === "function"))
           ) {
-            assert(exits.length > 0, "Menu close requests a visual snapshot");
+            assert.equal(exits.length, 8, "Each menu close plays one visual exit");
             assert(
               exits.every((e) => e.exits === 1 && e.roots === 0),
               `Only the menu animates out: ${JSON.stringify(exits)}`,
             );
           }
           for (const method of ["Cancel", "Close", "Escape", "backdrop"]) {
+            const count = await page.evaluate(() => window.motionExits.length);
             // WebKit mousedown clears even a previously focused button.
             // Open by keyboard to test focus return; dismiss by pointer/key.
             await page.getByRole("button", { name: "Open fixture dialog" }).focus();
@@ -904,12 +952,13 @@ try {
               true,
               "Dismissal restores focus",
             );
-            if (
-              !record &&
-              (await page.evaluate(() => typeof document.startViewTransition === "function"))
-            ) {
-              const exit = await page.evaluate(() => window.motionExits.at(-1));
+            if (!record) {
+              const played = await page.evaluate((i) => window.motionExits.slice(i), count);
+              assert.equal(played.length, 1, `Dialog ${method} plays exactly one local exit`);
+              const [exit] = played;
               assert.equal(exit.exits, 1, `Dialog ${method} retains a visual exit`);
+              assert(exit.liveDialog && exit.scrim, `Dialog ${method} fades with its backdrop`);
+              assert.equal(exit.roots, 0, `Dialog ${method} leaves the window live`);
             }
           }
           await page.locator(".app").evaluate((el) => {

@@ -1,12 +1,8 @@
 import type http from "node:http";
-import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import {
-  SessionManager,
-  type LabelEntry,
-} from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { SessionManager, labelEntry } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import {
   isSessionPath,
   isSessionTempPath,
@@ -138,16 +134,6 @@ export function cleanTitle(raw: unknown): string | null {
   return title || null;
 }
 
-export function labelEntry(title: string): LabelEntry {
-  return {
-    type: "label",
-    id: crypto.randomUUID(),
-    parentId: null,
-    timestamp: new Date().toISOString(),
-    label: title,
-  };
-}
-
 /**
  * Daemon-level routes for a listed session's file, open or not:
  * `POST /sessions/rename` {path, title} and `POST /sessions/trash` {path}.
@@ -195,6 +181,7 @@ export function handleSessionFileRoutes(
           await new SessionManager(path.dirname(target.file)).appendEntry(
             target.file,
             labelEntry(title),
+            { strict: true },
           );
         json(res, 200, { title });
         return;

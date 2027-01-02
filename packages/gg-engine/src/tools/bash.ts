@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AgentTool } from "@kenkaiiii/gg-agent";
+import { DEFAULT_TOOL_TIMEOUT_MS, type AgentTool } from "@kenkaiiii/gg-agent";
 import type { ProcessManager } from "../core/process-manager.js";
 import { killProcessTree } from "../utils/process.js";
 import { truncateTail, MAX_LINES, describeCompressed } from "./truncate.js";
@@ -52,6 +52,8 @@ function sandboxAwareEnv(
 }
 
 const DEFAULT_TIMEOUT = 120_000; // 120 seconds
+const MAX_FOREGROUND_MS = 60 * 60_000;
+const TIMEOUT_GRACE_MS = 30_000;
 
 /** Appended when `review` was set on a command that cannot carry one; the command itself still ran. */
 export const REVIEW_SKIPPED_NOTE =
@@ -187,6 +189,7 @@ export function createBashTool(
   getPackageCooldownDays: () => number = () => 2,
   /** Who else works in the git checkout rooted at a path (other windows, a parent agent). */
   getCheckoutSharers?: (root: string) => Promise<string | null>,
+  canReadTasks = true,
 ): AgentTool<typeof BashParams> {
   // Lazily created on the first persist:true call; one session per tool
   // instance (i.e. per agent session), killed when the process exits.
@@ -207,6 +210,9 @@ export function createBashTool(
     { command, timeout: timeoutMs, run_in_background, persist, wake, review },
     context,
   ) => {
+    if (!run_in_background && timeoutMs !== undefined && timeoutMs > MAX_FOREGROUND_MS) {
+      return `Error: foreground timeout exceeds ${MAX_FOREGROUND_MS}ms. Use run_in_background and task_output for longer jobs.`;
+    }
     if (wake && !run_in_background) {
       return "Error: wake conditions require run_in_background=true — there is nothing to watch on a foreground call.";
     }
@@ -242,7 +248,10 @@ export function createBashTool(
         );
       }
     }
-    if (isPlanModeActive(planModeRef) && !isReadOnlyCommand(command)) {
+    if (
+      isPlanModeActive(planModeRef) &&
+      !isReadOnlyCommand(command, { posixShell: !isCmdFallback, allowCd: !persist })
+    ) {
       return planModeRestriction("bash");
     }
     // Catastrophic-command guard — enforced in code, before every execution
@@ -377,7 +386,15 @@ export function createBashTool(
       const note = restartNote ? `${restartNote}\n` : "";
       return annotateSandboxDenial(`Exit code: ${exitCode}\n${note}${output}`, sessionSandboxed);
     }
-    if (run_in_background) {
+    // Only standalone CI monitors can move early; never detach chained work or override a deadline.
+    const watchCI =
+      canReadTasks &&
+      ops === localOperations &&
+      run_in_background === undefined &&
+      !persist &&
+      timeoutMs === undefined &&
+      /^gh[ \t]+run[ \t]+watch[ \t]+\d+[ \t]+--exit-status$/.test(command.trim());
+    if (run_in_background || watchCI) {
       let launch: SandboxLaunch;
       try {
         launch = await prepareLaunch(resolveShell(runCommand, shellOpts));
@@ -403,6 +420,9 @@ export function createBashTool(
                   " + ",
                 )}. You will be notified automatically when one fires or the process exits.\n`
             : `Wake conditions were NOT armed: this session has no notification path, so nothing will wake you automatically. Poll task_output periodically instead.\n`
+          : "") +
+        (watchCI
+          ? "CI is not verified yet. Continue independent work, then check the exit status.\n"
           : "") +
         `Use task_output with id="${result.id}" to read output, ` +
         `task_send to type input/answer prompts, task_stop to stop it.` +
@@ -605,6 +625,16 @@ export function createBashTool(
       "never `&`, nohup or sleep. Leave servers running. Kill by exact PID, never by name or pattern (shared host: no pkill, killall or taskkill /IM).",
     parameters: BashParams,
     executionMode: "sequential",
+    timeoutExtension: {
+      maxMs: MAX_FOREGROUND_MS + TIMEOUT_GRACE_MS - DEFAULT_TOOL_TIMEOUT_MS,
+      forArgs({ timeout, run_in_background }) {
+        if (run_in_background) return 0;
+        return Math.max(
+          0,
+          (timeout ?? defaultTimeoutMs) + TIMEOUT_GRACE_MS - DEFAULT_TOOL_TIMEOUT_MS,
+        );
+      },
+    },
     async execute(args, context) {
       // Rejecting a review-flagged edit+test command threw the edits away, and the
       // model re-sent them without review every time (24/24 bench cases), so run

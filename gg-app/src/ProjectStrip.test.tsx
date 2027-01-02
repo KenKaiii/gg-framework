@@ -119,6 +119,17 @@ describe("ProjectStrip", () => {
     expect(document.activeElement).toBe(tile(/app/));
   });
 
+  it("dismisses the flyout when its project scrolls above the visible strip", () => {
+    strip([project("app"), project("web")]);
+    const projects = screen.getByRole("group", { name: "Projects" });
+    fireEvent.click(tile("app"));
+    expect(screen.getByRole("group", { name: "app" })).toBeTruthy();
+    vi.spyOn(projects, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 300, 52, 100));
+    vi.spyOn(tile("app"), "getBoundingClientRect").mockReturnValue(new DOMRect(8, 260, 36, 36));
+    fireEvent.scroll(projects);
+    expect(screen.queryByRole("group", { name: "app" })).toBeNull();
+  });
+
   it("closes on a press outside", () => {
     strip([project("app")]);
     fireEvent.click(tile(/app/));

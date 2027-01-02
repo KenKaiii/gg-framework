@@ -126,6 +126,36 @@ describe("FoldGroup", () => {
     document.removeEventListener(FOLD_END, ends);
   });
 
+  // Regression: rows under an opening project stopped short by its last row's gap, then dropped it.
+  it("ends on the room the group takes at rest, gaps included", () => {
+    const made = fakeAnimate();
+    // 60px of rows, and 4px more when the box holds their last margin.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.style.display === "flow-root" ? 64 : 60;
+    });
+    const list = (open: boolean): React.ReactElement => (
+      <div>
+        <h2 style={{ marginBottom: 6 }}>Pinned</h2>
+        <FoldGroup open={open} id="g">
+          <span>row</span>
+        </FoldGroup>
+      </div>
+    );
+    const { rerender } = render(list(false));
+    rerender(list(true));
+    const shut = { height: "0px", marginTop: "-6px", marginBottom: "0px" };
+    const open = { height: "60px", marginTop: "0px", marginBottom: "4px" };
+    expect(made[0].keyframes).toMatchObject([shut, open]);
+    expect(document.getElementById("g")?.style.display).toBe("");
+    finish(made);
+    made.length = 0;
+    rerender(list(false));
+    expect(made[0].keyframes).toMatchObject([open, shut]);
+    vi.restoreAllMocks();
+  });
+
   it("turns back mid-fold from where it is, without finishing the first", () => {
     const made = fakeAnimate();
     const props = { id: "g", children: <span>row</span> };

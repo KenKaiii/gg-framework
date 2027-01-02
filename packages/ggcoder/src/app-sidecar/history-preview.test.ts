@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   SessionManager,
+  labelEntry,
   type MessageEntry,
   type CustomEntry,
 } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
@@ -41,6 +42,15 @@ async function savedSession(): Promise<{ sessionsDir: string; cwd: string; file:
 }
 
 describe("readHistorySource", () => {
+  it("exposes only explicit renames before the session has started", async () => {
+    const { sessionsDir, cwd, file } = await savedSession();
+    const before = await readHistorySource(file, cwd, sessionsDir);
+    expect(before?.getSessionLabel?.()).toBeUndefined();
+    await new SessionManager(sessionsDir).appendEntry(file, labelEntry("Login audit"));
+    const renamed = await readHistorySource(file, cwd, sessionsDir);
+    expect(renamed?.getSessionLabel?.()).toBe("Login audit");
+  });
+
   it("rebuilds a saved session's transcript without starting it", async () => {
     const { sessionsDir, cwd, file } = await savedSession();
     const source = await readHistorySource(file, cwd, sessionsDir);

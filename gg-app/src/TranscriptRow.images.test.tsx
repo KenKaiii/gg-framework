@@ -39,6 +39,7 @@ describe("sent images", () => {
       <TranscriptRow {...row({ id: 2, kind: "user", text: "", images: [IMG] })} />,
     );
     expect(container.querySelectorAll(".user-img")).toHaveLength(1);
+    expect(container.querySelector('[data-prompt-id="2"] .user-img')).not.toBeNull();
     expect(container.querySelector(".user-msg")).toBeNull();
   });
 

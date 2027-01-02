@@ -12,6 +12,25 @@ describe("streamGemini", () => {
     vi.restoreAllMocks();
   });
 
+  it("uses the session fetch instead of the shared pool when supplied", async () => {
+    globalThis.fetch = vi.fn();
+    const fetch = vi.fn().mockResolvedValue(
+      Response.json({
+        candidates: [{ content: { parts: [{ text: "ok" }] }, finishReason: "STOP" }],
+      }),
+    );
+    await streamGemini({
+      provider: "gemini",
+      model: "gemini-3-flash-preview",
+      apiKey: "test",
+      streaming: false,
+      messages: [{ role: "user", content: "hi" }],
+      fetch,
+    }).response;
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
   it.each(["gemini-3-flash-preview", "gemini-3.8-flash", "gemini-3.5-flash-lite"])(
     "wires %s with tools, output cap, and Ultra clamped to high",
     async (model) => {

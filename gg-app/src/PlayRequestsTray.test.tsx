@@ -72,6 +72,9 @@ describe("PlayRequestsTray", () => {
     api.answerPlayRequest.mockResolvedValue(undefined);
     render(<PlayRequestsTray state={STATE} place={CODER} onView={vi.fn()} />);
     expect(screen.getByText("Push to main?")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Needs you/ }).querySelector('[data-icon="chat-dots"]'),
+    ).toBeTruthy();
     // Who asks: the coder's project; the detail is its tooltip.
     expect(screen.getByText("app")).toBeTruthy();
     expect(screen.getByTitle("3 commits")).toBeTruthy();

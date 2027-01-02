@@ -1,3 +1,4 @@
+import type { NextStepsSource } from "@kenkaiiii/gg-protocol";
 import type { UserAwayReason } from "@kenkaiiii/gg-engine/internal/system-prompt.js";
 import type { RunProgress, StoppedDraft } from "@kenkaiiii/gg-protocol";
 import type { JiwaStore } from "../chat-agents/jiwa.js";
@@ -32,6 +33,7 @@ import type { McpReadyProbe } from "./mcp-sync.js";
 import type { ServeController } from "../modes/serve-mode.js";
 import type { GitHubCI } from "@kenkaiiii/gg-engine/internal/utils/github-ci.js";
 import type { ShellRunner } from "./shell-runs.js";
+import type { UnsavedResults } from "./history-routes.js";
 import type { PrCardQueue } from "./pr-card.js";
 import type { HfPullState } from "@kenkaiiii/gg-protocol";
 import type { PhoneControl } from "./phone-bridge/routes.js";
@@ -44,7 +46,11 @@ import type { Provider } from "@kenkaiiii/gg-ai";
 export interface SessionRouteContext {
   session: AgentSession;
   selectionQueue: Promise<void>;
+  readonly drainingStrandedQueue: boolean;
+  pendingSendNext?: Promise<void>;
+  sendNextEpoch?: number;
   readonly mode: WorkspaceMode;
+  readonly allowConversationReferences?: boolean;
   chatAgent: "general" | "therapist" | "research";
   running: boolean;
   readonly runLifecycle: RunLifecycle;
@@ -72,6 +78,8 @@ export interface SessionRouteContext {
   };
   /** Commands the user runs themselves (`!cmd`). */
   readonly shell: ShellRunner;
+  /** Tool results the transcript doesn't have yet: the rest of their step still runs. */
+  readonly unsavedResults: UnsavedResults;
   /** PR cards owed to the transcript, shown when the run ends. */
   readonly prCards: PrCardQueue;
   readonly memoryStore: MemoryStore;
@@ -118,6 +126,7 @@ export interface SessionRouteContext {
   readonly runStrandedQueue: () => Promise<void>;
   readonly offerPendingPlan: () => void;
   kenRunning: boolean;
+  kenThread?: { source: NextStepsSource; text: string };
   readonly ensureKenSession: () => Promise<AgentSession>;
   gitBranch: string | null;
   injectedAutopilotPrompts: string[];

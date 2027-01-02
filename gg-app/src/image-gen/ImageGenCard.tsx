@@ -113,6 +113,8 @@ export function ImageGenCard({
         canvas.height = Math.round(height * dpr);
         colors = readColors(canvas);
       }
+      // WebKit's graphics process forgets the colour when it restarts, and is only sent a changed one: change it every frame.
+      ctx.fillStyle = "transparent";
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       const game = snakeRef.current;

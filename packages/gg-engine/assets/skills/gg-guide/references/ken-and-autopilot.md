@@ -19,7 +19,7 @@ Ken is GG Coder's second agent in a Code window. GG does the building; Ken is a 
 - Ken is a separate, read-only agent that sits alongside GG in the same Code window. He can read GG's conversation, but GG never sees what you say to Ken.
 - Ken doesn't edit your code. He answers questions, reviews work and reviews plans.
 - Ken is available in Code windows only. In Chat and Motion there is no Ken. In a Goal window, GG Goals asks its questions in the chat (see `references/chat-motion-goals.md`).
-- Ken's messages appear in the chat with his critter mark (a wizard) and the name Ken on top, so you can tell them apart from GG's replies. The mark walks while he types.
+- Ken's messages appear in the chat with his critter mark and the name Ken on top, so you can tell them apart from GG's replies. The mark walks while he types.
 
 ## Talking to Ken with @Ken
 
@@ -30,6 +30,10 @@ Ken is GG Coder's second agent in a Code window. GG does the building; Ken is a 
 - Ken can't take attachments. If you attach files to an `@Ken` message you'll see "Ken cannot receive attachments. Remove @Ken to send them to GG."
 - Ken can answer while GG is in the middle of a run; the two work at the same time.
 - An `@Ken` message with nothing after it isn't sent.
+
+## Asking about one reply
+
+Choose **Ask Ken** below a completed Code reply. GG adds `@Ken` to the start of your draft and focuses the main message box. Type your question and press Enter. Ken gets the selected reply as context and answers in the chat.
 
 ## Ken's working line
 
@@ -81,15 +85,15 @@ Ken is GG Coder's second agent in a Code window. GG does the building; Ken is a 
 
 - When GG splits work across helper agents (sub-agents), a lane of ASCII ground opens above the message box. Each helper beams in as a critter and paces along it. Point at one to see its tag: its name, the tokens it has used and what it's doing.
 - Finished helpers crumble out, and the lane closes once the last one has gone.
-- Critters are flat grey silhouettes. Each project and each helper gets its own critter shape.
-- A line in the chat tracks the group, led by a critter silhouette that walks while they work, for example "Sent a critter off to help…" or "Launched 3 critters to dig in…".
+- Critters are Softies: rounded, colourful creatures with expressive eyes. Each project and helper keeps its own look.
+- A line in the chat tracks the group, led by a critter that walks while they work, for example "Sent a critter off to help…" or "Launched 3 critters to dig in…".
 - The line's wording shows the state. It is brighter and shimmers while they work, and turns quiet once they're back:
   - Still working: "One critter is still on the case…".
   - Finished: "The critters are back with the goods".
   - One or more failed: "The critter ran into trouble". The critter is faded.
   - You stopped them: "The critters were called back". That's not a failure.
 - Small critters also lead rows in popovers such as Schedules. They mean the same everywhere: walking is busy, standing still is idle or done, a dimmed critter is waiting, and a faded one means something went wrong.
-- Critters also appear on Home (your projects' critters pacing under the title), in the sidebar next to each project (walking while one of its sessions works), over the plan review box, and in error notices. They're decoration and don't need any action.
+- Critters also appear on Home (your projects' critters pacing on the title), in the sidebar next to each project (walking while one of its sessions works), over the plan review box, and in error notices. They're decoration and don't need any action.
 
 ## Radio
 
