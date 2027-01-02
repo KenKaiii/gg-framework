@@ -1049,3 +1049,66 @@ describe("SessionManager.runMaintenance compaction leftovers", () => {
     expect(existsSync(live)).toBe(true);
   });
 });
+
+describe("automatic session maintenance", () => {
+  it("shares a successful scan across opens, not roots, changed settings or explicit sweeps", async () => {
+    const root = await makeTempDir();
+    const keepCwds = vi.fn(async () => []);
+    const options = { automatic: true, retentionDays: 30, now: Date.now(), keepCwds };
+    const manager = new SessionManager(root);
+    const open = () => new SessionManager(path.join(root, ".")).runMaintenance(options);
+    await Promise.all([open(), open()]);
+    await open();
+    expect(keepCwds).toHaveBeenCalledTimes(1);
+    await new SessionManager(await makeTempDir()).runMaintenance(options);
+    await manager.runMaintenance({ ...options, automatic: false });
+    expect(keepCwds).toHaveBeenCalledTimes(3);
+    options.now += 3_600_000;
+    await open();
+    expect(keepCwds).toHaveBeenCalledTimes(4);
+    options.now -= 10;
+    await open();
+    expect(keepCwds).toHaveBeenCalledTimes(5);
+    await Promise.all(
+      [7, 14].map((retentionDays) => manager.runMaintenance({ ...options, retentionDays })),
+    );
+    expect(keepCwds).toHaveBeenCalledTimes(7);
+  });
+
+  it("retries rejected and incomplete passes and honors a different manager's active paths", async () => {
+    const root = await makeTempDir();
+    const manager = new SessionManager(root);
+    const active = new SessionManager(root);
+    const { path: file } = await active.create("/live", "anthropic", "test");
+    const old = new Date(Date.now() - 45 * 86_400_000);
+    await utimes(file, old, old);
+    active.registerActivePath(file);
+    const opts = { automatic: true, retentionDays: 30 };
+    try {
+      await expect(
+        manager.runMaintenance({
+          ...opts,
+          keepCwds: async () => {
+            throw new Error("busy");
+          },
+        }),
+      ).rejects.toThrow("busy");
+      const read = vi
+        .spyOn(fs, "readdir")
+        .mockRejectedValueOnce(Object.assign(new Error("busy"), { code: "EBUSY" }));
+      try {
+        expect((await manager.runMaintenance(opts)).failures).toBeGreaterThan(0);
+      } finally {
+        read.mockRestore();
+      }
+      const goals = vi.fn(async () => []);
+      await manager.runMaintenance({ ...opts, keepCwds: goals });
+      expect(goals).toHaveBeenCalledOnce();
+      expect(existsSync(file)).toBe(true);
+    } finally {
+      active.unregisterActivePath(file);
+    }
+    await manager.runMaintenance({ ...opts, retentionDays: 14 });
+    expect(existsSync(file)).toBe(false);
+  });
+});

@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { ShellHeadContext } from "./shell-head";
 import { IconRail, NewSessionButton, type IconRailProps, type RailPlace } from "./IconRail";
 import { SessionSidebar, type SessionSidebarProps } from "./SessionSidebar";
@@ -239,7 +239,8 @@ function StudioWindow({
     const slot = asideRef.current;
     if (!hasAside || !body || !slot) return;
     let previousRoom: number | undefined;
-    const measure = (): void => {
+    let previousWidth: number | undefined;
+    const measure = (observed = false): void => {
       // Mid-slide the room is still changing: the final width was set as it started.
       if (body.parentElement?.hasAttribute("data-shell-dock")) return;
       const rail = body.querySelector<HTMLElement>(":scope > .rail");
@@ -248,17 +249,25 @@ function StudioWindow({
       if (room === previousRoom) return;
       previousRoom = room;
       const { width, min, max, overlay } = asideWidthFor(room, asideWidth);
+      const changed = overlay !== measuredOverlay.current;
       measuredOverlay.current = room > 0 ? overlay : null;
-      if (room > 0) onAsideOverlay?.(overlay);
-      // The covering panel occupies the chat, never the rail.
-      slot.style.setProperty("--aside-w", `${overlay && room > 0 ? room : width}px`);
-      // The title row reads it too: over a side panel it keeps its title to the chat's width.
-      body.parentElement?.style.setProperty("--aside-w", `${width}px`);
+      // Only the overlay tracks every pixel. Most drags leave the split at its limit.
+      if (overlay || changed || width !== previousWidth)
+        slot.style.setProperty("--aside-w", `${overlay && room > 0 ? room : width}px`);
+      if (width !== previousWidth) {
+        body.parentElement?.style.setProperty("--aside-w", `${width}px`);
+        previousWidth = width;
+      }
       Object.assign(slot.dataset, { width: String(width), min: String(min), max: String(max) });
+      if (room > 0 && changed && onAsideOverlay) {
+        // Never paint a full-width overlay still in the split's flex flow.
+        if (observed) flushSync(() => onAsideOverlay(overlay));
+        else onAsideOverlay(overlay);
+      }
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(() => measure(true));
     ro.observe(body);
     return () => ro.disconnect();
   }, [hasAside, asideWidth, layout, onAsideOverlay]);
@@ -436,7 +445,7 @@ function StudioWindow({
       data-panel-title={
         (workspace && overlayHead && layout === "rail" && asideOpen && asideOverlay) || undefined
       }
-      style={{ "--side-w": `${sideWidth}px` } as React.CSSProperties}
+      style={{ "--side-w": `${sideWidth}px`, "--main-min": `${MAIN_MIN}px` } as React.CSSProperties}
     >
       <div className="shell-shade" aria-hidden="true" />
       {open ? left : null}

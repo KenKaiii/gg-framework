@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { AgentTool, StructuredToolResult, ToolContext } from "@kenkaiiii/gg-agent";
 import { downscaleForPreview, shrinkToFit } from "../utils/image.js";
 import { BROWSER_API_NAMES, createBrowserApi, type Screenshot, type Video } from "./browser-api.js";
-import { runBrowserScript } from "./browser-sandbox.js";
+import { runBrowserScript, type ScriptOutcome } from "./browser-sandbox.js";
 import { BrowserUnavailableError, type BrowserManager } from "./browser-session.js";
 
 export { BrowserManager } from "./browser-session.js";
@@ -57,23 +57,27 @@ export function createBrowserTool(
       context: ToolContext,
     ): Promise<string | StructuredToolResult> {
       if (context.signal.aborted) return "Browser script aborted before it started.";
-      try {
-        await manager.page();
-      } catch (err) {
-        if (err instanceof BrowserUnavailableError) return err.message;
-        return `Browser failed to start: ${err instanceof Error ? err.message : String(err)}`;
-      }
-      manager.touch();
-
       const shots: Screenshot[] = [];
       const videos: Video[] = [];
-      const outcome = await runBrowserScript(
-        args.code,
-        BROWSER_API_NAMES,
-        createBrowserApi(manager, cwd, shots, videos),
-        { timeoutMs: BROWSER_SCRIPT_TIMEOUT_MS, signal: context.signal },
-      );
-      manager.touch();
+      const release = manager.acquire();
+      let outcome: ScriptOutcome;
+      try {
+        try {
+          await manager.page();
+        } catch (err) {
+          if (err instanceof BrowserUnavailableError) return err.message;
+          return `Browser failed to start: ${err instanceof Error ? err.message : String(err)}`;
+        }
+        outcome = await runBrowserScript(
+          args.code,
+          BROWSER_API_NAMES,
+          createBrowserApi(manager, cwd, shots, videos, context.signal, context.runSignal),
+          { timeoutMs: BROWSER_SCRIPT_TIMEOUT_MS, signal: context.signal },
+        );
+        if (context.signal.aborted || outcome.timedOut) await manager.cancelRecording();
+      } finally {
+        release();
+      }
 
       // Logs survive a failed script, so the model sees how far it got.
       const sections: string[] = [];

@@ -49,6 +49,7 @@ interface Shot {
   ship: Box | null;
   main: Box | null;
   aside: Box | null;
+  tools: Box | null;
   marks: (Box | null)[];
   fades?: Map<Element, number>;
   /** How much of the list shows beside the rail, in px. */
@@ -131,6 +132,7 @@ export function createShellMotion(): ShellMotion {
       ship: destination ? null : box(part(win, ".ship-host .git-ship")),
       main: box(main),
       aside: box(part(win, ".studio-aside")),
+      tools: destination ? null : box(panel),
       // Marks ride on the starting geometry; their final coordinates are never used.
       marks: destination ? [] : MARKS.map(({ sel }) => box(part(win, sel))),
       fades:
@@ -177,6 +179,7 @@ export function createShellMotion(): ShellMotion {
       if (ends[kind] !== end) return;
       ends[kind] = null;
       window.clearTimeout(late);
+      window.removeEventListener("resize", end);
       // Writing back the same scrollTop loses a pixel in zoomed WebKit.
       const scroller = kind === "split" ? null : part(win, SCROLLERS);
       const top = scroller?.scrollTop ?? 0;
@@ -193,6 +196,7 @@ export function createShellMotion(): ShellMotion {
     const clock = flights[0];
     if (!clock) return end();
     clock.onfinish = end;
+    window.addEventListener("resize", end, { once: true });
     // WebKit counts setup against the animation. Don't skip the opening frames on a cold toggle.
     if (kind !== "panel" && clock.ready) {
       void clock.ready.then(
@@ -255,44 +259,25 @@ export function createShellMotion(): ShellMotion {
       "split",
       overlay ? "overlay" : "slide",
       (add) => {
-        const bounds = from.box(panel);
+        // Measure the key at its destination before the title starts moving.
         land = moveShip(win, from, add);
+        const bounds = from.tools;
         if (!overlay && bounds) {
           const full = bounds.right - bounds.left;
           if (!full) return;
           const start = Math.max(0, Math.min(full, bounds.right - left));
           const end = opening ? full : 0;
           const edges = [start, end];
-          // Opposing translations move the clip, not the files, tabs or buttons inside it.
+          // One layout edge: WebKit can composite a transform ahead of the chat reflow.
           add(
             aside,
-            edges.map((n) => ({
-              transform: `translateX(${px(full - n)})`,
-              opacity: n / full,
-            })),
+            edges.map((n) => ({ width: px(n), opacity: n / full })),
           );
-          add(
-            panel,
-            edges.map((n) => ({ transform: `translateX(${px(n - full)})` })),
-          );
-          // Stop at the left gutter when a compact split needs to wrap the text at rest.
-          const column = edges.map((n) => {
-            const shift = `min(${px(n / 2)}, var(--gutter) - var(--rail))`;
-            return {
-              translate: `calc(-1 * ${shift}) 0`,
-              clipPath: `inset(calc(-1 * var(--space-12)) calc(${px(n)} - ${shift}) calc(-1 * var(--space-12)) 0)`,
-            };
-          });
-          for (const el of win.querySelectorAll(
-            ".studio-main > :is(.transcript-frame, .dock, .play-page)",
-          ))
-            add(el, column);
-          if (win.hasAttribute("data-overlay-head")) {
+          if (win.hasAttribute("data-overlay-head"))
             add(
-              part(win, ".studio-head, .wtop"),
+              part(win, ".wtop"),
               edges.map((n) => ({ right: px(n) })),
             );
-          }
           if (!opening)
             add(part(win, ".head-trail, .wtrail"), [
               { opacity: 0 },
@@ -300,6 +285,9 @@ export function createShellMotion(): ShellMotion {
               { opacity: 1 },
             ]);
         }
+        // Measuring the final title can briefly widen the chat and clamp a bottom pin.
+        const scroller = part(win, SCROLLERS);
+        if (scroller && scroller.scrollTop < from.chatScroll) scroller.scrollTop = from.chatScroll;
       },
       () => land?.(),
     );

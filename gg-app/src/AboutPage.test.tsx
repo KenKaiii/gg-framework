@@ -66,7 +66,10 @@ describe("AboutPage", () => {
     expect(by.getAttribute("href")).toBe("https://creativecommons.org/licenses/by/4.0/");
     expect(cc0.getAttribute("href")).toBe("https://creativecommons.org/publicdomain/zero/1.0/");
     const sources = screen.getAllByRole("link", { name: /BudgetPixel AI/ });
-    expect(sources).toHaveLength(11);
+    expect(sources).toHaveLength(13);
+    expect(
+      screen.getByRole("link", { name: /Handsher .* ASCII Wallpapers/ }).getAttribute("href"),
+    ).toBe("https://github.com/Handsher/ascii-wallpapers");
     for (const link of sources) {
       expect(link.getAttribute("href")).toMatch(/^https:\/\/budgetpixel\.com\/images\//);
       expect(by.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

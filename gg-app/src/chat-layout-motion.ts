@@ -79,10 +79,7 @@ export function createChatLayoutMotion(nodes: () => LayoutNodes): ChatLayoutMoti
   let width = 0;
   let height = 0;
   const animations = new Map<Animation, Flight>();
-  // Browser scroll anchoring reads a gliding row's displaced position as a
-  // layout shift, and scrolls to undo it once the glide is over: in WebKit a
-  // pinned chat lost up to 330px and its pin. Suspended while rows are in
-  // flight (App.css turns `overflow-anchor` off for `[data-gliding]`).
+  // Keep the flight marker until the final displaced row has landed.
   let gliding: HTMLElement | null = null;
   const anchoring = () => {
     if (animations.size > 0 === (gliding !== null)) return;

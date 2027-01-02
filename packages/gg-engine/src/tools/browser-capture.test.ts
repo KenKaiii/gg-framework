@@ -1,9 +1,9 @@
 import os from "node:os";
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import { PageCapture, Recording, type CdpLike } from "./browser-capture.js";
+import { MAX_RECORDED_FRAMES, PageCapture, Recording, type CdpLike } from "./browser-capture.js";
 
 class FakeCdp implements CdpLike {
   sent: { method: string; params?: Record<string, unknown> }[] = [];
@@ -64,6 +64,18 @@ describe("PageCapture", () => {
     expect(cap.active).toBe(false);
   });
 
+  it("does not stop a new watcher when the previous start settles", async () => {
+    const cdp = new FakeCdp();
+    const cap = new PageCapture(cdp);
+    cap.subscribe(() => {})();
+    const off = cap.subscribe(() => {});
+    await tick();
+    expect(cdp.methods()).not.toContain("Page.stopScreencast");
+    off();
+    await tick();
+    expect(cdp.methods().at(-1)).toBe("Page.stopScreencast");
+  });
+
   it("keeps feeding other consumers when one throws, and detaches on close", async () => {
     const cdp = new FakeCdp();
     const cap = new PageCapture(cdp);
@@ -89,6 +101,26 @@ describe("Recording", () => {
     if (dir) await rm(dir, { recursive: true, force: true });
   });
 
+  it("bounds files in write order, then drains only its own scratch directory", async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), "gg-rec-"));
+    const neighbor = path.join(dir, "f-000001.jpg");
+    await writeFile(neighbor, "keep");
+    const rec = await Recording.create(dir);
+    const other = await Recording.create(dir);
+    const cdp = new FakeCdp();
+    rec.follow(new PageCapture(cdp));
+    for (let i = 1; i <= MAX_RECORDED_FRAMES + 2; i++) cdp.frame(i, i);
+    await rec.stop();
+    expect(rec.frames).toHaveLength(MAX_RECORDED_FRAMES);
+    expect(await readdir(rec.dir)).toHaveLength(MAX_RECORDED_FRAMES);
+    expect(existsSync(path.join(rec.dir, "f-000001.jpg"))).toBe(false);
+    expect(existsSync(rec.frames[0]!.file)).toBe(true);
+    await rec.dispose();
+    expect(existsSync(rec.dir)).toBe(false);
+    expect(existsSync(other.dir)).toBe(true);
+    expect(existsSync(neighbor)).toBe(true);
+  });
+
   it("writes frames to disk, seeds the current picture and follows a new tab", async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "gg-rec-"));
     let clock = 5_000;
@@ -96,8 +128,7 @@ describe("Recording", () => {
     const a = new FakeCdp();
     const capA = new PageCapture(a, { now });
     a.frame(1, 4); // painted before the recording started
-    const rec = new Recording(path.join(dir, "r"), now);
-    await rec.init();
+    const rec = await Recording.create(dir, now);
     rec.follow(capA);
     expect(rec.frames).toHaveLength(1);
     expect(rec.frames[0]!.t).toBe(5_000);

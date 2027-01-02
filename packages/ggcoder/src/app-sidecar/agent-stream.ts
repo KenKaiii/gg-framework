@@ -23,6 +23,7 @@ export interface StreamCapture {
 /** The agent's browser (a BrowserManager). */
 export interface StreamBrowser {
   readonly activePage: StreamPage | undefined;
+  acquire?(): () => void;
   capture(p: StreamPage): Promise<StreamCapture>;
 }
 
@@ -54,6 +55,7 @@ export class AgentStream {
   private readonly watchers = new Set<(f: AgentStreamFrame) => void>();
   private timer: NodeJS.Timeout | undefined;
   private following: { page: StreamPage; capture: StreamCapture; off: () => void } | undefined;
+  private viewing?: { page: StreamPage; release?: () => void };
   private deviceTimer: NodeJS.Timeout | undefined;
   private deviceOwner: AgentStreamOwner = "agent";
   private deviceSize = { width: 0, height: 0 };
@@ -162,6 +164,8 @@ export class AgentStream {
     this.flushTimer = undefined;
     this.queued = undefined;
     this.stopDevice();
+    this.viewing?.release?.();
+    this.viewing = undefined;
     // Nobody can drive what nobody sees: hand control back.
     if (this.following) {
       this.following.capture.owner = "agent";
@@ -174,17 +178,30 @@ export class AgentStream {
   /** Follow the active tab, else the device, else say there's nothing to show. */
   async tick(): Promise<void> {
     if (this.watchers.size === 0) return;
-    const page = this.opts.browser()?.activePage;
-    if (page && !page.isClosed()) {
+    const browser = this.opts.browser();
+    const page = browser?.activePage;
+    if (this.viewing && (this.viewing.page !== page || page?.isClosed())) {
+      this.viewing.release?.();
+      this.viewing = undefined;
+    }
+    if (browser && page && !page.isClosed()) {
       this.stopDevice();
+      this.viewing ??= { page, release: browser.acquire?.() };
+      const viewing = this.viewing;
       if (this.following?.page !== page) {
-        const capture = await this.opts
-          .browser()!
-          .capture(page)
-          .catch(() => undefined);
-        if (!capture || this.watchers.size === 0) return;
+        const capture = await browser.capture(page).catch(() => undefined);
+        if (
+          !capture ||
+          this.viewing !== viewing ||
+          this.following?.page === page ||
+          page.isClosed()
+        )
+          return;
         const owner = this.following?.capture.owner ?? "agent";
-        this.following?.off();
+        if (this.following) {
+          this.following.capture.owner = "agent";
+          this.following.off();
+        }
         capture.owner = owner;
         const off = capture.subscribe((f) =>
           this.emit({
@@ -199,10 +216,12 @@ export class AgentStream {
         this.following = { page, capture, off };
         this.idleSent = false;
       }
-      this.meta = { url: page.url(), title: await page.title().catch(() => this.meta.title) };
+      const title = await page.title().catch(() => this.meta.title);
+      if (this.viewing === viewing) this.meta = { url: page.url(), title };
       return;
     }
     if (this.following) {
+      this.following.capture.owner = "agent";
       this.following.off();
       this.following = undefined;
     }

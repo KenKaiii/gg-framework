@@ -1036,7 +1036,14 @@ export function PreviewDivider({
     setNow(read());
     const slot = slotOf();
     if (!slot || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setNow(read()));
+    const ro = new ResizeObserver(() => {
+      const next = read();
+      setNow((prev) =>
+        prev?.value === next?.value && prev?.min === next?.min && prev?.max === next?.max
+          ? prev
+          : next,
+      );
+    });
     ro.observe(slot);
     return () => ro.disconnect();
   }, [read]);

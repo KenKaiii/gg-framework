@@ -63,6 +63,45 @@ describe("AgentStream", () => {
     expect(frames.at(-1)).toMatchObject({ type: "frame", data: "b1", url: "http://b/" });
   });
 
+  it("keeps one hold through multiple watchers and ignores late wakeups after a restart", async () => {
+    const p = page("http://localhost/");
+    const cap = new FakeCapture();
+    const stale = new FakeCapture();
+    const pending: ((value: FakeCapture) => void)[] = [];
+    let holds = 0;
+    const stream = new AgentStream({
+      browser: () => ({
+        activePage: p,
+        acquire() {
+          holds++;
+          return () => {
+            holds--;
+          };
+        },
+        capture: () => new Promise<FakeCapture>((r) => pending.push(r)),
+      }),
+      followMs: 10000,
+    });
+    const off = stream.watch(() => {});
+    expect(holds).toBe(1);
+    off();
+    expect(holds).toBe(0);
+    stop = stream.watch(() => {});
+    const second = stream.watch(() => {});
+    expect(holds).toBe(1);
+    pending[0]!(stale);
+    pending[1]!(cap);
+    pending[2]!(cap);
+    await tick();
+    expect(stale.listeners.size).toBe(0);
+    expect(cap.listeners.size).toBe(1);
+    second();
+    expect(holds).toBe(1);
+    stop();
+    expect(holds).toBe(0);
+    expect(cap.listeners.size).toBe(0);
+  });
+
   it("takes over, maps input to CDP, and gives back when the last watcher leaves", async () => {
     const p = page("http://a/");
     const cap = new FakeCapture();

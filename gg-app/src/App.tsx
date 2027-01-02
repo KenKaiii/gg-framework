@@ -1068,7 +1068,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   }, []);
   // The window shell: which screen shows before a session is chosen, the
   // reopened picker, the workspace mode, and the sidebar (useShell.ts).
-  const shell = useShell();
+  const shell = useShell(afterSetup);
   const {
     needsProject,
     setNeedsProject,
@@ -1176,7 +1176,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     },
     [cancelling, owner, restoreStoppedText, restoreStoppedFiles, restoreStoppedTurns],
   );
-  // Native setup only runs when there is no workspace to restore.
+  // Setup already opened a Code session in this window.
   const [restoreChecked, setRestoreChecked] = useState(afterSetup);
   // Bumped on each workspace/session choice to force re-hydration.
   const [hydrateNonce, setHydrateNonce] = useState(0);
@@ -1431,7 +1431,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // Attached through a callback ref, not an effect on `scrollRef.current`: the
   // transcript unmounts whenever a picker/home view takes over the window, and a
   // mount-time effect would observe a stale (or null) node after it comes back.
-  const transcriptRoRef = useRef<ResizeObserver | null>(null);
   const transcriptAnchorOffRef = useRef<(() => void) | null>(null);
   const suspendedView = useRef<ReturnType<typeof transcriptView> | undefined>(undefined);
   const attachTranscript = useCallback(
@@ -1445,33 +1444,19 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         lastScrollTopRef.current = el.scrollTop;
         noteTranscriptViewport(el);
       }
-      transcriptRoRef.current?.disconnect();
-      transcriptRoRef.current = null;
       transcriptAnchorOffRef.current?.();
       transcriptAnchorOffRef.current = null;
       readerPlaceRef.current = null;
       if (!el || typeof ResizeObserver === "undefined") return;
-      // WebKit has no CSS scroll anchoring for reflows or prepends.
-      const { remember } = (readerPlaceRef.current = createReaderPlace(el));
-      el.addEventListener("scroll", remember, { passive: true });
-      const ro = new ResizeObserver(() => {
-        if (scrollRef.current !== el) return;
-        holdReader(el);
-        // Record the new size here too: a resize with no scroll event would
-        // otherwise make the reader's next scroll read as layout.
-        noteTranscriptViewport(el);
-        if (chatLayout.resized()) maybeScrollToBottom();
-      });
-      ro.observe(el);
-      transcriptRoRef.current = ro;
-      // A row that grows after the pin (a late layout, an effect's render, an
-      // image) re-pins before that frame paints, so a chat at the bottom never
-      // shows a frame short of it and then slides up.
+      readerPlaceRef.current = createReaderPlace(el);
+      // Width changes resize nearly every row. Correct scroll once, before that paint.
       const rows = new ResizeObserver(() => {
-        if (scrollRef.current !== el) return;
-        holdReader(el);
-        maybeScrollToBottom();
+        if (scrollRef.current !== el || isHiddenScroller(el)) return;
+        if (noteTranscriptViewport(el)) chatLayout.resized();
+        if (stickToBottomRef.current) scrollToBottom();
+        else holdReader(el);
       });
+      rows.observe(el, { box: "border-box" });
       for (const child of el.children) rows.observe(child);
       const added = new MutationObserver((records) => {
         for (const record of records) {
@@ -1481,13 +1466,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       });
       added.observe(el, { childList: true });
       transcriptAnchorOffRef.current = () => {
-        el.removeEventListener("scroll", remember);
         rows.disconnect();
         added.disconnect();
       };
     },
     [
-      maybeScrollToBottom,
+      scrollToBottom,
+      stickToBottomRef,
       chatLayout,
       lastScrollTopRef,
       noteTranscriptViewport,
@@ -1544,7 +1529,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         const glide = dockGlides(current, next, {
           settling: performance.now() < openSettleUntilRef.current,
           capturing: chatLayout.capturing(),
-          resizing: document.documentElement.hasAttribute("data-resizing"),
+          resizing:
+            document.documentElement.hasAttribute("data-resizing") ||
+            !!dock.closest("[data-shell-split], [data-shell-dock], [data-dragging]"),
         });
         if (glide) chatLayout.capture();
         frame.style.setProperty("--dock-h", next);
@@ -4670,10 +4657,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     }
     return false;
   };
+  // Opening a draft needs a folder, not a model. Check the provider on send.
+  const draftReady = (): boolean => !setup.checked || setup.folderSet || gateSetup();
   // A fresh chat or video in the mode's own folder, as New session does for a project.
   const openFresh = (mode: "chat" | "motion"): void => {
-    // Opening a draft needs a folder, not a model. Check the provider on send.
-    if (setup.checked && !setup.folderSet && !gateSetup()) return;
+    if (!draftReady()) return;
     const agent = mode === "chat" ? (state?.chatAgent ?? "general") : "general";
     setSwitchTo({ mode, keepPlayList: playOn && !homeKept });
     const lookup = ++folderLookup.current;
@@ -5173,7 +5161,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   };
   // A project's + in the sidebar: a fresh session there right away, not its list.
   const newSessionIn = (cwd: string): void => {
-    if (!gateSetup()) return;
+    if (!draftReady()) return;
     const alreadyFresh =
       !needsProject &&
       workspaceMode === "code" &&
@@ -5208,7 +5196,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   };
   // Code starts from a folder on disk: the folder picker, then a fresh session there.
   const openProjectFolder = (): void => {
-    if (!gateSetup()) return;
+    if (!draftReady()) return;
     void open({ directory: true, multiple: false, title: "Open a project" })
       .then((picked) => {
         if (typeof picked !== "string") return;
@@ -6003,7 +5991,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     },
     onNewProject: () => {
       shell.closePeek();
-      if (gateSetup()) setNewDialog("project");
+      if (draftReady()) setNewDialog("project");
     },
     onSessionNewWindow: (session, project) => {
       void openSessionWindow({
@@ -6138,6 +6126,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             }));
   const sessionCards: HomeCard[] = [];
   if (workspaceMode === "code" && !goalHeader && !playShown) {
+    if (setup.checked && !setup.providerConnected) {
+      sessionCards.push({
+        id: "provider",
+        icon: "key",
+        text: "Connect AI",
+        onPick: () => openSettings("providers"),
+      });
+    }
     const failing =
       checklistLoad.kind === "ready"
         ? checklistLoad.snapshot.items.filter((i) => i.status === "needs-work")
@@ -6274,9 +6270,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     ) : (
       <StudioHome
         appUpdate={appUpdate}
-        sources={setup.sources}
+        setup={setup}
         onProviders={() => openSettings("providers")}
-        onFolder={setup.checked && !setup.folderSet ? () => openSettings("general") : undefined}
+        onFolder={() => openSettings("general")}
+        onOpen={openProjectFolder}
+        onCreate={() => setNewDialog("project")}
       />
     );
   const homeHead = { title: null, mainLabel: "GG Home", overlayHead: true };
@@ -6666,7 +6664,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                 }
               />
             ),
-            mainLabel: sessionTitle,
+            mainLabel: playShown && playPage?.kind === "none" ? "Play" : sessionTitle,
             controlsPending: awaitingPreview || (!playShown && opening && openingHead !== null),
             overlayHead: true,
             ...(playShown

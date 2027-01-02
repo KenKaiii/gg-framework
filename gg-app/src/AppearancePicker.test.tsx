@@ -62,6 +62,38 @@ describe("backgrounds and themes", () => {
     expect(labels.sort()).toEqual(credited.sort());
   });
 
+  it("shuffles only the open collection without repeating or committing the current choice", async () => {
+    await openPicker();
+    click("Live");
+    click("Koi Pond");
+    expect(root.dataset.live).toBe("koi-pond");
+    expect(root.hasAttribute("data-drift")).toBe(false);
+    click("Shuffle backgrounds");
+    expect(BACKGROUNDS.Live).toContain(root.dataset.wallpaper);
+    expect(root.dataset.wallpaper).not.toBe("koi-pond");
+    click("Animate background");
+    expect(root.dataset.live).toBeUndefined();
+    expect(root.hasAttribute("data-drift")).toBe(false);
+    click("Cancel");
+    expect(readAppearance()).toEqual(DEFAULT_LOOK);
+    expect(root.dataset.wallpaper).toBe("onyx");
+  });
+
+  it("keeps the new stills with Onyx and Waves and reopens the applied live choice", async () => {
+    await openPicker();
+    for (const label of ["Sunbreak", "Lotus Rain"]) {
+      click(label);
+      expect(root.dataset.live).toBeUndefined();
+      expect(root.hasAttribute("data-drift")).toBe(true);
+    }
+    click("Live");
+    click("Paper Boats");
+    click("Apply");
+    expect(readAppearance().wallpaper).toBe("paper-boats");
+    click("Backgrounds and themes");
+    expect(screen.getByRole("button", { name: "Paper Boats", pressed: true })).toBeTruthy();
+  });
+
   it("uses the same layered Waves preview in Scenes and Themes", async () => {
     await openPicker();
     for (const tab of ["Backgrounds", "Themes"]) {

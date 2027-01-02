@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -5,6 +6,21 @@ const configUrl = new URL("../src-tauri/tauri.conf.json", import.meta.url);
 const { macOS, windows } = JSON.parse(readFileSync(configUrl, "utf8")).bundle;
 
 describe("bundled installer artwork", () => {
+  it("loads the default wallpaper in the installer’s Node process without Vite", () => {
+    const appearance = new URL("../src/appearance.ts", import.meta.url);
+    const script = `import { DEFAULT_LOOK, wallpaperImage } from ${JSON.stringify(appearance.href)};
+      process.stdout.write(wallpaperImage(DEFAULT_LOOK.wallpaper));`;
+    const wallpaper = execFileSync(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "-e", script],
+      {
+        cwd: new URL("../../packages/gg-engine/", import.meta.url),
+        encoding: "utf8",
+      },
+    );
+    expect(wallpaper).toBe("var(--onyx)");
+  });
+
   it("preserves Finder's 2× artwork and 144 DPI placement", () => {
     const { background, windowSize } = macOS.dmg;
     const png = readFileSync(new URL(background, configUrl));

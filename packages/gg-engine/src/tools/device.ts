@@ -155,18 +155,36 @@ export class DeviceState {
     return rec;
   }
 
-  async cancelRecording(): Promise<void> {
+  private cleanup = Promise.resolve();
+  private starting?: Promise<unknown>;
+
+  startRecording(start: () => Promise<unknown>): Promise<unknown> {
+    if (this.starting || this.recording) return Promise.resolve("Already recording.");
+    this.starting = start().finally(() => {
+      this.starting = undefined;
+    });
+    return this.starting;
+  }
+
+  cancelRecording(): Promise<void> {
     const rec = this.takeRecording();
-    if (!rec) return;
-    await rec.native?.rec.stop().catch(() => {});
-    await rec.polling;
-    await rm(rec.dir, { recursive: true, force: true }).catch(() => {});
+    if (rec) this.cleanup = this.cleanup.then(() => discardRecording(rec));
+    return this.cleanup;
   }
 
   async shutdown(): Promise<void> {
+    await this.starting?.catch(() => {});
     await this.cancelRecording();
     await this.compositor?.shutdown().catch(() => {});
   }
+}
+
+async function discardRecording(rec: DeviceRecording): Promise<void> {
+  rec.disarm?.();
+  clearInterval(rec.timer);
+  await rec.native?.rec.stop().catch(() => {});
+  await rec.polling;
+  await rm(rec.dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
 }
 
 const describeTarget = (t: DeviceTarget): string =>
@@ -179,6 +197,7 @@ function createDeviceApi(
   shots: { path: string; data: Buffer }[],
   videos: Video[],
   signal: AbortSignal,
+  runSignal = signal,
 ): (name: string, args: unknown[]) => Promise<unknown> {
   const outDir = path.join(cwd, ".gg", "device");
 
@@ -349,20 +368,17 @@ function createDeviceApi(
     },
 
     async record(opts) {
-      if (state.recording) return "Already recording.";
       const s = await current();
       const o = obj(opts);
       const first = await s.screenshot();
       signal.throwIfAborted();
       await mkdir(outDir, { recursive: true });
-      const dir = await mkdtemp(path.join(outDir, "rec-"));
       const size = imageSize(first) ?? { width: 1170, height: 2532 };
       const title = str(o.title);
       const rec: DeviceRecording = {
         session: s,
         startedAt: Date.now(),
         events: [],
-        dir,
         ...(title
           ? {
               intro: {
@@ -371,49 +387,56 @@ function createDeviceApi(
               },
             }
           : {}),
+        dir: await mkdtemp(path.join(outDir, "rec-")),
       };
-      const native = await s.startRecording?.(path.join(dir, "clip.mp4"));
-      // Don't count native encoder startup as footage; taps and captions use this clock.
-      rec.startedAt = Date.now();
-      if (native) {
-        rec.native = { rec: native, ...size };
-      } else {
-        rec.frames = [];
-        const add = async (data: Buffer): Promise<void> => {
-          const frames = rec.frames!;
-          if (frames.length >= MAX_POLLED_FRAMES) {
-            clearInterval(rec.timer);
-            return;
-          }
-          const sz = imageSize(data) ?? size;
-          const file = path.join(dir, `f-${String(frames.length + 1).padStart(6, "0")}.img`);
-          await writeFile(file, data);
-          frames.push({ file, t: Date.now(), ...sz });
+      try {
+        const { dir } = rec;
+        const native = await s.startRecording?.(path.join(dir, "clip.mp4"));
+        // Don't count native encoder startup as footage; taps and captions use this clock.
+        rec.startedAt = Date.now();
+        if (native) {
+          rec.native = { rec: native, ...size };
+        } else {
+          rec.frames = [];
+          const add = async (data: Buffer): Promise<void> => {
+            const frames = rec.frames!;
+            if (frames.length >= MAX_POLLED_FRAMES) {
+              clearInterval(rec.timer);
+              return;
+            }
+            const sz = imageSize(data) ?? size;
+            const file = path.join(dir, `f-${String(frames.length + 1).padStart(6, "0")}.img`);
+            await writeFile(file, data);
+            frames.push({ file, t: Date.now(), ...sz });
+          };
+          await add(first);
+          // One capture at a time: a slow screenshot just lowers the frame rate.
+          rec.timer = setInterval(() => {
+            rec.polling ??= s
+              .screenshot()
+              .then(add)
+              .catch(() => {})
+              .finally(() => (rec.polling = undefined));
+          }, FRAME_POLL_MS);
+          rec.timer.unref();
+        }
+        const cancel = () => {
+          if (state.recording === rec) void state.cancelRecording();
         };
-        await add(first);
-        // One capture at a time: a slow screenshot just lowers the frame rate.
-        rec.timer = setInterval(() => {
-          rec.polling ??= s
-            .screenshot()
-            .then(add)
-            .catch(() => {})
-            .finally(() => (rec.polling = undefined));
-        }, FRAME_POLL_MS);
-        rec.timer.unref();
+        const deadline = setTimeout(cancel, MAX_RECORDING_MS);
+        deadline.unref();
+        runSignal.addEventListener("abort", cancel, { once: true });
+        rec.disarm = () => {
+          clearTimeout(deadline);
+          runSignal.removeEventListener("abort", cancel);
+        };
+      } catch (error) {
+        await discardRecording(rec);
+        throw error;
       }
-      const cancel = () => {
-        if (state.recording === rec) void state.cancelRecording();
-      };
-      const deadline = setTimeout(cancel, MAX_RECORDING_MS);
-      deadline.unref();
-      signal.addEventListener("abort", cancel, { once: true });
-      rec.disarm = () => {
-        clearTimeout(deadline);
-        signal.removeEventListener("abort", cancel);
-      };
       state.recording = rec;
       // Cancellation can land while the native encoder is starting.
-      if (signal.aborted) {
+      if (signal.aborted || runSignal.aborted) {
         await state.cancelRecording();
         return "Recording cancelled.";
       }
@@ -503,6 +526,7 @@ function createDeviceApi(
   return async (name, args) => {
     const fn = Object.hasOwn(api, name) ? api[name] : undefined;
     if (!fn) throw new Error(`Unknown device function ${name}.`);
+    if (name === "record") return state.startRecording(() => fn(...args));
     return fn(...args);
   };
 }
@@ -545,12 +569,13 @@ export function createDeviceTool(
       const outcome = await runBrowserScript(
         args.code,
         names,
-        createDeviceApi(cwd, handler, state, shots, videos, context.signal),
+        createDeviceApi(cwd, handler, state, shots, videos, context.signal, context.runSignal),
         {
           timeoutMs: DEVICE_SCRIPT_TIMEOUT_MS,
           signal: context.signal,
         },
       );
+      if (context.signal.aborted || outcome.timedOut) await state.cancelRecording();
       const sections: string[] = [];
       if (outcome.logs.length) sections.push(`Log:\n${outcome.logs.join("\n")}`);
       if (outcome.error) sections.push(`Script failed: ${outcome.error}`);

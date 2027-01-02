@@ -462,6 +462,19 @@ export interface SessionMaintenanceMetrics extends StorageNormalizationMetrics {
   failures: number;
 }
 
+const MAINTENANCE_COOLDOWN_MS = 60 * 60_000;
+const MAX_MAINTENANCE_ROOTS = 128;
+
+interface MaintenanceOptions {
+  retentionDays: number;
+  keepPaths?: string[];
+  /** Resolve live goals only if this pass actually runs. */
+  keepCwds?: readonly string[] | (() => Promise<readonly string[]>);
+  trashDir?: string;
+  now?: number;
+  automatic?: boolean;
+}
+
 export interface CompactionAttemptState {
   fingerprint: string;
   policyKey: string;
@@ -498,7 +511,11 @@ export interface BranchInfo {
 
 export class SessionManager {
   private static activePathsByRoot = new Map<string, Map<string, number>>();
-  private static maintenanceByRoot = new Map<string, Promise<SessionMaintenanceMetrics>>();
+  private static maintenanceByRoot = new Map<
+    string,
+    { retentionDays: number; result: Promise<SessionMaintenanceMetrics> }
+  >();
+  private static maintained = new Map<string, { retentionDays: number; at: number }>();
 
   private sessionsDir: string;
   private warnedPersistCodes = new Set<string>();
@@ -1321,11 +1338,12 @@ export class SessionManager {
     return this.resolveCanonicalSession(sessionId);
   }
 
-  private async storageDirectories(): Promise<string[]> {
+  private async storageDirectories(onFailure?: () => void): Promise<string[]> {
     let entries;
     try {
       entries = await fs.readdir(this.sessionsDir, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") onFailure?.();
       return [];
     }
     return entries
@@ -1333,11 +1351,12 @@ export class SessionManager {
       .map((entry) => path.join(this.sessionsDir, entry.name));
   }
 
-  private async logicalSessionBases(directory: string): Promise<string[]> {
+  private async logicalSessionBases(directory: string, onFailure?: () => void): Promise<string[]> {
     let entries;
     try {
       entries = await fs.readdir(directory, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") onFailure?.();
       return [];
     }
     const bases = new Set<string>();
@@ -1386,6 +1405,7 @@ export class SessionManager {
     keepCwds?: readonly string[];
     /** Send pruned files here (see trash.ts) instead of deleting them. */
     trashDir?: string;
+    onFailure?: () => void;
   }): Promise<{ deletedFiles: number; freedBytes: number }> {
     const result = { deletedFiles: 0, freedBytes: 0 };
     if (options.maxAgeDays <= 0) return result;
@@ -1402,9 +1422,9 @@ export class SessionManager {
       underParent && !underParent.startsWith("..") && !path.isAbsolute(underParent)
         ? trashParent
         : this.sessionsDir;
-    for (const directory of await this.storageDirectories()) {
+    for (const directory of await this.storageDirectories(options.onFailure)) {
       if (keepDirs.has(path.basename(directory))) continue;
-      for (const basePath of await this.logicalSessionBases(directory)) {
+      for (const basePath of await this.logicalSessionBases(directory, options.onFailure)) {
         if (this.isProtectedSessionBase(basePath, keepBases)) continue;
         try {
           const resolved = await resolveSessionPath(basePath);
@@ -1435,7 +1455,7 @@ export class SessionManager {
             result.freedBytes += removed.deletedBytes;
           }
         } catch {
-          // A raced, corrupt, or inaccessible logical group is skipped safely.
+          options.onFailure?.();
         }
       }
       // The summary index is only a cache; drop it once no sessions remain so
@@ -1493,32 +1513,16 @@ export class SessionManager {
     return result;
   }
 
-  async runMaintenance(options: {
-    retentionDays: number;
-    keepPaths?: string[];
-    /** Projects whose conversations are never aged out (live goals' folders). */
-    keepCwds?: readonly string[];
-    /** Send pruned sessions here (see trash.ts) instead of deleting them. */
-    trashDir?: string;
-    now?: number;
-  }): Promise<SessionMaintenanceMetrics> {
-    const existing = SessionManager.maintenanceByRoot.get(this.sessionsDir);
-    if (existing) return existing;
-
-    const maintenance = this.runMaintenanceUnsafe(options).finally(() => {
-      SessionManager.maintenanceByRoot.delete(this.sessionsDir);
-    });
-    SessionManager.maintenanceByRoot.set(this.sessionsDir, maintenance);
-    return maintenance;
-  }
-
-  private async runMaintenanceUnsafe(options: {
-    retentionDays: number;
-    keepPaths?: string[];
-    keepCwds?: readonly string[];
-    trashDir?: string;
-    now?: number;
-  }): Promise<SessionMaintenanceMetrics> {
+  async runMaintenance(options: MaintenanceOptions): Promise<SessionMaintenanceMetrics> {
+    const root = this.sessionsDir;
+    const { maintenanceByRoot, maintained } = SessionManager;
+    const existing = maintenanceByRoot.get(root);
+    if (existing) {
+      if (existing.retentionDays === options.retentionDays) return existing.result;
+      // A changed retention setting needs its own pass, never two simultaneous sweeps.
+      await existing.result.catch(() => {});
+      return this.runMaintenance(options);
+    }
     const metrics: SessionMaintenanceMetrics = {
       deletedFiles: 0,
       deletedBytes: 0,
@@ -1529,10 +1533,47 @@ export class SessionManager {
       failures: 0,
       ...emptyStorageNormalizationMetrics(),
     };
+    const last = maintained.get(root);
+    const now = options.now ?? Date.now();
+    if (
+      options.automatic &&
+      last?.retentionDays === options.retentionDays &&
+      now >= last.at &&
+      now - last.at < MAINTENANCE_COOLDOWN_MS
+    )
+      return metrics;
+
+    maintained.delete(root);
+    const result = this.runMaintenanceUnsafe(options, metrics)
+      .then((done) => {
+        if (done.failures === 0) {
+          if (maintained.size >= MAX_MAINTENANCE_ROOTS)
+            maintained.delete(maintained.keys().next().value!);
+          maintained.set(root, {
+            retentionDays: options.retentionDays,
+            at: options.now ?? Date.now(),
+          });
+        }
+        return done;
+      })
+      .finally(() => maintenanceByRoot.delete(root));
+    maintenanceByRoot.set(root, { retentionDays: options.retentionDays, result });
+    return result;
+  }
+
+  private async runMaintenanceUnsafe(
+    options: MaintenanceOptions,
+    metrics: SessionMaintenanceMetrics,
+  ): Promise<SessionMaintenanceMetrics> {
+    const failed = () => {
+      metrics.failures++;
+    };
     const pruned = await this.pruneOldSessions({
       maxAgeDays: options.retentionDays,
       keepPaths: options.keepPaths,
-      keepCwds: options.keepCwds,
+      keepCwds:
+        typeof options.keepCwds === "function" ? await options.keepCwds() : options.keepCwds,
+      onFailure: failed,
       trashDir: options.trashDir,
     });
     metrics.deletedFiles = pruned.deletedFiles;
@@ -1544,11 +1585,11 @@ export class SessionManager {
     metrics.deletedBytes += coordination.deletedBytes;
     const coldCutoff = now - COLD_SESSION_AGE_DAYS * 86_400_000;
     const keepBases = SessionManager.resolveKeepBases(options.keepPaths);
-    for (const directory of await this.storageDirectories()) {
+    for (const directory of await this.storageDirectories(failed)) {
       const tempCleanup = await cleanupOldSessionTemps(directory, now - 86_400_000);
       metrics.deletedFiles += tempCleanup.deletedFiles;
       metrics.deletedBytes += tempCleanup.freedBytes;
-      for (const basePath of await this.logicalSessionBases(directory)) {
+      for (const basePath of await this.logicalSessionBases(directory, failed)) {
         if (this.isProtectedSessionBase(basePath, keepBases)) continue;
         try {
           const resolved = await resolveSessionPath(basePath);

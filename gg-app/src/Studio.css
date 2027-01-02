@@ -960,16 +960,29 @@ html.pin-grabbing * {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  color: var(--status-ink, inherit);
 }
-/* Working or waiting on you: the status says so in a word beside its mark. */
 .srow-status {
   white-space: nowrap;
 }
-/* Keep the accent on the mark and the small status label legible over wallpapers. */
-.srow-status[data-status="ask"],
-.srow-status[data-status="plan"] {
-  color: var(--text);
+.srow-mark:is([data-status="ask"], [data-status="plan"]) {
+  --status-ink: var(--status-attention);
   font-weight: 500;
+}
+.srow-mark[data-status="bad"] {
+  --status-ink: var(--status-failed);
+  font-weight: 500;
+}
+.srow-mark[data-status="limited"] {
+  --status-ink: var(--warning);
+  font-weight: 500;
+}
+.srow:is([aria-current], [data-marked]) .srow-mark {
+  color: color-mix(in srgb, var(--status-ink, var(--text-muted)) 68%, var(--bright));
+}
+.srow-mark .ring {
+  filter: grayscale(1);
+  opacity: 0.8;
 }
 .srow-location {
   flex: 1;
@@ -977,6 +990,22 @@ html.pin-grabbing * {
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
+}
+.srow-project {
+  color: var(--project-tint);
+  font-weight: 500;
+}
+/* Critter dots need less contrast than small text, especially on a selected row. */
+:root:is([data-theme="light"], [data-palette]) .srow-project {
+  color: color-mix(in srgb, var(--project-tint) 90%, var(--bright));
+}
+.srow-recent:is([aria-current], [data-marked]) .srow-project {
+  color: color-mix(in srgb, var(--project-tint) 78%, var(--bright));
+}
+:root[data-theme="dark"][data-palette]
+  .srow-recent:is([aria-current], [data-marked])
+  .srow-project {
+  color: color-mix(in srgb, var(--project-tint) 62%, var(--bright));
 }
 .srow-project:has(+ .srow-branch) {
   flex: none;
@@ -991,10 +1020,6 @@ html.pin-grabbing * {
 }
 .srow-branch .ui-icon {
   flex: none;
-}
-/* Done is the one quiet colour at rest besides the project tiles. */
-.srow-end .g[data-status="ok"] {
-  color: var(--success);
 }
 /* A project's sessions hang off a line from its tile, each on a soft bend. The
    line runs down the tile's centre (10px inset + half the 20px tile). */
@@ -1267,17 +1292,9 @@ html.pin-grabbing * {
     display: none;
   }
 }
-.srow:is([data-state="run"], [data-state="ask"], [data-state="plan"], [data-unread]) .g,
 .head-title .g,
 .wtitle .g {
   color: var(--bright);
-}
-.srow[data-state="bad"]:not([data-unread]) .g {
-  color: var(--text-secondary);
-}
-/* Finished since you last looked: a green tick until it's opened. */
-.srow[data-state="ok"][data-unread] .g {
-  color: var(--success);
 }
 .g:is([data-status="ask"], [data-status="plan"]) > .g-mark {
   color: var(--heat);
@@ -1286,18 +1303,28 @@ html.pin-grabbing * {
 .g[data-status="limited"] > .g-mark {
   color: var(--warning);
 }
+/* Keep each icon with its own label's colour through a status crossfade. */
+.srow-mark .g,
+.srow-mark .g > .g-mark {
+  color: inherit;
+}
 
 /* The panel: a see-through grey a step lighter than the glass. */
 .studio-main {
   --dock-rise: var(--space-12);
   position: relative;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--panel);
   overflow: hidden;
+}
+
+/* A large resize can leave the previous split wider than the window until observers run. */
+:root[data-resizing] .studio-main:has(+ .studio-aside[data-open]:not([data-overlay])) {
+  min-width: min(100%, var(--main-min));
 }
 
 /* Keep the inert chat at split width so expanding and reversing don't rebuild every line. */
@@ -1318,7 +1345,7 @@ html.pin-grabbing * {
    (a stitched noise tile as its mask), over a dim glow from the top. Static
    paint behind the rows; `isolation` keeps the z-index -1 layers above the
    panel's own fill. */
-.studio-main:has(> .transcript-frame, > .home2, > .studio-home, > .setup-body, > .play-page) {
+.studio-main:has(> .transcript-frame, > .home2, > .setup-body, > .play-page) {
   isolation: isolate;
   &::before,
   &::after {
@@ -1510,9 +1537,8 @@ html.pin-grabbing * {
   --text-dim: var(--scene-dim);
   --scene-ink: color-mix(in srgb, var(--scene-shade) 78%, var(--glass-solid));
   --thread-blur: blur(clamp(6px, 1vw, 14px));
-  /* Size the falloff to the window so short rails stay at the top of the same surface. */
   --scene-panel: radial-gradient(
-    ellipse max(360px, 125%) 88vh at 30% 5%,
+    ellipse var(--scene-radius, 125%) 88vh at 30% 5%,
     var(--scene-rail) 18%,
     var(--scene-foot)
   );
@@ -1522,6 +1548,12 @@ html.pin-grabbing * {
   --scene-veil: color-mix(in srgb, var(--scene-ink) var(--scene-tint), transparent);
   --scene-edge: color-mix(in srgb, var(--scene-ink) 92%, transparent);
   --scene-shading: linear-gradient(to bottom, var(--scene-veil) 46%, var(--scene-edge) 98%);
+}
+/* Chromium drops the entire panel behind the labels if the radius mixes lengths and percentages. */
+@supports (background: radial-gradient(ellipse max(360px, 125%) 88vh, currentColor, currentColor)) {
+  :root[data-wallpaper] {
+    --scene-radius: max(360px, 125%);
+  }
 }
 /* ui-design: keep glass-blur — the thread's mount dissolve must never filter the wallpaper layer. */
 :root[data-wallpaper]
@@ -1561,11 +1593,35 @@ html.pin-grabbing * {
   color: var(--text);
   overflow: clip;
 }
+/* A moving backdrop must not re-blur the entire thread on every video frame. */
+:root[data-live] {
+  --thread-blur: none;
+}
+.app > .scene-live,
+.scene-live > video,
+.scene-live::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.app > .scene-live {
+  z-index: -2;
+}
+.scene-live > video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.scene-live::after {
+  content: "";
+  background: var(--scene-shading);
+  color: var(--text);
+}
 :root[data-wallpaper] .app::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: -2;
+  z-index: -3;
   pointer-events: none;
   color: var(--text);
   background:
@@ -1655,6 +1711,9 @@ html.pin-grabbing * {
     transition:
       background-color var(--dur-xfade) var(--ease-in-out),
       color var(--dur-xfade) var(--ease-in-out);
+  }
+  :root[data-wallpaper-idle] .app::after {
+    --loop-play-state: paused;
   }
   :root[data-drift] .app::after {
     animation: scene-drift 44s var(--ease-in-out) infinite alternate;
@@ -2295,15 +2354,12 @@ html.pin-grabbing * {
   user-select: none;
 }
 
-.studio-home,
 .home2 {
   padding-top: var(--title-row);
   scroll-padding-top: var(--title-row);
   padding-inline: var(--rail);
   scrollbar-gutter: stable both-edges;
   overflow-y: auto;
-}
-.home2 {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -2312,17 +2368,7 @@ html.pin-grabbing * {
   text-align: center;
   padding-bottom: var(--title-row);
 }
-.studio-home > .hero {
-  container-type: inline-size;
-  flex: none;
-  width: var(--column);
-  margin-inline: auto;
-  padding-block: max(var(--space-8), 32vh - 128px) clamp(var(--space-8), 5vh, 48px);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-}
+
 .mode-start-actions {
   position: relative;
   flex: none;
@@ -2577,18 +2623,14 @@ html.pin-grabbing * {
   }
 }
 
-/* ── macOS: the window is real frosted glass (Rust: apply_mac_glass), so the
-   page is transparent and the glass lets the desktop tint through. Other
-   platforms keep the opaque glass from the palette. ── */
+/* Translucent surfaces tint the wallpaper, not the desktop behind the window. */
 :root.platform-macos {
-  /* The system material already tints most of the way; this thin layer sets
-     the Studio's hue on top, so about as much desktop shows as in the mockup. */
   --glass: color-mix(in srgb, #14151b 40%, transparent);
 }
 :root.platform-macos[data-theme="light"] {
   --glass: color-mix(in srgb, #eef1f4 35%, transparent);
 }
-/* Solid panels and reduced-transparency dialogs match the native glass. */
+/* Solid panels and reduced-transparency dialogs retain the Studio grey. */
 :root.platform-macos:not([data-theme="light"]) {
   --panel-solid: #2d2d2f;
 }
@@ -2597,8 +2639,15 @@ html.pin-grabbing * {
 :root.platform-macos #root {
   background: transparent;
 }
-/* An optional palette overrides both the native glass and the opaque Studio. */
+/* The web page and the native backing meet at the wallpaper's tinted edge. */
+:root[data-wallpaper]:not(.whatsnew-root) {
+  --window-backing: var(--scene-shade);
+  background: var(--window-backing);
+  color: var(--text);
+}
+/* An optional palette overrides both the macOS and opaque Studio surfaces. */
 :root[data-theme][data-palette] {
+  --window-backing: var(--look-base);
   --bg: var(--look-base);
   --glass: var(--look-base);
   --glass-solid: var(--look-base);
@@ -4901,10 +4950,12 @@ textarea.modal-input {
 }
 .markdown .md-img {
   display: inline-block;
+  max-width: min(100%, 420px);
   margin: var(--space-6) 0 var(--space-4);
 }
 .markdown .md-img .img-thumb {
   --img-max-h: 400px;
+  max-width: 100%;
   max-height: var(--img-max-h);
 }
 .img-card .img-save {
@@ -5867,19 +5918,13 @@ textarea.modal-input {
   position: absolute;
   z-index: 7;
 }
-/* The moving clip is independent of both layouts. Rejoin the split at rest. */
+/* The slot sizes the chat and clips the fixed-width tools in the same layout pass. */
 .studio-win[data-shell-split="slide"] .studio-aside {
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: var(--aside-w, 560px);
   visibility: visible;
   opacity: 1;
 }
 .studio-win:is([data-shell-split="slide"], [data-shell-split="end"]) :is(.studio-aside, .wtop) {
   transition: none;
-}
-.studio-win[data-shell-split="slide"][data-aside] .studio-main > .studio-head {
-  right: var(--aside-w, 560px);
 }
 /* Only the split edge travels. Keep the tools and close key anchored to the window. */
 .wbody {
@@ -6796,13 +6841,6 @@ textarea.modal-input {
 .srow-recent:is(:hover, [aria-current], [data-marked]) .srow-end {
   color: var(--text-secondary);
 }
-.srow-recent[data-state="bad"] .srow-mark .g {
-  color: var(--error);
-}
-.srow-recent[data-state="bad"] .srow-status {
-  color: var(--text-secondary);
-  font-weight: 600;
-}
 
 .conversation-options {
   max-height: 48vh;
@@ -6836,8 +6874,8 @@ textarea.modal-input {
   font-size: var(--fs-sm);
   color: var(--text-secondary);
 }
-/* The violet controls belong to providers, not to the shell or other dialogs. */
-:is(.providers-list, .provider-modal) {
+/* Settings switches share the provider controls' violet palette. */
+:is(.cs-col, .providers-list, .provider-modal) {
   --provider-accent: #6952be;
   --provider-accent-hover: #5941ab;
   --provider-on-accent: #fdfcff;
@@ -6845,7 +6883,7 @@ textarea.modal-input {
   --provider-update-bg: #453e61;
   --provider-update-ink: #d6caff;
 }
-:root[data-theme="light"] :is(.providers-list, .provider-modal) {
+:root[data-theme="light"] :is(.cs-col, .providers-list, .provider-modal) {
   --provider-accent: #6750ba;
   --provider-accent-hover: #553ba7;
   --provider-on-accent: #fdfcff;
@@ -6955,66 +6993,50 @@ textarea.modal-input {
     padding-inline: var(--space-4);
   }
 }
-.cs-col .toggle {
-  height: 24px;
-  width: 38px;
-  background: var(--field-solid);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--text-dim);
-}
-.cs-col .toggle::after {
-  top: 5px;
-  left: 5px;
-  background: var(--text-secondary);
-  color: var(--field-solid);
-}
-.cs-col .toggle[aria-checked="true"] {
-  background: var(--bright);
-  color: var(--on-bright);
-  box-shadow: none;
-}
-.cs-col .toggle[aria-checked="true"]::after {
-  background: var(--on-bright);
-  color: var(--bright);
-}
-/* The on/off marks distinguish the picker preference even without colour. */
-.cs-col .providers-list .toggle {
+/* The on/off marks distinguish the setting even without colour. */
+.settings-screen .cs-col .toggle {
   width: 42px;
   height: 21px;
   background: var(--wash-strong);
+  color: var(--text-secondary);
   box-shadow: inset 0 0 0 1px var(--hairline);
 }
-.cs-col .providers-list .toggle::after {
+.settings-screen .cs-col .toggle::after {
   top: 2px;
   left: 2px;
   width: 22px;
   height: 17px;
   border-radius: var(--radius-pill);
+  background: currentColor;
+  color: inherit;
 }
-.cs-col .providers-list .toggle::before {
+.settings-screen .cs-col .toggle::before {
   content: "";
   position: absolute;
   right: 6px;
   top: 7px;
   width: 5px;
   height: 5px;
-  border: 1px solid var(--text-secondary);
+  border: 1px solid currentColor;
   border-radius: var(--radius-pill);
 }
-.cs-col .providers-list .toggle[aria-checked="true"] {
+.settings-screen .cs-col .toggle[aria-checked="true"] {
   background: var(--provider-accent);
+  color: var(--provider-on-accent);
   box-shadow: inset 0 0 0 1px var(--provider-ring);
 }
-.cs-col .providers-list .toggle[aria-checked="true"]::before {
+.settings-screen .cs-col .toggle[aria-checked="true"]::before {
   left: 9px;
   width: 1px;
   height: 7px;
   border: 0;
-  background: var(--provider-on-accent);
+  background: currentColor;
+  color: inherit;
 }
-.cs-col .providers-list .toggle[aria-checked="true"]::after {
+.settings-screen .cs-col .toggle[aria-checked="true"]::after {
   transform: translateX(16px);
-  background: var(--provider-on-accent);
+  background: currentColor;
+  color: inherit;
 }
 @media (prefers-reduced-motion: reduce) {
   .cs-col .toggle,

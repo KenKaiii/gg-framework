@@ -10,10 +10,10 @@ import {
 } from "./agent";
 import { setHomeBackgroundEnabled, useHomeBackgroundEnabled } from "./home-background";
 import { useKeepAwake } from "./KeepAwakeButton";
-import { isNotificationsEnabled, setNotificationsEnabled } from "./notifications";
-import { isSoundEnabled, playSound, setSoundEnabled } from "./sounds";
+import { setAlertPreference, useAlertEnabled, useBannerTiming } from "./notifications";
+import { playSound, setSoundEnabled } from "./sounds";
 import { useSettingsPageReady } from "./settings-ready";
-import { Field, Pill, SetRow, SetSection, SetWide, Switch, Val } from "./settings-ui";
+import { Choice, Field, Pill, SetRow, SetSection, SetWide, Switch, Val } from "./settings-ui";
 import { toast } from "./toast";
 import type { UpdateInfo } from "./update";
 import { UpdateDots } from "./UpdateDots";
@@ -100,34 +100,102 @@ export function UpdatesSection({
   );
 }
 
-/** Sound, notifications and Home's animation, each saved on this computer as it's switched. */
+function SoundRow({
+  cue,
+  label,
+}: {
+  cue: "done" | "input" | "error";
+  label: string;
+}): React.ReactElement {
+  const on = useAlertEnabled(cue);
+  return (
+    <SetRow name={label}>
+      <Pill
+        disabled={!on}
+        aria-label={`Preview ${label.toLowerCase()}`}
+        onClick={() => playSound(cue)}
+      >
+        Preview
+      </Pill>
+      <Switch
+        label={label}
+        checked={on}
+        onChange={(value) => {
+          setAlertPreference(cue, value);
+          if (value) playSound(cue);
+        }}
+      />
+    </SetRow>
+  );
+}
+
 export function EffectsSection(): React.ReactElement {
-  const [sound, setSound] = useState(isSoundEnabled);
-  const [notifications, setNotifications] = useState(isNotificationsEnabled);
+  const sound = useAlertEnabled("sound");
+  const notifications = useAlertEnabled("notifications");
+  const previews = useAlertEnabled("previews");
+  const timing = useBannerTiming();
   const homeAnimation = useHomeBackgroundEnabled();
   return (
     <SetSection title="Effects">
-      <SetRow name="Sound" desc="Chimes when a session finishes or needs you">
+      <SetRow name="Sound" desc="Interface sounds and chimes for open and background sessions">
         <Switch
           label="Sound"
           checked={sound}
           onChange={(next) => {
             setSoundEnabled(next);
-            setSound(next);
             if (next) playSound("click");
           }}
         />
       </SetRow>
-      <SetRow name="Notifications" desc="Notify me when a session finishes, fails or needs me">
+      {sound && (
+        <>
+          <SoundRow label="Session finished" cue="done" />
+          <SoundRow label="Questions and plans" cue="input" />
+          <SoundRow label="Errors" cue="error" />
+        </>
+      )}
+      <SetRow name="Notifications" desc="Click a desktop banner to open its session">
         <Switch
           label="Notifications"
           checked={notifications}
-          onChange={(next) => {
-            setNotificationsEnabled(next);
-            setNotifications(next);
-          }}
+          onChange={(next) => setAlertPreference("notifications", next)}
         />
       </SetRow>
+      {notifications && (
+        <>
+          <SetRow
+            name="Show banners"
+            desc={
+              timing === "away"
+                ? "Only when another app is in front"
+                : timing === "other"
+                  ? "Unless you’re looking at that session"
+                  : "Even for the session you’re viewing"
+            }
+          >
+            <Choice
+              label="Show banners"
+              value={timing}
+              options={[
+                ["away", "Away"],
+                ["other", "Other sessions"],
+                ["always", "Always"],
+              ]}
+              onChange={(next) => setAlertPreference("timing", next)}
+            />
+          </SetRow>
+          <SetRow
+            name="Reply previews"
+            desc="Include the start of a reply, even on the lock screen"
+          >
+            <Switch
+              label="Reply previews"
+              checked={previews}
+              onChange={(next) => setAlertPreference("previews", next)}
+            />
+          </SetRow>
+        </>
+      )}
       <SetRow name="Home animation" desc="Animate Yaa and the heading on GG Home">
         <Switch
           label="Home animation"

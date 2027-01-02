@@ -56,6 +56,7 @@ mod events;
 mod macos_event_guard;
 mod paths;
 mod process;
+mod session_notifications;
 mod settings;
 mod sidecar_runtime;
 mod state;
@@ -336,7 +337,8 @@ pub fn run() {
             window_sessions::report_window_session,
             window_sessions::list_window_sessions,
             window_sessions::focus_window,
-            window_sessions::app_focused,
+            session_notifications::show_session_notification,
+            session_notifications::notification_permission,
             window_zoom::zoom_window,
             window_drag::begin_window_drag,
             settings::window_restore_target,
@@ -349,6 +351,8 @@ pub fn run() {
             tray::set_tray_background
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            session_notifications::mac::install(app.handle());
             // Windows-only: track per-window minimized state so restoring one
             // window can restore its siblings (macOS does this natively).
             #[cfg(target_os = "windows")]

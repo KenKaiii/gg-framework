@@ -32,7 +32,7 @@ MCP:
 
 Work and history:
 
-- `~/.gg/sessions`: saved chats (session transcripts). Deleting them removes chat history. Old sessions are pruned at startup based on a retention setting.
+- `~/.gg/sessions`: saved chats (session transcripts). Deleting them removes chat history. The daily cleanup uses your retention setting. Opening chats can also trigger cleanup, but after a successful scan the same app process normally waits an hour before scanning that history folder again. Changing retention or a failed scan allows another pass on the next open. Open sessions stay protected.
 - `~/.gg/subagent-sessions`: transcripts of helper agents.
 - `~/.gg/goals`: one folder per Goal.
 - `~/.gg/checkpoints`: per-chat checkpoint folders. The app removes folders that have gone 30 days without being touched.
@@ -58,6 +58,9 @@ Each project can have its own `.gg/` folder:
 - `.gg/commands`: custom slash commands, one `.md` file each. They appear in the `/` menu. A Goal's attached repos and folders added with **Add folder** contribute their commands too.
 - `.gg/uploads`: files attached in chat.
 - `.gg-checklist.json` (in the project root, not inside `.gg/`): the project health checklist record.
+- `.gg/browser` and `.gg/device`: screenshots and finished videos. Recording frames are temporary. Browser recordings keep the last 6,000 frames.
+
+The browser tool keeps the latest 200 console messages, requests and events each. After a quiet minute, looping CSS animations on unwatched local previews can pause until the next tool call or live view. Page timers keep running. After ten idle minutes the browser closes and its sign-ins reset.
 
 ## Which log to read
 

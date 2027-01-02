@@ -14,7 +14,8 @@ import { CloseGuardHost } from "./CloseGuardHost";
 import { HoldToQuit } from "./HoldToQuit";
 import { tagPlatform } from "./platform";
 import { installColorScheme } from "./color-scheme";
-import { installAppearance } from "./appearance";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { installAppearance, installWindowBacking } from "./appearance";
 import { parseMode } from "./whatsnew-content";
 import { installMotionAttribute } from "./window-motion";
 import { fadeSetupPage } from "./setup-fade";
@@ -45,7 +46,7 @@ tagPlatform();
 // before the first paint: a window restored in the background starts still.
 installMotionAttribute();
 
-// A resizing window drops its blurs and loops for the drag (resize-quiet.ts).
+// A resizing window holds its loops and transitions for the drag (resize-quiet.ts).
 installResizeQuiet();
 
 // macOS: title-bar drags and double-click zooms run by the app (title-bar.ts).
@@ -89,7 +90,7 @@ function Workspace(): React.ReactElement {
   const launchedForSetup = params.get("onboarding") === "1";
   const [setup, setSetup] = useState(launchedForSetup);
   useEffect(() => {
-    // Only reveal the resized window after Home has replaced the setup DOM.
+    // Reveal the resized window once Code replaces setup.
     if (!launchedForSetup || setup) return;
     fadeSetupPage(document.getElementById("root"), "in");
     void revealWindow();
@@ -129,6 +130,8 @@ if (params.get("whatsnew") === "1") {
     </Suspense>,
   );
 } else {
+  const appWindow = getCurrentWebviewWindow();
+  installWindowBacking((color) => appWindow.setBackgroundColor(color));
   // No StrictMode: its intentional double-invocation of effects and state
   // updaters double-registers the single Tauri `agent-event` listener and was
   // amplifying state-updater impurity. A desktop webview gains nothing from it.

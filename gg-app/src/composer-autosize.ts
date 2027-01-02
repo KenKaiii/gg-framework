@@ -170,6 +170,8 @@ export function autosizeComposer(
   // where scrollHeight rounds down to an integer of unzoomed px and leaves the
   // content a hair taller than the height just set.
   if (content > max) el.style.overflowY = "auto";
+  // Hidden still lets the browser scroll to the new caret while the field grows underneath it.
+  else if (!snap && content > parseFloat(before)) el.style.overflowY = "clip";
   if (box && hold) {
     box.style.minHeight = "";
     const field = getComputedStyle(el);

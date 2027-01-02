@@ -52,6 +52,38 @@ afterEach(() => {
 });
 
 describe("SessionSidebar Recents", () => {
+  it("matches each recent name to its folder's critter across sessions and branches", () => {
+    const working = (key: string) => row(key, { status: "run", branch: key });
+    render(
+      <SessionSidebar
+        projects={[
+          { name: "app", path: "/a/app", busy: true, sessions: [working("one"), working("two")] },
+          { name: "app", path: "/b/app", busy: true, sessions: [working("three")] },
+        ]}
+        loading={false}
+        onSession={vi.fn()}
+        onProject={vi.fn()}
+        onAddProject={vi.fn()}
+        query=""
+        onQuery={vi.fn()}
+      />,
+    );
+    const critterTint = (path: string) => {
+      const critter = document.querySelector<HTMLElement>(
+        `.proj-row[title="${path}"] .dot-critter`,
+      )!;
+      return `var(--play-${critter.dataset.tint})`;
+    };
+    const nameTint = (key: string) =>
+      document
+        .querySelector<HTMLElement>(`#side-now [data-glide="s:${key}"] .srow-project`)!
+        .style.getPropertyValue("--project-tint");
+    expect(nameTint("one")).toBe(critterTint("/a/app"));
+    expect(nameTint("two")).toBe(critterTint("/a/app"));
+    expect(nameTint("three")).toBe(critterTint("/b/app"));
+    expect(nameTint("three")).not.toBe(nameTint("one"));
+  });
+
   it("lists a session that needs you in Recents, and a read done one under its project", () => {
     render(
       <SessionSidebar
@@ -139,6 +171,28 @@ describe("SessionSidebar row end", () => {
     expect(rowOf("Asking").querySelector(".srow-status")?.getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("uses plain Done and Stopped labels, returning to the time once Done is read", () => {
+    const done = row("Build", { activeMs: Date.now(), when: "2m ago" });
+    markUnread(done.path!);
+    try {
+      sidebar([done, row("Cancel", { status: "stop", activeMs: Date.now() })]);
+      for (const [title, label] of [
+        ["Build", "Done"],
+        ["Cancel", "Stopped"],
+      ] as const) {
+        const mark = rowOf(title).querySelector(".srow-mark")!;
+        expect(mark.querySelector(".srow-status")?.textContent).toBe(label);
+        expect(mark.querySelector(".g")).toBeNull();
+        expect(rowOf(title).querySelector(".srow-word")?.textContent).toBe(label);
+      }
+      act(() => markRead(done.path!));
+      expect(rowOf("Build").querySelector(".srow-when")?.textContent).toBe("2m");
+      expect(rowOf("Cancel").querySelector(".srow-status")?.textContent).toBe("Stopped");
+    } finally {
+      act(() => markRead(done.path!));
+    }
+  });
+
   it("keeps the recent title separate from the project, branch and status", () => {
     sidebar([
       row("Build", { status: "run", caption: "Checking windows", recordedBranch: "fix/layout" }),
@@ -149,6 +203,7 @@ describe("SessionSidebar row end", () => {
     expect(footer.querySelector(".srow-project")?.textContent).toBe("alpha");
     expect(footer.querySelector(".srow-branch")?.textContent).toBe("fix/layout");
     expect(footer.querySelector(".srow-status")?.textContent).toBe("Working");
+    expect(footer.querySelector(".srow-mark canvas[data-ring]")).not.toBeNull();
     expect(
       screen.getByRole("button", {
         name: /^Build.*in alpha.*Working.*Last recorded branch: fix\/layout$/,
@@ -785,6 +840,17 @@ describe("SessionSidebar section order", () => {
     fireEvent.contextMenu(screen.getByRole("button", { name: /^alpha/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /^Move up/ }));
     expect(listed()).toEqual(["alpha", "beta"]);
+  });
+
+  it("offers a project instead of an empty Home list, but not during search", () => {
+    const props = { ...base, projects: [], home: [], onAddProject: vi.fn() };
+    const { rerender } = render(<SessionSidebar {...props} query="" />);
+    expect(screen.queryByText("No sessions yet.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open a project" }));
+    expect(props.onAddProject).toHaveBeenCalledTimes(1);
+    rerender(<SessionSidebar {...props} query="missing" />);
+    expect(screen.getByText("Nothing matches.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open a project" })).toBeNull();
   });
 
   it("moves Home's modes, flat like Recents's rows, but not while searching", () => {

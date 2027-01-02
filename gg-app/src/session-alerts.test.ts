@@ -2,6 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 import type { BackgroundSession, WindowSession } from "./agent";
+import { playSound } from "./sounds";
+import { setAlertPreference } from "./notifications";
+vi.mock("./sounds", () => ({ playSound: vi.fn() }));
 import {
   FINISHED_AFTER_MS,
   SETTLE_MS,
@@ -219,10 +222,49 @@ describe("useSessionAlerts", () => {
     expect(deliver).not.toHaveBeenCalled();
   });
 
+  it("chimes once for a background question and keeps its click target while it settles", () => {
+    vi.mocked(playSound).mockClear();
+    const { deliver, set } = mount();
+    const ws = [win("main", "idle")];
+    const task = bg("/s/background.jsonl");
+    set(ws, [task]);
+    set(ws, [{ ...task, status: "ask" }]);
+    set(ws, [{ ...task, status: "ask" }]);
+    expect(playSound).toHaveBeenCalledExactlyOnceWith("input");
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(deliver.mock.calls[0]?.[0][0]?.target).toEqual({
+      sessionPath: task.sessionPath,
+      cwd: task.cwd,
+      mode: task.mode,
+      label: null,
+      chatAgent: task.chatAgent,
+    });
+  });
+
+  it("includes short runs with Always, but never targets a replacement in the same window", () => {
+    setAlertPreference("timing", "always");
+    try {
+      const { deliver, set } = mount();
+      set([win("main", "run")]);
+      set([win("main", "ok")]);
+      vi.advanceTimersByTime(SETTLE_MS);
+      expect(deliver.mock.calls[0]?.[0][0]?.target?.sessionPath).toBe("/s/main.jsonl");
+      set([win("main", "run")]);
+      set([win("main", "ok")]);
+      set([win("main", "ok", { sessionPath: "/other.jsonl" })]);
+      vi.advanceTimersByTime(SETTLE_MS);
+      expect(deliver).toHaveBeenCalledTimes(1);
+    } finally {
+      setAlertPreference("timing", "away");
+    }
+  });
+
   it("only the leader window delivers", () => {
+    vi.mocked(playSound).mockClear();
     const { deliver, set } = mount("project-2");
     set([win("main", "run"), win("project-2", "run")]);
     set([win("main", "ask"), win("project-2", "ask")]);
+    expect(playSound).not.toHaveBeenCalled();
     vi.advanceTimersByTime(SETTLE_MS);
     expect(deliver).not.toHaveBeenCalled();
   });
@@ -272,6 +314,31 @@ describe("settleAlert", () => {
       expect(bodies(deliver.mock.calls[0]![0])).toEqual(["Failed"]);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("background sounds", () => {
+  it("uses explicit outcomes, not disappearing rows, even with notifications off", () => {
+    vi.mocked(playSound).mockClear();
+    setAlertPreference("notifications", false);
+    const task = bg("/s/detached.jsonl");
+    const sessionPath = task.sessionPath!;
+    try {
+      noteBackgroundSessions([task], [], true);
+      noteBackgroundSessions([], [], true);
+      for (const outcome of ["aborted", "unverified"] as const) {
+        noteBackgroundSessions([], [{ sessionPath, outcome }], true);
+      }
+      expect(playSound).not.toHaveBeenCalled();
+      noteBackgroundSessions([], [{ sessionPath, outcome: "completed" }], true);
+      noteBackgroundSessions([], [{ sessionPath, outcome: "completed" }], true);
+      expect(playSound).toHaveBeenCalledExactlyOnceWith("done");
+      noteBackgroundSessions([task], [], true);
+      noteBackgroundSessions([], [{ sessionPath, outcome: "failed" }], true);
+      expect(vi.mocked(playSound).mock.calls).toEqual([["done"], ["error"]]);
+    } finally {
+      setAlertPreference("notifications", true);
     }
   });
 });

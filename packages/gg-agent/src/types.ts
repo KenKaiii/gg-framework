@@ -35,6 +35,8 @@ export type ToolExecuteResult = string | StructuredToolResult;
 export interface ToolContext {
   transportSessionId?: string;
   signal: AbortSignal;
+  // Resources shared across calls must not inherit a single call’s deadline.
+  runSignal?: AbortSignal;
   toolCallId: string;
   onUpdate?: (update: unknown) => void;
 }

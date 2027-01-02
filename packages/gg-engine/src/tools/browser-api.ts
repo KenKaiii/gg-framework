@@ -1,11 +1,10 @@
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import type { Locator, Page, Request } from "playwright";
 import type { BrowserHost } from "./browser-sandbox.js";
 import { SLOW_REQUEST_MS, shortUrl, type BrowserManager } from "./browser-session.js";
 import { describeResize, interactiveLines, snapshotChanges } from "./browser-snapshot.js";
-import { Recording } from "./browser-capture.js";
 import { renderReel, type SlideTone } from "./reel.js";
 
 /** Host functions the sandbox exposes by name (evaluate, wait and log have their own wrappers). */
@@ -267,6 +266,8 @@ export function createBrowserApi(
   cwd: string,
   shots: Screenshot[],
   videos: Video[] = [],
+  signal: AbortSignal = new AbortController().signal,
+  runSignal = signal,
 ): BrowserHost {
   const outDir = path.join(cwd, ".gg", "browser");
   const saveShot = async (data: Buffer, kind = "shot"): Promise<string> => {
@@ -657,17 +658,13 @@ export function createBrowserApi(
       if (m.recording)
         return `Already recording (started ${Math.round((Date.now() - m.recording.startedAt) / 1000)} s ago).`;
       const o = obj(opts);
-      const p = await m.page();
-      const rec = new Recording(path.join(outDir, `rec-${Date.now()}`));
-      await rec.init();
+      const rec = await m.startRecording(outDir, runSignal);
       const title = str(o.title);
       if (title)
         rec.intro = {
           title,
           lines: Array.isArray(o.steps) ? o.steps.map(String).slice(0, 6) : undefined,
         };
-      m.recording = rec;
-      rec.follow(await m.capture(p));
       return "Recording. Use note(text) for captions, then stop().";
     },
 
@@ -679,11 +676,10 @@ export function createBrowserApi(
     },
 
     async stop(opts) {
-      const rec = m.recording;
+      const rec = m.takeRecording();
       if (!rec) return "Not recording.";
-      m.recording = undefined;
-      await rec.stop();
       try {
+        await rec.stop();
         if (!rec.frames.length) throw new Error("The recording captured no frames.");
         const o = obj(opts);
         const verdict = str(o.verdict);
@@ -722,7 +718,7 @@ export function createBrowserApi(
         const notes = rec.events.filter((e) => e.kind === "note").length;
         return `Saved video ${out.path} (${(out.durationMs / 1000).toFixed(1)} s, ${notes} caption(s); poster ${out.poster})`;
       } finally {
-        await rm(rec.dir, { recursive: true, force: true }).catch(() => {});
+        await rec.dispose();
       }
     },
 
@@ -736,7 +732,9 @@ export function createBrowserApi(
     },
 
     async problems() {
+      const { console: logs, network } = m.evicted;
       return {
+        ...(logs || network ? { evicted: { console: logs, network } } : {}),
         console: m.console
           .filter((c) => c.level === "error" || c.level === "pageerror")
           .map((c) => `[${c.level}] ${c.text}${c.where ? ` (${c.where})` : ""}`),
@@ -759,6 +757,9 @@ export function createBrowserApi(
         .map(
           (n) => `#${n.id} ${n.method} ${shortUrl(n.url)} → ${n.failure ?? n.status} (${n.ms} ms)`,
         );
+      if (m.omittedPending)
+        lines.unshift(`${m.omittedPending} earlier pending requests not shown.`);
+      if (m.evicted.network) lines.unshift(`${m.evicted.network} earlier requests evicted.`);
       const now = performance.now();
       for (const [r, t0] of m.pending)
         if ((!filter || r.url().includes(filter)) && (all || now - t0 > SLOW_REQUEST_MS))
@@ -774,6 +775,15 @@ export function createBrowserApi(
 
     async request(id) {
       const n = m.network.find((r) => r.id === num(id));
+      const requestId = num(id);
+      if (
+        !n &&
+        requestId !== undefined &&
+        Number.isInteger(requestId) &&
+        requestId > 0 &&
+        requestId <= m.evicted.network
+      )
+        return `Request #${requestId} was evicted.`;
       if (!n) return `No request #${String(id)}.`;
       const out = [
         `#${n.id} ${n.method} ${n.url} → ${n.failure ?? n.status} (${n.ms} ms, ${n.type})`,
@@ -831,10 +841,12 @@ export function createBrowserApi(
   return async (name, args) => {
     const fn = Object.hasOwn(api, name) ? api[name] : undefined;
     if (!fn) throw new Error(`Unknown browser function ${name}.`);
+    // Only the sandbox owns a lease: an abandoned page evaluation may never settle.
     if (!READ_ONLY_CALLS.has(name) && (await m.owner()) === "human")
       throw new Error(
         "The user has taken over the browser. Wait until they give it back, then call again.",
       );
+    signal.throwIfAborted();
     return fn(...args);
   };
 }

@@ -24,6 +24,11 @@ pnpm --filter gg-app test     # vitest
 pnpm --filter gg-app lint
 ```
 
+Development builds keep line tables for backtrace locations and use incremental compilation.
+For full debugger symbols, prefix the dev command with `CARGO_PROFILE_DEV_DEBUG=2`.
+For a smaller build at the cost of slower edits, use `CARGO_INCREMENTAL=0` (`1` forces it on).
+These overrides affect that invocation only. Changing profiles does not remove earlier build output.
+
 ## Architecture
 
 Each window runs its **own** Node agent sidecar pointed at its **own** project folder.

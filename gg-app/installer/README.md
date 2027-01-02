@@ -1,11 +1,15 @@
 # Installer artwork
 
-The macOS disk image and both Windows wizards use Yaa’s wave from
-`src/assets/yaa.webp` and the blue Softie face from `icon-art.png`. The PNGs
-are 2× source renders. Tauri ships the checked-in files under `out/`, so
-regenerate and check in both sets after an artwork change.
+The macOS disk image and both Windows wizards render the workspace’s default
+wallpaper from `appearance.ts` with the real `App.css` and `Studio.css` layers.
+Finder uses the light scene for its labels; Windows uses the dark scene only
+in the artwork regions. Yaa’s wave comes from `src/assets/yaa.webp` and the
+blue Softie face from `icon-art.png`. The PNGs are 2× source renders. Tauri
+ships the checked-in files under `out/`, so regenerate and check in both sets
+after a wallpaper or artwork change.
 
-From the repo root, with Playwright Chromium available:
+From the repo root, with Playwright Chromium available (the first two commands
+are only needed when Yaa or the app icon changes):
 
 ```sh
 node_modules/.bin/tsx gg-app/scripts/build-yaa.mjs

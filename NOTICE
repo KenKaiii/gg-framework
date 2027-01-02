@@ -58,6 +58,10 @@ under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). For titles,
 sources and edits see gg-app/public/backgrounds/credits.txt or Settings > About
 > Credits > Background credits in the desktop app.
 
+The live ASCII wallpapers are rendered from Handsher's ASCII Wallpapers
+(https://github.com/Handsher/ascii-wallpapers), Copyright (c) 2026 Handsher,
+under the MIT License (gg-app/public/backgrounds/ASCII-LICENSE.txt).
+
 The desktop app bundles Cascadia Code, Copyright (c) 2019 - Present, Microsoft
 Corporation, with Reserved Font Name Cascadia Code, under the SIL Open Font
 License 1.1 (gg-app/src/assets/fonts/cascadia-code/LICENSE.txt).

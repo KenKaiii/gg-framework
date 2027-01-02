@@ -21,6 +21,14 @@ describe("Studio window", () => {
     expect(ruleBody(studioCss, ".srow:has(.srow-caption)")).toBeUndefined();
   });
 
+  it("keeps sidebar alerts distinct from project tints and neutral activity", () => {
+    const attention = '.srow-mark:is([data-status="ask"], [data-status="plan"])';
+    expect(ruleBody(studioCss, attention)).toContain("var(--status-attention)");
+    expect(ruleBody(studioCss, '.srow-mark[data-status="bad"]')).toContain("var(--status-failed)");
+    expect(ruleBody(studioCss, '.srow-mark[data-status="limited"]')).toContain("var(--warning)");
+    expect(ruleBody(studioCss, ".srow-mark")).toContain("color: var(--status-ink, inherit)");
+  });
+
   it("aligns MCP errors with the server name and wraps long diagnostics", () => {
     const notes = ruleBody(studioCss, ".mcp-notes");
     expect(notes).toContain("flex-direction: column");
@@ -229,6 +237,11 @@ describe("Studio window", () => {
     expect(ruleBody(appCss, ".img-grid") ?? "").toMatch(/align-items:\s*flex-start/);
   });
 
+  it("keeps the markdown image card's outline on its picture as the chat narrows", () => {
+    expect(ruleBody(studioCss, ".markdown .md-img")).toContain("max-width: min(100%, 420px)");
+    expect(ruleBody(studioCss, ".markdown .md-img .img-thumb")).toContain("max-width: 100%");
+  });
+
   it("leaves transparent corners unframed on sent and received images", () => {
     for (const selector of [".user-img", ".img-card"]) {
       expect(ruleBody(studioCss, selector)).toContain("border: 0;");
@@ -336,6 +349,16 @@ describe("Studio window", () => {
     const scroll = ruleBody(studioCss, ".studio-win[data-overlay-head] .cs-scroll");
     expect(scroll).toContain("padding-top: var(--settings-top)");
     expect(scroll).toContain("scroll-padding-top: calc(var(--settings-top) + var(--space-4))");
+  });
+
+  it("shares the AI Providers switch across Settings without page-specific overrides", () => {
+    const toggle = ".settings-screen .cs-col .toggle";
+    const on = `${toggle}[aria-checked="true"]`;
+    expect(ruleBody(studioCss, toggle)).toContain("width: 42px");
+    expect(ruleBody(studioCss, `${toggle}::before`)).toContain("border: 1px solid currentColor");
+    expect(ruleBody(studioCss, on)).toContain("background: var(--provider-accent)");
+    expect(ruleBody(studioCss, `${on}::after`)).toContain("transform: translateX(16px)");
+    expect(studioCss).not.toMatch(/\.providers-list[^{]*\.toggle/);
   });
 
   it("anchors Settings text, scroll gutters and header while each page loads", () => {
@@ -506,6 +529,7 @@ describe("Studio window", () => {
     const fill = ruleBody(studioCss, ":root[data-wallpaper]")?.match(
       /--scene-panel: ([^;]+);/,
     )?.[1];
+    expect(fill).toContain("ellipse var(--scene-radius, 125%)");
     expect(fill).toContain("var(--scene-rail)");
     expect(fill).toContain("var(--scene-foot)");
     expect(fill).not.toMatch(/wallpaper|transparent/);

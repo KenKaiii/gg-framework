@@ -8,6 +8,8 @@
     "core:window:allow-start-dragging",
     "core:window:allow-close",
     "core:window:allow-set-theme",
+    "core:window:allow-set-background-color",
+    "core:webview:allow-set-webview-background-color",
     "opener:default",
     "log:default",
     "dialog:default",

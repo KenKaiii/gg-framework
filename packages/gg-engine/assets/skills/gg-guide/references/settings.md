@@ -21,7 +21,7 @@ Settings is where you set up GG Coder: how it looks, sounds and behaves, your pr
   - **Agent**: **AI Providers**, **MCP**
   - **GG Coder**: **About**
 - Click a page to open it, or use the Up and Down arrow keys to move through the list. In the search field, Enter opens the first match.
-- Each page has a title and a one-line subtitle, then one column of titled sections. Each row has its name and a short description on the left and its control on the right. AI Providers also has a refresh button beside the title.
+- Each page has a title and a one-line subtitle, then one column of titled sections. Each row has its name and a short description on the left and its control on the right. Switches are violet with the slider on the right when on, and grey with the slider on the left when off. AI Providers also has a refresh button beside the title.
 - In a narrow window the list shows as a row of tabs above the page instead. Move between them with Left and Right. The Customize button moves below its description when space is tight.
 - Click **Back** (the arrow at the top of the list) to return to where you were, or use any button on the icon rail. Home then re-checks your folder and providers.
 - Settings has no sidebar toggle; its list always shows.
@@ -33,14 +33,16 @@ General opens first. Changes save right away except in the backgrounds and theme
 
 ### Window
 
-- **Backgrounds and themes** → **Customize** opens the preview next to the button. You can also open it from the rail’s picture button. Browse Scenes, Pixel, Worlds or Paintings under **Backgrounds**. Wallpaper previews fade between choices unless your system requests reduced motion. Switching between light and dark changes the wallpaper tint and text together. The wallpaper softens behind the thread as the reading column changes width. Pick Onyx in Scenes to return to the dark default wallpaper without changing your palette. The play/pause key controls slow movement, except on still paintings or when reduced motion is on.
+- **Backgrounds and themes** → **Customize** opens the preview next to the button. You can also open it from the rail’s picture button. Browse Scenes, Live, Pixel, Worlds or Paintings under **Backgrounds**. Live has silent animated ASCII scenes. Sunbreak and Lotus Rain are in Scenes; Stargaze and Dusk are in Worlds. Use **Shuffle backgrounds** (the circular arrow) to try another wallpaper from the current collection. Wallpaper previews fade between choices unless your system requests reduced motion. Switching between light and dark changes the wallpaper tint and text together. The wallpaper softens behind the thread as the reading column changes width. Pick Onyx in Scenes to return to the dark default wallpaper without changing your palette. The play/pause key controls movement, except on still paintings or when reduced motion is on. Movement pauses after a minute without input and when the window loses focus or is hidden.
 - In **Themes**, pick **Dark** (the default), **Light** or **Auto** to follow your computer. Each preset is named for its wallpaper and selects a matching palette. Pick a color swatch below it to change just the palette. Tables, code highlighting, charts and Git diffs follow the palette as you preview it. Scroll for more colors. Click **Apply** or click outside the picker (including another mode) to save your choices for every window on this computer. **Cancel** or Escape discards the preview. **Restore defaults** previews Cinder in Dark with the Onyx wallpaper; click **Apply** to keep it.
 
 ### Effects
 
 - **Sound**: a switch for all of the app's sound effects, including a low, soft click for buttons and sessions, a warm chord when GG finishes a turn, and a pick-up, a light tick for each place passed and a soft set-down when you drag a section, project, pinned row or Play channel into a new place. It is on by default. Turning it back on plays a click to confirm.
 - **Home animation**: turns motion on or off for Yaa and the heading on GG Home. It is on by default.
-- Both choices are kept on this computer and last after a restart.
+- **Session finished**, **Questions and plans** and **Errors** have separate switches and a **Preview** button. Sounds work for background sessions independently of desktop banners.
+- **Notifications**: choose **Away** (default, when another app is in front), **Other sessions** (unless you're in that session), or **Always** under **Show banners**. Click a banner to open the session. A group opens the first one listed. Turn on **Reply previews** to show the beginning of a reply instead of just its status, including on the lock screen.
+- These choices are kept on this computer and last after a restart.
 
 ### Power
 

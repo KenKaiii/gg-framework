@@ -11,10 +11,12 @@ import {
   canAnimate,
   currentAppearance,
   DEFAULT_LOOK,
+  localPreviewCredit,
   PALETTES,
   previewAppearance,
   saveAppearance,
   wallpaperImage,
+  wallpaperLabel,
   type Category,
   type Palette,
   type Wallpaper,
@@ -27,6 +29,7 @@ import {
 } from "./color-scheme";
 import { ShowAppearanceContext } from "./AppearanceButton";
 import { Icon } from "./Icon";
+import { WallpaperMotion } from "./WallpaperMotion";
 import { Modal } from "./Modal";
 import { exitModal } from "./modal-exit";
 import { ModalDismissButton } from "./modal-embed";
@@ -70,19 +73,6 @@ function collectionOf(wallpaper: Wallpaper): Category {
 function revealSelection(button: HTMLButtonElement | null): void {
   button?.scrollIntoView?.({ block: "nearest" });
 }
-
-const wallpaperNames: Partial<Record<Wallpaper, string>> = {
-  highlands: "Inlet",
-  tuscany: "Goldfields",
-  glacier: "Dusk",
-  "night-shift": "Café",
-  ridge: "Sunset",
-  highway: "Hillside",
-  crossing: "Beacon",
-  harbor: "Orchard",
-  island: "Tivoli",
-  garden: "Lake Nemi",
-};
 
 function label(id: string): string {
   return id.charAt(0).toUpperCase() + id.slice(1).replace("-", " ");
@@ -133,6 +123,7 @@ export function AppearanceProvider({
   );
   return (
     <ShowAppearanceContext.Provider value={show}>
+      <WallpaperMotion />
       {children}
       {picker && <AppearancePicker anchor={picker.anchor} onClose={() => setPicker(null)} />}
     </ShowAppearanceContext.Provider>
@@ -265,7 +256,7 @@ function AppearancePicker({
                   data-preview={wallpaper}
                   style={{ backgroundImage: wallpaperImage(wallpaper, true) }}
                 />
-                {wallpaperNames[wallpaper] ?? label(wallpaper)}
+                {wallpaperLabel(wallpaper)}
               </button>
             ))}
           </div>
@@ -304,6 +295,7 @@ function AppearancePicker({
               <button
                 key={id}
                 type="button"
+                title={localPreviewCredit(id)}
                 aria-pressed={look.wallpaper === id}
                 onClick={() => setLook({ ...look, wallpaper: id })}
               >
@@ -316,7 +308,7 @@ function AppearancePicker({
                   {canAnimate(id) && look.motion && <Icon name="play" size={9} />}
                   {look.wallpaper === id && <Icon name="check" size={11} />}
                 </span>
-                {wallpaperNames[id] ?? label(id)}
+                {wallpaperLabel(id)}
               </button>
             ))}
           </div>
@@ -333,6 +325,20 @@ function AppearancePicker({
           <Icon name="restore" />
           Restore defaults
         </Pill>
+        {!themes && (
+          <Pill
+            className="look-shuffle"
+            aria-label="Shuffle backgrounds"
+            title={`Shuffle ${category}`}
+            onClick={() => {
+              const choices = BACKGROUNDS[category].filter((id) => id !== look.wallpaper);
+              const wallpaper = choices[Math.floor(Math.random() * choices.length)];
+              if (wallpaper) setLook({ ...look, wallpaper });
+            }}
+          >
+            <Icon name="reload" size={14} />
+          </Pill>
+        )}
         {moving && !themes && (
           <Pill
             className="look-motion"

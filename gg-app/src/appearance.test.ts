@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from "vitest";
-import { BACKGROUNDS, DEFAULT_LOOK, readAppearance, wallpaperImage } from "./appearance";
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  BACKGROUNDS,
+  DEFAULT_LOOK,
+  installWindowBacking,
+  readAppearance,
+  wallpaperImage,
+} from "./appearance";
 
 afterEach(() => localStorage.clear());
 
@@ -55,5 +61,44 @@ it("ships a local image and thumbnail for every artwork", () => {
       expect(asset).toBe(`/backgrounds/${thumb ? "thumbs/" : ""}${id}.webp`);
       expect(Object.keys(files)).toContain(`../public${asset}`);
     }
+  }
+});
+
+it("paints the native backing on theme and palette changes, not on each resize", async () => {
+  const root = document.documentElement;
+  const paint = vi.fn(async (_color: string) => {});
+  root.style.setProperty("--window-backing", "#06080d");
+  const stop = installWindowBacking(paint);
+  try {
+    root.dataset.resizing = "";
+    await Promise.resolve();
+    expect(paint).toHaveBeenCalledExactlyOnceWith("#06080d");
+    root.style.setProperty("--window-backing", "#fafbfe");
+    root.dataset.theme = "light";
+    await Promise.resolve();
+    expect(paint).toHaveBeenLastCalledWith("#fafbfe");
+    root.style.setProperty("--window-backing", "#deecda");
+    root.dataset.palette = "Forest";
+    await Promise.resolve();
+    expect(paint).toHaveBeenLastCalledWith("#deecda");
+    expect(paint).toHaveBeenCalledTimes(3);
+  } finally {
+    stop();
+    root.style.removeProperty("--window-backing");
+    delete root.dataset.resizing;
+    delete root.dataset.theme;
+    delete root.dataset.palette;
+  }
+});
+
+it("only ships the eight licensed loops and won't restore local previews in a release", () => {
+  const clips = Object.keys(import.meta.glob("../public/backgrounds/*.mp4", { query: "?url" }));
+  expect(BACKGROUNDS.Live).toHaveLength(8);
+  expect(clips.sort()).toEqual(
+    BACKGROUNDS.Live.map((id) => `../public/backgrounds/${id}.mp4`).sort(),
+  );
+  for (const wallpaper of ["coffee-shop", "forest-of-light", "lotus-pond"]) {
+    localStorage.setItem("gg.appearance", JSON.stringify({ wallpaper, palette: "Nord" }));
+    expect(readAppearance()).toEqual({ ...DEFAULT_LOOK, palette: "Nord" });
   }
 });

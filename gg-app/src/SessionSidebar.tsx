@@ -136,7 +136,7 @@ export function shortWhen(when: string): string {
   return w.replace(/ ago$/, "");
 }
 
-/** Statuses whose word shows on the row, not only the mark: it's working or waiting on you. */
+// These states keep their label in place of the time, even on compact rows.
 const SHOWN_WORD: ReadonlySet<SidebarSession["status"]> = new Set([
   "run",
   "ask",
@@ -150,6 +150,7 @@ const RowDetails = memo(function RowDetails({
   caption,
   recent,
   project,
+  projectPath,
   branch,
   recorded,
   open,
@@ -162,6 +163,7 @@ const RowDetails = memo(function RowDetails({
   caption?: string;
   recent: boolean;
   project?: string;
+  projectPath?: string;
   branch?: string;
   recorded: boolean;
   open: boolean;
@@ -170,6 +172,7 @@ const RowDetails = memo(function RowDetails({
   status: SidebarSession["status"];
   showWord: boolean;
 }) {
+  const textOnly = status === "ok" || status === "stop";
   return (
     <>
       <span className="t trunc">
@@ -186,7 +189,18 @@ const RowDetails = memo(function RowDetails({
       <span className="srow-end">
         {(recent || branch) && (
           <span className="srow-location" aria-hidden="true">
-            {recent && <span className="srow-project trunc">{project}</span>}
+            {recent && projectPath !== undefined && (
+              <span
+                className="srow-project trunc"
+                style={
+                  {
+                    "--project-tint": `var(--play-${dotLookFor(projectPath).tint})`,
+                  } as React.CSSProperties
+                }
+              >
+                {project}
+              </span>
+            )}
             {branch && (
               <span
                 className="srow-branch"
@@ -210,10 +224,14 @@ const RowDetails = memo(function RowDetails({
           align="end"
         >
           {marked || !time ? (
-            <span className="srow-mark" title={marked ? STATUS_LONG[status] : undefined}>
-              <StatusGlyph status={status} size={10} />
-              {showWord && (
-                <span className="srow-status" data-status={status} aria-hidden="true">
+            <span
+              className="srow-mark"
+              data-status={status}
+              title={marked ? STATUS_LONG[status] : undefined}
+            >
+              {!textOnly && <StatusGlyph status={status} size={10} />}
+              {(textOnly || showWord) && (
+                <span className="srow-status" aria-hidden="true">
                   {STATUS_WORD[status]}
                 </span>
               )}
@@ -323,6 +341,7 @@ function SessionRow({
         caption={caption}
         recent={recent}
         project={lead?.name}
+        projectPath={lead?.path}
         branch={branch}
         recorded={!session.branch}
         open={!!session.windowLabel}
@@ -1626,7 +1645,14 @@ export const SessionSidebar = memo(function SessionSidebar({
           loading && home.length === 0 ? (
             <RowsSkeleton className="side-skeleton" rows={4} label="Loading sessions…" />
           ) : home.length === 0 ? (
-            <p className="side-note">{query ? "Nothing matches." : "No sessions yet."}</p>
+            query ? (
+              <p className="side-note">Nothing matches.</p>
+            ) : (
+              <button type="button" className="side-row" onClick={onAddProject}>
+                <Icon name="folder" />
+                Open a project
+              </button>
+            )
           ) : (
             inOrder(
               home.map(({ mode, label, rows }) => {

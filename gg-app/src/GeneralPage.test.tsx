@@ -116,3 +116,21 @@ describe("GeneralPage › Updates", () => {
     expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
   });
 });
+
+it("keeps reply text private by default and lets timing and sounds change independently", async () => {
+  await renderPage();
+  const preview = screen.getByRole("switch", { name: "Reply previews" });
+  expect(preview.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByRole("radio", { name: "Away" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByRole("radio", { name: "Other sessions" }));
+  expect(localStorage.getItem("gg.notifications.timing")).toBe("other");
+  fireEvent.click(screen.getByRole("switch", { name: "Questions and plans" }));
+  expect(
+    screen.getByRole("button", { name: "Preview questions and plans" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(
+    screen.getByRole("switch", { name: "Session finished" }).getAttribute("aria-checked"),
+  ).toBe("true");
+  fireEvent.click(preview);
+  expect(localStorage.getItem("gg.notifications.previews")).toBe("1");
+});

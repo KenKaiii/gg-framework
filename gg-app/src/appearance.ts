@@ -1,9 +1,28 @@
 import { prefersReducedMotion } from "./transcript-motion";
 
+// Personal previews live outside public/ and are never imported into a build.
+// The installer also imports this module directly in Node, without Vite.
+const dev = import.meta.env?.DEV;
+const previewCredits =
+  dev && import.meta.env.MODE !== "test"
+    ? import.meta.glob<string>("../dev/wallpapers.local/*.txt", {
+        eager: true,
+        query: "?raw",
+        import: "default",
+      })
+    : {};
+const localScenes = dev
+  ? (["coffee-shop", "forest-of-light", "lotus-pond"] as const).filter(
+      (id) => previewCredits[`../dev/wallpapers.local/${id}.txt`],
+    )
+  : [];
+
 export const BACKGROUNDS = {
   Scenes: [
     "onyx",
     "waves",
+    "sunbreak",
+    "lotus-rain",
     "glade",
     "meadow",
     "village",
@@ -12,18 +31,38 @@ export const BACKGROUNDS = {
     "milky-way",
     "canopy",
     "tuscany",
+  ],
+  Live: [
+    ...localScenes,
+    "koi-pond",
+    "honu-lagoon",
+    "cloud-drift",
+    "jellyfish",
+    "paper-boats",
+    "moonlit",
+    "fireflies",
+    "claude-code",
+  ],
+  Pixel: ["skyline", "night-shift", "grove", "ridge", "cabin", "dunes", "aurora", "highway"],
+  Worlds: [
+    "crossing",
+    "storm",
+    "sanctuary",
+    "harbor",
+    "mist",
+    "hollow",
+    "atlantis",
+    "moonrise",
     "stargaze",
     "glacier",
   ],
-  Pixel: ["skyline", "night-shift", "grove", "ridge", "cabin", "dunes", "aurora", "highway"],
-  Worlds: ["crossing", "storm", "sanctuary", "harbor", "mist", "hollow", "atlantis", "moonrise"],
   Paintings: ["cypresses", "wave", "oxbow", "terrace", "ford", "island", "river", "garden"],
 } as const;
 
 export type Category = keyof typeof BACKGROUNDS;
 export type Wallpaper = (typeof BACKGROUNDS)[Category][number];
 
-// Window, panel and live ink, in dark and light. Studio keeps the native glass.
+// Window, panel and live ink, in dark and light. Studio keeps the default surface tokens.
 export const PALETTES = {
   Studio: ["#16171c", "#27282b", "#ff7a59", "#e9ecef", "#f3f5f6", "#b23a1c"],
   Graphite: ["#111018", "#22202d", "#bc9df7", "#ede9f5", "#fbf9ff", "#67419f"],
@@ -69,9 +108,46 @@ export function readAppearance(): Appearance {
   }
 }
 
+const wallpaperNames: Partial<Record<Wallpaper, string>> = {
+  ...(dev && {
+    "coffee-shop": "Coffee Shop",
+    "forest-of-light": "Forest of Light",
+    "lotus-pond": "Lotus Pond",
+  }),
+  "koi-pond": "Koi Pond",
+  "honu-lagoon": "Honu Lagoon",
+  "cloud-drift": "Cloud Drift",
+  "paper-boats": "Paper Boats",
+  "claude-code": "Claude Code",
+  "lotus-rain": "Lotus Rain",
+  highlands: "Inlet",
+  tuscany: "Goldfields",
+  glacier: "Dusk",
+  "night-shift": "Café",
+  ridge: "Sunset",
+  highway: "Hillside",
+  crossing: "Beacon",
+  harbor: "Orchard",
+  island: "Tivoli",
+  garden: "Lake Nemi",
+};
+
+export function wallpaperLabel(id: Wallpaper): string {
+  return wallpaperNames[id] ?? id.charAt(0).toUpperCase() + id.slice(1).replace("-", " ");
+}
+
+export function localPreviewCredit(id: Wallpaper): string | undefined {
+  return dev ? previewCredits[`../dev/wallpapers.local/${id}.txt`] : undefined;
+}
+
+function artworkPath(id: Wallpaper, thumbnail = false): string {
+  const directory = dev && localPreviewCredit(id) ? "/dev/wallpapers.local" : "/backgrounds";
+  return `${directory}/${thumbnail ? "thumbs/" : ""}${id}`;
+}
+
 export function wallpaperImage(id: Wallpaper, thumbnail = false): string {
   if (id === "onyx" || id === "waves") return `var(--${id})`;
-  return `url("/backgrounds/${thumbnail ? "thumbs/" : ""}${id}.webp")`;
+  return `url("${artworkPath(id, thumbnail)}.webp")`;
 }
 
 export function canAnimate(id: Wallpaper): boolean {
@@ -111,7 +187,7 @@ function paint(look: Appearance): void {
   ) {
     const image = new Image();
     pending = image;
-    image.src = `/backgrounds/${wallpaper}.webp`;
+    image.src = `${artworkPath(wallpaper)}.webp`;
     void image.decode().then(
       () => {
         if (pending !== image) return;
@@ -141,9 +217,32 @@ function paintReady({ palette, wallpaper, motion }: Appearance): void {
   });
   dataset.wallpaper = wallpaper;
   style.setProperty("--wallpaper", wallpaperImage(wallpaper));
-  if (motion && canAnimate(wallpaper)) {
-    dataset.drift = "";
-  } else delete dataset.drift;
+  const live = BACKGROUNDS.Live.some((id) => id === wallpaper);
+  if (motion && !live && canAnimate(wallpaper)) dataset.drift = "";
+  else delete dataset.drift;
+  if (motion && live) dataset.live = wallpaper;
+  else delete dataset.live;
+  for (const notify of motionListeners) notify();
+}
+
+const motionListeners = new Set<() => void>();
+
+export function subscribeWallpaperMotion(notify: () => void): () => void {
+  motionListeners.add(notify);
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  reduced?.addEventListener?.("change", notify);
+  return () => {
+    motionListeners.delete(notify);
+    reduced?.removeEventListener?.("change", notify);
+  };
+}
+
+export function readWallpaperMotion(): string | null {
+  if (prefersReducedMotion()) return null;
+  const { live, drift } = document.documentElement.dataset;
+  if (drift !== undefined) return "drift";
+  const id = BACKGROUNDS.Live.find((item) => item === live);
+  return id ? `${artworkPath(id)}.mp4` : null;
 }
 
 let saved: Appearance | undefined;
@@ -151,6 +250,24 @@ let previewing = false;
 
 export function currentAppearance(): Appearance {
   return saved ?? readAppearance();
+}
+
+// The window can grow before the webview has painted its next frame.
+export function installWindowBacking(paint: (color: string) => Promise<void>): () => void {
+  const root = document.documentElement;
+  let last: string | undefined;
+  const sync = () => {
+    const color = getComputedStyle(root).getPropertyValue("--window-backing").trim();
+    if (!color || color === last) return;
+    last = color;
+    void paint(color).catch(() => {
+      if (last === color) last = undefined;
+    });
+  };
+  sync();
+  const observer = new MutationObserver(sync);
+  observer.observe(root, { attributeFilter: ["data-theme", "data-palette"] });
+  return () => observer.disconnect();
 }
 
 export function installAppearance(): () => void {

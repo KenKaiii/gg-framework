@@ -263,6 +263,7 @@ const COVERAGE: Record<string, string> = {
   GeneralPage: "settings.md",
   AppearanceButton: "getting-started.md",
   AppearancePicker: "settings.md",
+  WallpaperMotion: "settings.md",
   RemotePage: "settings.md",
   PhoneSection: "settings.md",
   McpPage: "settings.md",

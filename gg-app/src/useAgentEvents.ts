@@ -1385,7 +1385,9 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             // The agent couldn't continue: the error cue, not "done". A cancel
             // takes the branch above and stays silent.
             if (runErrored) playSound("error");
-            else if (d.unverified !== true) playSound("done");
+            // A submitted plan gets the input cue when it actually reaches the user.
+            else if (d.unverified !== true && planReviewContentRef.current === null)
+              playSound("done");
             // A run may have created/removed `.gg/commands/*.md` (e.g.
             // /setup-commit writing commit.md). Refresh so the top-right
             // commit button flips /setup-commit → /commit without a restart.

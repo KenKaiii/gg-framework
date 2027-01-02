@@ -102,6 +102,7 @@ export interface ScriptOutcome {
   /** Set when the script returned something other than undefined. */
   result?: { value: unknown };
   error?: string;
+  timedOut?: boolean;
 }
 
 export interface RunScriptOptions {
@@ -136,7 +137,7 @@ export function runBrowserScript(
       resolve({ logs, ...outcome });
     };
     const timer = setTimeout(
-      () => finish({ error: `Script stopped after ${opts.timeoutMs / 1000} s.` }),
+      () => finish({ timedOut: true, error: `Script stopped after ${opts.timeoutMs / 1000} s.` }),
       opts.timeoutMs,
     );
     const onAbort = (): void => finish({ error: "Script aborted." });
@@ -147,6 +148,7 @@ export function runBrowserScript(
     opts.signal?.addEventListener("abort", onAbort, { once: true });
 
     worker.on("message", (m: { kind: string; id: number; name: string; json: string }) => {
+      if (settled) return;
       if (m.kind === "log") {
         logs.push(m.json);
         return;

@@ -842,6 +842,44 @@ describe("the side panel and session list", () => {
     expect(thread.hasAttribute("inert")).toBe(false);
   });
 
+  it("switches out of the split in the same resize delivery that gives the panel full width", () => {
+    let resize!: () => void;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe(element: Element) {
+          if (element.matches(".wbody")) resize = this.callback;
+        }
+        disconnect() {}
+      },
+    );
+    const room = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+    const view = props({ aside: <div>Git</div>, asideOpen: true });
+    function Window() {
+      const shell = useShell();
+      return (
+        <AppShell
+          {...view}
+          asideOverlay={shell.asideOverlay}
+          onAsideOverlay={shell.setAsideOverlay}
+        />
+      );
+    }
+    render(<Window />);
+    const slot = document.querySelector<HTMLElement>(".studio-aside")!;
+    act(() => {
+      room.mockReturnValue(859);
+      resize();
+      expect(slot.style.getPropertyValue("--aside-w")).toBe("859px");
+      expect(slot.hasAttribute("data-overlay")).toBe(true);
+      room.mockReturnValue(860);
+      resize();
+      expect(slot.style.getPropertyValue("--aside-w")).toBe("440px");
+      expect(slot.hasAttribute("data-overlay")).toBe(false);
+    });
+  });
+
   it("hands off a covering panel without observing or resizing the title on each frame", () => {
     const observed = new Set<Element>();
     vi.stubGlobal(
@@ -1272,24 +1310,25 @@ describe("AppShell's moves", () => {
       .spyOn(aside, "getBoundingClientRect")
       .mockReturnValue(new DOMRect(1600, 0, 0, 900));
     vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(1100, 0, 500, 900));
+    const frame = win().querySelector<HTMLElement>(".transcript-frame")!;
+    const thread = (frame.animate = vi.fn(frame.animate.bind(frame)));
     const clip = (aside.animate = vi.fn(aside.animate.bind(aside)));
     const tools = (panel.animate = vi.fn(panel.animate.bind(panel)));
     rerender(<AppShell {...view} asideOpen />);
     expect(win().dataset.shellSplit).toBe("slide");
     expect(clip.mock.calls[0]?.[0]).toEqual([
-      { transform: "translateX(500px)", opacity: 0 },
-      { transform: "translateX(0px)", opacity: 1 },
+      { width: "0px", opacity: 0 },
+      { width: "500px", opacity: 1 },
     ]);
-    expect(tools.mock.calls[0]?.[0]).toEqual([
-      { transform: "translateX(-500px)" },
-      { transform: "translateX(0px)" },
-    ]);
-    edge.mockReturnValue(new DOMRect(1400, 0, 500, 900));
+    expect(tools).not.toHaveBeenCalled();
+    edge.mockReturnValue(new DOMRect(1400, 0, 200, 900));
     rerender(<AppShell {...view} />);
     expect(clip.mock.calls[clip.mock.calls.length - 1]?.[0]).toEqual([
-      { transform: "translateX(300px)", opacity: 0.4 },
-      { transform: "translateX(500px)", opacity: 0 },
+      { width: "200px", opacity: 0.4 },
+      { width: "0px", opacity: 0 },
     ]);
+    expect(tools).not.toHaveBeenCalled();
+    expect(thread).not.toHaveBeenCalled();
     finish();
     expect(win().hasAttribute("data-shell-split")).toBe(false);
     // At 90% zoom WebKit rounds even an identical assignment down a pixel.

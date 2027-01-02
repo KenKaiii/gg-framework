@@ -2,7 +2,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StructuredToolResult, ToolContext } from "@kenkaiiii/gg-agent";
@@ -208,6 +208,61 @@ describe.skipIf(noBrowser)("browser visual capture", { timeout: 90_000 }, () => 
     await rm(cwd, { recursive: true, force: true });
   });
 
+  it("pauses only infinite local CSS, leaving timers, sign-in requests and tool wakeups working", async () => {
+    const browser = new BrowserManager({ idlePauseMs: 150 });
+    try {
+      const page = await browser.page();
+      await page.goto(url);
+      await page.addStyleTag({
+        content: "@keyframes pulse {to{opacity:.5}} h1{animation:pulse .5s infinite}",
+      });
+      const state = () => page.evaluate(() => document.getAnimations()[0]?.playState);
+      await page.waitForFunction(() => document.getAnimations()[0]?.playState === "paused", null, {
+        timeout: 5000,
+      });
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              document.cookie = "session=local";
+              resolve();
+            }, 40),
+          ),
+      );
+      expect(await state()).toBe("paused");
+      const out = text(
+        await createBrowserTool(cwd, browser).execute(
+          {
+            code: `return await evaluate(() => [document.getAnimations()[0].playState, document.cookie]);`,
+          },
+          ctx(),
+        ),
+      );
+      expect(out).toContain("running");
+      expect(out).toContain("session=local");
+      await page.evaluate(() => {
+        document.body.appendChild(document.createElement("form"));
+      });
+      await page.waitForTimeout(350);
+      expect(await state()).toBe("running");
+    } finally {
+      await browser.shutdown();
+    }
+  });
+
+  it("cancels a recording between calls and drains its scratch files on shutdown", async () => {
+    const ac = new AbortController();
+    await tool().execute(
+      { code: `await open(${JSON.stringify(url)}); await record();` },
+      ctx(ac.signal),
+    );
+    const dir = manager.recording!.dir;
+    ac.abort();
+    await manager.shutdown();
+    expect(existsSync(dir)).toBe(false);
+    expect(manager.recording).toBeUndefined();
+  });
+
   it("records a captioned flow into a video carried in details.videos", async () => {
     const r = (await tool().execute(
       {
@@ -229,6 +284,9 @@ return await stop({ verdict: "pass", title: "Counter works" });`,
     expect(existsSync(videos[0]!.path)).toBe(true);
     expect(existsSync(videos[0]!.poster)).toBe(true);
     expect(videos[0]!.durationMs).toBeGreaterThan(4000);
+    expect(
+      (await readdir(path.dirname(videos[0]!.path))).filter((n) => n.startsWith("rec-")),
+    ).toEqual([]);
     expect(manager.recording).toBeUndefined();
   });
 

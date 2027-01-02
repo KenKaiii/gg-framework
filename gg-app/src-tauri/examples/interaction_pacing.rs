@@ -21,24 +21,13 @@ fn main() {
                     .on_navigation(move |next| next == &url)
                     .inner_size(width, 900.0)
                     .center()
-                    .background_color(tauri::window::Color(39, 40, 43, 255));
+                    .background_color(tauri::window::Color(6, 8, 13, 255));
             // Match windows.rs without linking the app's daemon or command handlers.
             #[cfg(target_os = "macos")]
-            let builder = {
-                use tauri::window::{Effect, EffectState, EffectsBuilder};
-                builder
-                    .title_bar_style(tauri::TitleBarStyle::Overlay)
-                    .hidden_title(true)
-                    .traffic_light_position(tauri::LogicalPosition::new(18.0, 22.0))
-                    .transparent(true)
-                    .background_color(tauri::window::Color(0, 0, 0, 0))
-                    .effects(
-                        EffectsBuilder::new()
-                            .effect(Effect::UnderWindowBackground)
-                            .state(EffectState::FollowsWindowActiveState)
-                            .build(),
-                    )
-            };
+            let builder = builder
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(18.0, 22.0));
             let window = builder.build()?;
             window.set_focus()?;
             std::thread::spawn(move || {

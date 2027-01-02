@@ -52,7 +52,7 @@ const GROUPS: readonly (readonly [string, readonly SettingsTabDef[]])[] = [
         icon: "cog",
         sub: "How GG Coder looks and behaves",
         keywords:
-          "appearance customize themes backgrounds wallpaper colors dark light auto sound keep awake project folder disk access window",
+          "appearance customize themes backgrounds wallpaper colors dark light auto sound chimes notifications banners previews alerts keep awake project folder disk access window",
       },
       {
         id: "remote",

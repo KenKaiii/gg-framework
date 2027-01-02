@@ -8,7 +8,7 @@ export const APP_CSS = join(src, "App.css");
 
 /** Tokens each palette must define as a literal colour. */
 export const DARK_TOKENS = ["glass"];
-export const LIGHT_TOKENS = ["surface-3", "dot-grid"];
+export const LIGHT_TOKENS = ["surface-3"];
 
 const DARK_SELECTOR = /^:root(\s*,\s*:root\[data-theme="dark"\])?$|^:root\[data-theme="dark"\]$/;
 const LIGHT_SELECTOR = /^:root\[data-theme="light"\]$/;

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 
 /** The slice of a Playwright CDPSession the capture uses; tests pass a fake. */
 export interface CdpLike {
@@ -67,7 +67,7 @@ export class PageCapture {
   /** Receive frames until the returned function is called. */
   subscribe(fn: (f: CaptureFrame) => void): () => void {
     this.listeners.add(fn);
-    void this.ensureRunning();
+    void this.ensureRunning().catch(() => {});
     return () => {
       if (!this.listeners.delete(fn)) return;
       if (this.listeners.size === 0) void this.stopScreencast();
@@ -97,9 +97,15 @@ export class PageCapture {
     await this.cdp.detach().catch(() => {});
   }
 
+  async ready(): Promise<void> {
+    await this.running;
+    if (!this.running || this.closed) throw new Error("The screencast is not running.");
+  }
+
   private ensureRunning(): Promise<void> {
     if (this.closed) return Promise.resolve();
-    this.running ??= this.cdp
+    if (this.running) return this.running;
+    const start = this.cdp
       .send("Page.startScreencast", {
         format: "jpeg",
         quality: this.opts.quality ?? 70,
@@ -108,17 +114,20 @@ export class PageCapture {
         everyNthFrame: 1,
       })
       .then(() => undefined)
-      .catch(() => {
-        this.running = undefined;
+      .catch((error: unknown) => {
+        if (this.running === start) this.running = undefined;
+        throw error;
       });
-    return this.running;
+    this.running = start;
+    return start;
   }
 
   private async stopScreencast(): Promise<void> {
     const was = this.running;
     this.running = undefined;
     if (!was || this.closed) return;
-    await was;
+    await was.catch(() => {});
+    if (this.running || this.closed) return;
     await this.cdp.send("Page.stopScreencast").catch(() => {});
   }
 
@@ -173,7 +182,7 @@ export class Recording {
   private seq = 0;
   private capture: PageCapture | undefined;
 
-  constructor(
+  private constructor(
     readonly dir: string,
     private readonly now: () => number = Date.now,
   ) {
@@ -184,8 +193,14 @@ export class Recording {
     return this.capture;
   }
 
-  async init(): Promise<void> {
-    await mkdir(this.dir, { recursive: true });
+  static async create(parent: string, now = Date.now): Promise<Recording> {
+    await mkdir(parent, { recursive: true });
+    return new Recording(await mkdtemp(path.join(parent, "rec-")), now);
+  }
+
+  async dispose(): Promise<void> {
+    await this.stop();
+    await rm(this.dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
   }
 
   follow(capture: PageCapture): void {
@@ -217,8 +232,14 @@ export class Recording {
     if (this.stoppedAt !== undefined) return;
     const file = path.join(this.dir, `f-${String(++this.seq).padStart(6, "0")}.jpg`);
     this.frames.push({ file, t: f.t, width: f.width, height: f.height });
-    if (this.frames.length > MAX_RECORDED_FRAMES) this.frames.shift();
+    const expired = this.frames.length > MAX_RECORDED_FRAMES ? this.frames.shift() : undefined;
     const data = Buffer.from(f.data, "base64");
-    this.writes = this.writes.then(() => writeFile(file, data)).catch(() => {});
+    this.writes = this.writes
+      .then(async () => {
+        // Retire only after the queued write of that same frame has settled.
+        if (expired) await rm(expired.file, { force: true }).catch(() => {});
+        await writeFile(file, data);
+      })
+      .catch(() => {});
   }
 }

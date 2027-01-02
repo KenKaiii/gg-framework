@@ -1,56 +1,60 @@
-import type { modelSources } from "./agent";
 import { HomeLead } from "./HomeLead";
-import { AsciiHero, HOME_PHRASES } from "./AsciiHero";
-import type { UpdateInfo } from "./update";
+import { HomeView } from "./HomeView";
+import { Icon } from "./Icon";
 import { Pill } from "./settings-ui";
+import type { UpdateInfo } from "./update";
+import type { useSetupReady } from "./useSetupReady";
 import "./StudioHome.css";
 
-type Sources = Awaited<ReturnType<typeof modelSources>>;
-
-type UsageProps = {
-  readonly sources: Sources | null;
+interface Props {
+  readonly appUpdate: UpdateInfo;
+  readonly setup: ReturnType<typeof useSetupReady>;
   readonly onProviders: () => void;
-  readonly onFolder?: () => void;
-};
-/** What Home still needs before work can start: a projects folder, then an AI provider. */
-function SetupCard({ sources, onProviders, onFolder }: UsageProps): React.ReactElement | null {
-  const connected = sources !== null && (sources.local || sources.providers.length > 0);
-  if (!onFolder && (sources === null || connected)) return null;
-  return (
-    <section className="home-card home-usage" aria-label="Setup">
-      <header>
-        <h2>{onFolder ? "Projects folder" : "AI providers"}</h2>
-      </header>
-      {onFolder ? (
-        <>
-          <span>Choose where GG should look for projects.</span>
-          <Pill onClick={onFolder}>Choose folder</Pill>
-        </>
-      ) : (
-        <>
-          <span>Connect a provider or a local model to start a session.</span>
-          <Pill onClick={onProviders}>Connect AI</Pill>
-        </>
-      )}
-    </section>
-  );
+  readonly onFolder: () => void;
+  readonly onOpen: () => void;
+  readonly onCreate: () => void;
 }
 
 export function StudioHome({
   appUpdate,
-  sources,
+  setup,
   onProviders,
   onFolder,
-}: UsageProps & { readonly appUpdate: UpdateInfo }): React.ReactElement {
+  onOpen,
+  onCreate,
+}: Props): React.ReactElement {
   return (
-    <div className="studio-home">
-      <AsciiHero phrases={HOME_PHRASES} heading="Welcome home" />
-      <div className="home-content">
-        <SetupCard sources={sources} onProviders={onProviders} onFolder={onFolder} />
-        <div className="home-updates">
-          <HomeLead appUpdate={appUpdate} />
-        </div>
+    <HomeView heading="Welcome home" greeting="code">
+      {setup.checked &&
+        (!setup.folderSet ? (
+          <>
+            <p>Choose where GG should look for projects.</p>
+            <Pill primary onClick={onFolder}>
+              Choose folder
+            </Pill>
+          </>
+        ) : !setup.providerConnected ? (
+          <>
+            <p>Connect a provider or a local model to start a session.</p>
+            <Pill primary onClick={onProviders}>
+              Connect AI
+            </Pill>
+          </>
+        ) : (
+          <div className="home-actions">
+            <Pill primary onClick={onOpen}>
+              <Icon name="folder" />
+              Open a project
+            </Pill>
+            <Pill onClick={onCreate}>
+              <Icon name="plus" />
+              New project
+            </Pill>
+          </div>
+        ))}
+      <div className="home-updates">
+        <HomeLead appUpdate={appUpdate} />
       </div>
-    </div>
+    </HomeView>
   );
 }

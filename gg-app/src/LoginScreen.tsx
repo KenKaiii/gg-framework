@@ -11,6 +11,7 @@ import { BackButton } from "./BackButton";
 import { ProviderLoginModal } from "./ProviderLoginModal";
 import { LocalModelsModal } from "./LocalModelsModal";
 import { HfPullModal } from "./HfPullModal";
+import { ProviderMark } from "./ProviderMark";
 import { ProvidersList } from "./ProvidersList";
 import { useSettingsPageReady } from "./settings-ready";
 
@@ -158,6 +159,7 @@ export function LoginScreen({ onClose, setup, headerSlot }: Props): React.ReactE
       {setup ? (
         <div className="setup-provider">
           <div className="setup-row">
+            {selected && <ProviderMark provider={selected.value} size={20} />}
             <Dropdown
               label="AI provider"
               disabled={setup.disabled}
@@ -165,11 +167,16 @@ export function LoginScreen({ onClose, setup, headerSlot }: Props): React.ReactE
               options={providers.map((p) => ({ value: p.value, label: p.label }))}
               onChange={setChoice}
             />
-            <Pill disabled={setup.disabled} onClick={() => selected && setActive(selected)}>
+            <Pill
+              primary={!selected?.connected}
+              disabled={setup.disabled}
+              onClick={() => selected && setActive(selected)}
+            >
               {selected?.connected ? "Manage" : "Connect"}
             </Pill>
           </div>
           <Pill disabled={setup.disabled} onClick={() => setLocalOpen(true)}>
+            <Icon name="server" />
             Set up local models
           </Pill>
         </div>

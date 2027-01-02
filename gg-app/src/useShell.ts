@@ -93,10 +93,10 @@ function useWidthBand(): number {
  * workspace mode, and the sidebar. Pulled out of App.tsx; App reads the same
  * names it always did.
  */
-export function useShell() {
+export function useShell(projectSelected = false) {
   // Every window chooses a code or chat workspace before connecting. Mode stays
   // separate from picker visibility so restore and reopened pickers are explicit.
-  const [needsProject, setNeedsProject] = useState(true);
+  const [needsProject, setNeedsProject] = useState(!projectSelected);
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("code");
   // Every window starts from the mode-neutral home screen before choosing Code or Chat.
   const [entryView, setEntryView] = useState<EntryView>(initialEntryView(isSecondaryWindow));

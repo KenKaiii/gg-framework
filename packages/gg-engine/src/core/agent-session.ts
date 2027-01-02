@@ -1411,15 +1411,14 @@ export class AgentSession {
     if (!this.opts.transient) {
       const retentionDays = this.settingsManager.get("sessionRetentionDays");
       const sessionsRoot = this.opts.sessionRootDir ?? paths.sessionsDir;
-      void liveGoalDirs(paths.agentDir)
-        .then((keepCwds) =>
-          this.sessionManager.runMaintenance({
-            retentionDays,
-            keepPaths: this.sessionPath ? [this.sessionPath] : [],
-            keepCwds,
-            trashDir: trashFor(paths.agentDir, sessionsRoot),
-          }),
-        )
+      void this.sessionManager
+        .runMaintenance({
+          automatic: true,
+          retentionDays,
+          keepPaths: this.sessionPath ? [this.sessionPath] : [],
+          keepCwds: () => liveGoalDirs(paths.agentDir),
+          trashDir: trashFor(paths.agentDir, sessionsRoot),
+        })
         .then((metrics) => {
           if (metrics.deletedFiles > 0 || metrics.archivedFiles > 0 || metrics.failures > 0) {
             log("INFO", "session", "Session maintenance complete", {

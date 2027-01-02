@@ -102,13 +102,14 @@ body:has(.studio-win[data-layout="open"]:not([data-aside]))
   /* Reserve the full Scenes grid so shorter collections keep the same crop. */
   grid-template-rows: repeat(3, minmax(max-content, 1fr));
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-6) var(--space-5);
+  gap: var(--space-6) var(--space-4);
   padding: var(--space-8) var(--space-2);
 }
 .look-grid button {
   flex-direction: column;
   justify-content: flex-start;
   gap: var(--space-3);
+  white-space: nowrap;
   font-size: var(--fs-xs);
   font-weight: 400;
 }
@@ -249,6 +250,11 @@ body:has(.studio-win[data-layout="open"]:not([data-aside]))
   margin-right: auto;
   padding-inline: var(--space-2);
 }
+.look-actions :is(.look-shuffle, .look-motion) {
+  width: 31px;
+  padding: 0;
+  justify-content: center;
+}
 .look-actions .cs-pill[data-primary] {
   min-width: 68px;
   justify-content: center;
@@ -287,6 +293,9 @@ body:has(.studio-win[data-layout="open"]:not([data-aside]))
   }
   .look-actions .cs-pill {
     padding-inline: var(--space-2);
+  }
+  .look-options button {
+    font-size: var(--fs-xs);
   }
   .look-actions .cs-pill:first-child svg {
     display: none;

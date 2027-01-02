@@ -16,8 +16,6 @@ import {
 } from "./vendor/ascii-rest/dissolve";
 import type { Frame } from "./vendor/ascii-rest/types";
 
-export const HOME_PHRASES = ["WELCOME HOME", "WHAT'S NEXT", "LET'S GET STARTED"] as const;
-
 export const HERO_PHRASES = [
   "LET'S HAVE SOME FUN",
   "LET'S MAKE SOME MONEY",

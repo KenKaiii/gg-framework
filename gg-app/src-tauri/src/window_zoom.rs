@@ -126,7 +126,7 @@ mod mac {
         ns_string, NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration,
         NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSTimer, NSUserDefaults,
     };
-    use objc2_quartz_core::{CADisplayLink, CALayer};
+    use objc2_quartz_core::{CADisplayLink, CAFrameRateRange, CALayer};
     use std::{cell::Cell, ffi::c_void, time::Instant};
 
     impl From<NSRect> for Frame {
@@ -274,6 +274,13 @@ mod mac {
                 let link = a
                     .window
                     .displayLinkWithTarget_selector(&driver, sel!(tick:));
+                // Request the display's fast cadence only for this zoom; WebKit still gates each step.
+                if let Some(screen) = a.window.screen() {
+                    let hz = screen.maximumFramesPerSecond() as f32;
+                    if hz > 60.0 {
+                        link.setPreferredFrameRateRange(CAFrameRateRange::new(60.0, hz, hz));
+                    }
+                }
                 link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
                 // Hidden windows stop receiving display ticks; always undo observation and sizing overrides.
                 let cleanup = block2::RcBlock::new(move |_| driver.finish(&link));

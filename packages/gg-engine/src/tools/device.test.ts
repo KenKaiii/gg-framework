@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import type { StructuredToolResult, ToolContext } from "@kenkaiiii/gg-agent";
@@ -151,6 +151,30 @@ return await devices();`,
     ).toMatch(/fractions/);
   });
 
+  it("removes a partial native recording on failed start, not adjacent evidence", async () => {
+    const { handler } = fakeHandler([{ id: "w1", name: "App", kind: "window" }]);
+    const state = new DeviceState();
+    state.session = await handler.open("w1");
+    let scratch = "";
+    const neighbor = path.join(cwd, ".gg", "device", "rec-existing");
+    await mkdir(neighbor, { recursive: true });
+    const kept = path.join(neighbor, "clip.mp4");
+    await writeFile(kept, "keep");
+    state.session.startRecording = async (file) => {
+      scratch = path.dirname(file);
+      await writeFile(file, "partial");
+      throw new Error("encoder failed");
+    };
+    const result = await createDeviceTool(cwd, handler, state).execute(
+      { code: "await record();" },
+      ctx,
+    );
+    expect(textOf(result)).toContain("encoder failed");
+    expect(state.recording).toBeUndefined();
+    expect(existsSync(scratch)).toBe(false);
+    expect(await readFile(kept, "utf8")).toBe("keep");
+  });
+
   it("stops native capture on cancellation between calls, exactly once", async () => {
     const { handler } = fakeHandler([{ id: "w1", name: "App", kind: "window" }]);
     const state = new DeviceState();
@@ -159,8 +183,14 @@ return await devices();`,
     state.session = await handler.open("w1");
     state.session.startRecording = async () => ({ stop });
     const tool = createDeviceTool(cwd, handler, state);
-    await tool.execute({ code: "await record();" }, { ...ctx, signal: controller.signal });
+    const call = new AbortController();
+    await tool.execute(
+      { code: "await record();" },
+      { ...ctx, signal: call.signal, runSignal: controller.signal },
+    );
     const dir = state.recording!.dir;
+    call.abort(new DOMException("Deadline", "TimeoutError"));
+    expect(state.recording?.dir).toBe(dir);
     controller.abort();
     await state.shutdown();
     expect(state.recording).toBeUndefined();

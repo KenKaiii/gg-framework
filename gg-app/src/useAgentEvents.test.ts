@@ -299,6 +299,18 @@ describe("useAgentEvents", () => {
       expect(sounds()).toEqual(["error", "done"]);
     });
 
+    it("does not play done on top of the input cue for a submitted plan", () => {
+      const { hook } = setup();
+      act(() => hook.result.current.handleEvent(ev("run_start", {})));
+      act(() =>
+        hook.result.current.handleEvent(
+          ev("plan_exit", { content: "Review this", planPath: "plan.md" }),
+        ),
+      );
+      act(() => hook.result.current.handleEvent(ev("run_end", { failed: false })));
+      expect(sounds()).toEqual([]);
+    });
+
     it("plays error for a failed run", () => {
       const { hook } = setup();
       act(() => hook.result.current.handleEvent(ev("run_start", {})));

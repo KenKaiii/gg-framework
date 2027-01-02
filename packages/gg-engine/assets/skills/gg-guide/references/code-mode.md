@@ -40,7 +40,7 @@ A Code-mode window is one session on one project folder. The composer starts in 
 
 ## The composer
 
-- Enter sends. Shift+Enter adds a new line.
+- Enter sends. Shift+Enter adds a new line. The message box grows to fit your draft and only scrolls once it runs out of room.
 - In a new session, the project suggestions below the message box disappear when a long draft needs the space. Shorten or clear the draft to bring them back.
 - The placeholder reads **Ask anything, @ to mention, / for commands**. Start a message with `!` to run a command yourself, or with `@Ken` for a second opinion.
 - Up and Down in an empty composer bring back prompts you sent earlier. In a multi-line draft they move the cursor as usual.

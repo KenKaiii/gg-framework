@@ -58,7 +58,7 @@ async function toBmp(name, width, height, artWidth = width) {
   const art = sharp(join(here, `${name}.png`))
     .extract({ left: 0, top: 0, width: artWidth * 2, height: height * 2 })
     .resize(artWidth, height);
-  // Add the native text margin after resizing so blue doesn't bleed into the white.
+  // Add the native text margin after resizing so the wallpaper doesn't bleed into the white.
   if (artWidth < width) {
     art.extend({ right: width - artWidth, background: studioPalette().light["surface-3"] });
   }

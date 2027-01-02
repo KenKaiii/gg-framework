@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { Browser, BrowserContext, Page, Request, Response } from "playwright";
 import { log } from "@kenkaiiii/gg-core";
-import { PageCapture, type CaptureOwner, type CdpLike, type Recording } from "./browser-capture.js";
+import { PageCapture, type CaptureOwner, type CdpLike, Recording } from "./browser-capture.js";
 
 export const BROWSER_INSTALL_HINT =
   "No browser available. Install Google Chrome, or add the optional dependency and download Chromium:\n" +
@@ -28,6 +28,42 @@ const CHANGE_COUNTER = `(() => {
 })()`;
 // An idle Chromium holds hundreds of MB in a long-lived app session.
 export const IDLE_CLOSE_MS = 10 * 60_000;
+export const IDLE_PAUSE_MS = 60_000;
+export const DIAGNOSTIC_LIMIT = 200;
+
+// Freeze only running, infinite CSS loops on local previews, never the page's JS clock.
+const PAUSE_LOOPS = `(() => {
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ||
+      document.readyState !== 'complete' || document.querySelector('form,input,video,audio,iframe')) return;
+  const loops = document.getAnimations().filter(a => a instanceof CSSAnimation &&
+    a.playState === 'running' && a.effect?.getTiming().iterations === Infinity);
+  if (!loops.length) return;
+  for (const a of loops) a.pause();
+  return () => { for (const a of loops) if (a.playState === 'paused') a.play(); };
+})()`;
+
+type ResumeLoops = () => Promise<void>;
+
+async function pauseLoops(capture: PageCapture): Promise<ResumeLoops | undefined> {
+  if (capture.owner === "human" || capture.listenerCount) return;
+  const { result } = (await capture.send("Runtime.evaluate", { expression: PAUSE_LOOPS })) as {
+    result: { objectId?: string };
+  };
+  const objectId = result.objectId;
+  if (!objectId) return;
+  return async () => {
+    // Navigation discards the old document's handle, not the next document's animations.
+    await capture
+      .send("Runtime.callFunctionOn", { objectId, functionDeclaration: "function() { this(); }" })
+      .catch(() => {});
+    await capture.send("Runtime.releaseObject", { objectId }).catch(() => {});
+  };
+}
+
+function retain<T>(list: T[], entry: T): void {
+  if (list.length >= DIAGNOSTIC_LIMIT) list.shift();
+  list.push(entry);
+}
 
 export interface ConsoleEntry {
   id: number;
@@ -126,6 +162,7 @@ export interface BrowserManagerOptions {
   loadChromium?: () => Promise<Chromium>;
   installChromium?: () => Promise<void>;
   installWaitMs?: number;
+  idlePauseMs?: number;
 }
 
 const isModuleNotFound = (err: unknown): boolean => {
@@ -156,6 +193,10 @@ export class BrowserManager {
   network: NetworkEntry[] = [];
   events: string[] = [];
   readonly pending = new Map<Request, number>();
+  private pendingCount = 0;
+  get omittedPending(): number {
+    return this.pendingCount - this.pending.size;
+  }
   reported: CaptureMark = { console: 0, network: 0, events: 0 };
   /** The latest page tree per tab and the change count it was taken at. */
   readonly lastSnapshot = new WeakMap<Page, { snap: string; at: string }>();
@@ -177,6 +218,15 @@ export class BrowserManager {
   private launching: Promise<Page> | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
   private closedWhileIdle = false;
+  private pauseTimer: NodeJS.Timeout | undefined;
+  private users = 0;
+  private paused?: Promise<(ResumeLoops | undefined)[]>;
+  private waking = Promise.resolve();
+  private generation = 0;
+  private counts: CaptureMark = { console: 0, network: 0, events: 0 };
+  private starting?: Promise<Recording>;
+  private disarm?: () => void;
+  private cleanup = Promise.resolve();
 
   constructor(private readonly opts: BrowserManagerOptions = {}) {}
 
@@ -187,9 +237,10 @@ export class BrowserManager {
   /** The active tab, launching the browser on first use. */
   async page(): Promise<Page> {
     const p = await this.resolvePage();
+    await this.wake();
+    this.touch();
     // A recording follows the active tab, popups included.
-    if (this.recording && this.recording.following !== this.captures.get(p))
-      this.recording.follow(await this.capture(p));
+    if (this.recording) this.recording.follow(await this.capture(p));
     return p;
   }
 
@@ -210,16 +261,26 @@ export class BrowserManager {
   }
 
   /** The tab's CDP screencast and input channel, created on first use. */
-  capture(p: Page): Promise<PageCapture> {
+  async capture(p: Page): Promise<PageCapture> {
+    await this.wake();
+    return this.captureFor(p);
+  }
+
+  private captureFor(p: Page): Promise<PageCapture> {
     let cap = this.captures.get(p);
     if (cap) return cap;
     const context = this.context;
     if (!context) return Promise.reject(new Error("The browser is not open."));
     cap = context.newCDPSession(p).then(async (session) => {
       const c = new PageCapture(session as unknown as CdpLike);
-      if (this.scheme) await this.applyScheme(c, this.scheme);
-      for (const fn of this.captureListeners) fn(p, c);
-      return c;
+      try {
+        if (this.scheme) await this.applyScheme(c, this.scheme);
+        for (const fn of this.captureListeners) fn(p, c);
+        return c;
+      } catch (error) {
+        await c.close();
+        throw error;
+      }
     });
     this.captures.set(p, cap);
     p.once("close", () => {
@@ -269,54 +330,181 @@ export class BrowserManager {
     const browser = this.browser;
     if (!browser) throw new Error("The browser is not open.");
     const ctx = await browser.newContext({ viewport: { width, height } });
-    const page = await ctx.newPage();
-    page.once("close", () => void ctx.close().catch(() => {}));
-    return page;
+    try {
+      const page = await ctx.newPage();
+      page.once("close", () => void ctx.close().catch(() => {}));
+      return page;
+    } catch (error) {
+      await ctx.close().catch(() => {});
+      throw error;
+    }
   }
 
-  /** Close the browser after a quiet spell; the next call starts a fresh one. */
+  acquire(): () => void {
+    this.users++;
+    clearTimeout(this.idleTimer);
+    clearTimeout(this.pauseTimer);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (--this.users === 0) this.touch();
+    };
+  }
+
+  private schedulePause(): void {
+    clearTimeout(this.pauseTimer);
+    if (!this.context || this.users || this.pendingCount || this.recording || this.paused) return;
+    this.pauseTimer = setTimeout(() => {
+      if (!this.context || this.users || this.pendingCount || this.recording) return;
+      const local = this.context
+        .pages()
+        .filter(
+          (p) => !p.isClosed() && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(p.url()),
+        );
+      this.paused = Promise.all(
+        local.map((p) =>
+          this.captureFor(p)
+            .then(pauseLoops)
+            .catch(() => undefined),
+        ),
+      );
+    }, this.opts.idlePauseMs ?? IDLE_PAUSE_MS);
+    this.pauseTimer.unref();
+  }
+
+  private wake(): Promise<void> {
+    if (this.paused) {
+      const paused = this.paused;
+      this.paused = undefined;
+      this.waking = this.waking.then(async () => {
+        await Promise.all((await paused).map((resume) => resume?.()));
+      });
+    }
+    return this.waking;
+  }
+
   touch(): void {
     clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => {
-      this.closedWhileIdle = true;
-      void this.shutdown();
-    }, IDLE_CLOSE_MS);
+    if (!this.context || this.users) return;
+    this.schedulePause();
+    this.idleTimer = setTimeout(() => void this.closeIfIdle(), IDLE_CLOSE_MS);
     this.idleTimer.unref();
   }
 
+  private async closeIfIdle(): Promise<void> {
+    const timer = this.idleTimer;
+    const captures = await Promise.allSettled(this.captures.values());
+    if (timer !== this.idleTimer || !this.context || this.users) return;
+    if (
+      this.recording ||
+      this.starting ||
+      captures.some(
+        (c) => c.status === "fulfilled" && (c.value.owner === "human" || c.value.listenerCount),
+      )
+    ) {
+      this.touch();
+      return;
+    }
+    this.closedWhileIdle = true;
+    await this.shutdown();
+  }
+
+  startRecording(parent: string, signal: AbortSignal): Promise<Recording> {
+    if (this.starting || this.recording) throw new Error("Already recording.");
+    this.starting = this.prepareRecording(parent, signal).finally(() => {
+      this.starting = undefined;
+    });
+    return this.starting;
+  }
+
+  private async prepareRecording(parent: string, signal: AbortSignal): Promise<Recording> {
+    const page = await this.page();
+    const capture = await this.capture(page);
+    const rec = await Recording.create(parent);
+    try {
+      rec.follow(capture);
+      await capture.ready();
+      signal.throwIfAborted();
+      if (page.isClosed() || !this.captures.has(page)) throw new Error("The page is closed.");
+      const cancel = () => {
+        if (this.recording === rec) void this.cancelRecording();
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      this.disarm = () => signal.removeEventListener("abort", cancel);
+      this.recording = rec;
+      return rec;
+    } catch (error) {
+      await rec.dispose();
+      throw error;
+    }
+  }
+
+  takeRecording(): Recording | undefined {
+    const rec = this.recording;
+    this.disarm?.();
+    this.disarm = undefined;
+    this.recording = undefined;
+    return rec;
+  }
+
+  async cancelRecording(): Promise<void> {
+    if (this.starting) await this.starting.catch(() => {});
+    const rec = this.takeRecording();
+    if (rec) this.cleanup = this.cleanup.then(() => rec.dispose());
+    await this.cleanup;
+  }
+
   async shutdown(): Promise<void> {
-    clearTimeout(this.idleTimer);
     const browser = this.browser;
-    this.reset();
-    await browser?.close().catch(() => {});
+    const cleanup = this.reset();
+    await Promise.all([cleanup, browser?.close().catch(() => {}), this.launching?.catch(() => {})]);
   }
 
   mark(): CaptureMark {
+    return { ...this.counts };
+  }
+
+  get evicted(): CaptureMark {
     return {
-      console: this.console.length,
-      network: this.network.length,
-      events: this.events.length,
+      console: this.counts.console - this.console.length,
+      network: this.counts.network - this.network.length,
+      events: this.counts.events - this.events.length,
     };
+  }
+
+  private event(message: string): void {
+    this.counts.events++;
+    retain(this.events, message);
   }
 
   /** Problems and events since `from`, so bugs surface without asking for them. */
   newSince(from: CaptureMark): { problems: string[]; events: string[] } {
     const problems: string[] = [];
-    for (const c of this.console.slice(from.console))
+    const dropped = this.evicted;
+    const events = this.events.slice(Math.max(0, from.events - dropped.events));
+    for (const key of ["console", "network", "events"] as const) {
+      if (from[key] < dropped[key])
+        events.unshift(`${dropped[key] - from[key]} earlier ${key} entries evicted.`);
+    }
+    for (const c of this.console.slice(Math.max(0, from.console - dropped.console)))
       if (c.level === "error" || c.level === "pageerror")
         problems.push(`console ${c.level}: ${c.text}`);
-    for (const n of this.network.slice(from.network)) {
+    for (const n of this.network.slice(Math.max(0, from.network - dropped.network))) {
       if (n.status >= 400 || n.failure)
         problems.push(`network ${n.method} ${shortUrl(n.url)} → ${n.failure ?? n.status}`);
       else if (n.ms !== null && n.ms > SLOW_REQUEST_MS)
         problems.push(`slow ${n.method} ${shortUrl(n.url)} ${n.ms} ms`);
     }
-    return { problems, events: this.events.slice(from.events) };
+    return { problems, events };
   }
 
-  private reset(): void {
-    void this.recording?.stop();
-    this.recording = undefined;
+  private reset(): Promise<void> {
+    this.generation++;
+    clearTimeout(this.idleTimer);
+    clearTimeout(this.pauseTimer);
+    this.paused = undefined;
+    this.waking = Promise.resolve();
     this.captures.clear();
     this.namedShots.clear();
     this.scheme = undefined;
@@ -327,10 +515,14 @@ export class BrowserManager {
     this.network = [];
     this.events = [];
     this.pending.clear();
-    this.reported = { console: 0, network: 0, events: 0 };
+    this.pendingCount = 0;
+    this.counts = { console: 0, network: 0, events: 0 };
+    this.reported = this.mark();
+    return this.cancelRecording();
   }
 
   private async launch(): Promise<Page> {
+    const generation = this.generation;
     let chromium: Chromium;
     try {
       chromium = await (this.opts.loadChromium ?? loadChromium)();
@@ -356,24 +548,31 @@ export class BrowserManager {
         throw new BrowserUnavailableError(`${BROWSER_INSTALL_HINT}\n(launch error: ${reason})`);
       });
     }
-    this.reset();
-    if (downloaded) this.events.push("Downloaded Chromium for the browser tool (one-time setup).");
-    if (this.closedWhileIdle) {
-      this.closedWhileIdle = false;
-      this.events.push(
-        `The browser was closed after ${IDLE_CLOSE_MS / 60_000} idle minutes; this is a fresh one (logins and cookies were reset).`,
-      );
+    try {
+      if (generation !== this.generation) throw new Error("The browser was closed.");
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await context.addInitScript({ content: CHANGE_COUNTER });
+      context.on("page", (p) => this.attach(p));
+      const page = await context.newPage();
+      if (generation !== this.generation) throw new Error("The browser was closed.");
+      browser.on("disconnected", () => {
+        if (this.browser === browser) void this.reset();
+      });
+      this.browser = browser;
+      this.context = context;
+      this.current = page;
+      if (downloaded) this.event("Downloaded Chromium for the browser tool (one-time setup).");
+      if (this.closedWhileIdle) {
+        this.closedWhileIdle = false;
+        this.event(
+          `The browser was closed after ${IDLE_CLOSE_MS / 60_000} idle minutes; this is a fresh one (logins and cookies were reset).`,
+        );
+      }
+      return page;
+    } catch (error) {
+      await browser.close().catch(() => {});
+      throw error;
     }
-    browser.on("disconnected", () => {
-      if (this.browser === browser) this.reset();
-    });
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    await context.addInitScript({ content: CHANGE_COUNTER });
-    context.on("page", (p) => this.attach(p));
-    this.browser = browser;
-    this.context = context;
-    this.current = await context.newPage();
-    return this.current;
   }
 
   private async download(): Promise<void> {
@@ -403,16 +602,16 @@ export class BrowserManager {
   private attach(p: Page): void {
     p.on("console", (m) => {
       const loc = m.location();
-      this.console.push({
-        id: this.console.length + 1,
+      retain(this.console, {
+        id: ++this.counts.console,
         level: m.type(),
         text: m.text(),
         where: loc?.url ? `${shortUrl(loc.url)}:${(loc.lineNumber ?? 0) + 1}` : undefined,
       });
     });
     p.on("pageerror", (e) => {
-      this.console.push({
-        id: this.console.length + 1,
+      retain(this.console, {
+        id: ++this.counts.console,
         level: "pageerror",
         text: e.message,
         stack: e.stack,
@@ -420,7 +619,7 @@ export class BrowserManager {
     });
     // An unanswered dialog blocks the page; the click that opened it meant to go ahead.
     p.on("dialog", (d) => {
-      this.events.push(`${d.type()} dialog "${d.message()}" was accepted`);
+      this.event(`${d.type()} dialog "${d.message()}" was accepted`);
       void d.accept(d.type() === "prompt" ? d.defaultValue() : undefined).catch(() => {});
     });
     p.on("popup", (pop) => {
@@ -428,17 +627,44 @@ export class BrowserManager {
       void pop
         .waitForLoadState("domcontentloaded")
         .catch(() => {})
-        .then(() => this.events.push(`Switched to a new tab: ${pop.url()}`));
+        .then(() => this.event(`Switched to a new tab: ${pop.url()}`));
     });
-    p.on("download", (dl) =>
-      this.events.push(`Download started: ${dl.suggestedFilename()} (not saved)`),
-    );
-    p.on("request", (r) => this.pending.set(r, performance.now()));
+    p.on("download", (dl) => this.event(`Download started: ${dl.suggestedFilename()} (not saved)`));
+    // Only the latest requests need strong references. Unlisted requests still block idling.
+    const started = new WeakMap<Request, number>();
+    let pending = 0;
+    const generation = this.generation;
+    p.once("close", () => {
+      if (generation !== this.generation) return;
+      for (const request of this.pending.keys())
+        if (started.has(request)) this.pending.delete(request);
+      this.pendingCount -= pending;
+      pending = 0;
+      this.schedulePause();
+    });
+    p.on("request", (r) => {
+      if (generation !== this.generation || p.isClosed()) return;
+      clearTimeout(this.pauseTimer);
+      void this.wake();
+      const t = performance.now();
+      started.set(r, t);
+      pending++;
+      this.pendingCount++;
+      if (this.pending.size >= DIAGNOSTIC_LIMIT)
+        this.pending.delete(this.pending.keys().next().value!);
+      this.pending.set(r, t);
+    });
     const done = (r: Request, status: number, failure?: string, response?: Response): void => {
-      const t0 = this.pending.get(r);
+      if (generation !== this.generation || p.isClosed()) return;
+      const t0 = started.get(r);
+      if (started.delete(r)) {
+        pending--;
+        this.pendingCount--;
+      }
       this.pending.delete(r);
-      this.network.push({
-        id: this.network.length + 1,
+      if (!this.pendingCount) this.schedulePause();
+      retain(this.network, {
+        id: ++this.counts.network,
         method: r.method(),
         url: r.url(),
         type: r.resourceType(),

@@ -51,11 +51,7 @@ export function windowTheme(pref: ColorSchemePref): ColorScheme | null {
 
 let windowThemeSet: ColorScheme | null | undefined;
 
-/**
- * macOS draws the window's frosted backing in the window's own appearance, so
- * a light app on a dark Mac would sit on dark glass and read as muddy grey.
- * The window takes the app's choice; on auto it follows the system again.
- */
+// Keep native controls in the window's chosen appearance, including system auto.
 function syncWindowTheme(pref: ColorSchemePref): void {
   const theme = windowTheme(pref);
   if (theme === windowThemeSet || !isTauri()) return;

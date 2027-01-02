@@ -3,6 +3,12 @@ Onyx and Waves are original CSS designs by GG Coder. We converted the artwork be
 CC BY 4.0 — Creative Commons Attribution
 https://creativecommons.org/licenses/by/4.0/
 
+Sunbreak: BudgetPixel AI — Anime Forest Stream Sunbeams
+https://budgetpixel.com/images/anime-forest-stream-sunbeams-fbfea1e6
+
+Lotus Rain: BudgetPixel AI — Rainy Lotus Pond Anime Illustration
+https://budgetpixel.com/images/rainy-lotus-pond-anime-illustration-09c6d6c8
+
 Meadow: BudgetPixel AI — Anime Clifftop Ocean Meadow
 https://budgetpixel.com/images/anime-clifftop-ocean-meadow-c4c714e6
 
@@ -80,3 +86,9 @@ https://www.metmuseum.org/art/collection/search/10819
 
 Lake Nemi: Richard Wilson — Lake Nemi and Genzano from the Terrace of the Capuchin Monastery
 https://www.metmuseum.org/art/collection/search/437941
+
+MIT License — Copyright (c) 2026 Handsher
+https://github.com/Handsher/ascii-wallpapers/blob/main/LICENSE
+
+Koi Pond, Honu Lagoon, Cloud Drift, Jellyfish, Paper Boats, Moonlit, Fireflies, Claude Code: Handsher / Inspora — ASCII Wallpapers (rendered as silent loops and stills without the overlay)
+https://github.com/Handsher/ascii-wallpapers

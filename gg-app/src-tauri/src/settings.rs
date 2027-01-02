@@ -180,7 +180,10 @@ fn with_settings_lock<T>(path: &Path, f: impl FnOnce() -> Result<T, String>) -> 
 /// Returns `{ path }` on success, an error message on invalid name / conflict.
 /// Never needs the sidecar.
 #[tauri::command]
-pub(crate) fn app_create_project(name: String) -> Result<serde_json::Value, String> {
+pub(crate) fn app_create_project(
+    name: String,
+    projects_root: Option<String>,
+) -> Result<serde_json::Value, String> {
     let name = name.trim();
     if !is_valid_project_name(name) {
         return Err(
@@ -188,18 +191,29 @@ pub(crate) fn app_create_project(name: String) -> Result<serde_json::Value, Stri
                 .to_string(),
         );
     }
-    // Resolve the projects root the same way app_settings_get does.
-    let settings = app_settings_get();
-    let root = settings
-        .get("projectsRoot")
-        .and_then(|v| v.as_str())
-        .map(PathBuf::from)
-        .unwrap_or_else(default_projects_root);
+    // Setup must not mark itself complete by saving a root before creation succeeds.
+    let root = match projects_root {
+        Some(path) => {
+            let root = PathBuf::from(path.trim());
+            if !root.is_absolute() {
+                return Err("Enter a full path for the projects folder.".to_string());
+            }
+            root
+        }
+        None => app_settings_get()["projectsRoot"]
+            .as_str()
+            .map(PathBuf::from)
+            .unwrap_or_else(default_projects_root),
+    };
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let dir = root.join(name);
-    if dir.exists() {
-        return Err(format!("A folder named \"{name}\" already exists."));
-    }
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir(&dir).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("A folder named \"{name}\" already exists.")
+        } else {
+            e.to_string()
+        }
+    })?;
     Ok(serde_json::json!({ "path": dir.to_string_lossy() }))
 }
 
@@ -405,6 +419,23 @@ pub(crate) fn window_restore_target(webview: WebviewWindow) -> Option<RestoreEnt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_project_creates_only_a_new_folder_in_the_chosen_root() {
+        let root = std::env::temp_dir().join(format!("gg-project-test-{}", uuid::Uuid::new_v4()));
+        let parent = Some(root.to_string_lossy().to_string());
+        assert!(app_create_project("../other".into(), parent.clone()).is_err());
+        assert!(app_create_project("app".into(), Some("relative".into())).is_err());
+        let created = app_create_project("app".into(), parent.clone()).unwrap();
+        let dir = root.join("app");
+        assert_eq!(created["path"], dir.to_string_lossy().as_ref());
+        assert!(dir.is_dir());
+        assert!(app_create_project("app".into(), parent)
+            .unwrap_err()
+            .contains("already exists"));
+        std::fs::remove_dir(dir).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn saving_projects_root_keeps_every_other_setting() {

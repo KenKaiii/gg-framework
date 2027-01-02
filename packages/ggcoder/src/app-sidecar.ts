@@ -1449,6 +1449,21 @@ async function main(): Promise<void> {
           daemonJson(res, 404, { error: "this session can't be previewed" });
           return;
         }
+        // Banners never need the transcript, tool output or restored attachments.
+        if (query.get("replyOnly") === "1") {
+          const last = source.getMessages().at(-1);
+          const answer = !running && last?.role === "assistant" ? lastAssistantText([last]) : "";
+          const text = redactValue(answer, { secrets: environmentSecrets(process.env) })
+            .split("```", 1)[0]!
+            .replace(/[*`]+/g, "")
+            .replace(/\s+/g, " ")
+            .trim();
+          const chars = Array.from(text);
+          daemonJson(res, 200, {
+            reply: chars.length > 140 ? `${chars.slice(0, 139).join("")}…` : text || null,
+          });
+          return;
+        }
         const history = await buildHistory(source, running, shells, unsaved);
         // Read after the transcript: the run may have finished while it loaded.
         const snapshot = progress?.();

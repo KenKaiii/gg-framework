@@ -9,7 +9,6 @@ import {
   listBackgroundSessions,
   setTrayBackground,
   listWindowSessions,
-  isAppFocused,
   notify,
   onWindowSessions,
   subscribe,
@@ -34,7 +33,7 @@ import {
   type SessionMarks,
 } from "./session-marks";
 import { clearUnlisted, unreadKeys, useUnreadTracking } from "./session-unread";
-import { isWorking } from "./session-status";
+import { isWorking, needsYou } from "./session-status";
 import {
   MAX_SIDEBAR_DEPTH,
   SHOW_MORE_STEP,
@@ -48,18 +47,35 @@ import {
   firstFile,
   useContinuations,
 } from "./session-continuations";
+import { alertEnabled, bannerTiming } from "./notifications";
+import { STATUS_WORD } from "./StatusGlyph";
 import {
+  isAlertLeader,
   groupAlerts,
   noteBackgroundSessions,
   useSessionAlerts,
   type SessionAlert,
 } from "./session-alerts";
 
-// Banners are for when GG Coder isn't in front: inside it, the sidebar and sounds already say so.
 async function deliverAlerts(alerts: SessionAlert[]): Promise<void> {
-  if (await isAppFocused()) return;
-  const banner = groupAlerts(alerts);
-  if (banner) await notify(banner.title, banner.body);
+  if (!alertEnabled("notifications")) return;
+  const latest = new Map(alerts.map((a) => [a.key, a]));
+  const list = [...latest.values()].sort(
+    (a, b) => Number(needsYou(b.status)) - Number(needsYou(a.status)),
+  );
+  // A group opens its first row. With per-session focus rules, filter each banner separately.
+  const groups = bannerTiming() === "other" ? list.map((a) => [a]) : [list];
+  for (const group of groups) {
+    const target = group[0]?.target;
+    const banner = groupAlerts(group);
+    if (!banner || !target) continue;
+    await notify(
+      banner.title,
+      banner.body,
+      target,
+      group.length === 1 && banner.body === STATUS_WORD.ok,
+    );
+  }
 }
 const onAlerts = (alerts: SessionAlert[]): void => void deliverAlerts(alerts);
 
@@ -801,6 +817,7 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
   // Set once the daemon's list arrives, so a new window never clears the tray with its empty start.
   const heard = useRef(false);
   const broadcasts = useRef(0);
+  const announce = isAlertLeader(windows, windowLabel);
   useEffect(
     () =>
       subscribe((e) => {
@@ -810,12 +827,12 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
         if (!Array.isArray(sessions)) return;
         const ended = Array.isArray(data?.ended) ? (data.ended as BackgroundSessionEnd[]) : [];
         broadcasts.current++;
-        noteBackgroundSessions(sessions as BackgroundSession[], ended);
+        noteBackgroundSessions(sessions as BackgroundSession[], ended, announce);
         heard.current = true;
         const next = sessions as BackgroundSession[];
         setList((prev) => (sameJson(prev, next) ? prev : next));
       }),
-    [],
+    [announce],
   );
   useEffect(() => {
     // The tray lists sessions still working.
@@ -831,6 +848,8 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
         setPending((prev) => (prev.length ? [] : prev));
         // A newer broadcast may already have removed a finished run.
         if (atRead !== broadcasts.current) return;
+        // A handoff can miss the broadcast that resets a previous completion on this path.
+        noteBackgroundSessions(sessions, []);
         heard.current = true;
         setList((prev) => (sameJson(prev, sessions) ? prev : sessions));
       })

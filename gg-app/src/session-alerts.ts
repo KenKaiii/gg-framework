@@ -2,9 +2,12 @@ import { useEffect, useRef } from "react";
 import type {
   BackgroundSession,
   BackgroundSessionEnd,
+  NotificationTarget,
   SessionStatus,
   WindowSession,
 } from "./agent";
+import { alertEnabled, bannerTiming } from "./notifications";
+import { playSound } from "./sounds";
 import { sessionKey } from "./session-marks";
 import { STATUS_WORD } from "./StatusGlyph";
 import { needsYou } from "./session-status";
@@ -36,6 +39,7 @@ export interface SessionAlert {
   status: SessionStatus | null;
   /** A background chat: only news if its run failed. */
   onlyIfFailed?: true;
+  target?: NotificationTarget;
 }
 
 type Outcome = BackgroundSessionEnd["outcome"];
@@ -47,9 +51,20 @@ const endings = new Map<string, Outcome>();
 export function noteBackgroundSessions(
   sessions: readonly BackgroundSession[],
   ended: readonly BackgroundSessionEnd[],
+  announce = false,
 ): void {
   for (const s of sessions) if (s.sessionPath) endings.delete(sessionKey(s.sessionPath));
-  for (const e of ended) endings.set(sessionKey(e.sessionPath), e.outcome);
+  // An explicit end is authoritative; disappearing from the list can also mean reattachment.
+  let cue: "error" | "done" | undefined;
+  for (const e of ended) {
+    const key = sessionKey(e.sessionPath);
+    if (endings.get(key) === e.outcome) continue;
+    endings.set(key, e.outcome);
+    if (e.outcome === "failed" && alertEnabled("error")) cue = "error";
+    else if (e.outcome === "completed") cue ??= "done";
+  }
+  while (endings.size > 512) endings.delete(endings.keys().next().value!);
+  if (announce && cue) playSound(cue);
 }
 
 export function alertSnapshot(
@@ -71,12 +86,14 @@ function windowAlert(
   prev: WindowSession,
   next: WindowSession,
   ranMs: number | null,
+  allTurns: boolean,
 ): string | null {
   if (prev.status === next.status || !sameSession(prev, next)) return null;
   if (needsYou(next.status)) return STATUS_WORD[next.status];
   if (prev.status !== "run") return null;
   if (next.status === "bad" || next.status === "limited") return STATUS_WORD[next.status];
-  // A chat is a conversation, and a short run was being watched anyway.
+  if (allTurns && next.status === "ok") return STATUS_WORD.ok;
+  // Away keeps the quieter default for chats and short runs.
   if (next.status === "ok" && next.mode !== "chat" && ranMs !== null && ranMs >= FINISHED_AFTER_MS)
     return STATUS_WORD.ok;
   return null;
@@ -93,13 +110,14 @@ export function sessionAlerts(
   next: AlertSnapshot,
   runStarts: ReadonlyMap<string, number>,
   now: number,
+  allTurns = false,
 ): SessionAlert[] {
   const alerts: SessionAlert[] = [];
   for (const now_ of next.windows) {
     const was = prev.windows.find((w) => w.label === now_.label);
     if (!was) continue;
     const started = runStarts.get(now_.label);
-    const body = windowAlert(was, now_, started === undefined ? null : now - started);
+    const body = windowAlert(was, now_, started === undefined ? null : now - started, allTurns);
     if (!body) continue;
     alerts.push({
       key: now_.sessionPath ? sessionKey(now_.sessionPath) : now_.label,
@@ -136,7 +154,7 @@ export function sessionAlerts(
       body: STATUS_WORD.ok,
       label: null,
       status: null,
-      ...(bg?.mode === "chat" ? { onlyIfFailed: true as const } : {}),
+      ...(!allTurns && bg?.mode === "chat" ? { onlyIfFailed: true as const } : {}),
     });
   }
   return alerts;
@@ -151,7 +169,10 @@ export function alertStillTrue(alert: SessionAlert, next: AlertSnapshot): boolea
     return now === undefined;
   }
   const w = next.windows.find((x) => x.label === alert.label);
-  return w?.status === alert.status;
+  return (
+    w?.status === alert.status &&
+    (!w.sessionPath || alert.key === w.label || sessionKey(w.sessionPath) === alert.key)
+  );
 }
 
 /**
@@ -217,7 +238,8 @@ export function useSessionAlerts(
   useEffect(() => {
     const next = alertSnapshot(windows, background);
     const now = Date.now();
-    const alerts = sessionAlerts(prev.current, next, runStarts.current, now);
+    const before = prev.current;
+    const alerts = sessionAlerts(before, next, runStarts.current, now, bannerTiming() !== "away");
     for (const w of windows) {
       if (w.status !== "run") runStarts.current.delete(w.label);
       else if (!runStarts.current.has(w.label)) runStarts.current.set(w.label, now);
@@ -229,7 +251,31 @@ export function useSessionAlerts(
       pending.current = [];
       return;
     }
-    pending.current.push(...alerts);
+    if (
+      alerts.some(
+        (a) =>
+          needsYou(a.status) &&
+          (!before.presence.has(a.key) || before.presence.get(a.key)?.working),
+      )
+    )
+      playSound("input");
+    for (const alert of alerts) {
+      const source =
+        alert.label === null
+          ? before.background.find((b) => b.sessionPath && sessionKey(b.sessionPath) === alert.key)
+          : windows.find((w) => w.label === alert.label);
+      if (source) {
+        const { sessionPath, cwd, mode } = source;
+        alert.target = {
+          label: alert.label,
+          sessionPath,
+          cwd,
+          mode,
+          ...("chatAgent" in source ? { chatAgent: source.chatAgent } : {}),
+        };
+      }
+      pending.current.push(alert);
+    }
     if (pending.current.length === 0 || timer.current !== null) return;
     timer.current = setTimeout(() => {
       timer.current = null;

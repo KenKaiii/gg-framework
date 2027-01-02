@@ -1774,15 +1774,47 @@ describe("Home", () => {
     ]);
   });
 
-  it("mounts Home directly after setup without a workspace recovery screen", async () => {
+  it("mounts the selected Code session directly after setup without recovering or flashing Home", async () => {
     openCodeSession();
     const restore = vi.spyOn(agent, "restoreTarget").mockResolvedValue(null);
     render(<App afterSetup />);
     expect(screen.queryByText("Restoring workspace…")).toBeNull();
-    expect(screen.getByRole("region", { name: "GG Home" })).toBeTruthy();
-    expect(screen.getByText("GG Home").closest(".app-brand")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "GG Home" })).toBeNull();
     expect(restore).not.toHaveBeenCalled();
-    await screen.findByRole("heading", { name: "Welcome home" });
+    await sessionLoaded();
+    expect(rail("Code").getAttribute("aria-current")).toBe("true");
+    expect(
+      document.querySelector(".dock[data-session-start] textarea[data-composer-input]"),
+    ).toBeTruthy();
+    expect(screen.queryByText("No sessions yet.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Connect AI" })).toBeNull();
+  });
+
+  it("keeps the selected project open after Skip and offers Connect AI under the composer", async () => {
+    openCodeSession();
+    vi.mocked(agent.modelSources).mockResolvedValue({ providers: [], local: false });
+    render(<App afterSetup />);
+    await sessionLoaded();
+    const help = await screen.findByRole("list", { name: "Suggestions" });
+    fireEvent.click(within(help).getByRole("button", { name: "Connect AI" }));
+    await screen.findByRole("region", { name: "Settings" });
+    fireEvent.click(rail("Settings"));
+    await sessionLoaded();
+    expect(rail("Code").getAttribute("aria-current")).toBe("true");
+  });
+
+  it("lets a new user choose a different project before connecting AI", async () => {
+    openCodeSession();
+    vi.mocked(agent.modelSources).mockResolvedValue({ providers: [], local: false });
+    const select = vi.spyOn(agent, "selectWorkspace").mockResolvedValue(undefined);
+    render(<App afterSetup />);
+    await sessionLoaded();
+    await screen.findByRole("button", { name: "Connect AI" });
+    fireEvent.click(screen.getByRole("button", { name: "Open a project" }));
+    await vi.waitFor(() =>
+      expect(select).toHaveBeenCalledWith("code", "/workspaces/picked", undefined, "general"),
+    );
+    expect(screen.queryByRole("region", { name: "Settings" })).toBeNull();
   });
 
   it("starts on Home without a restore, offers Connect after Skip and keeps Code separate", async () => {
@@ -1793,7 +1825,8 @@ describe("Home", () => {
     const panel = await home();
     expect(panel.closest("[data-overlay-head]")).not.toBeNull();
     expect(within(panel).getByRole("heading", { name: "Welcome home" })).toBeTruthy();
-    expect(panel.querySelector(".hero .yaa + .hero-text .hero-words")).toBeTruthy();
+    expect(panel.querySelector(".mode-start-actions > .start-greeting")).toBeTruthy();
+    expect(panel.querySelector(".hero, .yaa, .home-card")).toBeNull();
     // What's new lives on the rail, above Settings, not on Home.
     expect(within(panel).queryByRole("button", { name: "What's new" })).toBeNull();
     const notes = vi.spyOn(agent, "openWhatsNewWindow").mockResolvedValue(undefined);
@@ -1827,7 +1860,8 @@ describe("Home", () => {
     });
     render(<App afterSetup />);
     await screen.findByRole("button", { name: "Connect AI" });
-    await choose(label);
+    expect(rail("Code").getAttribute("aria-current")).toBe("true");
+    fireEvent.click(rail(label));
     await sessionLoaded();
     expect(select).toHaveBeenCalledWith(mode, `/workspaces/${folder}`, undefined, "general");
     expect(rail(label).getAttribute("aria-current")).toBe("true");
@@ -1840,7 +1874,8 @@ describe("Home", () => {
     vi.spyOn(agent, "getPlayState").mockResolvedValue({ channels: [], requests: [] });
     render(<App afterSetup />);
     await screen.findByRole("button", { name: "Connect AI" });
-    await choose("Play");
+    expect(rail("Code").getAttribute("aria-current")).toBe("true");
+    fireEvent.click(rail("Play"));
     await screen.findByText(/No channels yet\. Each channel gets a captain/);
     const page = screen.getByRole("region", { name: "Play" });
     expect(page.querySelector(".session-dunes")).toBeNull();

@@ -22,12 +22,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ChatErrorData } from "./chat-error";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { error as pluginError, info as pluginInfo } from "@tauri-apps/plugin-log";
-import {
-  isPermissionGranted,
-  requestPermission,
-  sendNotification,
-} from "@tauri-apps/plugin-notification";
-import { isNotificationsEnabled, setNotificationsEnabled } from "./notifications";
+import { alertEnabled, bannerTiming, setAlertPreference } from "./notifications";
 import { parseFeatureMapSnapshot } from "./feature-map";
 import { toast } from "./toast";
 import { parseFixAllState } from "./fix-all";
@@ -888,36 +883,41 @@ export async function openUrl(url: string): Promise<void> {
   }
 }
 
-// Asked at most once per launch; until granted, re-checked each time, so allowing
-// it in System Settings later works without a restart.
-let notifyAllowed = false;
-let notifyAsked = false;
-
 export async function enableNotifications(): Promise<boolean> {
   try {
-    notifyAsked = true;
-    notifyAllowed = (await isPermissionGranted()) || (await requestPermission()) === "granted";
-    setNotificationsEnabled(notifyAllowed);
-    return notifyAllowed;
+    const allowed = await invoke<boolean>("notification_permission");
+    setAlertPreference("notifications", allowed);
+    return allowed;
   } catch (e) {
     await logError(`Notification permission failed: ${String(e)}`);
     return false;
   }
 }
 
-/** Show an OS notification when the user has them switched on. */
-export async function notify(title: string, body: string): Promise<void> {
-  if (!isNotificationsEnabled()) return;
+export interface NotificationTarget {
+  label: string | null;
+  sessionPath: string | null;
+  cwd: string | null;
+  mode: WindowSessionMode;
+  chatAgent?: ChatAgentId;
+}
+
+export async function notify(
+  title: string,
+  body: string,
+  target: NotificationTarget,
+  preview: boolean,
+): Promise<void> {
+  if (!alertEnabled("notifications")) return;
   try {
-    if (!notifyAllowed) notifyAllowed = await isPermissionGranted();
-    if (!notifyAllowed && !notifyAsked) {
-      notifyAsked = true;
-      notifyAllowed = (await requestPermission()) === "granted";
-    }
-    if (!notifyAllowed) return;
-    sendNotification({ title, body });
+    await invoke("show_session_notification", {
+      title,
+      body,
+      target,
+      timing: bannerTiming(),
+      preview: preview && alertEnabled("previews"),
+    });
   } catch (e) {
-    notifyAllowed = false;
     await logError(`notify failed: ${String(e)}`);
   }
 }
@@ -2446,8 +2446,11 @@ export async function finishOnboarding(reducedMotion: boolean): Promise<void> {
  * (no sidecar), so it can't fail with "sidecar not ready". Throws with a
  * user-facing message on invalid name / conflict.
  */
-export async function createProject(name: string): Promise<string> {
-  const res = await invoke<{ path: string }>("app_create_project", { name });
+export async function createProject(name: string, projectsRoot?: string): Promise<string> {
+  const res = await invoke<{ path: string }>("app_create_project", {
+    name,
+    projectsRoot: projectsRoot ?? null,
+  });
   return res.path;
 }
 
@@ -3078,16 +3081,6 @@ export async function revealWindow(): Promise<void> {
     await invoke("reveal_window");
   } catch (e) {
     await logError(`reveal_window failed: ${String(e)}`);
-  }
-}
-
-/** Whether any GG Coder window has focus. False when it can't be told, so news isn't lost. */
-export async function isAppFocused(): Promise<boolean> {
-  try {
-    return await invoke<boolean>("app_focused");
-  } catch (e) {
-    await logError(`app_focused failed: ${String(e)}`);
-    return false;
   }
 }
 

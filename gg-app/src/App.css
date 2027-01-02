@@ -488,6 +488,8 @@
   --scene-foot: #1c1c1d;
   --scene-rim: #353536;
   --scene-label: #b1b1b5;
+  --status-attention: #ff936e;
+  --status-failed: #ff7987;
   --scene-current: #383839;
   --look-ring: #159bd8;
   --onyx:
@@ -629,6 +631,8 @@
   --scene-foot: #eaeaec;
   --scene-rim: #d7d7da;
   --scene-label: #525259;
+  --status-attention: #ac3d18;
+  --status-failed: #b31939;
   --scene-current: #e3e3e6;
   --waves-dot: rgb(35 18 82 / 0.14);
   --look-ring: #086fa2;
@@ -3404,12 +3408,9 @@ body > .floating-surface[inert][data-local-transitions] {
       visibility 0s;
   }
 }
-/* Rows gliding to a new place are displaced by a transform. Scroll anchoring
-   takes that for a layout shift and scrolls to undo it (chat-layout-motion.ts). */
-.transcript[data-gliding] {
-  overflow-anchor: none;
-}
+/* Only the transcript's reader anchor or bottom pin may compensate for reflow. */
 .transcript {
+  overflow-anchor: none;
   flex: 1 1 auto;
   /* Required so this scrollable flex child actually shrinks (default min-height
      is `auto`, which keeps it at content height — that pushes the live tool
@@ -6030,11 +6031,8 @@ img.user-img[data-sized] {
      here and scroll past the cap. No manual resize handle, wrap long lines. */
   resize: none;
   overflow-y: auto;
-  /* The textarea wraps, so it never needs horizontal scroll. Pin it hidden:
-     under CSS zoom the content box rounds a sub-pixel wider than the element,
-     which otherwise flashes a full-width grey horizontal scrollbar inside the
-     input. */
-  overflow-x: hidden;
+  /* Both axes must clip during growth or WebKit turns overflow-y: clip back into hidden. */
+  overflow-x: clip;
   max-height: 40vh;
   line-height: 1.5;
   box-sizing: border-box;

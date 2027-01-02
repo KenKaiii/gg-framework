@@ -2,7 +2,16 @@ import { restAfter, soundContext } from "./sound-context";
 import { velvetBuffer } from "./velvet";
 
 export type SynthSound =
-  "click" | "hover" | "done" | "warning" | "error" | "updateReady" | "lift" | "slot" | "drop";
+  | "click"
+  | "hover"
+  | "input"
+  | "done"
+  | "warning"
+  | "error"
+  | "updateReady"
+  | "lift"
+  | "slot"
+  | "drop";
 
 let noise: AudioBuffer | null = null;
 /** When the last source scheduled stops, in context seconds. */
@@ -114,6 +123,10 @@ export function playSynth(sound: SynthSound, volume: number, delay = 0): void {
       lastStop = Math.max(lastStop, t + src.buffer.duration);
       break;
     }
+    case "input":
+      note(ac, out, t, C5, 0.16, 0.28, "sine");
+      note(ac, out, t + 0.12, G5, 0.28, 0.26, "sine");
+      break;
     case "warning":
       note(ac, out, t, E5, 0.09, 0.22, "triangle", 2200);
       note(ac, out, t + 0.12, E5, 0.12, 0.2, "triangle", 2200);

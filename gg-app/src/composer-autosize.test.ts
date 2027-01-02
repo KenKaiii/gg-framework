@@ -346,6 +346,19 @@ describe("one-line vs wrapped composer row", () => {
     expect(el.style.height).toBe("51px");
   });
 
+  it("blocks caret scrolling during line growth but allows it past the cap", () => {
+    const { el, resize } = harness(30);
+    el.style.maxHeight = "72px";
+    el.value = "First";
+    autosizeComposer(el, null);
+    for (const height of [51, 72, 93]) {
+      el.value += "\n";
+      resize(height);
+      autosizeComposer(el, null);
+      expect(el.style.overflowY).toBe(height > 72 ? "auto" : "clip");
+    }
+  });
+
   it("gives the field the whole row on the second line", () => {
     const { row, el } = harness(51);
     autosizeComposer(el, null);

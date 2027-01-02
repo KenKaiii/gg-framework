@@ -430,6 +430,7 @@ describe("plan hand-off (real daemon)", () => {
       previewPath = `/history-preview?${new URLSearchParams({ path: String(json.sessionPath), cwd: tmpProject })}`;
       const preview = await request("GET", previewPath);
       expect(preview.status).toBe(200);
+      expect((await request("GET", `${previewPath}&replyOnly=1`)).json).toEqual({ reply: null });
       expect(preview.json.history).toContainEqual(expect.objectContaining({ text: "REPORT_IT" }));
       expect(preview.json.readout).toEqual({
         provider: json.provider,
@@ -453,6 +454,7 @@ describe("plan hand-off (real daemon)", () => {
     }
     await waitFor(() => count(window.events, "run_end") > 0, "run_end");
     expect((await request("GET", previewPath)).json.progress).toBeUndefined();
+    expect((await request("GET", `${previewPath}&replyOnly=1`)).json).toEqual({ reply: "Done." });
     const start = window.events.find((e) => e.type === "run_start");
     expect(start?.data).toMatchObject({ startedAt: expect.any(Number) });
     const updates = window.events.filter((e) => e.type === "work_update");

@@ -58,6 +58,7 @@ describe("ascii sounds", () => {
       "hover",
       "done",
       "warning",
+      "input",
       "error",
       "updateReady",
       "lift",
@@ -106,4 +107,19 @@ describe("ascii sounds", () => {
     expect(audio.started()).toBe(played);
     sounds.setSoundEnabled(true);
   });
+});
+
+it("honors a mute from another window without muting other session cues", async () => {
+  const audio = fakeAudio();
+  const sounds = await import("./sounds");
+  sounds.setSoundEnabled(true);
+  sounds.playSound("done");
+  const before = audio.started();
+  localStorage.setItem("gg.sound.done", "0");
+  window.dispatchEvent(new StorageEvent("storage", { key: "gg.sound.done", newValue: "0" }));
+  sounds.playSound("done");
+  expect(audio.started()).toBe(before);
+  sounds.playSound("input");
+  expect(audio.started()).toBeGreaterThan(before);
+  localStorage.removeItem("gg.sound.done");
 });

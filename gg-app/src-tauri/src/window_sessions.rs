@@ -215,14 +215,6 @@ pub(crate) fn focus_window(app: tauri::AppHandle, label: String) -> Result<(), S
     win.set_focus().map_err(|e| e.to_string())
 }
 
-/// Whether any of the app's windows has focus (notifications skip it if so).
-#[tauri::command]
-pub(crate) fn app_focused(app: tauri::AppHandle) -> bool {
-    app.webview_windows()
-        .values()
-        .any(|w| w.is_focused().unwrap_or(false))
-}
-
 /// A window closed: drop its entry and tell the rest.
 pub(crate) fn remove_window_session(app: &tauri::AppHandle, label: &str) {
     let removed = app

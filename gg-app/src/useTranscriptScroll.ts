@@ -45,9 +45,11 @@ export function useTranscriptScroll({
   const lastViewportRef = useRef({ width: 0, height: 0 });
   const noteTranscriptViewport = useCallback((el: HTMLElement): boolean => {
     const last = lastViewportRef.current;
-    if (last.width === el.clientWidth && last.height === el.clientHeight) return false;
-    lastViewportRef.current = { width: el.clientWidth, height: el.clientHeight };
-    return true;
+    const { clientWidth: width, clientHeight: height } = el;
+    if (last.width === width && last.height === height) return false;
+    lastViewportRef.current = { width, height };
+    // The first measurable frame can already contain a reader's scroll into history.
+    return last.height > 0;
   }, []);
 
   // Pin to the bottom. Images (screenshots / attachments) load asynchronously
@@ -232,7 +234,9 @@ export function useTranscriptScroll({
     const el = scrollRef.current;
     if (!el) return;
     if (isHiddenScroller(el)) return;
-    if (el.scrollTop !== lastScrollTopRef.current) {
+    const resized = noteTranscriptViewport(el);
+    const moved = el.scrollTop !== lastScrollTopRef.current;
+    if (moved && !resized) {
       intent.current++;
       chatLayout.cancel();
     }
@@ -240,8 +244,9 @@ export function useTranscriptScroll({
       stickToBottomRef.current,
       lastScrollTopRef.current,
       el,
-      noteTranscriptViewport(el),
+      resized,
     );
+    if (!stickToBottomRef.current && moved && !resized) readerPlaceRef.current?.remember();
     lastScrollTopRef.current = el.scrollTop;
     syncReaderPosition(el);
   }, [syncReaderPosition, chatLayout, scrollRef, noteTranscriptViewport]);

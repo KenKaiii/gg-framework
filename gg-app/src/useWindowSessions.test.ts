@@ -699,6 +699,39 @@ describe("pinned rows", () => {
 });
 
 describe("useBackgroundSessions tray feed", () => {
+  it("chimes for a second run after the leader missed its detach broadcast", async () => {
+    const { renderHook, act, waitFor } = await import("@testing-library/react");
+    const agent = await import("./agent");
+    const { useBackgroundSessions } = await import("./useWindowSessions");
+    const { noteBackgroundSessions } = await import("./session-alerts");
+    const sound = vi.spyOn(await import("./sounds"), "playSound").mockImplementation(() => {});
+    const task = {
+      sessionId: "again",
+      sessionPath: "/s/repeat.jsonl",
+      mode: "code",
+      chatAgent: "general",
+      cwd: "/p",
+      title: "Repeat",
+    } as const;
+    const end = { sessionPath: task.sessionPath, outcome: "completed" } as const;
+    noteBackgroundSessions([], [end]);
+    const events = vi.spyOn(agent, "subscribe").mockReturnValue(() => {});
+    const read = vi.spyOn(agent, "listBackgroundSessions").mockResolvedValue([task]);
+    const windows = [win("main", { sessionPath: "/s/other.jsonl" })];
+    const { result, unmount } = renderHook(() => useBackgroundSessions(windows));
+    try {
+      await waitFor(() => expect(result.current).toEqual([task]));
+      const emit = events.mock.calls[0]![0];
+      act(() => emit({ type: "background_sessions", data: { sessions: [], ended: [end] } }));
+      expect(sound).toHaveBeenCalledExactlyOnceWith("done");
+    } finally {
+      unmount();
+      read.mockRestore();
+      events.mockRestore();
+      sound.mockRestore();
+    }
+  });
+
   it("does not put a finished run back in the tray after a newer broadcast", async () => {
     const { renderHook, act } = await import("@testing-library/react");
     const agent = await import("./agent");

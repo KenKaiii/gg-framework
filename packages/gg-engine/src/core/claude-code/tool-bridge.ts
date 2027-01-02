@@ -217,6 +217,7 @@ export function createToolBridge(initial: ToolBridgeOptions): ToolBridge {
         const execution = Promise.resolve(
           tool.execute(parsed, {
             signal: AbortSignal.any(signals),
+            runSignal: options.signal ?? cancel,
             toolCallId,
             onUpdate: (update) => options.onEvent({ type: "tool_call_update", toolCallId, update }),
           }),

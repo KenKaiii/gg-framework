@@ -2560,6 +2560,7 @@ async function executeSingleToolCall(
       const ctx: ToolContext = {
         transportSessionId: options.transportSessionId,
         signal: toolSignals.length === 1 ? toolTimeout : AbortSignal.any(toolSignals),
+        runSignal: callerSignal ?? AbortSignal.any([]),
         toolCallId: toolCall.id,
         onUpdate: (update: unknown) => {
           pushEvent({

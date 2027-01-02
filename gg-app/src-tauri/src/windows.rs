@@ -63,11 +63,8 @@ pub(crate) fn restore_sibling_windows(window: &tauri::Window) {
     }
 }
 
-/// App background painted on the native window + webview BEFORE the first
-/// frame, so opening a new window never flashes white. It's the Studio's panel
-/// grey as it reads on the window glass (#27282b): most of the window is
-/// panel, so the strip a resize uncovers before the webview repaints matches.
-pub(crate) const APP_BG: tauri::window::Color = tauri::window::Color(39, 40, 43, 255);
+// The default wallpaper's shade until the page supplies its theme and palette.
+pub(crate) const APP_BG: tauri::window::Color = tauri::window::Color(6, 8, 13, 255);
 
 /// Per-OS window chrome decision. macOS uses the Overlay title bar (webview
 /// draws under the traffic lights); every other OS keeps native decorations.
@@ -172,36 +169,7 @@ pub(crate) fn build_startup_window(
     if matches!(window_chrome(), WindowChrome::MacOverlay) {
         builder = apply_mac_overlay(builder);
     }
-    builder = apply_mac_glass(builder);
     builder.build().map_err(|e| e.to_string())
-}
-
-/// macOS: the Studio's window is frosted glass. The window is transparent
-/// with the system's under-window blur behind the webview, so the desktop
-/// tints the see-through panels (App.css `--glass` / `--panel`) and a resize
-/// never uncovers a flat strip. Inactive windows go flat, as macOS's own do.
-#[cfg(target_os = "macos")]
-pub(crate) fn apply_mac_glass<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
-    builder: WebviewWindowBuilder<'a, R, M>,
-) -> WebviewWindowBuilder<'a, R, M> {
-    use tauri::window::{Effect, EffectState, EffectsBuilder};
-    builder
-        .transparent(true)
-        .background_color(tauri::window::Color(0, 0, 0, 0))
-        .effects(
-            EffectsBuilder::new()
-                .effect(Effect::UnderWindowBackground)
-                .state(EffectState::FollowsWindowActiveState)
-                .build(),
-        )
-}
-
-/// Elsewhere the window stays opaque (APP_BG); the CSS resolves the glass.
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn apply_mac_glass<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
-    builder: WebviewWindowBuilder<'a, R, M>,
-) -> WebviewWindowBuilder<'a, R, M> {
-    builder
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -298,7 +266,7 @@ pub(crate) fn reveal_window(app: tauri::AppHandle, window: tauri::WebviewWindow)
     show_pending(&app, window.label());
 }
 
-// Fade the entire NSWindow, including the glass, shadow and traffic lights.
+// Fade the entire NSWindow, including the shadow and traffic lights.
 #[cfg(target_os = "macos")]
 fn fade_window(
     window: &WebviewWindow,

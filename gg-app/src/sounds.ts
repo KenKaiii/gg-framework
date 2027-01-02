@@ -1,6 +1,7 @@
 // UI sound effects. Every cue but fugu is synthesized (ascii-sounds.ts) in the
 // Studio's terminal palette; fugu stays a bundled mp3, cloned per play so
 // overlapping plays never cut each other off.
+import { alertEnabled, setAlertPreference } from "./notifications";
 import fuguUrl from "./assets/fugu.mp3";
 import { playSynth } from "./ascii-sounds";
 
@@ -8,6 +9,7 @@ export type UiSound =
   | "click"
   | "warning"
   | "hover"
+  | "input"
   | "done"
   | "fugu"
   | "updateReady"
@@ -22,6 +24,7 @@ const VOLUME: Record<UiSound, number> = {
   warning: 0.4,
   hover: 0.12,
   done: 0.55,
+  input: 0.5,
   fugu: 0.6,
   updateReady: 0.42,
   error: 0.42,
@@ -32,37 +35,14 @@ const VOLUME: Record<UiSound, number> = {
 
 let fugu: HTMLAudioElement | null = null;
 
-const STORAGE_KEY = "gg-sound-enabled";
-
-function loadEnabled(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
-
-let enabled = loadEnabled();
-
-/** Whether UI sounds are currently enabled. */
-export function isSoundEnabled(): boolean {
-  return enabled;
-}
-
-/** Toggle all UI sounds. Persisted per-machine in localStorage. */
-export function setSoundEnabled(on: boolean): void {
-  enabled = on;
-  try {
-    localStorage.setItem(STORAGE_KEY, on ? "1" : "0");
-  } catch {
-    // Storage unavailable — keep the in-memory toggle only.
-  }
-}
+export const setSoundEnabled = (on: boolean): void => setAlertPreference("sound", on);
+export const isSoundEnabled = (): boolean => alertEnabled("sound");
 
 /** Play a UI sound, a synthesized one `delay` seconds from now. Best-effort:
  *  autoplay rejections and decode errors are swallowed so audio never disrupts the UI. */
 export function playSound(sound: UiSound, delay = 0): void {
-  if (!enabled) return;
+  if (!isSoundEnabled()) return;
+  if ((sound === "done" || sound === "input" || sound === "error") && !alertEnabled(sound)) return;
   try {
     if (sound !== "fugu") {
       playSynth(sound, VOLUME[sound], delay);
