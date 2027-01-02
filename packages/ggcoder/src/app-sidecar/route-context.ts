@@ -1,6 +1,6 @@
 import type { NextStepsSource } from "@kenkaiiii/gg-protocol";
 import type { UserAwayReason } from "@kenkaiiii/gg-engine/internal/system-prompt.js";
-import type { RunProgress, StoppedDraft } from "@kenkaiiii/gg-protocol";
+import type { BackgroundSessionEnd, RunProgress, StoppedDraft } from "@kenkaiiii/gg-protocol";
 import type { JiwaStore } from "../chat-agents/jiwa.js";
 import type { MemoryStore } from "../chat-agents/memory.js";
 import type {
@@ -54,6 +54,7 @@ export interface SessionRouteContext {
   chatAgent: "general" | "therapist" | "research";
   running: boolean;
   readonly runLifecycle: RunLifecycle;
+  readonly lastRunOutcome: BackgroundSessionEnd["outcome"] | null;
   autopilot: boolean;
   /** TLDR mode as this session uses it (always false outside Code). */
   readonly tldr: boolean;

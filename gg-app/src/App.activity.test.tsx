@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 // What this window last told the others it's doing (report_window_session).
-const reports: Array<{ status: string }> = [];
+const reports: Array<{ status: string; unverified?: boolean }> = [];
 
 function harness(
   history: HistoryEntry[] = [],
@@ -473,6 +473,92 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
     });
   });
 
+  it("reports each finish directly, without an idle snapshot that can revive Stopped", async () => {
+    const { emit } = harness();
+    render(<App />);
+    await sessionOpen();
+    for (const [end, expected] of [
+      [{}, "ok"],
+      [{ cancelled: true }, "stop"],
+      [{ failed: true }, "bad"],
+      [{ unverified: true }, "ok"],
+      [{}, "ok"],
+    ] as const) {
+      act(() => emit(ev("run_start")));
+      expect(reports[reports.length - 1]?.status).toBe("run");
+      reports.length = 0;
+      act(() => emit(ev("run_end", end)));
+      expect(reports.map((r) => r.status)).toEqual([expected]);
+    }
+  });
+
+  it("ignores an abort error, but reports a subsequent error and clears it on a fresh session", async () => {
+    const { emit } = harness();
+    render(<App />);
+    await sessionOpen();
+    const status = () => reports[reports.length - 1]?.status;
+    act(() => {
+      emit(ev("run_start"));
+      emit(ev("error", { headline: "Aborted" }));
+      emit(ev("run_end", { cancelled: true }));
+    });
+    expect(status()).toBe("stop");
+    act(() => emit(ev("error", { headline: "Limit", reason: "rate_limit" })));
+    expect(status()).toBe("limited");
+    act(() => emit(ev("session_reset", { sessionPath: "/new.jsonl" })));
+    expect(status()).toBe("idle");
+  });
+
+  it("recovers a missed run_end on reconnect, including a run joined midway", async () => {
+    const { emit } = harness();
+    render(<App />);
+    await sessionOpen();
+    const snapshot = { cwd: "/workspaces/activity", mode: "code" };
+    for (const [lastRunOutcome, expected] of [
+      ["completed", "ok"],
+      ["aborted", "stop"],
+      ["failed", "bad"],
+      ["unverified", "ok"],
+      [null, "stop"],
+      [undefined, "ok"],
+    ] as const) {
+      act(() => emit(ev("ready", { ...snapshot, running: true })));
+      expect(reports[reports.length - 1]?.status).toBe("run");
+      reports.length = 0;
+      act(() => emit(ev("ready", { ...snapshot, running: false, lastRunOutcome })));
+      expect(reports.map((r) => r.status)).toEqual([expected]);
+      expect(reports[0]?.unverified).toBe(lastRunOutcome === "unverified");
+    }
+  });
+
+  it("a successful standalone Ken turn replaces an old failure, not a concurrent build result", async () => {
+    const { emit } = harness();
+    render(<App />);
+    await sessionOpen();
+    const status = () => reports[reports.length - 1]?.status;
+    act(() => {
+      emit(ev("run_start"));
+      emit(ev("error", { headline: "Build failed" }));
+      emit(ev("run_end", { failed: true }));
+    });
+    expect(status()).toBe("bad");
+    act(() => emit(ev("ken_run_start")));
+    act(() => emit(ev("ken_run_end")));
+    expect(status()).toBe("ok");
+    act(() => emit(ev("run_start")));
+    act(() => emit(ev("ken_run_start")));
+    act(() => emit(ev("run_end", { failed: true })));
+    act(() => emit(ev("ken_run_end")));
+    expect(status()).toBe("bad");
+    act(() => {
+      emit(ev("run_start"));
+      emit(ev("ken_run_start"));
+      emit(ev("run_end", { cancelled: true }));
+      emit(ev("ken_run_end"));
+    });
+    expect(status()).toBe("stop");
+  });
+
   it("reports a usage or rate limit as Hit a limit, and any other error as failed", async () => {
     const { emit } = harness();
     render(<App />);
@@ -486,6 +572,11 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
     act(() => emit(ev("error", { headline: "Something broke" })));
     act(() => emit(ev("run_end", { failed: true })));
     await waitFor(() => expect(lastStatus()).toBe("bad"), { timeout: APP_BOOT_MS });
+    act(() => {
+      emit(ev("run_start"));
+      emit(ev("run_end"));
+    });
+    expect(lastStatus()).toBe("ok");
   });
 
   it("says in the chat when a read-only turn leaves earlier work unchecked", async () => {

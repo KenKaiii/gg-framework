@@ -394,6 +394,8 @@ export interface AgentState {
   kenRunning?: boolean;
   reviewPending?: boolean;
   runState?: "idle" | "running" | "cancelling";
+  /** For a reconnect that missed run_end. Absent on older sidecars. */
+  lastRunOutcome?: BackgroundSessionEnd["outcome"] | null;
   /** Current reasoning level, or null when thinking is off. May be absent on
    * frames from older sidecars / partial model_change spreads. */
   thinkingLevel?: string | null;

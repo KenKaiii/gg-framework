@@ -161,6 +161,7 @@ import {
   useAgentEvents,
   withCallsEnded,
   type EndedCall,
+  type RunEnd,
 } from "./useAgentEvents";
 import { collectFloorAgents, type CritterGroup } from "./floor-agents";
 import { AsciiLane } from "./AsciiLane";
@@ -907,15 +908,19 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const [kenPowerBanner, setKenPowerBanner] = useState<"on" | "off" | null>(null);
   // "TLDR IS ON/OFF", said over the chat like Ken's; the latest switch wins.
   const [tldrBanner, setTldrBanner] = useState<"on" | "off" | null>(null);
-  const [running, setRunning] = useState(false);
+  const [running, updateRunning] = useState(false);
   // Sent while idle and waiting for the run to start: the working line says "Sending…".
   const [sending, setSending] = useState(false);
-  const idleSendRef = useRef(true);
-  idleSendRef.current = !running;
+  // A mentor turn can start in the same event batch as a build, before React commits.
+  const runningRef = useRef(false);
+  const setRunning = useCallback((value: boolean) => {
+    runningRef.current = value;
+    updateRunning(value);
+  }, []);
   const sendCountRef = useRef(0);
   const sendPrompt = useCallback((...args: Parameters<typeof sendPromptNow>): Promise<void> => {
     const n = ++sendCountRef.current;
-    if (idleSendRef.current) setSending(true);
+    if (!runningRef.current) setSending(true);
     const sent = sendPromptNow(...args);
     // A prompt that never starts a run (a failed send, a command) mustn't leave it showing.
     const giveUp = () => {
@@ -930,33 +935,24 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // Last composer keystroke (0 = none since this chat opened). The first
   // keystroke after opening or a >4 min idle pause prewarms the prompt cache.
   const lastKeystrokeAtRef = useRef(0);
-  // Whether a run has completed in this window. Drives the ambient glow's
-  // "done" state, which PERSISTS until the next run starts — the window really
-  // is finished until you ask for something else (see window-glow.ts).
-  const [hasFinishedRun, setHasFinishedRun] = useState(false);
-  // That run was stopped (Esc, Stop): the sidebar marks it × rather than ✓.
-  const [lastRunStopped, setLastRunStopped] = useState(false);
+  // Commit the outcome with run_end: an intervening idle report revives the mid-run disk snapshot.
+  const [lastRun, setLastRun] = useState<{
+    outcome: RunEnd["outcome"];
+    ignoreErrorsThrough: number;
+  } | null>(null);
+  const onRunEnd = useCallback((run: RunEnd) => {
+    // A cancelled run can emit its own abort error, but later errors still count.
+    setLastRun({
+      outcome: run.outcome,
+      ignoreErrorsThrough: run.outcome === "cancelled" ? lastIssuedId() : run.fromItemId,
+    });
+  }, []);
+  const standaloneKen = useRef<number | null>(null);
 
   // Stable per window: seeded off the label, so a tiled grid never shows the
   // same glow twice, and a given window keeps its placement across reloads.
   const glowStyle = useMemo(() => glowVars(glowPlacement(windowLabel)), []);
-  const glowState = glowStateFor(running, hasFinishedRun);
-
-  // Watching the `running` flag keeps this in one place rather than threaded
-  // through every path that can end a run (finish, cancel, error). No timers:
-  // the state is durable, so there is nothing to retire.
-  const wasRunning = useRef(false);
-  useEffect(() => {
-    if (running) {
-      wasRunning.current = true;
-      setHasFinishedRun(false);
-      setLastRunStopped(false);
-      return;
-    }
-    if (!wasRunning.current) return;
-    wasRunning.current = false;
-    setHasFinishedRun(true);
-  }, [running]);
+  const glowState = glowStateFor(running, lastRun !== null);
   const cancelling = state?.runState === "cancelling";
   const [status, setStatus] = useState("connecting to agent\u2026");
   // The goal tally doesn't move the transcript; tool rows capture their own layout via setItems.
@@ -1174,7 +1170,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         setStatus("cancellation failed; agent still running");
       });
     },
-    [cancelling, owner, restoreStoppedText, restoreStoppedFiles, restoreStoppedTurns],
+    [cancelling, owner, restoreStoppedText, restoreStoppedFiles, restoreStoppedTurns, setRunning],
   );
   // Setup already opened a Code session in this window.
   const [restoreChecked, setRestoreChecked] = useState(afterSetup);
@@ -1966,7 +1962,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     stickToBottomRef,
     liveText,
     onGoalNeedsResume: resumeCutOffGoal,
-    onRunEnd: (run) => setLastRunStopped(run.outcome === "cancelled"),
+    onRunEnd,
     onPlayState: play.setState,
   });
 
@@ -2198,7 +2194,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         });
       }
     }
-  }, [preserveReading, refreshShellTrust, setItems, liveText, trackEndedCalls]);
+  }, [preserveReading, refreshShellTrust, setItems, setRunning, liveText, trackEndedCalls]);
 
   // A switch underway (its id): the view already shows the session being
   // opened, so the old session's last events are not this view's.
@@ -2313,6 +2309,22 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const unsub = subscribe((event) => {
       if (switchingRef.current !== null) return;
       if (event.type === "queued") queueUpdateRef.current = parseQueued(event.data);
+      // A standalone mentor turn supersedes the old result, never a concurrent build.
+      if (event.type === "ken_run_start" && !runningRef.current) {
+        standaloneKen.current = lastIssuedId();
+        setLastRun(null);
+      }
+      if (event.type === "ken_run_end" && standaloneKen.current !== null) {
+        setLastRun({
+          outcome: (event.data as { cancelled?: boolean })?.cancelled ? "cancelled" : "done",
+          ignoreErrorsThrough: standaloneKen.current,
+        });
+        standaloneKen.current = null;
+      }
+      if (event.type === "session_reset" || event.type === "run_start") {
+        standaloneKen.current = null;
+        setLastRun(null);
+      }
       if (event.type === "run_start" || event.type === "run_end") {
         const startedAt =
           event.type === "run_start"
@@ -3980,6 +3992,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     setCheckoutDraft(null);
     detachShellRuns();
     forgetSession();
+    standaloneKen.current = null;
     streamLostRef.current = null;
     queueUpdateRef.current = null;
     hydrateGenerationRef.current++;
@@ -4111,9 +4124,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     // How the last run here ended belongs to that session, not the next one.
     setRunning(false);
     setSending(false);
-    wasRunning.current = false;
-    setHasFinishedRun(false);
-    setLastRunStopped(false);
+    setLastRun(null);
     setPlanReview(null);
     setClosingPlan(null);
     pendingPlanDecisionRef.current = null;
@@ -4235,6 +4246,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     () => (currentErrorId === null ? null : items.find((it) => it.id === currentErrorId)),
     [items, currentErrorId],
   );
+  const runError =
+    currentError && (!lastRun || currentError.id > lastRun.ignoreErrorsThrough)
+      ? currentError
+      : null;
   // A question blocks the run on the user, so it's "ask" even mid-run; autopilot
   // reviewing between rounds is still working, so its window doesn't read done.
   const selfStatus: SessionStatus = openQuestion
@@ -4243,15 +4258,16 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       ? "plan"
       : selfBusy
         ? "run"
-        : currentError?.kind === "error"
-          ? currentError.reason === "usage_limit" || currentError.reason === "rate_limit"
-            ? "limited"
-            : "bad"
-          : hasFinishedRun
-            ? lastRunStopped
+        : runError?.kind === "error" &&
+            (runError.reason === "usage_limit" || runError.reason === "rate_limit")
+          ? "limited"
+          : runError || lastRun?.outcome === "failed"
+            ? "bad"
+            : lastRun?.outcome === "cancelled"
               ? "stop"
-              : "ok"
-            : "idle";
+              : lastRun
+                ? "ok"
+                : "idle";
   const fullTitle =
     workspaceMode === "chat"
       ? chatTitle
@@ -4294,7 +4310,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       caption: sessionOpen ? liveCaption : undefined,
       branch: sessionOpen && reportMode === "code" ? (state?.gitBranch ?? undefined) : undefined,
       status: sessionOpen ? selfStatus : "idle",
-      unverified: sessionOpen && selfStatus === "ok" && activity.phase === "unverified",
+      unverified:
+        sessionOpen &&
+        selfStatus === "ok" &&
+        (lastRun?.outcome === "unverified" || activity.phase === "unverified"),
       open: sessionOpen,
     });
   }, [
@@ -4309,6 +4328,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     liveCaption,
     state?.gitBranch,
     activity.phase,
+    lastRun?.outcome,
     hydrateNonce,
     transcriptEpoch,
   ]);

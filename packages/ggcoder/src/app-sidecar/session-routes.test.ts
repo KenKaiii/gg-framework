@@ -18,6 +18,7 @@ function fakeContext(preview = "Fix the login bug") {
     tldr: false,
     autopilotActive: false,
     runLifecycle: { state: "idle" },
+    lastRunOutcome: "aborted",
     clientSeq: 0,
     clients: new Set(),
     asks: { openIds: () => [], openPrompts: () => [] },
@@ -87,6 +88,7 @@ function getState(ctx: SessionRouteContext): Record<string, unknown> {
 }
 
 const expectedResume = {
+  lastRunOutcome: "aborted",
   contextTokens: 42_000,
   planProgress: { done: 1, total: 3 },
   queued: {
@@ -123,7 +125,10 @@ describe("previewProgress", () => {
 
 describe("resumeExtras", () => {
   it("gives a returning window its context size, plan steps, queue and run in progress", () => {
-    expect(resumeExtras(fakeContext())).toEqual(expectedResume);
+    const ctx = fakeContext();
+    expect(resumeExtras(ctx)).toEqual(expectedResume);
+    ctx.running = true;
+    expect(resumeExtras(ctx).lastRunOutcome).toBeUndefined();
   });
 });
 

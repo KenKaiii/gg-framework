@@ -108,6 +108,53 @@ it("decodes one loop, pauses it on blur, resize and idle, and releases it when h
   expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:scene");
 });
 
+it("holds the poster until the first frame and fades out the visible frame, not the poster", async () => {
+  previewAppearance({ ...DEFAULT_LOOK, wallpaper: "koi-pond" });
+  const { container } = render(
+    <div className="app">
+      <WallpaperMotion />
+    </div>,
+  );
+  const video = container.querySelector("video")!;
+  const request = vi.fn((_show: () => void) => 1);
+  const cancel = vi.fn();
+  Object.assign(video, { requestVideoFrameCallback: request, cancelVideoFrameCallback: cancel });
+  await advance();
+  expect(video.paused).toBe(false);
+  act(() => {
+    video.dispatchEvent(new Event("playing"));
+  });
+  expect(video.parentElement!.style.opacity).toBe("0");
+  const [show] = request.mock.calls[0]!;
+  act(() => show());
+  expect(video.parentElement!.style.opacity).toBe("1");
+
+  Object.defineProperties(video, {
+    readyState: { value: HTMLMediaElement.HAVE_CURRENT_DATA },
+    videoWidth: { value: 1152 },
+    videoHeight: { value: 720 },
+  });
+  const drawImage = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage } as never);
+  const fade = { onfinish: () => {}, oncancel: () => {} };
+  const app = container.querySelector(".app")!;
+  Object.assign(app, { getAnimations: () => [] });
+  const computed = window.getComputedStyle;
+  vi.spyOn(window, "getComputedStyle").mockImplementation((el) => computed(el));
+  const prepend = app.prepend.bind(app);
+  vi.spyOn(app, "prepend").mockImplementation((layer) => {
+    Object.assign(layer, { getAnimations: () => [fade] });
+    prepend(layer);
+  });
+  act(() => previewAppearance({ ...DEFAULT_LOOK, wallpaper: "honu-lagoon" }));
+  expect(drawImage).toHaveBeenCalledExactlyOnceWith(video, 0, 0);
+  expect(app.querySelector(".scene-out canvas")).toMatchObject({ width: 1152, height: 720 });
+  expect(app.querySelector<HTMLElement>(":scope > .scene-live")!.style.opacity).toBe("0");
+  expect(cancel).toHaveBeenCalledWith(1);
+  fade.onfinish();
+  expect(app.querySelector(".scene-out")).toBeNull();
+});
+
 it("never fetches paused, reduced, unfocused or superseded previews", async () => {
   reduced = true;
   root.dataset.live = "honu-lagoon";

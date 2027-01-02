@@ -69,6 +69,7 @@ function Loop({ src, playing }: { src: string; playing: boolean }): React.ReactE
       return;
     }
     const controller = new AbortController();
+    let frame: number | undefined;
     async function play(): Promise<void> {
       // WebKit needs seekable media; the packaged app's custom scheme doesn't serve ranges.
       if (!video.src) {
@@ -78,7 +79,10 @@ function Loop({ src, playing }: { src: string; playing: boolean }): React.ReactE
         if (controller.signal.aborted) return;
         video.src = URL.createObjectURL(blob);
       }
+      // Playback can start before the compositor has a picture to show.
+      frame = video.requestVideoFrameCallback?.(() => setReady(true));
       await video.play();
+      if (frame === undefined && !controller.signal.aborted) setReady(true);
     }
     // Let a superseded preview unmount before fetching its clip.
     const start = window.setTimeout(() => {
@@ -88,6 +92,7 @@ function Loop({ src, playing }: { src: string; playing: boolean }): React.ReactE
     }, 80);
     return () => {
       window.clearTimeout(start);
+      if (frame !== undefined) video.cancelVideoFrameCallback(frame);
       controller.abort();
     };
   }, [src, playing, holding]);
@@ -111,7 +116,6 @@ function Loop({ src, playing }: { src: string; playing: boolean }): React.ReactE
         playsInline
         disablePictureInPicture
         preload="none"
-        onPlaying={() => setReady(true)}
         onError={() => setReady(false)}
       />
     </div>

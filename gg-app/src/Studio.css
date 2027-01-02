@@ -1593,12 +1593,8 @@ html.pin-grabbing * {
   color: var(--text);
   overflow: clip;
 }
-/* A moving backdrop must not re-blur the entire thread on every video frame. */
-:root[data-live] {
-  --thread-blur: none;
-}
-.app > .scene-live,
-.scene-live > video,
+.scene-live,
+.scene-live > :is(video, canvas),
 .scene-live::after {
   position: absolute;
   inset: 0;
@@ -1607,7 +1603,7 @@ html.pin-grabbing * {
 .app > .scene-live {
   z-index: -2;
 }
-.scene-live > video {
+.scene-live > :is(video, canvas) {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1683,6 +1679,9 @@ html.pin-grabbing * {
   opacity: 1;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .app > .scene-live {
+    transition: opacity var(--dur-xfade) var(--ease-in-out);
+  }
   .app > .scene-out {
     position: absolute;
     inset: 0;

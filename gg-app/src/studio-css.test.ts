@@ -657,6 +657,17 @@ describe("Studio window", () => {
     ).toContain("background: var(--head-selected)");
   });
 
+  it("keeps the same thread blur on live scenes unless transparency is reduced", () => {
+    expect(ruleBody(studioCss, ":root[data-wallpaper]")).toContain("--thread-blur: blur(");
+    expect(studioCss.match(/--thread-blur:/g)).toHaveLength(2);
+    expect(studioCss).toMatch(
+      /prefers-reduced-transparency: reduce\) \{\s*:root\[data-wallpaper\] \{[^}]*--thread-blur: none/,
+    );
+    expect(studioCss).toMatch(
+      /prefers-reduced-motion: no-preference\) \{\s*\.app > \.scene-live \{[^}]*transition: opacity var\(--dur-xfade\)/,
+    );
+  });
+
   it("keeps the wallpaper blur outside the transcript's delayed entrance and moving panel clip", () => {
     const layers = ":root[data-wallpaper] .studio-main:has(+ .studio-aside)";
     const clip = ruleBody(studioCss, `${layers}::before,\n${layers} > :not(.studio-head)`);

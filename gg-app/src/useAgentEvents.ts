@@ -264,7 +264,7 @@ export interface AgentEventsDeps {
   setTasks: Dispatch<SetStateAction<BackgroundTask[]>>;
   setProjectTasks: Dispatch<SetStateAction<ProjectTask[]>>;
   setStatus: Dispatch<SetStateAction<string>>;
-  setRunning: Dispatch<SetStateAction<boolean>>;
+  setRunning: (running: boolean) => void;
   setLiveToolFeed: Dispatch<SetStateAction<LiveToolEntry[]>>;
   setTokens: Dispatch<SetStateAction<number>>;
   setContextTokens: Dispatch<SetStateAction<number>>;
@@ -680,12 +680,39 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     pendingSubagentRef.current.clear();
   }, []);
 
+  const resetRun = useCallback(() => {
+    runOpenRef.current = false;
+    runErroredRef.current = false;
+    // Preview rows may already have IDs when we join a run; only a live start sets a cutoff.
+    runFromItemRef.current = 0;
+    runStartRef.current = 0;
+    turnsRef.current = 0;
+    tokensRef.current = 0;
+  }, []);
+
+  const finishRun = useCallback(
+    (outcome: RunEnd["outcome"]) => {
+      runOpenRef.current = false;
+      runErroredRef.current = false;
+      onRunEnd?.({
+        startedAt: runStartRef.current || Date.now(),
+        endedAt: Date.now(),
+        fromItemId: runFromItemRef.current,
+        turns: turnsRef.current,
+        outputTokens: tokensRef.current,
+        outcome,
+      });
+    },
+    [onRunEnd],
+  );
+
   const forgetSession = useCallback(() => {
+    resetRun();
     compactionIdRef.current = null;
     compactionEndedRef.current = false;
     dropPendingSubagentSnapshots();
     subagentGroupIdRef.current = null;
-  }, [dropPendingSubagentSnapshots]);
+  }, [dropPendingSubagentSnapshots, resetRun]);
 
   // No timer may outlive the hook (window close / project switch).
   useEffect(
@@ -784,6 +811,23 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           const readyState = d as unknown as AgentState;
           setState(readyState);
           setRunning(readyState.running);
+          if (readyState.running && !runOpenRef.current) {
+            resetRun();
+            runOpenRef.current = true;
+            runStartRef.current = parseRunProgress(d.runProgress)?.startedAt ?? Date.now();
+          } else if (readyState.running === false && runOpenRef.current) {
+            // The stream missed run_end. Restore its result without replaying sounds or chat rows.
+            const outcome = readyState.lastRunOutcome;
+            finishRun(
+              outcome === "aborted" || outcome === null
+                ? "cancelled"
+                : outcome === "failed" || runErroredRef.current
+                  ? "failed"
+                  : outcome === "unverified"
+                    ? "unverified"
+                    : "done",
+            );
+          }
           // A reconnecting window picks the review box back up for a plan the
           // sidecar is still holding for the user.
           openPlanReview(d.pendingPlan);
@@ -890,14 +934,12 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           );
           endStreamingText();
           subagentGroupIdRef.current = null;
+          resetRun();
+          runFromItemRef.current = lastIssuedId();
           runStartRef.current = Date.now();
           runOpenRef.current = true;
-          runErroredRef.current = false;
-          runFromItemRef.current = lastIssuedId();
           turnEndedRef.current = false;
 
-          tokensRef.current = 0;
-          turnsRef.current = 0;
           assistantTextRef.current = "";
           // Arming is per-run state on the sidecar; start every run streaming
           // live and let hook_armed hold text back once a gate is crossed.
@@ -1282,8 +1324,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // timed out ten minutes later.
           const runCancelled = d.cancelled === true;
           const runErrored = runErroredRef.current || d.failed === true;
-          runOpenRef.current = false;
-          runErroredRef.current = false;
           setItems((prev) => {
             const pending = matchQueue(prev, remaining);
             return prev.map((it) => {
@@ -1339,20 +1379,15 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             const runGroupId = subagentGroupIdRef.current;
             setItems((prev) => withAgentsSettled(prev, runGroupId, runCancelled));
           }
-          onRunEnd?.({
-            startedAt: runStartRef.current || Date.now(),
-            endedAt: Date.now(),
-            fromItemId: runFromItemRef.current,
-            turns: turnsRef.current,
-            outputTokens: tokensRef.current,
-            outcome: d.cancelled
+          finishRun(
+            runCancelled
               ? "cancelled"
               : runErrored
                 ? "failed"
                 : d.unverified === true
                   ? "unverified"
                   : "done",
-          });
+          );
           if (d.cancelled) {
             setDoneStatus(null);
             setStatus("cancelled");
@@ -1725,6 +1760,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           break;
         }
         case "session_reset":
+          resetRun();
           // Approval resets the model context, not the conversation on screen.
           // Buffered sub-agent snapshots are dropped, not flushed: a late
           // flush would recreate a stale group in the fresh transcript.
@@ -1908,7 +1944,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       openPlanReview,
       restoreSessionProgress,
       onGoalNeedsResume,
-      onRunEnd,
+      resetRun,
+      finishRun,
     ],
   );
 

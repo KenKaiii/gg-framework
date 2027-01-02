@@ -154,6 +154,31 @@ export function canAnimate(id: Wallpaper): boolean {
   return !BACKGROUNDS.Paintings.some((item) => item === id);
 }
 
+// Keep the visible frame over its poster, including a partially faded-in clip.
+function keepLiveFrame(app: HTMLElement, layer: HTMLElement): void {
+  const live = app.querySelector<HTMLElement>(":scope > .scene-live");
+  const video = live?.querySelector("video");
+  if (!live || !video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+  const style = getComputedStyle(live);
+  if (style.opacity === "0") return;
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  try {
+    context.drawImage(video, 0, 0);
+  } catch {
+    // The decoder can discard a frame; the poster is still available.
+    return;
+  }
+  const frozen = live.cloneNode(false) as HTMLElement;
+  frozen.style.opacity = style.opacity;
+  frozen.style.setProperty("--scene-shading", style.getPropertyValue("--scene-shading"));
+  frozen.append(canvas);
+  layer.append(frozen);
+}
+
 // Keep just the old artwork, not a screenshot of the chat or the picker.
 function fadeWallpaper(): void {
   if (document.hidden || prefersReducedMotion()) return;
@@ -165,6 +190,7 @@ function fadeWallpaper(): void {
   layer.setAttribute("aria-hidden", "true");
   layer.style.backgroundImage = old.backgroundImage;
   layer.style.transform = old.transform;
+  keepLiveFrame(app, layer);
   // On a quick reversal, earlier fades finish above the new one.
   app.prepend(layer);
   const [fade] = layer.getAnimations();
@@ -207,7 +233,13 @@ function paint(look: Appearance): void {
 
 function paintReady({ palette, wallpaper, motion }: Appearance): void {
   const { style, dataset } = document.documentElement;
-  if (dataset.wallpaper !== wallpaper || (dataset.palette ?? "Studio") !== palette) fadeWallpaper();
+  if (
+    dataset.wallpaper !== wallpaper ||
+    (dataset.palette ?? "Studio") !== palette ||
+    (dataset.live && !motion)
+  ) {
+    fadeWallpaper();
+  }
   if (palette === "Studio") delete dataset.palette;
   else dataset.palette = palette;
   PALETTES[palette].forEach((color, i) => {

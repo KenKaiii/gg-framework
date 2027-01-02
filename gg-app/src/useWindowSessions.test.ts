@@ -1171,6 +1171,39 @@ describe("a background run that just ended", () => {
     expect(proj!.sessions.map((s) => [s.title, s.status])).toEqual([["yo", "ok"]]);
   });
 
+  it("keeps the result when the window leaves a project not listed yet", () => {
+    const done = { ...ended("/s/new.jsonl", "stop"), fromWindow: true };
+    const rows = mergeSidebar([], new Map(), [], "main", NO_MARKS, [], undefined, [done]);
+    expect(rows).toMatchObject([
+      { path: p.path, sessions: [{ path: done.session.sessionPath, status: "stop" }] },
+    ]);
+  });
+
+  it("does not invent a Code project for a Goal that finished in the background", () => {
+    const goal = ended("/s/goal.jsonl", "ok");
+    goal.session.cwd = "/Users/me/.gg/goals/a";
+    expect(mergeSidebar([], new Map(), [], "main", NO_MARKS, [], undefined, [goal])).toEqual([]);
+  });
+
+  it.each(["code", "chat", "motion"] as const)(
+    "respects marks on a recently finished %s row",
+    (mode) => {
+      const done = ended("/s/new.jsonl", "ok");
+      const settled = [{ ...done, session: { ...done.session, mode } }];
+      const archived = new Set([sessionKey(done.session.sessionPath)]);
+      const rows = (showArchived: boolean) => {
+        const marks = { ...NO_MARKS, archived, showArchived };
+        return mode === "code"
+          ? mergeSidebar([p], new Map(), [], "main", marks, [], undefined, settled)[0]!.sessions
+          : mergeModeSessions(mode, p.path, [], [], "main", marks, [], settled).map(
+              (r) => r.session,
+            );
+      };
+      expect(rows(false)).toEqual([]);
+      expect(rows(true)).toMatchObject([{ archived: true, status: "ok" }]);
+    },
+  );
+
   it("marks a listed row with how it ended, not its stale unfinished listing", () => {
     const listed: RecentSession = {
       ...session("old", "x"),
@@ -1188,6 +1221,39 @@ describe("a background run that just ended", () => {
       [ended("/s/old.jsonl", "ok")],
     );
     expect(proj!.sessions[0]!.status).toBe("ok");
+  });
+
+  it("retains a foreground result across a switch and lets a new run take over", async () => {
+    const { renderHook } = await import("@testing-library/react");
+    const { useSettledSessions } = await import("./useWindowSessions");
+    const listed = { ...session("old", "x"), lastRun: "unfinished" as const };
+    const report = (status: WindowSession["status"]) =>
+      win("main", { cwd: p.path, sessionPath: listed.path, status });
+    const { result, rerender, unmount } = renderHook(
+      (windows: WindowSession[]) => useSettledSessions([], windows),
+      { initialProps: [report("run")] },
+    );
+    const row = (windows: WindowSession[]) =>
+      mergeSidebar(
+        [p],
+        new Map([[p.path, [listed]]]),
+        windows,
+        "main",
+        NO_MARKS,
+        [],
+        undefined,
+        result.current,
+      )[0]!.sessions[0]!;
+    rerender([report("ok")]);
+    rerender([]);
+    expect(row([]).status).toBe("ok");
+    expect(row([report("idle")]).status).toBe("ok");
+    expect(row([report("ask")]).status).toBe("ask");
+    rerender([report("run")]);
+    expect(row([report("run")]).status).toBe("run");
+    rerender([report("stop")]);
+    expect(row([]).status).toBe("stop");
+    unmount();
   });
 
   it("maps each ending to its mark", () => {

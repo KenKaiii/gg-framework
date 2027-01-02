@@ -2070,14 +2070,18 @@ async function createSession(
   // only the redacted events.
   const nextSteps = createNextSteps();
   let incompleteReply = false;
+  // Shared by background endings and reconnects that missed run_end.
+  let lastRunOutcome: RunOutcome | null = null;
   const runProgress = createRunProgress();
   const sendEvent = createSessionBroadcast({
     clients,
     onEvent: (type, data) => runProgress.note(type, data),
   });
   function broadcast(type: string, data: unknown): void {
-    if (type === "session_reset" && data && typeof data === "object") {
-      data = { ...data, conversationId: session.getState().conversationId };
+    if (type === "session_reset") {
+      lastRunOutcome = null;
+      if (data && typeof data === "object")
+        data = { ...data, conversationId: session.getState().conversationId };
     }
     sendEvent(type, data);
     if (type === "session_reset" && playChannel) {
@@ -3057,6 +3061,7 @@ async function createSession(
   session.eventBus.on("truncated", (d) => {
     if (!d.continued) incompleteReply = true;
     if (d.reason === "empty_response") {
+      if (running) lastRunOutcome = "failed";
       broadcastError(
         "error",
         "empty response",
@@ -3071,6 +3076,7 @@ async function createSession(
     broadcast("truncated", d);
   });
   session.eventBus.on("error", (d) => {
+    if (running) lastRunOutcome = "failed";
     broadcastError("error", "agent error", d.error);
   });
   session.eventBus.on("model_change", (d) => broadcast("model_change", d));
@@ -3121,8 +3127,6 @@ async function createSession(
   });
 
   let running = false;
-  // How the latest run ended; a background session reports it as it leaves the list.
-  let lastRunOutcome: RunOutcome | null = null;
   // Closes the window between `/prompt` deciding to start a run and `runAgent`
   // flipping `running` — that stretch awaits, so Node yields inside it. See
   // RunClaim.
@@ -4347,6 +4351,9 @@ async function createSession(
       running = v;
     },
     runLifecycle,
+    get lastRunOutcome() {
+      return lastRunOutcome;
+    },
     get autopilot() {
       return autopilot;
     },

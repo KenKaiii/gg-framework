@@ -88,6 +88,7 @@ function scriptedReply(body: ChatRequest): Reply {
   const last = messages.at(-1);
   if (!isMainAgent || last?.role !== "user") return { text: "Done." };
   const said = JSON.stringify(last.content);
+  if (said.includes("EMPTY_REPLY")) return { text: "" };
   // Checked first: the reminder is the only thing that gets a drafted plan in.
   if (said.includes(NUDGE_MARKER)) return { tool: "exit_plan", args: { plan_path: PLAN_REL } };
   if (
@@ -411,6 +412,19 @@ afterEach(async () => {
 // ── Scenarios ───────────────────────────────────────────────────────────────
 
 describe("plan hand-off (real daemon)", () => {
+  it("reports an exhausted empty reply as failed to a reconnecting window", async () => {
+    const window = await openWindow();
+    await promptAndSettle(window, "EMPTY_REPLY");
+    expect(count(window.events, "error")).toBeGreaterThan(0);
+    expect((await request("GET", "/state", { session: window.session })).json.lastRunOutcome).toBe(
+      "failed",
+    );
+    await promptAndSettle(window, "Try again");
+    expect((await request("GET", "/state", { session: window.session })).json.lastRunOutcome).toBe(
+      "completed",
+    );
+  });
+
   it("delivers the coding agent's status without a visible tool row", async () => {
     const window = await openWindow();
     // Pause the model's final answer so the preview reads a real run in progress.

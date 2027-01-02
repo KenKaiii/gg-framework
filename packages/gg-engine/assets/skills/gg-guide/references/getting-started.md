@@ -143,7 +143,7 @@ The title row and the status line above the message box use these marks:
 | Circled check    | Done                                        |
 | Blank            | Nothing has run yet                         |
 
-Sessions open in any window show their live status, so you can see from one window what the others are doing.
+Sessions open in any window show their live status. A normal finish goes straight from **Working** to **Done** or the time. **Stopped** means the run was cancelled or cut short.
 
 ## GG Home
 

@@ -50,6 +50,7 @@ export function resumeExtras(ctx: SessionRouteContext) {
     contextTokens: ctx.session.getContextUsage().used,
     planProgress: ctx.planProgressPayload(),
     runProgress: ctx.runProgress(),
+    lastRunOutcome: ctx.running ? undefined : ctx.lastRunOutcome,
     ...ctx.liveRun(),
     kenRunning: ctx.kenRunning,
     ...(ctx.kenRunning && ctx.kenThread ? { kenThread: ctx.kenThread } : {}),

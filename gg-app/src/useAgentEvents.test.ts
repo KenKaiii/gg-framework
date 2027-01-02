@@ -27,7 +27,7 @@ import { createLiveTextStore } from "./live-text";
 import * as planSteps from "./plan-steps";
 import type { Item } from "./App";
 import type { AgentState, SidecarEvent } from "./agent";
-import type { LiveToolEntry } from "./transcript-item";
+import { nextId, type LiveToolEntry } from "./transcript-item";
 import type { SubAgentLine } from "./SubAgentFeed";
 import { collectFloorAgents, type CritterGroup } from "./floor-agents";
 import { EMPTY_TALLY, floorPhase, tallyGoal } from "./goal-progress";
@@ -49,11 +49,9 @@ function setup(
   handleAutopilotEvent: (e: SidecarEvent) => boolean = () => false,
 ) {
   let items: Item[] = [];
-  let id = 0;
   const setItems = (u: Item[] | ((prev: Item[]) => Item[])): void => {
     items = typeof u === "function" ? u(items) : u;
   };
-  const nextId = (): number => ++id;
 
   // Track the outputs the assertions read; spy the rest so nothing throws.
   let liveToolFeed: LiveToolEntry[] = [];
@@ -253,6 +251,25 @@ describe("useAgentEvents", () => {
     expect(deps.setDoneStatus).toHaveBeenLastCalledWith(expect.stringMatching(/^Unverified /));
     expect(deps.planTotalRef.current).toBe(2);
     expect(deps.planDoneRef.current).toEqual(new Set([1, 2]));
+  });
+
+  it("forgets an interrupted session's run errors and counters before joining another run", () => {
+    const { hook, deps } = setup();
+    const onRunEnd = vi.fn<NonNullable<AgentEventsDeps["onRunEnd"]>>();
+    deps.onRunEnd = onRunEnd;
+    hook.rerender();
+    act(() => {
+      const { handleEvent, forgetSession } = hook.result.current;
+      handleEvent(ev("run_start"));
+      handleEvent(ev("turn_end", { usage: { outputTokens: 123 } }));
+      handleEvent(ev("error", { headline: "Old session" }));
+      forgetSession();
+      handleEvent(ev("ready", { running: true }));
+      handleEvent(ev("run_end"));
+    });
+    expect(onRunEnd).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ outcome: "done", turns: 0, outputTokens: 0 }),
+    );
   });
 
   it("reports how each run ended, with its turns and tokens, for the goal finish card", () => {
@@ -1264,6 +1281,24 @@ describe("useAgentEvents", () => {
       expect.objectContaining({ kind: "assistant", text: "Checking the file" }),
       expect.objectContaining({ kind: "tools" }),
     ]);
+  });
+
+  it("closes a resumed tool block allocated in the preview before ready", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      const { handleEvent, pushItem } = hook.result.current;
+      pushItem({
+        kind: "tools",
+        id: nextId(),
+        tools: [{ toolCallId: "preview", name: "read", args: {}, status: "running" }],
+      });
+      handleEvent(ev("ready", { running: true }));
+      handleEvent(ev("run_end"));
+    });
+    expect(getItems()[0]).toMatchObject({
+      endedAt: expect.any(Number),
+      tools: [{ status: "done" }],
+    });
   });
 
   it("groups tool calls into one block per run of calls between text", () => {
