@@ -62,7 +62,7 @@
     "ignore": "^7.0.17",
     "opensrc": "^0.7.2",
     "sharp": "^0.35.6",
-    "typescript": "^6.0.3",
+    "typescript": "^7.1.2",
     "typescript-language-server": "^6.1.0",
     "zod": "^4.6.7"
   },
