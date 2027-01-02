@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.170.0",
+    date: "2027-01-02",
+    items: [
+      "I brought your wallpaper to life. Open `Live` in Backgrounds and themes to watch koi glide under your chat or fireflies light up the dark. All `8 scenes` go still when you step away.",
+      "One click takes you back to the session that needs you. I made desktop notifications clickable and added `Show banners` so you can pick when they appear. Turn on `Reply previews` for a peek at the answer.",
+      "Only want to hear when GG has a question? I gave finished sessions, questions and errors their own switches under `Sound`. Hit `Preview` to hear each chime before you decide.",
+      "Your first session opens right in your project. I put `Open a project` and `New project` in setup so you can jump straight into your own folder, even if you connect AI later.",
+      "I made GG keep your place mid-sentence. Resize the window or open the `side panel` and the same line of a long reply stays in view. It even works halfway down a picture.",
+    ],
+  },
+  {
     version: "0.169.0",
     date: "2027-01-02",
     items: [
