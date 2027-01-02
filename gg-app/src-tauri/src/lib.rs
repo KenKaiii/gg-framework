@@ -84,13 +84,11 @@ use windows::*;
 /// no provider has been installed. `unwrap_or_else` cannot catch that, so a
 /// missing provider takes the whole app down at startup.
 ///
-/// The updater installs `ring` lazily, but only when it first checks for an
-/// update — far too late for the client built below. `ring` here matches what
-/// it would install, so whichever runs first the process agrees with itself.
+/// The updater uses the installed provider, but its own fallback runs too late for startup.
 fn install_rustls_provider() {
     // Fails only if a provider is already installed, which is the outcome we
     // want anyway — so the result is deliberately ignored.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 /// Record panics in gg-app.log: a GUI app's stderr goes nowhere, and a panic

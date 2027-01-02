@@ -40,9 +40,7 @@ serde_json = "1"
 # client too, and building one panics unless a crypto provider is installed
 # first. See `install_rustls_provider` in lib.rs.
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "stream"] }
-# Only to install that provider. `ring` is the same backend (and version) the
-# updater already pulls in, so this adds no crates to the build.
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 futures-util = "0.3"
 tokio = { version = "1", features = ["time"] }
 base64 = "0.23"
