@@ -129,6 +129,13 @@ describe("sessionAlerts", () => {
     expect(alertStillTrue(alerts[0]!, next)).toBe(true);
   });
 
+  it("stays quiet when a background session's compaction moves it to a new file", () => {
+    const live = (sessionPath: string) => ({ ...bg(sessionPath), sessionId: "live-1" });
+    const prev = snap([win("main", "ok")], [live("/s/x.jsonl")]);
+    const next = snap([win("main", "ok")], [live("/s/x2.jsonl")]);
+    expect(sessionAlerts(prev, next, new Map(), 1)).toEqual([]);
+  });
+
   it("stays quiet when a window opens a background session", () => {
     const prev = snap([win("main", "ok")], [bg("/s/x.jsonl")]);
     const next = snap([win("main", "idle", { sessionPath: "/s/x.jsonl" })]);

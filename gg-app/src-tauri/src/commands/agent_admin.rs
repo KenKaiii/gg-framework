@@ -55,6 +55,30 @@ pub(crate) async fn agent_local_scan(
     sidecar_json(res).await
 }
 
+#[tauri::command]
+pub(crate) async fn agent_provider_tools(
+    webview: WebviewWindow,
+    client: State<'_, reqwest::Client>,
+    action: String,
+) -> Result<serde_json::Value, String> {
+    let port = port_for(&webview).ok_or("daemon not ready")?;
+    let gg_sid = session_for(&webview).ok_or("session not ready")?;
+    let base = sidecar_base(port);
+    let req = match action.as_str() {
+        "status" => client.get(format!("{base}/provider-tools")),
+        "check" => client.post(format!("{base}/provider-tools/check")),
+        "install" => client.post(format!("{base}/provider-tools/claude/install")),
+        _ => return Err("unknown provider tool action".to_string()),
+    };
+    let res = req
+        .header("x-gg-session", &gg_sid)
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    sidecar_json(res).await
+}
+
 /// Proxy: OpenRouter catalog. `action` is "status" (GET), "sync" (re-read the
 /// key's endpoint `/models`) or "reset" (back to the built-in list).
 #[tauri::command]

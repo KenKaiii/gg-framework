@@ -110,6 +110,7 @@ export class SessionSummaryIndex<T extends { path: string } = IndexedSessionSumm
   private readonly directory: string;
   private readonly indexPath: string;
   private readonly validate: (value: unknown, directory: string) => value is T;
+  private readonly version: number;
   private entries = new Map<string, IndexEntry<T>>();
   private loading: Promise<void> | null = null;
   private saving: Promise<void> = Promise.resolve();
@@ -117,10 +118,16 @@ export class SessionSummaryIndex<T extends { path: string } = IndexedSessionSumm
 
   constructor(
     directory: string,
-    options?: { file: string; validate: (value: unknown, directory: string) => value is T },
+    options?: {
+      file: string;
+      validate: (value: unknown, directory: string) => value is T;
+      /** Raise it when `read` changes what it returns, so older entries are read again. */
+      version?: number;
+    },
   ) {
     this.directory = path.resolve(directory);
     this.indexPath = path.join(this.directory, options?.file ?? SESSION_SUMMARY_INDEX_FILE);
+    this.version = options?.version ?? INDEX_VERSION;
     this.validate =
       options?.validate ??
       (isIndexedSummary as unknown as (value: unknown, directory: string) => value is T);
@@ -232,7 +239,7 @@ export class SessionSummaryIndex<T extends { path: string } = IndexedSessionSumm
     }
     try {
       const parsed = JSON.parse(raw) as { version?: unknown; entries?: unknown };
-      if (parsed.version !== INDEX_VERSION) return;
+      if (parsed.version !== this.version) return;
       if (typeof parsed.entries !== "object" || parsed.entries === null) return;
       for (const [name, value] of Object.entries(parsed.entries)) {
         if (typeof value !== "object" || value === null) continue;
@@ -263,7 +270,7 @@ export class SessionSummaryIndex<T extends { path: string } = IndexedSessionSumm
     this.saving = this.saving.then(async () => {
       const sorted = [...this.entries.entries()].sort(([a], [b]) => a.localeCompare(b));
       const content = JSON.stringify({
-        version: INDEX_VERSION,
+        version: this.version,
         entries: Object.fromEntries(sorted),
       });
       const tempPath = temporarySiblingPath(this.indexPath);

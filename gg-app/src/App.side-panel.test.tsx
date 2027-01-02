@@ -281,7 +281,8 @@ describe("the side panel", () => {
       { timeout: APP_BOOT_MS },
     );
     const header = within(init.parentElement!);
-    expect(init.previousElementSibling?.querySelector("#live-key")).toBeTruthy();
+    const panel = header.getByRole("button", { name: "Show side panel" });
+    expect(header.getAllByRole("button")).toEqual([init, panel]);
     expect(init.classList.contains("git-ship")).toBe(true);
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(init);
@@ -293,7 +294,8 @@ describe("the side panel", () => {
     });
     const commit = await header.findByRole("button", { name: "Commit 3 files" });
     expect(commit.className).toBe(init.className);
-    expect(commit.previousElementSibling?.querySelector("#live-key")).toBeTruthy();
+    expect(header.getAllByRole("button")).toEqual([commit, panel]);
+    expect(screen.getByRole("button", { name: /branch main, 3 uncommitted\. Git$/ })).toBeTruthy();
     expect(init.isConnected).toBe(false);
     for (const kind of ["push", "pull", "none"] as const) {
       read.mockResolvedValue({
@@ -313,8 +315,7 @@ describe("the side panel", () => {
         });
       } else fireEvent.focus(window);
       const name = kind === "none" ? "Changes" : kind === "push" ? "Push" : "Pull";
-      // Opening the panel can fold the sidebar and remount the header.
-      const key = await screen.findByRole("button", { name });
+      const key = await header.findByRole("button", { name });
       expect(key.closest(".head-trail, .wtrail")).toBeTruthy();
       expect(key.id).toBe("changes-key");
       if (kind !== "none")
@@ -328,6 +329,90 @@ describe("the side panel", () => {
         fireEvent.click(screen.getByRole("button", { name: "Close the side panel" }));
       }
     }
+  });
+
+  it("keeps the draft and panel controls live through rapid expansion reversals", async () => {
+    harness();
+    render(<App />);
+    const show = await screen.findByRole(
+      "button",
+      { name: "Show side panel" },
+      { timeout: APP_BOOT_MS },
+    );
+    const draft = screen.getByRole<HTMLTextAreaElement>("combobox");
+    fireEvent.change(draft, { target: { value: "Keep my place" } });
+    fireEvent.click(show);
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "Expand panel" }));
+      expect(draft.closest(".studio-main[hidden][inert]")).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Restore split view" }));
+      expect(draft.closest(".studio-main[inert]")).toBeNull();
+    }
+    expect(screen.getByRole("combobox")).toBe(draft);
+    expect(draft.value).toBe("Keep my place");
+    fireEvent.click(screen.getByRole("button", { name: "Close the side panel" }));
+    await waitFor(() => expect(asideOpen()).toBe(false));
+  });
+
+  it("keeps Changes, expansion and the last tab independent across sessions in one project", async () => {
+    harness({ conversationId: "first", sessionPath: "/s/first.jsonl" });
+    const listeners = new Set<Parameters<typeof agent.subscribe>[0]>();
+    vi.spyOn(agent, "subscribe").mockImplementation((listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    });
+    const switchTo = (conversationId: string) =>
+      act(() => {
+        for (const listener of [...listeners])
+          listener({
+            type: "session_reset",
+            data: { conversationId, sessionPath: `/s/${conversationId}.jsonl` },
+          });
+      });
+    render(<App />);
+    const changes = await screen.findByRole(
+      "button",
+      { name: "Commit 3 files" },
+      { timeout: APP_BOOT_MS },
+    );
+    fireEvent.click(changes);
+    await screen.findByRole("region", { name: "Git" });
+    fireEvent.click(screen.getByRole("button", { name: "Expand panel" }));
+    switchTo("second");
+    expect(asideOpen()).toBe(false);
+    expect(screen.queryByRole("button", { name: "Restore split view" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show side panel" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Map");
+    switchTo("first");
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Changes");
+    expect(screen.getByRole("button", { name: "Restore split view" })).toBeTruthy();
+    switchTo("second");
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Map");
+    expect(screen.getByRole("button", { name: "Expand panel" })).toBeTruthy();
+  });
+
+  it("moves the same Commit button to Git and back without reading a closed panel", async () => {
+    harness();
+    const read = vi.spyOn(agent, "getGitOverview");
+    render(<App />);
+    const key = await screen.findByRole(
+      "button",
+      { name: "Commit 3 files" },
+      { timeout: APP_BOOT_MS },
+    );
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(key);
+    await screen.findByText("Cart.tsx");
+    expect(document.querySelector(".git-pane .git-ship")).toBe(key);
+    expect(key.hasAttribute("aria-haspopup")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close the side panel" }));
+    await waitFor(() => expect(document.activeElement).toBe(key));
+    expect(document.getElementById("changes-key")).toBe(key);
+    expect(key.hasAttribute("aria-haspopup")).toBe(false);
+    fireEvent.click(key);
+    expect(document.querySelector(".git-pane .git-ship")).toBe(key);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("opens Changes, switches tools without losing the tab row, expands and closes", async () => {
@@ -362,6 +447,7 @@ describe("the side panel", () => {
     ).toBe(true);
     expect(within(tabs).getByRole("tab", { selected: true }).textContent).toBe("Map");
     expect(document.querySelector(".git-pane .git-ship")).toBeNull();
+    expect(header.queryByRole("button", { name: "Show side panel" })).toBeNull();
     expect(screen.getByRole("button", { name: "Commit 3 files" }).id).toBe("changes-key");
     fireEvent.click(within(tabs).getByRole("tab", { name: "App" }));
     expect(await screen.findByRole("region", { name: "App preview" })).toBeTruthy();
@@ -371,9 +457,40 @@ describe("the side panel", () => {
     expect(document.querySelector(".wbody > .studio-main")?.hasAttribute("hidden")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Close the side panel" }));
     await waitFor(() => expect(asideOpen()).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: "Show side panel" }));
+    const panel = screen.getByRole("button", { name: "Show side panel" });
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+    fireEvent.click(panel);
     expect(within(tabs).getByRole("tab", { selected: true }).textContent).toBe("App");
   });
+
+  it.each(["Commit menu", "home card"])(
+    "runs /commit from the %s without sending the draft",
+    async (entry) => {
+      harness();
+      const send = vi.spyOn(agent, "sendPrompt").mockResolvedValue(undefined);
+      const ship = vi.spyOn(agent, "shipGitChanges");
+      render(<App />);
+      const card = await screen.findByText(
+        "Review and commit the 3 changed files.",
+        {},
+        { timeout: APP_BOOT_MS },
+      );
+      const draft = screen.getByRole<HTMLTextAreaElement>("combobox");
+      fireEvent.change(draft, { target: { value: "Save this draft" } });
+      if (entry === "home card") {
+        fireEvent.click(card);
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: "Commit 3 files" }));
+        const git = await screen.findByRole("region", { name: "Git" });
+        fireEvent.click(await within(git).findByRole("button", { name: "Commit 3 files" }));
+        fireEvent.click(await screen.findByRole("button", { name: /^Review & commit/ }));
+        expect(screen.queryByRole("dialog", { name: "Commit" })).toBeNull();
+      }
+      expect(send).toHaveBeenCalledExactlyOnceWith("/commit", [], undefined);
+      expect(draft.value).toBe("Save this draft");
+      expect(ship).not.toHaveBeenCalled();
+    },
+  );
 
   it("opens Git from the message box's branch key", async () => {
     harness();
@@ -390,4 +507,36 @@ describe("the side panel", () => {
     fireEvent.click(branch);
     await waitFor(() => expect(asideOpen()).toBe(false));
   });
+});
+
+it("keeps the draft and model intact when browsing the picker and App preview", async () => {
+  harness({ conversationId: "chat" });
+  const change = vi.spyOn(agent, "selectProject");
+  const switchModel = vi.spyOn(agent, "switchModel");
+  render(<App />);
+  const box = await screen.findByRole("combobox", {}, { timeout: APP_BOOT_MS });
+  await waitFor(() => expect(screen.getByLabelText("Readouts").hasAttribute("inert")).toBe(false));
+  fireEvent.change(box, { target: { value: "Unsent message" } });
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  const more = await screen.findByRole("dialog", { name: "More" });
+  expect(within(more).getByText("Arrange")).toBeTruthy();
+  expect(within(more).queryByRole("button", { name: "Session tiles" })).toBeNull();
+  fireEvent.keyDown(more, { key: "Escape" });
+  expect((box as HTMLTextAreaElement).value).toBe("Unsent message");
+  fireEvent.click(screen.getByRole("button", { name: /^Model .*Change$/ }));
+  const picker = await screen.findByRole("dialog", { name: "Model and thinking" });
+  expect(within(picker).queryByRole("button", { name: "Compare proofs" })).toBeNull();
+  fireEvent.keyDown(within(picker).getByRole("button", { name: /Show all models/ }), {
+    key: "Escape",
+  });
+  expect(box.isConnected).toBe(true);
+  expect((box as HTMLTextAreaElement).value).toBe("Unsent message");
+  fireEvent.click(screen.getByRole("button", { name: "Show side panel" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "App" }));
+  const preview = await screen.findByRole("region", { name: "App preview" });
+  expect(within(preview).queryByRole("button", { name: "Compare proofs" })).toBeNull();
+  expect(box.isConnected).toBe(true);
+  expect((box as HTMLTextAreaElement).value).toBe("Unsent message");
+  expect(change).not.toHaveBeenCalled();
+  expect(switchModel).not.toHaveBeenCalled();
 });

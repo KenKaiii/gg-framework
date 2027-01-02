@@ -220,16 +220,8 @@ export function HfPullModal({ onClose }: Props): React.ReactElement {
             }
             on={done}
           >
-            {done && (
-              <Val glyph="✓" tone="ok">
-                Installed
-              </Val>
-            )}
-            {failed && (
-              <Val glyph="×" tone="bad">
-                Failed
-              </Val>
-            )}
+            {done && <Val tone="ok">Installed</Val>}
+            {failed && <Val tone="bad">Failed</Val>}
           </SetRow>
 
           {installing && (

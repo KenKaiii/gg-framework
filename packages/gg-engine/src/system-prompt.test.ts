@@ -1028,6 +1028,24 @@ describe("buildSubAgentSystemPrompt", () => {
     expect(prompt).toContain("## Environment");
   });
 
+  it("groups independent work and checks without skipping the approved plan", async () => {
+    const cwd = await makeProject({ "plan.md": "## Steps\n1. Do it\n2. Test it" });
+    const section = await renderApprovedPlanSection(path.join(cwd, "plan.md"));
+    expect(section).toContain("Batch related tests across steps");
+    expect(section).toContain("Run all planned verification");
+    expect(section).toContain("[DONE:n]");
+    const prompt = await buildSystemPrompt(cwd, undefined, false, undefined, [
+      "bash",
+      "task_output",
+      "subagent",
+    ]);
+    expect(prompt).toContain("launch independent children together");
+    expect(prompt).toContain("gh run watch --exit-status");
+    expect(await buildSystemPrompt(cwd, undefined, false, undefined, ["bash"])).not.toContain(
+      "task_output wait_ms",
+    );
+  });
+
   it("briefs a delegating child on standalone task briefs", async () => {
     const cwd = await makeProject();
 

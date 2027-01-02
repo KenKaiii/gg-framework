@@ -42,8 +42,8 @@ function floorStatus(agent: SubAgentLine, aborted: boolean): FloorAgentStatus {
 }
 
 /**
- * Flatten the transcript's sub-agent groups into one agent list. Keys carry
- * the group id because resumed history rows reuse positional ids.
+ * Flatten the transcript's sub-agent groups into one agent list, each keyed by
+ * its group and its own id.
  */
 export function collectFloorAgents(groups: readonly CritterGroup[]): FloorAgent[] {
   return groups.flatMap((group) =>

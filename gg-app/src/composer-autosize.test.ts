@@ -319,7 +319,7 @@ describe("one-line vs wrapped composer row", () => {
     el.style.lineHeight = "21px";
     el.style.paddingTop = "4.5px";
     el.style.paddingBottom = "4.5px";
-    return { row, el };
+    return { row, el, resize: (height: number) => (contentHeight = height) };
   }
 
   it("keeps the caret beside the paperclip while the draft is one line", () => {
@@ -327,6 +327,23 @@ describe("one-line vs wrapped composer row", () => {
     const { row, el } = harness(30);
     autosizeComposer(el, null);
     expect(row.classList.contains("is-multiline")).toBe(false);
+  });
+
+  it("leaves a one-line draft in place until a keystroke wraps it", () => {
+    const { row, el, resize } = harness(30);
+    el.value = "D";
+    autosizeComposer(el, null);
+    const observer = new MutationObserver(() => {});
+    observer.observe(el, { attributes: true, attributeFilter: ["style"] });
+    el.value = "Draft";
+    expect(autosizeComposer(el, null)).toBe(false);
+    expect(observer.takeRecords()).toHaveLength(0);
+    observer.disconnect();
+    el.value += "\n";
+    resize(51);
+    autosizeComposer(el, null);
+    expect(row.classList.contains("is-multiline")).toBe(true);
+    expect(el.style.height).toBe("51px");
   });
 
   it("gives the field the whole row on the second line", () => {

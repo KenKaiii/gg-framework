@@ -104,5 +104,6 @@ export function useSessionSelection<T>(key: string | null, opening: boolean, emp
     (failed: T) => {
       if (populated(failed)) restore((current) => (populated(current) ? current : failed));
     },
+    restore,
   ] as const;
 }

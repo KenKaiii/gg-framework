@@ -15,9 +15,6 @@ vi.mock("./agent", () => ({
   answerCloseGuard: vi.fn().mockResolvedValue(undefined),
   openUrl: vi.fn(),
 }));
-vi.mock("./view-transition", () => ({
-  withViewTransition: vi.fn((update: () => void) => update()),
-}));
 
 const quit: CloseGuardPrompt = {
   id: 7,

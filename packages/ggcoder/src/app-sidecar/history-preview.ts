@@ -9,12 +9,23 @@ import {
 import { loadWorkspaceCustomCommands } from "@kenkaiiii/gg-engine/internal/core/custom-commands.js";
 import {
   SessionManager,
+  latestSessionLabel,
   messageTime,
   processIsAlive,
   type AppMarkerPayload,
 } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
 import { restoreDisplayHistory } from "@kenkaiiii/gg-engine/internal/core/session-transcript.js";
 import type { HistorySource } from "./history-routes.js";
+
+type PreviewSource = HistorySource & {
+  savedIdentity?: {
+    cwd: string;
+    conversationId: string;
+    entryId: (message: object) => string | undefined;
+  };
+  readout?: SessionPreviewReadout;
+  getSessionLabel?: () => string | undefined;
+};
 
 /** The first bytes of a file, or "" when it can't be read. */
 async function head(file: string, bytes: number): Promise<string> {
@@ -39,8 +50,8 @@ export async function readHistorySource(
   cwd: string,
   sessionsDir: string,
   /** A session the daemon has open on that file (a window's, or one working in the background). */
-  liveFor: (canonicalPath: string) => HistorySource | undefined = () => undefined,
-): Promise<(HistorySource & { readout?: SessionPreviewReadout }) | null> {
+  liveFor: (canonicalPath: string) => PreviewSource | undefined = () => undefined,
+): Promise<PreviewSource | null> {
   const manager = new SessionManager(sessionsDir);
   // A conversation reopens at its newest checkpoint, whichever file was asked for.
   const canonical = (await manager.resolveCanonicalSession(sessionPath, cwd)) ?? sessionPath;
@@ -59,7 +70,22 @@ export async function readHistorySource(
     ...interruptedMarkers(manager, loaded.entries, messages),
   ];
   const prefs = sessionModelPrefs(loaded);
-  const source: HistorySource & { readout?: SessionPreviewReadout } = {
+  let ids: WeakMap<object, string> | undefined;
+  const source: PreviewSource = {
+    savedIdentity: {
+      cwd: loaded.header.cwd,
+      conversationId: loaded.header.conversationId ?? loaded.header.id,
+      entryId(message) {
+        if (!ids) {
+          ids = new WeakMap();
+          for (const entry of loaded.entries) {
+            if (entry.type === "message") ids.set(entry.message, entry.id);
+          }
+        }
+        return ids.get(message);
+      },
+    },
+    getSessionLabel: () => latestSessionLabel(loaded.entries),
     readout: prefs && savedReadout(prefs, calculateActiveContextTokens(messages)),
     getDisplayHistory: () => restoreDisplayHistory(manager, loaded.path, loaded.header, source),
     getMessages: () => messages,

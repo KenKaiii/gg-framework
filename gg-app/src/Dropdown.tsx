@@ -18,6 +18,8 @@ interface Props {
   /** Accessible name — there is no native <select> to borrow a label from. */
   label: string;
   disabled?: boolean;
+  allowReselect?: boolean;
+  preferAbove?: boolean;
   /** Shown when nothing is selected (or the list is still empty). */
   placeholder?: string;
   /** Extra class on the wrapper (width overrides etc.). */
@@ -47,6 +49,8 @@ export function Dropdown({
   onChange,
   label,
   disabled,
+  allowReselect,
+  preferAbove,
   placeholder = "Select\u2026",
   className,
   id,
@@ -88,7 +92,7 @@ export function Dropdown({
     const option = options[index];
     if (!option || option.disabled) return;
     closeList();
-    if (option.value !== value) onChange(option.value);
+    if (allowReselect || option.value !== value) onChange(option.value);
   }
 
   // Move to the next selectable option in `direction`, skipping disabled rows
@@ -132,7 +136,8 @@ export function Dropdown({
     const menu = list?.parentElement;
     if (!open || !trigger || !list || !menu) return;
     const fit = () => {
-      const rect = trigger.getBoundingClientRect();
+      // The compact prompt list opens above the whole deck, not above its footer key.
+      const rect = (menu.offsetParent ?? trigger).getBoundingClientRect();
       // An in-tree menu is clipped by the scrollport as well as the window.
       let top = 0;
       let bottom = window.innerHeight;
@@ -147,7 +152,7 @@ export function Dropdown({
       const above = (rect.top - top) / zoom;
       const below = (bottom - rect.bottom) / zoom;
       // Prefer below if four rows fit. Reserve the trigger gap and edge margin.
-      const up = below < Math.min(150, list.scrollHeight) + 16 && above > below;
+      const up = preferAbove || (below < Math.min(150, list.scrollHeight) + 16 && above > below);
       const room = Math.max(0, Math.floor((up ? above : below) - 16));
       menu.setAttribute("data-side", up ? "above" : "below");
       menu.style.setProperty("--pop-room", `${room}px`);
@@ -156,7 +161,7 @@ export function Dropdown({
     list.focus({ preventScroll: true });
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, [open]);
+  }, [open, preferAbove]);
 
   // scrollIntoView also scrolls the setup form and any enclosing dialog.
   useLayoutEffect(() => {

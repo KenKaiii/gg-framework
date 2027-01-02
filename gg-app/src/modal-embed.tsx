@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { withViewTransition } from "./view-transition";
+import { modalDismissHandler } from "./modal-exit";
 import { Pill } from "./settings-ui";
 
 /**
@@ -60,13 +60,7 @@ export function ModalDismissButton({
 }): React.ReactElement | null {
   if (useModalEmbedState() === "panel") return null;
   return (
-    <Pill
-      disabled={disabled}
-      onClick={() => {
-        if (animateDismiss) withViewTransition(onClick);
-        else onClick();
-      }}
-    >
+    <Pill disabled={disabled} onClick={animateDismiss ? modalDismissHandler(onClick) : onClick}>
       {children}
     </Pill>
   );

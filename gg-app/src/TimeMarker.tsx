@@ -15,6 +15,7 @@ import {
   markerLayout,
   timeMarkers,
   whenLabel,
+  type MarkerLayout,
   type TimeLabel,
 } from "./time-marker";
 import { readMotionLevel } from "./window-motion";
@@ -70,6 +71,7 @@ export function TimeMarker({
   const wordsGhost = useRef<HTMLSpanElement>(null);
   const wordsLive = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
+  const settled = useRef<MarkerLayout | null>(null);
   // When the one play started; null once settled or when it never plays.
   const playFrom = useRef<number | null | undefined>(undefined);
 
@@ -100,6 +102,9 @@ export function TimeMarker({
       return width > 0 ? width / cell : words.length;
     };
     const layout = markerLayout(el.clientWidth / cell, { long, short }, cellsOf);
+    // ResizeObserver's first reading and a restored Activity often repeat the same layout.
+    const prior = settled.current;
+    if (prior?.text === layout.text && prior.nL === layout.nL && prior.nR === layout.nR) return;
     // The settled words hold the width, so re-rolling letters never shift the rules.
     ghost.textContent = layout.text;
     const paint = (t: number): void => {
@@ -109,6 +114,7 @@ export function TimeMarker({
       paintLevels(left, l.text, l.levels, LEVEL_CLASS);
       paintLevels(live, parts.words.text, parts.words.levels, LEVEL_CLASS);
       paintLevels(right, r.text, r.levels, LEVEL_CLASS);
+      if (t === Infinity) settled.current = layout;
     };
     if (playFrom.current === undefined) {
       playFrom.current =

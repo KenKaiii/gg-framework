@@ -13,7 +13,7 @@ import { ModalDismissButton } from "./modal-embed";
 import { TESTFLIGHT_URL } from "./phone-app";
 import { FormActions, LinkPill, Pill, SetNote, SetRow, SetSection, Val } from "./settings-ui";
 import { toast } from "./toast";
-import { withViewTransition } from "./view-transition";
+import { exitModal } from "./modal-exit";
 
 /** How often the page re-reads the link: quickly while a code waits for a phone. */
 const POLL_PAIRING_MS = 1500;
@@ -96,7 +96,8 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
   const [getAppCode, setGetAppCode] = useState(false);
   const [, tick] = useState(0);
   const phonesBefore = useRef<Set<string> | null>(null);
-  const codeShown = useRef(false);
+  const codeRef = useRef<HTMLDivElement>(null);
+  const [pairing, setPairing] = useState<PhoneStatus["pairing"]>(null);
   // A code closed here stays closed even if a poll already in flight still has it.
   const dropped = useRef<string | null>(null);
 
@@ -108,11 +109,10 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
       if (added) toast(`${added.name} paired.`, "success");
     }
     phonesBefore.current = new Set(next.phones.map((p) => p.id));
-    // Used or expired: the code's dialog leaves the way a dismissed one does.
-    const closing = codeShown.current && !next.pairing;
-    codeShown.current = next.pairing !== null;
-    if (closing) withViewTransition(() => setStatus(next));
-    else setStatus(next);
+    setStatus(next);
+    // Only retain the QR, never an older poll's phone list or connection status.
+    if (next.pairing || !codeRef.current) setPairing(next.pairing);
+    else exitModal(codeRef.current, () => setPairing(null));
   }, []);
 
   useEffect(() => {
@@ -130,7 +130,6 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const pairing = status?.pairing ?? null;
   const loaded = status !== null;
   const pairingUrl = pairing?.url ?? null;
   useEffect(() => {
@@ -151,11 +150,10 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
     };
   }, [loaded, pairingUrl, apply]);
 
-  // Runs inside the dialog's exit transition: hide now, tell the bridge after.
   function closeCode(): void {
-    dropped.current = status?.pairing?.url ?? null;
-    codeShown.current = false;
-    setStatus((s) => s && { ...s, pairing: null });
+    if (!pairing || codeRef.current?.inert) return;
+    dropped.current = pairing.url;
+    exitModal(codeRef.current, () => setPairing(null));
     void cancelPhonePairing()
       .then(apply)
       .catch(() => {});
@@ -220,13 +218,7 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
           desc={status?.online ? "Reachable from your phones" : "On while a phone is paired"}
           on={status?.online ?? false}
         >
-          {status?.online ? (
-            <Val glyph={"✓"} tone="ok">
-              Online
-            </Val>
-          ) : (
-            <Val>Off</Val>
-          )}
+          {status?.online ? <Val tone="ok">Online</Val> : <Val>Off</Val>}
         </SetRow>
         <SetRow name="Pair a phone" desc="Scan a code with GG Coder on your phone">
           <Pill
@@ -241,11 +233,20 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
           </Pill>
         </SetRow>
         {pairing && (
-          <Modal title="Pair a phone" className="phone-pair-modal" onClose={closeCode}>
+          <Modal
+            key={pairing.url}
+            title="Pair a phone"
+            className="phone-pair-modal"
+            dialogRef={codeRef}
+            onClose={closeCode}
+            animateDismiss={false}
+          >
             <PairingQr value={pairing.url} />
             <FormActions>
               <span className="phone-pair-left">Expires in {clock(left)}</span>
-              <ModalDismissButton onClick={closeCode}>Cancel</ModalDismissButton>
+              <ModalDismissButton onClick={closeCode} animateDismiss={false}>
+                Cancel
+              </ModalDismissButton>
               <Pill
                 onClick={() =>
                   void navigator.clipboard
@@ -271,13 +272,7 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
                 desc={`${platformName(p.platform)} · ${lastSeen(p)}`}
                 on={p.connected}
               >
-                {p.connected ? (
-                  <Val glyph={"✓"} tone="ok">
-                    Connected
-                  </Val>
-                ) : (
-                  <Val>Not connected</Val>
-                )}
+                {p.connected ? <Val tone="ok">Connected</Val> : <Val>Not connected</Val>}
                 <Pill
                   disabled={busy !== null}
                   aria-label={`Unpair ${p.name}`}

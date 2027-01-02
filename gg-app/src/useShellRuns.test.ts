@@ -36,7 +36,10 @@ function setup() {
     if (!row) throw new Error("no shell row");
     return row;
   };
-  return { hook, shell, liveText, focusComposer, items: () => items };
+  const setItems = (next: Item[]): void => {
+    items = next;
+  };
+  return { hook, shell, liveText, focusComposer, setItems, items: () => items };
 }
 
 beforeEach(() => {
@@ -145,6 +148,75 @@ describe("useShellRuns", () => {
     await act(async () => hook.result.current.submitShell("ls", "/p"));
     expect(shell().status).toBe("confirm");
     expect(hook.result.current.shellTrusted).toBe(false);
+  });
+});
+
+describe("returning to a session whose command still runs", () => {
+  const restored = (output: string, id = 1): ShellItem =>
+    shellItemFromHistory(
+      {
+        runId: "r1",
+        command: "pnpm test",
+        cwd: "/p",
+        exitCode: null,
+        durationMs: 0,
+        cancelled: false,
+        output,
+        truncated: false,
+        running: { startedAt: 1, outputEnd: output.length },
+      },
+      id,
+      [],
+    );
+  const output = (chunk: string, end: number) => ({
+    type: "shell_output",
+    data: { id: "r1", chunk, end },
+  });
+  const end = { type: "shell_end", data: { id: "r1", exitCode: 0, durationMs: 9 } };
+
+  it("follows its output without repeating any, then finishes and can be stopped", () => {
+    const { hook, shell, liveText, setItems } = setup();
+    // The first frame is in the history already, the second came while it was read.
+    act(() => {
+      hook.result.current.handleShellEvent(output("one ", 4));
+      hook.result.current.handleShellEvent(output("two ", 8));
+      setItems([restored("one ")]);
+      hook.result.current.adoptShellRuns([shell()]);
+      hook.result.current.handleShellEvent(output("two ", 4));
+      hook.result.current.handleShellEvent(output("three", 13));
+    });
+    expect(liveText.get(1)).toBe("one two three");
+    hook.result.current.stop(1);
+    expect(agent.cancelShellCommand).toHaveBeenCalledWith("r1");
+    act(() => void hook.result.current.handleShellEvent(end));
+    expect(shell()).toMatchObject({ status: "done", output: "one two three", exitCode: 0 });
+  });
+
+  it("finishes a command that ended while the history was read", () => {
+    const { hook, shell, setItems } = setup();
+    act(() => {
+      hook.result.current.handleShellEvent(end);
+      setItems([restored("all")]);
+      hook.result.current.adoptShellRuns([shell()]);
+    });
+    expect(shell()).toMatchObject({ status: "done", output: "all", exitCode: 0 });
+  });
+
+  it("finishes a followed command again when an older read brings it back as running", () => {
+    const { hook, shell, liveText, setItems } = setup();
+    act(() => {
+      setItems([restored("one ")]);
+      hook.result.current.adoptShellRuns([shell()]);
+      hook.result.current.handleShellEvent(output("two", 7));
+      hook.result.current.handleShellEvent(end);
+    });
+    expect(shell()).toMatchObject({ status: "done", output: "one two" });
+    act(() => {
+      setItems([restored("one ", 2)]);
+      hook.result.current.adoptShellRuns([shell()]);
+    });
+    expect(shell()).toMatchObject({ id: 2, status: "done", output: "one two", exitCode: 0 });
+    expect(liveText.get(2)).toBeUndefined();
   });
 });
 

@@ -48,7 +48,7 @@ export function PlayNameModal({
           wide
           value={value}
           maxLength={max}
-          autoFocus
+          data-modal-initial-focus
           onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {

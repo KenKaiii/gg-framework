@@ -23,8 +23,8 @@ describe("sidebar width", () => {
     render(<SidebarDivider />);
     expect(divider().getAttribute("aria-valuenow")).toBe(String(SIDE_DEFAULT));
     fireEvent.keyDown(divider(), { key: "ArrowRight" });
-    expect(divider().getAttribute("aria-valuenow")).toBe("256");
-    expect(localStorage.getItem("gg-sidebar-width")).toBe("256");
+    expect(divider().getAttribute("aria-valuenow")).toBe("272");
+    expect(localStorage.getItem("gg-sidebar-width")).toBe("272");
     fireEvent.keyDown(divider(), { key: "End" });
     expect(divider().getAttribute("aria-valuenow")).toBe("400");
     fireEvent.keyDown(divider(), { key: "Home" });
@@ -45,7 +45,7 @@ describe("sidebar width", () => {
     fireEvent.pointerDown(divider(), { button: 0, clientX: 300, pointerId: 1 });
     expect(win.hasAttribute("data-dragging")).toBe(true);
     fireEvent.pointerMove(divider(), { clientX: 350 });
-    expect(win.style.getPropertyValue("--side-w")).toBe("298px");
+    expect(win.style.getPropertyValue("--side-w")).toBe("314px");
     fireEvent.pointerMove(divider(), { clientX: 900 });
     expect(win.style.getPropertyValue("--side-w")).toBe("400px");
     fireEvent.pointerUp(divider());

@@ -59,6 +59,15 @@ export function latestFile(path: string, continued: ReadonlyMap<string, string>)
   return at;
 }
 
+/** Pure: a window's or background session's report, at the file its conversation lives in now. */
+export function atLatestFile<T extends { sessionPath: string | null }>(
+  report: T,
+  continued: ReadonlyMap<string, string>,
+): T {
+  if (!report.sessionPath) return report;
+  return { ...report, sessionPath: latestFile(report.sessionPath, continued) };
+}
+
 /** Pure: the conversation's first known file, so its row keeps one identity across moves. */
 export function firstFile(path: string, continued: ReadonlyMap<string, string>): string {
   const back = new Map([...continued].map(([from, to]) => [sessionKey(to), from]));

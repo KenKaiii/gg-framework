@@ -28,6 +28,23 @@ export function autosizeComposer(
   // it rests and slid down while its own rise played, overshooting and
   // settling ("pushes up, then corrects").
   const snap = el.value === "" || instant;
+  const written = el.style.height;
+  const row = el.closest(".inputrow");
+  const was = row?.classList.contains("is-multiline");
+  // At one line scrollHeight already reveals the first wrap, without collapsing the dock.
+  if (!snap && row && !was && written && el.style.overflowY === "hidden") {
+    const css = getComputedStyle(el);
+    const height = parseFloat(written);
+    const line = parseFloat(css.lineHeight);
+    const padding = parseFloat(css.paddingTop) + parseFloat(css.paddingBottom);
+    if (
+      Math.abs(height - line - padding) <= 1 &&
+      height < (parseFloat(css.maxHeight) || Infinity) &&
+      css.height === written &&
+      el.scrollHeight === height
+    )
+      return false;
+  }
   // That same `height: auto` collapse hands the composer's pixels back to the
   // transcript for one layout pass. If the transcript's content fits in the
   // briefly-taller viewport, the browser clamps its scrollTop toward 0; the
@@ -52,18 +69,14 @@ export function autosizeComposer(
   // replaced wholesale eases down over 160ms) the two differ, and restoring the
   // target cut the animation short — the box snapped the rest of the way on
   // the next keystroke. The computed height is the live animated value.
-  const written = el.style.height;
   const live = getComputedStyle(el).height;
   const before = live && live !== "auto" ? live : written;
   // One line keeps the caret beside the paperclip; past that the field claims
   // the whole row and the circles drop beneath it, moving the text up and left.
   // Decide this BEFORE measuring the height: the class changes the field's
   // WIDTH, so measuring first sizes the box to a width it is about to lose.
-  const row = el.closest(".inputrow");
   // The composer's painted size, read before the collapse below changes it.
-  const box = row?.classList.contains("is-multiline")
-    ? el.closest<HTMLElement>(".inputwrap")
-    : null;
+  const box = was ? el.closest<HTMLElement>(".inputwrap") : null;
   const boxRect = box?.getBoundingClientRect();
   const paintedStack = box ? el.parentElement?.getBoundingClientRect() : undefined;
   let hold = 0;
@@ -77,7 +90,6 @@ export function autosizeComposer(
     // two lines rather than tipping over a pixel guess.
     const oneLine = line + pad + 1;
     if (line > 0) {
-      const was = row.classList.contains("is-multiline");
       const stack = el.parentElement;
       const first = stack?.getBoundingClientRect();
       // Always answer the SAME question — "does the draft wrap at the ONE-LINE

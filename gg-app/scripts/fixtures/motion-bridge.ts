@@ -105,6 +105,8 @@ mockIPC(
         return null;
       case "app_settings_get":
         return { projectsRoot: "/fictional", configured: true };
+      case "agent_play_state":
+        return { channels: [], requests: [] };
       case "app_auth_status":
         return {
           // Without a connected provider, sending opens Settings instead.

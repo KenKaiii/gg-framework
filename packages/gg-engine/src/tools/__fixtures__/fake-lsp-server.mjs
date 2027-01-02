@@ -25,8 +25,12 @@
  *   --nav-silent          advertise navigation, then never answer it
  *   --location-links      answer definition with LocationLink, not Location
  *   --flat-symbols        answer documentSymbol with legacy SymbolInformation
+ *   --tsserver            behave like typescript-language-server: publish nothing
+ *                         when a clean file stays clean, but answer a direct
+ *                         tsserver diagnostics request
  */
 import fs from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const args = process.argv.slice(2);
 const hasPull = args.includes("--pull");
@@ -45,6 +49,8 @@ const noNav = args.includes("--no-nav");
 const navSilent = args.includes("--nav-silent");
 const locationLinks = args.includes("--location-links");
 const flatSymbols = args.includes("--flat-symbols");
+const tsserver = args.includes("--tsserver");
+const cleanUris = new Set();
 if (pidFile) fs.writeFileSync(pidFile, String(process.pid));
 
 const documents = new Map(); // uri -> text
@@ -73,6 +79,12 @@ function diagnosticsFor(text) {
 function publish(uri) {
   if (silent) return;
   const text = documents.get(uri) ?? "";
+  if (tsserver) {
+    const clean = diagnosticsFor(text).length === 0;
+    if (clean && cleanUris.has(uri)) return;
+    if (clean) cleanUris.add(uri);
+    else cleanUris.delete(uri);
+  }
   if (hasProgress) {
     send({
       jsonrpc: "2.0",
@@ -229,6 +241,27 @@ function onMessage(msg) {
       });
     if (delayMs > 0) setTimeout(reply, delayMs);
     else reply();
+    return;
+  }
+  if (msg.method === "workspace/executeCommand") {
+    if (!tsserver) {
+      send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "unknown command" } });
+      return;
+    }
+    const [command, { file }] = msg.params.arguments;
+    const text = documents.get(pathToFileURL(file).href) ?? "";
+    const place = ({ line, character }) => ({ line: line + 1, offset: character + 1 });
+    const body =
+      command === "semanticDiagnosticsSync"
+        ? diagnosticsFor(text).map(({ range: at, message }) => ({
+            start: place(at.start),
+            end: place(at.end),
+            text: message,
+            category: "error",
+            code: 1,
+          }))
+        : [];
+    send({ jsonrpc: "2.0", id: msg.id, result: { success: true, body } });
     return;
   }
   if (NAVIGATION_METHODS.has(msg.method)) {

@@ -20,6 +20,9 @@ const FILES = [
   "PlayWorkingLine.css",
   "WorkProgress.css",
   "SidePanel.css",
+  "PromptOutline.css",
+  "ShareReview.css",
+  "AppearancePicker.css",
 ];
 const sheets = FILES.map((name) => ({
   name,

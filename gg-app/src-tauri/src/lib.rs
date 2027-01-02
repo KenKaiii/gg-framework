@@ -225,6 +225,7 @@ pub fn run() {
             commands::agent::agent_radio_set,
             commands::agent::agent_radio_volume,
             commands::agent::agent_tasks,
+            commands::agent::agent_next_steps,
             commands::agent::agent_checklist,
             commands::agent::agent_feature_map,
             commands::agent::agent_feature_map_act,
@@ -233,8 +234,12 @@ pub fn run() {
             commands::agent::agent_fix_all_control,
             commands::agent::agent_git_overview,
             commands::agent::agent_git_github_page,
+            commands::agent::agent_git_investigate,
             commands::agent::agent_git_branches,
             commands::agent::agent_git_switch_branch,
+            commands::agent::agent_git_undo,
+            commands::agent::agent_git_review,
+            commands::agent::agent_git_merge_impact,
             commands::agent::agent_git_ship_state,
             commands::agent::agent_git_ship_message,
             commands::agent::agent_git_ship,
@@ -251,6 +256,7 @@ pub fn run() {
             commands::agent::agent_enhance_prompt,
             commands::agent::agent_commands,
             commands::agent::agent_skills,
+            commands::agent::agent_conversation_references,
             windows::setup_windows,
             windows::new_window,
             windows::open_session_window,
@@ -298,6 +304,7 @@ pub fn run() {
             commands::agent_admin::agent_phone_unpair,
             commands::agent_admin::agent_local,
             commands::agent_admin::agent_local_scan,
+            commands::agent_admin::agent_provider_tools,
             commands::agent_admin::agent_openrouter_catalog,
             commands::agent_admin::agent_local_endpoint_add,
             commands::agent_admin::agent_local_endpoint_remove,
@@ -308,6 +315,7 @@ pub fn run() {
             commands::agent_admin::agent_serve_status,
             commands::agent_admin::agent_serve_start,
             commands::agent_admin::agent_serve_stop,
+            commands::proof::agent_share_review,
             commands::proof::agent_proofs,
             commands::proof::agent_proof,
             commands::proof::agent_proof_media,
@@ -378,6 +386,10 @@ pub fn run() {
             }
             tauri::WindowEvent::Destroyed => {
                 let app = window.app_handle();
+                app.state::<window_zoom::ZoomState>()
+                    .0
+                    .lock_or_recover()
+                    .remove(window.label());
                 // A target can remain pending when a webview closes before mount.
                 let target = remove_restore_target(
                     &mut app.state::<RestoreTargets>().map.lock_or_recover(),

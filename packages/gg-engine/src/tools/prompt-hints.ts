@@ -88,6 +88,10 @@ export const TOOL_STEERING_CLAUSES: ReadonlyArray<{
     text: "Calls in one reply run in parallel, except shell commands and edits (run in listed order); batch independent work.",
   },
   {
+    needs: ["bash", "task_output"],
+    text: "Background CI watches (gh run watch --exit-status). Do independent work first, then use task_output wait_ms and verify exit; never poll in a loop.",
+  },
+  {
     // Planning costs a review round-trip, so it is for work that needs it.
     needs: ["enter_plan"],
     text: "Outside Plan Mode: Call `enter_plan` first only when the request needs research and sequencing (risk, scope, ambiguity). Go straight to work on small or clear changes.",

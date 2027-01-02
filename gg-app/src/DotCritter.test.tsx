@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
+import { softieContext } from "./softie-test-context";
 import { useLayoutEffect } from "react";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const motion = vi.hoisted(() => ({ allowed: true, subscribe: vi.fn(() => () => {}) }));
+const motion = vi.hoisted(() => ({
+  allowed: true,
+  smooth: vi.fn(),
+  subscribe: vi.fn((_tick: (t: number) => void) => () => {}),
+}));
 vi.mock("./studio-ticker", () => ({
   subscribeTick: motion.subscribe,
+  requestSmoothTick: motion.smooth,
   studioMotionAllowed: () => motion.allowed,
 }));
 
@@ -14,6 +20,7 @@ import type { PlayCritter } from "./agent";
 
 const fills: string[] = [];
 const ctx = {
+  ...softieContext(),
   setTransform: vi.fn(),
   clearRect: vi.fn(),
   translate: vi.fn(),
@@ -76,12 +83,15 @@ describe("DotCritter", () => {
     expect(painted).toBe(true);
   });
 
-  it("paints its dots in its own tint", () => {
+  it("paints a shaded shell in its own tint", () => {
     const { container, rerender } = render(<DotCritter critter={fern} size={46} />);
     expect(container.querySelector(".dot-critter")?.getAttribute("data-tint")).toBe("sky");
+    expect(ctx.drawImage).toHaveBeenCalled();
+    const shell = ctx.drawImage.mock.lastCall![0];
     expect(fills.some(shadeOf("90,169,255"))).toBe(true);
     fills.length = 0;
     rerender(<DotCritter critter={{ ...fern, tint: "butter" }} size={46} />);
+    expect(ctx.drawImage.mock.lastCall![0]).not.toBe(shell);
     expect(fills.some(shadeOf("255,201,64"))).toBe(true);
     expect(fills.some(shadeOf("90,169,255"))).toBe(false);
   });
@@ -95,6 +105,48 @@ describe("DotCritter", () => {
     render(<DotCritter critter={fern} size={46} mood="working" />);
     expect(motion.subscribe).not.toHaveBeenCalled();
     expect(ctx.arc).toHaveBeenCalled();
+  });
+
+  it("eases from the painted face on entry, exit and interrupted re-entry", () => {
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    vi.spyOn(Math, "random").mockReturnValue(0.23);
+    const { getByRole } = render(
+      <button>
+        <DotCritter critter={fern} size={46} seed="fern" />
+      </button>,
+    );
+    const row = getByRole("button");
+    const tick = motion.subscribe.mock.lastCall![0];
+    const sample = (ms: number) => {
+      ctx.translate.mockClear();
+      ctx.ellipse.mockClear();
+      tick(1 + ms / 1000);
+      const eye = ctx.ellipse.mock.calls.find(([x, y]) => x > 0 && y === 0);
+      return { x: ctx.translate.mock.lastCall![0], height: eye?.[3] ?? 0 };
+    };
+    const rest = sample(0);
+    const point = (x: number) => fireEvent(row, new MouseEvent("pointerenter", { clientX: x }));
+    point(200);
+    expect(motion.smooth).toHaveBeenCalledWith(tick);
+    const first = sample(16);
+    expect(first.height).toBeGreaterThan(12);
+    expect(Math.abs(first.x - rest.x)).toBeLessThan(2);
+    for (let ms = 32; ms < 304; ms += 16) sample(ms);
+    const held = sample(304);
+    expect(held.height).toBe(0);
+    expect(held.x).toBeGreaterThan(9);
+    fireEvent.pointerLeave(row);
+    const exit = sample(320);
+    expect(exit.height).toBeLessThan(4);
+    expect(exit.x).toBeGreaterThan(8);
+    const midway = sample(336);
+    point(-200);
+    expect(Math.abs(sample(352).x - midway.x)).toBeLessThan(3);
+    for (let ms = 368; ms < 752; ms += 16) sample(ms);
+    expect(sample(752).x).toBeLessThan(-9);
+    fireEvent.pointerCancel(row);
+    for (let ms = 768; ms < 1232; ms += 16) sample(ms);
+    expect(sample(1232).height).toBeGreaterThan(12);
   });
 
   it("is decoration unless labelled", () => {

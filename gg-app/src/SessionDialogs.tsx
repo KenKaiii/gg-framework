@@ -22,7 +22,7 @@ export function RenameSessionModal({
   readonly path: string;
   readonly title: string;
   readonly onClose: () => void;
-  readonly onDone: () => void;
+  readonly onDone: (title: string) => void;
 }): React.ReactElement {
   const [value, setValue] = useState(title);
   const [busy, setBusy] = useState(false);
@@ -35,8 +35,8 @@ export function RenameSessionModal({
     setBusy(true);
     setError(null);
     renameSession(path, next)
-      .then(() => {
-        onDone();
+      .then((saved) => {
+        onDone(saved);
         onClose();
       })
       .catch((e: unknown) => {
@@ -52,7 +52,7 @@ export function RenameSessionModal({
           wide
           value={value}
           maxLength={TITLE_MAX}
-          autoFocus
+          data-modal-initial-focus
           onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {

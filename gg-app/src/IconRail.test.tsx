@@ -15,27 +15,37 @@ const noop = () => {};
 const base = { current: null, onHome: noop, onNewSession: noop, onMode: noop, onSettings: noop };
 
 describe("IconRail keys", () => {
-  it("offers Home, New, Play first, the four modes and Settings, but no search or usage meter", () => {
+  it("offers New, Home, Play first, the four modes and Settings, but no search or usage meter", () => {
     render(<IconRail {...base} />);
     const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
     expect(names).toEqual([
-      "GG Home",
       "New session",
+      "GG Home",
       "Play",
       "Code",
       "Chat",
       "Goal",
       "Motion",
+      "Backgrounds and themes",
       "Settings",
     ]);
     expect(screen.queryByRole("meter")).toBeNull();
   });
 
-  it("leaves New to the session list beside it", () => {
+  it("omits the divider when New is hidden", () => {
     render(<IconRail {...base} showNew={false} />);
     const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(names).toEqual(["GG Home", "Play", "Code", "Chat", "Goal", "Motion", "Settings"]);
-    expect(document.querySelector(".rsep")).toBeNull();
+    expect(names).toEqual([
+      "GG Home",
+      "Play",
+      "Code",
+      "Chat",
+      "Goal",
+      "Motion",
+      "Backgrounds and themes",
+      "Settings",
+    ]);
+    expect(document.querySelectorAll(".rail-island .rsep")).toHaveLength(0);
   });
 
   it("keeps Home distinct from New and the session modes", () => {
@@ -121,19 +131,29 @@ describe("rail order", () => {
     expect(code.hasAttribute("data-settling")).toBe(true);
     act(() => vi.advanceTimersByTime(200));
     expect(order()).toEqual([
-      "GG Home",
       "New session",
+      "GG Home",
       "Play",
       "Chat",
       "Goal",
       "Motion",
       "Code",
+      "Backgrounds and themes",
       "Settings",
     ]);
     expect(screen.getByRole("button", { current: true })).toBe(code);
     unmount();
     render(<IconRail {...base} showNew={false} />);
-    expect(order()).toEqual(["GG Home", "Play", "Chat", "Goal", "Motion", "Code", "Settings"]);
+    expect(order()).toEqual([
+      "GG Home",
+      "Play",
+      "Chat",
+      "Goal",
+      "Motion",
+      "Code",
+      "Backgrounds and themes",
+      "Settings",
+    ]);
   });
 
   it("moves by keyboard without crossing Home or mixing with Home's section order", () => {

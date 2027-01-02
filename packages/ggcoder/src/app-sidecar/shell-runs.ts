@@ -164,12 +164,29 @@ export function formatShellContext(run: ShellRunEnd): string {
 }
 
 interface LiveRun {
-  child: ChildProcess;
+  /** Absent for a command handled in-process (`claude mcp …`): it can't be stopped. */
+  child?: ChildProcess;
   cancelled: boolean;
+  command: string;
+  cwd: string;
+  startedAt: number;
+  /** What the window was sent so far. */
+  output: string;
+}
+
+/** A command still running, for a window that opens its session now. */
+export interface LiveShellRun {
+  runId: string;
+  command: string;
+  cwd: string;
+  startedAt: number;
+  output: string;
+  /** How far `output` reaches: later `shell_output` frames end past it. */
+  outputEnd: number;
 }
 
 export interface ShellRunnerOptions {
-  /** Window frames: shell_output { id, chunk }. */
+  /** Window frames: shell_output { id, chunk, end }, `end` counting everything sent so far. */
   emit: (type: string, data: unknown) => void;
   onEnd: (run: ShellRunEnd) => void;
   spawn?: (file: string, args: string[], options: SpawnOptions) => ChildProcess;
@@ -186,6 +203,26 @@ export class ShellRunner {
 
   isRunning(runId: string): boolean {
     return this.runs.has(runId);
+  }
+
+  /** Every command still running, oldest first. */
+  live(): LiveShellRun[] {
+    const secrets = environmentSecrets(this.opts.env ?? process.env);
+    return [...this.runs].map(([runId, { command, cwd, startedAt, output }]) => ({
+      runId,
+      command,
+      cwd,
+      startedAt,
+      output: redactText(output, { secrets }),
+      outputEnd: output.length,
+    }));
+  }
+
+  /** List a command that runs in-process, until the returned function is called. */
+  track(runId: string, command: string, cwd: string): () => void {
+    const startedAt = (this.opts.now ?? Date.now)();
+    this.runs.set(runId, { cancelled: false, command, cwd, startedAt, output: "" });
+    return () => void this.runs.delete(runId);
   }
 
   start(runId: string, command: string, cwd: string): { ok: true } | { ok: false; error: string } {
@@ -208,7 +245,7 @@ export class ShellRunner {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
-    const live: LiveRun = { child, cancelled: false };
+    const live: LiveRun = { child, cancelled: false, command, cwd, startedAt, output: "" };
     this.runs.set(runId, live);
 
     let shown = 0;
@@ -219,7 +256,8 @@ export class ShellRunner {
     const flush = (): void => {
       flushTimer = null;
       if (!pending) return;
-      this.opts.emit("shell_output", { id: runId, chunk: pending });
+      live.output += pending;
+      this.opts.emit("shell_output", { id: runId, chunk: pending, end: live.output.length });
       pending = "";
     };
     const decoders = [new StringDecoder("utf8"), new StringDecoder("utf8")];
@@ -291,7 +329,7 @@ export class ShellRunner {
   /** Stop one command and everything it started. False when it isn't running. */
   cancel(runId: string): boolean {
     const live = this.runs.get(runId);
-    if (!live) return false;
+    if (!live?.child) return false;
     live.cancelled = true;
     if (live.child.pid) killProcessTree(live.child.pid);
     else live.child.kill("SIGKILL");

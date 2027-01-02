@@ -3,12 +3,20 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentState, GitOverview, GitHubPage } from "./agent";
 
+const investigateIssue = vi.hoisted(() => vi.fn());
+const openSessionWindow = vi.hoisted(() => vi.fn());
 const { getGitOverview, getGitHubPage, openUrl } = vi.hoisted(() => ({
   getGitHubPage: vi.fn<(kind: string, after: string) => Promise<GitHubPage>>(),
   getGitOverview: vi.fn<() => Promise<GitOverview>>(),
   openUrl: vi.fn(),
 }));
-vi.mock("./agent", () => ({ getGitOverview, getGitHubPage, openUrl }));
+vi.mock("./agent", () => ({
+  getGitOverview,
+  getGitHubPage,
+  openUrl,
+  investigateIssue,
+  openSessionWindow,
+}));
 vi.mock("./BranchPicker", () => ({
   BranchPicker: () => <p>Branch list</p>,
 }));
@@ -88,6 +96,31 @@ describe("GitPane", () => {
     // Tabs inside a tab: no close key of their own.
     expect(sub.parentElement?.querySelector(".sp-icon")).toBeNull();
     await screen.findByText("Cart.tsx");
+  });
+
+  it("keeps the review toolbar in place without reading the previous session's checkout", async () => {
+    const pane = (pending: boolean) => (
+      <GitPane
+        state={state}
+        open
+        overlay={false}
+        pending={pending}
+        running={false}
+        shareId="next"
+        review={{ conversationId: "next", runId: "run", count: 2, uncertain: false }}
+        onClose={() => {}}
+      />
+    );
+    const view = render(pane(true));
+    const share = screen.getByText("Share review");
+    const turn = screen.getByText("This turn");
+    expect(share.closest("[inert]")).not.toBeNull();
+    expect(getGitOverview).not.toHaveBeenCalled();
+    view.rerender(pane(false));
+    await screen.findByText("Cart.tsx");
+    expect(share.closest("[inert]")).toBeNull();
+    expect(screen.getByText("Share review")).toBe(share);
+    expect(screen.getByText("This turn")).toBe(turn);
   });
 
   it("lists changed files as 28px rows: name, folder, line counts and status", async () => {
@@ -240,4 +273,33 @@ describe("GitPane", () => {
     });
     expect(onClose).toHaveBeenCalledOnce();
   });
+});
+
+it("keeps the external issue link, confirms usage and opens existing work", async () => {
+  const url = "https://github.com/me/shop/issues/7";
+  getGitOverview.mockResolvedValue({ ...OVERVIEW, issues: [{ ...OVERVIEW.pulls![0]!, url }] });
+  investigateIssue
+    .mockResolvedValueOnce({ state: "confirm" })
+    .mockResolvedValueOnce({ state: "started" })
+    .mockResolvedValueOnce({ state: "existing", cwd: "/repo", sessionPath: "/work.jsonl" });
+  show();
+  fireEvent.click(await screen.findByRole("tab", { name: /Issues/ }));
+  fireEvent.click(await screen.findByTitle("Open #7 on GitHub"));
+  expect(openUrl).toHaveBeenCalledWith(url);
+  fireEvent.click(screen.getByText("Investigate"));
+  fireEvent.click(await screen.findByText("Start investigation"));
+  expect(investigateIssue).toHaveBeenLastCalledWith({
+    repo: "me/shop",
+    number: 7,
+    confirmExtraUsage: true,
+  });
+  expect(openSessionWindow).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByText("Open investigation"));
+  await waitFor(() =>
+    expect(openSessionWindow).toHaveBeenCalledWith({
+      mode: "code",
+      cwd: "/repo",
+      sessionPath: "/work.jsonl",
+    }),
+  );
 });

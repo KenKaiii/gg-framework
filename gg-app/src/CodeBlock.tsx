@@ -173,9 +173,12 @@ export function CodeBlock({
     lines.length > CODE_MOUNT_LINES ? contentKey("code", text) : null,
     false,
   );
-  const captureHeight = useAnimatedHeight(blockRef, showAll, showAll ? text : undefined);
-
   const cut = !showAll && lines.length > CODE_MOUNT_LINES;
+  const captureHeight = useAnimatedHeight(
+    cut || showAll ? blockRef : null,
+    showAll,
+    showAll ? text : undefined,
+  );
   const shown =
     cut && isValidElement(children)
       ? cloneElement(children, undefined, lines.slice(0, CODE_MOUNT_LINES))

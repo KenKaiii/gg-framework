@@ -1,20 +1,8 @@
 import { useEffect, useState } from "react";
 import { useHomeBackgroundEnabled } from "./home-background";
+import { poses } from "./yaa-poses";
 import "./Yaa.css";
 
-// Sprite order from Yaatuber's GGLOL ink-yaa painter (drawnYaa and figure).
-const poses = [
-  "wave",
-  "panik",
-  "derp",
-  "smug",
-  "kalm",
-  "chad",
-  "nerd",
-  "doomer",
-  "monk",
-  "soyjak",
-] as const;
 type Pose = (typeof poses)[number];
 
 export function Yaa({ pose }: { pose: Pose }): React.ReactElement {

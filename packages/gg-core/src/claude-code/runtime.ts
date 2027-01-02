@@ -144,6 +144,33 @@ export function resolveClaudeCodeBinary(opts: ClaudeCodeRuntimeOptions = {}): st
   }
 }
 
+export function claudeCodeInstallStatus(opts: ClaudeCodeRuntimeOptions = {}) {
+  const manifest = opts.manifest ?? CLAUDE_CODE_MANIFEST;
+  const target = manifest.claudeCodeVersion;
+  const key = opts.platformKey ?? claudeCodePlatformKey();
+  const asset = key && manifest.platforms[key];
+  if (!asset) return { target, installed: null, supported: false };
+  if (resolveClaudeCodeBinary(opts)) return { target, installed: target, supported: true };
+
+  // A newer sibling belongs to another build, not an update candidate for this pin.
+  const home = claudeCodeHome(opts);
+  let installed: string | null = null;
+  if (fs.existsSync(home)) {
+    for (const entry of fs.readdirSync(home, { withFileTypes: true })) {
+      const version = entry.name;
+      if (!entry.isDirectory() || !/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(version)) continue;
+      if (
+        compareVersions(version, target) >= 0 ||
+        (installed && compareVersions(version, installed) <= 0)
+      )
+        continue;
+      if (fs.statSync(path.join(home, version, asset.bin), { throwIfNoEntry: false })?.isFile())
+        installed = version;
+    }
+  }
+  return { target, installed, supported: true };
+}
+
 const installs = new Map<string, Promise<string>>();
 
 /**

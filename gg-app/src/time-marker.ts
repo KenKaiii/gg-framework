@@ -103,15 +103,19 @@ export function workedLines(
   const out = new Map<number, string>();
   let tools: ToolsItem["tools"] = [];
   let turnMs: number | undefined;
+  let questionWaitMs: number | undefined;
   for (const item of items) {
     if (item.kind === "user") {
       tools = [];
       turnMs = undefined;
     } else if (item.kind === "tools") {
       tools = [...tools, ...item.tools];
-      if (item.turnMs !== undefined) turnMs = item.turnMs;
+      if (item.turnMs !== undefined) {
+        turnMs = item.turnMs;
+        questionWaitMs = item.questionWaitMs;
+      }
     } else if (item.kind === "assistant" && finals.has(item.id) && turnMs !== undefined) {
-      out.set(item.id, workedFor(turnMs, tools));
+      out.set(item.id, workedFor(turnMs, tools, questionWaitMs));
     }
   }
   return out;

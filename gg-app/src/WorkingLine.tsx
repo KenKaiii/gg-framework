@@ -13,26 +13,22 @@ export type WorkingState = "working" | "waiting" | "stopping" | "retrying" | "in
 
 /** One word for the whole turn, whatever it is doing; it moves on every few seconds. */
 export const WORKING_WORDS = [
-  "Grinding…",
-  "Rubber-ducking…",
-  "Speedrunning…",
-  "Yak-shaving…",
-  "Leveling up…",
-  "Spelunking…",
-  "Min-maxing…",
-  "Bit-twiddling…",
-  "Respawning…",
-  "Wrangling…",
-  "Questing…",
+  "Thinking…",
+  "Sketching…",
   "Tinkering…",
-  "Combo-ing…",
+  "Connecting dots…",
+  "Pondering…",
+  "Mapping…",
+  "Brewing…",
+  "Unpacking…",
+  "Composing…",
+  "Sifting…",
   "Untangling…",
-  "Farming XP…",
-  "Hacking away…",
-  "Button-mashing…",
-  "Bug-hunting…",
-  "Loading the next level…",
-  "Vibe-coding…",
+  "Piecing together…",
+  "Weaving…",
+  "Refining…",
+  "Riffing…",
+  "Polishing…",
 ] as const;
 export const WORD_MS = 7_000;
 /** Matches `.working-line[data-leaving]`'s fade in WorkingLine.css. */
@@ -79,7 +75,7 @@ export interface WorkingLineProps {
 }
 
 /**
- * The line under the reply being written: a turning mark, a rotating word and
+ * The line under the reply being written: an activity wave, a rotating word and
  * the time so far. Special states (stopping, retrying…) replace the word.
  */
 export function WorkingLine({
@@ -153,6 +149,7 @@ export function WorkingLine({
       <span className="working-parts" aria-hidden="true">
         <StatusGlyph
           status={state === "interrupted" ? "stop" : state === "waiting" ? "ask" : "run"}
+          activity={waitingToStart ? "dots" : "wave"}
           size={12}
         />
         <span key={label} className="working-word fade-swap">

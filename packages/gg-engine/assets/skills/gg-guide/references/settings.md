@@ -20,28 +20,26 @@ Settings is where you set up GG Coder: how it looks, sounds and behaves, your pr
   - **App**: **General**, **Phone**
   - **Agent**: **AI Providers**, **MCP**
   - **GG Coder**: **About**
-- The installed version sits at the bottom of the list, for example "GG Coder 0.122.0".
 - Click a page to open it, or use the Up and Down arrow keys to move through the list. In the search field, Enter opens the first match.
-- Each page has a title and a one-line subtitle, then one column of titled sections. Each row has its name and a short description on the left and its control on the right. There are no buttons or badges next to the page title.
-- In a narrow window the list shows as a row of tabs above the page instead. Move between them with Left and Right. The appearance choices move below their description when space is tight.
+- Each page has a title and a one-line subtitle, then one column of titled sections. Each row has its name and a short description on the left and its control on the right. AI Providers also has a refresh button beside the title.
+- In a narrow window the list shows as a row of tabs above the page instead. Move between them with Left and Right. The Customize button moves below its description when space is tight.
 - Click **Back** (the arrow at the top of the list) to return to where you were, or use any button on the icon rail. Home then re-checks your folder and providers.
 - Settings has no sidebar toggle; its list always shows.
 - GG Coder opens Settings for you when something is missing. Starting a session without a project folder shows "Set a workspace folder first." and opens General. With no AI provider connected it shows "Connect an AI provider first." and opens AI Providers.
 
 ## General
 
-General opens first. It has no Save button: every change saves as soon as you make it.
+General opens first. Changes save right away except in the backgrounds and themes preview.
 
 ### Window
 
-- **Appearance**: three small pictures, **Light**, **Dark** and **Auto**. Click one to pick it. Auto follows your computer's light or dark setting.
-- The default is Dark.
-- The change applies right away, to every GG Coder window.
+- **Backgrounds and themes** → **Customize** opens the preview next to the button. You can also open it from the rail’s picture button. Browse Scenes, Pixel, Worlds or Paintings under **Backgrounds**. Wallpaper previews fade between choices unless your system requests reduced motion. Switching between light and dark changes the wallpaper tint and text together. The wallpaper softens behind the thread as the reading column changes width. Pick Onyx in Scenes to return to the dark default wallpaper without changing your palette. The play/pause key controls slow movement, except on still paintings or when reduced motion is on.
+- In **Themes**, pick **Dark** (the default), **Light** or **Auto** to follow your computer. Each preset is named for its wallpaper and selects a matching palette. Pick a color swatch below it to change just the palette. Tables, code highlighting, charts and Git diffs follow the palette as you preview it. Scroll for more colors. Click **Apply** or click outside the picker (including another mode) to save your choices for every window on this computer. **Cancel** or Escape discards the preview. **Restore defaults** previews Cinder in Dark with the Onyx wallpaper; click **Apply** to keep it.
 
 ### Effects
 
 - **Sound**: a switch for all of the app's sound effects, including a low, soft click for buttons and sessions, a warm chord when GG finishes a turn, and a pick-up, a light tick for each place passed and a soft set-down when you drag a section, project, pinned row or Play channel into a new place. It is on by default. Turning it back on plays a click to confirm.
-- **Home animation**: turns Yaa’s gestures and the dissolving headings on or off across start pages. It is on by default.
+- **Home animation**: turns motion on or off for Yaa and the heading on GG Home. It is on by default.
 - Both choices are kept on this computer and last after a restart.
 
 ### Power
@@ -67,11 +65,12 @@ General opens first. It has no Save button: every change saves as soon as you ma
 ## AI Providers
 
 - Lists every AI provider you can connect, in sections: United States, Japan, Gateways and China (and Other if there are any). Each section heading shows how many are connected, for example "1 of 3".
-- Each provider is one row saying **Connected with your account**, **Connected with an API key** or **Not connected**.
-- A connected row shows **Connected** with a ✓ and a **Manage** button. Other rows have a **Connect** button.
-- **Connect** opens the provider's sign-in: sign in through your browser, or paste a key into the **Paste your API key** box and click **Connect**.
-- In **Manage**, **Replace** swaps in a new key or sign-in and **Disconnect** removes it. With both methods connected, the bottom button reads **Disconnect both**.
-- **On your machine** has two more rows: **Local models** (**Set up**) and **Hugging Face** (**Connect** or **Manage**, plus **Browse**). They set up models that run on your own computer.
+- The second line shows the tool version when available, or a short sign-in method. Click **Connect** or the **Manage** chevron on a connected row to open account settings.
+- **Show in model picker** is on by default. Turn it off to hide that provider’s models in every window on this computer without disconnecting, losing stars or changing active sessions. Turn it back on here to restore them.
+- **Refresh providers and check for updates** checks connections, GG’s compatible Claude Code build and the Ollama client. **Install** or **Update** on Anthropic downloads and verifies GG’s own copy. Newer compatible versions come with GG Coder updates in **General**. Ollama’s download or update button opens its official site; finish there and return to GG for a recheck.
+- **Connect** opens the provider's sign-in: sign in through your browser, or paste a key into the **Paste your API key** box and click **Connect**. Press Esc or click **Close** to return to the provider list.
+- In **Manage**, **Replace** or **Replace key** swaps in a new key or sign-in and **Disconnect** removes it. With both methods connected, the bottom button reads **Disconnect both**.
+- **On your machine** shows the Ollama client status and **Local models** (**Set up**) and **Hugging Face** (**Connect** or **Manage**, plus **Browse**). They set up models that run on your own computer.
 - You need at least one connected provider (or a local model) before you can start a session.
 - Choosing a model and thinking level is not done here; it's in the Model panel inside a session. See the models and sign-in page for every provider and the Model panel.
 
@@ -127,7 +126,7 @@ MCP servers are extra tools your agent can use.
   - Four figures: **Your version**, **Releases** (how many there have been), **CLI since** and **App since**.
   - A calendar with one square per day since the first desktop app release, in steps of grey from **Less** to **More**. Brighter squares mean more releases that day. Point at a day, or move to it with the arrow keys, to read what shipped under the calendar. The day your installed version shipped is marked **Your version**.
   - **Release notes**: **Read every release** opens the full list of release notes.
-- **Licence** section: **GNU AGPL-3.0** (free software, no warranty) with a **Source code** link, and **Credits** for the fonts and Home's picture.
+- **Licence** section: **GNU AGPL-3.0** (free software, no warranty) with a **Source code** link, and **Credits** for the fonts and Home's picture. Expand **Background credits** there to see the wallpaper artists, original works, edits and licences.
 
 ## What is not in Settings
 
@@ -146,7 +145,7 @@ Q: Do I need to press Save?
 A: No. Every change saves as you make it.
 
 Q: How do I switch to light mode?
-A: In **General**, under **Appearance**, click **Light**, or **Auto** to follow your computer. It applies to every window at once.
+A: In **General**, open **Customize** → **Themes**, pick **Light** or **Auto** to follow your computer, then click **Apply**.
 
 Q: How do I turn off the sounds?
 A: In **General**, under **Effects**, turn off the **Sound** switch.

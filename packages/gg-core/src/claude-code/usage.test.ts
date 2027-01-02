@@ -38,8 +38,20 @@ describe("mergeClaudeCodeRateLimit", () => {
       displayName: "Anthropic",
       fetchedAt: 42,
       windows: [
-        { kind: "current", label: "5-hour", usedPercent: 40, resetsAt: 1_794_000_000_000 },
-        { kind: "weekly", label: "Weekly", usedPercent: 11, resetsAt: 1_794_560_400_000 },
+        {
+          kind: "current",
+          label: "5-hour",
+          durationMs: 18000000,
+          usedPercent: 40,
+          resetsAt: 1_794_000_000_000,
+        },
+        {
+          kind: "weekly",
+          label: "Weekly",
+          durationMs: 604800000,
+          usedPercent: 11,
+          resetsAt: 1_794_560_400_000,
+        },
       ],
     });
   });
@@ -56,8 +68,14 @@ describe("mergeClaudeCodeRateLimit", () => {
       2,
     );
     expect(second.windows).toEqual([
-      { kind: "current", label: "5-hour", usedPercent: 100, resetsAt: 10_000 },
-      { kind: "weekly", label: "Weekly", usedPercent: 20 },
+      {
+        kind: "current",
+        label: "5-hour",
+        durationMs: 18000000,
+        usedPercent: 100,
+        resetsAt: 10_000,
+      },
+      { kind: "weekly", label: "Weekly", durationMs: 604800000, usedPercent: 20 },
     ]);
   });
 });

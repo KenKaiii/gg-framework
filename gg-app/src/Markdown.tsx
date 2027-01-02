@@ -12,7 +12,6 @@ import {
 } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import rehypeHighlight from "rehype-highlight";
 import { openProjectPath, openUrl, readChatImage, sendPrompt } from "./agent";
 import { toast } from "./toast";
 import { ImageCard } from "./ImageCard";
@@ -20,7 +19,7 @@ import { beginImageRequest, openImage } from "./ImageViewer";
 import { codeLanguage, codeNodeText } from "./markdown-prompt";
 import { HTML_FENCE, visibleBlockCount } from "./collapse";
 import { CodeBlock, fenceFilename } from "./CodeBlock";
-import { rehypeCodeLines } from "./rehype-code-lines";
+import { highlight, rehypeCodeLines } from "./rehype-code-lines";
 import { isMathBlock, markMath, markedMath, outsideMath } from "./chat-math";
 import { MathFormula } from "./MathFormula";
 import { MENTION_TAG, rehypeMentions } from "./rehype-mentions";
@@ -44,7 +43,6 @@ import { MermaidBlock } from "./MermaidBlock";
 import { CodePreview, HtmlPreviewFrame } from "./CodePreview";
 import { isChartFence } from "./chart-fence";
 import { isFenceClosed } from "./mermaid-ascii";
-import "highlight.js/styles/github-dark.css";
 import { Icon } from "./Icon";
 
 interface Props {
@@ -586,10 +584,6 @@ function isPromptBlockComplete(raw: string): boolean {
   return /`{3,}\s*$/.test(body);
 }
 
-// Registration builds a language registry, but the transform only mutates its input tree and file.
-let highlighter: ReturnType<typeof rehypeHighlight> | undefined;
-const highlight = () => (highlighter ??= rehypeHighlight());
-
 const ANIMATED_PLUGINS = [
   highlight,
   rehypeCodeLines,
@@ -748,7 +742,11 @@ export const Markdown = memo(function Markdown({
   );
   const ownRootRef = useRef<HTMLDivElement>(null);
   const rootRef = contentRef ?? ownRootRef;
-  const captureHeight = useAnimatedHeight(rootRef, rowExpanded, rowExpanded ? children : undefined);
+  const captureHeight = useAnimatedHeight(
+    rowExpanded || visibleCount < blocks.length ? rootRef : null,
+    rowExpanded,
+    rowExpanded ? children : undefined,
+  );
   // Keep previews even after a folded dump, keyed by their original position.
   const visible = useMemo(() => {
     const indices: number[] = [];

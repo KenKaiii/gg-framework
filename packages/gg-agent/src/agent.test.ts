@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { z } from "zod";
-import { registerPalsuProvider, palsuText, palsuToolCall } from "@kenkaiiii/gg-ai";
+import {
+  registerPalsuProvider,
+  palsuText,
+  palsuToolCall,
+  ResponseStalledError,
+} from "@kenkaiiii/gg-ai";
 import type { Message } from "@kenkaiiii/gg-ai";
 import type { PalsuProviderHandle } from "@kenkaiiii/gg-ai";
 import { Agent } from "./agent.js";
@@ -17,6 +22,75 @@ async function collectEvents(agent: Agent, prompt: string): Promise<AgentEvent[]
 }
 
 // ── Tests ─────────────────────────────────────────────────
+
+it("returns the whole reply after multiple early EOFs without repeating text in history", async () => {
+  vi.useFakeTimers();
+  const segments = ["first ".repeat(40), "middle ".repeat(40), "last"];
+  let attempt = 0;
+  const agent = new Agent({
+    provider: "openai",
+    model: "test",
+    apiKey: "test",
+    fetch: async () => {
+      const events: unknown[] = [
+        { type: "response.output_item.added", item: { id: "m", type: "message" } },
+        { type: "response.output_text.delta", item_id: "m", delta: segments[attempt++] },
+      ];
+      if (attempt === segments.length) events.push({ type: "response.completed" });
+      return new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""), {
+        headers: { "content-type": "text/event-stream" },
+      });
+    },
+  });
+  try {
+    const prompt = agent.prompt("tell me");
+    await vi.advanceTimersByTimeAsync(3_000);
+    const result = await prompt;
+    expect(result.message.content).toEqual([{ type: "text", text: segments.join("") }]);
+    expect(
+      agent
+        .getMessages()
+        .filter((m) => m.role === "assistant")
+        .map((m) => m.content),
+    ).toEqual(segments.map((text) => [{ type: "text", text }]));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("rejects an awaited prompt after repeated early EOF while preserving the streamed error and completion", async () => {
+  vi.useFakeTimers();
+  const fetch = vi.fn(
+    async () =>
+      new Response('data: {"type":"response.created"}\n\n', {
+        headers: { "content-type": "text/event-stream" },
+      }),
+  );
+  const agent = new Agent({
+    provider: "openai",
+    model: "test",
+    apiKey: "test",
+    fetch,
+    priorMessages: [{ role: "assistant", content: [{ type: "text", text: "previous reply" }] }],
+  });
+  try {
+    const prompt = agent.prompt("continue");
+    const events: AgentEvent[] = [];
+    const consume = (async () => {
+      for await (const event of prompt) events.push(event);
+    })();
+    await vi.advanceTimersByTimeAsync(24_000);
+    await consume;
+    expect(fetch).toHaveBeenCalledTimes(6);
+    const terminal = events.find((e) => e.type === "error");
+    expect(terminal?.error).toBeInstanceOf(ResponseStalledError);
+    expect(events.at(-1)?.type).toBe("agent_done");
+    await expect(prompt).rejects.toBe(terminal?.error);
+    expect(agent.running).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe("Agent E2E (palsu provider)", () => {
   let handle: PalsuProviderHandle;

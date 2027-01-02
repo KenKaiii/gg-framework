@@ -10,9 +10,16 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as GgAgentModule from "@kenkaiiii/gg-agent";
 import type * as McpModule from "./mcp/index.js";
+import type { AgentSessionOptions } from "./agent-session.js";
 import { useFakeHome } from "../test-support/fake-home.js";
 import { stream, StreamResult, type StreamEvent, type StreamResponse } from "@kenkaiiii/gg-ai";
-import { getModel, AuthStorage } from "@kenkaiiii/gg-core";
+import {
+  AuthStorage,
+  clearRuntimeModels,
+  getModel,
+  registerRuntimeModels,
+  toModelInfo,
+} from "@kenkaiiii/gg-core";
 import { outputCapForRequest } from "./compaction/policy.js";
 import { getAllMcpServers } from "./mcp/index.js";
 
@@ -110,7 +117,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function createSession() {
+async function createSession(extra: Partial<AgentSessionOptions> = {}) {
   const { AgentSession } = await import("./agent-session.js");
   const session = new AgentSession({
     provider: "openai",
@@ -123,6 +130,7 @@ async function createSession() {
     thinkingLevel: "ultra",
     transient: true,
     selfCorrectionHooks: false,
+    ...extra,
   });
   await session.initialize();
   // A conversation must already exist for the switch note to have a job.
@@ -235,6 +243,60 @@ describe("AgentSession model switch", () => {
       expect(request.maxTokens).toBe(39_321);
     } finally {
       await session.dispose();
+    }
+  }, 30_000);
+
+  it("does not start a turn stopped during model preparation", async () => {
+    const controller = new AbortController();
+    const session = await createSession({
+      signal: controller.signal,
+      prepareModel: async () => controller.abort(),
+    });
+    try {
+      await session.prompt("go");
+      expect(controller.signal.aborted).toBe(true);
+      expect(agentLoopMock).not.toHaveBeenCalled();
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it("sizes a run by the context learned just before it, not the cold guess (#206)", async () => {
+    const register = (contextWindow: number, contextWindowKnown: boolean): void =>
+      registerRuntimeModels([
+        toModelInfo(
+          {
+            rawId: "qwen4",
+            endpointId: "ollama",
+            contextWindow,
+            contextWindowKnown,
+            supportsTools: true,
+            supportsImages: false,
+            supportsThinking: true,
+          },
+          { id: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:9/v1", kind: "ollama" },
+        ),
+      ]);
+    register(4096, false);
+    await new AuthStorage().setCredentials("local:ollama", {
+      accessToken: "local",
+      refreshToken: "",
+      expiresAt: Date.now() + 1_000_000,
+      baseUrl: "http://127.0.0.1:9/v1",
+    });
+    const prepareModel = vi.fn(async () => register(131_072, true));
+    const session = await createSession({ prepareModel });
+    try {
+      await session.switchModel("local", "local/ollama/qwen4");
+      agentLoopMock.mockImplementation(async function* () {
+        yield { type: "agent_done" };
+      });
+      await session.prompt("go");
+      expect(prepareModel).toHaveBeenCalledWith("local/ollama/qwen4", undefined);
+      expect(agentLoopMock.mock.lastCall![1].maxTokens).toBe(16_384);
+    } finally {
+      await session.dispose();
+      clearRuntimeModels((m) => m.provider === "local");
     }
   }, 30_000);
 

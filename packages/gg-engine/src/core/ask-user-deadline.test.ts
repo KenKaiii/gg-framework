@@ -165,9 +165,11 @@ describe("ask_user soft deadline", () => {
     await expect(interactive).resolves.toBe(ASK_DEFERRED_RESULT);
   });
 
-  it("uses 2 minutes unattended and 5 minutes interactive", () => {
+  it("waits 2 minutes unattended, 5 in Play and 30 when someone is at the app", () => {
     expect(askSoftDeadlineMs(true)).toBe(2 * 60_000);
-    expect(askSoftDeadlineMs(false)).toBe(5 * 60_000);
+    expect(askSoftDeadlineMs(true, true)).toBe(2 * 60_000);
+    expect(askSoftDeadlineMs(false, true)).toBe(5 * 60_000);
+    expect(askSoftDeadlineMs(false)).toBe(30 * 60_000);
   });
 });
 

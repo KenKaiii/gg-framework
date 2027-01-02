@@ -39,7 +39,7 @@ const MAX_DEPTH = 6;
 const NOTE_SCAN_BUDGET_MS = 1_500;
 /** Tests named in one note; a longer list is noise the model will not read. */
 const MAX_LISTED_TESTS = 8;
-/** Test files one command names before it falls back to the package suite. */
+/** Test files named per command; large lists fall back to the package suite. */
 const MAX_COMMAND_TESTS = 20;
 const MAX_LISTED_CALLERS = 6;
 /** A full rescan is reused this long; edits made through the tools update it directly. */
@@ -150,7 +150,7 @@ export interface EditImpact {
   tests: string[];
   /** Tests reaching it only through more layers of imports; counted, not listed. */
   fartherTests: number;
-  /** One shell command per package that runs exactly those tests. */
+  /** Targeted shell commands grouped by package. */
   commands: string[];
   /** Exports the edit removed that some importer still imports by name. */
   brokenCallers: Array<{ name: string; importers: string[] }>;
@@ -192,11 +192,19 @@ export class TestImpactIndex {
    * time). Empty when there is nothing to say.
    */
   async noteAfterWrite(absPath: string, content: string): Promise<string> {
-    if (!this.isSource(absPath)) return "";
+    return this.noteAfterWrites([{ file: absPath, content }]);
+  }
+
+  async noteAfterWrites(files: readonly { file: string; content: string }[]): Promise<string> {
+    const sources = files.filter(({ file }) => this.isSource(file));
+    if (!sources.length) return "";
     const started = this.now();
+    const before = new Map(sources.map(({ file }) => [file, this.preWriteExports.get(file)]));
+    for (const { file } of sources) this.preWriteExports.delete(file);
+    const update = () => {
+      for (const { file, content } of sources) this.updateEntry(file, content);
+    };
     try {
-      const before = this.preWriteExports.get(absPath);
-      this.preWriteExports.delete(absPath);
       // Never hold the edit for a cold scan of a huge tree: say nothing this
       // time (and do not mark the file shown) and let the scan finish behind.
       const scan = this.ensureScanned();
@@ -208,23 +216,28 @@ export class TestImpactIndex {
         }),
       ]).finally(() => clearTimeout(timer));
       if (!ready) {
-        void scan.then(() => this.updateEntry(absPath, content)).catch(() => undefined);
+        void scan.then(update).catch(() => undefined);
         return "";
       }
-      this.updateEntry(absPath, content);
-      const brokenCallers = before ? this.brokenCallers(absPath, before) : [];
-      const showTests = !this.shown.has(absPath);
-      this.shown.add(absPath);
-      const impact = showTests
-        ? await this.impactFor([absPath], brokenCallers)
+      update();
+      const brokenCallers: EditImpact["brokenCallers"] = [];
+      const fresh: string[] = [];
+      for (const [file, exports] of before) {
+        if (exports) brokenCallers.push(...this.brokenCallers(file, exports));
+        if (!this.shown.has(file)) fresh.push(file);
+        this.shown.add(file);
+      }
+      const impact = fresh.length
+        ? await this.impactFor(fresh, brokenCallers)
         : { tests: [], fartherTests: 0, commands: [], brokenCallers };
-      return formatEditImpactNote(toPosix(path.relative(this.cwd, absPath)), impact);
+      const label = fresh.map((file) => toPosix(path.relative(this.cwd, file))).join(", ");
+      return formatEditImpactNote(label, impact);
     } catch (error) {
       log("WARN", "test-impact", "Edit impact failed", { error: String(error) });
       return "";
     } finally {
       log("INFO", "test-impact", "Edit impact computed", {
-        file: absPath,
+        file: sources.map(({ file }) => file).join(", "),
         elapsedMs: String(this.now() - started),
       });
     }
@@ -238,7 +251,9 @@ export class TestImpactIndex {
     await this.ensureScanned();
     const tests = new Set<string>();
     let farther = 0;
+    let batches = 0;
     for (const file of files) {
+      batches++;
       const reach = this.reachingTests(path.resolve(this.cwd, file));
       for (const test of reach.tests) tests.add(test);
       farther += reach.farther;
@@ -247,7 +262,7 @@ export class TestImpactIndex {
     return {
       tests: sorted.map((t) => toPosix(path.relative(this.cwd, t))),
       fartherTests: farther,
-      commands: await this.commandsFor(sorted),
+      commands: await this.commandsFor(sorted, batches),
       brokenCallers,
     };
   }
@@ -454,7 +469,7 @@ export class TestImpactIndex {
     return cached;
   }
 
-  private async commandsFor(tests: readonly string[]): Promise<string[]> {
+  private async commandsFor(tests: readonly string[], batches: number): Promise<string[]> {
     const groups = new Map<string, string[]>();
     for (const test of tests) {
       const runner = await this.runnerFor(path.dirname(test));
@@ -467,12 +482,19 @@ export class TestImpactIndex {
     for (const [key, files] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
       const [dir = this.cwd, runner = "vitest"] = key.split("\u0000");
       const base = runner === "vitest" ? "npx vitest run" : "npx jest";
-      const args =
-        files.length > MAX_COMMAND_TESTS
-          ? ""
-          : ` ${files.map((f) => shellQuote(toPosix(path.relative(dir, f)))).join(" ")}`;
       const rel = toPosix(path.relative(this.cwd, dir));
-      commands.push(`${rel ? `cd ${shellQuote(rel)} && ` : ""}${base}${args}`);
+      const prefix = `${rel ? `cd ${shellQuote(rel)} && ` : ""}${base}`;
+      // Combining several small batches must not expand them into a full suite.
+      if (files.length > MAX_COMMAND_TESTS * batches) {
+        commands.push(prefix);
+        continue;
+      }
+      for (let i = 0; i < files.length; i += MAX_COMMAND_TESTS) {
+        const args = files
+          .slice(i, i + MAX_COMMAND_TESTS)
+          .map((f) => shellQuote(toPosix(path.relative(dir, f))));
+        commands.push(`${prefix} ${args.join(" ")}`);
+      }
     }
     return commands;
   }

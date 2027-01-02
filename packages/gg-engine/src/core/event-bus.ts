@@ -48,6 +48,7 @@ export interface BusEventMap {
   truncated: {
     reason: "max_tokens" | "refusal" | "provider_error" | "empty_response";
     continued: boolean;
+    outputLimit?: boolean;
   };
   error: { error: Error };
 
@@ -279,6 +280,7 @@ export class EventBus {
         this.emit("truncated", {
           reason: event.reason,
           continued: event.continued,
+          ...(event.outputLimit ? { outputLimit: true } : {}),
         });
         break;
       case "server_tool_call":

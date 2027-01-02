@@ -53,6 +53,19 @@ describe("TimeMarker", () => {
     expect(pre.querySelector(".ah-hot, .ah-warm")).toBeNull();
   });
 
+  it("keeps the settled label on a repeated measurement and updates it when space changes", () => {
+    motion(true);
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+    const view = render(<TimeMarker {...label} />);
+    const words = view.container.querySelector(".lbl");
+    expect(words?.textContent).toBe(label.long);
+    view.rerender(<TimeMarker {...label} short="11:18" />);
+    expect(view.container.querySelector(".lbl")).toBe(words);
+    width.mockReturnValue(40);
+    view.rerender(<TimeMarker {...label} />);
+    expect(art(view.container).trim()).toBe(label.short);
+  });
+
   it("shows just the time when the column is narrow", () => {
     motion(true);
     const { container } = render(<TimeMarker {...label} />);

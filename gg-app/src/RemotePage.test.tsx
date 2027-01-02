@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { holdModalExit } from "./modal-exit.test-support";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { PhoneStatus } from "@kenkaiiii/gg-protocol";
@@ -73,9 +74,14 @@ describe("RemotePage › Phone", () => {
     expect(qr.querySelector("path")?.getAttribute("d")).toMatch(/^M\d+ \d+h1v1h-1z/);
     expect(screen.getByText(/Expires in [45]:\d\d/)).toBeTruthy();
     expect(screen.getByText("Online")).toBeTruthy();
+    const { animations, finish } = holdModalExit(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await settle();
-    expect(cancelPhonePairing).toHaveBeenCalled();
+    expect(cancelPhonePairing).toHaveBeenCalledOnce();
+    expect(animations).toHaveBeenCalledOnce();
+    expect(dialog.inert).toBe(true);
+    expect(qr.isConnected).toBe(true);
+    await act(async () => finish());
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -86,6 +92,8 @@ describe("RemotePage › Phone", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Show code" }));
     await settle();
+    const dialog = screen.getByRole("dialog", { name: "Pair a phone" });
+    const { finish } = holdModalExit(dialog);
     phone.state = {
       ...phone.state,
       pairing: null,
@@ -105,7 +113,10 @@ describe("RemotePage › Phone", () => {
     });
     await settle();
     expect(toasts).toContain("Ken's iPhone paired.");
-    // The code is used up, so its dialog closes by itself.
+    // The new phone is already listed while the used code fades out.
+    expect(screen.getByText("Connected")).toBeTruthy();
+    expect(dialog.inert).toBe(true);
+    await act(async () => finish());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("Connected")).toBeTruthy();
 

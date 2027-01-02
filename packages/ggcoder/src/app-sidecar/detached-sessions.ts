@@ -16,6 +16,8 @@ export interface DetachableSession {
   /** A Play session: kept like any other, but never listed (Code's sidebar would show it). */
   play?: () => boolean;
   title?: () => string;
+  requestAt?: () => number | undefined;
+  caption?: () => string | undefined;
   isBusy: () => boolean;
   /** Something it started is still running (a dev server): kept alive, but not listed as working. */
   hasLiveProcesses?: () => boolean;
@@ -73,6 +75,8 @@ export function createDetachedSessions(deps: {
         : s.isBusy()
           ? "run"
           : null;
+      const caption = status === "run" ? s.caption?.() : undefined;
+      const requestAt = status !== "run" ? s.requestAt?.() : undefined;
       const ggWorktreeOf = s.ggWorktreeOf?.() ?? null;
       return status
         ? [
@@ -83,6 +87,8 @@ export function createDetachedSessions(deps: {
               mode: s.mode,
               chatAgent: s.chatAgent,
               title: s.title?.().trim() || null,
+              ...(requestAt ? { requestAt } : {}),
+              ...(caption ? { caption } : {}),
               status,
               ...(ggWorktreeOf ? { ggWorktreeOf } : {}),
             },

@@ -1,5 +1,5 @@
 // Builds GG Coder's whole icon set from one piece of art: icon-art.png, a
-// full-bleed 1024px square (Yaa’s eyes and red cheeks on blue).
+// full-bleed 1024px portrait from build-yaa.mjs.
 //
 //   node gg-app/scripts/build-icons.mjs
 //
@@ -26,7 +26,7 @@ const require = createRequire(join(app, "..", "packages", "gg-engine", "package.
 const sharp = require("sharp");
 
 const ART = readFileSync(join(app, "icon-art.png"));
-export const BG = "#59a6f9"; // the art's background, for opaque and adaptive fills
+export const BG = "#469dff"; // the art's background, for opaque and adaptive fills
 
 /** Continuous-corner rounded square ("squircle") at x,y with side s. */
 function squircle(x, y, s) {
@@ -40,39 +40,19 @@ function squircle(x, y, s) {
   );
 }
 
-/**
- * The macOS menu-bar template: Yaa's tile as a black silhouette with the eyes
- * and cheeks cut out. Every pixel far from the face blue becomes a hole.
- */
-async function trayPng(size, inset = 0.9) {
-  const { data, info } = await sharp(ART).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  const [br, bg, bb] = [1, 3, 5].map((i) => parseInt(BG.slice(i, i + 2), 16));
-  const n = info.width * info.height;
-  const out = Buffer.alloc(n * 4); // black RGB; only alpha varies
-  for (let i = 0; i < n; i++) {
-    const d = Math.hypot(data[i * 3] - br, data[i * 3 + 1] - bg, data[i * 3 + 2] - bb);
-    out[i * 4 + 3] = Math.round(255 * Math.min(1, Math.max(0, (120 - d) / 80)));
-  }
-  const s = info.width;
-  const t = Math.round(size * inset);
-  const o = Math.round((size - t) / 2);
-  const glyph = await sharp(out, { raw: { width: s, height: s, channels: 4 } })
-    .composite([
-      {
-        input: Buffer.from(
-          `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}"><path d="${squircle(0, 0, s)}"/></svg>`,
-        ),
-        blend: "dest-in",
-      },
-    ])
-    .png()
-    .toBuffer();
-  const small = await sharp(glyph).resize(t, t, { kernel: "lanczos3" }).png().toBuffer();
-  return sharp({
-    create: { width: size, height: size, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
-  })
-    .composite([{ input: small, left: o, top: o }])
-    .png();
+// A high-contrast cutout at menu-bar scale: a colour key would punch through Yaa's highlights.
+function trayPng(size, inset = 0.9) {
+  const o = (136 / inset - 136) / 2;
+  const face = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${-o} ${-o} ${136 / inset} ${136 / inset}">
+    <mask id="face">
+      <path d="${squircle(0, 0, 136)}" fill="white"/>
+      <ellipse cx="43" cy="60" rx="12" ry="20"/><ellipse cx="93" cy="60" rx="12" ry="20"/>
+      <ellipse cx="23" cy="88" rx="10" ry="7"/><ellipse cx="113" cy="88" rx="10" ry="7"/>
+      <path d="M56 89 Q68 103 80 89" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/>
+    </mask>
+    <rect width="136" height="136" mask="url(#face)"/>
+  </svg>`;
+  return sharp(Buffer.from(face)).png();
 }
 
 /**
@@ -234,7 +214,7 @@ async function main() {
   // Android launcher icons (legacy, round, adaptive foreground).
   for (const [density, size, fg] of [
     ["mdpi", 48, 108],
-    ["hdpi", 49, 162],
+    ["hdpi", 72, 162],
     ["xhdpi", 96, 216],
     ["xxhdpi", 144, 324],
     ["xxxhdpi", 192, 432],

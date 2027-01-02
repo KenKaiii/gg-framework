@@ -19,14 +19,12 @@ function renderTitleBar(
     goalState?: "running" | "paused" | "stopped";
     onPause?: (paused: boolean) => void;
     shipKey?: React.ReactElement;
-    liveKey?: React.ComponentProps<typeof TitleBarActions>["liveKey"];
-    mapKey?: React.ComponentProps<typeof TitleBarActions>["mapKey"];
+    onShowPanel?: () => void;
   } = {},
 ): void {
   render(
     <TitleBarActions
-      liveKey={opts.liveKey}
-      mapKey={opts.mapKey}
+      onShowPanel={opts.onShowPanel}
       workspaceMode="code"
       isGoal={opts.isGoal ?? false}
       goalTally={opts.goalTally ?? null}
@@ -48,6 +46,7 @@ function renderMenu(
     onRemoveFolder?: () => void;
     onOpenLivePreview?: () => void;
     livePreviewRunning?: boolean;
+    onExport?: () => void;
   } = {},
 ): void {
   render(
@@ -66,49 +65,32 @@ function renderMenu(
       onOpenGoalSettings={isGoal ? vi.fn() : undefined}
       onAddFolder={extra.onAddFolder ?? vi.fn()}
       onRemoveFolder={extra.onRemoveFolder}
+      onExport={extra.onExport}
+      canExport
     />,
   );
 }
 
 afterEach(cleanup);
 
-describe("TitleBarActions Live key", () => {
-  it("sits left of the ship key and opens and closes the preview", () => {
-    const onToggle = vi.fn();
-    renderTitleBar({ liveKey: { state: "live", open: false, onToggle } });
-    const key = screen.getByRole("button", { name: /Live preview, running/ });
-    expect(key.textContent).toBe("Live");
-    expect(key.getAttribute("aria-expanded")).toBe("false");
-    expect(key.getAttribute("aria-label")).toBe("Live preview, running. Show the preview");
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.indexOf(key)).toBeLessThan(
-      buttons.indexOf(screen.getByRole("button", { name: /Commit & push/ })),
-    );
-    fireEvent.click(key);
-    expect(onToggle).toHaveBeenCalled();
-  });
-
-  it("leaves the title row while the preview panel shows: the panel's head carries it", () => {
-    renderTitleBar({ liveKey: { state: "live", open: true, onToggle: vi.fn(), inPanel: true } });
-    expect(screen.queryByRole("button", { name: /Live preview/ })).toBeNull();
-  });
-
-  it("names every state, and stays out of goals", () => {
-    renderTitleBar({ liveKey: { state: "stopped", open: true, onToggle: vi.fn() } });
-    expect(
-      screen.getByRole("button", { name: "Live preview, the dev server stopped. Hide the preview" })
-        .textContent,
-    ).toBe("Stopped");
-    cleanup();
-    renderTitleBar({ liveKey: { state: "none", open: false, onToggle: vi.fn() } });
-    expect(screen.getByRole("button", { name: /nothing to show/ }).textContent).toBe("Preview");
-    cleanup();
-    renderTitleBar({ isGoal: true, liveKey: { state: "live", open: false, onToggle: vi.fn() } });
-    expect(screen.queryByRole("button", { name: /Live preview/ })).toBeNull();
-  });
-});
-
 describe("TitleBarActions", () => {
+  it("keeps only Git and the side panel button in Code", () => {
+    const onShowPanel = vi.fn();
+    renderTitleBar({ onShowPanel });
+    const panel = screen.getByRole("button", { name: "Show side panel" });
+    expect(screen.getAllByRole("button")).toEqual([
+      screen.getByRole("button", { name: /Commit & push/ }),
+      panel,
+    ]);
+    fireEvent.click(panel);
+    expect(onShowPanel).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the Code panel button out of goals", () => {
+    renderTitleBar({ isGoal: true, onShowPanel: vi.fn() });
+    expect(screen.getAllByRole("button")).toEqual([screen.getByRole("button", { name: /Commit/ })]);
+  });
+
   it("shows the ship key in a git repository", () => {
     renderTitleBar();
     expect(screen.getByRole("button", { name: "Commit & push to main" })).toBeDefined();
@@ -189,10 +171,19 @@ describe("TitleBarActions", () => {
 });
 
 describe("DeckMenu", () => {
+  function actionLabels(): (string | null)[] {
+    return screen
+      .getAllByRole("button")
+      .map((b) => b.querySelector(".pop-item-main")?.textContent ?? b.textContent);
+  }
+
   it("holds the full project toolset in a code window", () => {
     renderMenu("code");
-    const labels = screen.getAllByRole("button").map((b) => b.textContent);
-    for (const label of ["Checklist", "Notes", "Tasks1", "Radio", "Arrange"]) {
+    const labels = actionLabels();
+    const tasks = screen.getByRole("button", { name: "Tasks, 1 pending" });
+    expect(tasks.querySelector(".well")?.textContent).toBe("1");
+    expect(tasks.querySelector(".pop-item-meta")?.id).toBe(tasks.getAttribute("aria-describedby"));
+    for (const label of ["Checklist", "Notes", "Tasks", "Radio", "Arrange"]) {
       expect(labels).toContain(label);
     }
     // The sidebar's New row, ⌘N and the rail's + start a session.
@@ -200,7 +191,7 @@ describe("DeckMenu", () => {
     // The side panel's Map tab and the sidebar's project list cover these.
     expect(labels).not.toContain("Feature map");
     expect(labels).not.toContain("All sessions");
-    // GG's own switches live in the Tools panel.
+    // GG's own switches live in the Tools popover.
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
@@ -227,13 +218,48 @@ describe("DeckMenu", () => {
     expect(screen.queryByRole("button", { name: "All sessions" })).toBeNull();
   });
 
-  it("offers Add folder second in a code window, and runs it from the button", () => {
+  it("keeps project actions together before session actions in keyboard order", () => {
     const onAddFolder = vi.fn();
-    renderMenu("code", false, { onAddFolder });
-    const keys = [...document.querySelectorAll("button")].map((b) => b.textContent);
-    expect(keys.slice(0, 3)).toEqual(["Checklist", "Add folder", "Notes"]);
+    renderMenu("code", false, {
+      onAddFolder,
+      onRemoveFolder: vi.fn(),
+      onOpenLivePreview: vi.fn(),
+      onExport: vi.fn(),
+    });
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "Project",
+      "Session",
+    ]);
+    expect(actionLabels()).toEqual([
+      "Tasks",
+      "Checklist",
+      "Live preview",
+      "Add folder",
+      "Remove folder",
+      "Notes",
+      "Export chat",
+      "Radio",
+      "Arrange",
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
     expect(onAddFolder).toHaveBeenCalledOnce();
+  });
+
+  it("groups Chat actions before workspace controls and keeps the shorter Motion list together", () => {
+    renderMenu("chat", false, { onExport: vi.fn() });
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Chat", "Workspace"]);
+    expect(actionLabels()).toEqual([
+      "Brain",
+      "Notes",
+      "Export chat",
+      "Add folder",
+      "Radio",
+      "Arrange",
+    ]);
+    cleanup();
+    renderMenu("motion", false, { onExport: vi.fn() });
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(actionLabels()).toEqual(["Notes", "Export chat", "Radio", "Arrange"]);
   });
 
   it("offers Remove folder right after Add folder only once a folder is added", () => {
@@ -242,7 +268,7 @@ describe("DeckMenu", () => {
     cleanup();
     const onRemoveFolder = vi.fn();
     renderMenu("chat", false, { onRemoveFolder });
-    const keys = [...document.querySelectorAll("button")].map((b) => b.textContent);
+    const keys = actionLabels();
     expect(keys[keys.indexOf("Add folder") + 1]).toBe("Remove folder");
     fireEvent.click(screen.getByRole("button", { name: "Remove folder" }));
     expect(onRemoveFolder).toHaveBeenCalledOnce();
@@ -258,22 +284,8 @@ describe("DeckMenu", () => {
 
   it("keeps a Goal window to its settings, radio, layout and the way back", () => {
     renderMenu("code", true);
-    const labels = screen.getAllByRole("button").map((b) => b.textContent);
+    const labels = actionLabels();
     expect(labels).toEqual(["Goal settings", "Radio", "Arrange"]);
-  });
-});
-
-describe("Feature map keys", () => {
-  it("toggles the map from the title bar, and never in a goal", () => {
-    const onToggle = vi.fn();
-    renderTitleBar({ mapKey: { open: false, onToggle } });
-    const key = screen.getByRole("button", { name: "Feature map. Show the feature map" });
-    expect(key.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(key);
-    expect(onToggle).toHaveBeenCalled();
-    cleanup();
-    renderTitleBar({ isGoal: true, mapKey: { open: true, onToggle } });
-    expect(screen.queryByRole("button", { name: /Feature map/ })).toBeNull();
   });
 });
 

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getPrStatus, openUrl } from "./agent";
 import { PR_REFRESH_MS, PrCard, prFoldedState } from "./PrCard";
-import { resetPrStatusCache } from "./pr-card";
+import { rememberPrStatus, resetPrStatusCache } from "./pr-card";
 
 vi.mock("./agent", () => ({
   getPrStatus: vi.fn(),
@@ -141,6 +141,52 @@ describe("prFoldedState", () => {
 });
 
 describe("PrCard remount", () => {
+  it("keeps a verified merge when the branch changes and an older lookup returns Open", async () => {
+    let resolve!: (s: { title: string; state: "OPEN" }) => void;
+    vi.mocked(getPrStatus).mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const props = { pr, running: false, onShip: vi.fn(), onRequestChanges: vi.fn() };
+    const { rerender, unmount } = render(<PrCard {...props} />);
+    rerender(<PrCard {...props} branchActions={<button>Switch to main</button>} />);
+    rerender(<PrCard {...props} />);
+    await act(async () => resolve({ title: "Fix login", state: "OPEN" }));
+    expect(screen.getByText("Shipped")).toBeTruthy();
+    expect(screen.getByText("Fix login")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ship it" })).toBeNull();
+    unmount();
+    resetPrStatusCache();
+    render(<PrCard {...props} />);
+    expect(screen.getByText("Shipped")).toBeTruthy();
+    expect(getPrStatus).toHaveBeenCalledOnce();
+  });
+
+  it("keeps one row and never offers a second merge based on the pre-ship status", async () => {
+    rememberPrStatus(pr.url, { title: "Fix login", state: "OPEN" });
+    let resolve!: (status: { title: string; state: "MERGED" }) => void;
+    vi.mocked(getPrStatus).mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    render(
+      <PrCard pr={pr} after="ship" running={false} onShip={vi.fn()} onRequestChanges={vi.fn()} />,
+    );
+    const row = screen.getByRole("group", { name: "Pull request acme/app#9" });
+    expect(row.classList.contains("chat-card")).toBe(false);
+    const ref = screen.getByRole("button", { name: "Open on GitHub" });
+    expect(screen.getByText("Fix login")).toBeTruthy();
+    expect(screen.queryByText("Not merged yet")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ship it" })).toBeNull();
+    await act(async () => resolve({ title: "Fix login", state: "MERGED" }));
+    expect(screen.getByRole("group", { name: "Pull request acme/app#9" })).toBe(row);
+    expect(screen.getByRole("button", { name: "Open on GitHub" })).toBe(ref);
+    expect(screen.getByRole("status").textContent).toBe("Shipped");
+    expect(screen.queryByRole("button", { name: "Ship it" })).toBeNull();
+  });
+
   it("hides Ship it until GitHub answers the first time", async () => {
     let answer: (s: { title: string; state: "MERGED" }) => void = () => {};
     vi.mocked(getPrStatus).mockReturnValue(new Promise((r) => (answer = r)));

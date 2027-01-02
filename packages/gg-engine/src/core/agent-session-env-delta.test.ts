@@ -216,6 +216,36 @@ describe("AgentSession environment drift", () => {
     }
   }, 20_000);
 
+  it("repeats the TLDR rules right before every prompt, then once says they are off", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      session.setTldr(true);
+      await session.prompt("one");
+      await session.prompt("two");
+      // Already told before the prompt: steering would cost Claude Code a second reply.
+      expect(internals.getHookSteeringMessages()).toBeNull();
+      session.setTldr(false);
+      await session.prompt("three");
+      await session.prompt("four");
+      expect(
+        session
+          .getMessages()
+          .slice(1)
+          .map((m) => m.content),
+      ).toEqual([
+        expect.stringContaining("TLDR mode is on"),
+        "one",
+        expect.stringContaining("TLDR mode is on"),
+        "two",
+        expect.stringContaining("TLDR mode is off"),
+        "three",
+        "four",
+      ]);
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
   it("stays silent when nothing about the environment moved", async () => {
     const { session, internals } = await makeSession();
     try {

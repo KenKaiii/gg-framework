@@ -34,7 +34,13 @@ export function latestPrCards(items: readonly Item[]): Item[] {
 /** Pure: a card item from the sidecar's `pr_card` event or a restored row. */
 export function prCardItem(data: PrCardData, id: number): PrCardItem {
   const { owner, repo, number, url, after } = data;
-  return { kind: "pr_card", id, pr: { owner, repo, number, url }, ...(after ? { after } : {}) };
+  return {
+    kind: "pr_card",
+    id,
+    pr: { owner, repo, number, url },
+    ...(after ? { after } : {}),
+    ...(data.afterReply === true ? { afterReply: true } : {}),
+  };
 }
 
 /**
@@ -84,10 +90,16 @@ export function knownPrStatus(url: string): PrStatus | null {
 }
 
 /** Remember a PR's status; merged and closed are final, so they outlive a restart. */
-export function rememberPrStatus(url: string, status: PrStatus): void {
+export function rememberPrStatus(url: string, status: PrStatus): PrStatus {
   loadSettled();
+  // An older in-flight GitHub lookup cannot undo a confirmed merge.
+  const previous = known.get(url);
+  if (previous?.state === "MERGED" && status.state !== "MERGED") {
+    if (previous.title || !status.title) return previous;
+    status = { ...status, state: "MERGED" };
+  }
   known.set(url, status);
-  if (status.state === "OPEN") return;
+  if (status.state === "OPEN") return status;
   try {
     const settled: Record<string, PrStatus> = {};
     for (const [u, st] of known) if (st.state !== "OPEN") settled[u] = st;
@@ -95,6 +107,7 @@ export function rememberPrStatus(url: string, status: PrStatus): void {
   } catch {
     // Storage full or blocked: the in-memory copy still covers this run.
   }
+  return status;
 }
 
 /** Test seam: forget every remembered status. */

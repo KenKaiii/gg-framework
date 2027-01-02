@@ -396,7 +396,7 @@ describe("ChecklistScreen", () => {
 });
 
 describe("ChecklistScreen marks", () => {
-  it("shows each state as the sidebar's mark, not a coloured icon", () => {
+  it("shares the sidebar marks without relying on colour", () => {
     render(
       <ChecklistScreen
         {...props(
@@ -412,13 +412,16 @@ describe("ChecklistScreen marks", () => {
     );
     const mark = (name: string): string | null | undefined =>
       screen.getByRole("group", { name }).querySelector(".checklist-entry-icon")?.textContent;
-    const passed = screen.getByRole("group", { name: "passed-one" });
-    expect(passed.querySelector('.checklist-entry-icon svg[data-icon="check"]')).not.toBeNull();
-    expect(mark("issues-one")).toBe("?");
-    expect(mark("due-one")).toBe("?");
+    const icon = (name: string) =>
+      screen
+        .getByRole("group", { name })
+        .querySelector(".checklist-entry-icon svg")
+        ?.getAttribute("data-icon");
+    expect(icon("passed-one")).toBe("checked");
+    expect(icon("issues-one")).toBe("chat-dots");
+    expect(icon("due-one")).toBe("chat-dots");
     expect(mark("fresh-one")).toBe("");
     expect(mark("na-one")).toBe("–");
-    // No coloured icon set; only the check.
-    expect(document.querySelector('.checklist-entry-info svg:not([data-icon="check"])')).toBeNull();
+    expect(document.querySelectorAll(".checklist-entry-info svg")).toHaveLength(3);
   });
 });

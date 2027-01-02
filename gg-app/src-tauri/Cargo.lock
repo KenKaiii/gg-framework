@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "gg-app"
-version = "0.163.2"
+version = "0.169.0"
 dependencies = [
  "base64 0.23.1",
  "block2",
@@ -1352,6 +1352,9 @@ dependencies = [
  "libc",
  "log",
  "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-quartz-core",
  "open",
  "reqwest",
  "rustls",
@@ -2344,6 +2347,7 @@ dependencies = [
  "objc2",
  "objc2-core-foundation",
  "objc2-foundation",
+ "objc2-quartz-core",
 ]
 
 [[package]]

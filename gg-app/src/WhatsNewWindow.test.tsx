@@ -55,14 +55,23 @@ describe("WhatsNewWindow", () => {
     expect(html).toContain("wn-history");
   });
 
-  // The Studio's look: the turning icosahedron, the notes as rows on a board,
-  // and one main key to leave. Opening doesn't focus it (no ring until the
-  // keyboard reaches it); Enter closes the window.
-  it("puts the notes on a board with one key to leave", async () => {
+  it("shares the workspace scene, Home's banner and Settings rows with one key to leave", async () => {
     const { container, getByRole } = render(<WhatsNewWindow mode="hype" />);
 
-    expect(container.querySelector("pre.icosa")?.getAttribute("aria-hidden")).toBe("true");
-    expect(container.querySelectorAll(".wn-board .wn-row")).toHaveLength(latest.items.length);
+    const shell = container.querySelector('.app.whatsnew-window > .studio-win[data-layout="solo"]');
+    expect(shell?.querySelector('.yaa[data-pose="wave"]')?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+    expect(shell?.querySelector("pre.ascii")?.getAttribute("aria-hidden")).toBe("true");
+    expect(
+      getByRole("heading", { name: `What's new in GG Coder v${latest.version}` }),
+    ).toBeTruthy();
+    const board = getByRole("region", { name: "Fresh off the press" });
+    expect(board.tabIndex).toBe(0);
+    expect(board.querySelectorAll(".cs-col .cs-rows .wn-row.cs-row")).toHaveLength(
+      latest.items.length,
+    );
+    expect(board.querySelector(".wn-history .cs-rows .cs-row")).toBeTruthy();
     const done = getByRole("button", { name: "Let's go" });
     expect(done.classList).toContain("btn-primary");
     expect(document.activeElement).not.toBe(done);
@@ -77,8 +86,9 @@ describe("WhatsNewWindow", () => {
   });
 
   // Regression: its own window never installed the dust, so its keys had no ░▒▓ hover.
-  it("gives its keys the Studio's dust hover", () => {
-    const { getByRole } = render(<WhatsNewWindow />);
+  it("gives its keys the Studio's dust hover", async () => {
+    const { container, getByRole } = render(<WhatsNewWindow />);
+    await waitFor(() => expect(container.querySelector('[data-phase="open"]')).not.toBeNull());
     for (const name of ["Close", "Got it"]) {
       const key = getByRole("button", { name });
       key.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));

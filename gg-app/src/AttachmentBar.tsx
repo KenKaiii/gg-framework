@@ -103,10 +103,12 @@ const pickedKey = (): string => "picked";
  * look and their grow-in and fold-out.
  */
 export function PickedElementBar({
+  icon = "cursor",
   picked,
   onRemove,
   sendCount = 0,
 }: {
+  icon?: "cursor" | "chat-dots";
   picked: PickedChip | null;
   onRemove: () => void;
   sendCount?: number;
@@ -135,7 +137,7 @@ export function PickedElementBar({
           inert={leaving}
         >
           <span className="attach-icon">
-            <Icon name="cursor" size={16} />
+            <Icon name={icon} size={16} />
           </span>
           <span className="attach-name">{p.label}</span>
           <button

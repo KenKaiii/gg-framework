@@ -41,6 +41,39 @@ describe("firstUserPrompt", () => {
 
 // Regression: a reopened plan build was titled by Accept's prompt, not its conversation.
 describe("firstPromptTitle", () => {
+  it("keeps a saved name without exposing hidden command prompts", () => {
+    const user = { kind: "user", id: 1, text: "First message" } as const;
+    expect(firstPromptTitle([user], "Release notes")).toBe("Release notes");
+    expect(firstPromptTitle([user])).toBe(user.text);
+    expect(firstPromptTitle([{ ...user, command: true, text: "/review" }], "Expanded prompt")).toBe(
+      "/review",
+    );
+    expect(firstPromptTitle([{ ...user, label: "Checking Git" }], user.text)).toBe("Checking Git");
+  });
+
+  it("lets only an explicit rename override a command or checklist label", () => {
+    const user = { kind: "user", id: 1, command: true } as const;
+    for (const item of [
+      { ...user, text: "/review" },
+      { ...user, text: "Hidden instructions", label: "Checking Git" },
+    ]) {
+      expect(firstPromptTitle([item], "Hidden instructions", "My audit")).toBe("My audit");
+      expect(firstPromptTitle([item], "Hidden instructions")).not.toContain("Hidden");
+    }
+  });
+
+  it("doesn't title a session with the internal merge command", () => {
+    const ship = {
+      kind: "user",
+      id: 1,
+      text: "Ship it: merge acme/app#9.",
+      prAnswer: { url: "https://github.com/acme/app/pull/9", answer: "ship" },
+    } as const;
+    expect(firstUserPrompt([ship])).toBeNull();
+    expect(firstPromptTitle([ship], ship.text)).toBe("Ship it");
+    expect(firstPromptTitle([ship], "Fix login")).toBe("Fix login");
+  });
+
   it("skips Accept's implement prompt", () => {
     const items = [
       { kind: "user", id: 1, text: IMPLEMENT_PLAN_PROMPT },

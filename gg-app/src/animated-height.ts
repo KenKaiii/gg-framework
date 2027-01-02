@@ -16,7 +16,7 @@ function height(el: HTMLElement): number {
  * frames or inline styles survive completion, deactivation or unmount.
  * A content commit during motion retargets from the currently visible height. */
 export function useAnimatedHeight(
-  ref: RefObject<HTMLElement | null>,
+  ref: RefObject<HTMLElement | null> | null,
   trigger: unknown,
   content?: unknown,
 ): () => void {
@@ -25,7 +25,7 @@ export function useAnimatedHeight(
   const natural = useRef<number | null>(null);
 
   useLayoutEffect(() => {
-    const el = ref.current;
+    const el = ref?.current;
     if (!el) return;
     // Completion events can arrive after a React commit. A finished animation
     // no longer covers the new intrinsic layout, so use its saved destination.
@@ -73,7 +73,7 @@ export function useAnimatedHeight(
   );
 
   return useCallback(() => {
-    const el = ref.current;
+    const el = ref?.current;
     if (el) captured.current = height(el);
   }, [ref]);
 }

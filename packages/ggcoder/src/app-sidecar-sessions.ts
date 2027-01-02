@@ -8,11 +8,10 @@ import {
   sessionsDirForChatAgent,
 } from "./chat-agents/index.js";
 import {
-  formatRelativeTime,
   listRecentSessions,
   type RecentSession,
 } from "@kenkaiiii/gg-engine/internal/core/project-discovery.js";
-import { SessionManager } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
+import { withWorktreeBranches } from "./app-sidecar/worktrees.js";
 import { MOTION_SESSIONS_QUERY, motionSessionsDir } from "./motion-agent/motion-agent.js";
 
 const CODING_SESSION_LIMIT = 5;
@@ -122,14 +121,27 @@ export interface SessionPage {
 export async function pageProjectSessions(
   cwd: string,
   coderSessionsDir: string,
-  options: { limit: number; query?: string; hidden?: HiddenSessions },
+  options: {
+    limit: number;
+    query?: string;
+    hidden?: HiddenSessions;
+    worktrees?: readonly { path: string; branch: string | null }[];
+  },
   worktreeCwds: readonly string[] = [],
 ): Promise<SessionPage> {
   const limit = Math.min(MAX_SESSION_PAGE, Math.max(1, Math.floor(options.limit) || 1));
   const query = options.query?.trim().toLowerCase();
   const hidden = options.hidden;
   if (query)
-    return searchProjectSessions(cwd, coderSessionsDir, query, limit, worktreeCwds, hidden);
+    return searchProjectSessions(
+      cwd,
+      coderSessionsDir,
+      query,
+      limit,
+      worktreeCwds,
+      options.worktrees ?? [],
+      hidden,
+    );
   // One past the page tells whether there's more.
   const native = await listRecentSessions(
     cwd,
@@ -147,29 +159,34 @@ async function searchProjectSessions(
   query: string,
   limit: number,
   worktreeCwds: readonly string[],
+  worktrees: readonly { path: string; branch: string | null }[],
   hidden?: HiddenSessions,
 ): Promise<SessionPage> {
-  const manager = new SessionManager(coderSessionsDir);
-  const groups = await Promise.all(
-    [cwd, ...worktreeCwds].map((dir) => manager.listSummaries(dir).catch(() => [])),
+  // Search the incremental Recents index before the page cut, after continuation deduplication.
+  const native = await listRecentSessions(
+    cwd,
+    Number.MAX_SAFE_INTEGER,
+    coderSessionsDir,
+    worktreeCwds,
   );
-  const matches = (title: string | undefined): boolean =>
-    (title ?? "").toLowerCase().includes(query);
-  const native: SidecarSession[] = groups
-    .flat()
-    .filter((s) => s.hasMessages && matches(s.preview))
-    .sort((a, b) => Date.parse(b.lastActivity) - Date.parse(a.lastActivity))
-    .map((s) => ({
-      id: s.id,
-      conversationId: s.conversationId,
-      path: s.path,
-      preview: s.preview ?? "",
-      lastActiveDisplay: formatRelativeTime(Date.parse(s.lastActivity) || 0),
-      lastActiveMs: Date.parse(s.lastActivity) || 0,
-      createdMs: Date.parse(s.timestamp) || 0,
-      // The summary read stops early, so it has no exact count.
-      messageCount: 0,
-    }));
-  const all = visible(native, hidden);
+  const rows = withWorktreeBranches(visible(native, hidden), worktrees, coderSessionsDir);
+  const all = rows.filter((s) => {
+    if (/^#\d+$/.test(query))
+      return (
+        s.references?.includes(Number(query.slice(1))) ||
+        [...s.preview.matchAll(/#(\d+)\b/g)].some((m) => m[0] === query)
+      );
+    const status =
+      s.lastRun === "failed"
+        ? "failed"
+        : s.lastRun === "aborted" || s.lastRun === "unfinished"
+          ? "stopped"
+          : "done";
+    return (
+      status === query ||
+      (status === "done" && query === "completed") ||
+      [s.preview, s.branch, s.recordedBranch].some((v) => v?.toLowerCase().includes(query))
+    );
+  });
   return { sessions: all.slice(0, limit), hasMore: all.length > limit };
 }

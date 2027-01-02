@@ -5,7 +5,6 @@ import {
   listProjects,
   listSessionPage,
   listSessions,
-  waitForReady,
   type GoalSummary,
   listBackgroundSessions,
   setTrayBackground,
@@ -19,6 +18,7 @@ import {
   windowLabel,
   type DiscoveredProject,
   type RecentSession,
+  type SessionPage,
   type SessionStatus,
   type WindowSession,
   type WindowSessionMode,
@@ -33,7 +33,7 @@ import {
   useSessionMarks,
   type SessionMarks,
 } from "./session-marks";
-import { useUnreadTracking } from "./session-unread";
+import { clearUnlisted, unreadKeys, useUnreadTracking } from "./session-unread";
 import { isWorking } from "./session-status";
 import {
   MAX_SIDEBAR_DEPTH,
@@ -44,8 +44,8 @@ import {
 } from "./sidebar-depth";
 import {
   applyContinuations,
+  atLatestFile,
   firstFile,
-  latestFile,
   useContinuations,
 } from "./session-continuations";
 import {
@@ -83,10 +83,14 @@ const placedOut = (path: string, marks: SessionMarks): boolean =>
 
 /** One session row in the sidebar. */
 export interface SidebarSession {
+  references?: number[];
+  recordedBranch?: string;
+  caption?: string;
   /** Stable row key. */
   key: string;
   readout?: RecentSession["readout"];
   conversationId?: string;
+  sessionLabel?: string;
   title: string;
   /** The session file; null for a window that hasn't saved one yet. */
   path: string | null;
@@ -116,7 +120,7 @@ export interface SidebarSession {
   opening?: boolean;
   /** A new session this window left before sending anything: opening it starts one there again. */
   parked?: boolean;
-  /** The branch of the GG-made worktree it works in; absent in the project's own folder. */
+  /** The open window's branch, or a listed GG worktree's branch. */
   branch?: string;
 }
 
@@ -153,7 +157,9 @@ export function withPendingOpen(
     sessions: p.sessions.map((s) => {
       if (isPendingRow(s, pending)) {
         placed = true;
-        return { ...s, here: true, opening: true, status: openingStatus(s, pending) };
+        const status = openingStatus(s, pending);
+        const caption = status === "run" ? (s.caption ?? pending.session.caption) : undefined;
+        return { ...s, here: true, opening: true, status, ...(caption ? { caption } : {}) };
       }
       // The row this window is leaving: not "Open in another window" meanwhile.
       return s.here ? { ...s, here: false, windowLabel: null } : s;
@@ -242,7 +248,12 @@ export function withParkedNew(
   for (const { cwd, sessionPath, conversationId } of parked) {
     const dir = norm(cwd);
     const key = sessionKey(sessionPath);
-    if (out.some((p) => p.sessions.some((s) => s.path !== null && sessionKey(s.path) === key)))
+    // A continued conversation keeps the original file as its row key.
+    if (
+      out.some((p) =>
+        p.sessions.some((s) => s.key === key || (s.path !== null && sessionKey(s.path) === key)),
+      )
+    )
       continue;
     if (marks.archived.has(key) && !marks.showArchived) continue;
     const row: SidebarSession = {
@@ -416,11 +427,14 @@ export function mergeSidebar(
         conversationId: s.conversationId,
         readout: s.readout,
         title: rowTitle(s),
+        sessionLabel: s.sessionLabel,
         path: s.path,
         status: savedStatus(s),
         windowLabel: null,
         here: false,
         mode: "code",
+        ...(s.references ? { references: s.references } : {}),
+        ...(s.recordedBranch ? { recordedBranch: s.recordedBranch } : {}),
         ...(s.branch ? { branch: s.branch } : {}),
         when: s.lastActiveDisplay,
         ...(s.lastActiveMs !== undefined ? { activeMs: s.lastActiveMs } : {}),
@@ -469,6 +483,8 @@ export function mergeSidebar(
     const live: SidebarSession = {
       key: w.sessionPath ?? `window:${w.label}`,
       title: liveTitle(w, row, "New session"),
+      ...(w.caption ? { caption: w.caption } : {}),
+      ...(w.branch ? { branch: w.branch } : {}),
       path: w.sessionPath,
       status,
       windowLabel: w.label,
@@ -671,14 +687,14 @@ export function markBackground(
 ): void {
   if (background.length === 0) return;
   const held = new Map(
-    background.flatMap((b) =>
-      b.sessionPath ? [[sessionKey(b.sessionPath), bgStatus(b)] as const] : [],
-    ),
+    background.flatMap((b) => (b.sessionPath ? [[sessionKey(b.sessionPath), b] as const] : [])),
   );
   for (const row of rows) {
-    const status =
-      row.windowLabel === null && row.path ? held.get(sessionKey(row.path)) : undefined;
-    if (status) row.status = status;
+    const status = row.path ? held.get(sessionKey(row.path)) : undefined;
+    if (!status) continue;
+    if (row.windowLabel === null) row.status = bgStatus(status);
+    // The reopening window can still be idle while its background run has a caption.
+    if (row.status === "run" && !row.caption && status.caption) row.caption = status.caption;
   }
 }
 
@@ -716,6 +732,7 @@ export function handedOff(
             mode: w.mode,
             chatAgent: "general" as const,
             title: w.title,
+            ...(w.caption ? { caption: w.caption } : {}),
             status: w.status === "ask" || w.status === "plan" ? w.status : ("run" as const),
           },
         ]
@@ -836,8 +853,8 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
 }
 
 /** Every window's live entry, kept current by the `window-sessions` broadcast. */
-export function useWindowSessions(): WindowSession[] {
-  const [windows, setWindows] = useState<WindowSession[]>([]);
+export function useWindowSessions(): WindowSession[] | null {
+  const [windows, setWindows] = useState<WindowSession[] | null>(null);
   useEffect(() => {
     let alive = true;
     let unlisten: (() => void) | null = null;
@@ -899,7 +916,9 @@ export function continuedSidebar(
     for (const project of out)
       for (const row of project.sessions) if (row.path) row.key = firstFile(row.path, continued);
   }
-  return out;
+  // An empty project is a New session button. Don't offer it while the page is pending.
+  const loaded = new Set([...sessions.keys()].map(norm));
+  return out.filter((project) => project.sessions.length > 0 || loaded.has(project.path));
 }
 
 function continuedReports(
@@ -909,14 +928,47 @@ function continuedReports(
   continued: ReadonlyMap<string, string>,
 ) {
   if (!continued.size) return { live: windows, held: background, done: settled };
-  const latest = <T extends { sessionPath: string | null }>(x: T): T =>
-    x.sessionPath ? { ...x, sessionPath: latestFile(x.sessionPath, continued) } : x;
   return {
-    live: windows.map(latest),
-    held: background.map(latest),
-    done: settled.map((x) => ({ ...x, session: latest(x.session) })),
+    live: windows.map((w) => atLatestFile(w, continued)),
+    held: background.map((b) => atLatestFile(b, continued)),
+    done: settled.map((x) => ({ ...x, session: atLatestFile(x.session, continued) })),
   };
 }
+
+// Publish fast pages together, without waiting for the slowest project on disk.
+function readProjectPages(
+  projects: readonly DiscoveredProject[],
+  options: (path: string) => { limit: number; query?: string },
+  publish: (pages: ReadonlyMap<string, SessionPage>, complete: boolean) => void,
+): () => void {
+  let cancelled = false;
+  let remaining = projects.length;
+  let batch = new Map<string, SessionPage>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    publish(batch, remaining === 0);
+    batch = new Map();
+  };
+  if (!remaining) flush();
+  for (const { path } of projects) {
+    void listSessionPage(path, options(path))
+      .catch(() => ({ sessions: [], hasMore: false }))
+      .then((page) => {
+        if (cancelled) return;
+        batch.set(path, page);
+        if (--remaining === 0) flush();
+        else timer ??= setTimeout(flush, 64);
+      });
+  }
+  return () => {
+    cancelled = true;
+    clearTimeout(timer);
+  };
+}
+
+const NO_WINDOWS: WindowSession[] = [];
 
 interface SidebarSessions {
   windows: WindowSession[];
@@ -936,10 +988,13 @@ export function useSidebarProjects(
 ): SidebarSessions & {
   projects: SidebarProject[];
   homeProjects: SidebarProject[];
+  homeReady: boolean;
   loading: boolean;
   reload: () => void;
 } {
-  const windows = useWindowSessions();
+  const reported = useWindowSessions();
+  const windows = reported ?? NO_WINDOWS;
+  const [pagesReady, setPagesReady] = useState(false);
   const background = useBackgroundSessions(windows);
   const settled = useSettledSessions(background);
   useUnreadTracking(windows, background, windowLabel);
@@ -960,39 +1015,48 @@ export function useSidebarProjects(
 
   useEffect(() => {
     let cancelled = false;
+    let cancelPages: (() => void) | undefined;
     void (async () => {
       try {
         const projects = await listProjects();
-        const top = sidebarProjectList(projects, pinnedProjects);
-        const pages = await Promise.all(
-          top.map(
-            async (p) =>
-              [
-                p.path,
-                await listSessionPage(p.path, {
-                  limit: prefetchLimit(depths, p.path),
-                }).catch(() => ({
-                  sessions: [],
-                  hasMore: false,
-                })),
-              ] as const,
-          ),
-        );
         if (cancelled) return;
-        const entries = pages.map(([path, page]) => [path, page.sessions] as const);
-        const known = new Set(entries.flatMap(([, list]) => list.map((s) => sessionKey(s.path))));
-        const more = new Set(pages.filter(([, page]) => page.hasMore).map(([path]) => norm(path)));
-        setLists({ projects, sessions: new Map(entries), known, more });
+        const top = sidebarProjectList(projects, pinnedProjects);
+        cancelPages = readProjectPages(
+          top,
+          (path) => ({ limit: prefetchLimit(depths, path) }),
+          (pages, complete) => {
+            // Publish partial lists immediately, but don't let the fastest disk pick Home's session.
+            if (complete) setPagesReady(true);
+            setLists((prev) => {
+              const sessions = new Map<string, RecentSession[]>();
+              const known = new Set<string>();
+              const more = new Set<string>();
+              for (const { path } of top) {
+                const page = pages.get(path);
+                // A refresh keeps the last rows until their replacement arrives.
+                const rows = page?.sessions ?? prev?.sessions.get(path);
+                if (!rows) continue;
+                sessions.set(path, rows);
+                for (const row of rows) known.add(sessionKey(row.path));
+                if (page?.hasMore ?? prev?.more.has(norm(path))) more.add(norm(path));
+              }
+              return { projects, sessions, known, more };
+            });
+          },
+        );
       } catch {
-        if (!cancelled)
+        if (!cancelled) {
+          setPagesReady(true);
           setLists(
             (prev) =>
               prev ?? { projects: [], sessions: new Map(), known: new Set(), more: new Set() },
           );
+        }
       }
     })();
     return () => {
       cancelled = true;
+      cancelPages?.();
     };
     // A pinned project from further down the list needs its sessions fetched.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1084,7 +1148,17 @@ export function useSidebarProjects(
       settled,
     );
   }, [lists, windows, marks, background, settled, continued, depths, search, homeProjects]);
-  return { projects, homeProjects, windows, background, settled, loading: lists === null, reload };
+  const homeReady = pagesReady && reported !== null;
+  return {
+    projects,
+    homeProjects,
+    homeReady,
+    windows,
+    background,
+    settled,
+    loading: lists === null,
+    reload,
+  };
 }
 
 /** Pure: how many of a project's sessions to read: what it shows, plus the next "Show more". */
@@ -1110,7 +1184,7 @@ export function withPage<
 }
 
 /** How many matches a search lists per project. */
-const SEARCH_RESULTS = 20;
+const SEARCH_RESULTS = 100;
 /** Typing settles this long before a search goes to the daemon. */
 const SEARCH_DEBOUNCE_MS = 200;
 
@@ -1128,34 +1202,27 @@ function useProjectSearch(
     query: string;
     results: ReadonlyMap<string, RecentSession[]>;
   } | null>(null);
-  const q = query.trim();
+  const q = query.trim().toLowerCase();
   useEffect(() => {
     if (!q || !projects) return;
-    let cancelled = false;
+    let cancelPages: (() => void) | undefined;
     const timer = setTimeout(() => {
-      const lower = q.toLowerCase();
       const targets = sidebarProjectList(projects, pinnedProjects).filter(
-        (p) => !p.name.toLowerCase().includes(lower),
+        (p) => !p.name.toLowerCase().includes(q),
       );
-      void Promise.all(
-        targets.map(
-          async (p) =>
-            [
-              p.path,
-              (
-                await listSessionPage(p.path, { limit: SEARCH_RESULTS, query: q }).catch(() => ({
-                  sessions: [] as RecentSession[],
-                }))
-              ).sessions,
-            ] as const,
-        ),
-      ).then((entries) => {
-        if (!cancelled) setFound({ query: q, results: new Map(entries) });
-      });
+      const results = new Map<string, RecentSession[]>();
+      cancelPages = readProjectPages(
+        targets,
+        () => ({ limit: SEARCH_RESULTS, query: q }),
+        (pages) => {
+          for (const [path, page] of pages) results.set(path, page.sessions);
+          setFound({ query: q, results: new Map(results) });
+        },
+      );
     }, SEARCH_DEBOUNCE_MS);
     return () => {
-      cancelled = true;
       clearTimeout(timer);
+      cancelPages?.();
     };
   }, [q, projects, pinnedProjects]);
   return q && found?.query === q ? found.results : null;
@@ -1212,6 +1279,7 @@ export function mergeModeSessions(
       conversationId: s.conversationId,
       readout: s.readout,
       title: rowTitle(s),
+      sessionLabel: s.sessionLabel,
       path: s.path,
       status: savedStatus(s),
       windowLabel: null,
@@ -1309,9 +1377,15 @@ export function mergeGoals(
 export function useModeList(
   view: SidebarView,
   { windows, background, settled }: SidebarSessions,
-  refreshSignal = 0,
+  refreshSignal: number | null = 0,
   home = false,
-): { rows: ModeRow[]; homeRows: ModeRow[]; loading: boolean; error: string | null } {
+): {
+  rows: ModeRow[];
+  homeRows: ModeRow[];
+  homeReady: boolean;
+  loading: boolean;
+  error: string | null;
+} {
   // Every mode's last list, so switching back to a mode shows its rows at once
   // and refreshes quietly, instead of a skeleton every time.
   const [lists, setLists] = useState<Partial<Record<SidebarView, ModeLists>>>({});
@@ -1324,12 +1398,13 @@ export function useModeList(
 
   useEffect(() => {
     active.current = view;
-    if (view === "code") return;
-    let cancelled = false;
     setError(null);
+    if (view === "code" || refreshSignal === null) return;
+    let cancelled = false;
     void loadModeLists(view).then(
       (loaded) => {
-        if (!cancelled) setLists((prev) => ({ ...prev, [view]: loaded }));
+        if (!cancelled)
+          setLists((prev) => (sameJson(prev[view], loaded) ? prev : { ...prev, [view]: loaded }));
       },
       (e: unknown) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -1343,25 +1418,32 @@ export function useModeList(
   // Reuse the first prefetch on Home, then refresh quietly on each return.
   const homeSignal = home ? `${refreshSignal}:${backgroundKey(background)}` : null;
   const prefetched = useRef(false);
+  const [homeReady, setHomeReady] = useState(false);
   useEffect(() => {
     if (homeSignal === null && prefetched.current) return;
     let cancelled = false;
-    for (const other of PREFETCH_VIEWS) {
-      if (other === active.current) continue;
-      void loadModeLists(other).then(
-        (loaded) => {
-          if (!cancelled && other !== active.current) {
-            prefetched.current = true;
-            setLists((prev) =>
-              homeSignal === null && prev[other] ? prev : { ...prev, [other]: loaded },
-            );
-          }
-        },
-        () => {
-          // One unavailable mode must not hide the others or block Home.
-        },
-      );
-    }
+    const pending = PREFETCH_VIEWS.filter((other) => other !== active.current);
+    void Promise.all(
+      pending.map((other) =>
+        loadModeLists(other).then(
+          (loaded) => {
+            if (!cancelled && other !== active.current) {
+              prefetched.current = true;
+              setLists((prev) =>
+                (homeSignal === null && prev[other]) || sameJson(prev[other], loaded)
+                  ? prev
+                  : { ...prev, [other]: loaded },
+              );
+            }
+          },
+          () => {
+            // One unavailable mode must not hide the others or block Home.
+          },
+        ),
+      ),
+    ).then(() => {
+      if (!cancelled && pending.length === PREFETCH_VIEWS.length) setHomeReady(true);
+    });
     return () => {
       cancelled = true;
     };
@@ -1399,7 +1481,10 @@ export function useModeList(
   );
   const loading = view !== "code" && error === null && !current;
   // One object while nothing in it changed: the sidebar re-renders on a new one.
-  return useMemo(() => ({ rows, homeRows, loading, error }), [rows, homeRows, loading, error]);
+  return useMemo(
+    () => ({ rows, homeRows, homeReady, loading, error }),
+    [rows, homeRows, homeReady, loading, error],
+  );
 }
 
 const NO_ROWS: ModeRow[] = [];
@@ -1413,16 +1498,26 @@ const PREFETCH_VIEWS: readonly SidebarView[] = ["chat", "goal", "motion"];
 
 /** One mode's sidebar list from the agent: goals, or the chat/motion folder's sessions. */
 async function loadModeLists(view: SidebarView): Promise<ModeLists> {
-  await waitForReady();
-  if (view === "goal") return { root: "", sessions: [], goals: await listGoals() };
+  const marked = unreadKeys();
+  if (view === "goal") {
+    const goals = await listGoals();
+    clearUnlisted(
+      view,
+      goals.flatMap((g) => g.latestSessionPath ?? []),
+      marked,
+    );
+    return { root: "", sessions: [], goals };
+  }
   const projects = (await getSettings())?.projectsRoot.trim() ?? "";
   if (!projects) throw new Error("Set a projects folder in Settings first.");
   const root = view === "motion" ? motionWorkspacePath(projects) : chatWorkspacePath(projects);
-  return {
-    root,
-    sessions: await listSessions(root, view === "motion" ? "motion" : "all"),
-    goals: [],
-  };
+  const sessions = await listSessions(root, view === "motion" ? "motion" : "all");
+  clearUnlisted(
+    view,
+    sessions.map((s) => s.path),
+    marked,
+  );
+  return { root, sessions, goals: [] };
 }
 
 /** Pure: two plain-data values with the same content. */

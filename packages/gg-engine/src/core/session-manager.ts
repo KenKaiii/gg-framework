@@ -100,6 +100,26 @@ export interface LabelEntry extends BaseEntry {
   label: string;
 }
 
+export function latestSessionLabel(entries: readonly SessionEntry[]): string | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry?.type !== "label" || typeof entry.label !== "string") continue;
+    const name = entry.label.replace(/\s+/g, " ").trim();
+    if (name) return Array.from(name).slice(0, 80).join("");
+  }
+  return undefined;
+}
+
+export function labelEntry(title: string): LabelEntry {
+  return {
+    type: "label",
+    id: crypto.randomUUID(),
+    parentId: null,
+    timestamp: new Date().toISOString(),
+    label: title,
+  };
+}
+
 export interface CustomEntry extends BaseEntry {
   type: "custom";
   kind: string;
@@ -185,6 +205,7 @@ interface DisplayItemPayload {
 export const KEN_TURN_CUSTOM_KIND = "ken_turn";
 
 export interface KenTurnPayload {
+  source?: { conversationId: string; runId: string };
   version: 1;
   question: string;
   reply: string;
@@ -261,10 +282,16 @@ export interface AppMarkerPayload extends RecordedPosition {
     | "shell"
     /** The conversation opened somewhere new for its branch; `data` carries { text }. */
     | "checkout"
+    | "completed_reply"
+    // Wait time for a run without a shareable Code reply.
+    | "run_timing"
+    | "turn_review"
     /** A PR card; `data` carries { owner, repo, number, url, after? }. */
     | "pr_card"
     /** The user stopped a run; `data` carries { source } (esc, button, goal_pause, live_preview). */
-    | "run_stopped";
+    | "run_stopped"
+    /** A background sub-agent's turn ended; `data` carries { agentId, outcome }. Not a row: it words the sub-agents' own. */
+    | "agent_end";
   afterMessageCount: number;
   /** Kind-specific display fields (reason/title/headline/kenSent/counts/…). */
   data: Record<string, unknown>;
@@ -1783,6 +1810,9 @@ export class SessionManager {
             {
               version: 1,
               question: p.question,
+              ...(typeof p.source?.conversationId === "string" && typeof p.source.runId === "string"
+                ? { source: { conversationId: p.source.conversationId, runId: p.source.runId } }
+                : {}),
               reply: p.reply,
               afterMessageCount: typeof p.afterMessageCount === "number" ? p.afterMessageCount : 0,
               recordedAfterMessageCount,
@@ -1818,8 +1848,12 @@ export class SessionManager {
             kind === "security" ||
             kind === "shell" ||
             kind === "checkout" ||
+            kind === "completed_reply" ||
+            kind === "run_timing" ||
+            kind === "turn_review" ||
             kind === "pr_card" ||
-            kind === "run_stopped")
+            kind === "run_stopped" ||
+            kind === "agent_end")
         ) {
           return [
             {

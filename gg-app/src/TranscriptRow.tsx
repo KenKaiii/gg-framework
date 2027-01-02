@@ -1,7 +1,9 @@
 import { memo, useContext, useLayoutEffect, useRef, useState } from "react";
+import { ShareReviewButton } from "./ShareReviewButton";
 import { ModelNamesContext } from "./model-switch";
 import { modelShortName } from "./model-name";
 import { reservedImageProps } from "./image-size";
+import { promptLabel } from "./prompt-outline";
 import { FileIcon } from "./FileIcon";
 import { Icon } from "./Icon";
 import { theme } from "./theme";
@@ -22,7 +24,12 @@ import { SecurityNotice } from "./SecurityNotice";
 import { AskBand } from "./AskBand";
 import { ShellBlock } from "./ShellBlock";
 import { PrCard, type PrReply } from "./PrCard";
-import type { PrRef } from "./agent";
+import type { NextStepsSource, PrRef, QueuedNextEdit, TurnReview } from "./agent";
+import { TextArea } from "./settings-ui";
+import { Modal } from "./Modal";
+import { modalDismissHandler } from "./modal-exit";
+import { appendReferencedFiles } from "./ReferencedFiles";
+import { appendSkills } from "./SkillChips";
 import type { ShellActions } from "./useShellRuns";
 import { Markdown } from "./Markdown";
 import { ImageGenCard } from "./image-gen/ImageGenCard";
@@ -124,7 +131,7 @@ function AssistantReply({
         if (seg.kind === "done")
           return foldTail && i > lastText ? null : stepRow(seg.stepNum, i, i >= mountedSegments);
         return (
-          <div key={i} className="assistant-msg">
+          <div key={i} data-row-id={id} className="assistant-msg">
             <div className="assistant-text">
               <StreamingMarkdown text={seg.text} streaming={streaming} onGrow={onGrow} />
               {foldTail &&
@@ -266,6 +273,29 @@ function KenReply({
   );
 }
 
+function TurnReviewButton({
+  turn,
+  onTurnReview,
+}: {
+  turn: TurnReview;
+  onTurnReview?: (runId: string) => void;
+}) {
+  return (
+    <button
+      className="key key-sm"
+      type="button"
+      inert={!onTurnReview}
+      onClick={() => onTurnReview?.(turn.runId)}
+      title={
+        turn.omitted || (turn.uncertain ? "May include concurrent changes" : "Review this turn")
+      }
+    >
+      <Icon name="diff" size={13} />
+      {turn.count ? `Review ${turn.count} file${turn.count === 1 ? "" : "s"}` : "Incomplete review"}
+    </button>
+  );
+}
+
 // ── Row renderers ──────────────────────────────────────────
 // Memoized per row. While a reply streams, its text grows in the live-text
 // store (live-text.ts) and only that row re-renders, via `useLiveText`; `items`
@@ -275,6 +305,10 @@ function KenReply({
 // `item` actually changed and the rest bail out.
 export const TranscriptRow = memo(function TranscriptRow({
   item,
+  reply,
+  replyPending,
+  review,
+  onAskKen,
   view,
   animateIn = false,
   consumeEntrance,
@@ -284,10 +318,14 @@ export const TranscriptRow = memo(function TranscriptRow({
   onContentGrow,
   queueId,
   queueNext = false,
+  queueModel,
+  queueError,
   queueActions,
   shellActions,
   prAnswer,
+  branchActions,
   running,
+  onTurnReview,
   onPrShip,
   onPrRequestChanges,
   planOutcome,
@@ -300,6 +338,10 @@ export const TranscriptRow = memo(function TranscriptRow({
 }: {
   item: Item;
   view: { readonly visible: boolean };
+  reply?: NextStepsSource;
+  replyPending?: boolean;
+  review?: TurnReview;
+  onAskKen?: (source: NextStepsSource) => void;
   /** Live rows keep their wrapper, but consume entrance eligibility once. */
   animateIn?: boolean;
   consumeEntrance: (id: number) => boolean;
@@ -311,10 +353,14 @@ export const TranscriptRow = memo(function TranscriptRow({
   queueId?: string;
   /** That queued message waits for the next turn instead of steering this one. */
   queueNext?: boolean;
+  queueModel?: string;
+  queueError?: string;
   queueActions?: QueueActions;
   shellActions?: ShellActions;
   prAnswer?: PrReply;
+  branchActions?: React.ReactElement | null;
   running?: boolean;
+  onTurnReview?: (runId: string) => void;
   onPrShip?: (pr: PrRef) => void;
   onPrRequestChanges?: (pr: PrRef) => void;
   /** For a plan row: what the user did with that plan, once decided. */
@@ -345,7 +391,7 @@ export const TranscriptRow = memo(function TranscriptRow({
     }
     if (el) return enterTranscriptRow(el);
   }, [animateIn, consumeEntrance, item.id, view]);
-  const row = (
+  const content = (
     <TranscriptRowBody
       item={item}
       kenTalking={kenTalking}
@@ -354,10 +400,14 @@ export const TranscriptRow = memo(function TranscriptRow({
       onContentGrow={onContentGrow}
       queueId={queueId}
       queueNext={queueNext}
+      queueModel={queueModel}
+      queueError={queueError}
       queueActions={queueActions}
       shellActions={shellActions}
       prAnswer={prAnswer}
+      branchActions={branchActions}
       running={running}
+      onTurnReview={onTurnReview}
       onPrShip={onPrShip}
       onPrRequestChanges={onPrRequestChanges}
       animateIn={animateIn}
@@ -373,10 +423,31 @@ export const TranscriptRow = memo(function TranscriptRow({
       }
     />
   );
-  if (!animateIn) return row;
+  const row = reply ? (
+    <>
+      {content}
+      <div className="reply-actions" role="group" aria-label="Reply actions" inert={replyPending}>
+        {review && <TurnReviewButton turn={review} onTurnReview={onTurnReview} />}
+        <ShareReviewButton source={{ ...reply, scope: "turn" }} withIcon />
+        <button
+          type="button"
+          className="key key-sm"
+          disabled={!onAskKen}
+          onClick={() => onAskKen?.(reply)}
+        >
+          <Icon name="chat-dots" size={13} />
+          Ask Ken
+        </button>
+      </div>
+    </>
+  ) : (
+    content
+  );
+  const [wrapped] = useState(animateIn);
+  if (!wrapped) return row;
   // Keep a stable direct child for transcript anchoring after playback ends.
   return (
-    <div ref={entranceRef} data-kind={item.kind}>
+    <div ref={entranceRef} data-row-id={item.id} data-kind={item.kind}>
       {row}
     </div>
   );
@@ -385,17 +456,19 @@ export const TranscriptRow = memo(function TranscriptRow({
 /** "Switched from Opus 5.5 to Sol 6.2": a quiet divider where the model changed. */
 function ModelSwitchLine({ from, to }: { from: string; to: string }): React.ReactElement {
   const models = useContext(ModelNamesContext);
+  const before = modelShortName(models, from);
+  const after = modelShortName(models, to);
   return (
-    <div className="model-switch-line" role="note">
-      <span>
-        Switched from {modelShortName(models, from)} to {modelShortName(models, to)}
-      </span>
+    <div className="model-switch-line">
+      <TimeMarker long={`Switched from ${before} to ${after}`} short={`${before} → ${after}`} />
     </div>
   );
 }
 
 /** What a queued bubble's buttons do with its sidecar queue entry. */
 export interface QueueActions {
+  chooseModel: (id: string) => void;
+  update: (id: string, edit: QueuedNextEdit) => Promise<boolean>;
   cancel: (id: string) => void;
   setMode: (id: string, mode: "steer" | "next") => void;
   sendNow: (id: string) => void;
@@ -409,9 +482,119 @@ function queueClass(item: UserItem): string {
   return item.queued ? " queued" : item.promoted ? " promoted" : "";
 }
 
+function NextTurnTag({
+  item,
+  id,
+  model,
+  error,
+  actions,
+}: {
+  item: UserItem;
+  id?: string;
+  model?: string;
+  error?: string;
+  actions?: QueueActions;
+}): React.ReactElement {
+  const models = useContext(ModelNamesContext);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const hasMedia = !!(item.images?.length || item.attachments?.length);
+  const save = async () => {
+    if (!actions || !id || draft === null || saving) return;
+    setSaving(true);
+    const text = appendSkills(
+      appendReferencedFiles(draft.trim(), item.files ?? []),
+      item.skills ?? [],
+    );
+    if (await actions.update(id, { text })) setDraft(null);
+    setSaving(false);
+  };
+  return (
+    <div className="next-turn-tag">
+      <span>{error ? "Paused" : "next turn"}</span>
+      {model && <strong>{modelShortName(models, model)}</strong>}
+      {error && <span role="alert">{error}</span>}
+      {actions && id && (
+        <>
+          {error && (
+            <button
+              type="button"
+              className="queued-action"
+              onClick={() => void actions.update(id, {})}
+            >
+              Retry
+            </button>
+          )}
+          <button type="button" className="queued-action" onClick={() => actions.chooseModel(id)}>
+            {model ? "Change model" : "Choose model"}
+          </button>
+          {!model && !error && (
+            <button
+              type="button"
+              className="queued-action"
+              onClick={() => actions.setMode(id, "steer")}
+            >
+              Steer
+            </button>
+          )}
+          <button
+            type="button"
+            className="queued-action"
+            onClick={() => {
+              if (!model && !error && !hasMedia && !item.files?.length && !item.skills?.length)
+                actions.edit(id, item.text);
+              else setDraft(item.text);
+            }}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            className="queued-cancel"
+            aria-label="Cancel queued message"
+            title="Cancel this queued message"
+            onClick={() => actions.cancel(id)}
+          >
+            <Icon name="close" />
+          </button>
+          {draft !== null && (
+            <Modal title="Edit queued message" onClose={() => setDraft(null)}>
+              <TextArea
+                aria-label="Queued message"
+                data-modal-initial-focus
+                rows={5}
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              <div className="deck-prow">
+                <span className="deck-spacer" />
+                <button
+                  type="button"
+                  className="key key-sm"
+                  onClick={modalDismissHandler(() => setDraft(null))}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="key key-sm"
+                  disabled={saving || (!draft.trim() && !hasMedia)}
+                  onClick={() => void save()}
+                >
+                  {error ? "Save and retry" : "Save"}
+                </button>
+              </div>
+            </Modal>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function queueTag(
   item: UserItem,
-  queue: { id: string | undefined; next: boolean; actions: QueueActions | undefined },
+  queue: { id: string | undefined; actions: QueueActions | undefined },
 ): React.ReactElement | null {
   // Keep the tag mounted through promotion so it can fade out.
   if (!item.queued && !item.promoted) return null;
@@ -425,15 +608,8 @@ function queueTag(
     !item.skills?.length;
   return (
     <span className="queued-tag" aria-hidden={item.promoted}>
-      <span
-        className="queued-pill"
-        title={
-          queue.next
-            ? "Sends as its own turn once the agent finishes"
-            : "Goes to the agent at its next step"
-        }
-      >
-        {queue.next ? "next turn" : "queued"}
+      <span className="queued-pill" title="Goes to the agent at its next step">
+        queued
       </span>
       {actions && queueId !== undefined && (
         <>
@@ -446,25 +622,14 @@ function queueTag(
             >
               Send now
             </button>
-            {queue.next ? (
-              <button
-                type="button"
-                className="queued-action"
-                title="Give this to the agent at its next step"
-                onClick={() => actions.setMode(queueId, "steer")}
-              >
-                Steer
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="queued-action"
-                title="Hold this until the agent finishes, then send it as its own turn"
-                onClick={() => actions.setMode(queueId, "next")}
-              >
-                Send next
-              </button>
-            )}
+            <button
+              type="button"
+              className="queued-action"
+              title="Hold this until the agent finishes, then send it as its own turn"
+              onClick={() => actions.setMode(queueId, "next")}
+            >
+              Send next
+            </button>
             {editable && (
               <button
                 type="button"
@@ -495,14 +660,19 @@ function queueTag(
 function userBubble(
   item: UserItem,
   tag: React.ReactNode,
-  skin: PlaySkin | null = null,
+  skin: PlaySkin | null,
+  promptId?: number,
 ): React.ReactElement {
   if (item.kenSent) {
     // Sent from a Ken "Send to GG Coder" button: show a shimmering "Sent to GG
     // Coder" in Ken's color (like a slash command shows `/name`), not the
     // full prompt body. The full body still went to GG Coder.
     return (
-      <div className="user-msg command labelled user-ken-sent">
+      <div
+        data-row-id={item.id}
+        data-prompt-id={promptId}
+        className="user-msg command labelled user-ken-sent"
+      >
         <span className="command-shimmer" style={{ color: theme.ken }}>
           Sent to GG Coder
         </span>
@@ -514,7 +684,11 @@ function userBubble(
     // phrase) with a highlight + shimmer sweep. The full expanded prompt
     // was sent to the agent. Labels read as prose, so drop the mono font.
     return (
-      <div className={`user-msg command${item.label ? " labelled" : ""}`}>
+      <div
+        data-row-id={item.id}
+        data-prompt-id={promptId}
+        className={`user-msg command${item.label ? " labelled" : ""}`}
+      >
         <span className="command-shimmer" style={{ color: theme.commandColor }}>
           {item.label ?? item.text}
         </span>
@@ -523,6 +697,8 @@ function userBubble(
   }
   return (
     <div
+      data-row-id={item.id}
+      data-prompt-id={promptId}
       className={`user-msg${queueClass(item)}${item.ken ? " user-ken" : ""}${skin ? " play-bubble" : ""}`}
       // In Play your bubble takes the tint of the agent you're talking to.
       style={
@@ -571,10 +747,14 @@ function TranscriptRowBody({
   onContentGrow,
   queueId,
   queueNext = false,
+  queueModel,
+  queueError,
   queueActions,
   shellActions,
   prAnswer,
+  branchActions,
   running,
+  onTurnReview,
   onPrShip,
   onPrRequestChanges,
   animateIn = false,
@@ -594,13 +774,17 @@ function TranscriptRowBody({
   /** The sidecar queue entry this queued bubble is, while it can still be changed. */
   queueId?: string;
   queueNext?: boolean;
+  queueModel?: string;
+  queueError?: string;
   queueActions?: QueueActions;
   /** Run, cancel or stop the user's own `!` commands. */
   shellActions?: ShellActions;
   /** A PR card's answer, read from the user's later replies. */
   prAnswer?: PrReply;
+  branchActions?: React.ReactElement | null;
   /** A run is going (a PR card re-reads GitHub when it ends). */
   running?: boolean;
+  onTurnReview?: (runId: string) => void;
   onPrShip?: (pr: PrRef) => void;
   onPrRequestChanges?: (pr: PrRef) => void;
   /** A row that just arrived (plays its entrance). */
@@ -640,9 +824,14 @@ function TranscriptRowBody({
         (item.files?.length ?? 0) > 0 ||
         (item.skills?.length ?? 0) > 0;
       // Anchor the controls above the first visible content, never between a photo and its caption.
-      const tag = queueTag(item, { id: queueId, next: queueNext, actions: queueActions });
-      const bubble = hasBody ? userBubble(item, images ? null : tag, skin) : null;
-      if (!images && item.at === undefined && !timeMarker) return bubble;
+      const next = item.queued && (queueNext || queueModel || queueError);
+      const tag = next ? null : queueTag(item, { id: queueId, actions: queueActions });
+      const promptId = promptLabel(item) ? item.id : undefined;
+      const bare = !next && !images && item.at === undefined && !timeMarker;
+      const bubble = hasBody
+        ? userBubble(item, images ? null : tag, skin, bare ? promptId : undefined)
+        : null;
+      if (bare) return bubble;
       const previews = images && (
         <div className={`user-img-row${queueClass(item)}`}>
           {tag}
@@ -668,9 +857,19 @@ function TranscriptRowBody({
       );
       const last = bubble ?? previews;
       return (
-        <div className="user-turn">
+        <div className="user-turn" data-row-id={item.id} data-prompt-id={promptId}>
           {timeMarker && (
             <TimeMarker long={timeMarker.long} short={timeMarker.short} animateIn={animateIn} />
+          )}
+          {next && (
+            <NextTurnTag
+              key={queueId}
+              item={item}
+              id={queueId}
+              model={queueModel}
+              error={queueError}
+              actions={queueActions}
+            />
           )}
           {bubble && previews}
           {item.at !== undefined ? (
@@ -845,11 +1044,19 @@ function TranscriptRowBody({
       );
     case "shell":
       return <ShellBlock item={item} actions={shellActions} onGrow={onContentGrow} />;
+    case "turn_review":
+      return (
+        <div className="reply-actions">
+          <TurnReviewButton turn={item.turn} onTurnReview={onTurnReview} />
+        </div>
+      );
     case "pr_card":
       return (
         <PrCard
           pr={item.pr}
           answer={prAnswer}
+          at={replyAt}
+          branchActions={branchActions}
           after={item.after}
           running={running ?? false}
           onShip={(pr) => onPrShip?.(pr)}

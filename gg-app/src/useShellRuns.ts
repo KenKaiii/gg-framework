@@ -29,6 +29,8 @@ export interface ShellActions {
 export interface ShellRuns extends ShellActions {
   shellTrusted: boolean;
   detachShellRuns: () => void;
+  /** Follow the commands a restored transcript shows as still running. */
+  adoptShellRuns: (items: readonly Item[]) => void;
   /** Re-read this project's trust setting (window opened or project switched). */
   refreshShellTrust: () => Promise<void>;
   /** Stop running the user's commands without asking in this project. */
@@ -63,22 +65,43 @@ export function shellItemFromHistory(
   id: number,
   pendingRunIds: readonly string[],
 ): ShellItem {
+  const { runId, command, cwd, output, running } = shell;
+  if (running)
+    return {
+      kind: "shell",
+      id,
+      runId,
+      command,
+      cwd,
+      output,
+      status: "running",
+      restored: true,
+      ...running,
+    };
   return {
     kind: "shell",
     id,
-    runId: shell.runId,
-    command: shell.command,
-    cwd: shell.cwd,
+    runId,
+    command,
+    cwd,
     status: "done",
-    output: shell.output,
+    output,
     exitCode: shell.exitCode,
     durationMs: shell.durationMs,
     cancelled: shell.cancelled,
     truncated: shell.truncated,
     restored: true,
     ...(shell.error ? { error: shell.error } : {}),
-    shared: !pendingRunIds.includes(shell.runId),
+    shared: !pendingRunIds.includes(runId),
   };
+}
+
+/** What the stream said about a run, kept to complete a row restored from an older read. */
+interface ReceivedRun {
+  /** Output up to here was in the restored row already. */
+  from: number;
+  chunks: Array<{ chunk: string; end: number }>;
+  ended?: Record<string, unknown>;
 }
 
 function patchShell(
@@ -106,6 +129,7 @@ export function useShellRuns(deps: {
   // runId → row, and row → what to run once it is approved.
   const rowsByRunRef = useRef(new Map<string, number>());
   const runsByRowRef = useRef(new Map<number, { runId: string; command: string }>());
+  const receivedRef = useRef(new Map<string, ReceivedRun>());
 
   const applyTrust = useCallback((trusted: boolean) => {
     trustedRef.current = trusted;
@@ -118,6 +142,7 @@ export function useShellRuns(deps: {
     for (const id of runsByRowRef.current.keys()) liveText.release(id);
     rowsByRunRef.current.clear();
     runsByRowRef.current.clear();
+    receivedRef.current.clear();
   }, [applyTrust, liveText]);
 
   const start = useCallback(
@@ -217,21 +242,8 @@ export function useShellRuns(deps: {
 
   const markShellShared = useCallback(() => setItems(withShellShared), [setItems]);
 
-  const handleShellEvent = useCallback(
-    (e: SidecarEvent): boolean => {
-      if (e.type !== "shell_output" && e.type !== "shell_end") return false;
-      const d = (typeof e.data === "object" && e.data !== null ? e.data : {}) as Record<
-        string,
-        unknown
-      >;
-      const runId = typeof d.id === "string" ? d.id : "";
-      const itemId = rowsByRunRef.current.get(runId);
-      // Another window's command, or one started before this window reloaded.
-      if (itemId === undefined) return true;
-      if (e.type === "shell_output") {
-        if (typeof d.chunk === "string") liveText.append(itemId, d.chunk);
-        return true;
-      }
+  const finish = useCallback(
+    (itemId: number, runId: string, d: Record<string, unknown>): void => {
       const output = liveText.get(itemId) ?? "";
       rowsByRunRef.current.delete(runId);
       runsByRowRef.current.delete(itemId);
@@ -243,19 +255,73 @@ export function useShellRuns(deps: {
           durationMs: typeof d.durationMs === "number" ? d.durationMs : undefined,
           cancelled: d.cancelled === true,
           truncated: d.displayTruncated === true,
+          restored: false,
           ...(typeof d.error === "string" ? { error: d.error } : {}),
           shared: false,
         })),
       );
       liveText.release(itemId);
-      return true;
     },
     [liveText, setItems],
+  );
+
+  const adoptShellRuns = useCallback(
+    (items: readonly Item[]): void => {
+      for (const it of items) {
+        if (it.kind !== "shell" || it.status !== "running" || !it.restored) continue;
+        const { id, runId, command } = it;
+        const before = rowsByRunRef.current.get(runId);
+        if (before === id) continue;
+        if (before !== undefined) {
+          liveText.release(before);
+          runsByRowRef.current.delete(before);
+        }
+        rowsByRunRef.current.set(runId, id);
+        runsByRowRef.current.set(id, { runId, command });
+        const from = it.outputEnd ?? 0;
+        const received = receivedRef.current.get(runId) ?? { from, chunks: [] };
+        received.from = from;
+        received.chunks = received.chunks.filter(({ end }) => end > from);
+        receivedRef.current.set(runId, received);
+        liveText.begin(id, it.output + received.chunks.map(({ chunk }) => chunk).join(""));
+        if (received.ended) finish(id, runId, received.ended);
+      }
+    },
+    [finish, liveText],
+  );
+
+  const handleShellEvent = useCallback(
+    (e: SidecarEvent): boolean => {
+      if (e.type !== "shell_output" && e.type !== "shell_end") return false;
+      const d = (typeof e.data === "object" && e.data !== null ? e.data : {}) as Record<
+        string,
+        unknown
+      >;
+      const runId = typeof d.id === "string" ? d.id : "";
+      const itemId = rowsByRunRef.current.get(runId);
+      // Without a row yet, the run may be in the history still being read: keep what it said.
+      const received = receivedRef.current.get(runId) ?? { from: 0, chunks: [] };
+      receivedRef.current.set(runId, received);
+      if (e.type === "shell_output") {
+        if (typeof d.chunk !== "string") return true;
+        const end = typeof d.end === "number" ? d.end : Number.POSITIVE_INFINITY;
+        if (end <= received.from) return true;
+        received.chunks.push({ chunk: d.chunk, end });
+        if (itemId !== undefined) liveText.append(itemId, d.chunk);
+        return true;
+      }
+      // Kept after the row is done too: a history read before the end brings it back as running.
+      received.ended = d;
+      if (itemId !== undefined) finish(itemId, runId, d);
+      return true;
+    },
+    [finish, liveText],
   );
 
   return {
     shellTrusted,
     detachShellRuns,
+    adoptShellRuns,
     refreshShellTrust,
     revokeShellTrust,
     submitShell,

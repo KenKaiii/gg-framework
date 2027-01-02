@@ -32,6 +32,16 @@ describe("WorkingLine", () => {
     expect(text(container.querySelector(".working-time"))).toBe("14s");
   });
 
+  it("uses dots while sending, a wave during a reply and a bubble while waiting", () => {
+    const { container, rerender } = render(<WorkingLine startedAt={null} sending />);
+    expect(container.querySelector("canvas.dots")).toBeTruthy();
+    rerender(<WorkingLine startedAt={Date.now()} />);
+    expect(container.querySelector("canvas.wave")).toBeTruthy();
+    rerender(<WorkingLine startedAt={Date.now()} state="waiting" />);
+    expect(container.querySelector('.g-in [data-icon="chat-dots"]')).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("GG is waiting for your answer");
+  });
+
   it("replaces the word in special states and says so to screen readers", () => {
     const { container, rerender } = render(<WorkingLine startedAt={null} state="stopping" />);
     expect(text(container.querySelector(".working-word"))).toBe("Stopping…");
