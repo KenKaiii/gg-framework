@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 9.1.1
+
+### Patch Changes
+
+- Load long conversations in complete pages of turns, preserve Goal worker counts across pages, and report the last run's outcome when a session reconnects.
+  - @kenkaiiii/gg-ai@9.1.1
+  - @kenkaiiii/gg-agent@9.1.1
+  - @kenkaiiii/gg-core@9.1.1
+  - @kenkaiiii/gg-engine@9.1.1
+  - @kenkaiiii/gg-protocol@9.1.1
+
 ## 9.1.0
 
 ### Minor Changes
