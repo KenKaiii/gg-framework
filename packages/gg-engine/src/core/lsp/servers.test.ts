@@ -4,11 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { LSP_SERVER_CATALOG } from "./servers.js";
 
-/**
- * A root that genuinely has its own `typescript` installed. pnpm does not hoist
- * `typescript` to the workspace root, so the repo root would silently exercise
- * the bundled fallback instead of the branch this file means to cover.
- */
+// The engine keeps the JS compiler and tsserver even when the workspace builds with TS 7.
 const OWN_TS_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 const tsSpec = LSP_SERVER_CATALOG.find((spec) => spec.id === "typescript");
@@ -75,6 +71,19 @@ describe("typescript server tuning", () => {
     const options = resolved?.initializationOptions as TsInitializationOptions;
 
     expect(options.tsserver?.path).toMatch(/typescript[/\\]lib[/\\]tsserver\.js$/);
+  });
+
+  it("uses the bundled server for TypeScript 7 projects without tsserver.js", async () => {
+    const project = await bareProjectRoot();
+    const pkg = path.join(project, "node_modules", "typescript");
+    await fs.mkdir(pkg, { recursive: true });
+    await fs.writeFile(path.join(pkg, "package.json"), JSON.stringify({ version: "7.1.2" }));
+
+    const resolved = tsSpec?.resolveCommand(project);
+    const options = resolved?.initializationOptions as TsInitializationOptions;
+    expect(options.tsserver?.path).toBe(
+      path.join(OWN_TS_ROOT, "node_modules", "typescript", "lib", "tsserver.js"),
+    );
   });
 
   /** The project's own TypeScript must keep winning: no path override there. */
