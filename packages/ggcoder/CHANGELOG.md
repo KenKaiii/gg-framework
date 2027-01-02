@@ -1,5 +1,16 @@
 # @kenkaiiii/ggcoder
 
+## 9.0.1
+
+### Patch Changes
+
+- Update the bundled GG Coder guide to explain how Home resumes work, how new sessions start, and how to move or hide live preview chat.
+  - @kenkaiiii/gg-ai@9.0.1
+  - @kenkaiiii/gg-agent@9.0.1
+  - @kenkaiiii/gg-core@9.0.1
+  - @kenkaiiii/gg-engine@9.0.1
+  - @kenkaiiii/gg-protocol@9.0.1
+
 ## 9.0.0
 
 ### Major Changes
