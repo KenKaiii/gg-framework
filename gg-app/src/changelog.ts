@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.168.0",
+    date: "2027-01-02",
+    items: [
+      "Make GG look like yours. I packed `Backgrounds and themes` with `36 backgrounds` and `14 palettes`. Try a moonlit cabin, a moving wave or a painting, then hit Apply when it feels right.",
+      "I gave Yaa a whole new face, right down to the app icon. The little `Play` critters got the same soft, rounded look, and you can watch them read, type and celebrate as they work.",
+      "I put `Review & commit` at the top of `Commit`. Pick it to run your checks, review the full diff and fix confirmed issues before committing. If a check still fails, GG stops and tells you why.",
+      "Clean up your model picker without signing out. I added a switch for each connected provider in `AI Providers`, plus controls to install or update `Claude Code` and check for `Ollama` updates.",
+      "If GG asks you a question and you head to bed, that’s not eight hours of work. I made `Worked for` show the time GG spent waiting for your answers separately.",
+    ],
+  },
+  {
     version: "0.167.0",
     date: "2027-01-01",
     items: [
