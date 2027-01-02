@@ -22,6 +22,17 @@ export interface ChangelogEntry {
 /** Newest first. Prepended by the `/release` flow. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.169.0",
+    date: "2027-01-02",
+    items: [
+      "Chat covering the button you’re trying to test? I made `Live preview` chat float. Drag it anywhere, tuck it into a corner or choose `Hide until reload` to see the whole page.",
+      "I gave `GG Home` a memory. Pick a conversation or channel, hop over to another mode and come back to the exact one you picked.",
+      "No more waiting for a long `Code` session to open before you can type. I bring your draft back right away so you can keep writing while the conversation loads.",
+      "I put the message box front and center in new conversations, with a greeting that changes with your day. Send your `first message` and the box slides down to make room for the reply.",
+      "I made `Escape` close just the top dialog, even if you tap it again as the window fades. You won’t accidentally close the one underneath.",
+    ],
+  },
+  {
     version: "0.168.0",
     date: "2027-01-02",
     items: [
