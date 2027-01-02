@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 9.0.0
+
+### Major Changes
+
+- Retire Compare proofs and the `/workspace-runs` sidecar route. Clients using `@kenkaiiii/gg-protocol` should remove imports of `WorkspaceRun`, `WorkspaceRunStart`, `WorkspaceRunRequest`, `WorkspaceRunResponse`, `WorkspaceRunSide` and `WorkspaceEvidence`. Add provider tool status and Claude Code installation, automatic fixes during `/commit`, targeted test suggestions after shell edits, and separate question wait times in session history.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@9.0.0
+- @kenkaiiii/gg-agent@9.0.0
+- @kenkaiiii/gg-core@9.0.0
+- @kenkaiiii/gg-engine@9.0.0
+- @kenkaiiii/gg-protocol@9.0.0
+
 ## 8.9.0
 
 ### Minor Changes
