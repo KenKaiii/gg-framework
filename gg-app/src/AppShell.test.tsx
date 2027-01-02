@@ -1061,6 +1061,32 @@ describe("AppShell's moves", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps the sidebar visible through mode switches and delayed list arrivals", () => {
+    const fades: string[] = [];
+    stubAnimations((node) => {
+      if (node.matches(".side-host, .side-scroll, .slist, .play-side")) fades.push(node.className);
+    });
+    const base = props();
+    const { rerender } = render(<AppShell {...base} />);
+    const host = win().querySelector(".side-host");
+    const rail = win().querySelector(".rail-island");
+    const scroller = win().querySelector(".side-scroll");
+    for (const loading of [true, false]) {
+      rerender(
+        <AppShell
+          {...base}
+          sidebar={{ ...base.sidebar, view: "chat", modeList: { rows: [], loading, error: null } }}
+        />,
+      );
+      expect(win().querySelector(".side-scroll")).toBe(scroller);
+    }
+    rerender(<AppShell {...base} list={<nav className="side play-side">Channels</nav>} />);
+    rerender(<AppShell {...base} />);
+    expect(win().querySelector(".side-host")).toBe(host);
+    expect(win().querySelector(".rail-island")).toBe(rail);
+    expect(fades).toEqual([]);
+  });
+
   // Regression: hiding or showing the sidebar rebuilt its list at the top, in one frame.
   it("slides the sidebar, keeping its list and the list's place", () => {
     const { finish } = stubAnimations();

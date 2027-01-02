@@ -128,7 +128,7 @@ export function EffectsSection(): React.ReactElement {
           }}
         />
       </SetRow>
-      <SetRow name="Home animation" desc="Animate Yaa and the ASCII headings on start pages">
+      <SetRow name="Home animation" desc="Animate Yaa and the heading on GG Home">
         <Switch
           label="Home animation"
           checked={homeAnimation}

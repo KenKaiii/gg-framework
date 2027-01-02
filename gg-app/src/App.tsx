@@ -211,6 +211,7 @@ const AppPreview = lazy(() => import("./AppPreview").then((m) => ({ default: m.A
 const FeatureMapPanel = lazy(() =>
   import("./FeatureMapPanel").then((m) => ({ default: m.FeatureMapPanel })),
 );
+const FixesPanel = lazy(() => import("./FixesPanel").then((m) => ({ default: m.FixesPanel })));
 const AgentBrowserPane = lazy(() =>
   import("./AgentBrowserPane").then((m) => ({ default: m.AgentBrowserPane })),
 );
@@ -233,11 +234,17 @@ const PromptOutline = lazy(() =>
 const PlanReviewModal = lazy(() =>
   import("./PlanReviewModal").then((module) => ({ default: module.PlanReviewModal })),
 );
-import { CHAT_PHRASES, MOTION_PHRASES, PLAY_PHRASES, GOAL_WORDS } from "./AsciiHero";
-import { HomeView, ModeStart, type HomeCard } from "./HomeView";
+import { HomeSuggestions, HomeView, StartGreeting, type HomeCard } from "./HomeView";
 import { Pill } from "./settings-ui";
 import { StudioHome } from "./StudioHome";
-import { homeGroups, homeWork } from "./home-recents";
+import {
+  homeGroups,
+  homeSelection,
+  homeTarget,
+  homeWork,
+  type HomeSelection,
+} from "./home-recents";
+import { useListOrder } from "./list-order";
 import { railStart, sessionModeOf, type EntryView } from "./app-entry-view";
 import { useShell } from "./useShell";
 import { usePanelState } from "./usePanelState";
@@ -362,14 +369,13 @@ import { TranscriptRows } from "./TranscriptRows";
 import { useFinalReplies } from "./TimeMarker";
 import { nextId, lastIssuedId, type Item, type LiveToolEntry } from "./transcript-item";
 import { TranscriptPool } from "./TranscriptPool";
-import { createTranscriptCache } from "./transcript-cache";
+import { createTranscriptCache, sameConversation } from "./transcript-cache";
 import { useTranscriptScroll } from "./useTranscriptScroll";
 import { useTrayIntents } from "./useTrayIntents";
 import { useAttachments } from "./useAttachments";
 import { useDragOverlay, useWindowFileDrop } from "./useFileDrop";
 import { DeckMenu, DeckSwitches, TitleBarActions } from "./WorkspaceHeaderActions";
 import { useFeatureMap } from "./useFeatureMap";
-import { FixesPanel } from "./FixesPanel";
 import { fixAllBadge } from "./fix-all";
 import { useFixAll } from "./useFixAll";
 import { noteMeta, noteText, usePreviewNotes } from "./preview-notes";
@@ -1080,11 +1086,24 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // A session opened from Home's list keeps that list and Home's rail key while it
   // shows, so every mode's work stays one click away; a rail mode leaves Home.
   const [homeBrowsing, setHomeBrowsing] = useState(false);
+  const [lastHome, setLastHome] = useState<HomeSelection | null>(null);
+  const homeOrder = useListOrder("home");
   const homeKept = homeBrowsing && (needsProject ? entryView === "play" : !showPicker);
   // The mode a rail key is opening: its key and list show at once, before its session lands.
-  const [startingMode, setStartingMode] = useState<SidebarView | null>(null);
+  const [switchTo, setSwitchTo] = useState<{
+    mode: SidebarView | "home";
+    keepPlayList: boolean;
+  } | null>(null);
+  const startingMode = switchTo?.mode;
+  // A channel can be open under either list. Keep Play's own frame whole until the switch lands.
+  const showPlayList = switchTo ? switchTo.keepPlayList : !homeKept;
   const folderLookup = useRef(0);
-  const homeList = !startingMode && (homeShown || homeKept);
+  const [playOn, setPlayOn] = useState(false);
+  const [playOpening, setPlayOpening] = useState<"from-home" | "other" | null>(null);
+  // Until Play lands, keep Home's list instead of flashing the underlying session's mode.
+  const homeList = startingMode
+    ? startingMode === "home"
+    : homeShown || homeKept || (playOpening === "from-home" && !playOn);
   // Switch drafts with the preview, before the session's history is ready.
   const [openingDraft, setOpeningDraft] = useState<string | null>(null);
   // An unsaved conversation has no file key yet. Keep its original draft through a checkout move.
@@ -1176,7 +1195,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         openPlay();
         return;
       }
-      setPlayOpening(false);
+      setPlayOpening(null);
       leavingPlayRef.current = playOn;
       if (mode === "code") showCodeHome();
       else if (mode === "goal") {
@@ -1211,8 +1230,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const previewName =
     previewReadout?.modelName ??
     (listedModel?.model === previewReadout?.model ? listedModel?.modelName : undefined);
-  // The session opening has no messages (its preview said so): its empty view
-  // shows at once instead of a skeleton.
+  // Fresh drafts and known-empty previews start centered before history arrives.
   const [openingEmpty, setOpeningEmpty] = useState(false);
   // The restored session's chat is on screen from its preview (the splash can lift).
   const [bootShown, setBootShown] = useState(false);
@@ -1897,7 +1915,6 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     [shellRuns.confirm, shellRuns.stop],
   );
   // Play: open in this window (a channel's captain, or one of its coders).
-  const [playOn, setPlayOn] = useState(false);
   const play = usePlayState(playOn || restoreChecked);
   // A page over the main panel: no channels yet, or a channel before its captain starts
   // (no projects, or projects still being read).
@@ -1915,7 +1932,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         setPlayOn(false);
         setPlayPage(null);
       }
-      setStartingMode(null);
+      setSwitchTo(null);
       update();
     });
   }, []);
@@ -2366,7 +2383,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         if (target) {
           setWorkspaceMode(target.mode);
           // No crossfade on boot: there's no previous screen to fade from.
-          resetForChosenProject(target.sessionPath ?? undefined);
+          resetForChosenProject(target.sessionPath ?? undefined, { restoring: true });
           // Its chat shows as soon as the daemon can read it, before the
           // window's own session has started.
           const restored = target.sessionPath;
@@ -3900,9 +3917,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // and force a re-hydrate against the new sidecar. Bumping the nonce re-runs
   // the hydrate effect even when needsProject is already false (switching
   // sessions from the reopened picker), which flipping the boolean alone won't.
-  function onProjectChosen(): void {
-    // Picker → workspace switches like every other screen change (showScreen).
-    showScreen(resetForChosenProject);
+  function onProjectChosen(sessionPath?: string): void {
+    showScreen(() => resetForChosenProject(sessionPath));
   }
   // A branch move rebinds the agent, not the transcript. Keep the reader's place and draft.
   async function moveToWorktree(cwd: string, sessionPath: string | null): Promise<void> {
@@ -3963,6 +3979,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       preview?: readonly Item[];
       readout?: HistoryPreview["readout"];
       deferLoad?: boolean;
+      restoring?: boolean;
       head?: OpeningHead;
     } = {},
   ): void {
@@ -4071,7 +4088,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     shownHistoryRef.current = null;
     setPreviewLine(null);
     openSettleUntilRef.current = Infinity;
-    setOpeningEmpty(false);
+    setOpeningEmpty(
+      (!path && !opts.restoring) ||
+        parkedNew.some((s) => sessionKey(s.sessionPath) === nextOwner) ||
+        Object.values(lastSessions.current).some(
+          (s) => s.empty && sessionKey(s.sessionPath) === nextOwner,
+        ),
+    );
     // Rows shown before the session loads are history, not news: none rise in,
     // and a long one mounts its newest rows first.
     setLiveFromId(Number.POSITIVE_INFINITY);
@@ -4168,20 +4191,28 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         : pickerFor
       : null;
   const sidebarView = sidebarViewFor({
-    picked: startingMode ?? pickedMode,
+    picked: startingMode === "home" ? "code" : (startingMode ?? pickedMode),
     needsProject,
     loaded: state !== null,
     loadingView,
     goal: Boolean(state?.goal),
     mode: workspaceMode === "chat" || workspaceMode === "motion" ? workspaceMode : "code",
   });
-  const modeList = useModeList(sidebarView, sidebarData, homeRefreshSignal, homeList);
+  // Keep the cached rows while the rail opens a session, including a fresh one after a failed resume.
+  const modeList = useModeList(
+    sidebarView,
+    sidebarData,
+    startingMode && !homeList ? null : homeRefreshSignal,
+    homeList,
+  );
 
   // The launch splash lifts once the first real page is showing (Home, or the
   // restored session or its connect error) and the sidebar and start cards
   // have their data, so nothing pops in after it. Slow data waits only so long.
   const bootPageReady = restoreChecked && (needsProject || hydrated || bootShown);
-  const bootDataReady = !sidebarData.loading && !modeList.loading && setup.checked;
+  const homeReady = sidebarData.homeReady && modeList.homeReady && !!(play.state || play.error);
+  const bootDataReady =
+    !sidebarData.loading && !modeList.loading && setup.checked && (!homeShown || homeReady);
   useEffect(() => {
     if (!bootPageReady) return;
     if (bootDataReady) return markAppReady();
@@ -4299,7 +4330,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const requestedVisit = useRef<SessionVisit | undefined>(undefined);
   const continued = useContinuations();
   const [hiddenSessions, setHiddenSessions] = useState<HiddenSessions>(() => new Map());
-  const lastSessions = useRef<Partial<Record<StartMode, LastModeSession>>>({});
+  const lastSessions = useRef<Partial<Record<StartMode, LastModeSession & { empty: boolean }>>>({});
+  const emptySession = items.length === 0 && !shownRunning && !sending && connectError === null;
   const stateGoal = Boolean(state?.goal);
   const statePlay = Boolean(state?.play);
   const savedVisit =
@@ -4349,6 +4381,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const view = sessionModeOf({ goal: stateGoal, play: statePlay, mode: state.mode });
     if (state.sessionPath)
       lastSessions.current[view] = {
+        empty: emptySession,
         title: sessionTitle,
         sessionLabel: state.sessionLabel,
         mode: state.mode,
@@ -4362,6 +4395,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   }, [
     sessionOpen,
     sessionTitle,
+    emptySession,
     state?.sessionLabel,
     stateGoal,
     statePlay,
@@ -4641,7 +4675,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     // Opening a draft needs a folder, not a model. Check the provider on send.
     if (setup.checked && !setup.folderSet && !gateSetup()) return;
     const agent = mode === "chat" ? (state?.chatAgent ?? "general") : "general";
-    setStartingMode(mode);
+    setSwitchTo({ mode, keepPlayList: playOn && !homeKept });
     const lookup = ++folderLookup.current;
     void getSettings()
       .then(async (settings) => {
@@ -4663,7 +4697,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       })
       .catch((e: unknown) => {
         if (isSupersededSelection(e)) return;
-        setStartingMode(null);
+        setSwitchTo(null);
         toast(
           `Couldn't start a new ${mode === "motion" ? "video" : "chat"}: ${e instanceof Error ? e.message : String(e)}`,
           "error",
@@ -4681,10 +4715,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   } | null>(null);
   // The + key's New channel dialog.
   // The rail's Play key lights at once while Play opens; Play itself comes in once it's ready.
-  const [playOpening, setPlayOpening] = useState(false);
   const playAtSeqRef = useRef(0);
   useEffect(() => {
-    if (playOn) setPlayOpening(false);
+    if (playOn) setPlayOpening(null);
   }, [playOn]);
   const openPlayAt = (
     cwd: string,
@@ -4733,7 +4766,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         if (navigating) throw e;
         if (!isSupersededSelection(e)) enterPlay(e);
         // Another session was opened instead of Play.
-        else if (seq === playAtSeqRef.current) setPlayOpening(false);
+        else if (seq === playAtSeqRef.current) setPlayOpening(null);
       });
   };
   /** Into Play without a thread: says why it couldn't open one. */
@@ -4811,7 +4844,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const landInPlay = (): void => {
     // The screen stays as it is until Play can show its channel, its page or why it can't.
     leavingPlayRef.current = false;
-    if (!playOn) setPlayOpening(true);
+    if (!playOn) setPlayOpening(homeKept ? "from-home" : "other");
     void getPlayState()
       .then((loaded) => {
         play.setState(loaded);
@@ -4916,12 +4949,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const route = resolveSession(mode, last);
     if (!route) return false;
     const { session, project } = route;
-    if (mode !== "play") setStartingMode(mode);
+    if (mode !== "play") setSwitchTo({ mode, keepPlayList: playOn && !homeKept });
     // Marked opening like a sidebar click: its row stays as it is (lit, and
     // "Working" if it works) until the window reports it.
     void openAndHighlight(session, project).catch((e: unknown) => {
       if (isSupersededSelection(e)) return;
-      setStartingMode(null);
+      setSwitchTo(null);
       // Gone since (deleted or moved): forget it and start as usual.
       if (lastSessions.current[mode] === last) delete lastSessions.current[mode];
       fallback();
@@ -4930,19 +4963,32 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   };
   const showHome = (): void => {
     shell.closePeek();
-    setPlayOpening(false);
-    leavingPlayRef.current = playOn;
-    showScreen(() => {
+    if (homeKept && !startingMode) {
       setSettingsOpen(false);
-      setPickerProject(null);
-      if (needsProject) setEntryView("home");
-      else {
-        setPickerFor("home");
-        setShowPicker(true);
-      }
-    });
+      return;
+    }
+    folderLookup.current++;
+    setHomeBrowsing(false);
+    setPlayOpening(null);
+    setSettingsOpen(false);
+    setSideQuery("");
+    setSwitchTo({ mode: "home", keepPlayList: false });
   };
-  // Code's start page (hero, recent projects, Open a project), with the
+  const { showDashboard } = useStableProps({
+    showDashboard: () => {
+      leavingPlayRef.current = playOn;
+      showScreen(() => {
+        setSettingsOpen(false);
+        setPickerProject(null);
+        if (needsProject) setEntryView("home");
+        else {
+          setPickerFor("home");
+          setShowPicker(true);
+        }
+      });
+    },
+  });
+  // Code's start page (Open a project and recent projects), with the
   // projects in the sidebar; over an open chat or goal it's an overlay.
   const showCodeHome = (): void =>
     showScreen(() => {
@@ -4986,7 +5032,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     if ((selfBusy || freshCode) && state?.cwd) {
       const cwd = state.cwd;
       void selectWorkspace(workspaceMode, cwd, undefined, state.chatAgent ?? "general")
-        .then(onProjectChosen)
+        .then(() => onProjectChosen())
         .catch((e: unknown) => {
           if (isSupersededSelection(e)) return;
           // Rust has already retired the old session. Reconnect or show its retry screen.
@@ -5234,7 +5280,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       leavingPlayRef.current = playOn;
       // The row lights up now, not when the agent has the session ready.
       void openAndHighlight(session, project).catch((e: unknown) => {
-        if (!isSupersededSelection(e)) leavingPlayRef.current = false;
+        if (!isSupersededSelection(e)) {
+          leavingPlayRef.current = false;
+          setSwitchTo(null);
+        }
         fail("open that session")(e);
       });
     }
@@ -5263,10 +5312,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   );
   const sideModeList = useMemo(
     () => ({
-      ...modeList,
+      loading: modeList.loading,
+      error: modeList.error,
       rows: hideRows(withPendingOpenRows(modeList.rows, pendingOpen), hiddenSessions),
     }),
-    [modeList, pendingOpen, hiddenSessions],
+    [modeList.rows, modeList.loading, modeList.error, pendingOpen, hiddenSessions],
   );
   const unreadSnapshot = useUnreadSnapshot();
   const unreadViews = useMemo(
@@ -5392,9 +5442,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       () => enterReadyChannel(channel),
       prefersReducedMotion() ? 1400 : 2600,
     );
+    return () => {
+      if (celebrateTimer.current !== null) window.clearTimeout(celebrateTimer.current);
+      celebrateTimer.current = null;
+      setPlayCelebrating(null);
+    };
     // Fires once, when the last project is described; openPlayAt is rebuilt every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageReady]);
+  }, [pageReady, pageChannel?.id]);
   const pickPlayProjects = async (): Promise<string[]> => {
     const picked = await open({ directory: true, multiple: true, title: "Add projects" });
     return Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
@@ -5563,7 +5618,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       ? startingMode
       : settingsShown
         ? "settings"
-        : homeKept
+        : homeKept || (homeShown && homeBrowsing)
           ? "home"
           : playOn || playOpening
             ? "play"
@@ -5596,7 +5651,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         openPlay();
         return;
       }
-      setPlayOpening(false);
+      setPlayOpening(null);
       leavingPlayRef.current = playOn;
       startMode(mode);
     },
@@ -5645,6 +5700,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   // Leave this window with no session open, on Home or the goals list.
   const leaveToEntry = (view: "home" | "goals"): void =>
     showScreen(() => {
+      setHomeBrowsing(false);
       resetForChosenProject();
       setShowPicker(false);
       setSettingsOpen(false);
@@ -5708,6 +5764,11 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           ),
         );
         if (deleted.length === 0) return;
+        setLastHome((last) =>
+          last && "path" in last && deleted.some((path) => continuesSession(last.path, path))
+            ? null
+            : last,
+        );
         setNavigation((h) =>
           forgetVisits(h, (v) => deleted.some((path) => continuesSession(v.sessionPath, path))),
         );
@@ -5817,26 +5878,22 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const sessionDialogEl = dialogContent && <Suspense fallback={null}>{dialogContent}</Suspense>;
   // Home's sidebar: each mode's latest work, to continue from one place.
   const homeChannels = play.state?.channels;
-  const homeChannelHere =
-    playShown && playThread?.kind === "channel" ? playThread.channel.id : null;
-  const homeSide = useMemo(
+  const captainHere = playShown && playThread?.kind === "channel" ? playThread.channel.id : null;
+  const homeChannelHere = playOn && playPage ? (pageChannel?.id ?? null) : captainHere;
+  const homeItems = useMemo(
     () =>
       homeList
-        ? homeGroups(
-            homeWork(
-              hideSessions(
-                withPendingOpen(
-                  sideQuery.trim() ? sidebarData.projects : sidebarData.homeProjects,
-                  pendingOpen,
-                ),
-                hiddenSessions,
+        ? homeWork(
+            hideSessions(
+              withPendingOpen(
+                sideQuery.trim() ? sidebarData.projects : sidebarData.homeProjects,
+                pendingOpen,
               ),
-              hideRows(withPendingOpenRows(modeList.homeRows, pendingOpen), hiddenSessions),
-              homeChannels ?? [],
+              hiddenSessions,
             ),
-            sideQuery,
-            Date.now(),
-            homeChannelHere,
+            hideRows(withPendingOpenRows(modeList.homeRows, pendingOpen), hiddenSessions),
+            homeChannels ?? [],
+            sidebarData.windows.filter((w) => w.label !== windowLabel),
           )
         : undefined,
     [
@@ -5847,23 +5904,65 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       pendingOpen,
       hiddenSessions,
       homeChannels,
+      sidebarData.windows,
       sideQuery,
-      homeChannelHere,
     ],
   );
+  const homeSide = useMemo(
+    () => homeItems && homeGroups(homeItems, sideQuery, Date.now(), homeChannelHere),
+    [homeItems, sideQuery, homeChannelHere],
+  );
+  const enteringHome =
+    restoreChecked &&
+    !homeBrowsing &&
+    !playOpening &&
+    (startingMode === "home" || (!startingMode && homeShown && !settingsShown));
+  const target = useMemo(() => {
+    if (!homeItems || !enteringHome || sideQuery.trim()) return undefined;
+    return homeTarget(homeItems, homeOrder, lastHome, (last) => {
+      if (!sidebarData.homeProjects.some((p) => p.path === last.cwd && p.more)) return null;
+      const row = resolveSession("code", last);
+      if (!row?.session.path || marks.archived.has(sessionKey(row.session.path))) return null;
+      return row;
+    });
+  }, [
+    enteringHome,
+    homeItems,
+    sideQuery,
+    homeOrder,
+    lastHome,
+    sidebarData.homeProjects,
+    resolveSession,
+    marks.archived,
+  ]);
   const sidebarProps = useStableProps<SessionSidebarProps>({
     view: sidebarView,
     modeList: sideModeList,
     projects: sideProjects,
     loading: sidebarData.loading,
     onSession: (session, project) => {
-      if (homeList) setHomeBrowsing(true);
+      if (homeList && routeSessionClick(session, windowLabel).kind !== "focus") {
+        setHomeBrowsing(true);
+        setLastHome(homeSelection({ session, project }));
+      }
       onSidebarSession(session, project);
     },
     home: homeSide,
     onChannel: (channel) => {
-      if (homeList) setHomeBrowsing(true);
-      openPlayChannel(channel);
+      if (homeList) {
+        setHomeBrowsing(true);
+        setLastHome({ channel: channel.id });
+      }
+      if (captainHere === channel.id && channel.folders.length && !channel.reading.length) {
+        rememberPlayChannel(channel.id);
+        showScreen(() => {
+          setPlayPage(null);
+          setShowPicker(false);
+        });
+      } else {
+        if (homeShown) setPlayOpening("other");
+        openPlayChannel(channel);
+      }
     },
     onSessionIntent: (session, project, trigger) => {
       const intent = ++warmIntent.current;
@@ -5961,12 +6060,53 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     header: sidebarHeader,
     footer: sidebarFooter,
   });
-  // Home: the critters on the hero's letters are the projects' own; suggestions
-  // come from what the app already knows, and are hidden when there's nothing to say.
-  const homeCritters =
-    sidebarData.projects.length > 0
-      ? sidebarData.projects.slice(0, 4).map((p) => p.path)
-      : ["fox", "owl", "crab", "bunny"];
+  // Wait for the ordered groups, not whichever list answers first. A manual pick wins.
+  const [homeWaitOver, setHomeWaitOver] = useState(false);
+  useEffect(() => {
+    if (!enteringHome || homeReady) return;
+    const timer = window.setTimeout(() => setHomeWaitOver(true), BOOT_DATA_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [enteringHome, homeReady]);
+  const { onSession: pickSession, onChannel: pickChannel } = sidebarProps;
+  useLayoutEffect(() => {
+    if (!enteringHome) return;
+    if (!target) {
+      if (startingMode === "home") showDashboard();
+      return;
+    }
+    if (!homeReady && !homeWaitOver && !lastHome) return;
+    if (target.mode === "play") {
+      pickChannel?.(target.channel);
+      return;
+    }
+    const { session, project } = target.row;
+    // Window reports and pending highlights can both lag behind a fast switch.
+    const path = state ? state.sessionPath : openingHead?.sessionPath;
+    const here =
+      !needsProject &&
+      (session.goal
+        ? !!state?.goal && state.cwd === project.path
+        : !!path &&
+          !!session.path &&
+          sameConversation(
+            { path, conversationId: (state ?? openingHead)?.conversationId },
+            { path: session.path, conversationId: session.conversationId },
+          ));
+    pickSession({ ...session, here, windowLabel: null }, project);
+  }, [
+    enteringHome,
+    startingMode,
+    showDashboard,
+    target,
+    homeReady,
+    homeWaitOver,
+    lastHome,
+    needsProject,
+    state,
+    openingHead,
+    pickSession,
+    pickChannel,
+  ]);
   const startCards: HomeCard[] = !setup.checked
     ? []
     : !setup.folderSet
@@ -5997,7 +6137,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               onPick: () => resumeLatest(p),
             }));
   const sessionCards: HomeCard[] = [];
-  if (workspaceMode === "code" && !state?.goal) {
+  if (workspaceMode === "code" && !goalHeader && !playShown) {
     const failing =
       checklistLoad.kind === "ready"
         ? checklistLoad.snapshot.items.filter((i) => i.status === "needs-work")
@@ -6128,14 +6268,17 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     </AppShell>
   );
 
-  const home = (
-    <StudioHome
-      appUpdate={appUpdate}
-      sources={setup.sources}
-      onProviders={() => openSettings("providers")}
-      onFolder={setup.checked && !setup.folderSet ? () => openSettings("general") : undefined}
-    />
-  );
+  const home =
+    target || (homeBrowsing && (pendingOpen || playOpening)) ? (
+      <TranscriptSkeleton />
+    ) : (
+      <StudioHome
+        appUpdate={appUpdate}
+        sources={setup.sources}
+        onProviders={() => openSettings("providers")}
+        onFolder={setup.checked && !setup.folderSet ? () => openSettings("general") : undefined}
+      />
+    );
   const homeHead = { title: null, mainLabel: "GG Home", overlayHead: true };
   const settingsHead = {
     title: null,
@@ -6144,23 +6287,22 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     overlayHead: true,
   };
   const goalHome = (
-    <ModeStart mode="goal">
+    <HomeView heading="New goal" greeting="goal">
       <p>Give your team a goal. GG Goals breaks it into tasks and coordinates the work.</p>
       <Pill primary onClick={startNew}>
         <Icon name="plus" size={18} />
         New goal
       </Pill>
-    </ModeStart>
+    </HomeView>
   );
   const codeHead = { title: <span>New session</span>, mainLabel: "New session", overlayHead: true };
   const codeHome = (
-    <HomeView critters={homeCritters} cards={startCards}>
+    <HomeView heading="New session" greeting="code">
       <button type="button" className="start-deck" onClick={openProjectFolder}>
+        <Icon name="folder" size={20} />
         <span className="ph">Open a project to start a session</span>
-        <span className="send" aria-hidden="true">
-          <Icon name="send" />
-        </span>
       </button>
+      <HomeSuggestions cards={startCards} />
     </HomeView>
   );
 
@@ -6189,7 +6331,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                   title: <PlayTabTitle thread={null} />,
                   mainLabel: "Play",
                   overlayHead: true,
-                  list: homeKept ? undefined : playSide,
+                  list: showPlayList ? playSide : undefined,
                 }
               : entryView === "home"
                 ? homeHead
@@ -6224,7 +6366,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                 <ProjectPicker
                   key={`${pickerProject}:${pickerNonce}`}
                   projectPath={pickerProject}
-                  onChosen={onProjectChosen}
+                  onChosen={(_, path) => onProjectChosen(path)}
                 />
               )
             ),
@@ -6291,12 +6433,12 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     const picking: "code" | "goal" = pickerFor === "goal" ? "goal" : "code";
     // The open session keeps its mode until another is actually chosen here.
     const pickerProps = {
-      onChosen: () =>
+      onChosen: (_cwd: string, path?: string) =>
         showScreen(() => {
           setWorkspaceMode("code");
           setShowPicker(false);
           setPickerFor(null);
-          resetForChosenProject();
+          resetForChosenProject(path);
         }),
     };
     return (
@@ -6346,6 +6488,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const sandPath = selected?.path ?? (state ? openSessionPath : openingHead?.sessionPath);
   const sandIdentity =
     (selected ?? state ?? openingHead)?.conversationId || (sandPath && sessionKey(sandPath));
+  const sessionStart =
+    !(playShown && playPageEl) &&
+    items.length === 0 &&
+    connectError === null &&
+    ((hydrated && status === "ready") || openingEmpty) &&
+    !shownRunning &&
+    !sending &&
+    !kenWorking;
   const kenOnly = !running && !sending && kenWorking;
   const workingLine: WorkingLineProps = openingLine ?? {
     who: kenOnly ? "ken" : "gg",
@@ -6481,7 +6631,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
             ...(playShown
               ? {
                   className: "play",
-                  list: homeKept ? undefined : playSide,
+                  list: showPlayList ? playSide : undefined,
                   title: <PlayTabTitle thread={playThread} channels={playChannels} />,
                 }
               : { title: workspaceTitle }),
@@ -6703,21 +6853,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                               Try again
                             </button>
                           </div>
-                        ) : status === "ready" || openingEmpty ? (
-                          <HomeView
-                            critters={homeCritters}
-                            cards={sessionCards}
-                            composerFull={composerFull}
-                            {...(playShown
-                              ? { phrases: PLAY_PHRASES, heading: "Let's play" }
-                              : state?.goal
-                                ? { phrases: GOAL_WORDS, heading: "New goal" }
-                                : workspaceMode === "chat"
-                                  ? { phrases: CHAT_PHRASES, heading: "What's on your mind" }
-                                  : workspaceMode === "motion"
-                                    ? { phrases: MOTION_PHRASES, heading: "Let's make a video" }
-                                    : {})}
-                          />
+                        ) : sessionStart ? (
+                          <h1 className="sr-only">
+                            {playShown
+                              ? "Play"
+                              : workspaceMode === "motion"
+                                ? "New video"
+                                : sessionTitle}
+                          </h1>
                         ) : emptyTranscriptStatus(status) ? (
                           <div className="line transcript-reveal" style={{ color: theme.textDim }}>
                             {`\u273b ${emptyTranscriptStatus(status)}`}
@@ -6800,7 +6943,18 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               onQuote={quoteSelection}
               onAttach={attachSelection}
             />
-            <div ref={dockRef} className="dock" inert={awaitingPreview}>
+            <div
+              ref={dockRef}
+              className="dock"
+              data-session-start={sessionStart || undefined}
+              inert={awaitingPreview}
+            >
+              {sessionStart && (
+                <StartGreeting
+                  key={view.active}
+                  mode={playShown ? "play" : goalHeader ? "goal" : workspaceMode}
+                />
+              )}
               {sandIdentity && <DigitalSand identity={sandIdentity} />}
               {/* Sub-agents walk on top of the pinned region as critters; the lane
           opens (pushing the chat up) only while one is out. */}
@@ -6809,6 +6963,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
               <Deck
                 state={state}
                 hydrated={hydrated}
+                sessionStart={sessionStart}
                 preview={
                   !hydrated
                     ? {
@@ -7218,20 +7373,25 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                   />
                 }
               />
+              {sessionStart && <HomeSuggestions cards={sessionCards} composerFull={composerFull} />}
             </div>
             {fixesOpen && fixesBadge && fixAll.state && (
-              <FixesPanel
-                state={fixAll.state}
-                onControl={fixAll.control}
-                onClose={() => setFixesOpen(false)}
-                // Not from the run's own folder: this window already shows it.
-                onOpen={
-                  fixAll.state.worktree && fixAll.state.worktree !== state?.cwd
-                    ? (cwd, sessionPath) =>
-                        void selectProject(cwd, sessionPath ?? undefined).then(onProjectChosen)
-                    : undefined
-                }
-              />
+              <Suspense fallback={null}>
+                <FixesPanel
+                  state={fixAll.state}
+                  onControl={fixAll.control}
+                  onClose={() => setFixesOpen(false)}
+                  // Not from the run's own folder: this window already shows it.
+                  onOpen={
+                    fixAll.state.worktree && fixAll.state.worktree !== state?.cwd
+                      ? (cwd, sessionPath) =>
+                          void selectProject(cwd, sessionPath ?? undefined).then(() =>
+                            onProjectChosen(sessionPath ?? undefined),
+                          )
+                      : undefined
+                  }
+                />
+              </Suspense>
             )}
             {/* Covers the chat panel only: the sidebar and preview stay in reach. */}
             {workspaceMode === "code" && (planReview ?? closingPlan) !== null && (

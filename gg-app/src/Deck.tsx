@@ -55,6 +55,7 @@ export type DeckToolId = "notes" | "todo" | "brain" | "checklist" | "goal" | "fo
 export interface DeckProps {
   state: AgentState | null;
   hydrated: boolean;
+  sessionStart?: boolean;
   /** Code windows read out git; chat, motion and goals don't. */
   showGit: boolean;
   panel: DeckPanelId | null;
@@ -106,6 +107,11 @@ export function Deck(props: DeckProps): React.ReactElement {
   const radio = useRadio();
   const deckRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+
+  // Keep the shorter entrance on this node so a quick first send cannot rewind it.
+  useLayoutEffect(() => {
+    if (props.sessionStart) deckRef.current?.setAttribute("data-start-entrance", "");
+  }, [props.sessionStart]);
 
   // Another window may have started or stopped the (app-wide) radio.
   useEffect(() => {

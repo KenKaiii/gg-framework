@@ -559,7 +559,8 @@ describe("PlayView", () => {
     const { container } = render(
       <PlayView error={null} onRetry={retry} onNewChannel={onNewChannel} />,
     );
-    expect(container.querySelector(".hero > .yaa + .hero-text .hero-words")).toBeTruthy();
+    expect(container.querySelector(".session-dunes")).toBeNull();
+    expect(container.querySelector(".hero, .yaa")).toBeNull();
     expect(container.querySelector(".dot-critter")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "New channel" }));
     expect(onNewChannel).toHaveBeenCalled();
@@ -574,6 +575,8 @@ describe("PlayView", () => {
     cleanup();
     render(<PlayChannelEmpty channel={STATE.channels[0]!} onAddProjects={onAddProjects} />);
     expect(screen.getByRole("status").textContent).toBe("Reading 1 project…");
+    expect(document.querySelector(".play-view-face .dot-critter")).toBeTruthy();
+    expect(document.querySelector(".yaa")).toBeNull();
     expect(within(screen.getByRole("list", { name: "Projects being read" })).getByText("site"));
   });
 });

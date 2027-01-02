@@ -127,3 +127,13 @@ it("limits page marks to geometry and element data", () => {
     parseAppMessage({ type: "gg-embed:marks", pins: Array(13).fill({}), active: null }),
   ).toBeNull();
 });
+
+it("only takes finite, non-negative chat bounds and hide requests from the frame", () => {
+  const size = { type: "gg-live:size", left: 47, top: 98, width: 400, height: 440 };
+  expect(parseFrameMessage(size)).toEqual(size);
+  for (const left of [-1, NaN, Infinity, undefined, "0"]) {
+    expect(parseFrameMessage({ ...size, left })).toBeNull();
+  }
+  expect(parsePageMessage({ type: "gg-live:hide" })).toBeNull();
+  expect(parseFrameMessage({ type: "gg-live:hide" })).toEqual({ type: "gg-live:hide" });
+});

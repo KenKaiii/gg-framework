@@ -2451,14 +2451,29 @@ export async function createProject(name: string): Promise<string> {
   return res.path;
 }
 
+async function readSidebarList<T>(read: () => Promise<T>): Promise<T> {
+  await waitForReady();
+  try {
+    return await read();
+  } catch (error) {
+    // A switch can retire the session between the ready check and the read. Only replay lists.
+    if (!["session not ready", "unknown session", "daemon not ready"].includes(errorText(error))) {
+      throw error;
+    }
+    await waitForReady();
+    return read();
+  }
+}
+
 /**
  * Discover known projects (ggcoder + Claude Code + Codex), most recent first.
  * Throws on failure, so a failed load is never mistaken for "no projects".
  */
 export async function listProjects(): Promise<DiscoveredProject[]> {
   try {
-    await waitForReady();
-    const res = await invoke<{ projects: DiscoveredProject[] }>("agent_projects");
+    const res = await readSidebarList(() =>
+      invoke<{ projects: DiscoveredProject[] }>("agent_projects"),
+    );
     return res.projects ?? [];
   } catch (e) {
     await logError(`agent_projects failed: ${String(e)}`);
@@ -2489,7 +2504,7 @@ export interface GoalStateInfo {
 /** Every Goal, most recently active first. */
 export async function listGoals(): Promise<GoalSummary[]> {
   try {
-    const res = await invoke<{ goals: GoalSummary[] }>("agent_goals");
+    const res = await readSidebarList(() => invoke<{ goals: GoalSummary[] }>("agent_goals"));
     return res.goals ?? [];
   } catch (e) {
     await logError(`agent_goals failed: ${String(e)}`);
@@ -2731,10 +2746,12 @@ export async function listSessions(
   chatAgent?: ChatAgentId | "all" | "motion",
 ): Promise<RecentSession[]> {
   try {
-    const res = await invoke<{ sessions: RecentSession[] }>("agent_sessions", {
-      cwd,
-      chatAgent: chatAgent ?? null,
-    });
+    const res = await readSidebarList(() =>
+      invoke<{ sessions: RecentSession[] }>("agent_sessions", {
+        cwd,
+        chatAgent: chatAgent ?? null,
+      }),
+    );
     return sessionRows(res.sessions);
   } catch (e) {
     await logError(`agent_sessions failed: ${String(e)}`);
@@ -2757,12 +2774,14 @@ export async function listSessionPage(
   options: { limit: number; query?: string },
 ): Promise<SessionPage> {
   try {
-    const res = await invoke<{ sessions?: RecentSession[]; hasMore?: boolean }>("agent_sessions", {
-      cwd,
-      chatAgent: null,
-      limit: options.limit,
-      query: options.query?.trim() || null,
-    });
+    const res = await readSidebarList(() =>
+      invoke<{ sessions?: RecentSession[]; hasMore?: boolean }>("agent_sessions", {
+        cwd,
+        chatAgent: null,
+        limit: options.limit,
+        query: options.query?.trim() || null,
+      }),
+    );
     return { sessions: sessionRows(res.sessions), hasMore: res.hasMore === true };
   } catch (e) {
     await logError(`agent_sessions page failed: ${String(e)}`);

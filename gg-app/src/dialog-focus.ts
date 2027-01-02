@@ -45,6 +45,13 @@ export function useDialogFocus(
     initialFocus?.focus();
 
     const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" && event.key !== "Tab") return;
+      // A second portal above this one owns the keys until its exit finishes.
+      if (dialog?.matches(".modal-backdrop:has(~ .modal-backdrop) > .modal")) return;
+      if (dialog?.inert) {
+        event.preventDefault();
+        return;
+      }
       if (event.key === "Escape") {
         const handler = onEscapeRef.current;
         if (!handler) return;
@@ -52,7 +59,7 @@ export function useDialogFocus(
         handler();
         return;
       }
-      if (!modal || event.key !== "Tab" || !dialog) return;
+      if (!modal || !dialog) return;
       const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
         (element) => !element.hidden && element.getAttribute("aria-hidden") !== "true",
       );

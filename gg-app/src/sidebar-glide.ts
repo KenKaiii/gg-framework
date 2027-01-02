@@ -9,8 +9,6 @@ const DURATION_MS = 220;
 const DISSOLVE_MS = 340;
 /** How long a row that left takes to fade from where it was; the rows under it wait this long to close the gap. */
 const EXIT_MS = 90;
-/** How long a whole new list (another mode's) takes to fade in. */
-export const LIST_FADE_MS = 140;
 const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 /** More arrivals than this at once is a new list (another view), not news: no dissolve. */
 const MAX_ENTERING = 6;
@@ -198,7 +196,7 @@ const holds = (box: HTMLElement, selector: string): boolean =>
 export function useSidebarGlide(
   root: RefObject<HTMLElement | null>,
   enabled: boolean,
-  /** Another list (a mode change): nothing carries over, and it fades in whole. */
+  /** A new mode or its first rows start with their own geometry. */
   list: unknown = null,
 ): void {
   const spots = useRef<Map<string, GlideSpot>>(new Map());
@@ -215,6 +213,11 @@ export function useSidebarGlide(
     // Mid-drag the items sit under the drag's own transforms: keep the layout from before it.
     if (holds(box, "[data-pin-sorting]")) return;
     const listChanged = !Object.is(lastList.current, list);
+    if (listChanged) {
+      for (const flight of flights.current.values()) flight.cancel();
+      flights.current.clear();
+      for (const ghost of box.querySelectorAll(":scope > [data-ghost]")) ghost.remove();
+    }
     if (!enabled) {
       wasEnabled.current = false;
       lastList.current = list;
@@ -258,12 +261,7 @@ export function useSidebarGlide(
     if (prefersReducedMotion()) return;
     // A fold under way moves its own rows (and the ones under it), as a drop does: only take the new layout.
     if (midFold || holds(box, "[data-pin-instant]")) return;
-    if (listChanged) {
-      // Another mode's list: it fades in whole, quickly, instead of swapping in one frame.
-      if (typeof box.animate === "function")
-        box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LIST_FADE_MS, easing: EASING });
-      return;
-    }
+    if (listChanged) return;
     let left = 0;
     for (const key of planExits(prev, next)) {
       const was = prevNodes.get(key);

@@ -352,3 +352,23 @@ it("marks by keyboard and rejects a replaced target at the same selector", () =>
   expect(sent[1]).toEqual({ type: "gg-embed:checked", checks: [{ id: 1, moved: true }] });
   picker.receive({ type: "gg-embed:marks", pins: [], active: null, reveal: false });
 });
+
+it("hiding browser chat returns clicks and the context menu to the page until restored", () => {
+  document.body.innerHTML = "<button>Save</button>";
+  const host = document.createElement("gg-live-preview");
+  const button = document.querySelector("button")!;
+  const post = vi.fn();
+  const picker = createEmbeddedPicker(post, host);
+  picker.receive({ type: "gg-embed:picking", on: true });
+  picker.setHidden(true);
+  expect(post).toHaveBeenCalledWith({ type: "gg-embed:picking", on: false });
+  post.mockClear();
+  const rightClick = () =>
+    button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  button.click();
+  expect(rightClick()).toBe(true);
+  expect(post).not.toHaveBeenCalled();
+  picker.setHidden(false);
+  expect(rightClick()).toBe(false);
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "gg-embed:picked" }));
+});

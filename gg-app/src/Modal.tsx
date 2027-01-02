@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, type RefObject } from "react";
 import { Icon } from "./Icon";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "./dialog-focus";
-import { withViewTransition } from "./view-transition";
+import { exitModal } from "./modal-exit";
 import { ModalEmbedProvider, useModalEmbedState } from "./modal-embed";
 
 interface ModalProps {
@@ -67,7 +67,7 @@ function ModalDialog({
   // Escape, backdrop, × and ModalDismissButton share dismissal motion.
   // Save/Confirm/navigation remain separate actions owned by the parent.
   const dismiss = (): void => {
-    if (animateDismiss) withViewTransition(onClose);
+    if (animateDismiss) exitModal(dialogRef.current, onClose);
     else onClose();
   };
   useDialogFocus(dialogRef, dismiss, !onOutsideClick);
@@ -75,7 +75,11 @@ function ModalDialog({
     if (!onOutsideClick) return;
     // Commit before the destination's click handler can replace this screen.
     const outside = (event: MouseEvent): void => {
-      if (event.target instanceof Node && !dialogRef.current?.contains(event.target)) {
+      if (
+        !dialogRef.current?.inert &&
+        event.target instanceof Node &&
+        !dialogRef.current?.contains(event.target)
+      ) {
         onOutsideClick(event);
       }
     };

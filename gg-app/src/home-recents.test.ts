@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { PlayChannelState } from "./agent";
-import { agoLabel, homeGroups, homeWork } from "./home-recents";
+import { agoLabel, homeGroups, homeSelection, homeTarget, homeWork } from "./home-recents";
 import type { ModeRow, SidebarProject, SidebarSession } from "./useWindowSessions";
 
 const project: SidebarProject = { path: "/p", name: "P", sessions: [], busy: false };
@@ -34,6 +34,52 @@ const channel: PlayChannelState = {
   reading: [],
   folders: [],
 };
+
+it("restores Home by identity, falling back in sidebar order without taking another window", () => {
+  const old = row("Old file", 1, { conversationId: "same" });
+  const moved = row("New file", 1, { conversationId: "same" });
+  const goal = row("Goal", 2, { goal: true, path: null });
+  const work = homeWork(
+    [],
+    [
+      row("Elsewhere", 100, { windowLabel: "other" }),
+      row("Latest", 10),
+      row("Next", 8),
+      row("Third", 5),
+      moved,
+      goal,
+    ],
+    [channel],
+  );
+  const order = ["chat", "code", "play", "motion", "goal"];
+  expect(homeTarget(work, [], null)?.title).toBe("Studio");
+  expect(homeTarget(work, order, null)?.title).toBe("Latest");
+  expect(homeTarget(work, order, homeSelection(old))?.title).toBe("New file");
+  expect(homeTarget(work, order, homeSelection(goal))?.title).toBe("Goal");
+  expect(homeTarget(work, order, { channel: channel.id })?.title).toBe("Studio");
+  expect(homeTarget(work, order, { channel: "deleted" })?.title).toBe("Latest");
+  expect(homeTarget([], order, homeSelection(old))).toBeUndefined();
+});
+
+it("does not auto-open a captain whose file belongs to another window even after its folder moved", () => {
+  const work = homeWork(
+    [],
+    [row("Chat", 1)],
+    [{ ...channel, leadSessionPath: "/s/lead.jsonl" }],
+    [
+      {
+        label: "other",
+        mode: "play",
+        cwd: "/old",
+        sessionPath: "/s/lead.jsonl.gz",
+        title: null,
+        status: "idle",
+      },
+    ],
+  );
+  expect(homeTarget(work, [], { channel: channel.id })?.title).toBe("Chat");
+  expect(homeGroups(work, "", 0)[0]?.rows[0]?.session.windowLabel).toBe("other");
+});
 
 it("mixes every mode by activity, not pin order, without duplicates", () => {
   const code = row("Code", 4, { mode: "code" });
